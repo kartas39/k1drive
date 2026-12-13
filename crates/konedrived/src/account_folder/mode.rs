@@ -253,8 +253,9 @@ impl AccountFolder for SyncService {
     /// OneDrive still ran when the switch's bounded wait for them ended
     /// (`StepsTowardsOneDrive::StillRunning`): the account then keeps its token and asks
     /// again — the switch made once more changes nothing and waits anew. For a folder
-    /// whose sync does not run there is nothing to hold and no request in flight: only
-    /// `wanted` changes, and the next start applies it before its first plan.
+    /// whose sync does not run there is nothing to hold and no step in flight: only
+    /// `wanted` changes, and the next start applies it before its first plan; a restore's
+    /// request sent before the sync stopped is answered as in flight, from the kept parts.
     async fn hold_unsent_changes(&self) -> HeldUnsentChanges {
         let (store, is_request_in_flight) = {
             let mut held = self.hold_folder().await;
@@ -270,12 +271,13 @@ impl AccountFolder for SyncService {
                             || started.restore_requests.has_request_in_flight()
                     }
                 },
-                // No sync, no request; the mount a stopped sync keeps, still served, takes no change from here on.
+                // No sync, so no step; the mount a stopped sync keeps, still served, takes no change from here on. A
+                // restore's request sent before the sync stopped may still be in flight: the kept parts count it.
                 None => {
                     if let Some(mount) = held.folder().mount() {
                         switch_kept_mount(mount, Mode::ReadOnly).await;
                     }
-                    false
+                    held.folder().record().and_then(|record| record.kept.parts.as_ref()).is_some_and(|parts| parts.restore_requests.has_request_in_flight())
                 }
             };
             (held.folder().store(), is_request_in_flight)

@@ -89,6 +89,29 @@ fn a_folder_whose_sync_does_not_run_holds_what_is_unsent_by_switching_its_kept_m
     });
 }
 
+/// A restore's request sent before the folder's sync stopped is still in flight: the switch
+/// to read-only of the stopped folder says so, from the parts the sync kept, and the account
+/// keeps its token until OneDrive answered.
+#[test]
+fn a_folder_whose_sync_stopped_under_a_restore_says_its_request_is_in_flight() {
+    let fixture = ItemFixture::new();
+    fixture.runtime().block_on(async {
+        let (service, _clock) = make_service();
+        let kept = make_kept_parts(&fixture);
+        let mount = Arc::clone(&kept.mount);
+        let restore = kept.restore_requests.begin();
+        stage_folder(&service, &fixture.folder(), Sync::Stopped(Why::NotStarted), Some(kept)).await;
+        service.hold_folder().await.set_wanted(Mode::ReadWrite);
+
+        assert!(service.hold_unsent_changes().await.is_request_in_flight, "the restore's request");
+        assert!(service.has_request_in_flight(), "asked again, as the account does");
+        drop(restore);
+        assert!(!service.has_request_in_flight(), "after OneDrive answered");
+        assert!(!service.hold_unsent_changes().await.is_request_in_flight);
+        end_scene(&service, mount).await;
+    });
+}
+
 /// The folder follows the mode the ACCOUNT says when the folder's lock is held, not the one
 /// its caller woke with: an older snapshot never turns a switch back.
 #[test]
