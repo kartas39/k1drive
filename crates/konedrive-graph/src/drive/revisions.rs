@@ -3,9 +3,10 @@
 //! and the restore of one, which makes it the file's current content and keeps the rest.
 //!
 //! The list is a read, and waits out a throttle as every read does ([`Throttle::Wait`]). The
-//! restore is a write: it is guarded by `If-Match` (`docs/design/writes.md` §4.2), and a
-//! throttle comes back as [`WriteError::Throttled`] for the caller to wait out
-//! ([`Throttle::Return`]).
+//! restore is a write: it carries `If-Match` (`docs/design/writes.md` §4.2), which OneDrive
+//! personal ignores on a restore (measured 2026-12-13, `docs/limitations/F305.md`), so the
+//! caller reads the eTag just before it; a throttle comes back as [`WriteError::Throttled`]
+//! for the caller to wait out ([`Throttle::Return`]).
 //!
 //! **Tested without the rest** (wiremock):
 // test: revisions_follow_graph_pages_in_order_and_allow_missing_metadata
