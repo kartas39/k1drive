@@ -34,7 +34,7 @@ RevisionDialog::RevisionDialog(const QString &path, QWidget *parent)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     setObjectName(QStringLiteral("konedrive_revision_dialog"));
-    setWindowTitle(i18nc("@title:window", "Revision History — %1", fileName(path)));
+    setWindowTitle(i18nc("@title:window", "Version History — %1", fileName(path)));
     resize(640, 360);
 
     m_status->setObjectName(QStringLiteral("konedrive_revision_status"));
@@ -42,7 +42,7 @@ RevisionDialog::RevisionDialog(const QString &path, QWidget *parent)
     m_status->setWordWrap(true);
 
     m_list->setObjectName(QStringLiteral("konedrive_revisions"));
-    m_list->setHeaderLabels({i18nc("@title:column", "Revision"), i18nc("@title:column", "Modified"), i18nc("@title:column", "Modified by"), i18nc("@title:column", "Size")});
+    m_list->setHeaderLabels({i18nc("@title:column", "Version"), i18nc("@title:column", "Modified"), i18nc("@title:column", "Modified by"), i18nc("@title:column", "Size")});
     m_list->setRootIsDecorated(false);
     m_list->setAlternatingRowColors(true);
     m_list->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
@@ -80,7 +80,7 @@ void RevisionDialog::load(const QString &notice)
     m_etag.clear();
     m_list->clear();
     updateButtons();
-    say(notice.isEmpty() ? i18nc("@info", "Asking OneDrive for the revisions of “%1”…", fileName(m_path)) : notice);
+    say(notice.isEmpty() ? i18nc("@info", "Asking OneDrive for the versions of “%1”…", fileName(m_path)) : notice);
     m_client->askRevisions(m_path, this, [this, notice](const std::optional<FileRevisions> &revisions, const QString &why) {
         m_busy = false;
         if (revisions) {
@@ -98,14 +98,14 @@ void RevisionDialog::fill(const FileRevisions &revisions, const QString &notice)
     const QLocale locale;
     for (const FileRevision &revision : revisions.revisions) {
         // The first is the file's content now.
-        const QString id = m_list->topLevelItemCount() == 0 ? i18nc("@item:intable the revision that is the file's content now", "%1 (current)", revision.id) : revision.id;
+        const QString id = m_list->topLevelItemCount() == 0 ? i18nc("@item:intable the version that is the file's content now", "%1 (current)", revision.id) : revision.id;
         const QString modified = revision.modifiedAt > 0 ? locale.toString(QDateTime::fromSecsSinceEpoch(revision.modifiedAt), QLocale::ShortFormat) : QString();
         const QString size = revision.size >= 0 ? locale.formattedDataSize(revision.size) : QString();
         auto *row = new QTreeWidgetItem(m_list, {id, modified, revision.modifiedBy, size});
         row->setData(IdColumn, Qt::UserRole, revision.id);
     }
     if (revisions.revisions.isEmpty()) {
-        const QString none = i18nc("@info", "OneDrive keeps no revisions of “%1”.", fileName(m_path));
+        const QString none = i18nc("@info", "OneDrive keeps no versions of “%1”.", fileName(m_path));
         say(notice.isEmpty() ? none : notice + QLatin1Char('\n') + none);
     } else {
         say(notice);
@@ -128,9 +128,9 @@ void RevisionDialog::askToRestore()
     }
     const QString id = selected.first()->data(IdColumn, Qt::UserRole).toString();
     auto *question = new QMessageBox(QMessageBox::Question,
-                                     i18nc("@title:window", "Restore Revision"),
+                                     i18nc("@title:window", "Restore Version"),
                                      i18nc("@info",
-                                           "Make revision %1 the current content of “%2” in OneDrive? The current content stays among its revisions.",
+                                           "Make version %1 the current content of “%2” in OneDrive? The current content stays among its versions.",
                                            id,
                                            fileName(m_path)),
                                      QMessageBox::Yes | QMessageBox::Cancel,
@@ -151,11 +151,11 @@ void RevisionDialog::restore(const QString &revisionId)
 {
     m_busy = true;
     updateButtons();
-    say(i18nc("@info", "Restoring revision %1 in OneDrive…", revisionId));
+    say(i18nc("@info", "Restoring version %1 in OneDrive…", revisionId));
     m_client->restoreRevision(m_path, m_etag, revisionId, this, [this, revisionId](const QString &why) {
         m_busy = false;
         if (why.isEmpty()) {
-            load(i18nc("@info", "Revision %1 is now the current content of “%2” in OneDrive. The file here follows at the next sync.", revisionId, fileName(m_path)));
+            load(i18nc("@info", "Version %1 is now the current content of “%2” in OneDrive. The file here follows at the next sync.", revisionId, fileName(m_path)));
             return;
         }
         say(why);

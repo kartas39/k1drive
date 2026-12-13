@@ -1,5 +1,5 @@
 // "Always keep on this device", "Free up space", "Open in OneDrive" and
-// "Revision History…" in Dolphin's context menu, as a section of their own
+// "Version History…" in Dolphin's context menu, as a section of their own
 // under the heading "OneDrive".
 //
 // KFileItemActions creates this once per Dolphin window and calls actions()
@@ -116,7 +116,7 @@ public:
             }
         });
 
-        menu->revisionHistory = new QAction(QIcon::fromTheme(QString::fromLatin1(konedrive::RevisionHistoryIcon)), i18nc("@action:inmenu", "Revision History…"), parentWidget);
+        menu->revisionHistory = new QAction(QIcon::fromTheme(QString::fromLatin1(konedrive::RevisionHistoryIcon)), i18nc("@action:inmenu", "Version History…"), parentWidget);
         menu->revisionHistory->setObjectName(QStringLiteral("konedrive_revision_history"));
         menu->revisionHistory->setEnabled(false);
         connect(menu->revisionHistory, &QAction::triggered, menu, [this, menu, window = QPointer<QWidget>(parentWidget)]() {

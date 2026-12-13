@@ -45,16 +45,17 @@ pub fn free_up_text(freed: &FreedSpace) -> String {
     format!("Freed {files} {} ({}).", if files == 1 { "file" } else { "files" }, human_bytes(bytes))
 }
 
-/// `sync revisions`: a file's revisions, newest first, one a line in aligned columns; the
+/// `sync versions`: a file's revisions, newest first, one a line in aligned columns; the
 /// first is its current content, and is marked so. What OneDrive did not say is "—"; a
-/// name is printed on its line whatever it holds.
+/// name is printed on its line whatever it holds. A revision is what OneDrive, and every
+/// text here, calls a version: `version` names a version of an item in the store.
 pub fn revisions_text(revisions: &[FileRevision]) -> String {
     if revisions.is_empty() {
-        return "OneDrive keeps no revisions of this file.\n".to_owned();
+        return "OneDrive keeps no versions of this file.\n".to_owned();
     }
     const MISSING: &str = "—";
     let one_line = |name: &str| name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
-    let mut rows = vec![["Revision".to_owned(), "Modified".to_owned(), "Modified by".to_owned(), "Bytes".to_owned(), String::new()]];
+    let mut rows = vec![["Version".to_owned(), "Modified".to_owned(), "Modified by".to_owned(), "Bytes".to_owned(), String::new()]];
     for (at, FileRevision { id, modified_at, modified_by, size }) in revisions.iter().enumerate() {
         rows.push([
             one_line(id),
@@ -79,7 +80,7 @@ pub fn revisions_text(revisions: &[FileRevision]) -> String {
     out
 }
 
-/// What `sync restore-revision` was given against the revisions the file has.
+/// What `sync restore-version` was given against the revisions the file has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RevisionChoice {
     /// An earlier revision: it is restored, once the question is answered.
@@ -99,25 +100,25 @@ pub fn decide_revision_choice(revisions: &[FileRevision], id: &str) -> RevisionC
     }
 }
 
-/// `sync restore-revision` of an id that is no revision of the file, or of its current one.
+/// `sync restore-version` of an id that is no revision of the file, or of its current one.
 pub fn revision_choice_text(choice: RevisionChoice, path: &str, id: &str) -> Option<String> {
     match choice {
         RevisionChoice::Earlier => None,
-        RevisionChoice::Current => Some(format!("revision {id} is the current content of {path} already, so there is nothing to restore")),
+        RevisionChoice::Current => Some(format!("version {id} is the current content of {path} already, so there is nothing to restore")),
         RevisionChoice::NotListed => {
-            Some(format!("{path} has no revision {id} in OneDrive. `konedrivectl sync revisions` with the file lists those it has"))
+            Some(format!("{path} has no version {id} in OneDrive. `konedrivectl sync versions` with the file lists those it has"))
         }
     }
 }
 
-/// The question `sync restore-revision` asks before it restores.
+/// The question `sync restore-version` asks before it restores.
 pub fn restore_question(path: &str, id: &str) -> String {
-    format!("Make revision {id} the current content of {path} in OneDrive? The current content stays among its revisions. [y/N] ")
+    format!("Make version {id} the current content of {path} in OneDrive? The current content stays among its versions. [y/N] ")
 }
 
-/// `sync restore-revision`, done.
+/// `sync restore-version`, done.
 pub fn restored_text(path: &str, id: &str) -> String {
-    format!("Revision {id} is now the current content of {path} in OneDrive. The file here follows at the next sync.")
+    format!("Version {id} is now the current content of {path} in OneDrive. The file here follows at the next sync.")
 }
 
 /// `sync hydrate`, done.

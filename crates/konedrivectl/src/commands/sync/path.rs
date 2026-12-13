@@ -73,7 +73,7 @@ pub(super) async fn path_command(daemon: &Daemon, command: PathCmd) -> anyhow::R
     }
 }
 
-/// `sync restore-revision`: the file's revisions are read, the one named must be an earlier
+/// `sync restore-version`: the file's revisions are read, the one named must be an earlier
 /// one (else the command line has to change, status 2), and the question is asked — of a
 /// terminal alone, before anything is read, unless `--yes`, as `sync forget` asks. The
 /// restore is guarded by the eTag read with the revisions: a file changed in OneDrive

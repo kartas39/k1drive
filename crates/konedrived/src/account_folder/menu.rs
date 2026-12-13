@@ -40,7 +40,7 @@ impl AlwaysKeep {
     }
 }
 
-/// "Free up space", "Open in OneDrive" and "Revision History…" in the menu.
+/// "Free up space", "Open in OneDrive" and "Version History…" in the menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Offer {
     Hidden,
@@ -87,7 +87,7 @@ pub struct Menu {
     pub(crate) open_online: Offer,
     /// The path `WebUrl` is then called with; empty when `open_online` is `Hidden`.
     pub(crate) open_online_path: String,
-    /// "Revision History…", for one selected file OneDrive has: `Revisions` is then called
+    /// "Version History…", for one selected file OneDrive has: `Revisions` is then called
     /// with that path.
     pub(crate) revision_history: Offer,
 }

@@ -1,7 +1,9 @@
-// "Revision History…": the revisions OneDrive keeps of one file, newest
+// "Version History…": the revisions OneDrive keeps of one file, newest
 // first, and Restore, which makes an earlier one the file's current content
 // in OneDrive once the question is answered. The file here follows at the
-// next sync; the dialog changes nothing here.
+// next sync; the dialog changes nothing here. A revision is what OneDrive,
+// and every text the dialog shows, calls a version: `version` names a
+// version of an item in the daemon's store.
 //
 // The dialog has a SyncClient of its own, so that its calls go with it and
 // never outlive it: it deletes itself when it is closed.

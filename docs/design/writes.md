@@ -70,7 +70,8 @@ cannot write:
 1. write `mode = "read-only"` and work out the account's mode again;
 2. set the hold `FolderReadOnly`; an upload stops after its current fragment, keeping its session;
 3. switch the mount, on the write-operation thread;
-4. wait, for a bounded time, for the running steps towards OneDrive;
+4. wait, for a bounded time, for the running steps towards OneDrive and the restores of a revision
+   whose request is in flight (`sync_parts/restore_requests.rs`);
 5. drop the writing token; the next refresh asks for `Files.Read`, with no sign-in. If a request
    that changes OneDrive still runs after the wait, the token stays until that request ends
    (`account/mode.rs`), so the request is not refused halfway.
@@ -137,8 +138,10 @@ survive a crash before its request, sends with no lock held, and commits under t
 A restore of a revision is not a step: the user asks for it (`Files.RestoreRevision`,
 [desktop.md](desktop.md) §2.3). It is `POST /items/{id}/versions/{revision}/restoreVersion` with no
 body, guarded by `If-Match` with the eTag read just before it. It is not sent while §6.1 holds
-sending, but for no answer from Microsoft and a first read of OneDrive not ended yet. The file here
-follows at the next sync.
+sending, but for no answer from Microsoft and a first read of OneDrive not ended yet. Its request is
+counted from its last check until OneDrive answers, so a switch to read-only waits for it as for a
+step. A `429` holds the sending of the sync that runs when the answer comes. The file here follows
+at the next sync.
 
 A new empty file's `PUT` carries `conflictBehavior=fail` in its URL, because a `PUT` replaces by
 default. Times are sent in whole seconds. An upload URL is a credential for its file: requests to
@@ -461,7 +464,7 @@ What the code relies on, and the check of §8.1 that tests it:
 | a token refreshed after switching to read-only cannot write | "the token exported after the switch back" |
 | the delta listing returns `konedrived`'s own changes with their eTags | "delta returns the run's own changes" |
 | an open session holds its name; cancelling frees it | `--only placeholders` |
-| a restore of a revision with a stale eTag gets `412`; one with the current eTag changes the cTag and comes back in delta | "a revision is restored under its eTag" (`--only revisions`) |
+| a restore of a revision with a stale eTag gets `412`; the restore shows its content at once, adds one revision, changes the cTag and comes back in delta (measured on the stale one when it goes through) | "a revision is restored under its eTag" (`--only revisions`) |
 
 Also measured: a personal drive refuses `fileSize` in a session request
 ([F39](../limitations/F39.md)); OneDrive takes 250 GiB in one file; it moves an eTag without a

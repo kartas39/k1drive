@@ -6,7 +6,7 @@
 //! enum does not compile here until [`shared`] and every group say what they print for it.
 //!
 //! The operations on a file that Dolphin's menu has too (`pin`, `unpin`, `free`, `open`,
-//! `revisions`, `restore-revision`)
+//! `versions`, `restore-version`)
 //! are not written here: their sentences are the catalogue's (`konedrive-text`, its
 //! `files`), printed as they are written there, and [`shared`] takes from it the
 //! sentences it has in common with them. Only where the catalogue has none for the
@@ -95,7 +95,7 @@ enum Group {
     Hydrate,
     Dehydrate,
     FreeUpSpace,
-    /// `pin`, `unpin`, `free`, `open`, `revisions`, `restore-revision`: what Dolphin's menu
+    /// `pin`, `unpin`, `free`, `open`, `versions`, `restore-version`: what Dolphin's menu
     /// has too.
     FileOperation(Operation),
     /// What reads or steers the upload queue: `upload-queue`, `pause`, `resume`, `ignore`,

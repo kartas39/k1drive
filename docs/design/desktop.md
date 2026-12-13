@@ -389,7 +389,7 @@ show as downloaded.
 ### 11.2 The context menu
 
 The action plugin adds "Always Keep on This Device", "Free Up Space", "Open in OneDrive"
-([pinning.md](pinning.md) §4) and "Revision History…".
+([pinning.md](pinning.md) §4) and "Version History…".
 
 **The daemon decides.** For a selection inside a folder, the plugin makes one `Files.Menu` call
 and sets each entry from the answer. Elsewhere it makes no call.
@@ -405,10 +405,13 @@ know hides the entry.
 since downloads can take minutes. A click starts the daemon if it stopped. "Open in OneDrive"
 calls `WebUrl` and opens only an `https` address. Refusals use the catalogue's words.
 
-**"Revision History…"** is offered for one file. It opens a dialog of the file's revisions
-(`Revisions`), the current one first. Restore asks first, then calls `RestoreRevision` with the
-eTag the revisions were read with; it is never offered for the current revision. Once OneDrive
-has restored it, the dialog reads the revisions again. A refusal is said in the dialog.
+**"Version History…"** is offered for one file. It opens a dialog of the file's revisions
+(`Revisions`), the current one first. The code says revision; every text a person reads says
+version, as OneDrive does, because `version` names a version of an item in the store. Restore
+asks first, then calls `RestoreRevision` with the eTag the revisions were read with; it is never
+offered for the current revision. Once OneDrive has restored it, the dialog reads the revisions
+again. A refusal is said in the dialog. With no session bus nothing is sent, and the dialog says
+so at once.
 
 ## 12. Known limits
 

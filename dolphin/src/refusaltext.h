@@ -25,7 +25,7 @@ enum class Operation {
     /// "Open in OneDrive": calls WebUrl(path) for the one path, and the
     /// answer is the address to open.
     OpenOnline,
-    /// "Revision History…": calls Revisions(path) for the one file, and the
+    /// "Version History…": calls Revisions(path) for the one file, and the
     /// answer is its revisions (RevisionDialog).
     RevisionHistory,
     /// Restore in that dialog: calls RestoreRevision(path, etag, revision id).

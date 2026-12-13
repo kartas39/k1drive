@@ -72,7 +72,7 @@ fn a_free_up_says_what_it_freed_and_why_files_stayed() {
     );
 }
 
-/// `sync revisions` prints one aligned line a revision under the header, the first marked
+/// `sync versions` prints one aligned line a revision under the header, the first marked
 /// current, "—" for what OneDrive did not say, and a name that holds a line break on its line.
 #[test]
 fn revisions_are_listed_newest_first_with_the_current_one_marked() {
@@ -83,14 +83,14 @@ fn revisions_are_listed_newest_first_with_the_current_one_marked() {
         FileRevision { id: "3.0".to_owned(), modified_at: 0, modified_by: String::new(), size: -1 },
     ];
     let dash = "—";
-    let header = format!("{:<8}  {:<w$}  {:<11}  Bytes", "Revision", "Modified", "Modified by", w = at.chars().count());
-    let first = format!("{:<8}  {at}  {:<11}   2048  current", "12.0", "Ann Lee");
-    let second = format!("{:<8}  {dash:<w$}  {dash:<11}  {dash:>5}", "3.0", w = at.chars().count());
+    let header = format!("{:<7}  {:<w$}  {:<11}  Bytes", "Version", "Modified", "Modified by", w = at.chars().count());
+    let first = format!("{:<7}  {at}  {:<11}   2048  current", "12.0", "Ann Lee");
+    let second = format!("{:<7}  {dash:<w$}  {dash:<11}  {dash:>5}", "3.0", w = at.chars().count());
     assert_eq!(super::revisions_text(&revisions), format!("{header}\n{first}\n{second}\n"));
-    assert_eq!(super::revisions_text(&[]), "OneDrive keeps no revisions of this file.\n");
+    assert_eq!(super::revisions_text(&[]), "OneDrive keeps no versions of this file.\n");
 }
 
-/// `sync restore-revision` restores an earlier revision alone: the current one and an id the
+/// `sync restore-version` restores an earlier revision alone: the current one and an id the
 /// file has no revision under are told, and nothing is asked.
 #[test]
 fn a_restore_names_an_earlier_revision() {
@@ -106,7 +106,7 @@ fn a_restore_names_an_earlier_revision() {
     assert_eq!(revision_choice_text(RevisionChoice::Earlier, "/r/a.odt", "2.0"), None);
     assert_eq!(
         revision_choice_text(RevisionChoice::Current, "/r/a.odt", "3.0").unwrap(),
-        "revision 3.0 is the current content of /r/a.odt already, so there is nothing to restore"
+        "version 3.0 is the current content of /r/a.odt already, so there is nothing to restore"
     );
-    assert!(revision_choice_text(RevisionChoice::NotListed, "/r/a.odt", "9.0").unwrap().starts_with("/r/a.odt has no revision 9.0 in OneDrive."));
+    assert!(revision_choice_text(RevisionChoice::NotListed, "/r/a.odt", "9.0").unwrap().starts_with("/r/a.odt has no version 9.0 in OneDrive."));
 }

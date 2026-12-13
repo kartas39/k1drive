@@ -32,9 +32,11 @@ pub enum Operation {
     FreeUp,
     /// "Open in OneDrive"; `sync open`.
     OpenOnline,
-    /// "Revision History…", the list of a file's revisions; `sync revisions`.
+    /// "Version History…", the list of a file's revisions; `sync versions`. A revision is what
+    /// OneDrive, and every sentence here, calls a version: `version` names a version of an
+    /// item in the store.
     RevisionHistory,
-    /// "Restore" in that list; `sync restore-revision`.
+    /// "Restore" in that list; `sync restore-version`.
     RestoreRevision,
 }
 
@@ -173,21 +175,21 @@ const OUTSIDE: Sentence = Each {
 const NOT_ALLOWED_KEPT: Sentence = Desktop("Could not change what is kept on this device: {detail}");
 
 const NO_REVISIONS_NOT_MANAGED: Sentence =
-    Same("“{file}” is not a OneDrive file: it is a file of your own in the sync folder, so OneDrive keeps no revisions of it.");
+    Same("“{file}” is not a OneDrive file: it is a file of your own in the sync folder, so OneDrive keeps no versions of it.");
 
 const NO_REVISIONS_OUTSIDE: Sentence = Each {
-    desktop: "“{file}” is not inside any of KOneDrive's folders, so OneDrive keeps no revisions of it.",
-    command_line: "{file}: only files inside the sync folder{folder} have revisions in OneDrive — not symbolic links, or anything outside it.",
+    desktop: "“{file}” is not inside any of KOneDrive's folders, so OneDrive keeps no versions of it.",
+    command_line: "{file}: only files inside the sync folder{folder} have versions in OneDrive — not symbolic links, or anything outside it.",
 };
 
 const NO_REVISIONS_NOT_UPLOADED: Sentence = Each {
-    desktop: "“{file}” is not uploaded yet, so OneDrive keeps no revisions of it.",
-    command_line: "{file} is not uploaded yet, so OneDrive keeps no revisions of it. It has them once it is uploaded (`{prefix} sync upload-queue`).",
+    desktop: "“{file}” is not uploaded yet, so OneDrive keeps no versions of it.",
+    command_line: "{file} is not uploaded yet, so OneDrive keeps no versions of it. It has them once it is uploaded (`{prefix} sync upload-queue`).",
 };
 
 const NO_REVISIONS_FOLDER: Sentence = Each {
-    desktop: "“{file}” is a folder: OneDrive keeps revisions of files alone.",
-    command_line: "{file} is a folder: OneDrive keeps revisions of files alone.",
+    desktop: "“{file}” is a folder: OneDrive keeps versions of files alone.",
+    command_line: "{file} is a folder: OneDrive keeps versions of files alone.",
 };
 
 /// Every name of [`Refusal`], in its order.
@@ -278,8 +280,8 @@ pub static REFUSALS: [RefusalText; 30] = [
                 command_line: "The account is not signed in, so OneDrive cannot be asked for the page of {file}. Sign in with `{prefix} login` and try again.",
             }),
             revision_history: Some(Each {
-                desktop: "The account is not signed in, so OneDrive cannot be asked for the revisions of “{file}”. Sign in and try again.",
-                command_line: "The account is not signed in, so OneDrive cannot be asked for the revisions of {file}. Sign in with `{prefix} login` and try again.",
+                desktop: "The account is not signed in, so OneDrive cannot be asked for the versions of “{file}”. Sign in and try again.",
+                command_line: "The account is not signed in, so OneDrive cannot be asked for the versions of {file}. Sign in with `{prefix} login` and try again.",
             }),
             restore_revision: Some(Each {
                 desktop: "The account is not signed in, so nothing was restored. Sign in and try again.",
@@ -358,17 +360,17 @@ pub static REFUSALS: [RefusalText; 30] = [
         Refusal::ItemChanged,
         Some(Same("“{file}” is not in OneDrive any more.")),
         Some(Each {
-            desktop: "“{file}” changed in OneDrive after its revisions were read, so nothing was restored. Reload the revisions and choose again.",
+            desktop: "“{file}” changed in OneDrive after its versions were read, so nothing was restored. Reload the versions and choose again.",
             // A path command takes no `--account`: the path decides it.
-            command_line: "{file} changed in OneDrive after its revisions were read, so nothing was restored. List its revisions again with `konedrivectl sync revisions` and choose again.",
+            command_line: "{file} changed in OneDrive after its versions were read, so nothing was restored. List its versions again with `konedrivectl sync versions` and that path, and choose again.",
         }),
     ),
     of_revisions(
         Refusal::Paused,
         None,
         Some(Each {
-            desktop: "Syncing is paused, so nothing was restored. Resume syncing and try again.",
-            command_line: "Syncing is paused, so nothing was restored. Resume it with `{prefix} sync resume` and try again.",
+            desktop: "Syncing is paused, so nothing was restored. Resume syncing, or choose Sync Anyway when it paused by itself (a metered connection, the battery), and try again.",
+            command_line: "Syncing is paused, so nothing was restored. Resume it with `{prefix} sync resume`, or with `{prefix} sync anyway` when it paused by itself (a metered connection, the battery), and try again.",
         }),
     ),
     // A throttled download (`Hydrate`) is told as any failure: the daemon's message says how long.
@@ -396,8 +398,8 @@ pub const FAILED: ByOperation<&str> = ByOperation {
     unpin: "Unpinning “{file}” failed: {detail}",
     free_up: "Freeing up “{file}” failed: {detail}",
     open_online: "Opening “{file}” in OneDrive failed: {detail}",
-    revision_history: "Reading the revisions of “{file}” failed: {detail}",
-    restore_revision: "Restoring a revision of “{file}” failed: {detail}",
+    revision_history: "Reading the versions of “{file}” failed: {detail}",
+    restore_revision: "Restoring a version of “{file}” failed: {detail}",
 };
 
 /// [`FAILED`] on the command line, of several paths none of which the
@@ -413,7 +415,7 @@ pub const WAS_NOT: ByOperation<&str> = ByOperation {
     free_up: "freed up",
     open_online: "opened in OneDrive",
     revision_history: "looked up in OneDrive",
-    restore_revision: "restored to an earlier revision",
+    restore_revision: "restored to an earlier version",
 };
 
 /// The plugin's alone: the call never reached a running daemon.
@@ -425,8 +427,8 @@ pub const STOPPED: ByOperation<&str> = ByOperation {
     unpin: "KOneDrive stopped before it finished unpinning “{file}”. Its emblem shows whether it is still pinned; if it is, start KOneDrive again (“systemctl --user start konedrived”) and try again.",
     free_up: "KOneDrive stopped before it finished freeing up “{file}”. Its emblem shows whether it still takes space; if it does, start KOneDrive again (“systemctl --user start konedrived”) and try again.",
     open_online: "KOneDrive stopped before it found the page of “{file}” in OneDrive. Start KOneDrive again (“systemctl --user start konedrived”) and try again.",
-    revision_history: "KOneDrive stopped before OneDrive told the revisions of “{file}”. Start KOneDrive again (“systemctl --user start konedrived”) and try again.",
-    restore_revision: "KOneDrive stopped before OneDrive answered the restore of “{file}”, which may have been made all the same. Start KOneDrive again (“systemctl --user start konedrived”) and look at its revisions.",
+    revision_history: "KOneDrive stopped before OneDrive told the versions of “{file}”. Start KOneDrive again (“systemctl --user start konedrived”) and try again.",
+    restore_revision: "KOneDrive stopped before OneDrive answered the restore of “{file}”, which may have been made all the same. Start KOneDrive again (“systemctl --user start konedrived”) and look at its versions.",
 };
 
 /// The plugin's alone: the file was not sent, since an earlier call for it

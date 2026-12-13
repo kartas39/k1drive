@@ -130,7 +130,8 @@ async fn a_folder_that_is_not_up_only_takes_the_mode() {
 
 /// Whether a request that changes OneDrive is in flight is read from the running steps of
 /// the view: a step that sends content or metadata is one, a download or a step towards the
-/// folder is none. It takes no lock of the folder: asked here while the folder is held.
+/// folder is none; and from its restore requests: a restore's request is one. It takes no
+/// lock of the folder: asked here while the folder is held.
 #[test]
 fn a_request_is_in_flight_while_a_step_towards_onedrive_runs() {
     let fixture = ItemFixture::new();
@@ -139,8 +140,13 @@ fn a_request_is_in_flight_while_a_step_towards_onedrive_runs() {
         let (service, _clock) = make_service();
         let kept = make_kept_parts(&fixture);
         let mount = Arc::clone(&kept.mount);
+        let restore_requests = Arc::clone(&kept.restore_requests);
         publish_running_view(&service, &fixture, kept);
         let _door = service.folder.write().await;
+        let restore = restore_requests.begin();
+        assert!(service.has_request_in_flight(), "a restore's request");
+        drop(restore);
+        assert!(!service.has_request_in_flight(), "after OneDrive answered the restore");
         let step = |class| RunningStep { class, item: file.local_item_id, other_items: Vec::new(), destination: None, sent: 0, total: 7 };
         for (class, is_in_flight) in [(StepClass::Content, true), (StepClass::Metadata, true), (StepClass::Download, false), (StepClass::Folder, false), (StepClass::Row, false)] {
             assert!(fixture.running_steps.begin(step(class)));

@@ -298,6 +298,7 @@ impl Folder {
                 mount: Arc::clone(&started.mount),
                 sync_plan_wake: Arc::clone(&started.sync_plan_wake),
                 running_steps: Arc::clone(&started.running_steps),
+                restore_requests: Arc::clone(&started.restore_requests),
                 published_plan: Arc::clone(&started.published_plan),
                 drive_id: started.drive_id.clone(),
             }),

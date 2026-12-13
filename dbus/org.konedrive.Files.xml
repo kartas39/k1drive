@@ -87,8 +87,9 @@
       <arg name="path" type="s" direction="in"/>
       <arg name="url" type="s" direction="out"/>
     </method>
-    <!-- "Revision History…": the revisions OneDrive keeps of the file at the
-         path, newest first (the first is its current content), and the
+    <!-- "Version History…": the revisions OneDrive keeps of the file at the
+         path (a revision is what OneDrive and every text call a version),
+         newest first (the first is its current content), and the
          file's eTag in OneDrive now, which RestoreRevision names. Each
          revision is its id ("3.0"), when it was saved (Unix seconds; 0 when
          not said), who saved it (empty when not said) and its size in bytes
@@ -106,7 +107,7 @@
       <arg name="etag" type="s" direction="out"/>
       <arg name="revisions" type="a(sxsx)" direction="out"/>
     </method>
-    <!-- Restore in "Revision History…": makes the revision the current
+    <!-- Restore in "Version History…": makes the revision the current
          content of the file at the path in OneDrive, and OneDrive keeps the
          content it replaces as a revision. etag is what Revisions answered:
          the file is asked of OneDrive again, and the restore is sent once,

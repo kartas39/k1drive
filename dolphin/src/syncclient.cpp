@@ -1,6 +1,9 @@
 #include "syncclient.h"
 
+#include <KLocalizedString>
+
 #include <QDBusArgument>
+#include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
@@ -93,6 +96,20 @@ const QDBusArgument &operator>>(const QDBusArgument &argument, FileRevision &rev
 
 namespace
 {
+/// `call` sent on `bus` -- or, with no session bus, never sent: then the
+/// answer is an error already, which a watcher hands over as any other, on
+/// the event loop. A call that was never sent is never answered, and a
+/// watcher of it never says it finished: whoever waits for it would wait
+/// for good.
+QDBusPendingCall sent(const QDBusConnection &bus, const QDBusMessage &call, int timeout)
+{
+    if (!bus.isConnected()) {
+        return QDBusPendingCall::fromError(
+            QDBusError(QDBusError::Disconnected, i18nc("@info the reason a call to KOneDrive failed", "there is no session bus, so KOneDrive was not asked")));
+    }
+    return bus.asyncCall(call, timeout);
+}
+
 /// The answer of Revisions, if it is one: an eTag and a(sxsx).
 std::optional<FileRevisions> revisionsFrom(const QDBusMessage &reply)
 {
@@ -108,7 +125,7 @@ void SyncClient::askRevisions(const QString &path, QObject *context, const std::
 {
     QDBusMessage call = QDBusMessage::createMethodCall(ServiceName, ObjectPath, InterfaceName, QStringLiteral("Revisions"));
     call << path;
-    auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(call, CallTimeout), context);
+    auto *watcher = new QDBusPendingCallWatcher(sent(m_bus, call, CallTimeout), context);
     connect(watcher, &QDBusPendingCallWatcher::finished, context, [path, answered](QDBusPendingCallWatcher *finished) {
         finished->deleteLater();
         const QDBusMessage reply = finished->reply();
@@ -130,7 +147,7 @@ void SyncClient::restoreRevision(const QString &path, const QString &etag, const
 {
     QDBusMessage call = QDBusMessage::createMethodCall(ServiceName, ObjectPath, InterfaceName, QStringLiteral("RestoreRevision"));
     call << path << etag << revisionId;
-    auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(call, CallTimeout), context);
+    auto *watcher = new QDBusPendingCallWatcher(sent(m_bus, call, CallTimeout), context);
     connect(watcher, &QDBusPendingCallWatcher::finished, context, [path, answered](QDBusPendingCallWatcher *finished) {
         finished->deleteLater();
         const QDBusMessage reply = finished->reply();
@@ -256,7 +273,7 @@ void SyncClient::start(Operation operation, const QStringList &paths)
     for (const QString &path : std::as_const(toSend)) {
         m_waiting.insert(path);
     }
-    auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(call, CallTimeout), this);
+    auto *watcher = new QDBusPendingCallWatcher(sent(m_bus, call, CallTimeout), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, request, report, toSend, operation](QDBusPendingCallWatcher *finished) {
         finished->deleteLater();
         for (const QString &path : toSend) {

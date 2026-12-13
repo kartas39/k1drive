@@ -30,7 +30,7 @@ fn every_refusal_of_the_folder_goes_out_under_its_name() {
         SyncError::Removing,
         SyncError::Stopping,
         SyncError::Io("the disk is full".into()),
-        SyncError::ItemChanged("/f/a changed in OneDrive after its revisions were read".into()),
+        SyncError::ItemChanged("/f/a changed in OneDrive after its versions were read".into()),
         SyncError::RestoreRefused(RestoreRefusal::Stopping),
         SyncError::RestoreRefused(RestoreRefusal::SignedOut),
         SyncError::RestoreRefused(RestoreRefusal::ReadOnly),

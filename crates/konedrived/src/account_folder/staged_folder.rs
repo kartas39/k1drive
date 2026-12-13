@@ -50,6 +50,7 @@ pub(super) fn make_kept_parts(fixture: &ItemFixture) -> KeptFolderParts {
         mount: fixture.build_mount(),
         sync_plan_wake: Arc::clone(&fixture.sync_plan_wake),
         running_steps: Arc::clone(&fixture.running_steps),
+        restore_requests: Arc::new(crate::sync_parts::restore_requests::RestoreRequests::new()),
         published_plan: Arc::clone(&fixture.published_plan),
         drive_id: fixture.drive_id(),
     }

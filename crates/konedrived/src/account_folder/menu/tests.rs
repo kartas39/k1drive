@@ -70,7 +70,7 @@ fn open_online_is_for_one_path_that_onedrive_has_or_an_accounts_folder() {
     assert_eq!((nobody.open_online, nobody.free_up, nobody.always_keep), (Offer::Hidden, Offer::Hidden, AlwaysKeep::Hidden));
 }
 
-/// "Revision History…" is for one selected file: enabled once OneDrive has it; never for a
+/// "Version History…" is for one selected file: enabled once OneDrive has it; never for a
 /// folder, a selection of several, an account's folder or what no folder shows.
 #[test]
 fn revision_history_is_for_one_file() {

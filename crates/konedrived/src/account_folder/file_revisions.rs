@@ -1,5 +1,7 @@
 //! A file's revisions: the earlier contents OneDrive keeps of a file (`Files.Revisions`), and
-//! the restore of one as its current content (`Files.RestoreRevision`).
+//! the restore of one as its current content (`Files.RestoreRevision`). A revision is what
+//! OneDrive, and every text a person reads, calls a version: `version` names a version of an
+//! item in the store.
 //!
 //! **State owned:** none. A restore is a change in OneDrive, as one made in its web interface
 //! is: nothing of it is recorded here. The next sync brings the restored content as an
@@ -11,7 +13,9 @@
 //! steps around it: the folder's mount says which item a path is — nothing is opened, so
 //! nothing is downloaded —, OneDrive is asked, and its answer becomes a refusal by name
 //! (`docs/design/desktop.md` §2.4). No lock of the folder is taken: an answer OneDrive is slow
-//! to give keeps nobody else waiting.
+//! to give keeps nobody else waiting. The request is counted in the folder's
+//! `RestoreRequests` while it is in flight, so that a switch to read-only waits for it
+//! before the account gives its token up.
 //!
 //! **Tested without the rest:** [`decide_restore`], a test per case; the steps over the
 //! mount's fixture, with OneDrive in wiremock.
@@ -27,6 +31,7 @@
 // test: a_restore_of_a_file_changed_in_onedrive_since_its_revisions_were_read_is_never_sent
 // test: a_restore_is_sent_guarded_by_the_etag_read_and_asks_for_a_sync
 // test: a_throttled_restore_holds_the_folders_sending_and_is_refused_by_name
+// test: a_throttle_answered_after_the_sync_was_replaced_holds_the_sync_that_runs_then
 // test: a_restored_revision_reaches_the_folder_through_the_next_sync
 
 use std::path::Path;
@@ -127,18 +132,19 @@ impl SyncService {
     /// OneDrive is, and again after: a program may have saved the file meanwhile. The
     /// restore is sent once, guarded by the eTag. A throttle holds all of the folder's
     /// sending, as a step's does (`docs/design/writes.md` §6.2). Any other answer asks for a
-    /// sync, which brings the restored content here.
+    /// sync, which brings the restored content here. Both go to the sync that runs when
+    /// OneDrive answers: the one read before may have been replaced meanwhile.
     pub(crate) async fn restore_revision(&self, path: &Path, etag: &str, revision_id: &str) -> Result<(), SyncError> {
         if etag.is_empty() || matches!(revision_id, "" | "." | "..") {
-            return Err(SyncError::InvalidArgs("a restore names a revision and the eTag its list was read with".into()));
+            return Err(SyncError::InvalidArgs("a restore names a version and the eTag its list was read with".into()));
         }
         let view = self.view();
-        let (Some(parts), Some(poll), Some(holds), Some(_)) = (view.parts.as_ref(), view.poll.as_ref(), view.sending_holds.as_ref(), view.running())
+        let (Some(parts), Some(holds), Some(_)) = (view.parts.as_ref(), view.sending_holds.as_ref(), view.running())
         else {
             return Err(self.sync_not_running());
         };
         let shown = path.display().to_string();
-        let changed = || SyncError::ItemChanged(format!("{shown} changed in OneDrive after its revisions were read"));
+        let changed = || SyncError::ItemChanged(format!("{shown} changed in OneDrive after its versions were read"));
         let (file, sync_state) = self.find_onedrive_file(path).await?;
         self.check_restore(&parts.mount, holds, &file, sync_state)?;
         let drive = self.drive().ok_or(SyncError::NotSignedIn)?;
@@ -150,20 +156,29 @@ impl SyncService {
         if (checked.item, &checked.onedrive_item) != (file.item, &file.onedrive_item) {
             return Err(changed());
         }
+        // Counted from before the last check: a switch to read-only either waits for it, or
+        // has set the hold this check refuses.
+        let request = parts.restore_requests.begin();
         self.check_restore(&parts.mount, holds, &checked, sync_state)?;
 
         let answer = drive.restore_revision(id, revision_id, etag).await;
+        drop(request);
+        let answered = self.view();
         if !matches!(answer, Err(WriteError::Throttled { .. })) {
-            poll.refresh();
+            if let Some(poll) = answered.poll.as_ref() {
+                poll.refresh();
+            }
         }
         match answer {
             Ok(()) => Ok(()),
             Err(WriteError::Changed) => Err(changed()),
             Err(WriteError::NotFound) => {
-                Err(SyncError::ItemChanged(format!("{shown}, or its revision {revision_id}, is not in OneDrive any more")))
+                Err(SyncError::ItemChanged(format!("{shown}, or its version {revision_id}, is not in OneDrive any more")))
             }
             Err(WriteError::Throttled { retry_after }) => {
-                holds.throttle(retry_after, self.wiring.clock.now());
+                if let Some(holds) = answered.sending_holds.as_ref() {
+                    holds.throttle(retry_after, self.wiring.clock.now());
+                }
                 Err(SyncError::Throttled(match retry_after {
                     Some(wait) => format!("OneDrive asked the account to wait {} s", wait.as_secs()),
                     None => "OneDrive asked the account to wait".to_owned(),
@@ -171,7 +186,7 @@ impl SyncService {
             }
             Err(WriteError::SignedOut) => Err(SyncError::NotSignedIn),
             Err(WriteError::Transient(why)) => {
-                Err(SyncError::Unreachable(format!("{}; the revision may have been restored all the same", why.message)))
+                Err(SyncError::Unreachable(format!("{}; the version may have been restored all the same", why.message)))
             }
             Err(other) => Err(SyncError::Io(format!("OneDrive refused the restore of {shown}: {other}"))),
         }
@@ -187,7 +202,7 @@ impl SyncService {
         };
         match status.sync_state {
             Some(sync_state) => Ok((status, sync_state)),
-            None => Err(SyncError::Unsupported(format!("{} is a folder: OneDrive keeps revisions of files alone", path.display()))),
+            None => Err(SyncError::Unsupported(format!("{} is a folder: OneDrive keeps versions of files alone", path.display()))),
         }
     }
 
@@ -220,7 +235,7 @@ fn read_refusal(error: DriveError, shown: &str) -> SyncError {
         DriveError::SignedOut => SyncError::NotSignedIn,
         DriveError::Transient(why) => SyncError::Unreachable(why.message),
         DriveError::NotFound => SyncError::ItemChanged(format!("{shown} is not in OneDrive any more")),
-        other => SyncError::Io(format!("asking OneDrive about the revisions of {shown}: {other}")),
+        other => SyncError::Io(format!("asking OneDrive about the versions of {shown}: {other}")),
     }
 }
 

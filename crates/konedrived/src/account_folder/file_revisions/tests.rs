@@ -181,12 +181,22 @@ fn a_restore_is_sent_guarded_by_the_etag_read_and_asks_for_a_sync() {
         Mock::given(method("GET")).and(path(&route))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "x", "eTag": "current"})))
             .expect(1).mount(&graph).await;
+        let (service, cycles) = stage(&fixture, client(&graph), true);
+        // The request is counted while OneDrive has it, for a switch to read-only to wait for.
+        let restore_requests = Arc::clone(&service.view().parts.unwrap().restore_requests);
+        let (requests, counted) = (Arc::clone(&restore_requests), Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        let counted_then = Arc::clone(&counted);
         Mock::given(method("POST")).and(path(format!("{route}/versions/1.0/restoreVersion"))).and(header("if-match", "current"))
             .and(body_bytes(Vec::new()))
-            .respond_with(ResponseTemplate::new(204)).expect(1).mount(&graph).await;
-        let (service, cycles) = stage(&fixture, client(&graph), true);
+            .respond_with(move |_: &wiremock::Request| {
+                counted_then.store(requests.has_request_in_flight(), Ordering::SeqCst);
+                ResponseTemplate::new(204)
+            })
+            .expect(1).mount(&graph).await;
         service.restore_revision(&fixture.disk_path("notes.txt"), "current", "1.0").await.unwrap();
         assert_eq!(cycles.load(Ordering::SeqCst), 1);
+        assert!(counted.load(Ordering::SeqCst), "counted while in flight");
+        assert!(!restore_requests.has_request_in_flight(), "and no more once answered");
         end(&service).await;
     });
 }
@@ -213,6 +223,36 @@ fn a_throttled_restore_holds_the_folders_sending_and_is_refused_by_name() {
         assert!(matches!(held, SyncError::RestoreRefused(RestoreRefusal::Throttled { seconds_left: 30 })), "{held:?}");
         assert_eq!(graph.received_requests().await.unwrap().len(), 2);
         assert_eq!(cycles.load(Ordering::SeqCst), 0);
+        end(&service).await;
+    });
+}
+
+/// A `429` holds the sending of the sync that runs when OneDrive answers: one that replaced
+/// the sync the restore began under keeps the wait, and the replaced one is not told.
+#[test]
+fn a_throttle_answered_after_the_sync_was_replaced_holds_the_sync_that_runs_then() {
+    let fixture = ItemFixture::new();
+    let file = fixture.show_onedrive_file("notes.txt", b"cloud");
+    let route = item_route(&file);
+    fixture.runtime().block_on(async {
+        let graph = MockServer::start().await;
+        Mock::given(method("GET")).and(path(&route))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "x", "eTag": "current"})))
+            .expect(1).mount(&graph).await;
+        let (service, _) = stage(&fixture, client(&graph), true);
+        let replacing = Arc::new(SendingHolds::new(Arc::new(crate::sync_parts::sync_plan_wake::SyncPlanWake::new())));
+        let (replaced, holds) = (Arc::clone(&service), Arc::clone(&replacing));
+        Mock::given(method("POST")).and(path(format!("{route}/versions/1.0/restoreVersion")))
+            .respond_with(move |_: &wiremock::Request| {
+                // The sync is replaced while the restore waits for its answer.
+                replaced.view.send_modify(|view| view.sending_holds = Some(Arc::clone(&holds)));
+                ResponseTemplate::new(429).insert_header("retry-after", "30")
+            })
+            .expect(1).mount(&graph).await;
+        let throttled = service.restore_revision(&fixture.disk_path("notes.txt"), "current", "1.0").await.unwrap_err();
+        assert!(matches!(throttled, SyncError::Throttled(_)), "{throttled:?}");
+        assert_eq!(replacing.find(START), Some(SendingHold::Throttled { until: START + 30 }));
+        assert!(!matches!(fixture.sending_holds.find(START), Some(SendingHold::Throttled { .. })), "the replaced sync is not told");
         end(&service).await;
     });
 }
@@ -250,7 +290,7 @@ fn a_restored_revision_reaches_the_folder_through_the_next_sync() {
         service.restore_revision(&file_path, &etag, "1.0").await.unwrap();
 
         let new_etag = graph.with(|cloud| cloud.item(&item_id).unwrap().etag.clone());
-        crate::sync_tasks::tests::wait_until("the folder has the restored revision and lets go of the old copy", || {
+        crate::sync_tasks::tests::wait_until("the folder has the restored version and lets go of the old copy", || {
             fixture.find_item(local_id).is_some_and(|item| {
                 item.onedrive_etag.as_deref() == Some(new_etag.as_str()) && item.file_sync_state() == Some(FileSyncState::RemoteOnly)
             })

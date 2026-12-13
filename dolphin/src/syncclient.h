@@ -35,7 +35,7 @@
 // the daemon asks OneDrive for the address, which takes as long as the
 // network does, and this class only hands the address on. It opens nothing.
 //
-// "Revision History…" lists a file's revisions, Revisions(s) -> (s, a(sxsx)),
+// "Version History…" lists a file's revisions, Revisions(s) -> (s, a(sxsx)),
 // and restores one, RestoreRevision(sss): calls of one file each, made for
 // RevisionDialog and answered to it alone, as the network allows.
 
@@ -86,7 +86,7 @@ struct MenuAnswer {
     Offer openOnline = Offer::Hidden;
     /// What WebUrl() is called with.
     QString openOnlinePath;
-    /// "Revision History…": for one file, the one path of `paths`.
+    /// "Version History…": for one file, the one path of `paths`.
     Offer revisionHistory = Offer::Hidden;
 };
 
@@ -162,11 +162,14 @@ public:
     /// WebUrl(path), for the first path alone, under the same rules; its
     /// answer is announced with webUrlReady(). The operations on revisions
     /// are not made here: askRevisions() and restoreRevision() make them.
+    /// With no session bus nothing is sent, and every path is refused at
+    /// once, as these two refuse theirs.
     void start(Operation operation, const QStringList &paths);
 
     /// Revisions(path), with no timeout: `answered` is called later with the
     /// revisions -- or with `std::nullopt` and the sentence why there are
-    /// none. The call belongs to `context`, as askMenu()'s does.
+    /// none, which says when there was no session bus to ask on. The call
+    /// belongs to `context`, as askMenu()'s does.
     void askRevisions(const QString &path, QObject *context, const std::function<void(const std::optional<FileRevisions> &, const QString &why)> &answered);
 
     /// RestoreRevision(path, etag, revisionId), with no timeout: `answered`
