@@ -53,6 +53,9 @@ pub enum Only {
     Placeholders,
     /// A write in the drive sends a notification on its Socket.IO endpoint (issue #54).
     Notifications,
+    /// The restore of a file's earlier revision: its guard, its answer, and what it changes
+    /// (issue #64).
+    Revisions,
 }
 
 /// The run the arguments describe, or why it is refused.
