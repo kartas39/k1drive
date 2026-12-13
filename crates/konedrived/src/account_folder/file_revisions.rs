@@ -13,9 +13,10 @@
 //! steps around it: the folder's mount says which item a path is — nothing is opened, so
 //! nothing is downloaded —, OneDrive is asked, and its answer becomes a refusal by name
 //! (`docs/design/desktop.md` §2.4). No lock of the folder is taken: an answer OneDrive is slow
-//! to give keeps nobody else waiting. The request is counted in the folder's
-//! `RestoreRequests` while it is in flight, so that a switch to read-only waits for it
-//! before the account gives its token up.
+//! to give keeps nobody else waiting, and nothing of the folder's parts is held while it is
+//! awaited. The request is counted in the service's `RestoreRequests` while it is in flight,
+//! so that a switch to read-only waits for it before the account gives its token up, whatever
+//! became of the folder's mount meanwhile.
 //!
 //! **Tested without the rest:** [`decide_restore`], a test per case; the steps over the
 //! mount's fixture, with OneDrive in wiremock.
@@ -32,17 +33,17 @@
 // test: a_restore_is_sent_guarded_by_the_etag_read_and_asks_for_a_sync
 // test: a_throttled_restore_holds_the_folders_sending_and_is_refused_by_name
 // test: a_throttle_answered_after_the_sync_was_replaced_holds_the_sync_that_runs_then
-// test: an_answer_after_the_folder_was_registered_again_tells_the_new_folder_nothing
+// test: an_answer_after_the_mount_was_made_again_asks_the_sync_that_runs_then_for_a_cycle
+// test: an_answer_after_another_folder_was_registered_tells_it_nothing
 // test: a_restored_revision_reaches_the_folder_through_the_next_sync
 
 use std::path::Path;
-use std::sync::Arc;
 
 use konedrive_graph::drive::{DriveError, DriveItem, FileRevision, WriteError};
 use konedrive_tree::FileSyncState;
 
 use crate::mount::{AccessMode, FilesRefusal, ItemPathStatus};
-use crate::sync_parts::restore_requests::RestoreRequests;
+use crate::folder::root::SyncRoot;
 use crate::sync_parts::sending_holds::SendingHold;
 
 use super::{SyncError, SyncService};
@@ -145,9 +146,10 @@ impl SyncService {
         let shown = path.display().to_string();
         let changed = || SyncError::ItemChanged(format!("{shown} changed in OneDrive after its versions were read"));
         let (file, sync_state) = self.find_onedrive_file(path).await?;
-        // Of the folder's parts, only its restore requests are held across the waits for
-        // OneDrive: a store or a mount held there would keep a take-down from ending.
-        let restore_requests = self.check_restore(None, &file, sync_state, &shown)?;
+        // Nothing of the folder's parts is held across the waits for OneDrive: a store or a
+        // mount held there would keep a take-down from ending. The folder is known by its
+        // registration, which a take-down and a mount made again leave as it is.
+        let folder = self.check_restore(None, &file, sync_state, &shown)?;
         let drive = self.drive().ok_or(SyncError::NotSignedIn)?;
         let id = file.onedrive_item.item_id.as_str();
         if read_etag(drive.item(id).await, &shown)? != etag {
@@ -159,16 +161,16 @@ impl SyncService {
         }
         // Counted from before the last check: a switch to read-only either waits for it, or
         // has set the hold this check refuses.
-        let request = restore_requests.begin();
-        self.check_restore(Some(&restore_requests), &checked, sync_state, &shown)?;
+        let request = self.restore_requests.begin();
+        self.check_restore(Some(&folder), &checked, sync_state, &shown)?;
 
         let answer = drive.restore_revision(id, revision_id, etag).await;
         drop(request);
         // The sync of this folder that runs now has the answer; a folder registered since
         // is another, and is told nothing.
         let answered = self.view();
-        let (poll, holds) = match answered.parts.as_ref() {
-            Some(parts) if Arc::ptr_eq(&parts.restore_requests, &restore_requests) => (answered.poll.as_ref(), answered.sending_holds.as_ref()),
+        let (poll, holds) = match answered.record.as_ref() {
+            Some(record) if is_same_folder(&record.root, &folder) => (answered.poll.as_ref(), answered.sending_holds.as_ref()),
             _ => (None, None),
         };
         if !matches!(answer, Err(WriteError::Throttled { .. })) {
@@ -214,16 +216,15 @@ impl SyncService {
     }
 
     /// [`decide_restore`] of `file` now, over the folder's view read for it, and dropped
-    /// with it: the folder's restore requests, which every sync of the folder shares. At
-    /// the last check `first` is what the first answered: a folder registered since is
-    /// another, and its file is not the one that was checked. `shown` is the file's path, as
-    /// a refusal says it.
-    fn check_restore(&self, first: Option<&Arc<RestoreRequests>>, file: &ItemPathStatus, sync_state: FileSyncState, shown: &str) -> Result<Arc<RestoreRequests>, SyncError> {
+    /// with it: the folder's registration. At the last check `first` is what the first
+    /// answered: a folder registered since is another, and its file is not the one that was
+    /// checked. `shown` is the file's path, as a refusal says it.
+    fn check_restore(&self, first: Option<&SyncRoot>, file: &ItemPathStatus, sync_state: FileSyncState, shown: &str) -> Result<SyncRoot, SyncError> {
         let view = self.view();
-        let (Some(parts), Some(holds), Some(_)) = (view.parts.as_ref(), view.sending_holds.as_ref(), view.running()) else {
+        let (Some(record), Some(parts), Some(holds), Some(_)) = (view.record.as_ref(), view.parts.as_ref(), view.sending_holds.as_ref(), view.running()) else {
             return Err(self.sync_not_running());
         };
-        if first.is_some_and(|first| !Arc::ptr_eq(first, &parts.restore_requests)) {
+        if first.is_some_and(|first| !is_same_folder(first, &record.root)) {
             return Err(SyncError::ItemChanged(format!("{shown} is in another folder now, registered after its versions were read")));
         }
         let now = self.wiring.clock.now();
@@ -235,8 +236,15 @@ impl SyncService {
             now,
         };
         decide_restore(&case).map_err(SyncError::RestoreRefused)?;
-        Ok(Arc::clone(&parts.restore_requests))
+        Ok(record.root.clone())
     }
+}
+
+/// Whether `a` and `b` are one registration of the folder: the same place here, over the
+/// same root in OneDrive. A take-down and a mount made again keep it; registering another
+/// folder does not.
+fn is_same_folder(a: &SyncRoot, b: &SyncRoot) -> bool {
+    a.path == b.path && a.root_id == b.root_id
 }
 
 /// The eTag out of OneDrive's answer about the file shown as `shown`.

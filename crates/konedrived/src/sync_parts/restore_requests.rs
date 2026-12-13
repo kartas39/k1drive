@@ -4,8 +4,10 @@
 //!
 //! **State owned:** how many such requests are in flight, each counted while its
 //! [`RestoreRequest`] is held: from the last check of the folder before the request is sent
-//! until OneDrive answers it. Nothing of it is stored. Kept with the folder's parts, as the
-//! running steps are, so a restore begun under a sync that was replaced is still counted.
+//! until OneDrive answers it. Nothing of it is stored. Kept by the account's folder service
+//! for its whole life (`SyncService`), apart from the folder's parts: a restore begun under a
+//! sync that was replaced, a mount that was taken down, or a folder that was forgotten is
+//! still counted until OneDrive answers it.
 //!
 //! **Answers for:** the switch of the folder to read-only, which waits for them as it waits
 //! for the steps towards OneDrive and under the same bound

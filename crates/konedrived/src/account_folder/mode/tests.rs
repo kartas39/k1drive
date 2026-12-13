@@ -89,26 +89,25 @@ fn a_folder_whose_sync_does_not_run_holds_what_is_unsent_by_switching_its_kept_m
     });
 }
 
-/// A restore's request sent before the folder's sync stopped is still in flight: the switch
-/// to read-only of the stopped folder says so, from the parts the sync kept, and the account
-/// keeps its token until OneDrive answered.
+/// A restore's request sent before the folder's mount was taken down is still in flight:
+/// the take-down took the parts the sync kept, not the service's count, so the switch to
+/// read-only of the folder says so, and the account keeps its token until OneDrive answered.
 #[test]
-fn a_folder_whose_sync_stopped_under_a_restore_says_its_request_is_in_flight() {
+fn a_folder_taken_down_under_a_restore_says_its_request_is_in_flight() {
     let fixture = ItemFixture::new();
     fixture.runtime().block_on(async {
         let (service, _clock) = make_service();
-        let kept = make_kept_parts(&fixture);
-        let mount = Arc::clone(&kept.mount);
-        let restore = kept.restore_requests.begin();
-        stage_folder(&service, &fixture.folder(), Sync::Stopped(Why::NotStarted), Some(kept)).await;
+        let restore = service.restore_requests.begin();
+        // As a take-down leaves it: the folder recorded, its sync stopped, no parts kept.
+        stage_folder(&service, &fixture.folder(), Sync::Stopped(Why::NotStarted), None).await;
         service.hold_folder().await.set_wanted(Mode::ReadWrite);
+        assert!(service.view().parts.is_none());
 
         assert!(service.hold_unsent_changes().await.is_request_in_flight, "the restore's request");
         assert!(service.has_request_in_flight(), "asked again, as the account does");
         drop(restore);
         assert!(!service.has_request_in_flight(), "after OneDrive answered");
         assert!(!service.hold_unsent_changes().await.is_request_in_flight);
-        end_scene(&service, mount).await;
     });
 }
 
@@ -163,10 +162,9 @@ fn a_request_is_in_flight_while_a_step_towards_onedrive_runs() {
         let (service, _clock) = make_service();
         let kept = make_kept_parts(&fixture);
         let mount = Arc::clone(&kept.mount);
-        let restore_requests = Arc::clone(&kept.restore_requests);
         publish_running_view(&service, &fixture, kept);
         let _door = service.folder.write().await;
-        let restore = restore_requests.begin();
+        let restore = service.restore_requests.begin();
         assert!(service.has_request_in_flight(), "a restore's request");
         drop(restore);
         assert!(!service.has_request_in_flight(), "after OneDrive answered the restore");

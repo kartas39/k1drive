@@ -63,7 +63,7 @@ impl SyncService {
             // An account that turned read-only for a cause of its own holds no token that can write any more:
             // whether a step towards OneDrive still runs changes nothing here.
             Mode::ReadOnly => {
-                access_mode_change::switch_to_read_only(&started.mount, sending_holds, &started.running_steps, &started.restore_requests).await.map(drop)
+                access_mode_change::switch_to_read_only(&started.mount, sending_holds, &started.running_steps, &self.restore_requests).await.map(drop)
             }
             Mode::ReadWrite => access_mode_change::switch_to_read_write(&started.mount, sending_holds).await,
         };
@@ -212,12 +212,11 @@ impl AccountFolder for SyncService {
     }
 
     /// Whether a step towards OneDrive runs now (`RunningSteps::list_steps` of the view's parts: one that sends
-    /// content or metadata), or a restore's request is in flight (`RestoreRequests`). It takes no lock of the
-    /// folder and waits for nothing.
+    /// content or metadata), or a restore's request is in flight (the service's `RestoreRequests`, which a
+    /// take-down of the folder's mount leaves as it is). It takes no lock of the folder and waits for nothing.
     fn has_request_in_flight(&self) -> bool {
-        let Some(parts) = self.view().parts else { return false };
-        parts.running_steps.list_steps().iter().any(|step| matches!(step.class, StepClass::Content | StepClass::Metadata))
-            || parts.restore_requests.has_request_in_flight()
+        self.restore_requests.has_request_in_flight()
+            || self.view().parts.is_some_and(|parts| parts.running_steps.list_steps().iter().any(|step| matches!(step.class, StepClass::Content | StepClass::Metadata)))
     }
 
     /// How many changes made here are unsent and will be sent without the user doing
@@ -255,29 +254,29 @@ impl AccountFolder for SyncService {
     /// again — the switch made once more changes nothing and waits anew. For a folder
     /// whose sync does not run there is nothing to hold and no step in flight: only
     /// `wanted` changes, and the next start applies it before its first plan; a restore's
-    /// request sent before the sync stopped is answered as in flight, from the kept parts.
+    /// request sent before the sync stopped is answered as in flight, from the service's count.
     async fn hold_unsent_changes(&self) -> HeldUnsentChanges {
         let (store, is_request_in_flight) = {
             let mut held = self.hold_folder().await;
             held.set_wanted(Mode::ReadOnly);
             // For a folder whose sync does not run there is nothing to hold: its next start applies the mode.
             let is_request_in_flight = match held.folder().running() {
-                Some(started) => match access_mode_change::switch_to_read_only(&started.mount, started.tasks.sending_holds(), &started.running_steps, &started.restore_requests).await {
+                Some(started) => match access_mode_change::switch_to_read_only(&started.mount, started.tasks.sending_holds(), &started.running_steps, &self.restore_requests).await {
                     Ok(steps) => steps == StepsTowardsOneDrive::StillRunning,
                     Err(why) => {
                         tracing::warn!("the folder of the account {:?} holds what is unsent, but its mount could not be switched to read-only: {why}", self.id());
                         // The answer does not say whether a step still runs: the running steps are asked, and the restores.
                         started.running_steps.list_steps().iter().any(|step| matches!(step.class, StepClass::Content | StepClass::Metadata))
-                            || started.restore_requests.has_request_in_flight()
+                            || self.restore_requests.has_request_in_flight()
                     }
                 },
                 // No sync, so no step; the mount a stopped sync keeps, still served, takes no change from here on. A
-                // restore's request sent before the sync stopped may still be in flight: the kept parts count it.
+                // restore's request sent before the sync stopped may still be in flight: the service counts it.
                 None => {
                     if let Some(mount) = held.folder().mount() {
                         switch_kept_mount(mount, Mode::ReadOnly).await;
                     }
-                    held.folder().record().and_then(|record| record.kept.parts.as_ref()).is_some_and(|parts| parts.restore_requests.has_request_in_flight())
+                    self.restore_requests.has_request_in_flight()
                 }
             };
             (held.folder().store(), is_request_in_flight)

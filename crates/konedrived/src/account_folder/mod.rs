@@ -223,6 +223,11 @@ pub struct SyncService {
     /// (`status::totals`): the service's own, from its making to its drop, whether or not
     /// anything shows the account.
     totals: tokio::task::AbortHandle,
+    /// The restores of a file's version whose request is in flight (`file_revisions`): the
+    /// service's own for its whole life, so that neither a take-down of the folder's mount
+    /// nor a new registration loses one. The switch to read-only waits for them, and the
+    /// account asks them before it gives its token up (`mode`).
+    restore_requests: Arc<crate::sync_parts::restore_requests::RestoreRequests>,
 }
 
 impl SyncService {
@@ -266,6 +271,7 @@ impl SyncService {
             view: watch::Sender::new(View::default()),
             is_ended_at_daemon_stop: std::sync::atomic::AtomicBool::new(false),
             sync_change: folder::SyncChangeTask::default(),
+            restore_requests: Arc::new(crate::sync_parts::restore_requests::RestoreRequests::new()),
             me: me.clone(),
             wiring,
         })

@@ -185,9 +185,8 @@ fn a_restore_is_sent_guarded_by_the_etag_read_and_asks_for_a_sync() {
         let (service, cycles) = stage(&fixture, client(&graph), true);
         // The request is counted while OneDrive has it, for a switch to read-only to wait for;
         // the folder's mount (and its store with it) is not held meanwhile, for a take-down.
-        let parts = service.view().parts.unwrap();
-        let (restore_requests, mount) = (Arc::clone(&parts.restore_requests), Arc::clone(&parts.mount));
-        drop(parts);
+        let restore_requests = Arc::clone(&service.restore_requests);
+        let mount = Arc::clone(&service.view().parts.unwrap().mount);
         let mount_holders = Arc::strong_count(&mount);
         let (requests, held_mount) = (Arc::clone(&restore_requests), Arc::clone(&mount));
         let seen = Arc::new(std::sync::Mutex::new(None));
@@ -235,7 +234,8 @@ fn a_throttled_restore_holds_the_folders_sending_and_is_refused_by_name() {
 }
 
 /// A `429` holds the sending of the sync that runs when OneDrive answers: one that replaced
-/// the sync the restore began under keeps the wait, and the replaced one is not told.
+/// the sync the restore began under, over the same registration of the folder, keeps the
+/// wait, and the replaced one is not told.
 #[test]
 fn a_throttle_answered_after_the_sync_was_replaced_holds_the_sync_that_runs_then() {
     let fixture = ItemFixture::new();
@@ -264,10 +264,11 @@ fn a_throttle_answered_after_the_sync_was_replaced_holds_the_sync_that_runs_then
     });
 }
 
-/// A folder registered while the restore waited for OneDrive is another folder: its sync
-/// is neither held by the restore's `429` nor asked for a cycle by its answer.
+/// The mount made again while the restore waited for OneDrive is the same registration of
+/// the folder: the sync that runs on it then is asked for the cycle that brings the restored
+/// content, and the one the restore began under is not.
 #[test]
-fn an_answer_after_the_folder_was_registered_again_tells_the_new_folder_nothing() {
+fn an_answer_after_the_mount_was_made_again_asks_the_sync_that_runs_then_for_a_cycle() {
     let fixture = ItemFixture::new();
     let file = fixture.show_onedrive_file("notes.txt", b"cloud");
     let route = item_route(&file);
@@ -277,15 +278,48 @@ fn an_answer_after_the_folder_was_registered_again_tells_the_new_folder_nothing(
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "x", "eTag": "current"})))
             .expect(1).mount(&graph).await;
         let (service, cycles) = stage(&fixture, client(&graph), true);
+        let (poll, remounted_cycles) = fixture.poll_handle();
+        let remade = std::sync::Mutex::new(Some((poll, make_kept_parts(&fixture))));
+        let remounted = Arc::clone(&service);
+        Mock::given(method("POST")).and(path(format!("{route}/versions/1.0/restoreVersion")))
+            .respond_with(move |_: &wiremock::Request| {
+                // Taken down and mounted again, the folder recorded as it was: parts and a sync of its own.
+                if let Some((poll, parts)) = remade.lock().unwrap().take() {
+                    remounted.view.send_modify(|view| {
+                        view.poll = Some(poll);
+                        view.parts = Some(parts);
+                    });
+                }
+                ResponseTemplate::new(204)
+            })
+            .expect(1).mount(&graph).await;
+        service.restore_revision(&fixture.disk_path("notes.txt"), "current", "1.0").await.unwrap();
+        assert_eq!(remounted_cycles.load(Ordering::SeqCst), 1, "the sync that runs now");
+        assert_eq!(cycles.load(Ordering::SeqCst), 0, "not the one the restore began under");
+        end(&service).await;
+    });
+}
+
+/// A folder registered while the restore waited for OneDrive is another folder: its sync
+/// is neither held by the restore's `429` nor asked for anything by its answer.
+#[test]
+fn an_answer_after_another_folder_was_registered_tells_it_nothing() {
+    let fixture = ItemFixture::new();
+    let file = fixture.show_onedrive_file("notes.txt", b"cloud");
+    let route = item_route(&file);
+    fixture.runtime().block_on(async {
+        let graph = MockServer::start().await;
+        Mock::given(method("GET")).and(path(&route))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "x", "eTag": "current"})))
+            .expect(1).mount(&graph).await;
+        let (service, _) = stage(&fixture, client(&graph), true);
         let other_holds = Arc::new(SendingHolds::new(Arc::new(crate::sync_parts::sync_plan_wake::SyncPlanWake::new())));
         let (registered, holds) = (Arc::clone(&service), Arc::clone(&other_holds));
         Mock::given(method("POST")).and(path(format!("{route}/versions/1.0/restoreVersion")))
             .respond_with(move |_: &wiremock::Request| {
-                // The folder is forgotten and another registered: parts of its own.
+                // The folder is forgotten and another registered, at another place.
                 registered.view.send_modify(|view| {
-                    let mut parts = view.parts.clone().unwrap();
-                    parts.restore_requests = Arc::new(crate::sync_parts::restore_requests::RestoreRequests::new());
-                    view.parts = Some(parts);
+                    view.record = Some(crate::account_folder::staged_folder::make_record(std::path::Path::new("/elsewhere"), None));
                     view.sending_holds = Some(Arc::clone(&holds));
                 });
                 ResponseTemplate::new(429).insert_header("retry-after", "30")
@@ -293,9 +327,8 @@ fn an_answer_after_the_folder_was_registered_again_tells_the_new_folder_nothing(
             .expect(1).mount(&graph).await;
         let throttled = service.restore_revision(&fixture.disk_path("notes.txt"), "current", "1.0").await.unwrap_err();
         assert!(matches!(throttled, SyncError::Throttled(_)), "{throttled:?}");
-        assert!(!matches!(other_holds.find(START), Some(SendingHold::Throttled { .. })), "the new folder is not held");
+        assert!(!matches!(other_holds.find(START), Some(SendingHold::Throttled { .. })), "the other folder is not held");
         assert!(!matches!(fixture.sending_holds.find(START), Some(SendingHold::Throttled { .. })), "nor the forgotten one");
-        assert_eq!(cycles.load(Ordering::SeqCst), 0);
         end(&service).await;
     });
 }

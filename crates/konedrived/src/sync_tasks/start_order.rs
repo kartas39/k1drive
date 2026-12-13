@@ -109,7 +109,6 @@ use crate::conditions::running::Running;
 use crate::config::Mode;
 use crate::sync_parts::published_plan::PublishedPlan;
 use crate::folder::root::SyncRoot;
-use crate::sync_parts::restore_requests::RestoreRequests;
 use crate::sync_parts::running_steps::RunningSteps;
 use crate::sync_parts::sync_plan_wake::SyncPlanWake;
 use crate::folder_steps::FolderSteps;
@@ -142,7 +141,6 @@ pub(crate) struct KeptFolderParts {
     pub(crate) mount: Arc<ItemMount>,
     pub(crate) sync_plan_wake: Arc<SyncPlanWake>,
     pub(crate) running_steps: Arc<RunningSteps>,
-    pub(crate) restore_requests: Arc<RestoreRequests>,
     pub(crate) published_plan: Arc<PublishedPlan>,
     /// The folder's drive: the one the check at start was given when the mount was built
     /// (`CheckDrive::Known`). The store's own `drive_id` may still be empty when a sync
@@ -242,7 +240,6 @@ pub(crate) struct StartedFolder {
     pub(crate) tasks: SyncTasks,
     pub(crate) sync_plan_wake: Arc<SyncPlanWake>,
     pub(crate) running_steps: Arc<RunningSteps>,
-    pub(crate) restore_requests: Arc<RestoreRequests>,
     pub(crate) published_plan: Arc<PublishedPlan>,
     pub(crate) onedrive_space: Arc<OneDriveSpace>,
     /// The folder's drive, as [`KeptFolderParts::drive_id`]: `stop_order::stop_folder_sync`
@@ -409,8 +406,7 @@ pub(crate) async fn start_folder_sync(input: FolderStartInput) -> Result<Started
         return Err(refuse(refusal));
     }
 
-    let restore_requests = Arc::new(RestoreRequests::new());
-    let parts = KeptFolderParts { store, mount, sync_plan_wake, running_steps, restore_requests, published_plan, drive_id };
+    let parts = KeptFolderParts { store, mount, sync_plan_wake, running_steps, published_plan, drive_id };
     match start_sync_over_parts(&input, parts, store_origin).await {
         Ok(started) => Ok(started),
         Err((refusal, parts)) => {
@@ -500,8 +496,8 @@ async fn start_sync_over_parts(input: &FolderStartInput, parts: KeptFolderParts,
     let onedrive_space = Arc::new(OneDriveSpace::new(input.quota.clone()));
     read_quota_before_first_plan(&input.drive, &onedrive_space, &parts.store, (input.clock)()).await;
     let tasks = start_sync_tasks(input, &parts.store, &parts.mount, &parts.sync_plan_wake, &parts.running_steps, &parts.published_plan, &sending_holds, &onedrive_space, &parts.drive_id);
-    let KeptFolderParts { store, mount, sync_plan_wake, running_steps, restore_requests, published_plan, drive_id } = parts;
-    Ok(StartedFolder { store, mount, tasks, sync_plan_wake, running_steps, restore_requests, published_plan, onedrive_space, drive_id, store_origin })
+    let KeptFolderParts { store, mount, sync_plan_wake, running_steps, published_plan, drive_id } = parts;
+    Ok(StartedFolder { store, mount, tasks, sync_plan_wake, running_steps, published_plan, onedrive_space, drive_id, store_origin })
 }
 
 /// How long the start waits for OneDrive to cancel the upload sessions of a store of an
