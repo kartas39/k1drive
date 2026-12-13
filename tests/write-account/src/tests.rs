@@ -27,7 +27,7 @@ fn options(server: &MockServer, allowed: &[&str]) -> Options {
         upstream: Url::parse(&format!("{}/", server.uri())).unwrap(),
         token: "RW".into(),
         read_only_token: Some("RO".into()),
-        test_drive: DRIVE.into(),
+        test_drive: DriveId::new(DRIVE).unwrap(),
         config,
         caps: Caps::default(),
         run_id: "run-1".into(),
@@ -193,6 +193,24 @@ async fn a_test_account_passes_the_preflight_and_first_makes_its_folder() {
         .map(|request| format!("{} {}", request.method, request.url.path()))
         .collect();
     assert_eq!(writes, ["POST /me/drive/items/ROOT/children"]);
+}
+
+/// Graph spells a hexadecimal drive id in upper case, `config.toml` and `--graph-test-drive`
+/// may spell it in lower case: the same drive, so the preflight passes.
+#[tokio::test]
+async fn a_drive_id_in_another_case_is_the_same_drive() {
+    const HEX: &str = "d940ad35d1b7e869";
+    let server = MockServer::start().await;
+    me(&server, "RW", &HEX.to_uppercase(), Some(1000)).await;
+    me(&server, "RO", &HEX.to_uppercase(), Some(1000)).await;
+    listing(&server, 600, 399).await;
+    root(&server).await;
+    let mut options = options(&server, &[HEX]);
+    options.test_drive = DriveId::new(HEX).unwrap();
+    // No answer for the folder: OneDrive's 404 ends the run there, past the preflight.
+    let Ended::Ran(report) = harness::run(options).await else { panic!("refused") };
+    assert!(report.refused.is_none(), "{report:?}");
+    assert!(server.received_requests().await.unwrap().iter().any(|request| request.method.as_str() == "POST"), "the run folder was asked for");
 }
 
 /// `--large-test-drive`: a drive over 1 GiB, with many items, passes guard 2's size limits. The
