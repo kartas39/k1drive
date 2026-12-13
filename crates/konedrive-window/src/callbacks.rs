@@ -96,7 +96,6 @@ pub fn connect(window: &MainWindow, handler: Rc<dyn Handler>) {
     store.on_set_show_progress({ let h = handler.clone(); move |on| h.act(Action::SetShowProgress(on)) });
     store.on_set_show_in_places({ let h = handler.clone(); move |on| h.act(Action::SetShowInPlaces(on)) });
     store.on_set_tray_per_account({ let h = handler.clone(); move |on| h.act(Action::SetTrayPerAccount(on)) });
-    store.on_set_check_versions({ let h = handler.clone(); move |on| h.act(Action::SetCheckVersions(on)) });
     store.on_set_pause_on_metered({ let h = handler.clone(); move |on| h.act(Action::SetPauseOnMetered(on)) });
     store.on_set_on_battery({ let h = handler.clone(); move |index| h.act(Action::SetOnBattery(usize::try_from(index).unwrap_or_default())) });
     store.on_choose_proxy({ let h = handler.clone(); move |index| h.act(Action::ChooseProxy(usize::try_from(index).unwrap_or_default())) });

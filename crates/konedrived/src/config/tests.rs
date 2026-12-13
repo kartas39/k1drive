@@ -188,20 +188,6 @@ async fn the_proxy_is_a_choice_and_an_address_kept() {
     }
 }
 
-/// The check for a new version is on until turned off, and the choice is kept.
-#[tokio::test]
-async fn the_check_for_new_versions_is_on_until_turned_off() {
-    let dir = tempfile::tempdir().unwrap();
-    let paths = Paths::in_dir(dir.path());
-    let store = open(&paths).await;
-    assert!(store.snapshot().check_versions());
-
-    store.set_check_versions(false).unwrap();
-    let text = std::fs::read_to_string(&paths.config_file).unwrap();
-    assert!(text.contains("check_versions = false"), "{text}");
-    assert!(!toml::from_str::<Config>(&text).unwrap().check_versions());
-}
-
 /// `docs/design/accounts.md` §4.2: a hand-edited file whose accounts collide loads every account, holds each
 /// later one that collides, and is not rewritten.
 #[tokio::test]

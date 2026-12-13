@@ -224,17 +224,15 @@ fn a_proxy_chosen_goes_to_the_service() {
     assert_eq!((list.shown_proxy(), list.proxy_address.as_str()), ("manual", "http://proxy.example:3128"));
 }
 
-/// The check for a new version is the service's: turning it on or off goes to it, and what it
-/// says is kept: the setting, unknown until it is said, and the newer release it found.
+/// The newer release the service found is kept as it says it, none until it does.
 #[test]
-fn the_check_for_new_versions_is_the_services() {
+fn the_newer_release_is_the_services() {
     let mut list = running(&[]);
-    assert_eq!((list.check_versions, list.newer_release.clone()), (None, Default::default()));
-    assert_eq!(list.set_check_versions(false).calls, vec![Call::Daemon(DaemonCall::SetCheckVersions(false))]);
+    assert_eq!(list.newer_release, Default::default());
     let page = "https://github.com/kartas39/konedrive/releases/tag/v0.4.0";
     let newer = Value::from(zbus::zvariant::Structure::from(("0.4.0", page)));
-    list.apply_daemon(DaemonEvent::Changed { properties: of([("CheckVersions", Value::from(true)), ("NewerRelease", newer)]), invalidated: false });
-    assert_eq!((list.check_versions, list.newer_release.clone()), (Some(true), ("0.4.0".into(), page.into())));
+    list.apply_daemon(DaemonEvent::Changed { properties: of([("NewerRelease", newer)]), invalidated: false });
+    assert_eq!(list.newer_release, ("0.4.0".into(), page.into()));
 }
 
 /// Manual with no address kept asks nothing, and stays shown while the service still says

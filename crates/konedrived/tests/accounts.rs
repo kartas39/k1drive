@@ -257,11 +257,10 @@ async fn the_proxy_is_one_setting_for_every_account() {
     assert_eq!(resolver.setting(), ProxySetting::Manual(address), "the address kept");
 }
 
-/// `CheckVersions` is one setting, on until turned off and kept in `config.toml`. While it is
-/// on, a release newer than the daemon that GitHub names is `NewerRelease`; turned off, it is
-/// emptied, and turned on again, it is asked for at once. Each change is announced.
+/// A release newer than the daemon that GitHub names is `NewerRelease`, asked for as the
+/// daemon starts, and announced.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_newer_release_is_said_while_the_check_is_on() {
+async fn a_newer_release_is_said_and_announced() {
     use wiremock::matchers::{method, path};
     const PAGE: &str = "https://github.com/kartas39/konedrive/releases/tag/v999.0.0";
     let github = wiremock::MockServer::start().await;
@@ -283,47 +282,28 @@ async fn a_newer_release_is_said_while_the_check_is_on() {
         proxy_environment: Default::default(),
         latest_release: Some(url::Url::parse(&format!("{}/releases/latest", github.uri())).unwrap()),
     };
-    let _daemon = start_daemon_with(&bus, config.path(), options).await;
+    // Listened to before the daemon is up, so that its first answer cannot come unheard.
     let client = bus.connect().await;
-    let manager = AccountsProxy::builder(&client).cache_properties(zbus::proxy::CacheProperties::No).build().await.unwrap();
-    let newer = ("999.0.0".to_owned(), PAGE.to_owned());
-    assert!(manager.check_versions().await.unwrap());
-    let mut said = manager.newer_release().await.unwrap();
-    for _ in 0..500 {
-        if said == newer {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-        said = manager.newer_release().await.unwrap();
-    }
-    assert_eq!(said, newer);
-
-    let properties = zbus::fdo::PropertiesProxy::builder(&client)
-        .destination(konedrive_dbus::SERVICE_NAME)
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.DBus.Properties")
+        .unwrap()
+        .member("PropertiesChanged")
         .unwrap()
         .path(ACCOUNTS_PATH)
         .unwrap()
-        .build()
-        .await
-        .unwrap();
-    let mut changed = properties.receive_properties_changed().await.unwrap();
-    let mut announced = async |name: &str| loop {
-        let signal = tokio::time::timeout(Duration::from_secs(5), changed.next()).await.unwrap().unwrap();
-        if signal.args().unwrap().changed_properties.contains_key(name) {
-            return;
+        .build();
+    let mut changed = zbus::MessageStream::for_match_rule(rule, &client, None).await.unwrap();
+    let _daemon = start_daemon_with(&bus, config.path(), options).await;
+    loop {
+        let message = tokio::time::timeout(Duration::from_secs(5), changed.next()).await.unwrap().unwrap().unwrap();
+        let signal = zbus::fdo::PropertiesChanged::from_message(message).unwrap();
+        if signal.args().unwrap().changed_properties.contains_key("NewerRelease") {
+            break;
         }
-    };
-    manager.set_check_versions(false).await.unwrap();
-    announced("CheckVersions").await;
-    announced("NewerRelease").await;
-    assert!(!manager.check_versions().await.unwrap());
-    assert_eq!(manager.newer_release().await.unwrap(), Default::default());
-    let text = std::fs::read_to_string(config.path().join("config.toml")).unwrap();
-    assert!(text.contains("check_versions = false"), "{text}");
-
-    manager.set_check_versions(true).await.unwrap();
-    announced("NewerRelease").await;
-    assert_eq!(manager.newer_release().await.unwrap(), newer);
+    }
+    let manager = AccountsProxy::builder(&client).cache_properties(zbus::proxy::CacheProperties::No).build().await.unwrap();
+    assert_eq!(manager.newer_release().await.unwrap(), ("999.0.0".to_owned(), PAGE.to_owned()));
 }
 
 /// A hand-edited id that is not an account id: the account is not loaded, the others are,

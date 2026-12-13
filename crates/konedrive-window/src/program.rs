@@ -480,11 +480,6 @@ impl Program {
                 tracing::warn!("could not keep the release notified: {error}");
             }
         }
-        if desktop.old_check_versions.is_none() {
-            if let Err(error) = self.config.remove(konedriverc::CHECK_FOR_NEW_VERSIONS) {
-                tracing::warn!("could not take {} out: {error}", konedriverc::CHECK_FOR_NEW_VERSIONS);
-            }
-        }
     }
 }
 
@@ -497,7 +492,6 @@ fn desktop_settings(config: &Konedriverc, autostart: &Autostart) -> DesktopSetti
         show_in_places: config.bool(konedriverc::SHOW_IN_PLACES, true),
         tray_per_account: config.bool(konedriverc::TRAY_ICON_PER_ACCOUNT, true),
         notified_release: config.get(konedriverc::NOTIFIED_RELEASE).unwrap_or_default(),
-        old_check_versions: config.get(konedriverc::CHECK_FOR_NEW_VERSIONS).map(|_| config.bool(konedriverc::CHECK_FOR_NEW_VERSIONS, true)),
     }
 }
 
@@ -525,6 +519,9 @@ pub fn run(background: bool) -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     let config = Konedriverc::user();
+    if let Err(error) = config.remove(konedriverc::CHECK_FOR_NEW_VERSIONS) {
+        tracing::warn!("could not take {} out: {error}", konedriverc::CHECK_FOR_NEW_VERSIONS);
+    }
     let autostart = Autostart::user();
     if let Err(error) = autostart.apply_first_run_default() {
         tracing::warn!("could not turn on start at login: {error}");

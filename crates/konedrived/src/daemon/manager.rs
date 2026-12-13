@@ -14,6 +14,7 @@ use konedrive_proxy::proxy_resolver::ProxyResolver;
 use konedrive_proxy::proxy_setting::{ProxyAddress, ProxySetting};
 use konedrive_proxy::system_proxy::ProxyEnvironment;
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::account::{AccountError, AccountService, Siblings};
@@ -161,13 +162,12 @@ pub struct AccountManager {
     /// in none of the lists above.
     sign_ins: Mutex<SignIns>,
     /// [`add`](Self::add), `SignIn` and the making of its account, `Remove`,
-    /// `SetPauseOnMetered`, `SetOnBattery`, `SetProxy` and `SetCheckVersions`, one at a time.
+    /// `SetPauseOnMetered`, `SetOnBattery` and `SetProxy`, one at a time.
     changing: tokio::sync::Mutex<()>,
-    /// `Accounts.CheckVersions`, as `config.toml` says; the check for a newer release follows
-    /// it.
-    check_versions: watch::Sender<bool>,
-    /// `Accounts.NewerRelease`: what the check found; none while it is off.
+    /// `Accounts.NewerRelease`: what the check for a newer release found.
     newer_release: watch::Sender<Option<NewerRelease>>,
+    /// Cancelled when the manager goes, and the check for a newer release with it.
+    release_check: CancellationToken,
 }
 
 impl AccountManager {
@@ -194,8 +194,8 @@ impl AccountManager {
             accounts: Mutex::new(Vec::new()),
             sign_ins: Mutex::new(SignIns::default()),
             changing: tokio::sync::Mutex::new(()),
-            check_versions: watch::Sender::new(snapshot.check_versions()),
             newer_release: watch::Sender::new(None),
+            release_check: CancellationToken::new(),
         })
     }
 
@@ -452,20 +452,6 @@ impl AccountManager {
         self.http.resolver()
     }
 
-    /// `Accounts.CheckVersions`.
-    pub fn check_versions(&self) -> bool {
-        *self.check_versions.borrow()
-    }
-
-    /// `Accounts.SetCheckVersions`: written to `config.toml`, then followed by the check at
-    /// once.
-    pub(crate) async fn set_check_versions(&self, on: bool) -> Result<(), ManagerError> {
-        let _changing = self.changing.lock().await;
-        self.config.set_check_versions(on)?;
-        self.check_versions.send_replace(on);
-        Ok(())
-    }
-
     /// `Accounts.NewerRelease`.
     pub fn newer_release(&self) -> Option<NewerRelease> {
         self.newer_release.borrow().clone()
@@ -483,7 +469,8 @@ impl AccountManager {
         let (Some(url), Some(running)) = (self.options.latest_release.clone(), BuildVersion::parse(konedrive_dbus::version::VERSION)) else {
             return;
         };
-        tokio::spawn(release_check::run(url, self.http.clone(), running, self.check_versions.subscribe(), self.newer_release.clone()));
+        let check = release_check::run(url, self.http.clone(), running, self.newer_release.clone());
+        tokio::spawn(self.release_check.clone().run_until_cancelled_owned(check));
     }
 
     /// `Accounts.ProxyAddress`: the manual proxy's address `config.toml` keeps, gone through
@@ -626,6 +613,12 @@ impl AccountManager {
                 tracing::error!("the folder of the account {} could not be left down either; it stays as the panic left it", account.id);
             }
         }
+    }
+}
+
+impl Drop for AccountManager {
+    fn drop(&mut self) {
+        self.release_check.cancel();
     }
 }
 

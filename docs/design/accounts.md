@@ -501,14 +501,13 @@ request to its host (#209). A change of setting renews it at once, the new socke
 
 ## 13. The check for a new version
 
-While it is on, the daemon asks GitHub for KOneDrive's latest release once a day, and an hour
+The daemon asks GitHub for KOneDrive's latest release as it starts, then once a day, and an hour
 later when it did not answer, through its `HttpClient` and so through the proxy set; nothing is
-downloaded. A release newer than the daemon's own version is `Accounts.NewerRelease` (its version
-and its page), emptied when the check is turned off. `config.toml` keeps `check_versions`, absent
-for on; `Accounts.SetCheckVersions` sets it, `Accounts.CheckVersions` says it, in the window's
-Settings and with `konedrivectl settings check-versions`. The window tells a newer release once as
-a notification and in its sidebar ([desktop.md](desktop.md) §4); `konedrivectl status` says it on
-a line of its own. The daemon of a test asks nothing (`Options::latest_release`).
+downloaded. The check cannot be turned off: it is one request a day, and each release is told
+once. A release newer than the daemon's own version is `Accounts.NewerRelease` (its version and
+its page). The window tells it once as a notification and in its sidebar
+([desktop.md](desktop.md) §4); `konedrivectl status` says it on a line of its own. The daemon of a
+test asks nothing (`Options::latest_release`); the check ends with the accounts manager.
 
 ## 14. Known limits
 

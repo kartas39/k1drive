@@ -145,25 +145,6 @@ async fn binary_shows_and_changes_the_proxy() {
     assert_eq!(shown(&["settings", "proxy"]), "Proxy: http://proxy.example:3128", "a refusal changes nothing");
 }
 
-/// `settings check-versions` prints whether the service checks for a new version; with an
-/// argument it changes it, written to `config.toml`.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn binary_shows_and_changes_the_check_for_new_versions() {
-    let f = harness().await;
-    let addr = f._bus.address();
-    let shown = |args: &[&str]| {
-        let out = run(addr, args);
-        assert!(out.status.success(), "{out:?}");
-        out_text(&out).trim_end().to_owned()
-    };
-
-    assert_eq!(shown(&["settings", "check-versions"]), "Check for new versions: on.");
-    assert_eq!(shown(&["settings", "check-versions", "off"]), "Check for new versions: off.");
-    let config = std::fs::read_to_string(f._config_dir.path().join("config.toml")).unwrap();
-    assert!(config.contains("check_versions = false"), "{config}");
-    assert_eq!(shown(&["settings", "check-versions"]), "Check for new versions: off.");
-}
-
 /// While the account holds back by itself, `sync status` says why; `sync anyway`
 /// lifts the hold, and the line goes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

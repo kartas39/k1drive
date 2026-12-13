@@ -159,10 +159,10 @@ Above the page are the account's **Sync Now**, **Pause** and **Open Folder**, an
   space to keep.
 
 **Settings**, at the foot of the sidebar, is for the whole app: start at login, the tray, the
-folder in the file manager's places, the check for new versions, pausing on a metered
-connection or on battery, and the proxy. Notifications come from the window, so they stop when you choose
-**Quit KOneDrive**. The foot of the sidebar also shows the version, and says **New version
-available** when one is out.
+folder in the file manager's places, pausing on a metered connection or on battery, and the proxy.
+Notifications come from the window, so they stop when you choose **Quit KOneDrive**. The foot of
+the sidebar also shows the version, and says **New version available** when one is out: KOneDrive
+asks GitHub once a day, and downloads and installs nothing.
 
 ### The tray
 

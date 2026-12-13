@@ -104,14 +104,6 @@ impl Accounts {
         Ok(())
     }
 
-    /// Whether the service asks GitHub once a day for a newer release: written to
-    /// `config.toml`, and taken at once. Turned off, `NewerRelease` is emptied.
-    async fn set_check_versions(&self, on: bool, #[zbus(signal_emitter)] emitter: SignalEmitter<'_>) -> Result<(), Fault> {
-        self.manager.set_check_versions(on).await?;
-        self.check_versions_changed(&emitter).await?;
-        Ok(())
-    }
-
     #[zbus(property)]
     async fn list(&self) -> Vec<OwnedObjectPath> {
         self.manager.paths()
@@ -140,13 +132,8 @@ impl Accounts {
         self.manager.kept_proxy_address().map(|address| address.to_string()).unwrap_or_default()
     }
 
-    #[zbus(property)]
-    async fn check_versions(&self) -> bool {
-        self.manager.check_versions()
-    }
-
     /// A release newer than the running service: its version and its page; both empty when
-    /// there is none, or the check is off.
+    /// there is none.
     #[zbus(property)]
     async fn newer_release(&self) -> (String, String) {
         self.manager.newer_release().map(|newer| (newer.version, newer.page)).unwrap_or_default()

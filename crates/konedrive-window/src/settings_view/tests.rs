@@ -98,9 +98,7 @@ fn settings_show_the_daemons_choices() {
     list.on_battery = "pause".into();
     let data = app_settings(&list, &DesktopSettings::default());
     assert_eq!(data.on_battery, 2);
-    assert!(data.check_versions && data.pause_on_metered && data.available, "the check is on until the service says");
-    list.check_versions = Some(false);
-    assert!(!app_settings(&list, &DesktopSettings::default()).check_versions);
+    assert!(data.pause_on_metered && data.available);
     list.on_battery = "odd".into();
     assert_eq!(app_settings(&list, &DesktopSettings::default()).on_battery, 0);
 

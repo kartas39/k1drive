@@ -110,7 +110,6 @@ pub enum Action {
     SetShowProgress(bool),
     SetShowInPlaces(bool),
     SetTrayPerAccount(bool),
-    SetCheckVersions(bool),
     SetPauseOnMetered(bool),
     SetOnBattery(usize),
     ChooseProxy(usize),
@@ -378,7 +377,6 @@ impl App {
         }
         commands.extend(self.notifier.observe(&self.list, now).into_iter().map(Command::Notify));
         self.tell_newer_release(&mut commands);
-        self.carry_check_off(&mut commands);
         self.track_jobs(None, now, &mut commands);
         self.settle(now, &mut commands);
         commands
@@ -754,10 +752,6 @@ impl App {
             Action::SetShowProgress(on) => self.save(&mut commands, |desktop| desktop.show_progress = on),
             Action::SetShowInPlaces(on) => self.save(&mut commands, |desktop| desktop.show_in_places = on),
             Action::SetTrayPerAccount(on) => self.save(&mut commands, |desktop| desktop.tray_per_account = on),
-            Action::SetCheckVersions(on) => {
-                let effects = self.list.set_check_versions(on);
-                self.list_effects(effects, &mut commands);
-            }
             Action::SetPauseOnMetered(on) => {
                 let effects = self.list.set_pause_on_metered(on);
                 self.list_effects(effects, &mut commands);
@@ -833,18 +827,6 @@ impl App {
         let version = version.clone();
         self.save(commands, |desktop| desktop.notified_release = version);
         commands.push(Command::Notify(notice));
-    }
-
-    /// The check turned off in konedriverc goes to the service once it says its own setting.
-    fn carry_check_off(&mut self, commands: &mut Vec<Command>) {
-        let (Some(old), Some(now)) = (self.desktop.old_check_versions, self.list.check_versions) else {
-            return;
-        };
-        if !old && now {
-            let effects = self.list.set_check_versions(false);
-            self.list_effects(effects, commands);
-        }
-        self.save(commands, |desktop| desktop.old_check_versions = None);
     }
 
     fn save(&mut self, commands: &mut Vec<Command>, change: impl FnOnce(&mut DesktopSettings)) {

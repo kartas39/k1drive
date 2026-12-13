@@ -275,14 +275,6 @@ impl ConfigStore {
         })
     }
 
-    /// `Accounts.SetCheckVersions`'s write.
-    pub fn set_check_versions(&self, on: bool) -> Result<(), ConfigError> {
-        self.update(|config| {
-            config.check_versions = Some(on);
-            Ok(())
-        })
-    }
-
     /// A read-only account with no folder and no drive yet, after every
     /// other, under a fresh id.
     pub fn add_account(&self, label: &str) -> Result<AccountConfig, ConfigError> {

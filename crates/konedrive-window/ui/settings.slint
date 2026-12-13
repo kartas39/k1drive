@@ -388,9 +388,9 @@ export component AccountSettingsPage inherits Rectangle {
     }
 }
 
-// The whole app's settings: start at login, download progress, Places, the tray icons, the
-// check for new versions, when every account pauses by itself (metered connections,
-// battery), the proxy, and Quit. Each account's own things are in its Account Settings.
+// The whole app's settings: start at login, download progress, Places, the tray icons, when
+// every account pauses by itself (metered connections, battery), the proxy, and Quit. Each
+// account's own things are in its Account Settings.
 export component SettingsPage inherits Rectangle {
     property <int> battery: Store.app-settings.on-battery;
     changed battery => {
@@ -449,17 +449,6 @@ export component SettingsPage inherits Rectangle {
                     checked: Store.app-settings.tray-per-account;
                     toggled(on) => {
                         Store.set-tray-per-account(on);
-                    }
-                }
-                FormSeparator { }
-                FormSwitchRow {
-                    text: "Check for new versions once a day";
-                    description: "KOneDrive asks GitHub for its latest release, and says when a newer one is out. Nothing is downloaded or installed.";
-                    checked: Store.app-settings.check-versions;
-                    // The service's setting, as the ones below.
-                    enabled: Store.app-settings.available;
-                    toggled(on) => {
-                        Store.set-check-versions(on);
                     }
                 }
             }

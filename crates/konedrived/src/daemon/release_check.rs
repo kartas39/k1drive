@@ -1,15 +1,15 @@
-//! The check for a newer release (`docs/design/accounts.md` §13): while it is on
-//! (`Accounts.CheckVersions`), GitHub's latest release of KOneDrive is asked once a day, and an
-//! hour later again when it did not answer ([`run`]), through the service's client and so
-//! through the proxy set. A release newer than the running service is `Accounts.NewerRelease`
-//! ([`newer`]); the window tells it, `konedrivectl status` says it.
+//! The check for a newer release (`docs/design/accounts.md` §13): GitHub's latest release of
+//! KOneDrive is asked once a day, and an hour later again when it did not answer ([`run`]),
+//! through the service's client and so through the proxy set. A release newer than the running
+//! service is `Accounts.NewerRelease` ([`newer`]); the window tells it, `konedrivectl status`
+//! says it.
 //!
 //! **State owned:** none; what was found is the accounts manager's.
 //!
 //! **Tested without the rest:**
 // test: githubs_answer_is_read
 // test: only_a_newer_release_is_said
-// test: github_is_asked_only_while_the_check_is_on
+// test: a_newer_release_found_is_said
 
 use std::time::Duration;
 
@@ -87,30 +87,16 @@ fn say(found: &watch::Sender<Option<NewerRelease>>, newer: Option<NewerRelease>)
     });
 }
 
-/// Asks `url` through `http` while `enabled` says so: once a day, an hour later after no
-/// answer, at once when turned on again. What it found for `running` goes to `found`, which is
-/// emptied while the check is off. Ends when `enabled` has no sender left.
-pub async fn run(url: Url, http: HttpClient, running: BuildVersion, mut enabled: watch::Receiver<bool>, found: watch::Sender<Option<NewerRelease>>) {
+/// Asks `url` through `http` at once, then once a day, and an hour later after no answer. What
+/// it found for `running` goes to `found`. Never ends by itself: its owner ends it.
+pub async fn run(url: Url, http: HttpClient, running: BuildVersion, found: watch::Sender<Option<NewerRelease>>) {
     loop {
-        while !*enabled.borrow_and_update() {
-            say(&found, None);
-            if enabled.changed().await.is_err() {
-                return;
-            }
-        }
         let answer = ask(&http, &url).await;
         let wait = if answer.is_some() { DAY } else { RETRY };
         if let Some(latest) = answer {
             say(&found, newer(running, latest));
         }
-        tokio::select! {
-            () = tokio::time::sleep(wait) => {}
-            changed = enabled.changed() => {
-                if changed.is_err() {
-                    return;
-                }
-            }
-        }
+        tokio::time::sleep(wait).await;
     }
 }
 

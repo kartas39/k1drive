@@ -203,12 +203,11 @@ path is refused under its field.
 warn when changes are unsent.
 
 **Versions.** The sidebar shows the window's version, and says to restart the service when the
-daemon's `Version` or `Commit` differ. The check for a new version is the daemon's
-([accounts.md](accounts.md) §13): Settings shows `Accounts.CheckVersions` and a change calls
-`SetCheckVersions`; the sidebar says `Accounts.NewerRelease`, and the window tells it once as a
-notification, keeping the version told in `NotifiedRelease`. `CheckForNewVersions`, where the
-window kept the setting in `konedriverc` before the daemon did, is taken out once the daemon says
-its own; turned off, it is given to the daemon first.
+daemon's `Version` or `Commit` differ. The check for a new version is the daemon's, and cannot be
+turned off ([accounts.md](accounts.md) §13): the sidebar says `Accounts.NewerRelease`, and the
+window tells it once as a notification, keeping the version told in `NotifiedRelease`.
+`CheckForNewVersions`, where the window kept the check turned off before, is taken out of
+`konedriverc` as the window starts.
 
 **The proxy.** Settings' Network group shows `Accounts.Proxy` and `ProxyAddress`, and a choice
 calls `SetProxy`. Manual with no address kept calls nothing: it stays shown with an empty field,

@@ -54,10 +54,6 @@ pub struct Config {
     /// one is given. Kept as written ([`Config::kept_proxy_address`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy_address: Option<String>,
-    /// Whether the service asks GitHub once a day for a newer release
-    /// (`docs/design/accounts.md` §13); `None` for yes ([`Config::check_versions`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub check_versions: Option<bool>,
     /// Every account, in the order it was added.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub accounts: Vec<AccountConfig>,
@@ -163,11 +159,6 @@ impl Config {
     pub fn kept_proxy_address(&self) -> Option<ProxyAddress> {
         self.proxy_address.as_deref().and_then(|text| ProxyAddress::parse(text).ok())
     }
-
-    /// `check_versions`, absent meaning yes.
-    pub fn check_versions(&self) -> bool {
-        self.check_versions.unwrap_or(true)
-    }
 }
 
 impl Default for Config {
@@ -180,7 +171,6 @@ impl Default for Config {
             on_battery: None,
             proxy: None,
             proxy_address: None,
-            check_versions: None,
             accounts: Vec::new(),
             transfers: None,
         }

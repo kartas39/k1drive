@@ -9,7 +9,8 @@ pub const SHOW_DOWNLOAD_PROGRESS: &str = "ShowDownloadProgress";
 pub const SHOW_IN_PLACES: &str = "ShowInPlaces";
 pub const START_AT_LOGIN: &str = "StartAtLogin";
 pub const NOTIFIED_RELEASE: &str = "NotifiedRelease";
-/// The check for a new version, turned off, as the window kept it before the service did.
+/// Where the window kept the check for a new version turned off, before the check became the
+/// service's and could no longer be turned off: taken out as the window starts.
 pub const CHECK_FOR_NEW_VERSIONS: &str = "CheckForNewVersions";
 
 const GROUP: &str = "[General]";

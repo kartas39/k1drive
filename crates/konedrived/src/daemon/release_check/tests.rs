@@ -27,10 +27,9 @@ fn only_a_newer_release_is_said() {
     assert_eq!(newer(running("0.2.4"), release("nightly")), None);
 }
 
-/// GitHub is asked only once the check is turned on, and what it found goes while the check
-/// is off.
+/// GitHub is asked at once, and the newer release it names is said.
 #[tokio::test]
-async fn github_is_asked_only_while_the_check_is_on() {
+async fn a_newer_release_found_is_said() {
     use wiremock::matchers::{method, path};
     let server = wiremock::MockServer::start().await;
     wiremock::Mock::given(method("GET"))
@@ -41,18 +40,10 @@ async fn github_is_asked_only_while_the_check_is_on() {
         .mount(&server)
         .await;
     let url = Url::parse(&format!("{}/releases/latest", server.uri())).unwrap();
-    let (enabled, receiver) = watch::channel(false);
     let (found, mut finding) = watch::channel(None);
-    let check = tokio::spawn(run(url, HttpClient::direct(), running("0.2.4"), receiver, found));
+    let check = tokio::spawn(run(url, HttpClient::direct(), running("0.2.4"), found));
 
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(server.received_requests().await.unwrap().is_empty());
-
-    enabled.send(true).unwrap();
     let said = tokio::time::timeout(Duration::from_secs(5), finding.wait_for(Option::is_some)).await.unwrap().unwrap().clone();
     assert_eq!(said, Some(NewerRelease { version: "0.2.5".into(), page: release("v0.2.5").page }));
-
-    enabled.send(false).unwrap();
-    tokio::time::timeout(Duration::from_secs(5), finding.wait_for(Option::is_none)).await.unwrap().unwrap();
     check.abort();
 }

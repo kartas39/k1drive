@@ -71,7 +71,6 @@ pub enum DaemonCall {
     SetPauseOnMetered(bool),
     SetOnBattery(String),
     SetProxy(String),
-    SetCheckVersions(bool),
     Remove(OwnedObjectPath),
 }
 
@@ -85,7 +84,7 @@ pub enum DaemonEvent {
     SignInFinished { number: u32, outcome: String, message: String, account: String },
     SignInStarted { attempt: u64, answer: Result<(u32, String), String> },
     SignInCancelled { number: u32, answer: Result<bool, String> },
-    /// `SetPauseOnMetered`, `SetOnBattery`, `SetProxy` or `SetCheckVersions` answered.
+    /// `SetPauseOnMetered`, `SetOnBattery` or `SetProxy` answered.
     SettingSet(Result<(), String>),
     Removed { path: OwnedObjectPath, answer: Result<(), String> },
 }
@@ -135,9 +134,6 @@ impl DaemonCall {
                 DaemonEvent::SettingSet(text(async { manager(limited).await?.set_on_battery(&choice).await }.await))
             }
             Self::SetProxy(proxy) => DaemonEvent::SettingSet(text(async { manager(limited).await?.set_proxy(&proxy).await }.await)),
-            Self::SetCheckVersions(on) => {
-                DaemonEvent::SettingSet(text(async { manager(limited).await?.set_check_versions(on).await }.await))
-            }
             Self::Remove(path) => {
                 let answer = text(async { manager(&connections.unlimited).await?.remove(&path.as_ref()).await }.await);
                 DaemonEvent::Removed { path, answer }
@@ -149,10 +145,7 @@ impl DaemonCall {
 impl Call {
     /// A change of a setting every account shares.
     fn is_setting(&self) -> bool {
-        matches!(
-            self,
-            Self::Daemon(DaemonCall::SetPauseOnMetered(_) | DaemonCall::SetOnBattery(_) | DaemonCall::SetProxy(_) | DaemonCall::SetCheckVersions(_))
-        )
+        matches!(self, Self::Daemon(DaemonCall::SetPauseOnMetered(_) | DaemonCall::SetOnBattery(_) | DaemonCall::SetProxy(_)))
     }
 
     /// Makes the call; what it answered.

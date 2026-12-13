@@ -8,7 +8,7 @@ use crate::account_connection::AccountEvent;
 use crate::account_record::{AccountRecord, Effects};
 use crate::app_registration::AppRegistration;
 use crate::daemon_connection::{Call, DaemonCall, DaemonEvent};
-use crate::properties::{get, take, Properties};
+use crate::properties::{take, Properties};
 use crate::sign_in_wait::{FailedSignIn, ServiceBuild, SignInEnd, SignInRequest, SignInStep, SignInWait};
 
 /// What a change of the list asks for.
@@ -67,8 +67,6 @@ pub struct AccountList {
     /// Manual was chosen with no address kept: Settings shows Manual and its empty field,
     /// whatever `proxy` says, until the service goes through an address given.
     pub manual_proxy_wanted: bool,
-    /// `Accounts.CheckVersions`; `None` until the service says.
-    pub check_versions: Option<bool>,
     /// `Accounts.NewerRelease`: a release newer than the service, its version and its page;
     /// both empty for none.
     pub newer_release: (String, String),
@@ -112,7 +110,6 @@ impl AccountList {
             proxy: "system".to_owned(),
             proxy_address: String::new(),
             manual_proxy_wanted: false,
-            check_versions: None,
             newer_release: Default::default(),
             last_error: String::new(),
             action_error: String::new(),
@@ -296,9 +293,6 @@ impl AccountList {
         if self.proxy == "manual" {
             self.manual_proxy_wanted = false;
         }
-        if let Some(on) = get(properties, "CheckVersions") {
-            self.check_versions = Some(on);
-        }
         take(properties, "NewerRelease", &mut self.newer_release);
         let mut list: Option<Vec<OwnedObjectPath>> = None;
         if let Some(value) = properties.get("List").and_then(|value| value.try_clone().ok()) {
@@ -443,11 +437,6 @@ impl AccountList {
     pub fn set_on_battery(&mut self, choice: &str) -> ListEffects {
         self.action_error.clear();
         ListEffects::call(DaemonCall::SetOnBattery(choice.to_owned()))
-    }
-
-    pub fn set_check_versions(&mut self, on: bool) -> ListEffects {
-        self.action_error.clear();
-        ListEffects::call(DaemonCall::SetCheckVersions(on))
     }
 
     /// `system`, `none` or `manual`, chosen in Settings. Manual with no address kept asks the

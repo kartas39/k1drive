@@ -262,7 +262,6 @@ export struct AppSettingsData {
     show-progress: bool,
     show-in-places: bool,
     tray-per-account: bool,
-    check-versions: bool,
     pause-on-metered: bool,
     // sync, power-saver, pause: 0, 1, 2.
     on-battery: int,
@@ -378,7 +377,6 @@ export global Store {
     callback set-show-progress(bool);
     callback set-show-in-places(bool);
     callback set-tray-per-account(bool);
-    callback set-check-versions(bool);
     callback set-pause-on-metered(bool);
     callback set-on-battery(int);
     callback choose-proxy(int);

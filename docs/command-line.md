@@ -142,13 +142,8 @@ supported. A change applies at once.
 
 ## New versions
 
-```
-konedrivectl settings check-versions [on | off]
-```
-
-The service asks GitHub once a day whether a new version of KOneDrive is out, unless this is
-turned off. Nothing is downloaded or installed. When one is out, `status` says so on a
-`Release:` line, with its page.
+The service asks GitHub once a day whether a new version of KOneDrive is out. Nothing is
+downloaded or installed. When one is out, `status` says so on a `Release:` line, with its page.
 
 ## Other
 
