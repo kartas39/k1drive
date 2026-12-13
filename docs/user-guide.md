@@ -315,9 +315,9 @@ open for writing goes up once the program closes it.
   this computer alone. [F303](limitations/F303.md)
 - **A file you moved or deleted while the service was stopped comes back.** Move and delete files
   while the service runs. [F298](limitations/F298.md)
-- **An edit made on another device just as you restore a version is not the file's content.** When
-  OneDrive keeps a version of each save, the edit is among the file's versions: restore it from
-  there. [F305](limitations/F305.md)
+- **An edit made on another device, or saved here, just as you restore a version is not the file's
+  content.** When OneDrive keeps a version of each save, the edit is among the file's versions:
+  restore it from there. [F305](limitations/F305.md)
 
 ## Troubleshooting
 
