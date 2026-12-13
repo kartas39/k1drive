@@ -134,6 +134,12 @@ survive a crash before its request, sends with no lock held, and commits under t
 | `SendFileRemoval` | `DELETE /items/{id}` | `If-Match` |
 | `SendDirectoryRemoval` | `DELETE /items/{id}` | none |
 
+A restore of a revision is not a step: the user asks for it (`Files.RestoreRevision`,
+[desktop.md](desktop.md) §2.3). It is `POST /items/{id}/versions/{revision}/restoreVersion` with no
+body, guarded by `If-Match` with the eTag read just before it. It is not sent while §6.1 holds
+sending, but for no answer from Microsoft and a first read of OneDrive not ended yet. The file here
+follows at the next sync.
+
 A new empty file's `PUT` carries `conflictBehavior=fail` in its URL, because a `PUT` replaces by
 default. Times are sent in whole seconds. An upload URL is a credential for its file: requests to
 it never carry the account's token, and it is never logged (`konedrive-graph/src/drive/write.rs`,
@@ -455,6 +461,7 @@ What the code relies on, and the check of §8.1 that tests it:
 | a token refreshed after switching to read-only cannot write | "the token exported after the switch back" |
 | the delta listing returns `konedrived`'s own changes with their eTags | "delta returns the run's own changes" |
 | an open session holds its name; cancelling frees it | `--only placeholders` |
+| a restore of a revision with a stale eTag gets `412`; one with the current eTag changes the cTag and comes back in delta | "a revision is restored under its eTag" (`--only revisions`) |
 
 Also measured: a personal drive refuses `fileSize` in a session request
 ([F39](../limitations/F39.md)); OneDrive takes 250 GiB in one file; it moves an eTag without a
@@ -468,6 +475,7 @@ From [`../limitations/`](../limitations/README.md):
 - A session request carries no size ([F39](../limitations/F39.md)).
 - An open session holds its name ([F172](../limitations/F172.md)).
 - No local trash, and no confirmation of a removal ([F302](../limitations/F302.md)).
+- A restore of a revision is guarded by the eTag read just before it ([F305](../limitations/F305.md)).
 - A directory holding what the folder cannot show cannot be removed here
   ([F299](../limitations/F299.md)), nor that item's name used ([F304](../limitations/F304.md)).
 - A change made while `konedrived` is not running is never a move or a removal in OneDrive

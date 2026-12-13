@@ -82,6 +82,14 @@ exceptions: `ItemState` answers `not-managed`, and `Menu` leaves the path out.
 `Files.Menu` decides in one place what the calls behind it would do (`account_folder/menu.rs`). It
 changes nothing, opens no file, and never waits for the store's writer.
 
+`Files.Revisions` asks OneDrive for the revisions it keeps of one file, newest first, and the
+file's eTag now; nothing of the file here is read. `Files.RestoreRevision` names that eTag: the
+daemon reads the eTag again, then sends one `restoreVersion` guarded by it
+(`account_folder/file_revisions.rs`). Before anything is sent, `decide_restore` refuses what holds
+every write to OneDrive ([writes.md](writes.md) §6.1), a read-only folder, a file open for writing
+and a file changed here and not uploaded. The file here follows at the next sync. A change in
+OneDrive between that read and the restore is [F305](../limitations/F305.md).
+
 ### 2.4 Errors
 
 A refusal is an error name under `org.konedrive.Error` (`konedrive_dbus::Refusal`). The mapping is
@@ -100,7 +108,13 @@ A refusal is an error name under `org.konedrive.Error` (`konedrive_dbus::Refusal
 | `Unreachable` | OneDrive did not answer |
 | `NoConflict` | The path names no conflict |
 | `WritesNotAllowed`, `ModeNotGranted` | The token export's refusals (§2.5) |
+| `ItemChanged` | The file changed in OneDrive since its revisions were read, or is gone there |
+| `Paused`, `Throttled` | The sync is paused, or OneDrive asked the account to wait |
 | `Failed` | Anything else |
+
+`RestoreRevision` is also refused `ModeNotGranted` in a read-only account, `InUse` for a file open
+for writing and `ModifiedLocally` for a file changed here and not uploaded. A download (`Hydrate`)
+OneDrive asks to wait is refused `Throttled`.
 
 A bad argument is refused with the bus's `InvalidArgs`. A call `Accounts` or `Account` cannot make
 now gets the bus's `Failed`. `SetMode` and `TokenExport` refuse under the names above instead:
@@ -374,8 +388,8 @@ show as downloaded.
 
 ### 11.2 The context menu
 
-The action plugin adds "Always Keep on This Device", "Free Up Space" and "Open in OneDrive"
-([pinning.md](pinning.md) §4).
+The action plugin adds "Always Keep on This Device", "Free Up Space", "Open in OneDrive"
+([pinning.md](pinning.md) §4) and "Revision History…".
 
 **The daemon decides.** For a selection inside a folder, the plugin makes one `Files.Menu` call
 and sets each entry from the answer. Elsewhere it makes no call.
@@ -390,6 +404,11 @@ know hides the entry.
 **An entry's action** calls `Pin`, `Unpin` or `FreeUp` with the answer's paths, with no timeout,
 since downloads can take minutes. A click starts the daemon if it stopped. "Open in OneDrive"
 calls `WebUrl` and opens only an `https` address. Refusals use the catalogue's words.
+
+**"Revision History…"** is offered for one file. It opens a dialog of the file's revisions
+(`Revisions`), the current one first. Restore asks first, then calls `RestoreRevision` with the
+eTag the revisions were read with; it is never offered for the current revision. Once OneDrive
+has restored it, the dialog reads the revisions again. A refusal is said in the dialog.
 
 ## 12. Known limits
 
