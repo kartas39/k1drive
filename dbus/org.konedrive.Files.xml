@@ -90,9 +90,9 @@
     <!-- "Revision History…": the revisions OneDrive keeps of the file at the
          path, newest first (the first is its current content), and the
          file's eTag in OneDrive now, which RestoreRevision names. Each
-         revision is its id ("3.0"), when it was saved (ISO 8601, UTC; empty
-         when not said), who saved it (empty when not said) and its size in
-         bytes (-1 when not said). The path is opened as Pin opens it
+         revision is its id ("3.0"), when it was saved (Unix seconds; 0 when
+         not said), who saved it (empty when not said) and its size in bytes
+         (-1 when not said). The path is opened as Pin opens it
          (nothing is downloaded), and OneDrive is asked: two reads at least,
          with the client's usual retries. Nothing is changed.
          Refused OutsideRoot for a path in no account's folder, NotManaged
@@ -104,7 +104,7 @@
     <method name="Revisions">
       <arg name="path" type="s" direction="in"/>
       <arg name="etag" type="s" direction="out"/>
-      <arg name="revisions" type="a(sssx)" direction="out"/>
+      <arg name="revisions" type="a(sxsx)" direction="out"/>
     </method>
     <!-- Restore in "Revision History…": makes the revision the current
          content of the file at the path in OneDrive, and OneDrive keeps the

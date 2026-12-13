@@ -1,4 +1,4 @@
-use konedrive_dbus::rows::{Conflict, Freed, FreedSpace};
+use konedrive_dbus::rows::{Conflict, FileRevision, Freed, FreedSpace};
 use konedrive_dbus::Refusal;
 
 use super::formats::{human_bytes, local_time};
@@ -43,6 +43,81 @@ pub fn free_up_text(freed: &FreedSpace) -> String {
         return "Nothing was downloaded, so there was nothing to free up.".to_owned();
     }
     format!("Freed {files} {} ({}).", if files == 1 { "file" } else { "files" }, human_bytes(bytes))
+}
+
+/// `sync revisions`: a file's revisions, newest first, one a line in aligned columns; the
+/// first is its current content, and is marked so. What OneDrive did not say is "—"; a
+/// name is printed on its line whatever it holds.
+pub fn revisions_text(revisions: &[FileRevision]) -> String {
+    if revisions.is_empty() {
+        return "OneDrive keeps no revisions of this file.\n".to_owned();
+    }
+    const MISSING: &str = "—";
+    let one_line = |name: &str| name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
+    let mut rows = vec![["Revision".to_owned(), "Modified".to_owned(), "Modified by".to_owned(), "Bytes".to_owned(), String::new()]];
+    for (at, FileRevision { id, modified_at, modified_by, size }) in revisions.iter().enumerate() {
+        rows.push([
+            one_line(id),
+            if *modified_at == 0 { MISSING.to_owned() } else { local_time(*modified_at) },
+            if modified_by.is_empty() { MISSING.to_owned() } else { one_line(modified_by) },
+            if *size < 0 { MISSING.to_owned() } else { size.to_string() },
+            if at == 0 { "current".to_owned() } else { String::new() },
+        ]);
+    }
+    let width = |column: usize| rows.iter().map(|row| row[column].chars().count()).max().unwrap_or(0);
+    let widths = [width(0), width(1), width(2), width(3)];
+    let mut out = String::new();
+    for row in &rows {
+        let mut line = String::new();
+        for (column, cell) in row.iter().enumerate().take(3) {
+            line.push_str(&format!("{cell:<0$}  ", widths[column]));
+        }
+        line.push_str(&format!("{:>1$}  {2}", row[3], widths[3], row[4]));
+        out.push_str(line.trim_end());
+        out.push('\n');
+    }
+    out
+}
+
+/// What `sync restore-revision` was given against the revisions the file has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevisionChoice {
+    /// An earlier revision: it is restored, once the question is answered.
+    Earlier,
+    /// The first: the file's content already.
+    Current,
+    /// None of them: the command line has to change.
+    NotListed,
+}
+
+/// Whether `id` names one of `revisions` (newest first), and which. Pure.
+pub fn decide_revision_choice(revisions: &[FileRevision], id: &str) -> RevisionChoice {
+    match revisions.iter().position(|revision| revision.id == id) {
+        Some(0) => RevisionChoice::Current,
+        Some(_) => RevisionChoice::Earlier,
+        None => RevisionChoice::NotListed,
+    }
+}
+
+/// `sync restore-revision` of an id that is no revision of the file, or of its current one.
+pub fn revision_choice_text(choice: RevisionChoice, path: &str, id: &str) -> Option<String> {
+    match choice {
+        RevisionChoice::Earlier => None,
+        RevisionChoice::Current => Some(format!("revision {id} is the current content of {path} already, so there is nothing to restore")),
+        RevisionChoice::NotListed => {
+            Some(format!("{path} has no revision {id} in OneDrive. `konedrivectl sync revisions` with the file lists those it has"))
+        }
+    }
+}
+
+/// The question `sync restore-revision` asks before it restores.
+pub fn restore_question(path: &str, id: &str) -> String {
+    format!("Make revision {id} the current content of {path} in OneDrive? The current content stays among its revisions. [y/N] ")
+}
+
+/// `sync restore-revision`, done.
+pub fn restored_text(path: &str, id: &str) -> String {
+    format!("Revision {id} is now the current content of {path} in OneDrive. The file here follows at the next sync.")
 }
 
 /// `sync hydrate`, done.

@@ -363,6 +363,20 @@ pub(crate) enum PathCmd {
         #[arg(long)]
         print: bool,
     },
+    /// List the revisions OneDrive keeps of a file, newest first: the first is its current
+    /// content. The path decides the account
+    Revisions { path: String },
+    /// Make an earlier revision of a file its current content in OneDrive, where the
+    /// content it replaces stays among its revisions; the file here follows at the next
+    /// sync. Asks first. The path decides the account
+    RestoreRevision {
+        path: String,
+        /// The revision, as `sync revisions` shows it
+        revision: String,
+        /// Do not ask: restore it
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]

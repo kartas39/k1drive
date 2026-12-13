@@ -123,8 +123,8 @@ pub struct Freed {
 pub struct FileRevision {
     /// OneDrive's id of the revision ("3.0"): what `Files.RestoreRevision` names.
     pub id: String,
-    /// When it was saved, as OneDrive writes it (ISO 8601, UTC); empty when not said.
-    pub modified_at: String,
+    /// When it was saved, in Unix seconds; 0 when not said.
+    pub modified_at: i64,
     /// Who saved it; empty when not said.
     pub modified_by: String,
     /// Its size in bytes; -1 when not said.

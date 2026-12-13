@@ -5,7 +5,8 @@
 //! one written for whichever action was refused that way first. A refusal added to the
 //! enum does not compile here until [`shared`] and every group say what they print for it.
 //!
-//! The operations on a file that Dolphin's menu has too (`pin`, `unpin`, `free`, `open`)
+//! The operations on a file that Dolphin's menu has too (`pin`, `unpin`, `free`, `open`,
+//! `revisions`, `restore-revision`)
 //! are not written here: their sentences are the catalogue's (`konedrive-text`, its
 //! `files`), printed as they are written there, and [`shared`] takes from it the
 //! sentences it has in common with them. Only where the catalogue has none for the
@@ -54,6 +55,8 @@ impl Told<'_> {
             SyncAction::Unpin(_) => Some(Operation::Unpin),
             SyncAction::Free(_) => Some(Operation::FreeUp),
             SyncAction::Open(_) => Some(Operation::OpenOnline),
+            SyncAction::Revisions(_) => Some(Operation::RevisionHistory),
+            SyncAction::RestoreRevision(_) => Some(Operation::RestoreRevision),
             _ => None,
         }
     }
@@ -92,7 +95,8 @@ enum Group {
     Hydrate,
     Dehydrate,
     FreeUpSpace,
-    /// `pin`, `unpin`, `free`, `open`: what Dolphin's menu has too.
+    /// `pin`, `unpin`, `free`, `open`, `revisions`, `restore-revision`: what Dolphin's menu
+    /// has too.
     FileOperation(Operation),
     /// What reads or steers the upload queue: `upload-queue`, `pause`, `resume`, `ignore`,
     /// `not-uploaded`, the large delete.
@@ -117,6 +121,8 @@ fn group(action: SyncAction<'_>) -> Group {
         Unpin(_) => Group::FileOperation(Operation::Unpin),
         Free(_) => Group::FileOperation(Operation::FreeUp),
         Open(_) => Group::FileOperation(Operation::OpenOnline),
+        Revisions(_) => Group::FileOperation(Operation::RevisionHistory),
+        RestoreRevision(_) => Group::FileOperation(Operation::RestoreRevision),
         UploadQueue | Pause | Resume | Ignore | NotUploaded => Group::Uploads,
         Settings | Anyway => Group::Settings,
         Skipped | Activity | Conflicts | Dismiss(_) => Group::Lists,

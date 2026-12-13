@@ -38,7 +38,7 @@ async fn revisions_follow_graph_pages_in_order_and_allow_missing_metadata() {
         [
             FileRevision {
                 id: "2.0".into(),
-                modified_at: Some("2026-03-01T10:00:00Z".into()),
+                modified_at: Some(1_772_359_200),
                 modified_by: Some("Excel".into()),
                 size: Some(20),
             },

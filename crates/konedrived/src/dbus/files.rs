@@ -142,11 +142,11 @@ impl Files {
     }
 }
 
-/// A revision as the bus carries it: what OneDrive did not say is empty, a size -1.
+/// A revision as the bus carries it: a time OneDrive did not say is 0, a name empty, a size -1.
 fn revision_row(revision: konedrive_graph::drive::FileRevision) -> FileRevision {
     FileRevision {
         id: revision.id,
-        modified_at: revision.modified_at.unwrap_or_default(),
+        modified_at: revision.modified_at.unwrap_or(0),
         modified_by: revision.modified_by.unwrap_or_default(),
         size: revision.size.and_then(|size| i64::try_from(size).ok()).unwrap_or(-1),
     }

@@ -18,6 +18,7 @@ use std::collections::HashSet;
 use reqwest::header;
 use serde::Deserialize;
 
+use super::item::parse_graph_time;
 use super::send::{Auth, Throttle};
 use super::write::{done, WriteError};
 use super::{DriveClient, DriveError};
@@ -27,8 +28,9 @@ use super::{DriveClient, DriveError};
 pub struct FileRevision {
     /// OneDrive's id of the revision ("3.0"): what a restore names.
     pub id: String,
-    /// When the revision was saved, as Graph writes it (ISO 8601, UTC).
-    pub modified_at: Option<String>,
+    /// When the revision was saved, in Unix seconds; `None` when Graph said nothing it
+    /// could be read from.
+    pub modified_at: Option<i64>,
     /// Who saved it: the user's, else the application's, else the device's display name.
     pub modified_by: Option<String>,
     /// Its size in bytes.
@@ -67,7 +69,8 @@ impl From<GraphRevision> for FileRevision {
                 .filter_map(|identity| identity.display_name)
                 .find(|name| !name.is_empty())
         });
-        FileRevision { id: revision.id, modified_at: revision.last_modified_date_time, modified_by, size: revision.size }
+        let modified_at = revision.last_modified_date_time.as_deref().and_then(parse_graph_time);
+        FileRevision { id: revision.id, modified_at, modified_by, size: revision.size }
     }
 }
 
