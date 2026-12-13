@@ -9,7 +9,6 @@
 #include "filestate.h"
 #include "generated/refusaltexts.h"
 #include "syncclient.h"
-#include "versiondialog.h"
 
 #include <KAbstractFileItemActionPlugin>
 #include <KFileItem>
@@ -49,7 +48,6 @@ public:
     ~KonedriveActionPlugin() override
     {
         discardPreviousMenu();
-        delete m_versionDialog.data();
     }
 
     QList<QAction *> actions(const KFileItemListProperties &fileItemInfos, QWidget *parentWidget) override
@@ -117,25 +115,6 @@ public:
             }
         });
 
-        menu->versionHistory = new QAction(QIcon::fromTheme(QStringLiteral("document-open-recent")), i18nc("@action:inmenu", "Version History"), parentWidget);
-        menu->versionHistory->setObjectName(QStringLiteral("konedrive_version_history"));
-        menu->versionHistory->setEnabled(false);
-        connect(menu->versionHistory, &QAction::triggered, menu, [this, menu, parent = QPointer<QWidget>(parentWidget)]() {
-            if (menu->versionHistoryPath.isEmpty()) {
-                return;
-            }
-            if (m_versionDialog && m_versionDialog->path() == menu->versionHistoryPath) {
-                m_versionDialog->raise();
-                m_versionDialog->activateWindow();
-                return;
-            }
-            if (m_versionDialog) {
-                m_versionDialog->close();
-            }
-            m_versionDialog = new konedrive::VersionDialog(*m_client, menu->versionHistoryPath, parent.data());
-            m_versionDialog->show();
-        });
-
         menu->end = new QAction(parentWidget);
         menu->end->setSeparator(true);
         menu->end->setObjectName(QStringLiteral("konedrive_section_end"));
@@ -147,7 +126,7 @@ public:
             menu->show(answer.value_or(konedrive::MenuAnswer()));
         });
 
-        return {menu->heading, menu->alwaysKeep, menu->freeUp, menu->openOnline, menu->versionHistory, menu->end};
+        return {menu->heading, menu->alwaysKeep, menu->freeUp, menu->openOnline, menu->end};
     }
 
 private:
@@ -167,14 +146,12 @@ private:
         QPointer<QAction> alwaysKeep;
         QPointer<QAction> freeUp;
         QPointer<QAction> openOnline;
-        QPointer<QAction> versionHistory;
         QPointer<QAction> end;
         /// What Pin(), Unpin() or FreeUp() is called with: empty until the
         /// daemon has answered, so that a waiting entry asks for nothing.
         QStringList paths;
         /// What WebUrl() is called with; empty until then, too.
         QString openOnlinePath;
-        QString versionHistoryPath;
 
         /// Sets every entry that is still there from `answer`.
         void show(const konedrive::MenuAnswer &answer)
@@ -184,7 +161,6 @@ private:
             using Why = konedrive::MenuAnswer::FreeUpWhy;
             paths = answer.paths;
             openOnlinePath = answer.openOnlinePath;
-            versionHistoryPath = answer.versionHistoryPath;
 
             if (alwaysKeep) {
                 alwaysKeep->setVisible(answer.alwaysKeep != Keep::Hidden);
@@ -209,12 +185,8 @@ private:
                     openOnline->setToolTip(konedrive::notInOneDriveToolTip());
                 }
             }
-            if (versionHistory) {
-                versionHistory->setVisible(!versionHistoryPath.isEmpty());
-                versionHistory->setEnabled(!versionHistoryPath.isEmpty());
-            }
             // With nothing offered the section goes too.
-            const bool any = answer.alwaysKeep != Keep::Hidden || answer.freeUp != Offer::Hidden || answer.openOnline != Offer::Hidden || !versionHistoryPath.isEmpty();
+            const bool any = answer.alwaysKeep != Keep::Hidden || answer.freeUp != Offer::Hidden || answer.openOnline != Offer::Hidden;
             if (end) {
                 end->setVisible(any);
             }
@@ -227,7 +199,7 @@ private:
         /// The actions go with the menu they were made for.
         ~Menu() override
         {
-            for (const QPointer<QAction> &action : {heading, alwaysKeep, freeUp, openOnline, versionHistory, end}) {
+            for (const QPointer<QAction> &action : {heading, alwaysKeep, freeUp, openOnline, end}) {
                 delete action.data();
             }
         }
@@ -240,7 +212,6 @@ private:
 
     konedrive::SyncClient *m_client;
     QPointer<Menu> m_menu;
-    QPointer<konedrive::VersionDialog> m_versionDialog;
 };
 
 K_PLUGIN_CLASS_WITH_JSON(KonedriveActionPlugin, "konedriveactions.json")
