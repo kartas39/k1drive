@@ -138,7 +138,7 @@ const OUTSIDE: Sentence = Each {
 const NOT_ALLOWED_KEPT: Sentence = Desktop("Could not change what is kept on this device: {detail}");
 
 /// Every name of [`Refusal`], in its order.
-pub static REFUSALS: [RefusalText; 27] = [
+pub static REFUSALS: [RefusalText; 30] = [
     as_failed(Refusal::NotEmpty),
     as_failed(Refusal::Unsupported),
     every_listed(
@@ -266,6 +266,9 @@ pub static REFUSALS: [RefusalText; 27] = [
     as_failed(Refusal::Failed),
     as_failed(Refusal::WritesNotAllowed),
     as_failed(Refusal::ModeNotGranted),
+    as_failed(Refusal::ItemChanged),
+    as_failed(Refusal::Paused),
+    as_failed(Refusal::Throttled),
     as_failed(Refusal::InvalidArgs),
     as_failed(Refusal::BusFailed),
     as_failed(Refusal::UnknownObject),

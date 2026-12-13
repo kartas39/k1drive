@@ -4,6 +4,7 @@
 //! account; the list of them is the daemon's, in `registry.rs`.
 
 pub(crate) mod bring_up;
+pub(crate) mod file_revisions;
 mod folder;
 pub(crate) mod free_up;
 pub(crate) mod hydrate;
@@ -91,10 +92,19 @@ pub enum SyncError {
     /// §4.1): the message names it.
     #[error("{0} is not uploaded yet, so freeing it up would lose the changes made here")]
     NotUploaded(String),
-    /// `WebUrl` of a file or folder that carries no item id: OneDrive does not
-    /// have it yet, so it has no page there. `Files` answers it `NotUploaded`.
-    #[error("{0} is not uploaded yet, so it has no page in OneDrive")]
+    /// `WebUrl` or `Revisions` of a file or folder that carries no item id: OneDrive does
+    /// not have it yet, so it has no page and no revisions there. `Files` answers it
+    /// `NotUploaded`.
+    #[error("{0} is not uploaded yet, so OneDrive does not have it")]
     NotInOneDrive(String),
+    /// `RestoreRevision` of a file that is not what was read of it: it changed in OneDrive,
+    /// or is gone from there, since. The sentence says which.
+    #[error("{0}")]
+    ItemChanged(String),
+    /// A restore of a revision that may not be sent now, and why
+    /// ([`file_revisions::decide_restore`]).
+    #[error("{0}")]
+    RestoreRefused(file_revisions::RestoreRefusal),
     /// OneDrive did not answer (`WebUrl`): no network, Graph kept refusing, the
     /// secret storage is locked, or the answer could not be read. The message
     /// is that cause alone; the clients put their own sentence in front of it.
@@ -118,8 +128,8 @@ pub enum SyncError {
     #[error("{0}")]
     HeldBack(String),
     /// OneDrive asked the account to wait (`429` or `503` with a `Retry-After`), and a
-    /// download was asked for meanwhile (`Files.Hydrate`): the sentence, with the seconds
-    /// left.
+    /// download was asked for meanwhile (`Files.Hydrate`), or it answered a restore of a
+    /// revision so (`Files.RestoreRevision`): the sentence, with the seconds left.
     #[error("{0}")]
     Throttled(String),
     /// `Accounts.Remove` is taking the account away.

@@ -248,6 +248,9 @@ fn shared(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::UnknownMethod
         | Refusal::UnknownInterface
         | Refusal::Internal
+        | Refusal::ItemChanged
+        | Refusal::Paused
+        | Refusal::Throttled
         | Refusal::Other(_) => failed(told),
     }
 }
@@ -282,6 +285,9 @@ fn forget(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::UnknownInterface
         | Refusal::NotUp
         | Refusal::Internal
+        | Refusal::ItemChanged
+        | Refusal::Paused
+        | Refusal::Throttled
         | Refusal::Other(_) => shared(told, refusal),
     }
 }
@@ -320,6 +326,9 @@ fn remove(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::UnknownInterface
         | Refusal::NotUp
         | Refusal::Internal
+        | Refusal::ItemChanged
+        | Refusal::Paused
+        | Refusal::Throttled
         | Refusal::Other(_) => shared(told, refusal),
     }
 }
@@ -356,6 +365,9 @@ fn refresh(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::UnknownInterface
         | Refusal::NotUp
         | Refusal::Internal
+        | Refusal::ItemChanged
+        | Refusal::Paused
+        | Refusal::Throttled
         | Refusal::Other(_) => shared(told, refusal),
     }
 }
@@ -394,6 +406,9 @@ fn hydrate(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::UnknownInterface
         | Refusal::NotUp
         | Refusal::Internal
+        | Refusal::ItemChanged
+        | Refusal::Paused
+        | Refusal::Throttled
         | Refusal::Other(_) => shared(told, refusal),
     }
 }
@@ -428,6 +443,9 @@ fn dehydrate(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::UnknownInterface
         | Refusal::NotUp
         | Refusal::Internal
+        | Refusal::ItemChanged
+        | Refusal::Paused
+        | Refusal::Throttled
         | Refusal::Other(_) => shared(told, refusal),
     }
 }
@@ -462,6 +480,9 @@ fn free_up_space(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::UnknownInterface
         | Refusal::NotUp
         | Refusal::Internal
+        | Refusal::ItemChanged
+        | Refusal::Paused
+        | Refusal::Throttled
         | Refusal::Other(_) => shared(told, refusal),
     }
 }
@@ -505,6 +526,9 @@ fn uploads(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::UnknownInterface
         | Refusal::NotUp
         | Refusal::Internal
+        | Refusal::ItemChanged
+        | Refusal::Paused
+        | Refusal::Throttled
         | Refusal::Other(_) => shared(told, refusal),
     }
 }
@@ -539,6 +563,9 @@ fn settings(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::UnknownInterface
         | Refusal::NotUp
         | Refusal::Internal
+        | Refusal::ItemChanged
+        | Refusal::Paused
+        | Refusal::Throttled
         | Refusal::Other(_) => shared(told, refusal),
     }
 }
