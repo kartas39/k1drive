@@ -1,6 +1,7 @@
 use konedrive_dbus::testing::TestBus;
 
 use super::*;
+use crate::proxy_setting::{ProxyAddress, ProxyLogin};
 use crate::testing::TestPortal;
 
 fn url(text: &str) -> Url {
@@ -8,7 +9,7 @@ fn url(text: &str) -> Url {
 }
 
 fn through(text: &str) -> HostProxy {
-    HostProxy::Through(ProxyAddress::parse(text).unwrap())
+    HostProxy::Through(ProxyAddress::parse(text).unwrap().into())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -89,7 +90,7 @@ async fn no_proxy_and_manual_never_ask_the_system() {
     let resolver = ProxyResolver::new(ProxySetting::NoProxy, Some(bus.connect().await), environment);
 
     assert_eq!(resolver.proxy_for(&url("https://graph.example/")).await, HostProxy::Direct);
-    let manual = ProxyAddress::parse("https://mine.example:443").unwrap();
+    let manual = ProxyServer { address: ProxyAddress::parse("https://mine.example:443").unwrap(), login: Some(ProxyLogin::new("ann", "secret")) };
     resolver.set_setting(ProxySetting::Manual(manual.clone()));
     assert_eq!(resolver.proxy_for(&url("https://graph.example/")).await, HostProxy::Through(manual));
     assert!(portal.asked().is_empty());
@@ -98,10 +99,15 @@ async fn no_proxy_and_manual_never_ask_the_system() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_unusable_system_proxy_is_gone_around() {
     let bus = TestBus::start();
-    let portal = TestPortal::default().answering("https://graph.example:443/", &["socks4://old.example:1080"]);
+    let portal = TestPortal::default()
+        .answering("https://graph.example:443/", &["socks4://old.example:1080"])
+        .answering("https://files.example:443/", &["http://ann:secret@proxy.example:3128"]);
     let _served = portal.serve(bus.address()).await;
     let resolver = ProxyResolver::new(ProxySetting::System, Some(bus.connect().await), ProxyEnvironment::default());
     assert_eq!(resolver.proxy_for(&url("https://graph.example/")).await, HostProxy::Direct);
+    // One with a login is not gone around: it is used with it.
+    let logged_in = ProxyServer { address: ProxyAddress::parse("http://proxy.example:3128").unwrap(), login: Some(ProxyLogin::new("ann", "secret")) };
+    assert_eq!(resolver.proxy_for(&url("https://files.example/")).await, HostProxy::Through(logged_in));
 }
 
 #[tokio::test]

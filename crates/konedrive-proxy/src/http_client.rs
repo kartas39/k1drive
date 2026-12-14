@@ -19,6 +19,7 @@
 // test: a_request_goes_through_a_manual_http_proxy
 // test: an_https_url_is_tunnelled_with_connect
 // test: a_request_goes_through_a_socks5_proxy
+// test: a_proxy_that_asks_for_a_login_is_given_it
 // test: under_the_systems_settings_each_host_goes_its_own_way
 // test: a_change_of_the_setting_takes_the_next_request_the_new_way
 // test: a_redirect_comes_back_as_it_is
@@ -100,7 +101,13 @@ fn build(user_agent: &str, proxy: &HostProxy) -> reqwest::Result<reqwest::Client
         .redirect(reqwest::redirect::Policy::none());
     let builder = match proxy {
         HostProxy::Direct => builder.no_proxy(),
-        HostProxy::Through(address) => builder.proxy(reqwest::Proxy::all(address.proxy_url())?),
+        HostProxy::Through(server) => {
+            let proxy = reqwest::Proxy::all(server.address.proxy_url())?;
+            builder.proxy(match &server.login {
+                Some(login) => proxy.basic_auth(login.user(), login.password()),
+                None => proxy,
+            })
+        }
     };
     builder.build()
 }

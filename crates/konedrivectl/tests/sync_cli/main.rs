@@ -23,7 +23,7 @@ mod token_export;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{err_text, out_text, run};
+use common::{command, err_text, out_text, run};
 use konedrive_dbus::accounts::FolderProxies;
 use konedrive_dbus::testing::TestBus;
 use konedrive_proxy::http_client::HttpClient;

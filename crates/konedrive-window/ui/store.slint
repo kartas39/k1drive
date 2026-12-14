@@ -264,10 +264,18 @@ export struct AppSettingsData {
     pause-on-metered: bool,
     // sync, power-saver, pause: 0, 1, 2.
     on-battery: int,
-    // system, none, manual: 0, 1, 2; manual too while it waits for an address.
+    // system, none, manual: 0, 1, 2; manual too while the manual proxy is edited.
     proxy: int,
     // The manual proxy's address kept; empty for none.
     proxy-address: string,
+    // The user name it is logged in with; empty for none.
+    proxy-user-name: string,
+    // The manual proxy is being edited: its fields take input.
+    proxy-editing: bool,
+    // Its Save waits for the service's answer.
+    proxy-saving: bool,
+    // Why the service refused its last Save; empty for none.
+    proxy-refusal: string,
 }
 
 export struct SignInData {
@@ -379,7 +387,10 @@ export global Store {
     callback set-pause-on-metered(bool);
     callback set-on-battery(int);
     callback choose-proxy(int);
-    callback give-proxy-address(string);
+    callback edit-manual-proxy();
+    // The address, the user name and the password as typed.
+    callback save-manual-proxy(string, string, string);
+    callback cancel-manual-proxy();
     callback quit();
 
     // Adding an account.

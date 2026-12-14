@@ -2,9 +2,10 @@
 //! choice, and for the system's settings what the system said for the URL's host.
 //!
 //! **State owned:**
-//! - the choice ([`ProxySetting`]), changed by [`ProxyResolver::set_setting`] alone: in the
-//!   service when `Accounts.SetProxy` has written it, in the window when the service says it
-//!   changed. Whoever must act at a change follows [`ProxyResolver::changes`];
+//! - the choice ([`ProxySetting`]), changed by [`ProxyResolver::set_setting`] alone, when
+//!   `Accounts.SetProxy` or `Accounts.SetManualProxy` has written it, and when the manual
+//!   proxy's password comes from the wallet. Whoever must act at a change follows
+//!   [`ProxyResolver::changes`];
 //! - what the system said for each scheme, host and port, kept for [`KEPT_FOR`], and
 //!   forgotten at every change of the choice; an answer asked for under an earlier choice is
 //!   not kept;
@@ -38,7 +39,7 @@ use url::Url;
 
 use crate::lock;
 use crate::portal::{ask_portal, PortalTrouble};
-use crate::proxy_setting::{ProxyAddress, ProxySetting};
+use crate::proxy_setting::{ProxyServer, ProxySetting};
 use crate::system_proxy::{environment_proxy, portal_proxy, ProxyEnvironment, SystemProxy};
 
 /// How long what the system said for a host is kept: a change of the system's settings is
@@ -50,11 +51,11 @@ pub const KEPT_FOR: Duration = Duration::from_secs(60);
 pub enum HostProxy {
     /// Straight to the host.
     Direct,
-    /// Through this proxy.
-    Through(ProxyAddress),
+    /// Through this proxy, with its login.
+    Through(ProxyServer),
 }
 
-/// The choice, and what the system said lately. One for the service, one for the window.
+/// The choice, and what the system said lately: the service's one.
 pub struct ProxyResolver {
     setting: watch::Sender<ProxySetting>,
     /// The session bus, where the portal is; none where there is no session bus.
@@ -133,7 +134,7 @@ impl ProxyResolver {
     pub async fn proxy_for(&self, url: &Url) -> HostProxy {
         match self.setting() {
             ProxySetting::NoProxy => HostProxy::Direct,
-            ProxySetting::Manual(address) => HostProxy::Through(address),
+            ProxySetting::Manual(server) => HostProxy::Through(server),
             ProxySetting::System => self.system_proxy(url).await,
         }
     }
@@ -192,7 +193,7 @@ fn described(setting: &ProxySetting) -> String {
     match setting {
         ProxySetting::System => "as the system's proxy settings say".to_owned(),
         ProxySetting::NoProxy => "direct, through no proxy".to_owned(),
-        ProxySetting::Manual(address) => format!("through the proxy {address}"),
+        ProxySetting::Manual(server) => format!("through the proxy {server}"),
     }
 }
 

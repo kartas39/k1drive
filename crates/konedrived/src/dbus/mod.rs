@@ -52,4 +52,17 @@ macro_rules! over_the_service {
     )*};
 }
 
-over_the_service!(Folder, Transfers, UploadQueue, Conflicts, LocalScan, ActivityLog);
+over_the_service!(Transfers, UploadQueue, Conflicts, LocalScan, ActivityLog);
+
+/// `org.konedrive.Folder`: over the service too, and what of its properties was last sent,
+/// which its calls send through (`signals::send_at_once`).
+pub struct Folder {
+    service: Arc<SyncService>,
+    sent: signals::LastSent,
+}
+
+impl Folder {
+    pub(crate) fn new(service: Arc<SyncService>, sent: signals::LastSent) -> Self {
+        Self { service, sent }
+    }
+}

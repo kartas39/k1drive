@@ -111,8 +111,11 @@ fn settings_show_the_daemons_choices() {
     assert_eq!(shown(&list), (1, "socks5://proxy.example:1080".into()));
     list.proxy = "manual".into();
     assert_eq!(shown(&list).0, 2);
-    (list.proxy, list.proxy_address, list.manual_proxy_wanted) = ("system".into(), String::new(), true);
-    assert_eq!(shown(&list), (2, String::new()), "Manual, waiting for an address");
+    (list.proxy, list.proxy_address) = ("system".into(), String::new());
+    list.manual_proxy_edit = Some(crate::account_list::ManualProxyEdit { is_saving: true, refusal: String::new() });
+    assert_eq!(shown(&list), (2, String::new()), "Manual, while it is edited");
+    let data = app_settings(&list, &DesktopSettings::default());
+    assert!(data.proxy_editing && data.proxy_saving && data.proxy_refusal.is_empty());
 }
 
 #[test]

@@ -68,32 +68,111 @@ component FreeSpaceReserve inherits VerticalLayout {
     }
 }
 
-// The manual proxy's address: given at Enter, or as the field loses the focus. A refused one
-// stays in the field, and the page's line at the top says why.
-component ProxyAddressField inherits VerticalLayout {
-    property <string> kept: Store.app-settings.proxy-address;
-    changed kept => {
-        field.text = root.kept;
+// The manual proxy: its address, and the user name it is logged in with, as kept. Edit opens
+// them, with the password; Save, or Enter, gives them to the service, and Cancel puts back what
+// is kept. A refused Save stays open, with the reason above it.
+component ManualProxyFields inherits VerticalLayout {
+    property <bool> editing: Store.app-settings.proxy-editing;
+    property <bool> saving: Store.app-settings.proxy-saving;
+    property <string> kept-address: Store.app-settings.proxy-address;
+    property <string> kept-user: Store.app-settings.proxy-user-name;
+    property <string> typed-address: root.kept-address;
+    property <string> typed-user: root.kept-user;
+    property <string> typed-password;
+    // Not being edited: what is kept, as it changes. Being edited: what is typed stays.
+    changed kept-address => {
+        if !root.editing {
+            root.typed-address = root.kept-address;
+        }
+    }
+    changed kept-user => {
+        if !root.editing {
+            root.typed-user = root.kept-user;
+        }
+    }
+    changed editing => {
+        if root.editing {
+            address.focus();
+        } else {
+            root.typed-address = root.kept-address;
+            root.typed-user = root.kept-user;
+            root.typed-password = "";
+        }
+    }
+    function save() {
+        if root.editing && !root.saving {
+            Store.save-manual-proxy(root.typed-address, root.typed-user, root.typed-password);
+        }
     }
     spacing: K.small;
-    field := LineEdit {
-        enabled: Store.app-settings.available;
-        placeholder-text: "http://proxy.example:3128";
-        accessible-label: "Proxy address";
-        init => {
-            self.text = root.kept;
+    if Store.app-settings.proxy-refusal != "": Label {
+        text: Store.app-settings.proxy-refusal;
+        color: K.negative;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: K.small;
+        address := LineEdit {
+            horizontal-stretch: 1;
+            enabled: root.editing && !root.saving;
+            placeholder-text: "http://proxy.example:3128";
+            accessible-label: "Proxy address";
+            text <=> root.typed-address;
+            accepted => {
+                root.save();
+            }
         }
-        accepted(text) => {
-            Store.give-proxy-address(text);
+        Button {
+            text: root.editing ? "Save" : "Edit";
+            icon: Icons.get(root.editing ? "save" : "edit", 16, K.dark);
+            colorize-icon: true;
+            enabled: Store.app-settings.available && !root.saving;
+            clicked => {
+                if root.editing {
+                    root.save();
+                } else {
+                    Store.edit-manual-proxy();
+                }
+            }
         }
-        changed has-focus => {
-            if !self.has-focus {
-                Store.give-proxy-address(self.text);
+        if root.editing: Button {
+            text: "Cancel";
+            enabled: !root.saving;
+            clicked => {
+                Store.cancel-manual-proxy();
             }
         }
     }
+    if root.editing: HorizontalLayout {
+        spacing: K.small;
+        LineEdit {
+            horizontal-stretch: 1;
+            enabled: !root.saving;
+            placeholder-text: "User name, if the proxy asks for one";
+            accessible-label: "Proxy user name";
+            text <=> root.typed-user;
+            accepted => {
+                root.save();
+            }
+        }
+        LineEdit {
+            horizontal-stretch: 1;
+            enabled: !root.saving;
+            input-type: password;
+            placeholder-text: root.kept-user != "" ? "Password, if it changed" : "Password";
+            accessible-label: "Proxy password";
+            text <=> root.typed-password;
+            accepted => {
+                root.save();
+            }
+        }
+    }
+    if !root.editing && root.kept-user != "": DimLabel {
+        text: "Logged in as " + root.kept-user + ".";
+        wrap: word-wrap;
+    }
     DimLabel {
-        text: "http://, https:// or socks5://, with a host and a port. A proxy that asks for a login is not supported.";
+        text: "http://, https:// or socks5://, with a host and a port. The password is kept in the system's wallet.";
         wrap: word-wrap;
     }
 }
@@ -520,7 +599,7 @@ export component SettingsPage inherits Rectangle {
                             self.current-index = root.proxy;
                         }
                     }
-                    if root.proxy == 2: ProxyAddressField { }
+                    if root.proxy == 2: ManualProxyFields { }
                 }
             }
             FormCard {

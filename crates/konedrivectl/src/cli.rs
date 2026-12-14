@@ -195,9 +195,13 @@ pub(crate) enum SettingsCmd {
     /// the one kept (manual)
     Proxy {
         /// system, none, manual, or an address: http://, https:// or socks5://, with a host
-        /// and a port, such as http://proxy.example:3128. A proxy that asks for a login is not
-        /// supported
+        /// and a port, such as http://proxy.example:3128
         proxy: Option<String>,
+        /// The user name the manual proxy asks for, with an address or manual: its password
+        /// is asked for then, and kept in the wallet. Without it, an address given asks for no
+        /// login
+        #[arg(long, value_name = "NAME")]
+        user: Option<String>,
     },
 }
 

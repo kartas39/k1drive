@@ -21,18 +21,19 @@ pub fn on_battery_text(choice: &str) -> String {
 }
 
 /// `settings proxy`'s answer, for `Accounts.Proxy` (`system`, `none` or `manual`) and the
-/// address `Accounts.ProxyAddress` keeps (empty for none): the proxy gone through, and the
-/// address kept for later when it is not.
-pub fn proxy_text(proxy: &str, address: &str) -> String {
+/// manual proxy `Accounts.ProxyAddress` and `ProxyUserName` keep (empty for none): the proxy
+/// gone through, and the manual proxy kept for later when it is not.
+pub fn proxy_text(proxy: &str, address: &str, user: &str) -> String {
+    let manual = if user.is_empty() { address.to_owned() } else { format!("{address}, as {user}") };
     let shown = match proxy {
         "system" => "Proxy: the system's settings.".to_owned(),
         "none" => "Proxy: none.".to_owned(),
-        "manual" => format!("Proxy: {address}"),
+        "manual" => format!("Proxy: {manual}"),
         other => format!("Proxy: {other}."),
     };
     match proxy {
         "manual" => shown,
         _ if address.is_empty() => shown,
-        _ => format!("{shown}\nManual proxy, kept for later: {address}"),
+        _ => format!("{shown}\nManual proxy, kept for later: {manual}"),
     }
 }

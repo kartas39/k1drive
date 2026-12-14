@@ -12,7 +12,7 @@ use crate::account_connection::{AccountEvent, UnsentPurpose};
 use crate::account_list::{AccountList, ListEffects};
 use crate::account_record::{AccountRecord, Effects, READ_ONLY, READ_WRITE};
 use crate::app_registration::{self, AppRegistration};
-use crate::daemon_connection::{Call, Event};
+use crate::daemon_connection::{Call, Event, ManualProxy};
 use crate::folder_choice::FolderRefusal;
 use crate::settings_view::{DesktopSettings, ON_BATTERY, PROXY};
 use crate::notifier::{Notice, Notifier};
@@ -114,7 +114,9 @@ pub enum Action {
     SetPauseOnMetered(bool),
     SetOnBattery(usize),
     ChooseProxy(usize),
-    GiveProxyAddress(String),
+    EditManualProxy,
+    SaveManualProxy(ManualProxy),
+    CancelManualProxy,
     Quit,
 
     CancelAdd,
@@ -769,8 +771,16 @@ impl App {
                     self.list_effects(effects, &mut commands);
                 }
             }
-            Action::GiveProxyAddress(typed) => {
-                let effects = self.list.give_proxy_address(&typed);
+            Action::EditManualProxy => {
+                let effects = self.list.edit_manual_proxy();
+                self.list_effects(effects, &mut commands);
+            }
+            Action::SaveManualProxy(typed) => {
+                let effects = self.list.save_manual_proxy(typed);
+                self.list_effects(effects, &mut commands);
+            }
+            Action::CancelManualProxy => {
+                let effects = self.list.cancel_manual_proxy();
                 self.list_effects(effects, &mut commands);
             }
             Action::Quit => commands.push(Command::Quit),

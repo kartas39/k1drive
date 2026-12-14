@@ -4,22 +4,28 @@ fn address(text: &str) -> ProxyAddress {
     ProxyAddress::parse(text).unwrap()
 }
 
+fn server(text: &str) -> ProxyServer {
+    ProxyServer { address: address(text), login: None }
+}
+
+fn with_login(text: &str, user: &str, password: &str) -> ProxyServer {
+    ProxyServer { address: address(text), login: Some(ProxyLogin::new(user, password)) }
+}
+
 #[test]
-fn system_and_none_are_words_and_anything_else_an_address() {
+fn system_none_and_manual_are_the_choices() {
     assert_eq!(ProxySetting::parse("system", None), Ok(ProxySetting::System));
     assert_eq!(ProxySetting::parse(" none ", None), Ok(ProxySetting::NoProxy));
-    let kept = address("socks5://kept.example:1080");
-    assert_eq!(ProxySetting::parse("http://proxy.example:3128", Some(&kept)), Ok(ProxySetting::Manual(address("http://proxy.example:3128"))));
-    assert_eq!(
-        ProxySetting::parse("System", None),
-        Err(SettingRefusal::Address(AddressRefusal::NotAnAddress("System".into())))
-    );
+    for other in ["System", "http://proxy.example:3128", "http://ann:secret@proxy.example:3128", ""] {
+        assert_eq!(ProxySetting::parse(other, None), Err(SettingRefusal::NotAChoice), "{other}");
+    }
+    assert_eq!(SettingRefusal::NotAChoice.to_string(), "the proxy setting is system, none or manual");
     assert_eq!(ProxySetting::default(), ProxySetting::System);
 }
 
 #[test]
-fn manual_takes_the_address_kept() {
-    let kept = address("socks5://kept.example:1080");
+fn manual_takes_the_proxy_kept() {
+    let kept = with_login("socks5://kept.example:1080", "ann", "secret");
     assert_eq!(ProxySetting::parse("manual", Some(&kept)), Ok(ProxySetting::Manual(kept)));
     assert_eq!(ProxySetting::parse("manual", None), Err(SettingRefusal::NoAddressKept));
     assert_eq!(
@@ -30,25 +36,72 @@ fn manual_takes_the_address_kept() {
 }
 
 #[test]
-fn a_choice_and_a_kept_address_are_read_back() {
-    let kept = "http://proxy.example:3128";
-    for setting in [ProxySetting::System, ProxySetting::NoProxy, ProxySetting::Manual(address(kept))] {
-        assert_eq!(ProxySetting::read(setting.choice(), Some(kept)), Some(setting.clone()));
+fn a_choice_and_a_kept_proxy_are_read_back() {
+    let kept = with_login("http://proxy.example:3128", "ann", "");
+    for setting in [ProxySetting::System, ProxySetting::NoProxy, ProxySetting::Manual(kept.clone())] {
+        assert_eq!(ProxySetting::read(setting.choice(), Some(kept.clone())), Some(setting.clone()));
     }
     assert_eq!(ProxySetting::read("system", None), Some(ProxySetting::System));
-    assert_eq!(ProxySetting::read("none", Some("not an address")), Some(ProxySetting::NoProxy));
     assert_eq!(ProxySetting::System.choice(), "system");
     assert_eq!(ProxySetting::NoProxy.choice(), "none");
-    assert_eq!(ProxySetting::Manual(address(kept)).choice(), "manual");
+    assert_eq!(ProxySetting::Manual(kept).choice(), "manual");
 }
 
 #[test]
 fn a_choice_that_cannot_be_read_is_none() {
     assert_eq!(ProxySetting::read("manual", None), None);
-    assert_eq!(ProxySetting::read("manual", Some("")), None);
-    assert_eq!(ProxySetting::read("manual", Some("ftp://proxy.example:21")), None);
     assert_eq!(ProxySetting::read("http://proxy.example:3128", None), None);
-    assert_eq!(ProxySetting::read("System", None), None);
+    assert_eq!(ProxySetting::read("System", Some(server("http://proxy.example:3128"))), None);
+}
+
+#[test]
+fn a_manual_proxy_without_a_login_is_its_address() {
+    let kept = with_login("http://proxy.example:3128", "ann", "secret");
+    assert_eq!(ProxyServer::parse(" http://proxy.example:3128 ", "", "", Some(&kept)), Ok(server("http://proxy.example:3128")));
+    assert_eq!(ProxyServer::parse("http://proxy.example:3128", " ", "", None), Ok(server("http://proxy.example:3128")));
+    assert_eq!(ProxyServer::parse("ftp://proxy.example:21", "ann", "secret", None), Err(SettingRefusal::Address(AddressRefusal::Scheme("ftp".into()))));
+    assert_eq!(server("http://proxy.example:3128").user(), "");
+}
+
+#[test]
+fn a_user_name_and_a_password_are_its_login() {
+    let kept = with_login("http://proxy.example:3128", "ann", "old");
+    assert_eq!(ProxyServer::parse("http://proxy.example:3128", " bob ", " new ", Some(&kept)), Ok(with_login("http://proxy.example:3128", "bob", " new ")));
+    assert_eq!(ProxyServer::parse("socks5://proxy.example:1080", "ann", "secret", None), Ok(with_login("socks5://proxy.example:1080", "ann", "secret")));
+    assert_eq!(with_login("http://proxy.example:3128", "ann", "secret").user(), "ann");
+}
+
+#[test]
+fn a_password_left_out_is_the_one_kept_for_the_same_proxy_and_user() {
+    let kept = with_login("http://proxy.example:3128", "ann", "secret");
+    assert_eq!(ProxyServer::parse("HTTP://Proxy.Example:3128", "ann", "", Some(&kept)), Ok(kept.clone()));
+}
+
+#[test]
+fn a_password_left_out_with_none_kept_is_refused() {
+    let kept = with_login("http://proxy.example:3128", "ann", "secret");
+    // Another address: the password kept never goes to a proxy it was not given for.
+    assert_eq!(ProxyServer::parse("http://other.example:3128", "ann", "", Some(&kept)), Err(SettingRefusal::NoPassword));
+    assert_eq!(ProxyServer::parse("http://proxy.example:3128", "bob", "", Some(&kept)), Err(SettingRefusal::NoPassword));
+    assert_eq!(ProxyServer::parse("http://proxy.example:3128", "ann", "", None), Err(SettingRefusal::NoPassword));
+    // One the wallet could not give.
+    let unknown = with_login("http://proxy.example:3128", "ann", "");
+    assert_eq!(ProxyServer::parse("http://proxy.example:3128", "ann", "", Some(&unknown)), Err(SettingRefusal::NoPassword));
+    assert_eq!(SettingRefusal::NoPassword.to_string(), "give the proxy's password");
+}
+
+#[test]
+fn a_password_without_a_user_name_is_refused() {
+    assert_eq!(ProxyServer::parse("http://proxy.example:3128", "", "secret", None), Err(SettingRefusal::PasswordWithoutUser));
+    assert_eq!(SettingRefusal::PasswordWithoutUser.to_string(), "a password needs a user name");
+}
+
+#[test]
+fn a_login_is_never_shown() {
+    let proxy = with_login("http://proxy.example:3128", "ann", "secret");
+    assert_eq!(proxy.to_string(), "http://proxy.example:3128");
+    assert!(!format!("{proxy:?}").contains("secret"), "{proxy:?}");
+    assert!(format!("{proxy:?}").contains("ann"), "{proxy:?}");
 }
 
 #[test]
@@ -113,7 +166,7 @@ fn an_address_with_a_login_is_refused_without_repeating_it() {
     ] {
         assert_eq!(ProxyAddress::parse(text), Err(AddressRefusal::Login), "{text}");
     }
-    assert_eq!(AddressRefusal::Login.to_string(), "a proxy that asks for a login is not supported");
+    assert_eq!(AddressRefusal::Login.to_string(), "give the user name and the password apart from the address");
 }
 
 #[test]

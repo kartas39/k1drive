@@ -235,30 +235,43 @@ fn the_newer_release_is_the_services() {
     assert_eq!(list.newer_release, ("0.4.0".into(), page.into()));
 }
 
-/// Manual with no address kept asks nothing, and stays shown while the service still says
-/// `system`, until an address given goes through; an address is given only when typed and new.
+/// Manual with no manual proxy kept asks nothing and opens its editing, shown while the
+/// service still says `system`. Save sends what is typed, once until it is answered; a refusal
+/// keeps the editing open with the reason, and a Save that goes through closes it. Cancel
+/// sends nothing and takes the refusal with it; another choice ends an editing too.
 #[test]
-fn manual_without_an_address_waits_for_one() {
+fn the_manual_proxy_is_edited_then_saved_or_cancelled() {
     let mut list = running(&[]);
     assert!(list.choose_proxy("manual").calls.is_empty());
-    assert_eq!(list.shown_proxy(), "manual");
+    assert_eq!((list.shown_proxy(), list.manual_proxy_edit.clone()), ("manual", Some(ManualProxyEdit::default())));
     list.apply_daemon(proxy_said("system", ""));
     assert_eq!(list.shown_proxy(), "manual", "the service saying system does not take it back");
-    assert!(list.give_proxy_address("  ").calls.is_empty());
-    assert_eq!(list.give_proxy_address(" ftp://x:1 ").calls, vec![Call::Daemon(DaemonCall::SetProxy("ftp://x:1".into()))]);
-    list.apply_daemon(DaemonEvent::SettingSet(Err("ftp:// proxies are not supported".into())));
-    assert_eq!((list.shown_proxy(), list.action_error.as_str()), ("manual", "ftp:// proxies are not supported"));
-    assert_eq!(list.give_proxy_address("http://proxy.example:3128").calls.len(), 1);
-    assert!(list.action_error.is_empty());
-    list.apply_daemon(proxy_said("manual", "http://proxy.example:3128"));
-    assert!(!list.manual_proxy_wanted);
-    assert!(list.give_proxy_address("http://proxy.example:3128").calls.is_empty(), "the one gone through already");
+    let typed = |address: &str, user: &str, password: &str| ManualProxy { address: address.into(), user_name: user.into(), password: password.into() };
+    let ftp = typed("ftp://x:1", "", "");
+    assert_eq!(list.save_manual_proxy(ftp.clone()).calls, vec![Call::Daemon(DaemonCall::SetManualProxy(ftp.clone()))]);
+    assert!(list.save_manual_proxy(ftp).calls.is_empty(), "not again until it is answered");
+    list.apply_daemon(DaemonEvent::ManualProxySet(Err("ftp:// proxies are not supported".into())));
+    assert_eq!(list.manual_proxy_edit, Some(ManualProxyEdit { is_saving: false, refusal: "ftp:// proxies are not supported".into() }));
+    assert_eq!((list.shown_proxy(), list.action_error.as_str()), ("manual", ""), "the refusal is the editing's");
 
-    assert_eq!(list.choose_proxy("system").calls.len(), 1);
-    assert!(!list.manual_proxy_wanted, "an address is kept: none is waited for");
-    list.manual_proxy_wanted = true;
-    list.choose_proxy("none");
-    assert!(!list.manual_proxy_wanted, "another choice ends the wait");
+    let login = typed("http://proxy.example:3128", "ann", "pa55w0rd");
+    assert!(!format!("{login:?}").contains("pa55w0rd"), "never in a log");
+    assert_eq!(list.save_manual_proxy(login).calls.len(), 1);
+    let said = [("Proxy", Value::from("manual")), ("ProxyAddress", Value::from("http://proxy.example:3128")), ("ProxyUserName", Value::from("ann"))];
+    list.apply_daemon(DaemonEvent::Changed { properties: of(said), invalidated: false });
+    list.apply_daemon(DaemonEvent::ManualProxySet(Ok(())));
+    assert_eq!(list.manual_proxy_edit, None);
+    assert_eq!((list.shown_proxy(), list.proxy_user_name.as_str()), ("manual", "ann"));
+
+    list.edit_manual_proxy();
+    list.save_manual_proxy(typed("http://proxy.example", "", ""));
+    list.apply_daemon(DaemonEvent::ManualProxySet(Err("http://proxy.example has no port, such as :3128".into())));
+    assert!(list.cancel_manual_proxy().calls.is_empty());
+    assert_eq!(list.manual_proxy_edit, None);
+
+    list.edit_manual_proxy();
+    assert_eq!(list.choose_proxy("none").calls, vec![Call::Daemon(DaemonCall::SetProxy("none".into()))]);
+    assert_eq!(list.manual_proxy_edit, None, "another choice ends an editing");
 }
 
 #[test]

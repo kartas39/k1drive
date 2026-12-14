@@ -201,7 +201,7 @@ async fn no_server_is_a_connect_failure_without_the_query() {
 async fn the_websocket_goes_through_the_proxy() {
     let mut server = server("/notifications", vec![Message::text(OPEN), Message::text(r#"42/notifications,["notification","{}"]"#)]).await;
     let proxy = TestSocksProxy::start().await;
-    let resolver = ProxyResolver::new(ProxySetting::Manual(proxy.address()), None, Default::default());
+    let resolver = ProxyResolver::new(ProxySetting::Manual(proxy.address().into()), None, Default::default());
     let base = Url::parse("http://127.0.0.1:9/").unwrap();
     let drive = DriveClient::new(base, Arc::new(StaticToken::new("T")), &HttpClient::new(&resolver, "konedrive-test"));
 

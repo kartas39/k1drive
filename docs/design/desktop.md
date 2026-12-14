@@ -31,18 +31,21 @@ The full reference is `dbus/*.xml`, one file per interface, with each member's m
   one version ([packaging.md](packaging.md) §1).
 
 Properties change through `PropertiesChanged`. Tables decide how: the folder's in
-`dbus/properties.rs`, the account's in `dbus/account.rs`.
+`dbus/properties.rs`, the account's in `dbus/account.rs`, `Accounts`' in `dbus/accounts.rs`.
+Every property is sent by whoever follows the state it is read from. A call that changed one has
+it sent before it answers, through the same record of what was sent: a client holds the new value
+when the answer comes, and nothing goes out twice.
 
 | Kind | Properties | Sent |
 |---|---|---|
 | coalesced | counters, `Conflicts.Count`, busy `Transfers` ones | at most every 250 ms |
-| at once | state, `Path`, `Source`, errors, pause, hold, `Writable`, `LiveChanges`, `Overall`, `SyncReason`, `Trouble`; every `Account` property | on change; a new `Overall` or `SyncReason` after pending counters |
+| at once | state, `Path`, `Source`, errors, pause, hold, `Writable`, `LiveChanges`, `Overall`, `SyncReason`, `Trouble`, `Thumbnails`, `FreeSpaceReserve`, `IgnorePatterns`; every `Account` property; every `Accounts` property that changes | on change; a new `Overall` or `SyncReason` after pending counters |
 
 So a drive of many items cannot flood the bus, and a reason never arrives before its count.
 What one change sends at once goes out as one `PropertiesChanged` of each interface, carrying every
 property it changed: a client never reads `signed-out` with the name of the account that signed
-out, nor `Paused` with the `Overall` from before the pause. `IgnorePatterns`, `FreeSpaceReserve` and
-`Thumbnails` are not in a table: the call that sets one sends it, by itself.
+out, nor `Paused` with the `Overall` from before the pause, nor a new `Proxy` with the
+`ProxyAddress` from before. A new account is in `List` before `SignInFinished` says it was added.
 
 ### 2.2 The account's state
 
@@ -191,7 +194,9 @@ connection with no limit.
 **How it stays current.**
 
 - Each interface is read once with `GetAll`, then followed by `PropertiesChanged`.
-- It hears every signal under `/org/konedrive/Accounts`, and `NameOwnerChanged` of the service.
+- It hears the signals the daemon sends under `/org/konedrive/Accounts`, matched by its name: what
+  another program sends there is not taken for the daemon's. The notification server's signals are
+  matched by its name too. And `NameOwnerChanged` of the service.
 - A list is read again when the count beside it changes.
 - A one-second clock ages the times it shows.
 
@@ -233,11 +238,15 @@ window tells it once as a notification, keeping the version told in `NotifiedRel
 `CheckForNewVersions`, where the window kept the check turned off before, is taken out of
 `konedriverc` as the window starts.
 
-**The proxy.** Settings' Network group shows `Accounts.Proxy` and `ProxyAddress`, and a choice
-calls `SetProxy`. Manual with no address kept calls nothing: it stays shown with an empty field,
-whatever `Proxy` says meanwhile, until an address given at Enter or as the field loses the focus
-goes through (`AccountList::manual_proxy_wanted`). A refusal shows in the page's error line, and
-the field keeps what was typed. A setting's changes are called one after another, in the order
+**The proxy.** Settings' Network group shows `Accounts.Proxy`, and a choice calls `SetProxy`. With
+Manual, the manual proxy kept is shown read-only (`ProxyAddress`, and `ProxyUserName` as the
+login), with Edit. Edit opens it, with a user name and a password field, the password empty: left
+empty, the one kept for the same address and user name stays. Save, or Enter, calls
+`SetManualProxy`, and Save and Cancel wait for its answer. A Save that goes through closes the
+editing; one refused keeps it open with what was typed, and the reason above the fields. Cancel
+shows what is kept again. Manual with nothing kept calls nothing: it opens the editing at once,
+and Manual stays shown, whatever `Proxy` says meanwhile, until a Save goes through or Cancel
+(`AccountList::manual_proxy_edit`). A setting's changes are called one after another, in the order
 they were made, so the last one made is the one kept. The window makes no connection to the
 network of its own ([accounts.md](accounts.md) §12).
 

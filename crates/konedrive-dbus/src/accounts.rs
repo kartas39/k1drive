@@ -66,10 +66,15 @@ pub trait Accounts {
     /// What every account does on battery: `sync`, `power-saver` or `pause`; refused
     /// `org.freedesktop.DBus.Error.InvalidArgs` otherwise.
     fn set_on_battery(&self, choice: &str) -> zbus::Result<()>;
-    /// Which proxy every connection goes through: `system`, `none`, `manual` for the address
-    /// kept, or an address, which is kept from then on; refused
-    /// `org.freedesktop.DBus.Error.InvalidArgs` with the reason otherwise.
+    /// Which proxy every connection goes through: `system`, `none`, or `manual` for the manual
+    /// proxy kept; refused `org.freedesktop.DBus.Error.InvalidArgs` with the reason otherwise.
     fn set_proxy(&self, proxy: &str) -> zbus::Result<()>;
+    /// The manual proxy from now on, gone through at once: `address`, and the login it asks
+    /// for, two empty strings for none; a password left empty is the one kept for the same
+    /// address and user name. Refused `org.freedesktop.DBus.Error.InvalidArgs` with the
+    /// reason, and `org.freedesktop.DBus.Error.Failed` when the wallet cannot keep the
+    /// password.
+    fn set_manual_proxy(&self, address: &str, user_name: &str, password: &str) -> zbus::Result<()>;
 
     /// Every account's object path, in the order the accounts were added.
     #[zbus(property)]
@@ -87,6 +92,10 @@ pub trait Accounts {
     /// was given.
     #[zbus(property)]
     fn proxy_address(&self) -> zbus::Result<String>;
+    /// The user name the manual proxy is logged in with; empty for none. Its password is never
+    /// on the bus.
+    #[zbus(property)]
+    fn proxy_user_name(&self) -> zbus::Result<String>;
     /// A release newer than the running service, which it asks GitHub for once a day: its
     /// version and its page; both empty when there is none.
     #[zbus(property)]

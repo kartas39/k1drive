@@ -85,6 +85,13 @@ pub async fn start_on(
     crate::config::migrate::move_hold_settings(&config);
     crate::config::migrate::move_client_id(&config);
     let manager = AccountManager::new(config, paths, options, registry, Some(connection.clone()));
+    // Weak: a daemon that stops meanwhile is not kept for it.
+    let taking = Arc::downgrade(&manager);
+    tokio::spawn(async move {
+        if let Some(manager) = taking.upgrade() {
+            manager.take_proxy_password().await;
+        }
+    });
     manager.load().await;
     serve(&connection, &manager).await?;
     manager.start_release_check();

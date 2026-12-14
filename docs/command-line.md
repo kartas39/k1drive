@@ -137,14 +137,18 @@ every account.
 ## Proxy
 
 ```
-konedrivectl settings proxy [system | none | manual | <address>]
+konedrivectl settings proxy [system | none | manual | <address>] [--user <name>]
 ```
 
-Without a choice, it shows the proxy every account connects through, and a manual address kept
-for later. `system` follows the system's settings, `none` goes direct, and `manual` goes through
-the address kept. An address, `http://`, `https://` or `socks5://` with a host and a port, such as
-`http://proxy.example:3128`, is gone through and kept. A proxy that asks for a login is not
-supported. A change applies at once.
+Without a choice, it shows the proxy every account connects through, and a manual proxy kept for
+later. `system` follows the system's settings, `none` goes direct, and `manual` goes through the
+manual proxy kept. An address, `http://`, `https://` or `socks5://` with a host and a port, such
+as `http://proxy.example:3128`, is gone through and kept, with no login. `--user <name>`, with an
+address or with `manual` for the one kept, gives the login the proxy asks for. The password is
+asked for in the terminal and not shown as you type it, or read from the first line of the input
+when that is not a terminal; an empty one keeps the password saved for the same address and user.
+It is never given on the command line, and it is kept in the system's wallet. A change applies at
+once.
 
 ## New versions
 

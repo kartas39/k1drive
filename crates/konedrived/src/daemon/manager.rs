@@ -11,7 +11,7 @@ use zbus::Connection;
 use konedrive_graph::oauth::Endpoints;
 use konedrive_proxy::http_client::HttpClient;
 use konedrive_proxy::proxy_resolver::ProxyResolver;
-use konedrive_proxy::proxy_setting::{ProxyAddress, ProxySetting};
+use konedrive_proxy::proxy_setting::{ProxyServer, ProxySetting};
 use konedrive_proxy::system_proxy::ProxyEnvironment;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -96,6 +96,30 @@ pub trait Bus: Send + Sync {
     async fn sign_in_finished(&self, connection: &Connection, sign_in: u32, outcome: &str, message: &str, account: &ObjectPath<'_>, listed: bool) -> zbus::Result<()>;
 }
 
+/// The sources of what `Accounts`' properties say ([`AccountManager::accounts_watch`]),
+/// each taken as seen when it is made.
+pub struct AccountsWatch {
+    accounts: watch::Receiver<Vec<Arc<Account>>>,
+    hold: watch::Receiver<HoldSettings>,
+    proxy: watch::Receiver<ProxySetting>,
+    manual_proxy: watch::Receiver<Option<ProxyServer>>,
+    newer_release: watch::Receiver<Option<NewerRelease>>,
+}
+
+impl AccountsWatch {
+    /// Returns when any of them changed since it last did: true; false once the manager is
+    /// gone.
+    pub async fn changed(&mut self) -> bool {
+        tokio::select! {
+            changed = self.accounts.changed() => changed.is_ok(),
+            changed = self.hold.changed() => changed.is_ok(),
+            changed = self.proxy.changed() => changed.is_ok(),
+            changed = self.manual_proxy.changed() => changed.is_ok(),
+            changed = self.newer_release.changed() => changed.is_ok(),
+        }
+    }
+}
+
 /// A path that is in no account's folder ([`AccountManager::route_all`]).
 #[derive(Debug)]
 pub struct Outside(pub String);
@@ -154,15 +178,22 @@ pub struct AccountManager {
     desktop_bus: Option<Connection>,
     /// The one client every request of the service goes through, of every account, of a
     /// sign-in and of the check for a new version; through the proxy `config.toml` says,
-    /// changed by [`set_proxy`](Self::set_proxy) alone.
+    /// changed by [`set_proxy`](Self::set_proxy) and
+    /// [`set_manual_proxy`](Self::set_manual_proxy) alone (`manual_proxy`).
     http: HttpClient,
+    /// The manual proxy kept (`Accounts.ProxyAddress`, `ProxyUserName`), gone through or not:
+    /// `config.toml`'s address and user name, and the password the wallet gave for them.
+    manual_proxy: watch::Sender<Option<ProxyServer>>,
     siblings: Arc<Siblings>,
-    accounts: Mutex<Vec<Arc<Account>>>,
+    /// `Accounts.List`'s accounts. It is written only by [`list`](Self::list) and
+    /// [`unlist`](Self::unlist), with the registry.
+    accounts: watch::Sender<Vec<Arc<Account>>>,
     /// The sign-ins of `Accounts.SignIn`: the one under way belongs to no account, and is
     /// in none of the lists above.
     sign_ins: Mutex<SignIns>,
     /// [`add`](Self::add), `SignIn` and the making of its account, `Remove`,
-    /// `SetPauseOnMetered`, `SetOnBattery` and `SetProxy`, one at a time.
+    /// `SetPauseOnMetered`, `SetOnBattery`, `SetProxy` and `SetManualProxy`, and the taking of
+    /// the manual proxy's password from the wallet, one at a time.
     changing: tokio::sync::Mutex<()>,
     /// `Accounts.NewerRelease`: what the check for a newer release found.
     newer_release: watch::Sender<Option<NewerRelease>>,
@@ -183,6 +214,7 @@ impl AccountManager {
         registry.set_hold_settings(HoldSettings::of(&snapshot));
         let proxy = ProxyResolver::new(snapshot.proxy(), desktop_bus.clone(), options.proxy_environment.clone());
         let http = HttpClient::new(&proxy, USER_AGENT);
+        let manual_proxy = watch::Sender::new(snapshot.kept_manual_proxy());
         Arc::new(Self {
             config,
             paths,
@@ -190,8 +222,9 @@ impl AccountManager {
             registry,
             desktop_bus,
             http,
+            manual_proxy,
             siblings: Arc::new(Siblings::default()),
-            accounts: Mutex::new(Vec::new()),
+            accounts: watch::Sender::new(Vec::new()),
             sign_ins: Mutex::new(SignIns::default()),
             changing: tokio::sync::Mutex::new(()),
             newer_release: watch::Sender::new(None),
@@ -217,21 +250,35 @@ impl AccountManager {
     /// Makes `account` one of the daemon's, after every other: in the manager's list and
     /// in the registry, which nothing else writes.
     fn list(&self, account: Arc<Account>) {
-        let mut accounts = crate::panic::lock(&self.accounts);
-        self.registry.add(&account.sync);
-        accounts.push(account);
+        self.accounts.send_modify(|accounts| {
+            self.registry.add(&account.sync);
+            accounts.push(account);
+        });
     }
 
     /// Takes `account` out of both lists.
     fn unlist(&self, account: &Account) {
-        let mut accounts = crate::panic::lock(&self.accounts);
-        accounts.retain(|a| a.id != account.id);
-        self.registry.remove(&account.id);
+        self.accounts.send_modify(|accounts| {
+            accounts.retain(|a| a.id != account.id);
+            self.registry.remove(&account.id);
+        });
     }
 
     /// Every account, in the order it was added.
     pub fn accounts(&self) -> Vec<Arc<Account>> {
-        crate::panic::lock(&self.accounts).clone()
+        self.accounts.borrow().clone()
+    }
+
+    /// What `Accounts`' properties are read from, followed: each change of it, whoever made
+    /// it.
+    pub fn accounts_watch(&self) -> AccountsWatch {
+        AccountsWatch {
+            accounts: self.accounts.subscribe(),
+            hold: self.registry.hold_settings_watch(),
+            proxy: self.http.resolver().changes(),
+            manual_proxy: self.manual_proxy.subscribe(),
+            newer_release: self.newer_release.subscribe(),
+        }
     }
 
     /// The account at `path`, if one is.
@@ -457,11 +504,6 @@ impl AccountManager {
         self.newer_release.borrow().clone()
     }
 
-    /// Each change of `Accounts.NewerRelease`, as it comes.
-    pub fn newer_release_changes(&self) -> watch::Receiver<Option<NewerRelease>> {
-        self.newer_release.subscribe()
-    }
-
     /// Starts the check for a newer release ([`release_check::run`]), where
     /// [`Options::latest_release`] names a place to ask; a build whose version cannot be read
     /// never asks. It ends with the manager.
@@ -471,25 +513,6 @@ impl AccountManager {
         };
         let check = release_check::run(url, self.http.clone(), running, self.newer_release.clone());
         tokio::spawn(self.release_check.clone().run_until_cancelled_owned(check));
-    }
-
-    /// `Accounts.ProxyAddress`: the manual proxy's address `config.toml` keeps, gone through
-    /// or not.
-    pub fn kept_proxy_address(&self) -> Option<ProxyAddress> {
-        self.config.snapshot().kept_proxy_address()
-    }
-
-    /// `Accounts.SetProxy`: `system`, `none`, `manual` for the address kept, or an address of
-    /// its own, which is kept from then on; refused `InvalidArgs` with the reason otherwise
-    /// ([`ProxySetting::parse`]). Written to `config.toml`, then taken by the next request of
-    /// every account at once, and by its notification socket.
-    pub(crate) async fn set_proxy(&self, asked: &str) -> Result<(), ManagerError> {
-        let _changing = self.changing.lock().await;
-        let kept = self.config.snapshot().kept_proxy_address();
-        let setting = ProxySetting::parse(asked, kept.as_ref()).map_err(|refusal| ManagerError::InvalidArgs(refusal.to_string()))?;
-        self.config.set_proxy(&setting)?;
-        self.http.resolver().set_setting(setting);
-        Ok(())
     }
 
     /// One change of the hold's settings: one at a time, so that the file and what every
@@ -748,6 +771,7 @@ fn itself<'a>(folders: &'a [(Arc<Account>, PathBuf)], real: &[Option<PathBuf>], 
     folders.iter().zip(real).find(|((_, root), real)| resolved == root || real.as_deref() == Some(resolved)).map(|((account, _), _)| account)
 }
 
+mod manual_proxy;
 mod sign_in;
 #[cfg(test)]
 mod tests;

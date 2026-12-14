@@ -111,10 +111,14 @@ async fn the_daemon_is_seen_coming_and_read_and_its_signals_arrive() {
     }
     assert_eq!(*proxies.lock().unwrap(), ["system", "none"]);
 
+    // Another program's signal at the same path is not taken for the daemon's.
+    let impostor = bus.connect().await;
+    FakeLog::added(&SignalEmitter::new(&impostor, ACCOUNT).unwrap(), 4, "failed", "/home/u/OneDrive/forged.txt", "forged").await.unwrap();
     let emitter = SignalEmitter::new(&daemon, ACCOUNT).unwrap();
     FakeLog::added(&emitter, 5, "failed", "/home/u/OneDrive/a.txt", "gone").await.unwrap();
     let added = AccountEvent::ActivityAdded(ActivityEvent { at: 5, kind: "failed".into(), path: "/home/u/OneDrive/a.txt".into(), detail: "gone".into() });
-    delivered.wait(|event| *event == Event::Account(account.clone(), added.clone())).await;
+    let first = delivered.wait(|event| matches!(event, Event::Account(_, AccountEvent::ActivityAdded(_)))).await;
+    assert_eq!(first, Event::Account(account.clone(), added));
 
     // The daemon's own property change, then its leaving.
     emitter_accounts_changed(&daemon).await;

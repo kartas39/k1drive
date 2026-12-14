@@ -5,7 +5,11 @@ fn list(entries: &[&str]) -> Vec<String> {
 }
 
 fn through(scheme: ProxyScheme, host: &str, port: u16) -> SystemProxy {
-    SystemProxy::Through(ProxyAddress::new(scheme, host.to_owned(), port))
+    SystemProxy::Through(ProxyServer { address: ProxyAddress::new(scheme, host.to_owned(), port), login: None })
+}
+
+fn logged_in(scheme: ProxyScheme, host: &str, port: u16, user: &str, password: &str) -> SystemProxy {
+    SystemProxy::Through(ProxyServer { address: ProxyAddress::new(scheme, host.to_owned(), port), login: Some(ProxyLogin::new(user, password)) })
 }
 
 fn url(text: &str) -> Url {
@@ -22,7 +26,7 @@ fn direct_is_direct() {
 fn the_first_usable_proxy_of_the_list_is_taken() {
     assert_eq!(portal_proxy(&list(&["http://proxy.example:3128", "direct://"])), through(ProxyScheme::Http, "proxy.example", 3128));
     assert_eq!(
-        portal_proxy(&list(&["socks4://old.example:1080", "http://ann:pw@login.example:3128", "https://tls.example:8443"])),
+        portal_proxy(&list(&["socks4://old.example:1080", "ftp://ftp.example:21", "https://tls.example:8443"])),
         through(ProxyScheme::Https, "tls.example", 8443)
     );
     assert_eq!(portal_proxy(&list(&["socks4a://old.example:1080", "direct://"])), SystemProxy::Direct);
@@ -42,10 +46,20 @@ fn socks_of_any_version_is_taken_as_socks5() {
 }
 
 #[test]
+fn an_entry_with_a_login_is_taken_with_it() {
+    // As GNOME's settings give it: each part escaped.
+    assert_eq!(
+        portal_proxy(&list(&["http://ann%40corp:p%3Ass%20w@proxy.example:3128", "direct://"])),
+        logged_in(ProxyScheme::Http, "proxy.example", 3128, "ann@corp", "p:ss w")
+    );
+    assert_eq!(portal_proxy(&list(&["socks5://ann@proxy.example:1080"])), logged_in(ProxyScheme::Socks5, "proxy.example", 1080, "ann", ""));
+}
+
+#[test]
 fn a_list_of_nothing_usable_is_unusable_with_its_schemes() {
     assert_eq!(
-        portal_proxy(&list(&["socks4://old.example:1080", "http://ann:secret@proxy.example:3128", "ftp://ftp.example:21"])),
-        SystemProxy::Unusable(vec!["socks4://".into(), "http:// with a login".into(), "ftp://".into()])
+        portal_proxy(&list(&["socks4://ann:secret@old.example:1080", "ftp://ftp.example:21", "not a uri"])),
+        SystemProxy::Unusable(vec!["socks4://".into(), "ftp://".into(), "an unreadable entry".into()])
     );
 }
 
@@ -85,12 +99,39 @@ fn all_proxy_stands_in_for_the_one_not_set() {
 }
 
 #[test]
-fn an_environment_proxy_with_a_login_is_unusable() {
-    let environment = ProxyEnvironment { https: "http://ann:secret@proxy.example:3128".into(), ..Default::default() };
-    assert_eq!(environment_proxy(&environment, &url("https://graph.microsoft.com/")), SystemProxy::Unusable(vec!["http:// with a login".into()]));
+fn an_environment_proxy_with_a_login_is_taken_with_it() {
+    let environment = ProxyEnvironment { https: "http://ann:se%3Acret@proxy.example:3128".into(), http: "ann@plain.example:8080".into(), ..Default::default() };
+    assert_eq!(
+        environment_proxy(&environment, &url("https://graph.microsoft.com/")),
+        logged_in(ProxyScheme::Http, "proxy.example", 3128, "ann", "se:cret")
+    );
+    assert_eq!(environment_proxy(&environment, &url("http://graph.microsoft.com/")), logged_in(ProxyScheme::Http, "plain.example", 8080, "ann", ""));
+    let socks = ProxyEnvironment { all: "socks5://ann:secret@socks.example:1080".into(), ..Default::default() };
+    assert_eq!(environment_proxy(&socks, &url("https://graph.microsoft.com/")), logged_in(ProxyScheme::Socks5, "socks.example", 1080, "ann", "secret"));
 }
 
 #[test]
 fn no_variable_is_direct() {
     assert_eq!(environment_proxy(&ProxyEnvironment::default(), &url("https://graph.microsoft.com/")), SystemProxy::Direct);
+}
+
+#[test]
+fn small_letters_come_before_capitals() {
+    let variables = std::collections::HashMap::from([
+        ("https_proxy", "http://small.example:3128"),
+        ("HTTPS_PROXY", "http://capital.example:3128"),
+        ("HTTP_PROXY", "http://capital.example:8080"),
+        ("all_proxy", ""),
+        ("ALL_PROXY", "socks5://capital.example:1080"),
+    ]);
+    let environment = ProxyEnvironment::read(|name| variables.get(name).map(|value| (*value).to_owned()));
+    assert_eq!(
+        environment,
+        ProxyEnvironment {
+            https: "http://small.example:3128".into(),
+            http: "http://capital.example:8080".into(),
+            all: "socks5://capital.example:1080".into(),
+            no: String::new(),
+        }
+    );
 }

@@ -193,14 +193,19 @@ mode. **Sync Anyway** syncs until the connection or the power changes.
   says. On KDE Plasma and other desktops, the portal answers through libproxy, which follows
   Plasma's **System Settings → Network → Proxy** only where the system has libproxy's KDE module.
   Where the answer is not what your desktop says, choose **Manual**. With no portal, the variables
-  `https_proxy`, `http_proxy`, `all_proxy` and `no_proxy` count as the system's settings.
+  `https_proxy`, `http_proxy`, `all_proxy` and `no_proxy` count as the system's settings, each read
+  in small letters first, then in capitals, as curl reads them; one set to nothing counts as not
+  set. A user name and password the system gives with its proxy, such as GNOME's **Use
+  authentication** or `http://user:password@proxy.example:3128` in a variable, are sent to it.
 - **No proxy**: every connection goes direct.
 - **Manual**: every connection goes through one proxy: `http://`, `https://` or `socks5://`, with
-  a host and a port, such as `http://proxy.example:3128`. Type it and press Enter. It is kept when
-  you choose another setting, and comes back with **Manual**.
+  a host and a port, such as `http://proxy.example:3128`. Choose **Manual**, type the address, and
+  the user name and password if the proxy asks for them, then **Save**. **Edit** changes it later;
+  a password left empty keeps the one saved. The password is kept in the system's wallet (KWallet,
+  GNOME Keyring), not in KOneDrive's settings file. The manual proxy is kept when you choose
+  another setting, and comes back with **Manual**.
 
-A change applies at once, with no restart. A proxy that asks for a user name and password is not
-supported, and neither are NTLM and Kerberos.
+A change applies at once, with no restart. NTLM and Kerberos are not supported.
 
 ### Use another folder, or disconnect
 

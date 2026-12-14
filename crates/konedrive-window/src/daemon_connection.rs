@@ -71,7 +71,23 @@ pub enum DaemonCall {
     SetPauseOnMetered(bool),
     SetOnBattery(String),
     SetProxy(String),
+    SetManualProxy(ManualProxy),
     Remove(OwnedObjectPath),
+}
+
+/// The manual proxy as typed in Settings, for `SetManualProxy`: its address, and the login it
+/// asks for, two empty strings for none. The password is never shown, in a log either.
+#[derive(Clone, Default, PartialEq)]
+pub struct ManualProxy {
+    pub address: String,
+    pub user_name: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for ManualProxy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ManualProxy").field("address", &self.address).field("user_name", &self.user_name).finish_non_exhaustive()
+    }
 }
 
 /// What came from `org.konedrive.Accounts`, and from the bus about the daemon.
@@ -86,6 +102,8 @@ pub enum DaemonEvent {
     SignInCancelled { number: u32, answer: Result<bool, String> },
     /// `SetPauseOnMetered`, `SetOnBattery` or `SetProxy` answered.
     SettingSet(Result<(), String>),
+    /// `SetManualProxy` answered.
+    ManualProxySet(Result<(), String>),
     Removed { path: OwnedObjectPath, answer: Result<(), String> },
 }
 
@@ -134,6 +152,9 @@ impl DaemonCall {
                 DaemonEvent::SettingSet(text(async { manager(limited).await?.set_on_battery(&choice).await }.await))
             }
             Self::SetProxy(proxy) => DaemonEvent::SettingSet(text(async { manager(limited).await?.set_proxy(&proxy).await }.await)),
+            Self::SetManualProxy(typed) => DaemonEvent::ManualProxySet(text(
+                async { manager(limited).await?.set_manual_proxy(&typed.address, &typed.user_name, &typed.password).await }.await,
+            )),
             Self::Remove(path) => {
                 let answer = text(async { manager(&connections.unlimited).await?.remove(&path.as_ref()).await }.await);
                 DaemonEvent::Removed { path, answer }
@@ -145,7 +166,10 @@ impl DaemonCall {
 impl Call {
     /// A change of a setting every account shares.
     fn is_setting(&self) -> bool {
-        matches!(self, Self::Daemon(DaemonCall::SetPauseOnMetered(_) | DaemonCall::SetOnBattery(_) | DaemonCall::SetProxy(_)))
+        matches!(
+            self,
+            Self::Daemon(DaemonCall::SetPauseOnMetered(_) | DaemonCall::SetOnBattery(_) | DaemonCall::SetProxy(_) | DaemonCall::SetManualProxy(_))
+        )
     }
 
     /// Makes the call; what it answered.
@@ -215,10 +239,11 @@ impl DaemonConnection {
                 deliver(call.run(&connections).await);
             }
         });
-        // The signals from under the accounts' path, whoever sends them: only the daemon serves
-        // objects there.
+        // The signals from under the accounts' path that the daemon sends: what another
+        // program says there is not taken for the daemon's.
         let rule = MatchRule::builder()
             .msg_type(MessageType::Signal)
+            .sender(SERVICE_NAME)?
             .path_namespace(ObjectPath::try_from(ACCOUNTS_PATH)?)?
             .build();
         let mut signals = MessageStream::for_match_rule(rule, &this.connections.limited, None).await?;

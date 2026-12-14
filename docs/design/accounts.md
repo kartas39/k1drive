@@ -122,7 +122,7 @@ baloo_excluded = true
 The other keys are absent until set (`config/model.rs`), and each is described where it is used:
 
 - at the top: the automatic hold, `pause_on_metered` and `on_battery` ([writes.md](writes.md)
-  §6.3); the proxy, `proxy` and `proxy_address` (§12); `[transfers]` ([mount.md](mount.md) §5);
+  §6.3); the proxy, `proxy`, `proxy_address` and `proxy_user_name` (§12); `[transfers]` ([mount.md](mount.md) §5);
   `write_test_drive_ids` (§10);
 - in an account: `ignore` and `machine_name` ([writes.md](writes.md) §3, §5), `thumbnails`,
   `free_space_reserve_gb` ([pinning.md](pinning.md) §3), `paused_until`, `read_only_wanted`
@@ -162,6 +162,7 @@ refused, and `Accounts.LastError` names the file and the reason.
 | Cached profile, quota, last token's scopes and drive | `…/accounts/<id>/account.json` |
 | The folder, as `config.toml` records it | `…/accounts/<id>/folder.toml` (§4.4) |
 | Refresh token | the Secret Service (§4.4) |
+| The manual proxy's password | the Secret Service (§12) |
 | The folder's root id and drive | `user.konedrive.root`, `user.konedrive.drive` (§6.3) |
 | Thumbnails | the freedesktop cache, keyed by file URI |
 
@@ -461,16 +462,31 @@ One setting for the whole app, beside the hold's, set in the window's Settings a
 
 - `system`, the default: what the system's settings say for each host;
 - `none`: every connection goes direct;
-- `manual`: every connection goes through one address of the user's: `http://`, `https://` (TLS to
+- `manual`: every connection goes through one proxy of the user's: `http://`, `https://` (TLS to
   the proxy) or `socks5://` (the proxy resolves the names), with a host and a port and nothing
-  else.
+  else, and the login it asks for, if any: a user name and a password, sent as HTTP Basic, or as
+  SOCKS5's user name and password.
 
-`config.toml` keeps `proxy` (`system`, `none` or `manual`) and `proxy_address`, which stays while
-another choice is made, so that Manual takes it again. A value that cannot be read, or `manual`
-with no usable address, reads as `system`, with a warning. `Accounts.SetProxy` takes `system`,
-`none`, `manual`, or an address, which is gone through and kept; `Accounts.Proxy` and
-`ProxyAddress` say what is set. An address with a login is refused without being repeated, in the
-answer or in the log: a proxy that asks for one, NTLM and Kerberos included, is not supported.
+`config.toml` keeps `proxy` (`system`, `none` or `manual`) and the manual proxy: `proxy_address`,
+and `proxy_user_name` for one with a login. They stay while another choice is made, so that Manual
+takes them again. Its password is the Secret Service's alone, an item with
+`application=konedrive`, `kind=proxy-password`, `proxy=<address>` and `user=<user name>`
+(`daemon/manager/manual_proxy.rs`): it is never in `config.toml`, on the bus, in the journal or in
+a refusal. A value that cannot be read, or `manual` with no usable address, reads as `system`,
+with a warning.
+
+`Accounts.SetProxy` takes `system`, `none` or `manual`. `Accounts.SetManualProxy` takes the
+address, the user name and the password, two empty strings for none, and goes through them; an
+empty password is the one kept for the same address and user name. A new password goes into the
+wallet first, then `config.toml` takes the address and the user name, and only then is the item of
+the login before deleted and the proxy gone through: a step that fails leaves what is set as it
+was. `Accounts.Proxy`, `ProxyAddress` and `ProxyUserName` say what is set. An address with a login
+in it is refused without being repeated. NTLM and Kerberos are not supported.
+
+At the start the password is read from the wallet beside the rest, so that a wallet that asks to be
+unlocked holds nothing up. Until it comes, the proxy is gone through without one; a wallet that has
+none, or cannot be read, leaves it so, with a warning. The item is no account's: the cleanup of
+tokens no account owns (§4.4) passes it by.
 
 The crate `konedrive-proxy` holds the parts. The daemon has one of each, made at the start; every
 connection of the daemon is made through them, and the window makes none to the network.
@@ -493,10 +509,13 @@ connection of the daemon is made through them, and the window makes none to the 
 may hold a token. The question waits at most 5 s. The answer for a host is kept 60 s, and
 forgotten at a change of setting. The first entry KOneDrive can use is taken: `direct://`,
 `http://`, `https://`, `socks://`, `socks5://` or `socks5h://`, with the scheme's own port when it
-names none. `socks4://`, another scheme and an entry with a login are skipped. Where the portal
-does not answer (no session bus, no portal, an error, or nothing in 5 s), `https_proxy`,
-`http_proxy`, `all_proxy` and `no_proxy` of the process stand for the system's settings, read as
-curl reads them. Nothing usable from either goes direct, with a warning once per host. No desktop's
+names none. `socks4://` and another scheme are skipped. An entry's login
+(`scheme://user:password@host:port`, as GNOME's resolver puts the one of its settings) is given to
+that proxy. Where the portal does not answer (no session bus, no portal, an error, or nothing in
+5 s), `https_proxy`, `http_proxy`, `all_proxy` and `no_proxy` of the process stand for the system's
+settings, read as curl reads them: the name in small letters first, then in capitals, one set to
+nothing counting as not set, and a login in an address given to that proxy. Nothing usable from
+either goes direct, with a warning once per host. No desktop's
 own files are read, and no libproxy is linked: what the portal reads on each desktop is in
 [the user guide](../user-guide.md#connect-through-a-proxy).
 

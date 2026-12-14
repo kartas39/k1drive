@@ -12,9 +12,11 @@ description = "Which proxy each connection of KOneDrive goes through, and the HT
 testing = []
 
 [dependencies]
+base64.workspace = true
 http.workspace = true
-# The environment's proxy variables, read as reqwest and curl read them.
+# Which proxy the environment's variables name for a URL, `no_proxy` included.
 hyper-util = { workspace = true, features = ["client-proxy"] }
+percent-encoding.workspace = true
 reqwest.workspace = true
 tokio.workspace = true
 tracing.workspace = true

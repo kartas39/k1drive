@@ -1037,8 +1037,10 @@ dependencies = [
 name = "konedrive-proxy"
 version = "0.3.1"
 dependencies = [
+ "base64 0.22.1",
  "http",
  "hyper-util",
+ "percent-encoding",
  "reqwest",
  "tokio",
  "tracing",
