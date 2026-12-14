@@ -126,6 +126,24 @@ A bad argument is refused with the bus's `InvalidArgs`. A call `Accounts` or `Ac
 now gets the bus's `Failed`. `SetMode` and `TokenExport` refuse under the names above instead:
 `NotSignedIn`, `ModeNotGranted`, `WritesNotAllowed` and `org.konedrive.Error.Failed`.
 
+**What a refusal carries.** Its body starts with its message: a sentence in the daemon's words, for
+a log, and for a client that has no sentence of its own. A refusal with values carries them after
+the message as `a{sv}` (`konedrive_dbus::RefusalValues`). One without values has the message alone.
+
+| Value | Carried by |
+|---|---|
+| `path` (s) | The path the refusal is about: `OutsideRoot` from `Files`, `NotAllowed`, `NotUploaded` |
+| `why` (s) | Why, in the daemon's words, with no path in front: `Unsupported`, and `NotUp` of a folder that is not up |
+
+A client decides by the name and words its sentence from the values. It shows the message only
+whole: where its sentence has a place for the daemon's words (the cause of `Unreachable`, say), or
+where it has no sentence (`Failed`, a name it does not know). It never cuts the message, and never
+reads the disk to learn what the refusal did not say. A value is added when a client needs one.
+
+zbus (the description of `MethodError`), Qt (`QDBusError::message()`) and `busctl` read the message
+from either body. `gdbus` reads it only from a body that is one string: of a refusal with values it
+shows `Error return with body of type “(sa{sv})”` instead of the message.
+
 ### 2.5 A development build
 
 A daemon built with the `dev-tools` feature (`scripts/dev-install.sh`,

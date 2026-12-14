@@ -3,8 +3,7 @@
 
 use anyhow::{anyhow, bail, Context as _};
 use konedrive_dbus::accounts::FolderProxies;
-use konedrive_dbus::Refusal;
-use konedrivectl::text::files::refused_path;
+use konedrive_dbus::RefusalValues;
 use konedrivectl::text::folder::needs_attention_text;
 use konedrivectl::text::formats::{no_such_path_text, NOT_UTF8_PATH};
 use konedrivectl::text::refusals::{explain_sync_error, is_unanswered, Context, SyncAction};
@@ -39,8 +38,8 @@ pub(super) async fn explained<T>(
 
 /// Passes a `Files` call's result on `paths` through, as [`explained`] does. `Files` finds
 /// the account by the path, so the refusal is explained against the folder that holds the
-/// path it is about — the one a `NotAllowed` names, else the first in no folder, else the
-/// first given — and, for a path in none, against every account's folder.
+/// path it is about — the one the refusal names, else the first given — and, for a path in
+/// none, against every account's folder.
 pub(super) async fn explained_paths<T>(
     daemon: &Daemon,
     action: PathAction,
@@ -53,10 +52,7 @@ pub(super) async fn explained_paths<T>(
     };
     // A daemon that did not answer the call is not asked for its folders.
     let folders = if is_unanswered(&error) { Folders::default() } else { daemon.folders().await.unwrap_or_default() };
-    let refused = refused_path(&error).map(str::to_owned).or_else(|| {
-        let outside = Refusal::from_error(&error) == Some(Refusal::OutsideRoot);
-        paths.iter().find(|path| outside && folders.holder(path).is_none()).cloned()
-    });
+    let refused = RefusalValues::from_error(&error).path;
     let named = refused.clone().unwrap_or_else(|| paths.join(", "));
     // A sentence about one file is said of the one path given, or of the one refused.
     let several = refused.is_none() && paths.len() > 1;

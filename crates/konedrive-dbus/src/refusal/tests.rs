@@ -106,3 +106,29 @@ fn a_failed_call_is_read_by_its_name() {
     let gone: Vec<&Refusal> = Refusal::ALL.iter().filter(|refusal| refusal.is_gone()).collect();
     assert_eq!(gone, [&Refusal::UnknownObject, &Refusal::UnknownMethod, &Refusal::UnknownInterface]);
 }
+
+/// A refusal's values come back as they were sent, beside a message that reads as before: a
+/// body of the message and the values, a body of the message alone (no values), and an
+/// error that is no reply.
+#[test]
+fn a_refusals_values_are_read_beside_its_message() {
+    let call = zbus::message::Message::method_call("/org/konedrive/Accounts", "Dehydrate").unwrap().build(&("/f/a",)).unwrap();
+    let refused = |reply: zbus::message::Message| zbus::Error::from(reply);
+    let name = "org.konedrive.Error.NotAllowed";
+    let sent = RefusalValues { path: Some("/f/a b.txt".to_owned()), why: None };
+    let with_values = refused(zbus::message::Message::error(&call.header(), name).unwrap().build(&("the message", &sent)).unwrap());
+    assert!(matches!(&with_values, zbus::Error::MethodError(_, Some(said), _) if said == "the message"), "{with_values:?}");
+    assert_eq!(Refusal::from_error(&with_values), Some(Refusal::NotAllowed));
+    assert_eq!(RefusalValues::from_error(&with_values), sent);
+
+    let alone = refused(zbus::message::Message::error(&call.header(), name).unwrap().build(&("the message",)).unwrap());
+    assert!(matches!(&alone, zbus::Error::MethodError(_, Some(said), _) if said == "the message"), "{alone:?}");
+    assert_eq!(RefusalValues::from_error(&alone), RefusalValues::default());
+    assert!(RefusalValues::from_error(&alone).is_empty());
+
+    assert_eq!(RefusalValues::from_error(&zbus::Error::InvalidReply), RefusalValues::default());
+    assert!(!sent.is_empty());
+    let why = RefusalValues { path: None, why: Some("the filesystem does not support sparse files".to_owned()) };
+    let with_why = refused(zbus::message::Message::error(&call.header(), "org.konedrive.Error.Unsupported").unwrap().build(&("/f: the filesystem does not support sparse files", &why)).unwrap());
+    assert_eq!(RefusalValues::from_error(&with_why), why);
+}

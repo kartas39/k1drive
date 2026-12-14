@@ -206,6 +206,10 @@ The daemon sends codes. What a code means to a person is written once, in
 3. **The generated C++**, when `src/files.rs` or `src/menu.rs` changed: write it again and commit
    it. Never edit `dolphin/src/generated/` by hand. CI fails when it differs from the catalogue.
 
+A refusal whose sentence needs more than its name (the path it is about, why) gets it as a value
+(`RefusalValues`, [design/desktop.md](design/desktop.md) §2.4): the daemon puts it there in
+`crates/konedrived/src/dbus/fault.rs`, and no client reads it out of the message.
+
 ```
 KONEDRIVE_UPDATE_GENERATED=1 cargo test -p konedrive-text
 ```

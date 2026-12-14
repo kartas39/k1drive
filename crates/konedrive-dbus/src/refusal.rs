@@ -1,15 +1,50 @@
-//! The name a refused call carries: [`Refusal`].
+//! The name a refused call carries, [`Refusal`], and the values beside it,
+//! [`RefusalValues`].
 //!
-//! A call the daemon refuses is answered with a D-Bus error: a **name** and a message. The
-//! name says which refusal it is, and is what a client decides by; the message is for a
-//! person. The names are the contract with the clients (`konedrivectl`, the window's and
-//! Dolphin's tables are keyed by them): [`Refusal::name`] is the one place they are written
-//! in Rust. The daemon answers through it, and `konedrivectl` reads an answer into it
-//! ([`Refusal::from_error`]).
+//! A call the daemon refuses is answered with a D-Bus error: a **name**, a message, and for
+//! some refusals the values a client words its sentence from (`docs/design/desktop.md` §2.4).
+//! The name says which refusal it is, and is what a client decides by; the message is for a
+//! person reading the bus, and a client shows it only whole. The names are the contract with
+//! the clients (`konedrivectl`, the window's and Dolphin's tables are keyed by them):
+//! [`Refusal::name`] is the one place they are written in Rust. The daemon answers through
+//! it, and `konedrivectl` reads an answer into it ([`Refusal::from_error`],
+//! [`RefusalValues::from_error`]).
 
 use std::fmt;
 
+use zbus::zvariant::{DeserializeDict, SerializeDict, Type};
+
 use crate::error_name;
+
+/// What a refusal says besides its name, for a client to word its own sentence from: the
+/// error's second argument, an `a{sv}` with a key for each value there is. A refusal with
+/// none has the message alone, so that `gdbus`, which reads the message only from a body of
+/// one string, shows it (`docs/design/desktop.md` §2.4).
+#[derive(Debug, Clone, Default, PartialEq, Eq, SerializeDict, DeserializeDict, Type)]
+#[zvariant(signature = "a{sv}")]
+pub struct RefusalValues {
+    /// The path the refusal is about, as the call named it: the file a pin keeps
+    /// (`NotAllowed`), the file with a change not uploaded (`NotUploaded`), the path in no
+    /// account's folder (`OutsideRoot`).
+    pub path: Option<String>,
+    /// Why, in the daemon's words, without the path in front: what the folder's filesystem
+    /// cannot do (`Unsupported`), why the folder is not up (`NotUp`). Shown whole.
+    pub why: Option<String>,
+}
+
+impl RefusalValues {
+    /// Whether there is no value at all: the error then carries the message alone.
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+
+    /// The values a failed call carries: none for an error that is no reply of the daemon's,
+    /// or whose reply has the message alone.
+    pub fn from_error(error: &zbus::Error) -> Self {
+        let zbus::Error::MethodError(_, _, reply) = error else { return Self::default() };
+        reply.body().deserialize::<(String, Self)>().map(|(_, values)| values).unwrap_or_default()
+    }
+}
 
 /// Every name a call to the daemon is refused under.
 ///
