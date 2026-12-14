@@ -35,7 +35,7 @@ pub mod version;
 use zbus::zvariant::OwnedObjectPath;
 
 pub use download_failure::DownloadFailure;
-pub use refusal::Refusal;
+pub use refusal::{Refusal, RefusalValues};
 pub use transfer_outcome::TransferOutcome;
 
 pub const SERVICE_NAME: &str = "org.konedrive.Daemon";

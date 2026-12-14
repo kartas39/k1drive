@@ -31,18 +31,22 @@ The full reference is `dbus/*.xml`, one file per interface, with each member's m
   one version ([packaging.md](packaging.md) §1).
 
 Properties change through `PropertiesChanged`. Tables decide how: the folder's in
-`dbus/properties.rs`, the account's in `dbus/account.rs`.
+`dbus/properties.rs`, the account's in `dbus/account.rs`, `Accounts`' in `dbus/accounts.rs`.
+Every property is sent by whoever follows the state it is read from. A call that changed one has
+it sent before it answers, through the same record of what was sent: a client holds the new value
+when the answer comes, and nothing goes out twice. A message that cannot go out is a warning, never
+the call's failure, and is not taken for sent: what it held goes with the next change.
 
 | Kind | Properties | Sent |
 |---|---|---|
 | coalesced | counters, `Conflicts.Count`, busy `Transfers` ones | at most every 250 ms |
-| at once | state, `Path`, `Source`, errors, pause, hold, `Writable`, `LiveChanges`, `Overall`, `SyncReason`, `Trouble`; every `Account` property | on change; a new `Overall` or `SyncReason` after pending counters |
+| at once | state, `Path`, `Source`, errors, pause, hold, `Writable`, `LiveChanges`, `Overall`, `SyncReason`, `Trouble`, `Thumbnails`, `FreeSpaceReserve`, `IgnorePatterns`; every `Account` property; every `Accounts` property that changes | on change; a new `Overall` or `SyncReason` after pending counters |
 
 So a drive of many items cannot flood the bus, and a reason never arrives before its count.
 What one change sends at once goes out as one `PropertiesChanged` of each interface, carrying every
 property it changed: a client never reads `signed-out` with the name of the account that signed
-out, nor `Paused` with the `Overall` from before the pause. `IgnorePatterns`, `FreeSpaceReserve` and
-`Thumbnails` are not in a table: the call that sets one sends it, by itself.
+out, nor `Paused` with the `Overall` from before the pause, nor a new `Proxy` with the
+`ProxyAddress` from before. A new account is in `List` before `SignInFinished` says it was added.
 
 A transfer listed in `Transfers.Downloads` or `Uploads` has an id there, and its end is sent at
 once: `DownloadEnded` or `UploadEnded`, with the id, the path, the outcome and why, as a code. The
@@ -122,7 +126,7 @@ A refusal is an error name under `org.konedrive.Error` (`konedrive_dbus::Refusal
 | Name | Meaning |
 |---|---|
 | `NotSignedIn` | No sign-in, or no token |
-| `AlreadyRegistered`, `NotEmpty`, `Overlaps` | The folder cannot be registered |
+| `AlreadyRegistered`, `NotEmpty`, `ForeignFolder`, `Overlaps` | The folder cannot be registered |
 | `Unsupported` | The folder or its filesystem cannot do it |
 | `NoRoot`, `NotUp` | No folder, or it is not up |
 | `OutsideRoot`, `NoAccount` | The path is in no account's folder |
@@ -143,6 +147,24 @@ OneDrive asks to wait is refused `Throttled`.
 A bad argument is refused with the bus's `InvalidArgs`. A call `Accounts` or `Account` cannot make
 now gets the bus's `Failed`. `SetMode` and `TokenExport` refuse under the names above instead:
 `NotSignedIn`, `ModeNotGranted`, `WritesNotAllowed` and `org.konedrive.Error.Failed`.
+
+**What a refusal carries.** Its body starts with its message: a sentence in the daemon's words, for
+a log, and for a client that has no sentence of its own. A refusal with values carries them after
+the message as `a{sv}` (`konedrive_dbus::RefusalValues`). One without values has the message alone.
+
+| Value | Carried by |
+|---|---|
+| `path` (s) | The path the refusal is about: `OutsideRoot` from `Files`, `NotAllowed`, `NotUploaded` |
+| `why` (s) | Why, in the daemon's words, with no path in front: `Unsupported`, and `NotUp` of a folder that is not up |
+
+A client decides by the name and words its sentence from the values. It shows the message only
+whole: where its sentence has a place for the daemon's words (the cause of `Unreachable`, say), or
+where it has no sentence (`Failed`, a name it does not know). It never cuts the message, and never
+reads the disk to learn what the refusal did not say. A value is added when a client needs one.
+
+zbus (the description of `MethodError`), Qt (`QDBusError::message()`) and `busctl` read the message
+from either body. `gdbus` reads it only from a body that is one string: of a refusal with values it
+shows `Error return with body of type “(sa{sv})”` instead of the message.
 
 ### 2.5 A development build
 
@@ -211,7 +233,9 @@ connection with no limit.
 **How it stays current.**
 
 - Each interface is read once with `GetAll`, then followed by `PropertiesChanged`.
-- It hears every signal under `/org/konedrive/Accounts`, and `NameOwnerChanged` of the service.
+- It hears the signals the daemon sends under `/org/konedrive/Accounts`, matched by its name: what
+  another program sends there is not taken for the daemon's. The notification server's signals are
+  matched by its name too. And `NameOwnerChanged` of the service.
 - A list is read again when the count beside it changes.
 - A one-second clock ages the times it shows.
 
@@ -247,8 +271,23 @@ path is refused under its field.
 warn when changes are unsent.
 
 **Versions.** The sidebar shows the window's version, and says to restart the service when the
-daemon's `Version` or `Commit` differ. `release_check` asks GitHub for the latest release once a
-day, unless turned off, and only notifies.
+daemon's `Version` or `Commit` differ. The check for a new version is the daemon's, and cannot be
+turned off ([accounts.md](accounts.md) §13): the sidebar says `Accounts.NewerRelease`, and the
+window tells it once as a notification, keeping the version told in `NotifiedRelease`.
+`CheckForNewVersions`, where the window kept the check turned off before, is taken out of
+`konedriverc` as the window starts.
+
+**The proxy.** Settings' Network group shows `Accounts.Proxy`, and a choice calls `SetProxy`. With
+Manual, the manual proxy kept is shown read-only (`ProxyAddress`, and `ProxyUserName` as the
+login), with Edit. Edit opens it, with a user name and a password field, the password empty: left
+empty, the one kept for the same address and user name stays. Save, or Enter, calls
+`SetManualProxy`, and Save and Cancel wait for its answer. A Save that goes through closes the
+editing; one refused keeps it open with what was typed, and the reason above the fields. Cancel
+shows what is kept again. Manual with nothing kept calls nothing: it opens the editing at once,
+and Manual stays shown, whatever `Proxy` says meanwhile, until a Save goes through or Cancel
+(`AccountList::manual_proxy_edit`). A setting's changes are called one after another, in the order
+they were made, so the last one made is the one kept. The window makes no connection to the
+network of its own ([accounts.md](accounts.md) §12).
 
 **After an update** the packages restart the daemon, not the window. When the daemon comes back as
 another build and the program file changed, the window runs the new program in the same process
@@ -266,7 +305,7 @@ when it carries the click's serial: winit comes from a fork that sets it (#353).
 bookmarks, on any desktop. The user's own entries are never changed.
 
 **One instance.** The window owns `org.konedrive.konedrive`. A second start activates the first and
-exits. Its settings are in `konedriverc` (`[General]`), and the daemon knows none of them.
+exits. Its own settings are in `konedriverc` (`[General]`), and the daemon knows none of them.
 
 ## 5. The tray icon
 

@@ -64,7 +64,7 @@ fn a_file_changed_here_refuses_a_restore() {
 }
 
 fn client(server: &MockServer) -> DriveClient {
-    DriveClient::new(url::Url::parse(&format!("{}/", server.uri())).unwrap(), Arc::new(StaticToken::new("T"))).unwrap()
+    DriveClient::new(url::Url::parse(&format!("{}/", server.uri())).unwrap(), Arc::new(StaticToken::new("T")), &konedrive_proxy::http_client::HttpClient::direct())
 }
 
 /// A service over `fixture` whose sync runs, as published, with OneDrive at `drive`: its
@@ -122,7 +122,7 @@ fn a_folder_and_a_file_onedrive_does_not_have_have_no_revisions() {
         let graph = MockServer::start().await;
         let (service, _) = stage(&fixture, client(&graph), true);
         let folder = service.list_revisions(&fixture.disk_path("Photos")).await.unwrap_err();
-        assert!(matches!(folder, SyncError::Unsupported(_)), "{folder:?}");
+        assert!(matches!(folder, SyncError::Unsupported { .. }), "{folder:?}");
         let unknown = service.list_revisions(&fixture.disk_path("never-there.txt")).await.unwrap_err();
         assert!(matches!(unknown, SyncError::NotInOneDrive(_)), "{unknown:?}");
         assert!(graph.received_requests().await.unwrap().is_empty());
