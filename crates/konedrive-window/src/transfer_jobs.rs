@@ -283,12 +283,15 @@ impl TransferJobs {
         out
     }
 
-    /// The service left the bus: every job shown fails.
+    /// The service left the bus: every job shown fails, and the ends are forgotten — the
+    /// service that comes next gives ids anew.
     pub fn fail_all(&mut self, reason: &str) -> Vec<JobCommand> {
+        self.ended.clear();
         self.end_all(|id| JobCommand::Finish { id, error: Some(reason.to_owned()) })
     }
 
-    /// The setting was turned off, or the account went: every job goes, saying nothing.
+    /// The setting was turned off, or the account went: every job goes, saying nothing. The
+    /// ends are kept, for the lists that come after them once the setting is on again.
     pub fn kill_all(&mut self) -> Vec<JobCommand> {
         self.end_all(|id| JobCommand::Kill { id })
     }
@@ -303,7 +306,6 @@ impl TransferJobs {
         self.overflow_said = (String::new(), 0, 0);
         self.overflow_end = RestEnd::Done;
         self.entries.clear();
-        self.ended.clear();
         self.visible.clear();
         self.overflow.clear();
         out

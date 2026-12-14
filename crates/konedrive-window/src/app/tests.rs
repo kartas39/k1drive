@@ -704,6 +704,30 @@ fn a_transfer_that_ends_ends_its_job_as_the_daemon_says() {
     assert_eq!(ended, [JobCommand::Finish { id: 1, error: Some("This computer's disk is full.".into()) }]);
 }
 
+/// An end is kept while the setting is off and across its turning off: a list read before
+/// the end, still listing the transfer once the setting is on again, shows no job for it.
+#[test]
+fn an_end_is_kept_while_the_setting_is_off() {
+    use crate::transfer_jobs::{TransferEnd, PROMOTE_AFTER};
+    use konedrive_dbus::TransferOutcome;
+    let mut app = app(&[FIRST]);
+    let start = Instant::now();
+    let row = |id| konedrive_dbus::rows::Transfer { id, path: format!("/home/u/aaaa/{id}.odt"), done: 1, total: 10 };
+    app.list.record_mut(FIRST).unwrap().transfers.uploads = vec![row(4), row(5)];
+    let end = |id| Message::Bus(Event::Account(path(FIRST), AccountEvent::TransferEnded(TransferEnd { direction: Direction::Upload, id, outcome: TransferOutcome::Done, reason: String::new() })));
+    // 4 ends while the setting is off; 5 while it is on, and then it is turned off.
+    assert!(jobs(&app.message(end(4), start)).is_empty());
+    app.action(Action::SetShowProgress(true), start);
+    app.tick(start);
+    assert!(jobs(&app.message(end(5), start)).is_empty(), "never shown");
+    app.action(Action::SetShowProgress(false), start);
+    app.tick(start);
+    app.action(Action::SetShowProgress(true), start);
+    // The list still has both: neither becomes a job.
+    app.tick(start);
+    assert!(jobs(&app.tick(start + PROMOTE_AFTER * 2)).is_empty());
+}
+
 /// A notice of the other account opens the window on that account, at the notice's place.
 #[test]
 fn a_notice_opens_its_account_at_its_section() {

@@ -411,8 +411,13 @@ impl App {
             let account = if several { record.label() } else { "" };
             for direction in [Direction::Download, Direction::Upload] {
                 let jobs = self.jobs.entry((record.path.clone(), direction)).or_insert_with(|| TransferJobs::new(direction));
+                let end = ended.filter(|(path, end)| **path == record.path && end.direction == direction).map(|(_, end)| end);
                 if !self.desktop.show_progress {
                     out.extend(jobs.kill_all());
+                    // No job shows, and the end is kept all the same: a list read before it may come once the setting is on again.
+                    if let Some(end) = end {
+                        out.extend(jobs.end(end.id, end.outcome, "", account, &mut self.job_ids, now));
+                    }
                     continue;
                 }
                 // The service left: every job shown fails, rather than freeze.
@@ -425,7 +430,7 @@ impl App {
                     Direction::Upload => &record.transfers.uploads,
                 };
                 out.extend(jobs.reconcile(rows, account, &mut self.job_ids, now));
-                if let Some((_, end)) = ended.filter(|(path, end)| **path == record.path && end.direction == direction) {
+                if let Some(end) = end {
                     // The reason is a code: the job says it in words.
                     let why = match direction {
                         Direction::Upload => status_view::upload_reason_text(&end.reason),
