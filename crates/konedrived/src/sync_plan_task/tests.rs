@@ -154,7 +154,8 @@ fn the_progress_tick_comes_a_second_on_while_a_step_sends_content_and_at_no_othe
 }
 
 /// An upload `Transfers.Uploads` listed is told ended, as its step is settled, under the
-/// number and the path it was listed with; a step that was never listed ends unsaid.
+/// number and the path it was listed with last — also when its file went meanwhile, which
+/// drops it from the list; a step that was never listed ends unsaid.
 #[test]
 fn an_upload_that_was_listed_is_told_ended_as_its_step_is_settled() {
     let task_fixture = TaskFixture::new();
@@ -162,10 +163,11 @@ fn an_upload_that_was_listed_is_told_ended_as_its_step_is_settled() {
     let run = fixture.runtime();
     let file = fixture.make_own_file("first.txt", b"12345").local_item_id;
     let mut ends = task_fixture.transfer_ends.subscribe();
-    let settle = |outcome| {
-        let ended = EndedStep { step: SyncStep::OneDrive(konedrive_tree::OneDriveStep::SendContent { item: fixture.versions_of(file) }), outcome, plan_count_at_start: 0 };
+    let settle_as = |item, outcome| {
+        let ended = EndedStep { step: SyncStep::OneDrive(konedrive_tree::OneDriveStep::SendContent { item }), outcome, plan_count_at_start: 0 };
         run.block_on(task.settle_steps(vec![ended]));
     };
+    let settle = |outcome| settle_as(fixture.versions_of(file), outcome);
 
     assert!(fixture.running_steps.begin(TaskFixture::running_step(file, StepClass::Content, 2, 5)));
     run.block_on(task.publish_queue_status(true));
@@ -179,6 +181,47 @@ fn an_upload_that_was_listed_is_told_ended_as_its_step_is_settled() {
     assert!(fixture.running_steps.begin(TaskFixture::running_step(file, StepClass::Content, 0, 5)));
     settle(StepOutcome::NotRun(StepObstacle::SendingStopped));
     assert!(ends.try_recv().is_err(), "never listed, nothing to end");
+
+    // Listed, renamed, then removed while it is sent: the list drops it, its end still comes.
+    assert!(fixture.running_steps.begin(TaskFixture::running_step(file, StepClass::Content, 1, 5)));
+    run.block_on(task.publish_queue_status(true));
+    fixture.move_here(file, "renamed.txt");
+    run.block_on(task.publish_queue_status(true));
+    let renamed = task_fixture.upload_queue().uploads;
+    assert_eq!(renamed.iter().map(|upload| upload.path.clone()).collect::<Vec<_>>(), [fixture.disk_path("renamed.txt").display().to_string()]);
+    let versions = fixture.versions_of(file);
+    fixture.remove_here(file);
+    run.block_on(task.publish_queue_status(true));
+    assert_eq!(task_fixture.upload_queue().uploads, [], "a file gone has no path to list");
+    settle_as(versions, StepOutcome::NotRun(StepObstacle::SendingStopped));
+    let told = ends.try_recv().expect("the end of what was listed");
+    assert_eq!((told.id, told.path, told.outcome), (renamed[0].id, renamed[0].path.clone(), konedrive_dbus::TransferOutcome::Stopped));
+    assert!(ends.try_recv().is_err(), "told once");
+}
+
+/// A stop aborts the step of a listed upload: its end is told `stopped` there, once, though
+/// no outcome of the step is settled — and one settled after all finds it told.
+#[test]
+fn the_upload_of_a_listed_step_a_stop_aborts_is_told_stopped_once() {
+    let task_fixture = TaskFixture::new();
+    let (fixture, task) = (&task_fixture.fixture, &task_fixture.task);
+    let run = fixture.runtime();
+    let (listed, unlisted) = (fixture.make_own_file("listed.txt", b"12345").local_item_id, fixture.make_own_file("unlisted.txt", b"12").local_item_id);
+    let mut ends = task_fixture.transfer_ends.subscribe();
+    assert!(fixture.running_steps.begin(TaskFixture::running_step(listed, StepClass::Content, 2, 5)));
+    run.block_on(task.publish_queue_status(true));
+    let upload = task_fixture.upload_queue().uploads[0].clone();
+    assert!(fixture.running_steps.begin(TaskFixture::running_step(unlisted, StepClass::Content, 0, 2)));
+
+    task.abort_steps();
+    assert!(!fixture.running_steps.has_running_step(listed) && !fixture.running_steps.has_running_step(unlisted), "both aborted");
+    let told = TransferEnd { direction: Direction::Upload, id: upload.id, path: upload.path, outcome: konedrive_dbus::TransferOutcome::Stopped, reason: String::new() };
+    assert_eq!(ends.try_recv().ok(), Some(told));
+    assert!(ends.try_recv().is_err(), "the step never listed ends unsaid");
+    // An outcome its task sent before the abort is settled with no running step: nothing more.
+    let ended = EndedStep { step: SyncStep::OneDrive(konedrive_tree::OneDriveStep::SendContent { item: fixture.versions_of(listed) }), outcome: StepOutcome::NotRun(StepObstacle::SendingStopped), plan_count_at_start: 0 };
+    run.block_on(task.settle_steps(vec![ended]));
+    assert!(ends.try_recv().is_err(), "told once");
 }
 
 #[test]
@@ -194,8 +237,9 @@ fn the_queues_status_is_published_from_the_rows_the_answers_and_the_running_uplo
     assert_eq!((published.pending_count, published.pending_bytes, published.uploads.clone()), (1, 5, vec![]), "the store's count, with no plan made yet");
 
     // An upload runs: its bytes are published under its step's number and the file's full path.
-    let upload = |done| Transfer { id: 0, path: fixture.disk_path("first.txt").display().to_string(), done, total: 5 };
     assert!(fixture.running_steps.begin(TaskFixture::running_step(first, StepClass::Content, 2, 5)));
+    let number = fixture.running_steps.list_steps()[0].id;
+    let upload = |done| Transfer { id: number, path: fixture.disk_path("first.txt").display().to_string(), done, total: 5 };
     run.block_on(task.publish_queue_status(true));
     assert_eq!(task_fixture.upload_queue().uploads, [upload(2)]);
 

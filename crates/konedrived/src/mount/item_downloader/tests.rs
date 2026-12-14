@@ -281,7 +281,7 @@ fn a_download_ends_by_what_came_of_it_and_who_asked_case_by_case() {
         (Ok(ItemLandingOutcome::Failed { errno: libc::ENOSPC }), DownloadFailure::NoDiskSpace, TransferOutcome::Failed),
         (Ok(ItemLandingOutcome::Failed { errno: libc::EDQUOT }), DownloadFailure::NoDiskSpace, TransferOutcome::Failed),
         (Ok(ItemLandingOutcome::Failed { errno: libc::EACCES }), local_error, TransferOutcome::Retry),
-        (Ok(ItemLandingOutcome::Failed { errno: libc::EIO }), DownloadFailure::Network, TransferOutcome::Retry),
+        (Ok(ItemLandingOutcome::Failed { errno: libc::EIO }), DownloadFailure::Io, TransferOutcome::Retry),
         (Ok(ItemLandingOutcome::PlaceHeld { path: "a".into() }), DownloadFailure::PlaceHeld, TransferOutcome::Retry),
         (Err(DownloadRefusal::Throttled { retry_after: None }), DownloadFailure::Throttled, TransferOutcome::Retry),
         (Err(DownloadRefusal::Transient { detail: "no network".into() }), DownloadFailure::Network, TransferOutcome::Retry),

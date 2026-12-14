@@ -76,7 +76,8 @@ fn a_transfer_that_stops_or_is_tried_again_goes_without_a_word() {
 }
 
 /// The end is sent at once, the list a moment later: a transfer that ended is not taken
-/// from a list that still has it, and is forgotten once a list does not.
+/// from a list that still has it, nor from one read before the end that comes after a list
+/// without it.
 #[test]
 fn an_end_that_comes_before_the_list_drops_the_transfer_ends_its_job_once() {
     let mut jobs = TransferJobs::new(Direction::Download);
@@ -92,6 +93,41 @@ fn an_end_that_comes_before_the_list_drops_the_transfer_ends_its_job_once() {
     assert!(jobs.tick("", &mut ids, later).is_empty());
     assert!(jobs.reconcile(&[], "", &mut ids, later).is_empty());
     assert!(jobs.end(7, TransferOutcome::Failed, "", "", &mut ids, later).is_empty());
+    assert!(jobs.reconcile(&listed, "", &mut ids, later).is_empty(), "a reading from before the end, answered late");
+    assert!(jobs.tick("", &mut ids, later + PROMOTE_AFTER).is_empty());
+
+    // Ended before any list had it, then listed by one coalesced before the end: never shown.
+    assert!(jobs.end(8, TransferOutcome::Done, "", "", &mut ids, later).is_empty());
+    assert!(jobs.reconcile(&[], "", &mut ids, later).is_empty());
+    assert!(jobs.reconcile(&[row(8, "/o/quick.txt", 1, 1)], "", &mut ids, later).is_empty());
+    assert!(jobs.tick("", &mut ids, later + PROMOTE_AFTER).is_empty());
+}
+
+/// The job for the rest ends as the transfers that ended in it did: done when all were,
+/// failed with why once one failed, gone without a word once one stopped or will be tried
+/// again and none failed.
+#[test]
+fn the_job_for_the_rest_ends_as_its_transfers_did() {
+    let full = "This computer's disk is full.";
+    let cases = [
+        ([(TransferOutcome::Done, ""), (TransferOutcome::Done, "")], JobCommand::Finish { id: 6, error: None }),
+        ([(TransferOutcome::Done, ""), (TransferOutcome::Retry, "network")], JobCommand::Kill { id: 6 }),
+        ([(TransferOutcome::Failed, full), (TransferOutcome::Stopped, "stopped")], JobCommand::Finish { id: 6, error: Some(full.into()) }),
+        ([(TransferOutcome::Stopped, "stopped"), (TransferOutcome::Done, "")], JobCommand::Kill { id: 6 }),
+    ];
+    for (ends, expected) in cases {
+        let mut jobs = TransferJobs::new(Direction::Download);
+        let mut ids = JobIds::default();
+        let start = Instant::now();
+        let rows: Vec<Transfer> = (0..7).map(|index| row(index, &format!("/o/{index}"), 10, 100)).collect();
+        jobs.reconcile(&rows, "", &mut ids, start);
+        jobs.tick("", &mut ids, start + PROMOTE_AFTER);
+        // The two last are the rest's, its job the sixth.
+        let first = jobs.end(5, ends[0].0, ends[0].1, "", &mut ids, start + PROMOTE_AFTER);
+        assert!(!first.iter().any(|command| matches!(command, JobCommand::Finish { .. } | JobCommand::Kill { .. })), "one is left: {first:?}");
+        let last = jobs.end(6, ends[1].0, ends[1].1, "", &mut ids, start + PROMOTE_AFTER);
+        assert_eq!(last, [expected], "{ends:?}");
+    }
 }
 
 /// A transfer renamed while it runs keeps its job, which says the new name.

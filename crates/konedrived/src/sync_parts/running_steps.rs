@@ -37,6 +37,7 @@
 // test: the_directories_the_running_steps_send_into_are_listed_once_each
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use konedrive_tree::{LocalItemId, OneDriveItemReference};
 use tokio::sync::watch;
@@ -65,7 +66,7 @@ pub enum StepClass {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunningStep {
     /// The step's number, given by [`RunningSteps::begin`] (what a caller puts here is
-    /// replaced): no other step begun in this folder's sync has it. A content step's is its
+    /// replaced): no other step begun while the daemon runs has it. A content step's is its
     /// upload's id in `Transfers.Uploads`.
     pub(crate) id: u64,
     pub(crate) class: StepClass,
@@ -140,9 +141,11 @@ pub(crate) struct RunningSteps {
 struct Steps {
     by_item: BTreeMap<LocalItemId, Running>,
     step_items_by_row: BTreeMap<LocalItemId, LocalItemId>,
-    /// The number the next step begun is given.
-    next_id: u64,
 }
+
+/// The number the next step begun is given, in any folder and any run of its sync: a window
+/// that heard an upload end never takes another upload for it.
+static NEXT_STEP_NUMBER: AtomicU64 = AtomicU64::new(0);
 
 impl Steps {
     /// Takes the step of `item` out, with every row it carries.
@@ -170,8 +173,7 @@ impl RunningSteps {
         if step.list_rows().any(|row| steps.step_items_by_row.contains_key(&row)) {
             return false;
         }
-        step.id = steps.next_id;
-        steps.next_id += 1;
+        step.id = NEXT_STEP_NUMBER.fetch_add(1, Ordering::Relaxed);
         for row in step.list_rows() {
             steps.step_items_by_row.insert(row, step.item);
         }

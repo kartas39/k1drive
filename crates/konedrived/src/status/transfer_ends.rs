@@ -1,14 +1,17 @@
 //! How each transfer that was listed ended, told as it ends: what `dbus::signals` sends as
 //! `Transfers.DownloadEnded` and `UploadEnded`.
 //!
-//! **State owned:** none but the channel. Told by whoever lists the transfer: a download's
-//! entry of `Transfers` as it goes (`TransferEntry::end`, and its drop), an upload by the
-//! plan's task as it settles the step (`SyncPlanTask::settle_steps`). Each is told once,
-//! and only of a transfer the bus could list: a client ends what it shows by this, never by
-//! the transfer leaving the list.
+//! **State owned:** a queue for each listener. Told by whoever lists the transfer: a
+//! download's entry of `Transfers` as it goes (`TransferEntry::end`, and its drop), an upload
+//! by the plan's task as it settles the step or a stop aborts it (`SyncPlanTask::settle_steps`,
+//! `SyncPlanTask::abort_steps`). Each is told once, and only of a transfer the bus could list: a
+//! client ends what it shows by this, never by the transfer leaving the list — so none is
+//! dropped on the way: each listener's queue holds what it has not taken yet, however many.
+
+use std::sync::{Arc, Mutex};
 
 use konedrive_dbus::TransferOutcome;
-use tokio::sync::broadcast;
+use tokio::sync::mpsc;
 
 /// Which list a transfer was in: `Transfers.Downloads` or `Transfers.Uploads`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,26 +35,23 @@ pub(crate) struct TransferEnd {
 }
 
 /// The ends of one account's transfers, both ways.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct TransferEnds {
-    tx: broadcast::Sender<TransferEnd>,
-}
-
-impl Default for TransferEnds {
-    fn default() -> Self {
-        Self { tx: broadcast::channel(1024).0 }
-    }
+    listeners: Arc<Mutex<Vec<mpsc::UnboundedSender<TransferEnd>>>>,
 }
 
 impl TransferEnds {
-    /// Tells `end` to whoever listens.
+    /// Tells `end` to whoever listens; a listener gone is forgotten.
     pub(crate) fn tell(&self, end: TransferEnd) {
         // Nobody listening is not an error: a daemon with no bus, a test.
-        let _ = self.tx.send(end);
+        crate::panic::lock(&self.listeners).retain(|listener| listener.send(end.clone()).is_ok());
     }
 
-    /// Every end told from now on.
-    pub(crate) fn subscribe(&self) -> broadcast::Receiver<TransferEnd> {
-        self.tx.subscribe()
+    /// Every end told from now on, in the order told. It closes when every `TransferEnds`
+    /// of the account is gone.
+    pub(crate) fn subscribe(&self) -> mpsc::UnboundedReceiver<TransferEnd> {
+        let (listener, ends) = mpsc::unbounded_channel();
+        crate::panic::lock(&self.listeners).push(listener);
+        ends
     }
 }

@@ -2,12 +2,14 @@
 //! way): a transfer still running after 2 seconds becomes a job; at most 5 are shown, the rest
 //! as one "and N more files". A job ends as the daemon says its transfer ended
 //! (`Transfers.DownloadEnded`, `UploadEnded`): done, failed with why, or gone without a word
-//! when it stopped or will be tried again — a try again is a new job. The end and the list
-//! that no longer has the transfer come in either order: a shown transfer that left the list
-//! waits for its end, and an end of a transfer still listed holds it out of the list's next
-//! readings until one no longer has it.
+//! when it stopped or will be tried again — a try again is a new job. The one for the rest ends
+//! as its transfers did: done when all were, failed with why once one failed, gone without a
+//! word once one stopped or will be tried again. The end and the list that no longer has the
+//! transfer come in either order: a shown transfer that left the list waits for its end, and
+//! an end holds its transfer out of every reading of the list that comes after it — one read
+//! before the end, answered late, too: the daemon gives no id twice while it runs.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use konedrive_dbus::rows::Transfer;
@@ -15,6 +17,9 @@ use konedrive_dbus::TransferOutcome;
 
 pub const PROMOTE_AFTER: Duration = Duration::from_secs(2);
 pub const MAX_VISIBLE: usize = 5;
+/// How many ends are remembered, the last ones: far more than the transfers a list read
+/// before them can hold.
+const ENDS_REMEMBERED: usize = 1024;
 
 /// Which way a [`TransferJobs`] tracks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -84,19 +89,54 @@ struct Entry {
     has_left: bool,
 }
 
+/// What the job for the rest ends with once it holds none, by how the transfers that ended in
+/// it ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum RestEnd {
+    /// Every one was done, or none ended.
+    #[default]
+    Done,
+    /// One stopped or will be tried again, and none failed.
+    Quiet,
+    /// One failed: why, of the last.
+    Failed(String),
+}
+
+impl RestEnd {
+    /// And a transfer that ended `outcome`, with `why`.
+    fn and(self, outcome: TransferOutcome, why: &str) -> Self {
+        match (self, outcome) {
+            (_, TransferOutcome::Failed) => Self::Failed(why.to_owned()),
+            (Self::Failed(why), _) => Self::Failed(why),
+            (_, TransferOutcome::Retry | TransferOutcome::Stopped) => Self::Quiet,
+            (end, TransferOutcome::Done) => end,
+        }
+    }
+
+    fn command(self, id: u64) -> JobCommand {
+        match self {
+            Self::Done => JobCommand::Finish { id, error: None },
+            Self::Failed(why) => JobCommand::Finish { id, error: Some(why) },
+            Self::Quiet => JobCommand::Kill { id },
+        }
+    }
+}
+
 /// One account's jobs of one way, by the ids of the transfers.
 #[derive(Debug)]
 pub struct TransferJobs {
     direction: Direction,
     entries: HashMap<u64, Entry>,
-    /// Transfers that ended while the list still had them: not taken from it again.
-    ended: HashSet<u64>,
+    /// Transfers that ended, the last [`ENDS_REMEMBERED`]: not taken from a list again.
+    ended: VecDeque<u64>,
     next_seq: u64,
     visible: Vec<u64>,
     overflow: Vec<u64>,
     overflow_job: Option<Job>,
     /// What the overflow job last said: its line, its bytes done and its size.
     overflow_said: (String, u64, u64),
+    /// What the overflow job ends with.
+    overflow_end: RestEnd,
 }
 
 /// The ids of the jobs, across every [`TransferJobs`].
@@ -119,12 +159,13 @@ impl TransferJobs {
         Self {
             direction,
             entries: HashMap::new(),
-            ended: HashSet::new(),
+            ended: VecDeque::new(),
             next_seq: 0,
             visible: Vec::new(),
             overflow: Vec::new(),
             overflow_job: None,
             overflow_said: (String::new(), 0, 0),
+            overflow_end: RestEnd::Done,
         }
     }
 
@@ -151,7 +192,6 @@ impl TransferJobs {
     /// which says the new name.
     pub fn reconcile(&mut self, rows: &[Transfer], account: &str, ids: &mut JobIds, now: Instant) -> Vec<JobCommand> {
         let mut out = Vec::new();
-        self.ended.retain(|id| rows.iter().any(|row| row.id == *id));
         for row in rows.iter().filter(|row| !self.ended.contains(&row.id)) {
             match self.entries.get_mut(&row.id) {
                 None => {
@@ -198,10 +238,16 @@ impl TransferJobs {
     }
 
     /// The transfer `id` ended `outcome`: its job ends done, or failed with `why`, or goes
-    /// without a word for a transfer that stopped or will be tried again.
+    /// without a word for a transfer that stopped or will be tried again; one in the job for
+    /// the rest leaves it, and that job ends as its transfers did once it holds none.
     pub fn end(&mut self, id: u64, outcome: TransferOutcome, why: &str, account: &str, ids: &mut JobIds, now: Instant) -> Vec<JobCommand> {
         let mut out = Vec::new();
-        self.ended.insert(id);
+        if !self.ended.contains(&id) {
+            if self.ended.len() == ENDS_REMEMBERED {
+                self.ended.pop_front();
+            }
+            self.ended.push_back(id);
+        }
         let Some(entry) = self.entries.remove(&id) else { return out };
         if let Some(job) = entry.job {
             out.push(match outcome {
@@ -212,6 +258,7 @@ impl TransferJobs {
             self.visible.retain(|shown| *shown != id);
         } else if entry.in_overflow {
             self.overflow.retain(|held| *held != id);
+            self.overflow_end = std::mem::take(&mut self.overflow_end).and(outcome, why);
             self.update_overflow(account, ids, now, &mut out);
         }
         self.promote_from_overflow(account, ids, now, &mut out);
@@ -254,6 +301,7 @@ impl TransferJobs {
             out.push(end(job.id));
         }
         self.overflow_said = (String::new(), 0, 0);
+        self.overflow_end = RestEnd::Done;
         self.entries.clear();
         self.ended.clear();
         self.visible.clear();
@@ -290,8 +338,9 @@ impl TransferJobs {
 
     fn update_overflow(&mut self, account: &str, ids: &mut JobIds, now: Instant, out: &mut Vec<JobCommand>) {
         if self.overflow.is_empty() {
+            let end = std::mem::take(&mut self.overflow_end);
             if let Some(job) = self.overflow_job.take() {
-                out.push(JobCommand::Finish { id: job.id, error: None });
+                out.push(end.command(job.id));
             }
             self.overflow_said = (String::new(), 0, 0);
             return;

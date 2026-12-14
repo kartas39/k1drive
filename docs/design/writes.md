@@ -285,7 +285,10 @@ over 250 GiB with `413`; nothing is checked before the request.
 and what its settlement keeps): `failed` for what only the user ends — a refusal for good, a file
 too big, OneDrive full; `retry` for what passes — the network, a lock, a change while sent, a file
 open for writing, OneDrive's wait; `stopped` for a pause, a sign-out, the item changed here, or its
-name taken in OneDrive ([desktop.md](desktop.md) §2.1).
+name taken in OneDrive ([desktop.md](desktop.md) §2.1). The plan's task keeps each upload the list
+had until its end is told (`sync_plan_task::listed_uploads`): one whose file was removed meanwhile,
+which the list drops, ends under the path it was listed with last, and one a stop aborts ends
+`stopped` at the abort, for no outcome of its step is settled.
 
 ### 4.7 A full OneDrive
 

@@ -15,6 +15,7 @@ pub fn text(code: &str) -> String {
     let sentence = match &failure {
         DownloadFailure::NoDiskSpace => "This computer's disk is full.",
         DownloadFailure::Network => "OneDrive could not be reached.",
+        DownloadFailure::Io => "Reading it from OneDrive or writing it on this computer failed.",
         DownloadFailure::SignedOut => "The account is signed out.",
         DownloadFailure::Throttled => "OneDrive asked this device to wait.",
         DownloadFailure::ChangedInOneDrive => "It changed in OneDrive, or was removed there, while it was downloaded.",

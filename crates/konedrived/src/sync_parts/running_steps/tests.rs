@@ -29,18 +29,28 @@ fn every_row_a_step_carries_has_a_running_step_until_it_ends() {
     assert!([5, 6, 7, 9].into_iter().all(|row| running_steps.has_running_step(item(row))));
     assert!(!running_steps.has_running_step(item(8)));
     // Each is given a number of its own as it begins.
+    let numbers: Vec<u64> = running_steps.list_steps().iter().map(|step| step.id).collect();
     let numbered = |id, step: RunningStep| RunningStep { id, ..step };
-    assert_eq!(running_steps.list_steps(), [numbered(0, step(StepClass::Metadata, 5, &[6, 7])), numbered(1, step(StepClass::Row, 9, &[]))]);
-    assert_eq!(running_steps.end(item(5)), Some(numbered(0, step(StepClass::Metadata, 5, &[6, 7]))), "the step that ran");
+    assert_eq!(running_steps.list_steps(), [numbered(numbers[0], step(StepClass::Metadata, 5, &[6, 7])), numbered(numbers[1], step(StepClass::Row, 9, &[]))]);
+    assert!(numbers[0] < numbers[1], "in the order begun");
+    assert_eq!(running_steps.end(item(5)), Some(numbered(numbers[0], step(StepClass::Metadata, 5, &[6, 7]))), "the step that ran");
     assert_eq!(running_steps.list_items(), items(&[9]));
     assert!(!running_steps.has_running_step(item(6)));
     // An end of what does not run changes nothing.
     assert_eq!(running_steps.end(item(5)), None);
     assert_eq!(running_steps.end(item(6)), None);
-    assert_eq!(running_steps.list_steps(), [numbered(1, step(StepClass::Row, 9, &[]))]);
-    // Begun again, the item's step has another number.
+    assert_eq!(running_steps.list_steps(), [numbered(numbers[1], step(StepClass::Row, 9, &[]))]);
+    // Begun again, here or in another folder, a step has a number no step had before.
     assert!(running_steps.begin(step(StepClass::Metadata, 5, &[])));
-    assert_eq!(running_steps.list_steps().iter().map(|step| step.id).collect::<Vec<_>>(), [2, 1]);
+    let elsewhere = RunningSteps::new();
+    assert!(elsewhere.begin(step(StepClass::Metadata, 5, &[])));
+    let (again, other) = (running_steps.list_steps()[0].id, elsewhere.list_steps()[0].id);
+    assert!(again > numbers[1] && other > numbers[1] && again != other, "{again} and {other} after {numbers:?}");
+}
+
+/// `steps` with the number each was given taken off: what the test compares, the numbering aside.
+fn unnumbered(steps: Vec<RunningStep>) -> Vec<RunningStep> {
+    steps.into_iter().map(|step| RunningStep { id: 0, ..step }).collect()
 }
 
 #[test]
@@ -51,7 +61,7 @@ fn a_step_is_not_begun_for_an_item_that_has_one() {
     assert!(!running_steps.begin(step(StepClass::Content, 6, &[])), "a row another step carries");
     assert!(!running_steps.begin(step(StepClass::Folder, 8, &[9, 6])), "a row both steps would carry");
     assert_eq!(running_steps.list_items(), items(&[5, 6]), "nothing of a step that was not begun runs");
-    assert_eq!(running_steps.list_steps(), [step(StepClass::Metadata, 5, &[6])]);
+    assert_eq!(unnumbered(running_steps.list_steps()), [step(StepClass::Metadata, 5, &[6])]);
     running_steps.end(item(5));
     assert!(running_steps.begin(step(StepClass::Folder, 8, &[9, 6])));
 }
@@ -64,7 +74,7 @@ fn progress_told_for_an_item_with_no_running_step_is_dropped() {
     assert!(running_steps.begin(step(StepClass::Content, 5, &[])));
     running_steps.tell_progress(item(5), 10, 100);
     running_steps.tell_progress(item(6), 99, 100);
-    assert_eq!(running_steps.list_steps(), [RunningStep { sent: 10, total: 100, ..step(StepClass::Content, 5, &[]) }]);
+    assert_eq!(unnumbered(running_steps.list_steps()), [RunningStep { sent: 10, total: 100, ..step(StepClass::Content, 5, &[]) }]);
     running_steps.end(item(5));
     running_steps.tell_progress(item(5), 20, 100);
     assert!(running_steps.list_steps().is_empty());

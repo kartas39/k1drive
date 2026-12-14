@@ -57,6 +57,10 @@ daemon decides the outcome (`mount::item_downloader::decide_download_outcome`,
 | `stopped` | neither: a pause, a stop or a sign-out, a pin taken off, the item changed or gone |
 
 The lists are coalesced and the end is not, so they come in either order: a client goes by the id.
+No id is given twice while the daemon runs, so an end holds its transfer out of every list that
+comes after it, one read before the end and answered late too. Every end is sent, however many come
+at once; an upload the list dropped before its end — its file removed — and one a stop aborted are
+told as well.
 
 ### 2.2 The account's state
 
@@ -311,7 +315,9 @@ way Dolphin shows its own copies. It uses `org.kde.JobViewServerV2` on `org.kde.
 only Plasma serves. At most 5 jobs show per account and way, and the rest are one job. With several
 accounts, the title names the account. A job ends as the transfer's end says (§2.1): `done` ends
 it, `failed` ends it with why, and `retry` or `stopped` takes it away without a word; the next try
-is a new job. A job follows the transfer's id, so a file renamed meanwhile keeps its job.
+is a new job. The job for the rest ends as its transfers did: done when all were, failed with why
+once one failed, without a word once one stopped or will be tried again. A job follows the
+transfer's id, so a file renamed meanwhile keeps its job.
 
 ## 8. Thumbnails
 

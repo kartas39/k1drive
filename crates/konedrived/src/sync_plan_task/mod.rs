@@ -62,7 +62,9 @@
 //! `SendingHolds::set_stopping`; `RunningSteps::abort_requests` — the tasks of the steps
 //! towards the network and of the rows whose request or hash is in flight, none of which
 //! has written anything, and every download withdrawn (`WithdrawalCause::SyncStopped`),
-//! which ends its step at once but where its landing has begun; a step whose commit has
+//! which ends its step at once but where its landing has begun — the upload of an aborted
+//! step that `Transfers.Uploads` listed is told ended `stopped`, for no outcome of it is
+//! settled (`SyncPlanTask::abort_steps`); a step whose commit has
 //! begun (`RunningSteps::begin_commit`, said by its runner) is left, as every step towards
 //! the folder is; then it goes on taking and settling the outcomes of the steps that
 //! still run, until none does (`RunningSteps::count_steps_to_settle`). Nobody else ends
@@ -95,6 +97,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use konedrive_dbus::TransferOutcome;
 use konedrive_graph::drive::DriveQuota;
 use konedrive_graph::pool::TransferPool;
 use konedrive_tree::{FolderStep, FullListingCause, LocalItemId, PlanFault, Reason, Store, SyncPlan, SyncStep, WaitReason};
@@ -118,6 +121,8 @@ pub(crate) mod disk_space;
 pub(crate) mod first_filling;
 /// The failed tries of the steps towards the folder and of the rows, kept for the run.
 pub(crate) mod local_step_tries;
+/// The uploads listed whose end is not told yet.
+pub(crate) mod listed_uploads;
 /// Whether a pinned file may be missing its content.
 pub(crate) mod missing_pinned_files;
 /// What the daemon tells a plan beside the rows, and what it counts of the plan's reading.
@@ -132,6 +137,7 @@ pub(crate) mod step_runners;
 pub(crate) mod step_settlement;
 
 use first_filling::{FirstFilling, FirstFillingFact};
+use listed_uploads::ListedUploads;
 use local_step_tries::{LocalStep, LocalStepTries};
 use missing_pinned_files::MissingPinnedFiles;
 use plan_input::{DaemonFacts, PlanSettings, PlannedRound};
@@ -176,7 +182,8 @@ pub(crate) struct SyncPlanTaskParts {
     /// one writer of a step's events, so it is the one that announces them.
     pub(crate) activity: Arc<Activity>,
     /// Told how each upload `Transfers.Uploads` listed ended, as its step is settled
-    /// (`step_settlement::decide_upload_outcome`): `Transfers.UploadEnded`.
+    /// (`step_settlement::decide_upload_outcome`) or a stop aborts it:
+    /// `Transfers.UploadEnded`.
     pub(crate) transfer_ends: TransferEnds,
     /// Tells whoever watches the folder that the sync mark of these items changed
     /// (`FolderSteps::announce_marks_changed`, or a test's stand-in): the task changes
@@ -267,6 +274,8 @@ pub(crate) struct SyncPlanTask {
     /// The counts of the queue as the task last read and published them: what the tick's
     /// round, which reads no count, publishes the bytes of the uploads with.
     queue_counts: std::sync::Mutex<crate::upload_queue::QueueCounts>,
+    /// The uploads `Transfers.Uploads` listed whose end is not told yet.
+    listed_uploads: std::sync::Mutex<ListedUploads>,
     /// When the soonest next try of what the cleaning task could not get through is due,
     /// Unix seconds (`CancellationRound::next_try_at` of its last rounds); none when
     /// nothing waits. Written by that task when it ends, read for the timer.
@@ -365,7 +374,7 @@ pub(crate) fn decide_next_wake(plan: &SyncPlan, hold_end: Option<i64>, next_quot
 impl SyncPlanTask {
     /// Made by the folder's start (`sync_tasks::start_order::start_sync_tasks`).
     pub fn new(parts: SyncPlanTaskParts) -> Arc<Self> {
-        Arc::new(SyncPlanTask { parts, logged_since_listing_ended: AtomicUsize::new(0), first_filling: FirstFilling::new(), local_step_tries: std::sync::Mutex::new(LocalStepTries::default()), missing_pinned_files: MissingPinnedFiles::new(), ended_steps: std::sync::Mutex::default(), told_faults: std::sync::Mutex::default(), full_listings_asked: std::sync::Mutex::default(), plan_count: AtomicU64::new(0), quota_read_failed_at: std::sync::Mutex::new(None), session_cancellations_task: std::sync::Mutex::new(None), queue_counts: std::sync::Mutex::default(), next_cleaning_try: std::sync::Mutex::new(None) })
+        Arc::new(SyncPlanTask { parts, logged_since_listing_ended: AtomicUsize::new(0), first_filling: FirstFilling::new(), local_step_tries: std::sync::Mutex::new(LocalStepTries::default()), missing_pinned_files: MissingPinnedFiles::new(), ended_steps: std::sync::Mutex::default(), told_faults: std::sync::Mutex::default(), full_listings_asked: std::sync::Mutex::default(), plan_count: AtomicU64::new(0), quota_read_failed_at: std::sync::Mutex::new(None), session_cancellations_task: std::sync::Mutex::new(None), queue_counts: std::sync::Mutex::default(), listed_uploads: std::sync::Mutex::default(), next_cleaning_try: std::sync::Mutex::new(None) })
     }
 
     /// Runs the loop until `stop`, then ends its steps as the module's doc says, and
@@ -463,7 +472,7 @@ impl SyncPlanTask {
             }
         }
         parts.sending_holds.set_stopping();
-        parts.running_steps.abort_requests();
+        self.abort_steps();
         // Neither wait of a step holds this loop: a step towards the folder that waits for the folder's lease, which whoever stops the sync holds for writing, hears the stop and is not run (`StepRunners::of_runners`); a step that waits for the tree lock for its commit waits for one job of whoever holds it — a write operation of the mount, another step's commit —, none of which waits for the stop or for this loop.
         loop {
             self.settle_steps(self.take_ended_steps()).await;
@@ -685,6 +694,17 @@ impl SyncPlanTask {
         }));
     }
 
+    /// The stop's abort of the steps it may abort (`RunningSteps::abort_requests`). Such a
+    /// step is not settled with an outcome of its own: the upload of each that
+    /// `Transfers.Uploads` listed is told ended `stopped` here.
+    fn abort_steps(&self) {
+        let parts = &self.parts;
+        let aborted = parts.running_steps.abort_requests();
+        for (id, listed) in crate::panic::lock(&self.listed_uploads).take_items(&aborted) {
+            parts.transfer_ends.tell(TransferEnd { direction: Direction::Upload, id, path: listed.path, outcome: TransferOutcome::Stopped, reason: String::new() });
+        }
+    }
+
     /// Publishes what the properties of the bus say of the queue
     /// (`upload_queue::publish_queue_status`), from ONE `Store::read_items` with the
     /// published answers and the running steps taken before it
@@ -724,6 +744,7 @@ impl SyncPlanTask {
         };
         // The bytes are those the steps said before the read: a step that began since is published with the next round.
         let uploads = crate::upload_queue::describe_running_uploads(&running, &upload_paths, &parts.folder);
+        crate::panic::lock(&self.listed_uploads).note(&uploads, &running);
         crate::upload_queue::publish_queue_status(&parts.state, counts, uploads, conditions.is_onedrive_full);
     }
 
@@ -1037,15 +1058,13 @@ impl SyncPlanTask {
         if settled.iter().any(|(_, settlement)| settlement.cycle == CycleRequest::Changes) {
             parts.poll.refresh();
         }
-        // An upload `Transfers.Uploads` listed ends as its step does; one never listed ends unsaid.
-        let listed = parts.state.read(|snapshot| snapshot.upload_queue.uploads.clone());
+        // An upload `Transfers.Uploads` listed ends as its step does, under the path it was listed with last; one never listed ends unsaid.
         for ((step, outcome), (_, settlement)) in ended.iter().zip(&settled) {
             let Some(running) = parts.running_steps.end(step.local_item_id()) else { continue };
-            if let Some(upload) = listed.iter().find(|upload| upload.id == running.id) {
-                let (outcome, reason) = step_settlement::decide_upload_outcome(outcome, settlement);
-                let reason = reason.map(|reason| reason.to_string()).unwrap_or_default();
-                parts.transfer_ends.tell(TransferEnd { direction: Direction::Upload, id: upload.id, path: upload.path.clone(), outcome, reason });
-            }
+            let Some(listed) = crate::panic::lock(&self.listed_uploads).take(running.id) else { continue };
+            let (outcome, reason) = step_settlement::decide_upload_outcome(outcome, settlement);
+            let reason = reason.map(|reason| reason.to_string()).unwrap_or_default();
+            parts.transfer_ends.tell(TransferEnd { direction: Direction::Upload, id: running.id, path: listed.path, outcome, reason });
         }
         // What was written and changed is said, once no step of these runs: the events, the sync marks of what was sent, the thumbnail filler.
         self.announce_settled_steps(&settled, &written).await;

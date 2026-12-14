@@ -7,7 +7,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::{broadcast, watch, Mutex};
+use tokio::sync::{broadcast, mpsc, watch, Mutex};
 use tokio::task::JoinHandle;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::ObjectPath;
@@ -95,23 +95,17 @@ pub(crate) async fn start_signals(
 }
 
 /// Sends each end told to `ends` at once, as `Transfers.DownloadEnded` or `UploadEnded` of
-/// `emitter`'s object. Returns when whoever tells them goes away.
-pub(crate) async fn emit_transfer_ends(emitter: SignalEmitter<'static>, mut ends: broadcast::Receiver<TransferEnd>) {
-    loop {
-        match ends.recv().await {
-            Ok(end) => {
-                let sent = match end.direction {
-                    Direction::Download => Transfers::download_ended(&emitter, end.id, &end.path, end.outcome.as_str(), &end.reason).await,
-                    Direction::Upload => Transfers::upload_ended(&emitter, end.id, &end.path, end.outcome.as_str(), &end.reason).await,
-                };
-                if let Err(err) = sent {
-                    tracing::warn!("cannot emit the end of the transfer of {}: {err}", end.path);
-                }
-            }
-            Err(broadcast::error::RecvError::Lagged(missed)) => {
-                tracing::warn!("{missed} end(s) of transfers were not sent: too many at once");
-            }
-            Err(broadcast::error::RecvError::Closed) => return,
+/// `emitter`'s object; none is skipped. Returns when whoever tells them goes away. A send
+/// that fails is a connection to the bus that broke: a client that loses the service ends
+/// every job of it.
+pub(crate) async fn emit_transfer_ends(emitter: SignalEmitter<'static>, mut ends: mpsc::UnboundedReceiver<TransferEnd>) {
+    while let Some(end) = ends.recv().await {
+        let sent = match end.direction {
+            Direction::Download => Transfers::download_ended(&emitter, end.id, &end.path, end.outcome.as_str(), &end.reason).await,
+            Direction::Upload => Transfers::upload_ended(&emitter, end.id, &end.path, end.outcome.as_str(), &end.reason).await,
+        };
+        if let Err(err) = sent {
+            tracing::warn!("cannot emit the end of the transfer of {}: {err}", end.path);
         }
     }
 }

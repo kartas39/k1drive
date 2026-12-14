@@ -15,8 +15,13 @@ use std::fmt;
 pub enum DownloadFailure {
     /// This computer's disk, or the user's quota on it, is full.
     NoDiskSpace,
-    /// OneDrive could not be reached, or the transfer broke off.
+    /// OneDrive could not be reached: its fetches kept failing.
     Network,
+    /// Reading it from OneDrive or writing it on this computer failed, and the daemon does not
+    /// tell which (`EIO`): a stream that kept breaking off, an answer that could not be used, a
+    /// content that did not match its hash, or a write or a sync of the disk. The daemon's
+    /// journal tells which.
+    Io,
     /// The account is signed out.
     SignedOut,
     /// OneDrive asked the account to wait.
@@ -39,9 +44,10 @@ const LOCAL_ERROR: &str = "local-error";
 impl DownloadFailure {
     /// Every variant but [`DownloadFailure::Other`], [`DownloadFailure::LocalError`] without
     /// a message.
-    pub const ALL: [DownloadFailure; 8] = [
+    pub const ALL: [DownloadFailure; 9] = [
         Self::NoDiskSpace,
         Self::Network,
+        Self::Io,
         Self::SignedOut,
         Self::Throttled,
         Self::ChangedInOneDrive,
@@ -56,6 +62,7 @@ impl DownloadFailure {
         match self {
             Self::NoDiskSpace => "no-disk-space",
             Self::Network => "network",
+            Self::Io => "io-error",
             Self::SignedOut => "signed-out",
             Self::Throttled => "throttled",
             Self::ChangedInOneDrive => "changed-in-onedrive",

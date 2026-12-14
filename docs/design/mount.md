@@ -291,6 +291,7 @@ pinned file. A second ask for the same content joins the running download.
 How a download ended is decided by its end alone (`decide_download_failure`,
 `decide_download_outcome`), and told as its entry of `Transfers` goes, with its slot
 ([desktop.md](desktop.md) §2.1). Why is a code (`DownloadFailure`): `no-disk-space`, `network`,
+`io-error` (an `EIO`, which says no cause: the stream, OneDrive's answer or the disk here),
 `signed-out`, `throttled`, `changed-in-onedrive`, `place-held`, `stopped` or `local-error`. A
 download a program waits for that does not land failed, and its `failed` event says the code. The
 plan's own download failed only on a full disk; what passes by itself is retried; anything else

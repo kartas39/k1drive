@@ -286,13 +286,15 @@ pub(super) fn decide_fetch_end(errno: i32, refusal: Option<DownloadRefusal>) -> 
 
 /// Why a download that ended as `end` did not land, as the activity's `failed` event and
 /// `Transfers.DownloadEnded` say it; `None` for one that landed. Pure. `EIO` that no refusal
-/// of the source explains is the stream's: it broke three times, or its bytes did not match
-/// the hash twice (`content_source::source::download`).
+/// of the source explains says no cause: a stream that broke three times, an answer that
+/// could not be used, bytes that did not match the hash twice
+/// (`content_source::source::download`) — or a write or a sync of the disk here, which the
+/// content source and the landing answer with `EIO` too.
 pub(super) fn decide_download_failure(end: &DownloadEnd) -> Option<DownloadFailure> {
     Some(match end {
         Ok(ItemLandingOutcome::Landed { .. }) => return None,
         Ok(ItemLandingOutcome::Failed { errno: libc::ENOSPC | libc::EDQUOT }) => DownloadFailure::NoDiskSpace,
-        Ok(ItemLandingOutcome::Failed { errno: libc::EIO }) => DownloadFailure::Network,
+        Ok(ItemLandingOutcome::Failed { errno: libc::EIO }) => DownloadFailure::Io,
         Ok(ItemLandingOutcome::Failed { errno }) => DownloadFailure::LocalError(Some(std::io::Error::from_raw_os_error(*errno).to_string())),
         Ok(ItemLandingOutcome::RowsChanged) | Err(DownloadRefusal::ItemGone | DownloadRefusal::AnotherContent) => DownloadFailure::ChangedInOneDrive,
         Ok(ItemLandingOutcome::PlaceHeld { .. }) => DownloadFailure::PlaceHeld,

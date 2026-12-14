@@ -15,10 +15,10 @@
          few changes a second. -->
     <property name="Downloads" type="a(tstt)" access="read"/>
     <!-- Uploads under way: (id, full path, bytes sent, bytes total). The id
-         is the upload's own while the sync runs; a stop of the sync ends every
-         upload, and the next start gives ids anew. The path is read anew with
-         every change: a file renamed while it is sent keeps its id. Coalesced
-         to a few changes a second. -->
+         is the upload's own: no other upload is given it while the daemon
+         runs. The path is read anew with every change: a file renamed while
+         it is sent keeps its id; one removed meanwhile has no path, and is not
+         listed. Coalesced to a few changes a second. -->
     <property name="Uploads" type="a(tstt)" access="read"/>
     <!-- A download that was listed in Downloads ended, once, at once: its id
          and the path it had; how it ended: done (the file is on this
@@ -27,8 +27,9 @@
          itself; the sync tries it again), stopped (stopped before its end, and
          no failure: a pause, a stop or a sign-out, a pin taken off, the file
          changed in OneDrive meanwhile); and why, for any but done: no-disk-space,
-         network, signed-out, throttled, changed-in-onedrive, place-held,
-         stopped, or "local-error: <the system's message>". Downloads, which
+         network, io-error (reading from OneDrive or writing here failed, and
+         which is not told), signed-out, throttled, changed-in-onedrive,
+         place-held, stopped, or "local-error: <the system's message>". Downloads, which
          is coalesced, may still list it for a moment after this. -->
     <signal name="DownloadEnded">
       <arg name="id" type="t"/>
@@ -36,8 +37,9 @@
       <arg name="outcome" type="s"/>
       <arg name="reason" type="s"/>
     </signal>
-    <!-- An upload that was listed in Uploads ended, once, at once, as
-         DownloadEnded says: done (in OneDrive), failed (OneDrive refused it
+    <!-- An upload that was listed in Uploads ended, once, at once — one the
+         list dropped before, its file removed, too, with the path it was
+         listed with last —, as DownloadEnded says: done (in OneDrive), failed (OneDrive refused it
          for good, it is too big for the space left, or OneDrive is full),
          retry (the network, a file locked, changed while it was sent, open for
          writing, OneDrive's wait: tried again), stopped (a pause, a stop or a
