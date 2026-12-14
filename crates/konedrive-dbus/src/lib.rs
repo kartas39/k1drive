@@ -14,11 +14,14 @@
 //! No name carries a version: the daemon and every client of it ship together.
 //!
 //! Their proxies are in [`accounts`], and the rows they answer with in [`rows`]. The rule of an
-//! account's label, which `Account.SetLabel` takes, is in [`account_label`]. Nothing is served at
-//! `/org/konedrive/Daemon`, the single-account object of earlier versions.
+//! account's label, which `Account.SetLabel` takes, is in [`account_label`], and that of an app
+//! registration, which `Accounts.SignIn` and `Account.SetAppRegistration` take, in
+//! [`app_registration`]. Nothing is served at `/org/konedrive/Daemon`, the single-account object
+//! of earlier versions.
 
 pub mod account_label;
 pub mod accounts;
+pub mod app_registration;
 pub mod overall;
 mod refusal;
 pub mod rows;

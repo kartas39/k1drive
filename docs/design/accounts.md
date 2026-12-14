@@ -304,8 +304,10 @@ a registration of its own keeps it as `client_id` and `tenant` (absent: `common`
 and refresh uses it. A refresh token is bound to the client ID it was made for.
 
 A client ID is a GUID. A tenant is letters, digits, `.` and `-`: a tenant ID, a domain,
-`organizations` or `consumers`. Two empty strings, or `DEFAULT_CLIENT_ID` at `common`, mean
-konedrive's own.
+`organizations` or `consumers`; empty, or `common` in any case, is `common`. A tenant needs a client
+ID. Two empty strings, or `DEFAULT_CLIENT_ID` at `common`, mean konedrive's own. The rule is
+`konedrive_dbus::app_registration`: the daemon refuses what breaks it, and the window says so as it
+is typed, each in its own words.
 
 **A change** (`Account.SetAppRegistration`) answers the URL of a sign-in with the new registration;
 `SetAppRegistrationWithDeviceCode` answers a device code instead (§8.4). Nothing changes until that

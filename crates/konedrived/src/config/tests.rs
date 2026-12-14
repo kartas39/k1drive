@@ -29,22 +29,6 @@ fn export_allowed(store: &ConfigStore, id: &AccountId) -> bool {
 }
 
 #[test]
-fn a_client_id_is_a_guid_in_any_case() {
-    assert!(is_valid_client_id("0f8fad5b-d9cb-469f-a165-70867728950e"));
-    assert!(is_valid_client_id("0F8FAD5B-D9CB-469F-A165-70867728950E"));
-    for bad in [
-        "",
-        "not-a-guid",
-        "0f8fad5b-d9cb-469f-a165-70867728950",
-        "0f8fad5bd9cb469fa16570867728950e",
-        "0f8fad5b-d9cb-469f-a165-70867728950g",
-        "0f8fad5b-d9cb-469f-a165-70867728950e-1",
-    ] {
-        assert!(!is_valid_client_id(bad), "{bad:?} should be rejected");
-    }
-}
-
-#[test]
 fn in_dir_places_every_file_in_the_directory() {
     let paths = Paths::in_dir(Path::new("/tmp/x"));
     assert_eq!(paths.config_file, Path::new("/tmp/x/config.toml"));
