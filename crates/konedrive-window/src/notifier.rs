@@ -82,7 +82,6 @@ fn file_name(path: &str) -> &str {
 pub enum Failure {
     None,
     DiskFull,
-    Update,
     Upload,
     Download,
 }
@@ -92,17 +91,12 @@ pub fn classify(kind: &str, detail: &str) -> Failure {
     if kind == "upload-failed" {
         return Failure::Upload;
     }
-    let download = kind == "failed";
-    let update = kind == "update-failed";
-    if !download && !update {
+    if kind != "failed" {
         return Failure::None;
     }
-    // The daemon's exact detail for ENOSPC, in either kind.
+    // The daemon's exact detail for ENOSPC.
     if detail == konedrive_dbus::rows::NO_DISK_SPACE {
-        return Failure::DiskFull;
-    }
-    if update {
-        Failure::Update
+        Failure::DiskFull
     } else {
         Failure::Download
     }
@@ -147,13 +141,6 @@ pub fn of_event(event: &Event) -> Option<Notice> {
                 "status",
                 "Not enough disk space",
                 format!("{name} could not be downloaded: the disk is full."),
-                "",
-            ),
-            Failure::Update => Notice::new(
-                "updateFailed",
-                "history",
-                "A file could not be updated",
-                format!("{name} changed in OneDrive but could not be updated here: {detail}"),
                 "",
             ),
             Failure::Upload if Reason::parse(detail) == Reason::Quota => Notice::new(
@@ -203,11 +190,6 @@ fn summary(window: &Window) -> Notice {
     let text = match notice.event {
         "diskFull" => plural(n, "1 more file could not be downloaded: the disk is full.", "{} more files could not be downloaded: the disk is full."),
         "downloadFailed" => plural(n, "1 more file could not be downloaded.", "{} more files could not be downloaded."),
-        "updateFailed" => plural(
-            n,
-            "1 more file changed in OneDrive could not be updated here.",
-            "{} more files changed in OneDrive could not be updated here.",
-        ),
         // "Show in Folder" stays on the last copy kept.
         "conflict" => plural(
             n,

@@ -36,7 +36,7 @@ Properties change through `PropertiesChanged`. Tables decide how: the folder's i
 | Kind | Properties | Sent |
 |---|---|---|
 | coalesced | counters, `Conflicts.Count`, busy `Transfers` ones | at most every 250 ms |
-| at once | state, `Path`, `Source`, errors, pause, hold, `Writable`, `LiveChanges`, `Overall`, `SyncReason`, `Trouble`, `NotUpdated`; every `Account` property | on change; a new `Overall` or `SyncReason` after pending counters |
+| at once | state, `Path`, `Source`, errors, pause, hold, `Writable`, `LiveChanges`, `Overall`, `SyncReason`, `Trouble`; every `Account` property | on change; a new `Overall` or `SyncReason` after pending counters |
 
 So a drive of many items cannot flood the bus, and a reason never arrives before its count.
 What one change sends at once goes out as one `PropertiesChanged` of each interface, carrying every
@@ -261,7 +261,7 @@ the hint `desktop-entry=org.konedrive.KOneDrive`, so the desktop's settings cont
 | Event | When |
 |---|---|
 | `signedOut` | An account signed out by itself |
-| `diskFull`, `downloadFailed`, `updateFailed` | A download or update failed |
+| `diskFull`, `downloadFailed` | A download failed |
 | `uploadFailed` | A change cannot be uploaded, or OneDrive is full |
 | `conflict` | A conflict copy was made |
 | `notRemovedHere`, `nameTaken` | OneDrive holds what the folder cannot show (F299, F304) |

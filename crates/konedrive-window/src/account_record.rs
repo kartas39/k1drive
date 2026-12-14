@@ -96,7 +96,6 @@ pub struct FolderProperties {
     /// folder does not run.
     pub sync_reason: Option<Reason>,
     pub trouble: String,
-    pub not_updated: String,
     pub items_listed: u64,
     pub skipped_count: u64,
     pub local_bytes: u64,
@@ -123,7 +122,6 @@ impl Default for FolderProperties {
             overall_reason: None,
             sync_reason: None,
             trouble: String::new(),
-            not_updated: String::new(),
             items_listed: 0,
             skipped_count: 0,
             local_bytes: 0,
@@ -726,7 +724,6 @@ impl AccountRecord {
                     folder.sync_reason = Reason::parse(&sync_reason);
                 }
                 take(properties, "Trouble", &mut folder.trouble);
-                take(properties, "NotUpdated", &mut folder.not_updated);
                 take(properties, "ItemsListed", &mut folder.items_listed);
                 take(properties, "SkippedCount", &mut folder.skipped_count);
                 take(properties, "LocalBytes", &mut folder.local_bytes);

@@ -142,9 +142,6 @@ pub fn data(input: &StatusInput<'_>) -> StatusData {
     data.headline = status.headline.as_str().into();
     data.detail = status.detail.as_str().into();
     data.trouble_line = status.trouble_line.as_str().into();
-    if has_folder {
-        data.not_updated_line = folder.not_updated.as_str().into();
-    }
     if working {
         data.scan_line = status.scan_line.as_str().into();
         data.issues_line = status.issues_line.as_str().into();
@@ -303,7 +300,6 @@ pub fn what(kind: &str) -> &str {
         "restored" => "Restored",
         "not-uploaded" => "Not uploaded",
         "failed" => "Could not be downloaded",
-        "update-failed" => "Could not update",
         other => other,
     }
 }
@@ -326,7 +322,7 @@ pub fn detail_text(event: &Event) -> String {
 pub fn event_icon(kind: &str) -> &'static str {
     match kind {
         "conflict" => "document_copy",
-        "failed" | "update-failed" | "upload-failed" | "not-removed-here" | "name-taken-in-onedrive" | "store-rebuilt" => "warning",
+        "failed" | "upload-failed" | "not-removed-here" | "name-taken-in-onedrive" | "store-rebuilt" => "warning",
         "uploaded" | "cloud-moved" => "arrow_upload",
         "cloud-deleted" | "not-uploaded" | "removed" => "delete",
         "restored" => "arrow_undo",

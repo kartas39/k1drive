@@ -1,8 +1,8 @@
 //! The state an account is in as a whole, and the reason for it (`Folder.Overall`), what
 //! its folder's sync is doing when nothing needs the person (`Folder.SyncReason`), and the
-//! two sentences published next to them (`Folder.Trouble`, `Folder.NotUpdated`): decided
-//! here, by functions over what the account and its folder publish, so that no client
-//! works it out from the properties or reads the text of `LastError` to decide anything.
+//! sentence of the trouble published next to them (`Folder.Trouble`): decided here, by
+//! functions over what the account and its folder publish, so that no client works it out
+//! from the properties or reads the text of `LastError` to decide anything.
 //! The spellings are `konedrive_dbus::overall`'s.
 //!
 //! The one state no daemon can say is "the service is not running": a client shows that
@@ -13,30 +13,6 @@ use konedrive_dbus::overall::Reason;
 use crate::account::state::SignInState;
 use crate::status::snapshot::{published_error, published_state, running_trouble, SyncSnapshot};
 use crate::status::sync_trouble::TroubleKind;
-
-/// What [`overall`] decides.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Overall {
-    /// Why the account is in its state; the state is the reason's ([`Reason::state`]).
-    pub(crate) reason: Reason,
-    /// `Folder.Trouble` ([`trouble`]): the trouble there is now, whatever the reason is.
-    pub(crate) trouble: String,
-    /// `Folder.NotUpdated`: always empty. A file that changed in OneDrive has its downloaded
-    /// copy removed, and is read from OneDrive again: no update can fail and wait.
-    pub(crate) not_updated: String,
-}
-
-/// The overall state of an account whose sign-in stands at `sign_in`, whose folder
-/// publishes `s`, and which has `downloads` downloads under way, with the two sentences of
-/// what is wrong. The sentences are the folder's alone: they are there under every reason.
-pub fn overall(sign_in: SignInState, s: &SyncSnapshot, downloads: usize) -> Overall {
-    Overall {
-        reason: reason(sign_in, s, downloads),
-        trouble: trouble(s),
-        not_updated: String::new(),
-    }
-}
-
 
 /// `Folder.Trouble`: the sentence of the trouble there is now, or empty.
 ///

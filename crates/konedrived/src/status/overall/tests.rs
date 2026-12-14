@@ -5,6 +5,20 @@ use crate::status::folder_trouble::FolderTrouble;
 use crate::status::snapshot::{RootState, UploadQueueNote};
 use crate::status::sync_trouble::{CycleError, SyncTrouble};
 
+/// What the account says of itself as a whole: why it is in its state, and the sentence of
+/// the trouble there is, decided together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Overall {
+    reason: Reason,
+    trouble: String,
+}
+
+/// The reason of an account whose sign-in stands at `sign_in`, whose folder publishes `s`,
+/// and which has `downloads` downloads under way, with the sentence of its trouble.
+fn overall(sign_in: SignInState, s: &SyncSnapshot, downloads: usize) -> Overall {
+    Overall { reason: reason(sign_in, s, downloads), trouble: trouble(s) }
+}
+
 /// A folder that is up and at rest: `up-to-date` for an account that is signed in.
 fn healthy() -> SyncSnapshot {
     let mut s = SyncSnapshot::default();
@@ -49,12 +63,12 @@ fn may_not_write() -> UploadQueueNote {
 
 /// A reason with nothing said of trouble.
 fn plain(reason: Reason) -> Overall {
-    Overall { reason, trouble: String::new(), not_updated: String::new() }
+    Overall { reason, trouble: String::new() }
 }
 
 /// A reason with the trouble there is.
 fn about(reason: Reason, trouble: &str) -> Overall {
-    Overall { reason, trouble: trouble.into(), not_updated: String::new() }
+    Overall { reason, trouble: trouble.into() }
 }
 
 // --- One test for each row of the table ---
@@ -316,7 +330,7 @@ fn unreachable_with_other_trouble_is_a_warning() {
 
 /// The sentence of the trouble is the folder's alone: it is there under every reason.
 #[test]
-fn the_sentences_are_published_under_every_reason() {
+fn the_trouble_is_published_under_every_reason() {
     let mut s = healthy();
     s.upload_queue.note = Some(may_not_write());
     s.local.conflict_count = 1;

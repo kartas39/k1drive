@@ -6,9 +6,8 @@
 //! the same rows ([`find_changed`]), so a property cannot be read one way and emitted
 //! another.
 //!
-//! `Overall`, `SyncReason`, `Trouble` and `NotUpdated` are rows too ([`DECIDED`]): what they
-//! say is decided by `status::overall`, from the published state, the downloads and the
-//! account's sign-in.
+//! `Overall`, `SyncReason` and `Trouble` are rows too ([`DECIDED`]): what they say is decided
+//! by `status::overall`, from the published state, the downloads and the account's sign-in.
 //!
 //! Not here: the properties a call sets and emits itself (`IgnorePatterns`, `FreeSpaceReserve`,
 //! `Thumbnails`), and those nothing changes while the daemon runs (`MachineName`, the
@@ -199,8 +198,6 @@ properties! {
         |s| overall::sync_reason(s.sign_in, &s.snapshot, s.downloads.len()).map_or_else(String::new, |reason| reason.as_str().to_owned());
     /// The sentence of the trouble there is now, whatever the reason is; or empty.
     TROUBLE: String = FOLDER, "Trouble", |s| overall::trouble(&s.snapshot);
-    /// Always empty: no update of a file waits (`status::overall`).
-    NOT_UPDATED: String = FOLDER, "NotUpdated", |s| overall::overall(s.sign_in, &s.snapshot, s.downloads.len()).not_updated;
 }
 
 properties! {

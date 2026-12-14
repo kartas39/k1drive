@@ -316,7 +316,6 @@ impl AccountStatus {
                     "%1 files are too big for the space left in OneDrive",
                 ),
                 Some(Reason::Blocked) => plural(u64::from(queue.blocked_count), "1 change can't upload", "%1 changes can't upload"),
-                Some(Reason::NotUpdated) => folder.not_updated.clone(),
                 _ => String::new(),
             };
         }
