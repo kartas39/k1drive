@@ -145,10 +145,6 @@ pub struct Context<'a> {
     /// Every account's registered folder, for a path command: a path in none
     /// of them is refused `OutsideRoot` before any account sees it.
     pub folders: &'a [String],
-    /// The folder a registration named carries another account's drive
-    /// (`user.konedrive.drive`, `docs/design/accounts.md` §6.3), which the daemon refuses under
-    /// `NotEmpty` too.
-    pub foreign: bool,
     /// How a suggested command names the account ([`command_prefix`](crate::choice::command_prefix)); empty
     /// for plain `konedrivectl`.
     pub prefix: &'a str,
@@ -236,13 +232,6 @@ fn text_in(action: SyncAction<'_>, refusal: Option<&Refusal>, detail: &str, cont
                     several.join(", ")
                 ),
             };
-        }
-        (Some(Refusal::NotEmpty), Register(_)) if context.foreign => {
-            return format!(
-                "{path} holds the files of another OneDrive account's folder, so it cannot be this \
-                 account's. Choose an empty folder, or create a new one. If it was this account's own \
-                 folder before, sign the account in first (`{prefix} login`), then register it again"
-            );
         }
         _ => {}
     }

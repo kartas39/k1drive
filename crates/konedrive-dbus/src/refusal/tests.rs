@@ -8,6 +8,7 @@ use crate::ERROR_PREFIX;
 fn every_refusal_goes_out_under_its_name_and_is_read_back_from_it() {
     let spelled = |refusal: &Refusal| match refusal {
         Refusal::NotEmpty => "org.konedrive.Error.NotEmpty",
+        Refusal::ForeignFolder => "org.konedrive.Error.ForeignFolder",
         Refusal::Unsupported => "org.konedrive.Error.Unsupported",
         Refusal::InUse => "org.konedrive.Error.InUse",
         Refusal::NoRoot => "org.konedrive.Error.NoRoot",
@@ -39,7 +40,7 @@ fn every_refusal_goes_out_under_its_name_and_is_read_back_from_it() {
         Refusal::Internal => "org.freedesktop.zbus.Error",
         Refusal::Other(name) => panic!("{name} is in the list of the known"),
     };
-    assert_eq!(Refusal::ALL.len(), 30);
+    assert_eq!(Refusal::ALL.len(), 31);
     for (at, refusal) in Refusal::ALL.iter().enumerate() {
         let name = spelled(refusal);
         assert_eq!(refusal.name(), name);
@@ -49,10 +50,10 @@ fn every_refusal_goes_out_under_its_name_and_is_read_back_from_it() {
         assert!(zbus::names::ErrorName::try_from(name).is_ok(), "{name} is a D-Bus error name");
         assert_eq!(Refusal::ALL.iter().position(|other| other == refusal), Some(at), "{name} is listed once");
     }
-    // The daemon's own names are the first twenty-four, and only they are under its prefix.
+    // The daemon's own names are the first twenty-five, and only they are under its prefix.
     for (at, refusal) in Refusal::ALL.iter().enumerate() {
         let ours = refusal.name().strip_prefix(ERROR_PREFIX).is_some_and(|rest| rest.starts_with('.'));
-        assert_eq!(ours, at < 24, "{refusal}");
+        assert_eq!(ours, at < 25, "{refusal}");
     }
 }
 

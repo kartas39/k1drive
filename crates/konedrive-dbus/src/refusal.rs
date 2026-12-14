@@ -13,13 +13,16 @@ use crate::error_name;
 
 /// Every name a call to the daemon is refused under.
 ///
-/// The first twenty-four are the daemon's own, under [`ERROR_PREFIX`](crate::ERROR_PREFIX);
+/// The first twenty-five are the daemon's own, under [`ERROR_PREFIX`](crate::ERROR_PREFIX);
 /// then the bus's names the daemon and its object server answer with; and a name this build
 /// does not know, kept as it came ([`Refusal::Other`]).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Refusal {
-    /// A folder to register that is not empty, or that was another account's.
+    /// A folder to register that is not empty.
     NotEmpty,
+    /// A folder to register that holds another account's files: it carries another drive
+    /// than the account's (`user.konedrive.drive`), and is not empty.
+    ForeignFolder,
     /// What the folder or its filesystem cannot do; the message says which.
     Unsupported,
     /// The file is open in another program.
@@ -88,8 +91,9 @@ pub enum Refusal {
 
 impl Refusal {
     /// Every variant but [`Refusal::Other`].
-    pub const ALL: [Refusal; 30] = [
+    pub const ALL: [Refusal; 31] = [
         Self::NotEmpty,
+        Self::ForeignFolder,
         Self::Unsupported,
         Self::InUse,
         Self::NoRoot,
@@ -125,6 +129,7 @@ impl Refusal {
     pub fn known_name(&self) -> Option<&'static str> {
         Some(match self {
             Self::NotEmpty => "org.konedrive.Error.NotEmpty",
+            Self::ForeignFolder => "org.konedrive.Error.ForeignFolder",
             Self::Unsupported => "org.konedrive.Error.Unsupported",
             Self::InUse => "org.konedrive.Error.InUse",
             Self::NoRoot => "org.konedrive.Error.NoRoot",

@@ -143,6 +143,19 @@ fn registering_the_folder_that_is_already_registered_says_so() {
     assert!(text.contains("To use /home/u/Other instead"), "{text}");
 }
 
+/// A folder that is not empty and one that holds another account's files are told apart by
+/// the name alone: the folder itself is never read.
+#[test]
+fn a_registration_refused_for_another_accounts_files_says_whose_they_are() {
+    let told = |name: &str| refusal_text(SyncAction::Register("/home/u/Old"), Some(name), "whatever the daemon says", "");
+    let not_empty = told("org.konedrive.Error.NotEmpty");
+    assert!(not_empty.starts_with("/home/u/Old is not empty."), "{not_empty}");
+    assert!(!not_empty.contains("another OneDrive account"), "{not_empty}");
+    let foreign = told("org.konedrive.Error.ForeignFolder");
+    assert!(foreign.starts_with("/home/u/Old holds the files of another OneDrive account's folder"), "{foreign}");
+    assert!(foreign.contains("sign the account in first (`konedrivectl login`)"), "{foreign}");
+}
+
 /// `sync open` refused `Unreachable`: the sentence, then the daemon's own
 /// message when there is one — the cause is not always the network.
 #[test]

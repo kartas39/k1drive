@@ -70,8 +70,8 @@ pub enum SyncError {
     NotHydrated,
     #[error("not a file or folder inside this sync root")]
     OutsideRoot,
-    /// A folder that remembers another account's drive (`docs/design/accounts.md` §6.3);
-    /// `Folder` answers it `NotEmpty`.
+    /// A folder that remembers another account's drive and is not empty
+    /// (`docs/design/accounts.md` §6.3).
     #[error("this folder holds another OneDrive account's files; choose an empty folder")]
     ForeignFolder,
     /// A folder that is, is inside, or contains another account's folder

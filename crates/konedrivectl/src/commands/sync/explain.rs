@@ -32,12 +32,8 @@ pub(super) async fn explained<T>(
     } else {
         (proxy.folder.path().await.unwrap_or_default(), proxy.folder.source().await.unwrap_or_default())
     };
-    let foreign = match action {
-        SyncAction::Register(path) => carries_a_drive(path),
-        _ => false,
-    };
     let prefix = chosen.prefix();
-    let context = Context { root: &root, source: &source, folders: &[], foreign, prefix: &prefix, several: false };
+    let context = Context { root: &root, source: &source, folders: &[], prefix: &prefix, several: false };
     Err(anyhow!("{}", explain_sync_error(action, &error, context)))
 }
 
@@ -73,7 +69,7 @@ pub(super) async fn explained_paths<T>(
     };
     let roots = folders.roots();
     let prefix = folders.prefix(held_by);
-    let context = Context { root: &root, source: &source, folders: &roots, foreign: false, prefix: &prefix, several };
+    let context = Context { root: &root, source: &source, folders: &roots, prefix: &prefix, several };
     Err(anyhow!("{}", explain_sync_error(action.about(&named), &error, context)))
 }
 
@@ -104,19 +100,6 @@ impl PathAction {
             PathAction::RestoreRevision => SyncAction::RestoreRevision(named),
         }
     }
-}
-
-/// Whether the folder at `path` carries a drive (`user.konedrive.drive`, `docs/design/accounts.md` §6.3): a
-/// registration of it refused `NotEmpty` was refused because it is another account's
-/// folder. An empty value is no drive, as the daemon reads it. The link itself, if it is
-/// one: the daemon refuses links anyway.
-fn carries_a_drive(path: &str) -> bool {
-    let (Ok(path), Ok(name)) = (std::ffi::CString::new(path), std::ffi::CString::new("user.konedrive.drive")) else {
-        return false;
-    };
-    // SAFETY: both are NUL-terminated strings that live across the call; a null buffer of
-    // size 0 asks only for the value's size.
-    unsafe { libc::lgetxattr(path.as_ptr(), name.as_ptr(), std::ptr::null_mut(), 0) > 0 }
 }
 
 /// `Some(detail)` when the folder's state is `error` after the call just made: `LastError`

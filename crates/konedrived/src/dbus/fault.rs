@@ -93,7 +93,8 @@ impl From<SyncError> for Fault {
         let message = error.to_string();
         let refusal = match error {
             SyncError::Overlaps(_) => Refusal::Overlaps,
-            SyncError::NotEmpty | SyncError::ForeignFolder => Refusal::NotEmpty,
+            SyncError::NotEmpty => Refusal::NotEmpty,
+            SyncError::ForeignFolder => Refusal::ForeignFolder,
             SyncError::Unsupported(_) => Refusal::Unsupported,
             SyncError::InUse => Refusal::InUse,
             SyncError::NoRoot => Refusal::NoRoot,

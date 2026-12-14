@@ -206,6 +206,12 @@ fn shared(told: &Told<'_>, refusal: &Refusal) -> String {
             "{path} is not empty. A new sync folder has to start empty, so that nothing already \
              in it is mistaken for a OneDrive file: choose an empty folder, or create a new one"
         ),
+        // `docs/design/accounts.md` §6.3: the folder carries another drive than the account's.
+        Refusal::ForeignFolder => format!(
+            "{path} holds the files of another OneDrive account's folder, so it cannot be this \
+             account's. Choose an empty folder, or create a new one. If it was this account's own \
+             folder before, sign the account in first (`{prefix} login`), then register it again"
+        ),
         Refusal::Unsupported => {
             let why = detail.strip_prefix(&format!("{path}: ")).unwrap_or(detail);
             format!("{path} cannot be used as the sync folder: {why}")
@@ -266,6 +272,7 @@ fn forget(told: &Told<'_>, refusal: &Refusal) -> String {
     match refusal {
         Refusal::NoRoot => "no sync folder is registered, so there is nothing to forget".to_owned(),
         Refusal::NotEmpty
+        | Refusal::ForeignFolder
         | Refusal::Unsupported
         | Refusal::InUse
         | Refusal::NotManaged
@@ -307,6 +314,7 @@ fn remove(told: &Told<'_>, refusal: &Refusal) -> String {
              list` shows the accounts there are"
         ),
         Refusal::NotEmpty
+        | Refusal::ForeignFolder
         | Refusal::Unsupported
         | Refusal::InUse
         | Refusal::NoRoot
@@ -346,6 +354,7 @@ fn refresh(told: &Told<'_>, refusal: &Refusal) -> String {
             "this folder is not connected to OneDrive, so there is nothing to ask for"
         ),
         Refusal::NotEmpty
+        | Refusal::ForeignFolder
         | Refusal::InUse
         | Refusal::NoRoot
         | Refusal::NotManaged
@@ -387,6 +396,7 @@ fn hydrate(told: &Told<'_>, refusal: &Refusal) -> String {
              overwrite your edits. It was left exactly as it is"
         ),
         Refusal::NotEmpty
+        | Refusal::ForeignFolder
         | Refusal::Unsupported
         | Refusal::InUse
         | Refusal::NoRoot
@@ -424,6 +434,7 @@ fn dehydrate(told: &Told<'_>, refusal: &Refusal) -> String {
     match refusal {
         Refusal::NotManaged => told.catalogue(Operation::FreeUp, refusal).unwrap_or_else(|| shared(told, refusal)),
         Refusal::NotEmpty
+        | Refusal::ForeignFolder
         | Refusal::Unsupported
         | Refusal::InUse
         | Refusal::NoRoot
@@ -460,6 +471,7 @@ fn dehydrate(told: &Told<'_>, refusal: &Refusal) -> String {
 fn free_up_space(told: &Told<'_>, refusal: &Refusal) -> String {
     match refusal {
         Refusal::NotEmpty
+        | Refusal::ForeignFolder
         | Refusal::Unsupported
         | Refusal::InUse
         | Refusal::NoRoot
@@ -508,6 +520,7 @@ fn uploads(told: &Told<'_>, refusal: &Refusal) -> String {
         Refusal::InvalidArgs if matches!(told.action, SyncAction::Ignore) => format!("the ignore list was not changed: {}", told.detail),
         Refusal::NoRoot
         | Refusal::NotEmpty
+        | Refusal::ForeignFolder
         | Refusal::InUse
         | Refusal::NotManaged
         | Refusal::NotHydrated
@@ -544,6 +557,7 @@ fn settings(told: &Told<'_>, refusal: &Refusal) -> String {
     match refusal {
         Refusal::Unsupported => "this folder is not connected to OneDrive, so it has no sync settings".to_owned(),
         Refusal::NotEmpty
+        | Refusal::ForeignFolder
         | Refusal::InUse
         | Refusal::NoRoot
         | Refusal::NotManaged

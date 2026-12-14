@@ -104,7 +104,7 @@ A refusal is an error name under `org.konedrive.Error` (`konedrive_dbus::Refusal
 | Name | Meaning |
 |---|---|
 | `NotSignedIn` | No sign-in, or no token |
-| `AlreadyRegistered`, `NotEmpty`, `Overlaps` | The folder cannot be registered |
+| `AlreadyRegistered`, `NotEmpty`, `ForeignFolder`, `Overlaps` | The folder cannot be registered |
 | `Unsupported` | The folder or its filesystem cannot do it |
 | `NoRoot`, `NotUp` | No folder, or it is not up |
 | `OutsideRoot`, `NoAccount` | The path is in no account's folder |

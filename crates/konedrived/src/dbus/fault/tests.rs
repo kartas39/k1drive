@@ -42,7 +42,8 @@ fn every_refusal_of_the_folder_goes_out_under_its_name() {
     for error in all {
         let said = error.to_string();
         let (name, message) = match &error {
-            SyncError::NotEmpty | SyncError::ForeignFolder => ("org.konedrive.Error.NotEmpty", said.clone()),
+            SyncError::NotEmpty => ("org.konedrive.Error.NotEmpty", said.clone()),
+            SyncError::ForeignFolder => ("org.konedrive.Error.ForeignFolder", said.clone()),
             SyncError::Unsupported(_) => ("org.konedrive.Error.Unsupported", said.clone()),
             SyncError::InUse => ("org.konedrive.Error.InUse", said.clone()),
             SyncError::NoRoot => ("org.konedrive.Error.NoRoot", said.clone()),
