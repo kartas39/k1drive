@@ -77,9 +77,11 @@ esac
 rm -rf "$work" "$prebuilt" "$out/${package}_"*.deb
 mkdir -p "$work/tree" "$staging/DEBIAN" "$prebuilt"
 
-# The committed tree.
+# The committed tree. Its files take this build's time (-m), not the commit's: two builds of one
+# version unpack at the same path, and Cargo, whose output a local build keeps, tells a changed
+# file only by a time later than its last build.
 tree="$work/tree/konedrive-$version"
-git -C "$root" archive --format=tar --prefix="konedrive-$version/" HEAD | tar -xf - -C "$work/tree"
+git -C "$root" archive --format=tar --prefix="konedrive-$version/" HEAD | tar -xmf - -C "$work/tree"
 
 case $package in
     konedrive)

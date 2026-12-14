@@ -97,8 +97,11 @@ mkdir -p "$top/SOURCES" "$top/SPECS" "$top/tree" "$top/vendor-stage"
 # the spec (Version:, the commit global its %build hands to Cargo, and a
 # changelog entry above the others, dated with HEAD's commit, in the name of
 # the spec's newest entry). The build stops if a line it expects is not there.
+# Its files take this build's time (-m), not the commit's: two builds of one
+# version unpack at the same path, and Cargo, whose output a local build keeps,
+# tells a changed file only by a time later than its last build.
 tree="$top/tree/$name"
-git -C "$root" archive --format=tar --prefix="$name/" HEAD | tar -xf - -C "$top/tree"
+git -C "$root" archive --format=tar --prefix="$name/" HEAD | tar -xmf - -C "$top/tree"
 
 packager=$(sed -n '/^%changelog$/,$s/^\* [A-Z][a-z][a-z] [A-Z][a-z][a-z] [0-9][0-9]* [0-9][0-9]* \(.*\) - .*$/\1/p' "$spec" | head -n 1)
 [ -n "$packager" ] || { echo "no changelog entry to take the packager from in $spec" >&2; exit 1; }

@@ -10,9 +10,8 @@
 #
 # SITE is the package repository scripts/build-package-repository.sh built, and VERSION the
 # build's, X.Y.Z, as its packages have it: the repository may hold earlier releases too, and this
-# build's packages are the ones installed. The package manager follows
-# /etc/os-release: apt on Debian and Ubuntu, zypper on openSUSE, dnf on Fedora. In order, and the
-# first failure stops it:
+# build's packages are the ones installed. The package manager follows /etc/os-release: apt on
+# Debian and Ubuntu, zypper on openSUSE, dnf on Fedora. In order, and the first failure stops it:
 #
 #   1. the site is served over HTTP on this machine, and the repository is added as the user guide
 #      adds it ("Install"), with that address in place of the published one. The package manager
