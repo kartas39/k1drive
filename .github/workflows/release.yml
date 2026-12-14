@@ -53,18 +53,19 @@ jobs:
         with:
           fetch-depth: 0
 
-      # A release is X.Y.Z, the version in Cargo.toml, and the pushed tag must
-      # be vX.Y.Z, on a commit of main (the full clone above has main): if
-      # not, the run stops here, before anything is built. A dry run takes a
-      # local build's version, X.Y.Z~dev.N (N: the commit count of HEAD's
-      # history, hence the full clone), which sorts below the release:
-      # installed, its packages do not stand in the way of the release's
-      # upgrade.
+      # A release is X.Y.Z, the version in Cargo.toml and never X.Y.99 (main
+      # between releases), and the pushed tag must be vX.Y.Z, on a commit of
+      # main (the full clone above has main): if not, the run stops here,
+      # before anything is built. A dry run takes the file's version as it is,
+      # such as 0.3.99 (docs/releasing.md, "The version").
       - name: Choose the version
         id: version
         run: |
           if [ "$RELEASE" = true ]; then
-            version=$(scripts/version.sh release)
+            if ! version=$(scripts/version.sh release 2>&1); then
+              echo "::error::$version"
+              exit 1
+            fi
             if [ "$GITHUB_REF_NAME" != "v$version" ]; then
               echo "::error::the tag is $GITHUB_REF_NAME, but the version in Cargo.toml is $version: a release is tagged v$version"
               exit 1
@@ -77,7 +78,7 @@ jobs:
             previous_tag=$(scripts/version.sh previous "$version")
             echo "Release $version, $GITHUB_REF_NAME on $commit (previous tag: ${previous_tag:-none})"
           else
-            version=$(scripts/version.sh local)
+            version=$(scripts/version.sh build)
             previous_tag=
             echo "Dry run: $version"
           fi

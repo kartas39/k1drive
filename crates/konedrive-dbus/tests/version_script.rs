@@ -48,19 +48,19 @@ fn repository(version: &str, commits: usize) -> tempfile::TempDir {
 }
 
 #[test]
-fn release_is_the_file_and_local_counts_the_commits() {
+fn every_build_carries_the_files_version_as_it_is() {
     let repo = repository("0.4.2", 3);
     let dir = repo.path();
+    assert_eq!(ok(dir, "sh", &["scripts/version.sh", "build"]), "0.4.2");
     assert_eq!(ok(dir, "sh", &["scripts/version.sh", "release"]), "0.4.2");
-    assert_eq!(ok(dir, "sh", &["scripts/version.sh", "local"]), "0.4.2~dev.3");
     assert_eq!(ok(dir, "sh", &["scripts/version.sh", "commit"]), ok(dir, "git", &["rev-parse", "HEAD"]));
 
+    // Neither commits nor tags play a part in the version; tags only in the release notes'
+    // previous tag.
     ok(dir, "git", &["commit", "-q", "--allow-empty", "-m", "one more"]);
-    assert_eq!(ok(dir, "sh", &["scripts/version.sh", "local"]), "0.4.2~dev.4");
-
-    // Tags play no part in the version, only in the release notes' previous tag.
     ok(dir, "git", &["tag", "v0.4.1", "HEAD~2"]);
     ok(dir, "git", &["tag", "v0.3.9", "HEAD~3"]);
+    assert_eq!(ok(dir, "sh", &["scripts/version.sh", "build"]), "0.4.2");
     assert_eq!(ok(dir, "sh", &["scripts/version.sh", "release"]), "0.4.2");
     assert_eq!(ok(dir, "sh", &["scripts/version.sh", "previous", "0.4.2"]), "v0.4.1");
 }
@@ -71,30 +71,59 @@ fn a_file_without_x_y_z_is_refused() {
     let out = run(repo.path(), "sh", &["scripts/version.sh", "release"]);
     assert!(!out.status.success(), "{out:?}");
     assert!(String::from_utf8_lossy(&out.stderr).contains("no X.Y.Z version"), "{out:?}");
-    assert!(!run(repo.path(), "sh", &["scripts/version.sh", "local"]).status.success());
+    assert!(!run(repo.path(), "sh", &["scripts/version.sh", "build"]).status.success());
+}
+
+/// `--version` of build-rpm.sh and build-deb.sh: `version` checked against the repository's.
+fn check_release(repo: &Path, version: &str) -> Output {
+    let script = ". scripts/version.sh && konedrive_check_release_version \"$PWD\" \"$1\"";
+    run(repo, "sh", &["-c", script, "sh", version])
 }
 
 #[test]
 fn a_release_carries_only_the_files_version() {
     let repo = repository("0.4.2", 1);
-    let check = |version: &str| {
-        let script = ". scripts/version.sh && konedrive_check_release_version \"$PWD\" \"$1\"";
-        run(repo.path(), "sh", &["-c", script, "sh", version])
-    };
-    assert!(check("0.4.2").status.success());
-    let refused = check("0.4.3");
+    assert!(check_release(repo.path(), "0.4.2").status.success());
+    let refused = check_release(repo.path(), "0.4.3");
     assert!(!refused.status.success(), "{refused:?}");
     assert!(String::from_utf8_lossy(&refused.stderr).contains("not the version in Cargo.toml (0.4.2)"), "{refused:?}");
 
-    // build-rpm.sh makes that check right after its arguments, before it touches anything.
-    let script = std::fs::read_to_string(repo_root().join("scripts/build-rpm.sh")).unwrap();
-    let check_at = script.find("konedrive_check_release_version \"$root\" \"$version\" || exit 2").expect("the check");
-    assert!(check_at < script.find("rm -rf \"$top\"").expect("the clean-up"));
+    // Both build scripts make that check right after their arguments, before they touch anything.
+    for (name, clean_up) in [("build-rpm.sh", "rm -rf \"$top\""), ("build-deb.sh", "rm -rf \"$work\"")] {
+        let script = std::fs::read_to_string(repo_root().join("scripts").join(name)).unwrap();
+        let check_at = script.find("konedrive_check_release_version \"$root\" \"$version\" || exit 2").expect("the check");
+        assert!(check_at < script.find(clean_up).expect("the clean-up"), "{name}");
+    }
+}
+
+/// `main` between releases is X.Y.99: it builds, and is never released, whatever the tag or
+/// `--version` says.
+#[test]
+fn a_development_version_is_never_released() {
+    let repo = repository("0.3.99", 1);
+    let dir = repo.path();
+    assert_eq!(ok(dir, "sh", &["scripts/version.sh", "build"]), "0.3.99");
+
+    let out = run(dir, "sh", &["scripts/version.sh", "release"]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+    let why = String::from_utf8_lossy(&out.stderr);
+    assert!(why.contains("0.3.99, a development version (X.Y.99): it is never released"), "{why}");
+
+    let refused = check_release(dir, "0.3.99");
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("a development version"), "{refused:?}");
+
+    // Only a patch of 99 is one.
+    for version in ["0.3.9", "0.3.199", "0.99.0"] {
+        let repo = repository(version, 1);
+        assert_eq!(ok(repo.path(), "sh", &["scripts/version.sh", "release"]), version);
+    }
 }
 
 #[test]
-fn rpm_orders_dev_builds_below_their_release() {
-    let order = ["0.1.1~dev.9", "0.1.1~dev.12", "0.1.1", "0.1.2~dev.1"];
+fn rpm_orders_main_between_its_releases() {
+    let order = ["0.3.1", "0.3.99", "0.4.0", "0.4.99", "0.10.0"];
     let pairs: Vec<String> = order.windows(2).map(|w| format!("rpm.vercmp(\"{}\", \"{}\")", w[0], w[1])).collect();
     let lua = format!("%{{lua: print({})}}", pairs.join(" .. \" \" .. "));
     let Ok(out) = Command::new("rpm").args(["--eval", &lua]).output() else {
@@ -102,5 +131,5 @@ fn rpm_orders_dev_builds_below_their_release() {
         return;
     };
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "-1 -1 -1");
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "-1 -1 -1 -1");
 }

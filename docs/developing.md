@@ -101,9 +101,14 @@ scripts/build-rpm.sh
 sudo dnf install ./target/rpm/RPMS/$(uname -m)/konedrive-*.rpm
 ```
 
-The script packages the committed tree; uncommitted changes are left out. The version is a local
-build's, such as `0.3.1~dev.57`, which the release upgrades
-([releasing.md](releasing.md#the-version)). `--dev-tools` adds the token export.
+The script packages the committed tree; uncommitted changes are left out. `--dev-tools` adds the
+token export. The version is `Cargo.toml`'s as it is, `0.3.99` between releases
+([releasing.md](releasing.md#the-version)), so two builds of `main` have the same version, and
+`dnf install` leaves the first in place. Put the second over it with:
+
+```
+sudo dnf reinstall ./target/rpm/RPMS/$(uname -m)/konedrive-*.rpm
+```
 
 ## Building the Debian packages
 
@@ -113,6 +118,12 @@ On Debian or Ubuntu, with `dpkg-dev` installed, as yourself:
 scripts/build-deb.sh konedrive
 scripts/build-deb.sh konedrive-kde
 sudo apt install ./target/deb/konedrive_*.deb ./target/deb/konedrive-kde_*.deb
+```
+
+Two builds of `main` have the same version, as with the RPMs. Put the second over the first with:
+
+```
+sudo apt install --reinstall ./target/deb/konedrive_*.deb ./target/deb/konedrive-kde_*.deb
 ```
 
 Debian 12 has no KDE Frameworks 6: build and install `konedrive` alone there

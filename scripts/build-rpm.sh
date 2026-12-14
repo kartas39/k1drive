@@ -4,7 +4,7 @@
 #     scripts/build-rpm.sh                   # both binary packages and the source RPM
 #     scripts/build-rpm.sh --sources-only    # only the source tarballs
 #     scripts/build-rpm.sh --version X.Y.Z   # a release (the release workflow): X.Y.Z must be
-#                                            # the version in Cargo.toml
+#                                            # the version in Cargo.toml, and not X.Y.99
 #     scripts/build-rpm.sh --dev-tools       # a local development package: its daemon
 #                                            # serves the token export
 #     scripts/build-rpm.sh --prebuilt DIR    # the binary packages from the programs and
@@ -17,11 +17,9 @@
 # and the spec's build dependencies (`sudo dnf builddep packaging/rpm/konedrive.spec`).
 # Uncommitted changes are not packaged.
 #
-# The version: Cargo.toml's (scripts/version.sh). Without --version, a local
-# build's, such as 0.1.2~dev.57 (57 commits in HEAD's history), which the
-# release 0.1.2 upgrades. It is written into the build's copies of Cargo.toml,
-# Cargo.lock and the spec, with HEAD's hash; the version in the spec in git is
-# a placeholder (docs/releasing.md).
+# The version: Cargo.toml's as it is (scripts/version.sh), such as 0.3.99 between
+# releases. It is written into the build's copy of the spec, with HEAD's hash;
+# the version in the spec in git is a placeholder (docs/releasing.md).
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -81,12 +79,9 @@ if [ -n "$version" ]; then
     fi
     konedrive_check_release_version "$root" "$version" || exit 2
 else
-    version=$(konedrive_local_version "$root")
+    version=$(konedrive_file_version "$root")
     local_build=yes
 fi
-# RPM's form (`~` for a local build) and Cargo's (`-`), which is also the one
-# the window, the daemon and konedrivectl show.
-cargo_version=$(konedrive_cargo_version "$version")
 commit=$(konedrive_commit "$root")
 name=konedrive-$version
 
@@ -98,30 +93,25 @@ fi
 rm -rf "$top"
 mkdir -p "$top/SOURCES" "$top/SPECS" "$top/tree" "$top/vendor-stage"
 
-# The committed tree, with the version written into its copies of Cargo.toml,
-# Cargo.lock (every package without a source: the workspace's own) and the
-# spec (Version:, the commit and build_version globals its %build hands to
-# Cargo, and a changelog entry above the others, dated with HEAD's
-# commit, in the name of the spec's newest entry). The build stops if a line
-# it expects is not there.
+# The committed tree, with the version and the commit written into its copy of
+# the spec (Version:, the commit global its %build hands to Cargo, and a
+# changelog entry above the others, dated with HEAD's commit, in the name of
+# the spec's newest entry). The build stops if a line it expects is not there.
 tree="$top/tree/$name"
 git -C "$root" archive --format=tar --prefix="$name/" HEAD | tar -xf - -C "$top/tree"
-konedrive_write_version "$tree" "$cargo_version"
 
 packager=$(sed -n '/^%changelog$/,$s/^\* [A-Z][a-z][a-z] [A-Z][a-z][a-z] [0-9][0-9]* [0-9][0-9]* \(.*\) - .*$/\1/p' "$spec" | head -n 1)
 [ -n "$packager" ] || { echo "no changelog entry to take the packager from in $spec" >&2; exit 1; }
 date=$(LC_ALL=C TZ=UTC git -C "$root" log -1 --format=%cd --date='format-local:%a %b %d %Y' HEAD)
 sha=$(git -C "$root" rev-parse --short=7 HEAD)
 awk -v version="$version" -v entry="* $date $packager - $version-1" -v sha="$sha" \
-    -v commit="$commit" -v shown="$cargo_version" '
+    -v commit="$commit" '
     /^Version:/ { sub(/[^ ]+$/, version); print; next }
     /^%global commit / { print "%global commit " commit; next }
-    /^%global build_version / { print "%global build_version " shown; next }
     /^%changelog$/ { print; print entry; print "- Built from commit " sha "."; print ""; next }
     { print }' "$spec" >"$top/SPECS/konedrive.spec"
 grep -qx "Version: *$version" "$top/SPECS/konedrive.spec"
 grep -qx "%global commit $commit" "$top/SPECS/konedrive.spec"
-grep -qx "%global build_version $cargo_version" "$top/SPECS/konedrive.spec"
 cp "$top/SPECS/konedrive.spec" "$tree/packaging/rpm/konedrive.spec"
 
 # Source0: that tree.
@@ -141,7 +131,7 @@ fi
 
 # Source1: the crates of that tree's Cargo.lock, and the configuration that
 # `cargo vendor` prints to use them, saved as .cargo/config.toml. --locked
-# also stops the build if the rewritten lock file does not fit Cargo.toml.
+# also stops the build if the lock file does not fit Cargo.toml.
 stage="$top/vendor-stage"
 mkdir -p "$stage/.cargo"
 # The directory is crates-io, not vendor: the tree has a vendor/ of its own (vendor/fuser, a
@@ -201,3 +191,5 @@ find "$top/RPMS" "$top/SRPMS" -name '*.rpm' | sort
 echo
 echo "Install both packages (see docs/user-guide.md, \"Install\"):"
 echo "    sudo dnf install $top/RPMS/*/konedrive-*$version-*.rpm"
+echo "Over an installed build of the same version, such as another build of main:"
+echo "    sudo dnf reinstall $top/RPMS/*/konedrive-*$version-*.rpm"

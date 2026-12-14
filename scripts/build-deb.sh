@@ -4,7 +4,8 @@
 #     scripts/build-deb.sh konedrive                   # the daemon, konedrivectl and the window
 #     scripts/build-deb.sh konedrive-kde               # the Dolphin plugins
 #     scripts/build-deb.sh konedrive --version X.Y.Z   # a release (the release workflow): X.Y.Z
-#                                                      # must be the version in Cargo.toml
+#                                                      # must be the version in Cargo.toml, and
+#                                                      # not X.Y.99
 #
 # One build of each serves every Debian and Ubuntu release, and the RPMs too
 # (docs/design/packaging.md, "One build for every distribution"): konedrive is built on Debian 12,
@@ -20,8 +21,8 @@
 # is downloaded by the skia-bindings crate); for konedrive-kde cmake, extra-cmake-modules and the
 # headers of Qt 6 and of KIO, KCoreAddons and KI18n.
 #
-# The version: as scripts/build-rpm.sh has it (scripts/version.sh), with Debian's revision -1:
-# X.Y.Z-1, or X.Y.Z~dev.N-1 for a local build. Uncommitted changes are not packaged.
+# The version: Cargo.toml's as it is (scripts/version.sh), such as 0.3.99 between releases, with
+# Debian's revision -1: X.Y.Z-1. Uncommitted changes are not packaged.
 set -eu
 # What the package installs is readable by everyone, whatever the caller's umask; dpkg-deb also
 # refuses a DEBIAN directory that is not.
@@ -55,10 +56,9 @@ if [ -n "$version" ]; then
     fi
     konedrive_check_release_version "$root" "$version" || exit 2
 else
-    version=$(konedrive_local_version "$root")
+    version=$(konedrive_file_version "$root")
     local_build=yes
 fi
-cargo_version=$(konedrive_cargo_version "$version")
 commit=$(konedrive_commit "$root")
 deb_version=$version-1
 
@@ -77,10 +77,9 @@ esac
 rm -rf "$work" "$prebuilt" "$out/${package}_"*.deb
 mkdir -p "$work/tree" "$staging/DEBIAN" "$prebuilt"
 
-# The committed tree, with the version written into its Cargo.toml and Cargo.lock.
+# The committed tree.
 tree="$work/tree/konedrive-$version"
 git -C "$root" archive --format=tar --prefix="konedrive-$version/" HEAD | tar -xf - -C "$work/tree"
-konedrive_write_version "$tree" "$cargo_version"
 
 case $package in
     konedrive)
@@ -91,7 +90,7 @@ case $package in
         cargo_target="$tree/target"
         [ "$local_build" = yes ] && cargo_target="$root/target/deb-cargo"
         export CARGO_TARGET_DIR="$cargo_target"
-        export KONEDRIVE_BUILD_VERSION="$cargo_version"
+        # The commit the programs show; the tree has no .git to ask.
         export KONEDRIVE_COMMIT="$commit"
         cargo build --release --locked --manifest-path "$tree/Cargo.toml" -p konedrived -p konedrivectl
         # "Start at login" starts the program installed here.

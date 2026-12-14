@@ -9,8 +9,8 @@
 #                                                       # Frameworks 6 (Debian 12)
 #
 # SITE is the package repository scripts/build-package-repository.sh built, and VERSION the
-# build's, as its packages have it (X.Y.Z, or X.Y.Z~dev.N): the repository may hold earlier
-# releases too, and this build's packages are the ones installed. The package manager follows
+# build's, X.Y.Z, as its packages have it: the repository may hold earlier releases too, and this
+# build's packages are the ones installed. The package manager follows
 # /etc/os-release: apt on Debian and Ubuntu, zypper on openSUSE, dnf on Fedora. In order, and the
 # first failure stops it:
 #
