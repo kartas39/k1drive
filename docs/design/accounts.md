@@ -470,18 +470,24 @@ One setting for the whole app, beside the hold's, set in the window's Settings a
 `config.toml` keeps `proxy` (`system`, `none` or `manual`) and the manual proxy: `proxy_address`,
 and `proxy_user_name` for one with a login. Both stay while `system` is chosen, so that Manual
 takes them again; `none` keeps the address and forgets the login, its user name and its password,
-so that no password is left behind for a proxy no longer used. Its password is the Secret Service's alone, an item with
+so that no password is left behind for a proxy no longer used: the user name goes from
+`config.toml`, and the password from the wallet once the connections go direct. A password the
+wallet cannot delete stays there, with a warning in the journal, and is removed by hand (the item
+"KOneDrive: the proxy's password" in KWallet Manager or Seahorse): the login it belonged to is
+forgotten, and no later choice deletes it. The password is the Secret Service's alone, an item with
 `application=konedrive`, `kind=proxy-password`, `proxy=<address>` and `user=<user name>`
-(`daemon/manager/manual_proxy.rs`): it is never in `config.toml`, on the bus, in the journal or in
-a refusal. A value that cannot be read, or `manual` with no usable address, reads as `system`,
+(`daemon/manager/manual_proxy.rs`). It comes in as an argument of `SetManualProxy`, and is never in
+`config.toml`, a property, a signal, the journal or a refusal. A value that cannot be read, or `manual` with no usable address, reads as `system`,
 with a warning.
 
 `Accounts.SetProxy` takes `system`, `none` or `manual`. `Accounts.SetManualProxy` takes the
 address, the user name and the password, two empty strings for none, and goes through them; an
 empty password is the one kept for the same address and user name. A new password goes into the
-wallet first, then `config.toml` takes the address and the user name, and only then is the item of
-the login before deleted and the proxy gone through: a step that fails leaves what is set as it
-was. `Accounts.Proxy`, `ProxyAddress` and `ProxyUserName` say what is set. An address with a login
+wallet first, then `config.toml` takes the address and the user name, then the proxy is gone
+through, and only then is the item of the login before deleted, so that a wallet that asks to be
+unlocked for it holds up no connection. A step that fails leaves what is set as it was: a new
+password for the same address and user has the one it replaced put back. `Accounts.Proxy`,
+`ProxyAddress` and `ProxyUserName` say what is set, in one change. An address with a login
 in it is refused without being repeated. NTLM and Kerberos are not supported.
 
 At the start the password is read from the wallet beside the rest, so that a wallet that asks to be

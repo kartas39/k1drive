@@ -11,7 +11,8 @@
 //! changed one has it sent before it answers, through the same record of what was sent
 //! ([`PropertiesChangedSender`], `signals::LastSentFolderProperties`), so that a client
 //! holds the new value when the answer comes, and nothing goes out twice; what failed to go
-//! out is a warning, never the call's failure: the change was made.
+//! out is a warning, never the call's failure (the change was made), and goes with the next
+//! change.
 //!
 //! `Overall`, `SyncReason` and `Trouble` are rows too ([`DECIDED`]): what they say is decided
 //! by `status::overall`, from the published state, the downloads and the account's sign-in.

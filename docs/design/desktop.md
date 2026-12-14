@@ -34,7 +34,8 @@ Properties change through `PropertiesChanged`. Tables decide how: the folder's i
 `dbus/properties.rs`, the account's in `dbus/account.rs`, `Accounts`' in `dbus/accounts.rs`.
 Every property is sent by whoever follows the state it is read from. A call that changed one has
 it sent before it answers, through the same record of what was sent: a client holds the new value
-when the answer comes, and nothing goes out twice.
+when the answer comes, and nothing goes out twice. A message that cannot go out is a warning, never
+the call's failure, and is not taken for sent: what it held goes with the next change.
 
 | Kind | Properties | Sent |
 |---|---|---|

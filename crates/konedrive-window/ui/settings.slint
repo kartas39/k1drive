@@ -588,7 +588,8 @@ export component SettingsPage inherits Rectangle {
                         color: Store.app-settings.available ? K.text : K.disabled-text;
                     }
                     proxy-box := ComboBox {
-                        enabled: Store.app-settings.available;
+                        // Not while a Save waits: its answer is the editing's.
+                        enabled: Store.app-settings.available && !Store.app-settings.proxy-saving;
                         accessible-label: "Proxy";
                         model: ["System settings", "No proxy", "Manual"];
                         init => {

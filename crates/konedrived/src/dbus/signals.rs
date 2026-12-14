@@ -93,20 +93,12 @@ impl FolderSignals {
         let coalesced_sent = Arc::clone(&sent.coalesced);
         let at_once = tokio::spawn(emit_at_once(whole, sign_in, moving, sent, move |changed| {
             let emitter = at_once_emitter.clone();
-            async move {
-                if let Err(e) = properties::emit(&emitter, changed).await {
-                    tracing::warn!("cannot emit PropertiesChanged for the folder: {e}");
-                }
-            }
+            async move { properties::emit(&emitter, changed).await.inspect_err(|e| tracing::warn!("cannot emit PropertiesChanged for the folder: {e}")).is_ok() }
         }));
         let coalesced_emitter = emitter.clone();
         let coalesced = tokio::spawn(coalesce(counters, downloads, coalesced_sent, move |changed| {
         let emitter = coalesced_emitter.clone();
-        async move {
-            if let Err(e) = properties::emit(&emitter, changed).await {
-                tracing::warn!("cannot emit PropertiesChanged for the sync counters: {e}");
-            }
-        }
+        async move { properties::emit(&emitter, changed).await.inspect_err(|e| tracing::warn!("cannot emit PropertiesChanged for the sync counters: {e}")).is_ok() }
     }));
         let activity = tokio::spawn(async move {
             loop {
@@ -149,7 +141,8 @@ pub(crate) fn seen(
 
 /// Hands `emit` the properties of [`AT_ONCE`] and [`DECIDED`] that changed since they were
 /// last sent, each change of the published state, the sign-in or the downloads by itself
-/// and at once ([`send_at_once`]). Returns when one of the three goes away.
+/// and at once ([`send_at_once`]). `emit` says whether they went out. Returns when one of
+/// the three goes away.
 pub(crate) async fn emit_at_once<F, Fut>(
     mut state: watch::Receiver<SyncSnapshot>,
     mut account: watch::Receiver<AccountSnapshot>,
@@ -158,7 +151,7 @@ pub(crate) async fn emit_at_once<F, Fut>(
     mut emit: F,
 ) where
     F: FnMut(Changed) -> Fut,
-    Fut: Future<Output = ()>,
+    Fut: Future<Output = bool>,
 {
     loop {
         tokio::select! {
@@ -191,10 +184,12 @@ pub(crate) async fn emit_at_once<F, Fut>(
 /// `emit` first, in a call of their own, whatever is left of their wait. A client that reads
 /// "conflicts" has the conflicts' count already, and one that reads "transferring" what is
 /// moving.
+///
+/// What `emit` says did not go out is not taken for sent: it goes with the next change.
 pub(crate) async fn send_at_once<F, Fut>(sent: &LastSentFolderProperties, read: impl FnOnce() -> Seen, emit: &mut F)
 where
     F: FnMut(Changed) -> Fut,
-    Fut: Future<Output = ()>,
+    Fut: Future<Output = bool>,
 {
     // Both held from the read on: see `LastSentFolderProperties` and `Sent`.
     let mut shown = sent.at_once.lock().await;
@@ -204,24 +199,23 @@ where
     let reasons = [OVERALL.name, SYNC_REASON.name];
     if changed.get(OVERALL.interface).is_some_and(|folder| reasons.iter().any(|name| folder.contains_key(*name))) {
         let ahead = properties::find_changed(COALESCED, &counters, &now);
-        if !ahead.is_empty() {
-            emit(ahead).await;
+        if !ahead.is_empty() && emit(ahead).await {
             *counters = now.clone();
         }
     }
-    if !changed.is_empty() {
-        emit(changed).await;
-    }
+    let went = changed.is_empty() || emit(changed).await;
     drop(counters);
-    *shown = now;
+    if went {
+        *shown = now;
+    }
 }
 
 /// Hands `emit` the properties of [`COALESCED`] that changed since they were last sent
 /// (`shown` at first) — at most once per [`COALESCE`]: a change during the wait is sent
 /// when it is over, together with every other. Nothing is sent for a change that leaves
 /// all of them as they were (a `State` change, say), or that [`emit_at_once`] has sent
-/// ahead of an `Overall` or a `SyncReason` (it shares `shown`). Returns when either side
-/// goes away.
+/// ahead of an `Overall` or a `SyncReason` (it shares `shown`). What `emit` says did not go
+/// out goes with the next change. Returns when either side goes away.
 pub(crate) async fn coalesce<F, Fut>(
     mut state: watch::Receiver<SyncSnapshot>,
     mut downloads: watch::Receiver<BTreeMap<u64, Transfer>>,
@@ -229,7 +223,7 @@ pub(crate) async fn coalesce<F, Fut>(
     mut emit: F,
 ) where
     F: FnMut(Changed) -> Fut,
-    Fut: Future<Output = ()>,
+    Fut: Future<Output = bool>,
 {
     loop {
         tokio::select! {
@@ -243,8 +237,9 @@ pub(crate) async fn coalesce<F, Fut>(
         if changed.is_empty() {
             continue;
         }
-        emit(changed).await;
-        *sent = now;
+        if emit(changed).await {
+            *sent = now;
+        }
         drop(sent);
         tokio::time::sleep(COALESCE).await;
     }

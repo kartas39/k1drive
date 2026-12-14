@@ -91,9 +91,11 @@ async fn serve_http(mut client: TcpStream, seen: Seen, login: Login) {
     let mut words = text.lines().next().unwrap_or_default().split(' ');
     let (method, target) = (words.next().unwrap_or_default().to_owned(), words.next().unwrap_or_default().to_owned());
     if let Some((user, password)) = login {
-        let expected = format!("basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{user}:{password}")));
+        let expected = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{password}"));
         let given = text.lines().filter_map(|line| line.split_once(':')).find(|(name, _)| name.eq_ignore_ascii_case("proxy-authorization"));
-        if !given.is_some_and(|(_, value)| value.trim().eq_ignore_ascii_case(&expected)) {
+        // The scheme's name in any case, as RFC 9110 has it; the token exactly.
+        let token = given.and_then(|(_, value)| value.trim().split_once(' ')).filter(|(scheme, _)| scheme.eq_ignore_ascii_case("basic"));
+        if !token.is_some_and(|(_, token)| token.trim() == expected) {
             seen.push(format!("407 {method} {target}"));
             let _ = client.write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\nproxy-authenticate: Basic realm=\"test\"\r\ncontent-length: 0\r\n\r\n").await;
             return;

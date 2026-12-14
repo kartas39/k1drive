@@ -466,8 +466,12 @@ impl AccountList {
 
     /// `system`, `none` or `manual`, chosen in Settings. Manual with no manual proxy kept asks
     /// the service nothing: it is edited at once ([`edit_manual_proxy`](Self::edit_manual_proxy)).
-    /// Another choice ends an editing.
+    /// Another choice ends an editing; none is taken while a Save waits for its answer, which
+    /// is that editing's.
     pub fn choose_proxy(&mut self, choice: &str) -> ListEffects {
+        if self.is_saving_manual_proxy() {
+            return ListEffects::default();
+        }
         self.action_error.clear();
         if choice == "manual" && self.proxy_address.is_empty() {
             return self.edit_manual_proxy();
@@ -496,8 +500,15 @@ impl AccountList {
 
     /// Cancel: what is kept stays, and is shown again, with the service's choice.
     pub fn cancel_manual_proxy(&mut self) -> ListEffects {
-        self.manual_proxy_edit = None;
+        if !self.is_saving_manual_proxy() {
+            self.manual_proxy_edit = None;
+        }
         ListEffects::default()
+    }
+
+    /// Whether a Save of the manual proxy waits for the service's answer.
+    fn is_saving_manual_proxy(&self) -> bool {
+        self.manual_proxy_edit.as_ref().is_some_and(|edit| edit.is_saving)
     }
 
     /// The choice Settings shows: Manual while the manual proxy is edited, the service's

@@ -12,11 +12,7 @@ impl Folder {
     /// Sends what of its properties a call changed, before the call answers: through the
     /// record its task sends through, so nothing goes out twice.
     async fn send_changed(&self, emitter: &SignalEmitter<'_>) {
-        let mut emit = |changed| async move {
-            if let Err(e) = emit(emitter, changed).await {
-                tracing::warn!("cannot emit PropertiesChanged for the folder: {e}");
-            }
-        };
+        let mut emit = |changed| async move { emit(emitter, changed).await.inspect_err(|e| tracing::warn!("cannot emit PropertiesChanged for the folder: {e}")).is_ok() };
         send_at_once(&self.sent, || Seen::of(&self.service), &mut emit).await;
     }
 }

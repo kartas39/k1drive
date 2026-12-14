@@ -1,25 +1,38 @@
 //! The proxy every connection goes through, as the manager changes it
 //! (`docs/design/accounts.md` §12): the choice (`Accounts.SetProxy`), the manual proxy kept
 //! (`Accounts.SetManualProxy`), and its password, which the wallet keeps
-//! ([`Slot::ProxyPassword`]) and nothing else: not `config.toml`, the bus, the journal or a
-//! refusal's text.
+//! ([`Slot::ProxyPassword`]) and nothing else: it comes in as `SetManualProxy`'s argument,
+//! and is never in `config.toml`, a property, a signal, the journal or a refusal's text.
 //!
-//! **State owned:** none of its own. The manual proxy kept is the manager's `manual_proxy`,
-//! and the choice its resolver's; both change here alone, under the manager's `changing`.
+//! **State owned:** none of its own. The manager's `proxy_configuration` and the setting of
+//! its resolver change here alone, under the manager's `changing`, and together
+//! ([`apply_proxy_configuration`](AccountManager::apply_proxy_configuration)).
 //!
 //! **Order of a change of the manual proxy:** a new password goes into the wallet first, then
-//! `config.toml` takes the address and the user name, and only then the password of an
-//! earlier proxy or user is deleted and the connections take the new proxy. A change that
-//! fails part of the way leaves `config.toml`, the wallet and what connections go through as
-//! they were: a new password for the same proxy and user has the one it replaced put back.
+//! `config.toml` takes the address and the user name, then the connections take the new
+//! proxy, and only then is the password of an earlier proxy or user deleted: a wallet that
+//! asks to be unlocked for it holds up no connection. A change that fails part of the way
+//! leaves `config.toml`, the wallet and what connections go through as they were: a new
+//! password for the same proxy and user has the one it replaced put back.
 
 use konedrive_proxy::proxy_setting::{ProxyLogin, ProxyServer, ProxySetting};
+use tokio::sync::watch;
 
 use super::{AccountManager, ManagerError};
 use crate::account::secret::{SecretError, Slot};
 
 /// The wallet item's label.
 const PASSWORD_LABEL: &str = "KOneDrive: the proxy's password";
+
+/// How the proxy is configured: the setting every connection goes through (`Accounts.Proxy`),
+/// and the manual proxy kept, gone through or not (`ProxyAddress`, `ProxyUserName`):
+/// `config.toml`'s address and user name, and the password the wallet gave for them. One
+/// value, so that what is read of it is the whole of one change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProxyConfiguration {
+    pub setting: ProxySetting,
+    pub manual: Option<ProxyServer>,
+}
 
 /// Where the password of `server`'s login is kept; none for a proxy that asks for no login.
 fn password_slot(server: &ProxyServer) -> Option<Slot> {
@@ -28,10 +41,21 @@ fn password_slot(server: &ProxyServer) -> Option<Slot> {
 }
 
 impl AccountManager {
-    /// `Accounts.ProxyAddress` and `ProxyUserName`: the manual proxy kept, gone through or
-    /// not.
-    pub fn manual_proxy(&self) -> Option<ProxyServer> {
-        self.manual_proxy.borrow().clone()
+    /// `Accounts.Proxy`, `ProxyAddress` and `ProxyUserName`, as one change left them.
+    pub fn proxy_configuration(&self) -> ProxyConfiguration {
+        self.proxy_configuration.borrow().clone()
+    }
+
+    /// Followed by `Accounts`' properties ([`AccountsWatch`](super::AccountsWatch)).
+    pub(super) fn proxy_configuration_watch(&self) -> watch::Receiver<ProxyConfiguration> {
+        self.proxy_configuration.subscribe()
+    }
+
+    /// The connections go through `configuration.setting` from the next request on, and
+    /// `Accounts` says it, with the manual proxy, in one change.
+    fn apply_proxy_configuration(&self, configuration: ProxyConfiguration) {
+        self.http.resolver().set_setting(configuration.setting.clone());
+        self.proxy_configuration.send_replace(configuration);
     }
 
     /// `Accounts.SetProxy`: `system`, `none`, or `manual` for the manual proxy kept; refused
@@ -41,26 +65,32 @@ impl AccountManager {
     /// password, and keeps its address; `system` keeps both.
     pub(crate) async fn set_proxy(&self, asked: &str) -> Result<(), ManagerError> {
         let _changing = self.changing.lock().await;
-        let setting = ProxySetting::parse(asked, self.manual_proxy().as_ref()).map_err(|refusal| ManagerError::InvalidArgs(refusal.to_string()))?;
+        let mut manual = self.proxy_configuration().manual;
+        let setting = ProxySetting::parse(asked, manual.as_ref()).map_err(|refusal| ManagerError::InvalidArgs(refusal.to_string()))?;
         self.config.set_proxy(&setting)?;
-        if setting == ProxySetting::NoProxy {
-            self.forget_manual_login().await;
+        // `none`: the login goes with the user name `config.toml` no longer names, and its
+        // password from the wallet once the connections go direct.
+        let forgotten = match setting {
+            ProxySetting::NoProxy => manual.as_mut().and_then(|kept| {
+                let slot = password_slot(kept);
+                kept.login = None;
+                slot
+            }),
+            _ => None,
+        };
+        self.apply_proxy_configuration(ProxyConfiguration { setting, manual });
+        if let Some(slot) = forgotten {
+            self.delete_password(&slot, "the password of the proxy no longer used").await;
         }
-        self.http.resolver().set_setting(setting);
         Ok(())
     }
 
-    /// The manual proxy kept, from now on with no login: its password deleted from the wallet,
-    /// once `config.toml` no longer names its user. One the wallet cannot delete stays there,
-    /// with a warning.
-    async fn forget_manual_login(&self) {
-        let Some(kept) = self.manual_proxy().filter(|kept| kept.login.is_some()) else { return };
-        if let Some(slot) = password_slot(&kept) {
-            if let Err(e) = self.options.wallet.delete(&slot).await {
-                tracing::warn!("the password of the proxy no longer used stays in the wallet: {e}");
-            }
+    /// Deletes the password at `slot` from the wallet; one the wallet cannot delete stays
+    /// there, with a warning that names it as `what`.
+    async fn delete_password(&self, slot: &Slot, what: &str) {
+        if let Err(e) = self.options.wallet.delete(slot).await {
+            tracing::warn!("{what} stays in the wallet: {e}");
         }
-        self.manual_proxy.send_replace(Some(ProxyServer { login: None, ..kept }));
     }
 
     /// `Accounts.SetManualProxy`: the manual proxy from now on, at `address`, logged in as
@@ -70,7 +100,7 @@ impl AccountManager {
     /// `config.toml` cannot take it.
     pub(crate) async fn set_manual_proxy(&self, address: &str, user: &str, password: &str) -> Result<(), ManagerError> {
         let _changing = self.changing.lock().await;
-        let kept = self.manual_proxy();
+        let kept = self.proxy_configuration().manual;
         let server = ProxyServer::parse(address, user, password, kept.as_ref()).map_err(|refusal| ManagerError::InvalidArgs(refusal.to_string()))?;
         let (slot, kept_slot) = (password_slot(&server), kept.as_ref().and_then(password_slot));
         let wallet = &self.options.wallet;
@@ -100,13 +130,10 @@ impl AccountManager {
             }
             return Err(e.into());
         }
+        self.apply_proxy_configuration(ProxyConfiguration { setting, manual: Some(server) });
         if let Some(kept_slot) = kept_slot.filter(|kept_slot| Some(kept_slot) != slot.as_ref()) {
-            if let Err(e) = wallet.delete(&kept_slot).await {
-                tracing::warn!("the password of the proxy kept before stays in the wallet: {e}");
-            }
+            self.delete_password(&kept_slot, "the password of the proxy kept before").await;
         }
-        self.manual_proxy.send_replace(Some(server));
-        self.http.resolver().set_setting(setting);
         Ok(())
     }
 
@@ -114,7 +141,7 @@ impl AccountManager {
     /// rest, so that a wallet that asks to be unlocked holds nothing up. Until it comes, the
     /// proxy is gone through without one. A change of the manual proxy meanwhile wins.
     pub async fn take_proxy_password(&self) {
-        let Some(waiting) = self.manual_proxy().filter(|kept| kept.login.as_ref().is_some_and(|login| !login.has_password())) else { return };
+        let Some(waiting) = self.proxy_configuration().manual.filter(|kept| kept.login.as_ref().is_some_and(|login| !login.has_password())) else { return };
         let Some(slot) = password_slot(&waiting) else { return };
         let password = match self.options.wallet.load(&slot).await {
             Ok(Some(password)) if !password.is_empty() => password,
@@ -128,14 +155,16 @@ impl AccountManager {
             }
         };
         let _changing = self.changing.lock().await;
-        if self.manual_proxy().as_ref() != Some(&waiting) {
+        let configuration = self.proxy_configuration();
+        if configuration.manual.as_ref() != Some(&waiting) {
             return;
         }
         let user = waiting.user().to_owned();
         let server = ProxyServer { login: Some(ProxyLogin::new(&user, &password)), ..waiting.clone() };
-        self.manual_proxy.send_replace(Some(server.clone()));
-        if self.http.resolver().setting() == ProxySetting::Manual(waiting) {
-            self.http.resolver().set_setting(ProxySetting::Manual(server));
-        }
+        let setting = match configuration.setting {
+            ProxySetting::Manual(_) => ProxySetting::Manual(server.clone()),
+            other => other,
+        };
+        self.apply_proxy_configuration(ProxyConfiguration { setting, manual: Some(server) });
     }
 }

@@ -27,8 +27,9 @@ impl SyncService {
     /// `IgnorePatterns`; `docs/design/writes.md` §3 for the ignore list): every change of them
     /// is shown by this.
     fn publish_settings(&self) {
-        let settings = folder_settings(&self.running.settings(), &crate::panic::read(&self.ignore));
-        self.state.update_if_changed(|s| s.settings = settings);
+        // Read under the state's own lock: of two changes at once, the one published last
+        // read last, so what is published is what is taken.
+        self.state.update_if_changed(|s| s.settings = folder_settings(&self.running.settings(), &crate::panic::read(&self.ignore)));
     }
 
     /// `SetThumbnails`, `SetFreeSpaceReserve`, `Pause`, `Resume`: `change` is written to the account's section of

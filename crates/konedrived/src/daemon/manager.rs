@@ -11,7 +11,6 @@ use zbus::Connection;
 use konedrive_graph::oauth::Endpoints;
 use konedrive_proxy::http_client::HttpClient;
 use konedrive_proxy::proxy_resolver::ProxyResolver;
-use konedrive_proxy::proxy_setting::{ProxyServer, ProxySetting};
 use konedrive_proxy::system_proxy::ProxyEnvironment;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -101,8 +100,7 @@ pub trait Bus: Send + Sync {
 pub struct AccountsWatch {
     accounts: watch::Receiver<Vec<Arc<Account>>>,
     hold: watch::Receiver<HoldSettings>,
-    proxy: watch::Receiver<ProxySetting>,
-    manual_proxy: watch::Receiver<Option<ProxyServer>>,
+    proxy: watch::Receiver<ProxyConfiguration>,
     newer_release: watch::Receiver<Option<NewerRelease>>,
 }
 
@@ -114,7 +112,6 @@ impl AccountsWatch {
             changed = self.accounts.changed() => changed.is_ok(),
             changed = self.hold.changed() => changed.is_ok(),
             changed = self.proxy.changed() => changed.is_ok(),
-            changed = self.manual_proxy.changed() => changed.is_ok(),
             changed = self.newer_release.changed() => changed.is_ok(),
         }
     }
@@ -179,11 +176,10 @@ pub struct AccountManager {
     /// The one client every request of the service goes through, of every account, of a
     /// sign-in and of the check for a new version; through the proxy `config.toml` says,
     /// changed by [`set_proxy`](Self::set_proxy) and
-    /// [`set_manual_proxy`](Self::set_manual_proxy) alone (`manual_proxy`).
+    /// [`set_manual_proxy`](Self::set_manual_proxy) alone, with `proxy_configuration`.
     http: HttpClient,
-    /// The manual proxy kept (`Accounts.ProxyAddress`, `ProxyUserName`), gone through or not:
-    /// `config.toml`'s address and user name, and the password the wallet gave for them.
-    manual_proxy: watch::Sender<Option<ProxyServer>>,
+    /// How the proxy is configured (`Accounts.Proxy`, `ProxyAddress`, `ProxyUserName`).
+    proxy_configuration: watch::Sender<ProxyConfiguration>,
     siblings: Arc<Siblings>,
     /// `Accounts.List`'s accounts. It is written only by [`list`](Self::list) and
     /// [`unlist`](Self::unlist), with the registry.
@@ -214,7 +210,7 @@ impl AccountManager {
         registry.set_hold_settings(HoldSettings::of(&snapshot));
         let proxy = ProxyResolver::new(snapshot.proxy(), desktop_bus.clone(), options.proxy_environment.clone());
         let http = HttpClient::new(&proxy, USER_AGENT);
-        let manual_proxy = watch::Sender::new(snapshot.kept_manual_proxy());
+        let proxy_configuration = watch::Sender::new(ProxyConfiguration { setting: snapshot.proxy(), manual: snapshot.kept_manual_proxy() });
         Arc::new(Self {
             config,
             paths,
@@ -222,7 +218,7 @@ impl AccountManager {
             registry,
             desktop_bus,
             http,
-            manual_proxy,
+            proxy_configuration,
             siblings: Arc::new(Siblings::default()),
             accounts: watch::Sender::new(Vec::new()),
             sign_ins: Mutex::new(SignIns::default()),
@@ -275,8 +271,7 @@ impl AccountManager {
         AccountsWatch {
             accounts: self.accounts.subscribe(),
             hold: self.registry.hold_settings_watch(),
-            proxy: self.http.resolver().changes(),
-            manual_proxy: self.manual_proxy.subscribe(),
+            proxy: self.proxy_configuration_watch(),
             newer_release: self.newer_release.subscribe(),
         }
     }
@@ -772,6 +767,7 @@ fn itself<'a>(folders: &'a [(Arc<Account>, PathBuf)], real: &[Option<PathBuf>], 
 }
 
 mod manual_proxy;
+pub use manual_proxy::ProxyConfiguration;
 mod sign_in;
 #[cfg(test)]
 mod tests;

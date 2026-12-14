@@ -257,6 +257,8 @@ fn the_manual_proxy_is_edited_then_saved_or_cancelled() {
     let login = typed("http://proxy.example:3128", "ann", "pa55w0rd");
     assert!(!format!("{login:?}").contains("pa55w0rd"), "never in a log");
     assert_eq!(list.save_manual_proxy(login).calls.len(), 1);
+    assert!(list.choose_proxy("system").calls.is_empty() && list.cancel_manual_proxy().calls.is_empty());
+    assert!(list.manual_proxy_edit.as_ref().is_some_and(|edit| edit.is_saving), "neither ends an editing whose Save waits");
     let said = [("Proxy", Value::from("manual")), ("ProxyAddress", Value::from("http://proxy.example:3128")), ("ProxyUserName", Value::from("ann"))];
     list.apply_daemon(DaemonEvent::Changed { properties: of(said), invalidated: false });
     list.apply_daemon(DaemonEvent::ManualProxySet(Ok(())));

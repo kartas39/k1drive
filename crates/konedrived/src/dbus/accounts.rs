@@ -1,13 +1,12 @@
 use std::sync::Arc;
 
-use konedrive_proxy::proxy_setting::{ProxyServer, ProxySetting};
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath};
 use zbus::{interface, Connection};
 
 use crate::conditions::running::HoldSettings;
 use crate::config::{AppRegistration, Mode};
-use crate::daemon::manager::AccountManager;
+use crate::daemon::manager::{AccountManager, ProxyConfiguration};
 use crate::daemon::release_check::NewerRelease;
 use crate::dbus::fault::Fault;
 use crate::dbus::properties::PropertiesChangedSender;
@@ -33,8 +32,7 @@ impl Accounts {
 pub(crate) struct AccountsSnapshot {
     list: Vec<OwnedObjectPath>,
     hold: HoldSettings,
-    proxy: ProxySetting,
-    manual_proxy: Option<ProxyServer>,
+    proxy: ProxyConfiguration,
     newer_release: Option<NewerRelease>,
 }
 
@@ -43,8 +41,7 @@ impl AccountsSnapshot {
         Self {
             list: manager.paths(),
             hold: manager.hold_settings(),
-            proxy: manager.proxy().setting(),
-            manual_proxy: manager.manual_proxy(),
+            proxy: manager.proxy_configuration(),
             newer_release: manager.newer_release(),
         }
     }
@@ -62,13 +59,13 @@ crate::dbus::properties::properties! {
     PAUSE_ON_METERED: bool = ACCOUNTS, "PauseOnMetered", |s| s.hold.pause_on_metered;
     ON_BATTERY: String = ACCOUNTS, "OnBattery", |s| s.hold.on_battery.as_str().to_owned();
     /// `system`, `none` or `manual`.
-    PROXY: String = ACCOUNTS, "Proxy", |s| s.proxy.choice().to_owned();
+    PROXY: String = ACCOUNTS, "Proxy", |s| s.proxy.setting.choice().to_owned();
     /// The manual proxy's address, kept while `Proxy` is `system` or `none` too; empty when
     /// none was given.
-    PROXY_ADDRESS: String = ACCOUNTS, "ProxyAddress", |s| s.manual_proxy.as_ref().map(ToString::to_string).unwrap_or_default();
+    PROXY_ADDRESS: String = ACCOUNTS, "ProxyAddress", |s| s.proxy.manual.as_ref().map(ToString::to_string).unwrap_or_default();
     /// The user name the manual proxy is logged in with; empty for none. Its password is
-    /// never on the bus.
-    PROXY_USER_NAME: String = ACCOUNTS, "ProxyUserName", |s| s.manual_proxy.as_ref().map_or_else(String::new, |server| server.user().to_owned());
+    /// in no property.
+    PROXY_USER_NAME: String = ACCOUNTS, "ProxyUserName", |s| s.proxy.manual.as_ref().map_or_else(String::new, |server| server.user().to_owned());
     /// A release newer than the running service: its version and its page; both empty when
     /// there is none.
     NEWER_RELEASE: (String, String) = ACCOUNTS, "NewerRelease", |s| s.newer_release.clone().map(|newer| (newer.version, newer.page)).unwrap_or_default();
