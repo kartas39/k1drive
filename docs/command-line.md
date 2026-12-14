@@ -149,8 +149,9 @@ asked for in the terminal and not shown as you type it, or read from the first l
 when that is not a terminal; an empty one keeps the password saved for the same address and user.
 It is never given on the command line, and it is kept in the system's wallet. `system` keeps the
 manual proxy's login; `none` forgets it, and keeps the address. A password the wallet cannot
-delete then stays there, with a warning in the journal: remove the item "KOneDrive: the proxy's
-password" in KWallet Manager or Seahorse. A change applies at once.
+delete then stays there, with a warning in the journal: in KWallet Manager or Seahorse, remove the
+item "KOneDrive: the proxy's password" whose `proxy` and `user` are that proxy's address and user
+name (every proxy password has that label). A change applies at once.
 
 ## New versions
 

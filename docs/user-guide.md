@@ -205,7 +205,9 @@ mode. **Sync Anyway** syncs until the connection or the power changes.
   GNOME Keyring), not in KOneDrive's settings file. The manual proxy is kept when you choose
   **System settings**, and comes back with **Manual**. **No proxy** keeps its address and
   forgets its user name and password. If the wallet cannot delete the password then, the journal
-  says so: remove the item "KOneDrive: the proxy's password" in KWallet Manager or Seahorse.
+  says so: in KWallet Manager or Seahorse, remove the item "KOneDrive: the proxy's password"
+  whose `proxy` and `user` are that proxy's address and user name (every proxy password has
+  that label).
 
 A user name and password go to an `http://` or `socks5://` proxy unencrypted, as from every other
 program; an `https://` proxy encrypts them. A change applies at once, with no restart. NTLM and
