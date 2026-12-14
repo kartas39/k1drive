@@ -1,5 +1,6 @@
 //! What the daemon emits by itself: `PropertiesChanged` for the properties of
-//! `properties` (what it decides of the account as a whole among them) and `ActivityLog.Added`.
+//! `properties` (what it decides of the account as a whole among them), `ActivityLog.Added`,
+//! and `Transfers.DownloadEnded` and `UploadEnded`.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -8,13 +9,15 @@ use std::time::Duration;
 
 use tokio::sync::{broadcast, watch, Mutex};
 use tokio::task::JoinHandle;
+use zbus::object_server::SignalEmitter;
 use zbus::zvariant::ObjectPath;
 use zbus::Connection;
 
 use crate::account::state::AccountSnapshot;
 use crate::dbus::properties::{self, Changed, Seen, AT_ONCE, COALESCED, DECIDED, OVERALL, SYNC_REASON};
-use crate::dbus::{ActivityLog, Folder};
+use crate::dbus::{ActivityLog, Folder, Transfers};
 use crate::status::snapshot::SyncSnapshot;
+use crate::status::transfer_ends::{Direction, TransferEnd};
 use crate::status::transfers::Transfer;
 use crate::account_folder::SyncService;
 
@@ -48,6 +51,7 @@ pub(crate) async fn start_signals(
     let mut downloads = service.report().transfers.subscribe();
     let shown: Sent = Arc::new(Mutex::new(Seen { snapshot: counters.borrow_and_update().clone(), downloads: downloads.borrow_and_update().clone(), ..Seen::default() }));
     let mut added = service.report().activity.subscribe();
+    let ends = service.report().transfer_ends.subscribe();
     // And one for the properties sent at once, what is decided of the account as a whole
     // among them: it follows the account's sign-in and whether anything downloads too.
     let (mut whole, mut sign_in, mut moving) = (service.state().subscribe(), service.account().changes(), service.report().transfers.subscribe());
@@ -70,6 +74,7 @@ pub(crate) async fn start_signals(
             }
         }
     }));
+    let transfer_ends = tokio::spawn(emit_transfer_ends(emitter.clone(), ends));
     let activity = tokio::spawn(async move {
         loop {
             match added.recv().await {
@@ -86,7 +91,29 @@ pub(crate) async fn start_signals(
             }
         }
     });
-    Ok(vec![at_once, coalesced, activity])
+    Ok(vec![at_once, coalesced, activity, transfer_ends])
+}
+
+/// Sends each end told to `ends` at once, as `Transfers.DownloadEnded` or `UploadEnded` of
+/// `emitter`'s object. Returns when whoever tells them goes away.
+pub(crate) async fn emit_transfer_ends(emitter: SignalEmitter<'static>, mut ends: broadcast::Receiver<TransferEnd>) {
+    loop {
+        match ends.recv().await {
+            Ok(end) => {
+                let sent = match end.direction {
+                    Direction::Download => Transfers::download_ended(&emitter, end.id, &end.path, end.outcome.as_str(), &end.reason).await,
+                    Direction::Upload => Transfers::upload_ended(&emitter, end.id, &end.path, end.outcome.as_str(), &end.reason).await,
+                };
+                if let Err(err) = sent {
+                    tracing::warn!("cannot emit the end of the transfer of {}: {err}", end.path);
+                }
+            }
+            Err(broadcast::error::RecvError::Lagged(missed)) => {
+                tracing::warn!("{missed} end(s) of transfers were not sent: too many at once");
+            }
+            Err(broadcast::error::RecvError::Closed) => return,
+        }
+    }
 }
 
 /// The properties of [`AT_ONCE`] and [`DECIDED`] whose value in `new` is not the one in

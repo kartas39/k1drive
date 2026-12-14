@@ -66,10 +66,17 @@
 // test: the_count_of_tries_is_the_stores_of_the_stamp_the_step_was_planned_from
 // test: a_written_step_is_said_in_the_journal_without_the_path_of_its_event
 // test: the_first_filling_logs_no_item_shown_and_every_other_event
+// test: an_upload_ends_by_what_came_of_its_step_case_by_case
+//!
+//! **How an upload ended** (`decide_upload_outcome`), what `Transfers.UploadEnded` says of
+//! a step that sent content, follows from the same outcome and its settlement: what only the
+//! user ends failed, what passes by itself is retried, and a step stopped by a pause, a
+//! sign-out or a change of the item ended with neither.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use konedrive_tree::{ActivityKind, ActivityRow, FactStanding, FailedTryStanding, ItemVersions, LocalItemId, OneDriveStep, Reason, Refusal, RefusedVersion, SpaceRefusal, SyncStep, TakenName, TreeError, TreeStore};
+use konedrive_dbus::TransferOutcome;
+use konedrive_tree::{ActivityKind, ActivityRow, FactStanding, FailedTryStanding, Group, ItemVersions, LocalItemId, OneDriveStep, Reason, Refusal, RefusedVersion, SpaceRefusal, SyncStep, TakenName, TreeError, TreeStore};
 
 use super::local_step_tries::{LocalStep, LocalStepTries};
 use crate::sync_parts::step_outcome::{RowsChangedFollowUp, StepEvent, StepFailure, StepObstacle, StepOutcome, StepRefusal};
@@ -296,6 +303,52 @@ pub(crate) fn decide_step_settlement(step: &SyncStep, outcome: &StepOutcome, tri
         }
     }
     settlement
+}
+
+/// How an upload ended — a step that sends a file's content (`StepClass::Content`), which
+/// `Transfers.Uploads` lists — whose outcome is `outcome` and its settlement `settlement`
+/// ([`decide_step_settlement`]): what `Transfers.UploadEnded` says, and the reason it names.
+/// Pure.
+///
+/// - Written: done.
+/// - Open for writing: retried once it is closed.
+/// - OneDrive full (`NoSpace` with no free space read): failed.
+/// - OneDrive's wait: retried after it.
+/// - A sign-out, sending stopped (a pause, a stop), the rows changed (the file changed or
+///   went here), the name taken in OneDrive (a listing decides): stopped.
+/// - Otherwise by what the settlement keeps: a refusal for good, too big for the space left,
+///   or a failed try for a reason only the user ends (`Group::OneAction`, `Group::PerFile`)
+///   failed; a failed try for a reason that passes by itself retried; nothing kept (a failed
+///   undo) stopped. The settlement, not the outcome, as a step from a row that is not unsent
+///   keeps a refusal as a failed try of the task's, of the same reason.
+pub(crate) fn decide_upload_outcome(outcome: &StepOutcome, settlement: &StepSettlement) -> (TransferOutcome, Option<Reason>) {
+    match outcome {
+        StepOutcome::Written { .. } => return (TransferOutcome::Done, None),
+        StepOutcome::NotRun(StepObstacle::OpenForWriting) => return (TransferOutcome::Retry, Some(Reason::OpenForWriting)),
+        StepOutcome::Refused(StepRefusal::NoSpace { free_space: None }) => return (TransferOutcome::Failed, Some(Reason::Quota)),
+        StepOutcome::Refused(StepRefusal::Throttled { .. }) => return (TransferOutcome::Retry, None),
+        StepOutcome::Refused(StepRefusal::SignedOut | StepRefusal::NameTaken { .. }) | StepOutcome::NotRun(StepObstacle::SendingStopped) | StepOutcome::RowsChanged(_) => {
+            return (TransferOutcome::Stopped, None);
+        }
+        StepOutcome::Refused(_) | StepOutcome::NotRun(_) | StepOutcome::Failed(_) => {}
+    }
+    let kept = settlement.memory.iter().find_map(|write| match write {
+        MemoryWrite::FailedTry { reason, .. } => Some(reason.clone()),
+        MemoryWrite::Refusal(refusal) => Some(refusal.reason.clone()),
+        MemoryWrite::SpaceRefusal(SpaceRefusal { content, free_space }) => Some(Reason::TooBig(Some((content.size(), *free_space)))),
+        MemoryWrite::TakenName(_) => None,
+    });
+    let reason = kept.or_else(|| match &settlement.local_step_tries {
+        LocalStepTriesChange::FailedTry { reason, .. } => Some(reason.clone()),
+        LocalStepTriesChange::Nothing | LocalStepTriesChange::Forgotten => None,
+    });
+    match reason {
+        None => (TransferOutcome::Stopped, None),
+        Some(reason) => match reason.group() {
+            Some(Group::OneAction | Group::PerFile) => (TransferOutcome::Failed, Some(reason)),
+            Some(Group::Waiting) | None => (TransferOutcome::Retry, Some(reason)),
+        },
+    }
 }
 
 /// What came of a step, as the journal says it at `debug`: the case, and for a step that

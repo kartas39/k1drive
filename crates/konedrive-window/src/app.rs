@@ -16,7 +16,7 @@ use crate::daemon_connection::{Call, Event};
 use crate::folder_choice::FolderRefusal;
 use crate::settings_view::{DesktopSettings, ON_BATTERY};
 use crate::notifier::{Notice, Notifier};
-use crate::transfer_jobs::{Direction, JobCommand, JobIds, TransferJobs};
+use crate::transfer_jobs::{Direction, JobCommand, JobIds, TransferEnd, TransferJobs};
 use crate::tray_icons::TrayDeed;
 use crate::window_view::{
     self, Presence, APP_REGISTRATION, ISSUES, MODE_CHOICE, OWN_APPLICATION, REFUSED_ANOTHER_FOLDER, REFUSED_FOLDER, SIGN_IN, STATUS,
@@ -338,16 +338,19 @@ impl App {
                 self.list_effects(effects, &mut commands);
             }
             Message::Bus(Event::Account(path, event)) => {
-                let added = match &event {
-                    AccountEvent::ActivityAdded(added) => Some(added.clone()),
-                    _ => None,
+                let (added, ended) = match &event {
+                    AccountEvent::ActivityAdded(added) => (Some(added.clone()), None),
+                    AccountEvent::TransferEnded(ended) => (None, Some(ended.clone())),
+                    _ => (None, None),
                 };
                 let effects = self.list.apply_account(&path, event);
                 self.list_effects(effects, &mut commands);
                 if let Some(added) = added {
                     let notices = self.notifier.activity(&self.list, &path, &added, now);
                     commands.extend(notices.into_iter().map(Command::Notify));
-                    self.track_jobs(Some((&path, &added)), now, &mut commands);
+                }
+                if let Some(ended) = ended {
+                    self.track_jobs(Some((&path, &ended)), now, &mut commands);
                 }
             }
             Message::FolderDialogOpened { over_window } => {
@@ -391,8 +394,9 @@ impl App {
         self.jobs.drain().flat_map(|(_, mut jobs)| jobs.kill_all()).collect()
     }
 
-    /// Plasma's jobs of every account's transfers, as the transfers, `event` and the setting say.
-    fn track_jobs(&mut self, event: Option<(&OwnedObjectPath, &konedrive_dbus::rows::Event)>, now: Instant, commands: &mut Vec<Command>) {
+    /// Plasma's jobs of every account's transfers, as the transfers, the end of one (`ended`)
+    /// and the setting say.
+    fn track_jobs(&mut self, ended: Option<(&OwnedObjectPath, &TransferEnd)>, now: Instant, commands: &mut Vec<Command>) {
         let records = self.list.records();
         let mut out = Vec::new();
         // An account that went takes its jobs with it.
@@ -422,13 +426,13 @@ impl App {
                     Direction::Upload => &record.transfers.uploads,
                 };
                 out.extend(jobs.reconcile(rows, account, &mut self.job_ids, now));
-                if let Some((_, event)) = event.filter(|(path, _)| **path == record.path) {
-                    // An upload's detail is a reason code: the job says it in words.
+                if let Some((_, end)) = ended.filter(|(path, end)| **path == record.path && end.direction == direction) {
+                    // The reason is a code: the job says it in words.
                     let why = match direction {
-                        Direction::Upload => status_view::upload_reason_text(&event.detail),
-                        Direction::Download => event.detail.clone(),
+                        Direction::Upload => status_view::upload_reason_text(&end.reason),
+                        Direction::Download => konedrive_text::download_failures::text(&end.reason),
                     };
-                    out.extend(jobs.activity(&event.kind, &event.path, &why, account, &mut self.job_ids, now));
+                    out.extend(jobs.end(end.id, end.outcome, &why, account, &mut self.job_ids, now));
                 }
                 out.extend(jobs.tick(account, &mut self.job_ids, now));
             }

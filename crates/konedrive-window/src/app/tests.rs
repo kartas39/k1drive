@@ -624,7 +624,7 @@ fn a_long_transfer_shows_in_plasma_while_the_setting_is_on() {
     app.desktop.show_progress = true;
     let start = Instant::now();
     app.list.record_mut(FIRST).unwrap().transfers.downloads =
-        vec![konedrive_dbus::rows::Transfer { path: "/home/u/aaaa/a.iso".into(), done: 1, total: 10 }];
+        vec![konedrive_dbus::rows::Transfer { id: 0, path: "/home/u/aaaa/a.iso".into(), done: 1, total: 10 }];
     assert!(jobs(&app.tick(start)).is_empty());
     let shown = jobs(&app.tick(start + PROMOTE_AFTER));
     let title = format!("Downloading from OneDrive — {}", app.list.record(FIRST).unwrap().label());
@@ -650,7 +650,7 @@ fn a_service_that_stops_fails_the_jobs_shown() {
     app.desktop.show_progress = true;
     let start = Instant::now();
     app.list.record_mut(FIRST).unwrap().transfers.uploads =
-        vec![konedrive_dbus::rows::Transfer { path: "/home/u/aaaa/a.odt".into(), done: 1, total: 10 }];
+        vec![konedrive_dbus::rows::Transfer { id: 0, path: "/home/u/aaaa/a.odt".into(), done: 1, total: 10 }];
     app.tick(start);
     assert!(matches!(&jobs(&app.tick(start + PROMOTE_AFTER))[0], JobCommand::Start { title, .. } if title == "Uploading to OneDrive"));
     app.list.record_mut(FIRST).unwrap().sync_available = false;
@@ -658,6 +658,28 @@ fn a_service_that_stops_fails_the_jobs_shown() {
         jobs(&app.tick(start + PROMOTE_AFTER)),
         [JobCommand::Finish { id: 1, error: Some("the KOneDrive service stopped".into()) }]
     );
+}
+
+/// The daemon's end of a transfer ends its job, the code of why in words; the end of the
+/// other way's transfer of the same id is not this one's.
+#[test]
+fn a_transfer_that_ends_ends_its_job_as_the_daemon_says() {
+    use crate::transfer_jobs::{TransferEnd, PROMOTE_AFTER};
+    use konedrive_dbus::TransferOutcome;
+    let mut app = app(&[FIRST]);
+    app.desktop.show_progress = true;
+    let start = Instant::now();
+    app.list.record_mut(FIRST).unwrap().transfers.downloads =
+        vec![konedrive_dbus::rows::Transfer { id: 4, path: "/home/u/aaaa/a.iso".into(), done: 1, total: 10 }];
+    app.tick(start);
+    assert!(matches!(jobs(&app.tick(start + PROMOTE_AFTER))[0], JobCommand::Start { id: 1, .. }));
+    let end = |direction| {
+        let end = TransferEnd { direction, id: 4, outcome: TransferOutcome::Failed, reason: "no-disk-space".into() };
+        Message::Bus(Event::Account(path(FIRST), AccountEvent::TransferEnded(end)))
+    };
+    assert!(jobs(&app.message(end(Direction::Upload), start + PROMOTE_AFTER)).is_empty());
+    let ended = jobs(&app.message(end(Direction::Download), start + PROMOTE_AFTER));
+    assert_eq!(ended, [JobCommand::Finish { id: 1, error: Some("This computer's disk is full.".into()) }]);
 }
 
 /// A notice of the other account opens the window on that account, at the notice's place.

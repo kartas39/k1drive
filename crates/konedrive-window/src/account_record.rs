@@ -482,6 +482,8 @@ impl AccountRecord {
                     Effects::none()
                 }
             }
+            // Plasma's jobs alone hear of it (`App::track_jobs`).
+            AccountEvent::TransferEnded(_) => Effects::none(),
             AccountEvent::ActivityAdded(event) => {
                 // The daemon stores an event before it signals it: a Recent() answer on its way
                 // may hold this one already.
@@ -1073,11 +1075,12 @@ impl AccountRecord {
 }
 
 /// The files moving one way, as `rows` lists them now, in the order they were first seen: those
-/// still moving keep their places, the new ones come after them.
+/// still moving keep their places — a file renamed meanwhile too, by its transfer's id — the
+/// new ones come after them.
 pub fn in_seen_order(shown: &mut Vec<Transfer>, rows: Vec<Transfer>) {
-    shown.retain(|old| rows.iter().any(|row| row.path == old.path));
+    shown.retain(|old| rows.iter().any(|row| row.id == old.id));
     for row in rows {
-        match shown.iter_mut().find(|old| old.path == row.path) {
+        match shown.iter_mut().find(|old| old.id == row.id) {
             Some(old) => *old = row,
             None => shown.push(row),
         }

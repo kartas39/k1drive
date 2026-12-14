@@ -37,6 +37,18 @@ impl FakeLog {
     async fn added(emitter: &SignalEmitter<'_>, at: i64, kind: &str, path: &str, detail: &str) -> zbus::Result<()>;
 }
 
+/// The ends of the transfers.
+struct FakeTransfers;
+
+#[zbus::interface(name = "org.konedrive.Transfers")]
+impl FakeTransfers {
+    #[zbus(signal)]
+    async fn download_ended(emitter: &SignalEmitter<'_>, id: u64, path: &str, outcome: &str, reason: &str) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn upload_ended(emitter: &SignalEmitter<'_>, id: u64, path: &str, outcome: &str, reason: &str) -> zbus::Result<()>;
+}
+
 /// What was delivered.
 #[derive(Clone, Default)]
 struct Delivered(Arc<Mutex<Vec<Event>>>);
@@ -75,6 +87,8 @@ async fn the_daemon_is_seen_coming_and_read_and_its_signals_arrive() {
         .unwrap()
         .serve_at(ACCOUNT, FakeLog)
         .unwrap()
+        .serve_at(ACCOUNT, FakeTransfers)
+        .unwrap()
         .name(SERVICE_NAME)
         .unwrap()
         .build()
@@ -94,6 +108,14 @@ async fn the_daemon_is_seen_coming_and_read_and_its_signals_arrive() {
     FakeLog::added(&emitter, 5, "failed", "/home/u/OneDrive/a.txt", "gone").await.unwrap();
     let added = AccountEvent::ActivityAdded(ActivityEvent { at: 5, kind: "failed".into(), path: "/home/u/OneDrive/a.txt".into(), detail: "gone".into() });
     delivered.wait(|event| *event == Event::Account(account.clone(), added.clone())).await;
+
+    // The ends of transfers, each with its list, its id, its outcome and its code.
+    FakeTransfers::download_ended(&emitter, 3, "/home/u/OneDrive/a.iso", "failed", "no-disk-space").await.unwrap();
+    FakeTransfers::upload_ended(&emitter, 3, "/home/u/OneDrive/b.odt", "retry", "network").await.unwrap();
+    for (direction, outcome, reason) in [(Direction::Download, TransferOutcome::Failed, "no-disk-space"), (Direction::Upload, TransferOutcome::Retry, "network")] {
+        let ended = AccountEvent::TransferEnded(TransferEnd { direction, id: 3, outcome, reason: reason.into() });
+        delivered.wait(|event| *event == Event::Account(account.clone(), ended.clone())).await;
+    }
 
     // The daemon's own property change, then its leaving.
     emitter_accounts_changed(&daemon).await;

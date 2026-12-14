@@ -281,6 +281,12 @@ good is kept with the local version sent; the item is not sent again until it ch
 activity log records `upload-failed` once. Nothing is dropped for failing. OneDrive refuses files
 over 250 GiB with `413`; nothing is checked before the request.
 
+`Transfers.UploadEnded` says how an upload ended (`decide_upload_outcome`, by the step's outcome
+and what its settlement keeps): `failed` for what only the user ends — a refusal for good, a file
+too big, OneDrive full; `retry` for what passes — the network, a lock, a change while sent, a file
+open for writing, OneDrive's wait; `stopped` for a pause, a sign-out, the item changed here, or its
+name taken in OneDrive ([desktop.md](desktop.md) §2.1).
+
 ### 4.7 A full OneDrive
 
 `OneDriveSpace` (`sync_parts/onedrive_space.rs`) owns "OneDrive is full": the quota's state is

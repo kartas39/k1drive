@@ -7,7 +7,7 @@ fn item(number: i64) -> LocalItemId {
 }
 
 fn step(class: StepClass, number: i64, other_items: &[i64]) -> RunningStep {
-    RunningStep { class, item: item(number), other_items: other_items.iter().copied().map(item).collect(), destination: None, sent: 0, total: 0 }
+    RunningStep { id: 0, class, item: item(number), other_items: other_items.iter().copied().map(item).collect(), destination: None, sent: 0, total: 0 }
 }
 
 fn directory(id: &str) -> OneDriveItemReference {
@@ -28,14 +28,19 @@ fn every_row_a_step_carries_has_a_running_step_until_it_ends() {
     assert_eq!(running_steps.list_items(), items(&[5, 6, 7, 9]));
     assert!([5, 6, 7, 9].into_iter().all(|row| running_steps.has_running_step(item(row))));
     assert!(!running_steps.has_running_step(item(8)));
-    assert_eq!(running_steps.list_steps(), [step(StepClass::Metadata, 5, &[6, 7]), step(StepClass::Row, 9, &[])]);
-    running_steps.end(item(5));
+    // Each is given a number of its own as it begins.
+    let numbered = |id, step: RunningStep| RunningStep { id, ..step };
+    assert_eq!(running_steps.list_steps(), [numbered(0, step(StepClass::Metadata, 5, &[6, 7])), numbered(1, step(StepClass::Row, 9, &[]))]);
+    assert_eq!(running_steps.end(item(5)), Some(numbered(0, step(StepClass::Metadata, 5, &[6, 7]))), "the step that ran");
     assert_eq!(running_steps.list_items(), items(&[9]));
     assert!(!running_steps.has_running_step(item(6)));
     // An end of what does not run changes nothing.
-    running_steps.end(item(5));
-    running_steps.end(item(6));
-    assert_eq!(running_steps.list_steps(), [step(StepClass::Row, 9, &[])]);
+    assert_eq!(running_steps.end(item(5)), None);
+    assert_eq!(running_steps.end(item(6)), None);
+    assert_eq!(running_steps.list_steps(), [numbered(1, step(StepClass::Row, 9, &[]))]);
+    // Begun again, the item's step has another number.
+    assert!(running_steps.begin(step(StepClass::Metadata, 5, &[])));
+    assert_eq!(running_steps.list_steps().iter().map(|step| step.id).collect::<Vec<_>>(), [2, 1]);
 }
 
 #[test]

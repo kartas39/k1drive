@@ -64,6 +64,10 @@ pub enum StepClass {
 /// A step that runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunningStep {
+    /// The step's number, given by [`RunningSteps::begin`] (what a caller puts here is
+    /// replaced): no other step begun in this folder's sync has it. A content step's is its
+    /// upload's id in `Transfers.Uploads`.
+    pub(crate) id: u64,
     pub(crate) class: StepClass,
     /// The item the step is of (`SyncStep::local_item_id`).
     pub(crate) item: LocalItemId,
@@ -136,6 +140,8 @@ pub(crate) struct RunningSteps {
 struct Steps {
     by_item: BTreeMap<LocalItemId, Running>,
     step_items_by_row: BTreeMap<LocalItemId, LocalItemId>,
+    /// The number the next step begun is given.
+    next_id: u64,
 }
 
 impl Steps {
@@ -156,13 +162,16 @@ impl RunningSteps {
         RunningSteps { steps: std::sync::Mutex::default() }
     }
 
-    /// `step` runs from now on; `false`, and nothing begun, when one of its rows has a
-    /// running step already. Called by the plan's task before it spawns the step's task.
-    pub(crate) fn begin(&self, step: RunningStep) -> bool {
+    /// `step` runs from now on, under a number of its own; `false`, and nothing begun, when
+    /// one of its rows has a running step already. Called by the plan's task before it
+    /// spawns the step's task.
+    pub(crate) fn begin(&self, mut step: RunningStep) -> bool {
         let mut steps = crate::panic::lock(&self.steps);
         if step.list_rows().any(|row| steps.step_items_by_row.contains_key(&row)) {
             return false;
         }
+        step.id = steps.next_id;
+        steps.next_id += 1;
         for row in step.list_rows() {
             steps.step_items_by_row.insert(row, step.item);
         }
@@ -186,9 +195,10 @@ impl RunningSteps {
         }
     }
 
-    /// The step of `item` was settled: none of its rows has a running step any more.
-    pub(crate) fn end(&self, item: LocalItemId) {
-        crate::panic::lock(&self.steps).remove(item);
+    /// The step of `item` was settled: none of its rows has a running step any more. The
+    /// step that ran, `None` when none did.
+    pub(crate) fn end(&self, item: LocalItemId) -> Option<RunningStep> {
+        crate::panic::lock(&self.steps).remove(item).map(|running| running.step)
     }
 
     /// Every row a step runs for: the plan's `items_with_running_step`.

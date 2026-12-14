@@ -108,6 +108,7 @@ use crate::mount::StartCheckFindings;
 use crate::listing::listing_poller::ListingPollHandle;
 use crate::status::activity::Activity;
 use crate::status::snapshot::{UploadQueueNote, SyncStateHandle};
+use crate::status::transfer_ends::{Direction, TransferEnd, TransferEnds};
 use crate::sync_parts::onedrive_space::{OneDriveSpace, SpaceChange};
 use crate::onedrive_steps::session_cancellations::SessionCancellations;
 use crate::sync_parts::sending_holds::{SendingHold, SendingHolds};
@@ -174,6 +175,9 @@ pub(crate) struct SyncPlanTaskParts {
     /// `Conflicts.Count` read again after a conflict (`Activity::prune`). The task is the
     /// one writer of a step's events, so it is the one that announces them.
     pub(crate) activity: Arc<Activity>,
+    /// Told how each upload `Transfers.Uploads` listed ended, as its step is settled
+    /// (`step_settlement::decide_upload_outcome`): `Transfers.UploadEnded`.
+    pub(crate) transfer_ends: TransferEnds,
     /// Tells whoever watches the folder that the sync mark of these items changed
     /// (`FolderSteps::announce_marks_changed`, or a test's stand-in): the task changes
     /// what the mark is answered from (`RunningSteps`, `PublishedPlan`), so it says so.
@@ -1033,8 +1037,15 @@ impl SyncPlanTask {
         if settled.iter().any(|(_, settlement)| settlement.cycle == CycleRequest::Changes) {
             parts.poll.refresh();
         }
-        for (step, _) in &settled {
-            parts.running_steps.end(step.local_item_id());
+        // An upload `Transfers.Uploads` listed ends as its step does; one never listed ends unsaid.
+        let listed = parts.state.read(|snapshot| snapshot.upload_queue.uploads.clone());
+        for ((step, outcome), (_, settlement)) in ended.iter().zip(&settled) {
+            let Some(running) = parts.running_steps.end(step.local_item_id()) else { continue };
+            if let Some(upload) = listed.iter().find(|upload| upload.id == running.id) {
+                let (outcome, reason) = step_settlement::decide_upload_outcome(outcome, settlement);
+                let reason = reason.map(|reason| reason.to_string()).unwrap_or_default();
+                parts.transfer_ends.tell(TransferEnd { direction: Direction::Upload, id: upload.id, path: upload.path.clone(), outcome, reason });
+            }
         }
         // What was written and changed is said, once no step of these runs: the events, the sync marks of what was sent, the thumbnail filler.
         self.announce_settled_steps(&settled, &written).await;

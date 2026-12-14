@@ -10,6 +10,7 @@ use super::*;
 use crate::mount::item_fixture::ItemFixture;
 use crate::onedrive_steps::lost_answers::LostAnswers;
 use crate::status::snapshot::{DiskSpaceShortage, UploadQueueStatus, SyncSnapshot};
+use konedrive_dbus::rows::Transfer;
 
 /// A call of the task's announcer of marks: the items, and whether a step ran for any of
 /// them when it was called.
@@ -32,6 +33,8 @@ struct TaskFixture {
     /// What the task's reader of the free space answers, in bytes: plenty, until a test
     /// says otherwise.
     free_space: Arc<Mutex<Option<u64>>>,
+    /// What the task tells of the uploads that ended.
+    transfer_ends: TransferEnds,
     /// Kept for as long as the task: the fake OneDrive the cancellations of sessions ask.
     _fake_onedrive: crate::fake_onedrive::FakeGraph,
 }
@@ -56,6 +59,7 @@ impl TaskFixture {
         let last_unsent_count = tokio::sync::watch::Sender::new(None);
         let quota_read_count = Arc::new(AtomicUsize::new(0));
         let local_space_kicks = Arc::new(AtomicU64::new(0));
+        let transfer_ends = TransferEnds::default();
         let unsent_count_report = {
             let (unsent_counts, last_unsent_count) = (Arc::clone(&unsent_counts), last_unsent_count.clone());
             Arc::new(move |unsent| {
@@ -88,6 +92,7 @@ impl TaskFixture {
                 })
             },
             activity: Arc::new(Activity::new(state.clone())),
+            transfer_ends: transfer_ends.clone(),
             marks_announcer,
             after_folder_steps: Some(Arc::clone(&after_folder_steps)),
             unsent_count_report,
@@ -103,7 +108,7 @@ impl TaskFixture {
             },
             free_space_reserve_reader: Arc::new(|| disk_space::count_reserve_bytes(10)),
         });
-        TaskFixture { fixture, task, state, marks_calls, unsent_counts, last_unsent_count, after_folder_steps, local_space_kicks, quota_read_count, free_space, _fake_onedrive: fake_onedrive }
+        TaskFixture { fixture, task, state, marks_calls, unsent_counts, last_unsent_count, after_folder_steps, local_space_kicks, quota_read_count, free_space, transfer_ends, _fake_onedrive: fake_onedrive }
     }
 
     fn upload_queue(&self) -> UploadQueueStatus {
@@ -119,7 +124,7 @@ impl TaskFixture {
     }
 
     fn running_step(item: LocalItemId, class: StepClass, sent: u64, total: u64) -> RunningStep {
-        RunningStep { class, item, other_items: Vec::new(), destination: None, sent, total }
+        RunningStep { id: 0, class, item, other_items: Vec::new(), destination: None, sent, total }
     }
 }
 
@@ -148,6 +153,34 @@ fn the_progress_tick_comes_a_second_on_while_a_step_sends_content_and_at_no_othe
     assert_eq!(decide_progress_tick(&[step(StepClass::Content)], i64::MAX), Some(i64::MAX), "the last second there is");
 }
 
+/// An upload `Transfers.Uploads` listed is told ended, as its step is settled, under the
+/// number and the path it was listed with; a step that was never listed ends unsaid.
+#[test]
+fn an_upload_that_was_listed_is_told_ended_as_its_step_is_settled() {
+    let task_fixture = TaskFixture::new();
+    let (fixture, task) = (&task_fixture.fixture, &task_fixture.task);
+    let run = fixture.runtime();
+    let file = fixture.make_own_file("first.txt", b"12345").local_item_id;
+    let mut ends = task_fixture.transfer_ends.subscribe();
+    let settle = |outcome| {
+        let ended = EndedStep { step: SyncStep::OneDrive(konedrive_tree::OneDriveStep::SendContent { item: fixture.versions_of(file) }), outcome, plan_count_at_start: 0 };
+        run.block_on(task.settle_steps(vec![ended]));
+    };
+
+    assert!(fixture.running_steps.begin(TaskFixture::running_step(file, StepClass::Content, 2, 5)));
+    run.block_on(task.publish_queue_status(true));
+    let listed = task_fixture.upload_queue().uploads;
+    settle(StepOutcome::NotRun(StepObstacle::OpenForWriting));
+    let told = TransferEnd { direction: Direction::Upload, id: listed[0].id, path: listed[0].path.clone(), outcome: konedrive_dbus::TransferOutcome::Retry, reason: Reason::OpenForWriting.to_string() };
+    assert_eq!(ends.try_recv().ok(), Some(told));
+    assert!(!fixture.running_steps.has_running_step(file), "settled");
+
+    // Begun and settled with no publish between: another number than the one listed.
+    assert!(fixture.running_steps.begin(TaskFixture::running_step(file, StepClass::Content, 0, 5)));
+    settle(StepOutcome::NotRun(StepObstacle::SendingStopped));
+    assert!(ends.try_recv().is_err(), "never listed, nothing to end");
+}
+
 #[test]
 fn the_queues_status_is_published_from_the_rows_the_answers_and_the_running_uploads() {
     let task_fixture = TaskFixture::new();
@@ -160,10 +193,11 @@ fn the_queues_status_is_published_from_the_rows_the_answers_and_the_running_uplo
     let published = task_fixture.upload_queue();
     assert_eq!((published.pending_count, published.pending_bytes, published.uploads.clone()), (1, 5, vec![]), "the store's count, with no plan made yet");
 
-    // An upload runs: its bytes are published under the file's full path.
+    // An upload runs: its bytes are published under its step's number and the file's full path.
+    let upload = |done| Transfer { id: 0, path: fixture.disk_path("first.txt").display().to_string(), done, total: 5 };
     assert!(fixture.running_steps.begin(TaskFixture::running_step(first, StepClass::Content, 2, 5)));
     run.block_on(task.publish_queue_status(true));
-    assert_eq!(task_fixture.upload_queue().uploads, [(fixture.disk_path("first.txt").display().to_string(), 2, 5)]);
+    assert_eq!(task_fixture.upload_queue().uploads, [upload(2)]);
 
     // The tick: the bytes of the uploads alone, the counts as they were last read.
     fixture.make_own_file("second.txt", b"123");
@@ -171,7 +205,7 @@ fn the_queues_status_is_published_from_the_rows_the_answers_and_the_running_uplo
     run.block_on(task.publish_queue_status(false));
     let published = task_fixture.upload_queue();
     assert_eq!((published.pending_count, published.pending_bytes), (1, 5), "no count is read at the tick");
-    assert_eq!(published.uploads, [(fixture.disk_path("first.txt").display().to_string(), 4, 5)]);
+    assert_eq!(published.uploads, [upload(4)]);
     // The next round that reads the counts says the file made since.
     fixture.running_steps.end(first);
     run.block_on(task.publish_queue_status(true));
