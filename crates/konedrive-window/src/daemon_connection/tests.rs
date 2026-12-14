@@ -134,13 +134,16 @@ async fn the_daemon_is_seen_coming_and_read_and_its_signals_arrive() {
     let first = delivered.wait(|event| matches!(event, Event::Account(_, AccountEvent::ActivityAdded(_)))).await;
     assert_eq!(first, Event::Account(account.clone(), added));
 
-    // The ends of transfers, each with its list, its id, its outcome and its code.
+    // The ends of transfers, each with its list, its id, its outcome and its code; another
+    // program's end at the same path ends nothing.
+    FakeTransfers::download_ended(&SignalEmitter::new(&impostor, ACCOUNT).unwrap(), 9, "/home/u/OneDrive/forged.iso", "done", "").await.unwrap();
     FakeTransfers::download_ended(&emitter, 3, "/home/u/OneDrive/a.iso", "failed", "no-disk-space").await.unwrap();
     FakeTransfers::upload_ended(&emitter, 3, "/home/u/OneDrive/b.odt", "retry", "network").await.unwrap();
-    for (direction, outcome, reason) in [(Direction::Download, TransferOutcome::Failed, "no-disk-space"), (Direction::Upload, TransferOutcome::Retry, "network")] {
-        let ended = AccountEvent::TransferEnded(TransferEnd { direction, id: 3, outcome, reason: reason.into() });
-        delivered.wait(|event| *event == Event::Account(account.clone(), ended.clone())).await;
-    }
+    let ended = |direction, outcome, reason: &str| Event::Account(account.clone(), AccountEvent::TransferEnded(TransferEnd { direction, id: 3, outcome, reason: reason.into() }));
+    let (download, upload) = (ended(Direction::Download, TransferOutcome::Failed, "no-disk-space"), ended(Direction::Upload, TransferOutcome::Retry, "network"));
+    delivered.wait(|event| *event == upload).await;
+    let ends: Vec<Event> = delivered.0.lock().unwrap().iter().filter(|event| matches!(event, Event::Account(_, AccountEvent::TransferEnded(_)))).cloned().collect();
+    assert_eq!(ends, [download, upload]);
 
     // The daemon's own property change, then its leaving.
     emitter_accounts_changed(&daemon).await;
