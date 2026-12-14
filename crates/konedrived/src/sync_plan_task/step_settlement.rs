@@ -76,7 +76,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use konedrive_dbus::TransferOutcome;
-use konedrive_tree::{ActivityKind, ActivityRow, FactStanding, FailedTryStanding, Group, ItemVersions, LocalItemId, OneDriveStep, Reason, Refusal, RefusedVersion, SpaceRefusal, SyncStep, TakenName, TreeError, TreeStore};
+use konedrive_tree::{ActivityKind, ActivityRow, FactStanding, FailedTryStanding, ItemVersions, LocalItemId, OneDriveStep, Reason, Refusal, RefusedVersion, SpaceRefusal, SyncStep, TakenName, TreeError, TreeStore};
 
 use super::local_step_tries::{LocalStep, LocalStepTries};
 use crate::sync_parts::step_outcome::{RowsChangedFollowUp, StepEvent, StepFailure, StepObstacle, StepOutcome, StepRefusal};
@@ -316,14 +316,13 @@ pub(crate) fn decide_step_settlement(step: &SyncStep, outcome: &StepOutcome, tri
 /// - OneDrive's wait: retried after it.
 /// - A sign-out, sending stopped (a pause, a stop), the rows changed (the file changed or
 ///   went here), the name taken in OneDrive (a listing decides): stopped.
-/// - Otherwise by what the settlement keeps: a refusal for good, too big for the space left,
-///   or a failed try for a reason only the user ends (`Group::OneAction`, `Group::PerFile`)
-///   failed; a failed try for a reason that passes by itself retried; nothing kept (a failed
-///   undo) stopped. The settlement, not the outcome, as a step from a row that is not unsent
-///   keeps a refusal as a failed try of the task's, of the same reason.
-/// - A refusal the store could not keep (`is_memory_unwritten`, the item among
-///   `SettlementsWritten::unwritten_items`) is kept as a try of the task's, `Reason::Store`
-///   ([`keep_unwritten_tries`]): retried.
+/// - Otherwise by what the settlement keeps, which is what the plan waits on: a refusal for
+///   good or too big for the space left, kept by the store, failed — nothing goes on until
+///   the user acts; a failed try, the store's or the task's, retried at its time — a step
+///   from a row that is not unsent keeps even a refusal so ([`decide_step_settlement`]), and
+///   a refusal the store could not keep (`is_memory_unwritten`, the item among
+///   `SettlementsWritten::unwritten_items`) is kept so as `Reason::Store`
+///   ([`keep_unwritten_tries`]); nothing kept (a failed undo) stopped.
 pub(crate) fn decide_upload_outcome(outcome: &StepOutcome, settlement: &StepSettlement, is_memory_unwritten: bool) -> (TransferOutcome, Option<Reason>) {
     match outcome {
         StepOutcome::Written { .. } => return (TransferOutcome::Done, None),
@@ -335,23 +334,24 @@ pub(crate) fn decide_upload_outcome(outcome: &StepOutcome, settlement: &StepSett
         }
         StepOutcome::Refused(_) | StepOutcome::NotRun(_) | StepOutcome::Failed(_) => {}
     }
-    let kept = settlement.memory.iter().find_map(|write| match write {
-        MemoryWrite::FailedTry { reason, .. } => Some(reason.clone()),
-        MemoryWrite::Refusal(_) | MemoryWrite::SpaceRefusal(_) if is_memory_unwritten => Some(Reason::Store),
+    let refusal = settlement.memory.iter().find_map(|write| match write {
         MemoryWrite::Refusal(refusal) => Some(refusal.reason.clone()),
         MemoryWrite::SpaceRefusal(SpaceRefusal { content, free_space }) => Some(Reason::TooBig(Some((content.size(), *free_space)))),
-        MemoryWrite::TakenName(_) => None,
+        MemoryWrite::FailedTry { .. } | MemoryWrite::TakenName(_) => None,
     });
-    let reason = kept.or_else(|| match &settlement.local_step_tries {
+    match refusal {
+        Some(_) if is_memory_unwritten => return (TransferOutcome::Retry, Some(Reason::Store)),
+        Some(reason) => return (TransferOutcome::Failed, Some(reason)),
+        None => {}
+    }
+    let tried = settlement.memory.iter().find_map(|write| if let MemoryWrite::FailedTry { reason, .. } = write { Some(reason.clone()) } else { None });
+    let tried = tried.or_else(|| match &settlement.local_step_tries {
         LocalStepTriesChange::FailedTry { reason, .. } => Some(reason.clone()),
         LocalStepTriesChange::Nothing | LocalStepTriesChange::Forgotten => None,
     });
-    match reason {
+    match tried {
+        Some(reason) => (TransferOutcome::Retry, Some(reason)),
         None => (TransferOutcome::Stopped, None),
-        Some(reason) => match reason.group() {
-            Some(Group::OneAction | Group::PerFile) => (TransferOutcome::Failed, Some(reason)),
-            Some(Group::Waiting) | None => (TransferOutcome::Retry, Some(reason)),
-        },
     }
 }
 
@@ -455,7 +455,9 @@ pub(crate) fn change_local_step_tries(tries: &mut LocalStepTries, ended: &[(Sync
 /// (`FactStanding::VersionGone`): the item changed since, and the next plan decides. A
 /// write the store refuses — an item whose row went — is said in the journal, answered
 /// (`SettlementsWritten::unwritten_items`) and is that item's alone: the other writes and
-/// every event are written all the same.
+/// every event are written all the same. Events the activity log refuses are answered
+/// (`SettlementsWritten::activity_error`) with none written or counted, and every write of
+/// the step memory stands.
 /// Called by `SyncPlanTask::settle_steps`.
 pub(crate) fn write_step_settlements(store: &mut TreeStore, settlements: &[StepSettlement], folder: &std::path::Path, logged_since_listing_ended: usize, is_first_filling: bool, now: i64) -> Result<SettlementsWritten, TreeError> {
     let mut events = Vec::new();
@@ -480,10 +482,12 @@ pub(crate) fn write_step_settlements(store: &mut TreeStore, settlements: &[StepS
             events.push(ActivityRow { at: now, kind: event.kind, path: folder.join(&event.path).to_string_lossy().into_owned(), detail });
         }
     }
-    if !events.is_empty() {
-        store.add_activity(&events)?;
+    let activity_error = if events.is_empty() { None } else { store.add_activity(&events).err().map(|error| error.to_string()) };
+    if activity_error.is_some() {
+        events.clear();
+        logged_count = 0;
     }
-    Ok(SettlementsWritten { logged_count, rows: events, unwritten_items })
+    Ok(SettlementsWritten { logged_count, rows: events, unwritten_items, activity_error })
 }
 
 /// What one job of [`write_step_settlements`] wrote into the activity log.
@@ -498,6 +502,8 @@ pub(crate) struct SettlementsWritten {
     /// The items a write of the step memory failed for: what the task keeps a try of
     /// itself ([`keep_unwritten_tries`]).
     pub(crate) unwritten_items: BTreeSet<LocalItemId>,
+    /// Why the activity log refused the events, when it did.
+    pub(crate) activity_error: Option<String>,
 }
 
 /// Writes one `write` of `settlement` into the step memory, and answers the event a

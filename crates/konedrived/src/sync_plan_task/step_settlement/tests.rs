@@ -233,10 +233,16 @@ fn an_upload_ends_by_what_came_of_its_step_case_by_case() {
         (StepOutcome::Failed(StepFailure::UndoFailed { path: "/folder/report".into() }), Stopped, None),
     ];
     for (outcome, ended, reason) in cases {
-        for step in [send_content(unsent(2, 7)), send_content(not_unsent(2))] {
-            let settled = decide_step_settlement(&step, &outcome, 0, NOW);
-            assert_eq!(decide_upload_outcome(&outcome, &settled, false), (ended, reason.clone()), "{outcome:?} of {step:?}");
-        }
+        let settled = decide_step_settlement(&send_content(unsent(2, 7)), &outcome, 0, NOW);
+        assert_eq!(decide_upload_outcome(&outcome, &settled, false), (ended, reason.clone()), "{outcome:?} of an unsent row");
+        // A row that is not unsent: the task keeps even a refusal as a try of its own, tried again at its time.
+        let of_task = match (&outcome, ended) {
+            (StepOutcome::Refused(StepRefusal::NoSpace { free_space: None }), _) => ended,
+            (_, Failed) => Retry,
+            _ => ended,
+        };
+        let settled = decide_step_settlement(&send_content(not_unsent(2)), &outcome, 0, NOW);
+        assert_eq!(decide_upload_outcome(&outcome, &settled, false), (of_task, reason.clone()), "{outcome:?} of a row that is not unsent");
     }
     // Too big for the space OneDrive has left: kept by the store of an unsent row, with the sizes.
     let too_big = StepOutcome::Refused(StepRefusal::NoSpace { free_space: Some(1) });

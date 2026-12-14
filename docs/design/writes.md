@@ -288,8 +288,10 @@ open for writing, OneDrive's wait; `stopped` for a pause, a sign-out, the item c
 name taken in OneDrive ([desktop.md](desktop.md) §2.1). The plan's task keeps each upload the list
 had until its end is told (`sync_plan_task::listed_uploads`): one whose file was removed meanwhile,
 which the list drops, ends under the path it was listed with last, and one a stop aborts ends
-`stopped` at the abort, for no outcome of its step is settled. A refusal the store could not keep
-is kept as a try of the task's, `index-error`, and ends `retry`.
+`stopped` at the abort, for no outcome of its step is settled. What the plan waits on decides:
+a refusal the store keeps ends `failed`; a try, the store's or the task's, ends `retry` — so does a
+refusal of a step from a row that is not unsent, which the task keeps as a try of its own, and a
+refusal the store could not keep, kept so as `index-error`.
 
 ### 4.7 A full OneDrive
 

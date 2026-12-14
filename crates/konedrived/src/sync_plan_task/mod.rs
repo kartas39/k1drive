@@ -1033,6 +1033,9 @@ impl SyncPlanTask {
         let (folder, logged_since_listing_ended, is_first_filling) = (parts.folder.clone(), self.logged_since_listing_ended.load(Ordering::SeqCst), self.first_filling.is_under_way());
         let (written, unwritten) = match parts.store.call(move |store| step_settlement::write_step_settlements(store, &settlements, &folder, logged_since_listing_ended, is_first_filling, now)).await {
             Ok(written) => {
+                if let Some(error) = &written.activity_error {
+                    tracing::warn!("cannot log the events of {} steps: {error}", settled.len());
+                }
                 self.logged_since_listing_ended.fetch_add(written.logged_count, Ordering::SeqCst);
                 (written.rows, written.unwritten_items)
             }
