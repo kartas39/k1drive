@@ -234,7 +234,7 @@ fn an_upload_ends_by_what_came_of_its_step_case_by_case() {
     ];
     for (outcome, ended, reason) in cases {
         let settled = decide_step_settlement(&send_content(unsent(2, 7)), &outcome, 0, NOW);
-        assert_eq!(decide_upload_outcome(&outcome, &settled, false), (ended, reason.clone()), "{outcome:?} of an unsent row");
+        assert_eq!(decide_upload_outcome(&outcome, &settled, MemoryKept::Kept), (ended, reason.clone()), "{outcome:?} of an unsent row");
         // A row that is not unsent: the task keeps even a refusal as a try of its own, tried again at its time.
         let of_task = match (&outcome, ended) {
             (StepOutcome::Refused(StepRefusal::NoSpace { free_space: None }), _) => ended,
@@ -242,19 +242,31 @@ fn an_upload_ends_by_what_came_of_its_step_case_by_case() {
             _ => ended,
         };
         let settled = decide_step_settlement(&send_content(not_unsent(2)), &outcome, 0, NOW);
-        assert_eq!(decide_upload_outcome(&outcome, &settled, false), (of_task, reason.clone()), "{outcome:?} of a row that is not unsent");
+        assert_eq!(decide_upload_outcome(&outcome, &settled, MemoryKept::Kept), (of_task, reason.clone()), "{outcome:?} of a row that is not unsent");
     }
     // Too big for the space OneDrive has left: kept by the store of an unsent row, with the sizes.
     let too_big = StepOutcome::Refused(StepRefusal::NoSpace { free_space: Some(1) });
     let settled = decide_step_settlement(&send_content(unsent(2, 7)), &too_big, 0, NOW);
-    assert_eq!(decide_upload_outcome(&too_big, &settled, false), (Failed, Some(Reason::TooBig(Some((3, 1))))));
+    assert_eq!(decide_upload_outcome(&too_big, &settled, MemoryKept::Kept), (Failed, Some(Reason::TooBig(Some((3, 1))))));
     // A refusal the store could not keep is a try of the task's: retried. A failed try kept
     // by the task instead waits as it would have.
-    assert_eq!(decide_upload_outcome(&too_big, &settled, true), (Retry, Some(Reason::Store)));
+    assert_eq!(decide_upload_outcome(&too_big, &settled, MemoryKept::Unwritten), (Retry, Some(Reason::Store)));
     let refused = StepOutcome::Refused(StepRefusal::Forbidden);
     let settled = decide_step_settlement(&send_content(unsent(2, 7)), &refused, 0, NOW);
-    assert_eq!(decide_upload_outcome(&refused, &settled, true), (Retry, Some(Reason::Store)));
+    assert_eq!(decide_upload_outcome(&refused, &settled, MemoryKept::Unwritten), (Retry, Some(Reason::Store)));
     let locked = StepOutcome::Refused(StepRefusal::Locked);
     let settled = decide_step_settlement(&send_content(unsent(2, 7)), &locked, 0, NOW);
-    assert_eq!(decide_upload_outcome(&locked, &settled, true), (Retry, Some(Reason::Locked)));
+    assert_eq!(decide_upload_outcome(&locked, &settled, MemoryKept::Unwritten), (Retry, Some(Reason::Locked)));
+    // A refusal the row did not say any more is not kept: the item changed, and the next plan decides.
+    for gone in [refused, too_big] {
+        let settled = decide_step_settlement(&send_content(unsent(2, 7)), &gone, 0, NOW);
+        assert_eq!(decide_upload_outcome(&gone, &settled, MemoryKept::VersionGone), (Stopped, None), "{gone:?}");
+    }
+}
+
+#[test]
+fn what_the_store_made_of_an_items_writes_is_a_failed_write_first() {
+    let mut written = SettlementsWritten::none([id(1)].into());
+    written.gone_refusal_items = [id(1), id(2)].into();
+    assert_eq!([id(1), id(2), id(3)].map(|item| written.kept(item)), [MemoryKept::Unwritten, MemoryKept::VersionGone, MemoryKept::Kept]);
 }

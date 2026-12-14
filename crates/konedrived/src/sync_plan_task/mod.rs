@@ -1031,22 +1031,22 @@ impl SyncPlanTask {
         }
         let settlements: Vec<StepSettlement> = settled.iter().map(|(_, settlement)| settlement.clone()).collect();
         let (folder, logged_since_listing_ended, is_first_filling) = (parts.folder.clone(), self.logged_since_listing_ended.load(Ordering::SeqCst), self.first_filling.is_under_way());
-        let (written, unwritten) = match parts.store.call(move |store| step_settlement::write_step_settlements(store, &settlements, &folder, logged_since_listing_ended, is_first_filling, now)).await {
+        let written = match parts.store.call(move |store| step_settlement::write_step_settlements(store, &settlements, &folder, logged_since_listing_ended, is_first_filling, now)).await {
             Ok(written) => {
                 if let Some(error) = &written.activity_error {
                     tracing::warn!("cannot log the events of {} steps: {error}", settled.len());
                 }
                 self.logged_since_listing_ended.fetch_add(written.logged_count, Ordering::SeqCst);
-                (written.rows, written.unwritten_items)
+                written
             }
             // Nothing was kept in the store.
             Err(error) => {
                 tracing::warn!("cannot write what came of {} steps: {error}", settled.len());
-                (Vec::new(), settled.iter().map(|(_, settlement)| settlement.item).collect())
+                step_settlement::SettlementsWritten::none(settled.iter().map(|(_, settlement)| settlement.item).collect())
             }
         };
         // The task keeps a try of each step that had something to keep in the store and could not, so that it waits.
-        step_settlement::keep_unwritten_tries(&mut crate::panic::lock(&self.local_step_tries), &settled, &unwritten, now);
+        step_settlement::keep_unwritten_tries(&mut crate::panic::lock(&self.local_step_tries), &settled, &written.unwritten_items, now);
         for ((_, outcome), (_, settlement)) in ended.iter().zip(&settled) {
             match (&settlement.hold, outcome) {
                 (Some(SendingHold::Throttled { .. }), StepOutcome::Refused(StepRefusal::Throttled { retry_after })) => parts.sending_holds.throttle(*retry_after, now),
@@ -1064,12 +1064,12 @@ impl SyncPlanTask {
         for ((step, outcome), (_, settlement)) in ended.iter().zip(&settled) {
             let Some(running) = parts.running_steps.end(step.local_item_id()) else { continue };
             let Some(listed) = crate::panic::lock(&self.listed_uploads).take(running.id) else { continue };
-            let (outcome, reason) = step_settlement::decide_upload_outcome(outcome, settlement, unwritten.contains(&settlement.item));
+            let (outcome, reason) = step_settlement::decide_upload_outcome(outcome, settlement, written.kept(settlement.item));
             let reason = reason.map(|reason| reason.to_string()).unwrap_or_default();
             parts.transfer_ends.tell(TransferEnd { direction: Direction::Upload, id: running.id, path: listed.path, outcome, reason });
         }
         // What was written and changed is said, once no step of these runs: the events, the sync marks of what was sent, the thumbnail filler.
-        self.announce_settled_steps(&settled, &written).await;
+        self.announce_settled_steps(&settled, &written.rows).await;
         let has_change = ended.iter().zip(&settled).any(|((_, outcome), (_, settlement))| step_settlement::has_changed_anything(outcome, settlement));
         SettledSteps { has_change, is_plan_made_since_start }
     }

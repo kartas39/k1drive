@@ -318,12 +318,13 @@ pub(crate) fn decide_step_settlement(step: &SyncStep, outcome: &StepOutcome, tri
 ///   went here), the name taken in OneDrive (a listing decides): stopped.
 /// - Otherwise by what the settlement keeps, which is what the plan waits on: a refusal for
 ///   good or too big for the space left, kept by the store, failed — nothing goes on until
-///   the user acts; a failed try, the store's or the task's, retried at its time — a step
-///   from a row that is not unsent keeps even a refusal so ([`decide_step_settlement`]), and
-///   a refusal the store could not keep (`is_memory_unwritten`, the item among
-///   `SettlementsWritten::unwritten_items`) is kept so as `Reason::Store`
-///   ([`keep_unwritten_tries`]); nothing kept (a failed undo) stopped.
-pub(crate) fn decide_upload_outcome(outcome: &StepOutcome, settlement: &StepSettlement, is_memory_unwritten: bool) -> (TransferOutcome, Option<Reason>) {
+///   the user acts; one the row did not say any more ([`MemoryKept::VersionGone`]) stopped —
+///   the item changed, and the next plan decides; a failed try, the store's or the task's,
+///   retried at its time — a step from a row that is not unsent keeps even a refusal so
+///   ([`decide_step_settlement`]), and a refusal the store could not keep
+///   ([`MemoryKept::Unwritten`]) is kept so as `Reason::Store` ([`keep_unwritten_tries`]);
+///   nothing kept (a failed undo) stopped.
+pub(crate) fn decide_upload_outcome(outcome: &StepOutcome, settlement: &StepSettlement, kept: MemoryKept) -> (TransferOutcome, Option<Reason>) {
     match outcome {
         StepOutcome::Written { .. } => return (TransferOutcome::Done, None),
         StepOutcome::NotRun(StepObstacle::OpenForWriting) => return (TransferOutcome::Retry, Some(Reason::OpenForWriting)),
@@ -339,10 +340,11 @@ pub(crate) fn decide_upload_outcome(outcome: &StepOutcome, settlement: &StepSett
         MemoryWrite::SpaceRefusal(SpaceRefusal { content, free_space }) => Some(Reason::TooBig(Some((content.size(), *free_space)))),
         MemoryWrite::FailedTry { .. } | MemoryWrite::TakenName(_) => None,
     });
-    match refusal {
-        Some(_) if is_memory_unwritten => return (TransferOutcome::Retry, Some(Reason::Store)),
-        Some(reason) => return (TransferOutcome::Failed, Some(reason)),
-        None => {}
+    match (refusal, kept) {
+        (Some(_), MemoryKept::Unwritten) => return (TransferOutcome::Retry, Some(Reason::Store)),
+        (Some(_), MemoryKept::VersionGone) => return (TransferOutcome::Stopped, None),
+        (Some(reason), MemoryKept::Kept) => return (TransferOutcome::Failed, Some(reason)),
+        (None, _) => {}
     }
     let tried = settlement.memory.iter().find_map(|write| if let MemoryWrite::FailedTry { reason, .. } = write { Some(reason.clone()) } else { None });
     let tried = tried.or_else(|| match &settlement.local_step_tries {
@@ -463,11 +465,17 @@ pub(crate) fn write_step_settlements(store: &mut TreeStore, settlements: &[StepS
     let mut events = Vec::new();
     let mut logged_count = 0;
     let mut unwritten_items = BTreeSet::new();
+    let mut gone_refusal_items = BTreeSet::new();
     for settlement in settlements {
         for write in &settlement.memory {
             // A write the store refuses is that item's alone: an item whose row went has nothing to remember.
             match write_memory(store, settlement, write, folder, now) {
-                Ok(event) => events.extend(event),
+                Ok((event, standing)) => {
+                    events.extend(event);
+                    if standing == FactStanding::VersionGone {
+                        gone_refusal_items.insert(settlement.item);
+                    }
+                }
                 Err(error) => {
                     tracing::warn!("cannot keep {write:?} of item {}: {error}", settlement.item);
                     unwritten_items.insert(settlement.item);
@@ -487,7 +495,37 @@ pub(crate) fn write_step_settlements(store: &mut TreeStore, settlements: &[StepS
         events.clear();
         logged_count = 0;
     }
-    Ok(SettlementsWritten { logged_count, rows: events, unwritten_items, activity_error })
+    Ok(SettlementsWritten { logged_count, rows: events, unwritten_items, gone_refusal_items, activity_error })
+}
+
+/// What the store made of a step's writes to the step memory, as
+/// [`write_step_settlements`] answered for its item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MemoryKept {
+    /// Written as asked.
+    Kept,
+    /// A refusal the row did not say any more: not kept.
+    VersionGone,
+    /// A write failed: the task keeps a try instead ([`keep_unwritten_tries`]).
+    Unwritten,
+}
+
+impl SettlementsWritten {
+    /// Nothing written: the job did not run. Every write of `items` failed.
+    pub(crate) fn none(items: BTreeSet<LocalItemId>) -> Self {
+        Self { logged_count: 0, rows: Vec::new(), unwritten_items: items, gone_refusal_items: BTreeSet::new(), activity_error: None }
+    }
+
+    /// What the store made of the writes of `item`.
+    pub(crate) fn kept(&self, item: LocalItemId) -> MemoryKept {
+        if self.unwritten_items.contains(&item) {
+            MemoryKept::Unwritten
+        } else if self.gone_refusal_items.contains(&item) {
+            MemoryKept::VersionGone
+        } else {
+            MemoryKept::Kept
+        }
+    }
 }
 
 /// What one job of [`write_step_settlements`] wrote into the activity log.
@@ -502,14 +540,19 @@ pub(crate) struct SettlementsWritten {
     /// The items a write of the step memory failed for: what the task keeps a try of
     /// itself ([`keep_unwritten_tries`]).
     pub(crate) unwritten_items: BTreeSet<LocalItemId>,
+    /// The items whose refusal the row did not say any more (`FactStanding::VersionGone`):
+    /// not kept, the item changed since, and the next plan decides.
+    pub(crate) gone_refusal_items: BTreeSet<LocalItemId>,
     /// Why the activity log refused the events, when it did.
     pub(crate) activity_error: Option<String>,
 }
 
 /// Writes one `write` of `settlement` into the step memory, and answers the event a
 /// refusal for good is logged with, once per reason: none for a refusal the item is kept
-/// with already, and none for one the row does not say any more.
-fn write_memory(store: &mut TreeStore, settlement: &StepSettlement, write: &MemoryWrite, folder: &std::path::Path, now: i64) -> Result<Option<ActivityRow>, TreeError> {
+/// with already, and none for one the row does not say any more. And whether the row still
+/// says a refusal's version, too big for the space left included: `StillSaid` for any other
+/// write.
+fn write_memory(store: &mut TreeStore, settlement: &StepSettlement, write: &MemoryWrite, folder: &std::path::Path, now: i64) -> Result<(Option<ActivityRow>, FactStanding), TreeError> {
     let (item, unsent_since) = (settlement.item, settlement.unsent_since);
     match write {
         MemoryWrite::FailedTry { reason, next_try_at } => {
@@ -519,7 +562,10 @@ fn write_memory(store: &mut TreeStore, settlement: &StepSettlement, write: &Memo
         MemoryWrite::Refusal(refusal) => {
             let is_kept_already = store.step_memory().find_item_memory(item)?.refusal.is_some_and(|kept| kept.reason == refusal.reason);
             let standing = store.step_memory().remember_refusal(item, unsent_since, refusal)?;
-            if standing == FactStanding::StillSaid && !is_kept_already {
+            if standing != FactStanding::StillSaid {
+                return Ok((None, standing));
+            }
+            if !is_kept_already {
                 // An item removed here has no local place: its path is the one agreed on.
                 // The refusal is kept by now: its event is logged also when the path cannot be read, with the folder's path and the item's id.
                 let (path, detail) = match store.read_items(|items| Ok(items.find_path(item)?.or(items.find_synced_path(item)?))) {
@@ -530,17 +576,17 @@ fn write_memory(store: &mut TreeStore, settlement: &StepSettlement, write: &Memo
                         (folder.to_path_buf(), format!("{} (item {item})", refusal.reason))
                     }
                 };
-                return Ok(Some(ActivityRow { at: now, kind: ActivityKind::UploadFailed, path: path.to_string_lossy().into_owned(), detail }));
+                return Ok((Some(ActivityRow { at: now, kind: ActivityKind::UploadFailed, path: path.to_string_lossy().into_owned(), detail }), standing));
             }
         }
         MemoryWrite::SpaceRefusal(space_refusal) => {
-            let _: FactStanding = store.step_memory().remember_space_refusal(item, unsent_since, space_refusal)?;
+            return Ok((None, store.step_memory().remember_space_refusal(item, unsent_since, space_refusal)?));
         }
         MemoryWrite::TakenName(taken_name) => {
             let _: FactStanding = store.step_memory().remember_taken_name(item, unsent_since, taken_name)?;
         }
     }
-    Ok(None)
+    Ok((None, FactStanding::StillSaid))
 }
 
 #[cfg(test)]

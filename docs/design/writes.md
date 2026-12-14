@@ -289,9 +289,10 @@ name taken in OneDrive ([desktop.md](desktop.md) §2.1). The plan's task keeps e
 had until its end is told (`sync_plan_task::listed_uploads`): one whose file was removed meanwhile,
 which the list drops, ends under the path it was listed with last, and one a stop aborts ends
 `stopped` at the abort, for no outcome of its step is settled. What the plan waits on decides:
-a refusal the store keeps ends `failed`; a try, the store's or the task's, ends `retry` — so does a
-refusal of a step from a row that is not unsent, which the task keeps as a try of its own, and a
-refusal the store could not keep, kept so as `index-error`.
+a refusal the store keeps ends `failed`, and one the row does not say any more (the item changed
+meanwhile) `stopped`; a try, the store's or the task's, ends `retry` — so does a refusal of a step
+from a row that is not unsent, which the task keeps as a try of its own, and a refusal the store
+could not keep, kept so as `index-error`.
 
 ### 4.7 A full OneDrive
 
