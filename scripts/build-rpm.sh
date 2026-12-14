@@ -18,8 +18,11 @@
 # Uncommitted changes are not packaged.
 #
 # The version: HEAD's Cargo.toml's as it is (scripts/version.sh), such as 0.3.99
-# between releases. It is written into the build's copy of the spec, with HEAD's hash;
-# the version in the spec in git is a placeholder (docs/releasing.md).
+# between releases. The package's Release: is 1 for a release (--version) and
+# 0 for any other build, such as 0.3.99-0.fc45, which the release's packages of
+# the same version always replace. Both are written into the build's copy of
+# the spec, with HEAD's hash; the spec in git holds placeholders
+# (docs/releasing.md).
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -78,8 +81,10 @@ if [ -n "$version" ]; then
         exit 2
     fi
     konedrive_check_release_version "$root" "$version" || exit 2
+    package_release=1
 else
     version=$(konedrive_file_version "$root")
+    package_release=0
     local_build=yes
 fi
 commit=$(konedrive_commit "$root")
@@ -94,7 +99,7 @@ rm -rf "$top"
 mkdir -p "$top/SOURCES" "$top/SPECS" "$top/tree" "$top/vendor-stage"
 
 # The committed tree, with the version and the commit written into its copy of
-# the spec (Version:, the commit global its %build hands to Cargo, and a
+# the spec (Version:, Release:, the commit global its %build hands to Cargo, and a
 # changelog entry above the others, dated with HEAD's commit, in the name of
 # the spec's newest entry). The build stops if a line it expects is not there.
 # Its files take this build's time (-m), not the commit's: two builds of one
@@ -107,13 +112,15 @@ packager=$(sed -n '/^%changelog$/,$s/^\* [A-Z][a-z][a-z] [A-Z][a-z][a-z] [0-9][0
 [ -n "$packager" ] || { echo "no changelog entry to take the packager from in $spec" >&2; exit 1; }
 date=$(LC_ALL=C TZ=UTC git -C "$root" log -1 --format=%cd --date='format-local:%a %b %d %Y' HEAD)
 sha=$(git -C "$root" rev-parse --short=7 HEAD)
-awk -v version="$version" -v entry="* $date $packager - $version-1" -v sha="$sha" \
-    -v commit="$commit" '
+awk -v version="$version" -v package_release="$package_release" \
+    -v entry="* $date $packager - $version-$package_release" -v sha="$sha" -v commit="$commit" '
     /^Version:/ { sub(/[^ ]+$/, version); print; next }
+    /^Release:/ { sub(/[^ ]+$/, package_release "%{?dist}"); print; next }
     /^%global commit / { print "%global commit " commit; next }
     /^%changelog$/ { print; print entry; print "- Built from commit " sha "."; print ""; next }
     { print }' "$spec" >"$top/SPECS/konedrive.spec"
 grep -qx "Version: *$version" "$top/SPECS/konedrive.spec"
+grep -qx "Release: *$package_release%{?dist}" "$top/SPECS/konedrive.spec"
 grep -qx "%global commit $commit" "$top/SPECS/konedrive.spec"
 cp "$top/SPECS/konedrive.spec" "$tree/packaging/rpm/konedrive.spec"
 
@@ -127,7 +134,7 @@ if [ -n "$prebuilt" ]; then
     rm -rf "$top/tree" "$top/vendor-stage"
     rpmbuild -bb --define "_topdir $top" --define "dist %{nil}" --with prebuilt "$top/SPECS/konedrive.spec"
     echo
-    echo "Built ($version, from $prebuilt):"
+    echo "Built ($version-$package_release, from $prebuilt):"
     find "$top/RPMS" -name '*.rpm' | sort
     exit 0
 fi
@@ -173,7 +180,7 @@ curl --fail --location --silent --show-error --output "$top/SOURCES/$name-skia.t
 rm -rf "$stage" "$top/tree"
 
 if [ "$sources_only" = yes ]; then
-    echo "Source tarballs ($version):"
+    echo "Source tarballs ($version-$package_release):"
     ls -1 "$top/SOURCES/$name.tar.gz" "$top/SOURCES/$name-vendor.tar.gz" "$top/SOURCES/$name-skia.tar.gz"
     exit 0
 fi
@@ -189,10 +196,10 @@ cargo_target=target
 rpmbuild -ba --define "_topdir $top" --define "cargo_target $cargo_target" $with "$top/SPECS/konedrive.spec"
 
 echo
-echo "Built ($version$([ "$dev_tools" = yes ] && echo ", with dev-tools")):"
+echo "Built ($version-$package_release$([ "$dev_tools" = yes ] && echo ", with dev-tools")):"
 find "$top/RPMS" "$top/SRPMS" -name '*.rpm' | sort
 echo
 echo "Install both packages (see docs/user-guide.md, \"Install\"):"
-echo "    sudo dnf install $top/RPMS/*/konedrive-*$version-*.rpm"
+echo "    sudo dnf install $top/RPMS/*/konedrive-*$version-$package_release.*.rpm"
 echo "Over an installed build of the same version, such as another build of main:"
-echo "    sudo dnf reinstall $top/RPMS/*/konedrive-*$version-*.rpm"
+echo "    sudo dnf reinstall $top/RPMS/*/konedrive-*$version-$package_release.*.rpm"

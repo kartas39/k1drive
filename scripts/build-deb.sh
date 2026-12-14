@@ -22,7 +22,8 @@
 # headers of Qt 6 and of KIO, KCoreAddons and KI18n.
 #
 # The version: HEAD's Cargo.toml's as it is (scripts/version.sh), such as 0.3.99 between releases,
-# with Debian's revision -1: X.Y.Z-1. Uncommitted changes are not packaged.
+# with Debian's revision: X.Y.Z-1 for a release (--version), X.Y.Z-0 for any other build, which
+# the release's packages of the same version always replace. Uncommitted changes are not packaged.
 set -eu
 # What the package installs is readable by everyone, whatever the caller's umask; dpkg-deb also
 # refuses a DEBIAN directory that is not.
@@ -55,12 +56,13 @@ if [ -n "$version" ]; then
         exit 2
     fi
     konedrive_check_release_version "$root" "$version" || exit 2
+    deb_version=$version-1
 else
     version=$(konedrive_file_version "$root")
+    deb_version=$version-0
     local_build=yes
 fi
 commit=$(konedrive_commit "$root")
-deb_version=$version-1
 
 if [ -n "$(git -C "$root" status --porcelain --untracked-files=no)" ]; then
     echo "note: the working tree has uncommitted changes; only what HEAD holds is packaged." >&2

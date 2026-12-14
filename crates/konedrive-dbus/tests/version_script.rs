@@ -142,9 +142,11 @@ fn a_development_version_is_never_released() {
     }
 }
 
+/// A release's packages are X.Y.Z-1, any other build's X.Y.Z-0 (a local RPM with Fedora's dist tag):
+/// main between its releases, and a build of a release's commit below that release.
 #[test]
 fn rpm_orders_main_between_its_releases() {
-    let order = ["0.3.1", "0.3.99", "0.4.0", "0.4.99", "0.10.0"];
+    let order = ["0.3.1-1", "0.3.99-0.fc45", "0.4.0-0", "0.4.0-0.fc45", "0.4.0-1", "0.4.99-0.fc45", "0.10.0-1"];
     let pairs: Vec<String> = order.windows(2).map(|w| format!("rpm.vercmp(\"{}\", \"{}\")", w[0], w[1])).collect();
     let lua = format!("%{{lua: print({})}}", pairs.join(" .. \" \" .. "));
     let Ok(out) = Command::new("rpm").args(["--eval", &lua]).output() else {
@@ -152,5 +154,5 @@ fn rpm_orders_main_between_its_releases() {
         return;
     };
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "-1 -1 -1 -1");
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "-1 -1 -1 -1 -1 -1");
 }

@@ -30,9 +30,9 @@
 %global qt6_plugins %{_libdir}/qt6/plugins
 
 Name:           konedrive
-# A placeholder: scripts/build-rpm.sh writes the build's version here (from
-# Cargo.toml, the only place it is kept), and a changelog entry for it
-# (docs/releasing.md).
+# Placeholders: scripts/build-rpm.sh writes the build's version here (from
+# Cargo.toml, the only place it is kept) and its release, 1 for a release and 0
+# for any other build, and a changelog entry for it (docs/releasing.md).
 Version:        0.0.0
 Release:        1%{?dist}
 Summary:        OneDrive client with files on demand: the daemon, the command line and the window

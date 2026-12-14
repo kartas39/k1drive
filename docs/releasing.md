@@ -14,8 +14,6 @@ GitHub Pages. It runs no tests: the pull requests ran them
    `main`'s `X.Y.99` to the release's, the next minor (`0.3.99` to `0.4.0`), and updates
    `Cargo.lock` and `tests/fuse-probe/Cargo.lock` with it (`cargo update -w`, in both places).
    The notes are on `main` already, under the release's name ([below](#writing-release-notes)).
-   Merge nothing else into `main` until the tag: a package built from it in between has the
-   release's version, and the release would not upgrade it.
 2. **A dry run, if you want one.** Nothing requires it: the tagged run makes the same builds and
    checks, and publishes nothing when one fails. A dry run finds a failure before there is a tag
    to delete. Start it with `gh workflow run release.yml --ref main`, or on GitHub under
@@ -47,7 +45,7 @@ GitHub Pages. It runs no tests: the pull requests ran them
 
 6. **Move `main` to `X.Y.99`** right after the release: `version` in the root `Cargo.toml` from
    the release's `X.Y.Z` to `X.Y.99` (`0.4.0` to `0.4.99`), with both lock files as in step 1.
-   Merge nothing into `main` before it: a package built in between would have the release's
+   Merge nothing into `main` before it: a build of it in between would show the release's
    version.
 
 Runs go one at a time, and a running release is never cancelled. GitHub keeps only one run
@@ -146,10 +144,16 @@ order. [0.3.0](release-notes/0.3.0.md) is the example.
 ## The version
 
 **One place holds it:** `version` in `[workspace.package]` of the root `Cargo.toml`, `X.Y.Z`.
-Every build carries it as it is, with no suffix: in the packages (`X.Y.Z-1`), in Cargo and on
-screen. A package build takes it from `HEAD`, which is what it packages. The spec's `Version:` is a placeholder that `scripts/build-rpm.sh` fills in. Only the
-release's pull request and the move to `X.Y.99` after the release change it, so feature pull
-requests never touch it and can merge in any order.
+Every build carries it as it is, with no suffix: in the packages, in Cargo and on screen. A
+package build takes it from `HEAD`, which is what it packages. The spec's `Version:` is a
+placeholder that `scripts/build-rpm.sh` fills in. Only the release's pull request and the move to
+`X.Y.99` after the release change it, so feature pull requests never touch it and can merge in any
+order.
+
+**The packages' release** tells a release from any other build of its version: `X.Y.Z-1` for a
+release, `X.Y.Z-0` for any other build, a local package or a dry run (`X.Y.Z-0.fc45` for a local
+RPM on Fedora 45). The release's packages so always replace a build of their version: a local
+package of the release's commit, `--dev-tools` included, never stays installed in their place.
 
 **Between releases** `main` is `X.Y.99`, the development version: after `0.3.1` it is `0.3.99`.
 **A release** is the next minor, `X.(Y+1).0`, set by its pull request (checklist step 1) and
