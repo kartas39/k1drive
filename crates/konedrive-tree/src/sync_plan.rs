@@ -34,6 +34,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use konedrive_fs::directory_entry_name::check_directory_entry_name;
 use konedrive_reason::Reason;
 
 use crate::model::{FolderVisibility, Item, ItemKind, ItemPlace, LocalItemId};
@@ -69,7 +70,7 @@ mod sync_step;
 mod tried_step;
 
 pub(crate) use conflict_copy_name::list_conflict_copy_names;
-pub use name_exchange::make_temporary_name;
+pub use name_exchange::{make_temporary_name, TEMPORARY_NAME_PREFIX};
 pub(crate) use name_exchange::list_temporary_names;
 pub(crate) use removed_directory::{decide_directory_removal, is_directory_removed_here, DirectoryRemovalOutcome, ItemBelowRemovedDirectory};
 pub(crate) use side_change::is_same_content_but_for_time;
@@ -383,13 +384,6 @@ pub struct SyncPlan {
     pub faults: Vec<PlanFault>,
 }
 
-/// Whether `name` can be the name of a directory entry here: what a name of OneDrive is
-/// asked before the folder takes it.
-fn is_directory_entry_name(name: &std::ffi::OsStr) -> bool {
-    let bytes = name.as_encoded_bytes();
-    !bytes.is_empty() && bytes != b"." && bytes != b".." && !bytes.contains(&b'/') && !bytes.contains(&0) && bytes.len() <= konedrive_fs::NAME_MAX
-}
-
 /// Whether the folder can show `item` as OneDrive has it, by what `input` says and by the
 /// names of the directories above it.
 fn find_folder_visibility(input: &SyncPlanInput, items: &PlanItems<'_>, item: &Item) -> FolderVisibility {
@@ -478,7 +472,8 @@ fn find_local_place_availability(input: &SyncPlanInput, items: &PlanItems<'_>, i
             return LocalPlaceAvailability::IsTemporaryNameOf(*another);
         }
     }
-    if !is_directory_entry_name(&place.name) {
+    // What a name of OneDrive is asked before the folder takes it.
+    if check_directory_entry_name(&place.name).is_err() {
         return LocalPlaceAvailability::NameUnusable;
     }
     match items.find(place.parent_local_item_id) {
@@ -499,7 +494,7 @@ fn is_in_directory_the_folder_cannot_name(items: &PlanItems<'_>, item: &Item) ->
     let mut above = place_in_onedrive(item).and_then(|place| items.find(place.parent_local_item_id));
     for _ in 0..items.count() {
         let Some(place) = above.and_then(place_in_onedrive) else { return false };
-        if !is_directory_entry_name(&place.name) {
+        if check_directory_entry_name(&place.name).is_err() {
             return true;
         }
         above = items.find(place.parent_local_item_id);
