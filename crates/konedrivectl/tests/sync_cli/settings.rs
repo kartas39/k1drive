@@ -162,12 +162,17 @@ async fn binary_shows_and_changes_the_proxy() {
     assert!(config().contains("proxy_user_name = \"ann\"") && !config().contains("pa55w0rd"), "{}", config());
     let login = ProxyServer { address: ProxyAddress::parse("http://proxy.example:3128").unwrap(), login: Some(ProxyLogin::new("ann", "pa55w0rd")) };
     assert_eq!(f._daemon.manager.proxy().setting(), ProxySetting::Manual(login));
-    assert_eq!(shown(&["settings", "proxy", "none"]), "Proxy: none.\nManual proxy, kept for later: http://proxy.example:3128, as ann");
+    assert_eq!(shown(&["settings", "proxy", "system"]), "Proxy: the system's settings.\nManual proxy, kept for later: http://proxy.example:3128, as ann");
     let out = run(addr, &["settings", "proxy", "none", "--user", "ann"]);
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert_eq!(err_text(&out).trim(), "Error: --user goes with an address, or with manual for the one kept");
     // An address given without one: no login.
     assert_eq!(shown(&["settings", "proxy", "socks5://proxy.example:1080"]), "Proxy: socks5://proxy.example:1080");
+    assert!(!config().contains("proxy_user_name"), "{}", config());
+    // `none` forgets the login, and keeps the address.
+    let out = with_password(&["settings", "proxy", "manual", "--user", "ann"], "pa55w0rd");
+    assert_eq!(out_text(&out).trim_end(), "Proxy: socks5://proxy.example:1080, as ann", "{out:?}");
+    assert_eq!(shown(&["settings", "proxy", "none"]), "Proxy: none.\nManual proxy, kept for later: socks5://proxy.example:1080");
     assert!(!config().contains("proxy_user_name"), "{}", config());
 }
 
