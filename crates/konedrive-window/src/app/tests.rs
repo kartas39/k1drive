@@ -706,6 +706,7 @@ fn a_transfer_that_ends_ends_its_job_as_the_daemon_says() {
 
 /// An end is kept while the setting is off and across its turning off: a list read before
 /// the end, still listing the transfer once the setting is on again, shows no job for it.
+/// The service leaving forgets the ends, the setting off or on.
 #[test]
 fn an_end_is_kept_while_the_setting_is_off() {
     use crate::transfer_jobs::{TransferEnd, PROMOTE_AFTER};
@@ -726,6 +727,19 @@ fn an_end_is_kept_while_the_setting_is_off() {
     // The list still has both: neither becomes a job.
     app.tick(start);
     assert!(jobs(&app.tick(start + PROMOTE_AFTER * 2)).is_empty());
+
+    // The service leaves and comes back while the setting is off: the next one gives ids anew,
+    // and its upload 4 is a job once the setting is on.
+    app.action(Action::SetShowProgress(false), start);
+    app.list.record_mut(FIRST).unwrap().sync_available = false;
+    app.tick(start);
+    app.list.record_mut(FIRST).unwrap().sync_available = true;
+    app.tick(start);
+    app.action(Action::SetShowProgress(true), start);
+    let later = start + PROMOTE_AFTER * 3;
+    app.tick(later);
+    let shown = jobs(&app.tick(later + PROMOTE_AFTER));
+    assert_eq!(shown.iter().filter(|command| matches!(command, JobCommand::Start { .. })).count(), 2, "{shown:?}");
 }
 
 /// A notice of the other account opens the window on that account, at the notice's place.
