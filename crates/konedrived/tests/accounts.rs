@@ -289,7 +289,8 @@ async fn the_proxy_is_one_setting_for_every_account() {
     d.manager.set_proxy("system").await.unwrap();
     assert_eq!(announced().await, ["Proxy"], "the login stays");
     // A new password `config.toml` cannot take: refused, and the one it replaced put back.
-    {
+    // Not as root, whom no mode keeps from writing.
+    if !is_root() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(d.config.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
         let refused = d.manager.set_manual_proxy(given, "ann", "n3wpa55").await;

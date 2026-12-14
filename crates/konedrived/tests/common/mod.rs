@@ -21,6 +21,12 @@ pub const CLIENT_ID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
 /// Where a sign-in at `common` exchanges its code and refreshes its token.
 pub const TOKEN_PATH: &str = "/common/oauth2/v2.0/token";
 
+/// Whether the tests run as root, whom no mode keeps from reading or writing a directory.
+pub fn is_root() -> bool {
+    // SAFETY: no arguments, no failure.
+    unsafe { libc::geteuid() == 0 }
+}
+
 pub fn endpoints(server: &MockServer) -> Endpoints {
     let base = Url::parse(&format!("{}/", server.uri())).unwrap();
     Endpoints { login: base.clone(), graph: base }

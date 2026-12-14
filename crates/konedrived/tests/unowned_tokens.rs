@@ -58,12 +58,6 @@ fn tidied_folder(path: &Path) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o555)).unwrap();
 }
 
-/// Whether the tests run as root, whom no mode keeps from reading a directory.
-fn is_root() -> bool {
-    // SAFETY: no arguments, no failure.
-    unsafe { libc::geteuid() == 0 }
-}
-
 /// The modes of the folder at `path` and of its file.
 fn modes(path: &Path) -> (u32, u32) {
     let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
