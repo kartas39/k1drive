@@ -706,7 +706,8 @@ fn a_transfer_that_ends_ends_its_job_as_the_daemon_says() {
 
 /// An end is kept while the setting is off and across its turning off: a list read before
 /// the end, still listing the transfer once the setting is on again, shows no job for it.
-/// The service leaving forgets the ends, the setting off or on.
+/// The service leaving forgets the ends, the setting off or on; an end of the next one is kept
+/// though its first reading is under way.
 #[test]
 fn an_end_is_kept_while_the_setting_is_off() {
     use crate::transfer_jobs::{TransferEnd, PROMOTE_AFTER};
@@ -728,18 +729,22 @@ fn an_end_is_kept_while_the_setting_is_off() {
     app.tick(start);
     assert!(jobs(&app.tick(start + PROMOTE_AFTER * 2)).is_empty());
 
-    // The service leaves and comes back while the setting is off: the next one gives ids anew,
-    // and its upload 4 is a job once the setting is on.
+    // The service leaves and comes back while the setting is off: the next one gives ids anew.
+    // Its upload 6 ends while its first reading is under way, which then lists it still: kept.
     app.action(Action::SetShowProgress(false), start);
-    app.list.record_mut(FIRST).unwrap().sync_available = false;
+    app.list.record_mut(FIRST).unwrap().service_gone();
     app.tick(start);
-    app.list.record_mut(FIRST).unwrap().sync_available = true;
+    assert!(jobs(&app.message(end(6), start)).is_empty());
+    let record = app.list.record_mut(FIRST).unwrap();
+    record.sync_available = true;
+    record.transfers.uploads = vec![row(4), row(5), row(6)];
     app.tick(start);
     app.action(Action::SetShowProgress(true), start);
     let later = start + PROMOTE_AFTER * 3;
     app.tick(later);
     let shown = jobs(&app.tick(later + PROMOTE_AFTER));
-    assert_eq!(shown.iter().filter(|command| matches!(command, JobCommand::Start { .. })).count(), 2, "{shown:?}");
+    let started: Vec<&str> = shown.iter().filter_map(|command| match command { JobCommand::Start { value, .. } => Some(value.as_str()), _ => None }).collect();
+    assert_eq!(started, ["4.odt", "5.odt"], "the next service's 4 and 5, and not its 6, which ended");
 }
 
 /// A notice of the other account opens the window on that account, at the notice's place.

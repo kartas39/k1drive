@@ -129,6 +129,8 @@ pub struct TransferJobs {
     entries: HashMap<u64, Entry>,
     /// Transfers that ended, the last [`ENDS_REMEMBERED`]: not taken from a list again.
     ended: VecDeque<u64>,
+    /// Of which service the ends are: how many times the service had left when they came.
+    service_departures: u64,
     next_seq: u64,
     visible: Vec<u64>,
     overflow: Vec<u64>,
@@ -160,6 +162,7 @@ impl TransferJobs {
             direction,
             entries: HashMap::new(),
             ended: VecDeque::new(),
+            service_departures: 0,
             next_seq: 0,
             visible: Vec::new(),
             overflow: Vec::new(),
@@ -283,10 +286,17 @@ impl TransferJobs {
         out
     }
 
-    /// The service left the bus: every job shown fails, and the ends are forgotten — the
-    /// service that comes next gives ids anew.
+    /// The service has left `departures` times: the ends of one that left are forgotten, as the
+    /// next gives ids anew. The only way ends are forgotten, but by the cap.
+    pub fn follow_service(&mut self, departures: u64) {
+        if self.service_departures != departures {
+            self.ended.clear();
+            self.service_departures = departures;
+        }
+    }
+
+    /// The service is not read, or left the bus: every job shown fails. The ends are kept.
     pub fn fail_all(&mut self, reason: &str) -> Vec<JobCommand> {
-        self.ended.clear();
         self.end_all(|id| JobCommand::Finish { id, error: Some(reason.to_owned()) })
     }
 

@@ -258,6 +258,9 @@ pub struct AccountRecord {
     pub scan: LocalScanProperties,
     /// Every interface of the folder answered the last round of `GetAll`.
     pub sync_available: bool,
+    /// How many times the service left: a new count is a new service, which gives the ids of
+    /// transfers anew.
+    pub service_departures: u64,
     round: u64,
     /// What the last call to the folder could not do.
     pub sync_error: String,
@@ -305,6 +308,7 @@ impl AccountRecord {
             conflict_count: 0,
             scan: LocalScanProperties::default(),
             sync_available: false,
+            service_departures: 0,
             round: 0,
             sync_error: String::new(),
             activity: Vec::new(),
@@ -382,6 +386,7 @@ impl AccountRecord {
         self.registration_call += 1;
         self.end_registration_change();
         self.sync_available = false;
+        self.service_departures += 1;
         self.transfers.downloads.clear();
         self.transfers.uploads.clear();
         let pool_size = self.transfers.pool_size;

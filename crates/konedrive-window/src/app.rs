@@ -412,14 +412,11 @@ impl App {
             for direction in [Direction::Download, Direction::Upload] {
                 let jobs = self.jobs.entry((record.path.clone(), direction)).or_insert_with(|| TransferJobs::new(direction));
                 let end = ended.filter(|(path, end)| **path == record.path && end.direction == direction).map(|(_, end)| end);
-                // The service left: every job shown fails, rather than freeze, and the ends are forgotten whether jobs show or not — the next service gives ids anew.
-                if !record.sync_available {
-                    out.extend(jobs.fail_all("the KOneDrive service stopped"));
-                    continue;
-                }
-                if !self.desktop.show_progress {
-                    out.extend(jobs.kill_all());
-                    // No job shows, and the end is kept all the same: a list read before it may come once the setting is on again.
+                jobs.follow_service(record.service_departures);
+                if !record.sync_available || !self.desktop.show_progress {
+                    // The service not read, or gone: every job shown fails, rather than freeze. The setting off: they go without a word.
+                    out.extend(if record.sync_available { jobs.kill_all() } else { jobs.fail_all("the KOneDrive service stopped") });
+                    // No job shows, and the end is kept all the same: a list read before it may come once jobs show again.
                     if let Some(end) = end {
                         out.extend(jobs.end(end.id, end.outcome, "", account, &mut self.job_ids, now));
                     }
