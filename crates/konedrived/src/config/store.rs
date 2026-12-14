@@ -264,14 +264,18 @@ impl ConfigStore {
     }
 
     /// `Accounts.SetProxy`'s and `Accounts.SetManualProxy`'s write: `proxy`, and for a manual
-    /// proxy its address and its user name, which are kept when `proxy` says `system` or
-    /// `none` again. Never its password.
+    /// proxy its address and its user name. `system` keeps both; `none` keeps the address and
+    /// drops the user name. Never the password.
     pub fn set_proxy(&self, setting: &ProxySetting) -> Result<(), ConfigError> {
         self.update(|config| {
             config.proxy = Some(setting.choice().to_owned());
-            if let ProxySetting::Manual(server) = setting {
-                config.proxy_address = Some(server.address.to_string());
-                config.proxy_user_name = server.login.as_ref().map(|login| login.user().to_owned());
+            match setting {
+                ProxySetting::Manual(server) => {
+                    config.proxy_address = Some(server.address.to_string());
+                    config.proxy_user_name = server.login.as_ref().map(|login| login.user().to_owned());
+                }
+                ProxySetting::NoProxy => config.proxy_user_name = None,
+                ProxySetting::System => {}
             }
             Ok(())
         })

@@ -58,11 +58,11 @@ over_the_service!(Transfers, UploadQueue, Conflicts, LocalScan, ActivityLog);
 /// which its calls send through (`signals::send_at_once`).
 pub struct Folder {
     service: Arc<SyncService>,
-    sent: signals::LastSent,
+    sent: signals::LastSentFolderProperties,
 }
 
 impl Folder {
-    pub(crate) fn new(service: Arc<SyncService>, sent: signals::LastSent) -> Self {
+    pub(crate) fn new(service: Arc<SyncService>, sent: signals::LastSentFolderProperties) -> Self {
         Self { service, sent }
     }
 }

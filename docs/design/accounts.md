@@ -468,8 +468,9 @@ One setting for the whole app, beside the hold's, set in the window's Settings a
   SOCKS5's user name and password.
 
 `config.toml` keeps `proxy` (`system`, `none` or `manual`) and the manual proxy: `proxy_address`,
-and `proxy_user_name` for one with a login. They stay while another choice is made, so that Manual
-takes them again. Its password is the Secret Service's alone, an item with
+and `proxy_user_name` for one with a login. Both stay while `system` is chosen, so that Manual
+takes them again; `none` keeps the address and forgets the login, its user name and its password,
+so that no password is left behind for a proxy no longer used. Its password is the Secret Service's alone, an item with
 `application=konedrive`, `kind=proxy-password`, `proxy=<address>` and `user=<user name>`
 (`daemon/manager/manual_proxy.rs`): it is never in `config.toml`, on the bus, in the journal or in
 a refusal. A value that cannot be read, or `manual` with no usable address, reads as `system`,

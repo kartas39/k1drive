@@ -34,12 +34,12 @@ pub(crate) type Sent = Arc<Mutex<Seen>>;
 /// once. Whoever sends the first holds it from the read of the state on, and takes the
 /// second after it.
 #[derive(Clone, Default)]
-pub(crate) struct LastSent {
+pub(crate) struct LastSentFolderProperties {
     at_once: Arc<Mutex<Seen>>,
     coalesced: Sent,
 }
 
-impl LastSent {
+impl LastSentFolderProperties {
     pub(crate) fn new(at_once: Seen, coalesced: Sent) -> Self {
         Self { at_once: Arc::new(Mutex::new(at_once)), coalesced }
     }
@@ -55,7 +55,7 @@ pub(crate) struct FolderSignals {
     whole: watch::Receiver<SyncSnapshot>,
     sign_in: watch::Receiver<AccountSnapshot>,
     moving: watch::Receiver<BTreeMap<u64, Transfer>>,
-    sent: LastSent,
+    sent: LastSentFolderProperties,
 }
 
 impl FolderSignals {
@@ -72,12 +72,12 @@ impl FolderSignals {
         // whole among them: it follows the account's sign-in and whether anything downloads
         // too.
         let (mut whole, mut sign_in, mut moving) = (service.state().subscribe(), service.account().changes(), service.report().transfers.subscribe());
-        let sent = LastSent::new(seen(&mut whole, &mut sign_in, &mut moving), coalesced);
+        let sent = LastSentFolderProperties::new(seen(&mut whole, &mut sign_in, &mut moving), coalesced);
         Self { counters, downloads, added: service.report().activity.subscribe(), whole, sign_in, moving, sent }
     }
 
     /// The record the folder's calls send through.
-    pub(crate) fn sent(&self) -> LastSent {
+    pub(crate) fn sent(&self) -> LastSentFolderProperties {
         self.sent.clone()
     }
 
@@ -154,7 +154,7 @@ pub(crate) async fn emit_at_once<F, Fut>(
     mut state: watch::Receiver<SyncSnapshot>,
     mut account: watch::Receiver<AccountSnapshot>,
     mut downloads: watch::Receiver<BTreeMap<u64, Transfer>>,
-    sent: LastSent,
+    sent: LastSentFolderProperties,
     mut emit: F,
 ) where
     F: FnMut(Changed) -> Fut,
@@ -191,12 +191,12 @@ pub(crate) async fn emit_at_once<F, Fut>(
 /// `emit` first, in a call of their own, whatever is left of their wait. A client that reads
 /// "conflicts" has the conflicts' count already, and one that reads "transferring" what is
 /// moving.
-pub(crate) async fn send_at_once<F, Fut>(sent: &LastSent, read: impl FnOnce() -> Seen, emit: &mut F)
+pub(crate) async fn send_at_once<F, Fut>(sent: &LastSentFolderProperties, read: impl FnOnce() -> Seen, emit: &mut F)
 where
     F: FnMut(Changed) -> Fut,
     Fut: Future<Output = ()>,
 {
-    // Both held from the read on: see `LastSent` and `Sent`.
+    // Both held from the read on: see `LastSentFolderProperties` and `Sent`.
     let mut shown = sent.at_once.lock().await;
     let mut counters = sent.coalesced.lock().await;
     let now = read();

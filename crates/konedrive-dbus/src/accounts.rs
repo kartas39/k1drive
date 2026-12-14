@@ -68,6 +68,7 @@ pub trait Accounts {
     fn set_on_battery(&self, choice: &str) -> zbus::Result<()>;
     /// Which proxy every connection goes through: `system`, `none`, or `manual` for the manual
     /// proxy kept; refused `org.freedesktop.DBus.Error.InvalidArgs` with the reason otherwise.
+    /// `none` forgets the manual proxy's login and keeps its address; `system` keeps both.
     fn set_proxy(&self, proxy: &str) -> zbus::Result<()>;
     /// The manual proxy from now on, gone through at once: `address`, and the login it asks
     /// for, two empty strings for none; a password left empty is the one kept for the same

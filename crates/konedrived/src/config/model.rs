@@ -55,8 +55,9 @@ pub struct Config {
     /// one is given. Kept as written ([`Config::kept_manual_proxy`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy_address: Option<String>,
-    /// The user name the manual proxy is logged in with, kept with its address; `None` for a
-    /// proxy that asks for no login. Its password is the wallet's, never this file's.
+    /// The user name the manual proxy is logged in with, kept with its address while `proxy`
+    /// says `system`, and dropped by `none`; `None` for a proxy that asks for no login. Its
+    /// password is the wallet's, never this file's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy_user_name: Option<String>,
     /// Every account, in the order it was added.

@@ -26,7 +26,7 @@ impl SyncService {
     /// Publishes the settings as they are taken now (`Folder.Thumbnails`, `FreeSpaceReserve`,
     /// `IgnorePatterns`; `docs/design/writes.md` §3 for the ignore list): every change of them
     /// is shown by this.
-    fn show_settings(&self) {
+    fn publish_settings(&self) {
         let settings = folder_settings(&self.running.settings(), &crate::panic::read(&self.ignore));
         self.state.update_if_changed(|s| s.settings = settings);
     }
@@ -68,7 +68,7 @@ impl SyncService {
         })
         .await
         .map_err(|e| SyncError::Io(format!("the settings task failed: {e}")))??;
-        self.show_settings();
+        self.publish_settings();
         self.show_pause();
         Ok(())
     }
@@ -117,7 +117,7 @@ impl SyncService {
         })
         .await
         .map_err(|e| SyncError::Io(format!("the settings task failed: {e}")))??;
-        self.show_settings();
+        self.publish_settings();
         // A folder whose mount is served, running or stopped, has its rows gone over once and its plan woken:
         // the list holds for what was made before it changed too.
         if let Some(parts) = self.view().parts {

@@ -10,7 +10,7 @@ use crate::config::{AppRegistration, Mode};
 use crate::daemon::manager::AccountManager;
 use crate::daemon::release_check::NewerRelease;
 use crate::dbus::fault::Fault;
-use crate::dbus::properties::SentProperties;
+use crate::dbus::properties::PropertiesChangedSender;
 use konedrive_dbus::Refusal;
 
 /// `org.konedrive.Accounts` (`dbus/org.konedrive.Accounts.xml`).
@@ -18,7 +18,7 @@ pub struct Accounts {
     pub(crate) manager: Arc<AccountManager>,
     /// Its properties of [`PROPERTIES`] as last sent: the watcher of the manager
     /// (`dbus::export::OnBus`) and the calls send through it alike.
-    pub(crate) sent: Arc<SentProperties<AccountsSnapshot>>,
+    pub(crate) sent: Arc<PropertiesChangedSender<AccountsSnapshot>>,
 }
 
 impl Accounts {

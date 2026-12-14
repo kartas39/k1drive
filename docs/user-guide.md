@@ -203,7 +203,8 @@ mode. **Sync Anyway** syncs until the connection or the power changes.
   the user name and password if the proxy asks for them, then **Save**. **Edit** changes it later;
   a password left empty keeps the one saved. The password is kept in the system's wallet (KWallet,
   GNOME Keyring), not in KOneDrive's settings file. The manual proxy is kept when you choose
-  another setting, and comes back with **Manual**.
+  **System settings**, and comes back with **Manual**. **No proxy** keeps its address and
+  forgets its user name and password.
 
 A change applies at once, with no restart. NTLM and Kerberos are not supported.
 

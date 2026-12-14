@@ -149,7 +149,7 @@ async fn the_hold_settings_are_global_keys() {
 
 /// The proxy is three global keys, absent until set: `proxy`, read as the system's settings
 /// when absent or unreadable, and `proxy_address` and `proxy_user_name`, kept when `proxy`
-/// leaves `manual`. The password is never written.
+/// becomes `system`; `none` keeps the address alone. The password is never written.
 #[tokio::test]
 async fn the_proxy_is_a_choice_and_an_address_kept() {
     let dir = tempfile::tempdir().unwrap();
@@ -162,30 +162,35 @@ async fn the_proxy_is_a_choice_and_an_address_kept() {
 
     let address = ProxyAddress::parse("socks5://proxy.example:1080").unwrap();
     let server = ProxyServer { address: address.clone(), login: Some(ProxyLogin::new("ann", "secret")) };
-    store.set_proxy(&ProxySetting::Manual(server)).unwrap();
-    store.set_proxy(&ProxySetting::NoProxy).unwrap();
+    store.set_proxy(&ProxySetting::Manual(server.clone())).unwrap();
+    store.set_proxy(&ProxySetting::System).unwrap();
     let text = std::fs::read_to_string(&paths.config_file).unwrap();
     let top = text.split("[[accounts]]").next().unwrap();
     assert!(
-        top.contains("proxy = \"none\"") && top.contains("proxy_address = \"socks5://proxy.example:1080\"") && top.contains("proxy_user_name = \"ann\""),
+        top.contains("proxy = \"system\"") && top.contains("proxy_address = \"socks5://proxy.example:1080\"") && top.contains("proxy_user_name = \"ann\""),
         "{text}"
     );
     assert!(!text.contains("secret"), "{text}");
     let kept = ProxyServer { address: address.clone(), login: Some(ProxyLogin::new("ann", "")) };
     let on_disk: Config = toml::from_str(&text).unwrap();
-    assert_eq!((on_disk.proxy(), on_disk.kept_manual_proxy()), (ProxySetting::NoProxy, Some(kept.clone())));
+    assert_eq!((on_disk.proxy(), on_disk.kept_manual_proxy()), (ProxySetting::System, Some(kept.clone())));
 
-    let manual = text.replace("proxy = \"none\"", "proxy = \"manual\"");
+    let manual = text.replace("proxy = \"system\"", "proxy = \"manual\"");
     std::fs::write(&paths.config_file, &manual).unwrap();
     assert_eq!(store.current().unwrap().proxy(), ProxySetting::Manual(kept));
-    for unreadable in [manual.replace("socks5://proxy.example:1080", "socks4://proxy.example:1080"), text.replace("\"none\"", "\"direct\"")] {
+    for unreadable in [manual.replace("socks5://proxy.example:1080", "socks4://proxy.example:1080"), text.replace("\"system\"", "\"direct\"")] {
         std::fs::write(&paths.config_file, unreadable).unwrap();
         assert_eq!(store.current().unwrap().proxy(), ProxySetting::System, "an unreadable value falls back");
     }
 
-    // A manual proxy given without a login drops the user name kept.
-    store.set_proxy(&ProxySetting::Manual(address.clone().into())).unwrap();
-    assert_eq!(store.snapshot().proxy_user_name, None);
+    // `none` drops the user name and keeps the address; so does a manual proxy given without
+    // a login.
+    for forgets in [ProxySetting::NoProxy, ProxySetting::Manual(address.clone().into())] {
+        store.set_proxy(&ProxySetting::Manual(server.clone())).unwrap();
+        store.set_proxy(&forgets).unwrap();
+        let config = store.snapshot();
+        assert_eq!((config.proxy_address.as_deref(), config.proxy_user_name), (Some("socks5://proxy.example:1080"), None), "{forgets:?}");
+    }
 }
 
 /// `docs/design/accounts.md` §4.2: a hand-edited file whose accounts collide loads every account, holds each

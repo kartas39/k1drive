@@ -283,15 +283,31 @@ async fn the_proxy_is_one_setting_for_every_account() {
     assert_eq!((d.wallet.current(&slot).as_deref(), d.wallet.count()), (Some("pa55w0rd"), 1));
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("proxy_user_name = \"ann\"") && !text.contains("pa55w0rd"), "{text}");
-    // Given again without its password: the one kept.
+    // Given again without its password: the one kept. `system` keeps the login with the
+    // address.
     d.manager.set_manual_proxy(given, "ann", "").await.unwrap();
     d.manager.set_proxy("system").await.unwrap();
+    assert_eq!(announced().await, ["Proxy"], "the login stays");
     d.manager.set_proxy("manual").await.unwrap();
-    assert_eq!(resolver.setting(), ProxySetting::Manual(logged_in), "the login kept with the address");
-    // And without a login: none is kept, in the wallet either.
+    assert_eq!(announced().await, ["Proxy"]);
+    assert_eq!(resolver.setting(), ProxySetting::Manual(logged_in.clone()), "the login kept with the address");
+    // Without a login: none is kept, in the wallet either.
+    let no_login = ProxySetting::Manual(ProxyAddress::parse(given).unwrap().into());
     d.manager.set_manual_proxy(given, "", "").await.unwrap();
+    assert_eq!(announced().await, ["ProxyUserName"]);
     assert_eq!(shown().await, ("manual".into(), given.into(), String::new()));
-    assert_eq!((d.wallet.count(), resolver.setting()), (0, ProxySetting::Manual(ProxyAddress::parse(given).unwrap().into())));
+    assert_eq!((d.wallet.count(), resolver.setting()), (0, no_login.clone()));
+    // `none` forgets the login, its user name and its password, and keeps the address.
+    d.manager.set_manual_proxy(given, "ann", "pa55w0rd").await.unwrap();
+    assert_eq!(announced().await, ["ProxyUserName"]);
+    d.manager.set_proxy("none").await.unwrap();
+    assert_eq!(announced().await, ["Proxy", "ProxyUserName"], "in one signal");
+    assert_eq!(shown().await, ("none".into(), given.into(), String::new()));
+    assert_eq!(d.wallet.count(), 0);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("proxy_address = \"http://proxy.example:3128\"") && !text.contains("proxy_user_name"), "{text}");
+    d.manager.set_proxy("manual").await.unwrap();
+    assert_eq!(resolver.setting(), no_login);
 }
 
 /// A daemon that starts with a manual proxy that asks for a login takes its password from

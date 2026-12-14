@@ -10,7 +10,7 @@ use zbus::Connection;
 use crate::account::AccountService;
 use crate::daemon::manager::{AccountManager, Bus};
 use crate::dbus::accounts::{Accounts, AccountsSnapshot, PROPERTIES};
-use crate::dbus::properties::SentProperties;
+use crate::dbus::properties::PropertiesChangedSender;
 use crate::dbus::files::Files;
 use crate::account_folder::SyncService;
 use crate::dbus::{ActivityLog, Conflicts, Folder, LocalScan, Transfers, UploadQueue};
@@ -92,7 +92,7 @@ impl Bus for OnBus {
         // then, so that no change is missed.
         let mut watch = manager.accounts_watch();
         let emitter = SignalEmitter::new(connection, ACCOUNTS_PATH)?.into_owned();
-        let sent = Arc::new(SentProperties::new(PROPERTIES, AccountsSnapshot::of(manager), emitter));
+        let sent = Arc::new(PropertiesChangedSender::new(PROPERTIES, AccountsSnapshot::of(manager), emitter));
         server.at(ACCOUNTS_PATH, Accounts { manager: Arc::clone(manager), sent: Arc::clone(&sent) }).await?;
         server.at(ACCOUNTS_PATH, Files { manager: Arc::clone(manager) }).await?;
         // What `Accounts` says by itself, whoever changed it: weak, as a daemon that stops is

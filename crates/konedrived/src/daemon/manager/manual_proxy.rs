@@ -36,13 +36,30 @@ impl AccountManager {
     /// `Accounts.SetProxy`: `system`, `none`, or `manual` for the manual proxy kept; refused
     /// `InvalidArgs` with the reason otherwise ([`ProxySetting::parse`]). Written to
     /// `config.toml`, then taken by the next request of every account at once, and by its
-    /// notification socket.
+    /// notification socket. `none` forgets the manual proxy's login, its user name and its
+    /// password, and keeps its address; `system` keeps both.
     pub(crate) async fn set_proxy(&self, asked: &str) -> Result<(), ManagerError> {
         let _changing = self.changing.lock().await;
         let setting = ProxySetting::parse(asked, self.manual_proxy().as_ref()).map_err(|refusal| ManagerError::InvalidArgs(refusal.to_string()))?;
         self.config.set_proxy(&setting)?;
+        if setting == ProxySetting::NoProxy {
+            self.forget_manual_login().await;
+        }
         self.http.resolver().set_setting(setting);
         Ok(())
+    }
+
+    /// The manual proxy kept, from now on with no login: its password deleted from the wallet,
+    /// once `config.toml` no longer names its user. One the wallet cannot delete stays there,
+    /// with a warning.
+    async fn forget_manual_login(&self) {
+        let Some(kept) = self.manual_proxy().filter(|kept| kept.login.is_some()) else { return };
+        if let Some(slot) = password_slot(&kept) {
+            if let Err(e) = self.options.wallet.delete(&slot).await {
+                tracing::warn!("the password of the proxy no longer used stays in the wallet: {e}");
+            }
+        }
+        self.manual_proxy.send_replace(Some(ProxyServer { login: None, ..kept }));
     }
 
     /// `Accounts.SetManualProxy`: the manual proxy from now on, at `address`, logged in as

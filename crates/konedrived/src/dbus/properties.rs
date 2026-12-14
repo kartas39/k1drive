@@ -9,9 +9,9 @@
 //! **One rule for every object:** a property is emitted from the state it is read from, by
 //! whoever follows that state, and never by the call that changed it alone. A call that
 //! changed one has it sent before it answers, through the same record of what was sent
-//! ([`SentProperties`], `signals::LastSent`), so that a client holds the new value when the
-//! answer comes, and nothing goes out twice; what failed to go out is a warning, never the
-//! call's failure: the change was made.
+//! ([`PropertiesChangedSender`], `signals::LastSentFolderProperties`), so that a client
+//! holds the new value when the answer comes, and nothing goes out twice; what failed to go
+//! out is a warning, never the call's failure: the change was made.
 //!
 //! `Overall`, `SyncReason` and `Trouble` are rows too ([`DECIDED`]): what they say is decided
 //! by `status::overall`, from the published state, the downloads and the account's sign-in.
@@ -141,7 +141,7 @@ pub(crate) async fn emit(emitter: &SignalEmitter<'_>, changed: Changed) -> zbus:
 
 /// One object's properties of a table as last sent on the bus, and the emitter they go out
 /// with: the object's watcher and its calls send through it alike.
-pub(crate) struct SentProperties<S: 'static> {
+pub(crate) struct PropertiesChangedSender<S: 'static> {
     list: &'static [&'static dyn EmittedProperty<S>],
     /// What they were last sent from; held from the read of the state on until the message
     /// is out, so that no sender sends a value older than one another has sent.
@@ -149,7 +149,7 @@ pub(crate) struct SentProperties<S: 'static> {
     emitter: SignalEmitter<'static>,
 }
 
-impl<S> SentProperties<S> {
+impl<S> PropertiesChangedSender<S> {
     /// The properties of `list`, sent as `first` says them.
     pub(crate) fn new(list: &'static [&'static dyn EmittedProperty<S>], first: S, emitter: SignalEmitter<'static>) -> Self {
         Self { list, sent: Mutex::new(first), emitter }
