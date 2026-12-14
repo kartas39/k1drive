@@ -225,8 +225,13 @@ It compares the drive with the one the store records, or, when the store has non
 in `config.toml`. On a mismatch nothing is listed, the folder stops, and the account records the
 drive its token reaches, so a read-write account turns read-only.
 
-An account with no drive recorded records it from its first `GET /me/drive`. A drive another
-account has is never recorded twice: the cycle stops the folder instead, naming that account.
+An account with no drive recorded records it from its first `GET /me/drive`: first in the
+folder's store, then in `config.toml`. A drive another account has is never recorded twice: the
+cycle stops the folder instead, naming that account. Which of the three it is (the same drive,
+another account's drive, a drive another account has taken) is decided by
+`decide_drive_check` (`listing/listing_cycle/drive_check.rs`); the cycle around it asks, reads
+and writes. Which account has a drive is `Config::find_account_with_drive`, the one look the
+cycle, `ConfigStore::record_drive` and the sign-in's guard (§6.2) take.
 
 ### 6.2 At sign-in: an account is one drive, and a drive is one account
 
