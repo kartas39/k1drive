@@ -11,7 +11,7 @@ fn every_refusal_of_the_folder_goes_out_under_its_name() {
         SyncError::NoRoot,
         SyncError::NotManaged,
         SyncError::NotHydrated,
-        SyncError::OutsideRoot,
+        SyncError::OutsideRoot("/elsewhere/a".into()),
         SyncError::ForeignFolder,
         SyncError::Overlaps("Work".into()),
         SyncError::AlreadyRegistered,
@@ -50,7 +50,7 @@ fn every_refusal_of_the_folder_goes_out_under_its_name() {
             SyncError::NoRoot => ("org.konedrive.Error.NoRoot", said.clone()),
             SyncError::NotManaged => ("org.konedrive.Error.NotManaged", said.clone()),
             SyncError::NotHydrated => ("org.konedrive.Error.NotHydrated", said.clone()),
-            SyncError::OutsideRoot => ("org.konedrive.Error.OutsideRoot", said.clone()),
+            SyncError::OutsideRoot(_) => ("org.konedrive.Error.OutsideRoot", said.clone()),
             SyncError::Overlaps(_) => ("org.konedrive.Error.Overlaps", said.clone()),
             SyncError::AlreadyRegistered => ("org.konedrive.Error.AlreadyRegistered", said.clone()),
             SyncError::NotSignedIn => ("org.konedrive.Error.NotSignedIn", said.clone()),
@@ -103,6 +103,8 @@ fn a_refusal_carries_the_values_a_client_words_its_sentence_from() {
         ("/f/a is not uploaded yet, so freeing it up would lose the changes made here".to_owned(), path("/f/a"))
     );
     assert_eq!(sent(SyncError::NotInOneDrive("/f/a".into())), ("/f/a is not uploaded yet, so OneDrive does not have it".to_owned(), path("/f/a")));
+    // Routed to an account, and not below its folder: through a link to the folder, say.
+    assert_eq!(sent(SyncError::OutsideRoot("/alias/a".into())), ("not a file or folder inside this sync root".to_owned(), path("/alias/a")));
     assert_eq!(
         sent(SyncError::Unsupported { path: Some("/f".into()), why: "the filesystem does not support sparse files".into() }),
         ("/f: the filesystem does not support sparse files".to_owned(), why("the filesystem does not support sparse files"))

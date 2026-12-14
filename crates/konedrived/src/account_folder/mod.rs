@@ -70,8 +70,9 @@ pub enum SyncError {
     /// The file is being downloaded, so there is no copy to free yet.
     #[error("the file is being downloaded")]
     NotHydrated,
+    /// A path the folder does not hold, as the call named it.
     #[error("not a file or folder inside this sync root")]
-    OutsideRoot,
+    OutsideRoot(String),
     /// A folder that remembers another account's drive and is not empty
     /// (`docs/design/accounts.md` §6.3).
     #[error("this folder holds another OneDrive account's files; choose an empty folder")]

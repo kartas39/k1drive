@@ -106,7 +106,7 @@ impl From<SyncError> for Fault {
             SyncError::NoRoot => Refusal::NoRoot,
             SyncError::NotManaged => Refusal::NotManaged,
             SyncError::NotHydrated => Refusal::NotHydrated,
-            SyncError::OutsideRoot => Refusal::OutsideRoot,
+            SyncError::OutsideRoot(_) => Refusal::OutsideRoot,
             SyncError::AlreadyRegistered => Refusal::AlreadyRegistered,
             SyncError::NotSignedIn => Refusal::NotSignedIn,
             SyncError::NoConflict(_) => Refusal::NoConflict,
@@ -144,7 +144,9 @@ impl From<SyncError> for Fault {
 fn values_of(error: &SyncError) -> RefusalValues {
     match error {
         SyncError::NotAllowed(path) => RefusalValues { path: Some(path.display().to_string()), why: None },
-        SyncError::NotUploaded(path) | SyncError::NotInOneDrive(path) => RefusalValues { path: Some(path.clone()), why: None },
+        SyncError::NotUploaded(path) | SyncError::NotInOneDrive(path) | SyncError::OutsideRoot(path) => {
+            RefusalValues { path: Some(path.clone()), why: None }
+        }
         SyncError::Unsupported { why, .. } | SyncError::FolderDown(why) => RefusalValues { path: None, why: Some(why.clone()) },
         SyncError::NotEmpty
         | SyncError::ForeignFolder
@@ -152,7 +154,6 @@ fn values_of(error: &SyncError) -> RefusalValues {
         | SyncError::NoRoot
         | SyncError::NotManaged
         | SyncError::NotHydrated
-        | SyncError::OutsideRoot
         | SyncError::Overlaps(_)
         | SyncError::AlreadyRegistered
         | SyncError::NotSignedIn
