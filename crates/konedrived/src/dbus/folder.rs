@@ -99,6 +99,11 @@ impl Folder {
     }
 
     #[zbus(property)]
+    async fn sync_reason(&self) -> String {
+        SYNC_REASON.of(&self.service)
+    }
+
+    #[zbus(property)]
     async fn trouble(&self) -> String {
         TROUBLE.of(&self.service)
     }

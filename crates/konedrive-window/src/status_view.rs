@@ -1,6 +1,7 @@
 //! What Status shows of the account chosen: [`data`] and its lists, from the account's record,
 //! the clock and what is open on the page.
 
+use konedrive_dbus::overall::Reason;
 use konedrive_dbus::rows::Event;
 use konedrive_text::Client;
 use slint::SharedString;
@@ -35,7 +36,7 @@ pub fn has_folder(list: &AccountList, record: Option<&AccountRecord>) -> bool {
 
 /// Its folder's syncing stopped on an error (moved, deleted, its disk gone).
 pub fn stopped(list: &AccountList, record: Option<&AccountRecord>) -> bool {
-    has_folder(list, record) && record.is_some_and(|record| record.folder.overall_reason == "stopped")
+    has_folder(list, record) && record.is_some_and(|record| record.folder.overall_reason == Some(Reason::Stopped))
 }
 
 /// Its folder syncs: what it holds, moves and did shows.

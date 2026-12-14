@@ -171,6 +171,14 @@
          A client that cannot reach the daemon at all shows "offline" by
          itself. -->
     <property name="Overall" type="(ss)" access="read"/>
+    <!-- The reason that holds when nothing needs the person: what the
+         folder's sync is doing, under whatever reason Overall says. One of
+         Overall's paused, held-back, throttled, listing, transferring and
+         up-to-date, the first that holds in Overall's order; empty while the
+         folder does not run (signing-in, signed-out, no-folder, starting,
+         stopped). Announced whenever it changes, with Overall. A client says
+         it under a reason that needs the person (a pause, a listing). -->
+    <property name="SyncReason" type="s" access="read"/>
     <!-- The sentence of the trouble there is now, whatever Overall's reason
          is; empty with none. While State is "error": everything LastError
          says. While State is "ready": the problems of

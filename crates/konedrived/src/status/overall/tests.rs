@@ -376,3 +376,85 @@ fn an_account_onedrive_asked_to_wait_is_paused_until_the_wait_is_over() {
     assert_eq!(conflicts.reason, Reason::Conflicts);
     assert_eq!(with(|s| s.cycle.listing = true).reason, Reason::Listing);
 }
+
+// --- What the sync is doing when nothing needs the person ---
+
+/// The sync reason of a signed-in account with nothing downloading, its folder publishing `s`.
+fn sync_of(s: &SyncSnapshot) -> Option<Reason> {
+    sync_reason(SignInState::SignedIn, s, 0)
+}
+
+#[test]
+fn a_folder_that_does_not_run_has_no_sync_reason() {
+    let mut s = healthy();
+    s.upload_queue.pending_count = 1;
+    assert_eq!(sync_reason(SignInState::SigningIn, &s, 0), None);
+    assert_eq!(sync_reason(SignInState::SignedOut, &s, 0), None);
+    assert_eq!(sync_of(&SyncSnapshot::default()), None, "no folder");
+    let mut starting = s.clone();
+    starting.folder.root_state = RootState::Waiting;
+    assert_eq!(sync_of(&starting), None);
+    s.cycle.sync_trouble = blocking("the tree store: disk I/O error");
+    assert_eq!(sync_of(&s), None, "stopped");
+}
+
+/// Where nothing needs the person, the sync reason is the account's reason.
+#[test]
+fn with_nothing_needing_the_person_the_sync_reason_is_the_reason() {
+    type Change = fn(&mut SyncSnapshot);
+    let cases: [(Reason, Change); 6] = [
+        (Reason::Paused, |s| s.pause.paused_until = Some(0)),
+        (Reason::HeldBack, |s| s.pause.held_back = "metered".into()),
+        (Reason::Throttled, |s| s.transfers.throughput.retry_after = 300),
+        (Reason::Listing, |s| s.cycle.listing = true),
+        (Reason::Transferring, |s| s.upload_queue.pending_count = 1),
+        (Reason::UpToDate, |_| {}),
+    ];
+    for (reason, change) in cases {
+        let mut s = healthy();
+        change(&mut s);
+        assert_eq!((of(&s).reason, sync_of(&s)), (reason, Some(reason)));
+    }
+    assert_eq!(sync_reason(SignInState::SignedIn, &healthy(), 1), Some(Reason::Transferring), "a download");
+}
+
+/// Under what needs the person, and under trouble, the sync reason says what the folder
+/// does besides, in the order the reasons have.
+#[test]
+fn under_what_needs_the_person_the_sync_reason_says_what_the_folder_does() {
+    let paused = with_sync(|s| {
+        s.local.conflict_count = 1;
+        s.pause.paused_until = Some(0);
+    });
+    assert_eq!(paused, (Reason::Conflicts, Some(Reason::Paused)));
+    let held = with_sync(|s| {
+        s.upload_queue.quota_full = true;
+        s.pause.held_back = "on-battery".into();
+    });
+    assert_eq!(held, (Reason::QuotaFull, Some(Reason::HeldBack)));
+    let throttled = with_sync(|s| {
+        s.upload_queue.blocked_count = 1;
+        s.transfers.throughput.retry_after = 300;
+        s.upload_queue.pending_count = 1;
+    });
+    assert_eq!(throttled, (Reason::Blocked, Some(Reason::Throttled)));
+    let listing = with_sync(|s| {
+        s.upload_queue.too_big_count = 1;
+        s.cycle.listing = true;
+    });
+    assert_eq!(listing, (Reason::TooBig, Some(Reason::Listing)));
+    let trouble = with_sync(|s| s.upload_queue.note = Some(may_not_write()));
+    assert_eq!(trouble, (Reason::Trouble, Some(Reason::UpToDate)));
+    let unreachable = with_sync(|s| {
+        s.cycle.sync_trouble = unreachable("timed out");
+        s.upload_queue.pending_count = 1;
+    });
+    assert_eq!(unreachable, (Reason::Unreachable, Some(Reason::Transferring)));
+}
+
+/// [`healthy`] after `change`: the reason and the sync reason.
+fn with_sync(change: impl FnOnce(&mut SyncSnapshot)) -> (Reason, Option<Reason>) {
+    let mut s = healthy();
+    change(&mut s);
+    (of(&s).reason, sync_of(&s))
+}

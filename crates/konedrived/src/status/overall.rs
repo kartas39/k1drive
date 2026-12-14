@@ -1,6 +1,7 @@
-//! The state an account is in as a whole, and the reason for it (`Folder.Overall`), with
-//! the two sentences published next to it (`Folder.Trouble`, `Folder.NotUpdated`): decided
-//! here, in one function over what the account and its folder publish, so that no client
+//! The state an account is in as a whole, and the reason for it (`Folder.Overall`), what
+//! its folder's sync is doing when nothing needs the person (`Folder.SyncReason`), and the
+//! two sentences published next to them (`Folder.Trouble`, `Folder.NotUpdated`): decided
+//! here, by functions over what the account and its folder publish, so that no client
 //! works it out from the properties or reads the text of `LastError` to decide anything.
 //! The spellings are `konedrive_dbus::overall`'s.
 //!
@@ -85,6 +86,34 @@ pub fn reason(sign_in: SignInState, s: &SyncSnapshot, downloads: usize) -> Reaso
     if s.upload_queue.blocked_count > 0 {
         return Reason::Blocked;
     }
+    let sync = decide_sync_reason(s, downloads);
+    match sync {
+        // A pause, the account's own hold and OneDrive's wait rank over trouble that does
+        // not stop the folder. While the first listing runs, that trouble is not counted:
+        // the listing is what the account is doing.
+        Reason::Paused | Reason::HeldBack | Reason::Throttled | Reason::Listing => sync,
+        // Offline only when out of reach is all that is wrong: by the kind the trouble
+        // carries, never by its sentence.
+        _ => match running_trouble(s) {
+            Some((_, TroubleKind::Unreachable)) => Reason::Unreachable,
+            Some((_, TroubleKind::Other)) => Reason::Trouble,
+            None => sync,
+        },
+    }
+}
+
+/// `Folder.SyncReason`: what the folder's sync is doing, the reason that holds when nothing
+/// needs the person: under every [`reason`] of a folder that runs, what needs the person
+/// and trouble included. `None` while the folder does not run: signing in, signed out, no
+/// folder, starting, stopped.
+pub fn sync_reason(sign_in: SignInState, s: &SyncSnapshot, downloads: usize) -> Option<Reason> {
+    let runs = !matches!(reason(sign_in, s, downloads), Reason::SigningIn | Reason::SignedOut | Reason::NoFolder | Reason::Starting | Reason::Stopped);
+    runs.then(|| decide_sync_reason(s, downloads))
+}
+
+/// What the sync of a folder that runs is doing: the first rule that holds decides, in the
+/// order [`reason`] has them.
+fn decide_sync_reason(s: &SyncSnapshot, downloads: usize) -> Reason {
     if s.pause.paused_until.is_some() {
         return Reason::Paused;
     }
@@ -97,18 +126,7 @@ pub fn reason(sign_in: SignInState, s: &SyncSnapshot, downloads: usize) -> Reaso
     if s.transfers.throughput.retry_after > 0 {
         return Reason::Throttled;
     }
-    // While the first listing runs, the trouble of a folder that keeps running is not
-    // counted: the listing is what the account is doing.
-    let trouble = if state == "listing" { None } else { running_trouble(s) };
-    if let Some((_, kind)) = trouble {
-        // Offline only when out of reach is all that is wrong: by the kind the trouble
-        // carries, never by its sentence.
-        return match kind {
-            TroubleKind::Unreachable => Reason::Unreachable,
-            TroubleKind::Other => Reason::Trouble,
-        };
-    }
-    if state == "listing" {
+    if published_state(s) == "listing" {
         return Reason::Listing;
     }
     if downloads > 0 || !s.upload_queue.uploads.is_empty() || s.upload_queue.pending_count > 0 {

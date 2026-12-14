@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+use konedrive_dbus::overall::{Reason, State};
 use konedrive_dbus::rows::{Conflict, Event, KeptBackFiles, KeptBackReason, Transfer};
 use zbus::zvariant::OwnedObjectPath;
 
@@ -87,8 +88,12 @@ pub struct FolderProperties {
     pub path: String,
     pub state: String,
     pub source: String,
-    pub overall_state: String,
-    pub overall_reason: String,
+    /// `Overall`, as the daemon decided it: `None` for a spelling this build does not know.
+    pub overall_state: Option<State>,
+    pub overall_reason: Option<Reason>,
+    /// `SyncReason`: what the sync is doing when nothing needs the person; `None` while the
+    /// folder does not run.
+    pub sync_reason: Option<Reason>,
     pub trouble: String,
     pub not_updated: String,
     pub items_listed: u64,
@@ -113,8 +118,9 @@ impl Default for FolderProperties {
             path: String::new(),
             state: "none".to_owned(),
             source: String::new(),
-            overall_state: String::new(),
-            overall_reason: String::new(),
+            overall_state: None,
+            overall_reason: None,
+            sync_reason: None,
             trouble: String::new(),
             not_updated: String::new(),
             items_listed: 0,
@@ -712,8 +718,11 @@ impl AccountRecord {
                     overall = konedrive_dbus::overall::Overall::try_from(value).ok();
                 }
                 if let Some(overall) = overall {
-                    folder.overall_state = overall.state;
-                    folder.overall_reason = overall.reason;
+                    folder.overall_state = State::parse(&overall.state);
+                    folder.overall_reason = Reason::parse(&overall.reason);
+                }
+                if let Some(sync_reason) = get::<String>(properties, "SyncReason") {
+                    folder.sync_reason = Reason::parse(&sync_reason);
                 }
                 take(properties, "Trouble", &mut folder.trouble);
                 take(properties, "NotUpdated", &mut folder.not_updated);

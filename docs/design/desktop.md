@@ -36,7 +36,7 @@ Properties change through `PropertiesChanged`. Tables decide how: the folder's i
 | Kind | Properties | Sent |
 |---|---|---|
 | coalesced | counters, `Conflicts.Count`, busy `Transfers` ones | at most every 250 ms |
-| at once | state, `Path`, `Source`, errors, pause, hold, `Writable`, `LiveChanges`, `Overall`, `Trouble`, `NotUpdated`; every `Account` property | on change; a new `Overall` after pending counters |
+| at once | state, `Path`, `Source`, errors, pause, hold, `Writable`, `LiveChanges`, `Overall`, `SyncReason`, `Trouble`, `NotUpdated`; every `Account` property | on change; a new `Overall` or `SyncReason` after pending counters |
 
 So a drive of many items cannot flood the bus, and a reason never arrives before its count.
 What one change sends at once goes out as one `PropertiesChanged` of each interface, carrying every
@@ -72,6 +72,12 @@ decides it (`crates/konedrived/src/status/overall.rs`), and the first row that h
 "Out of reach" is a kind the trouble carries (`TroubleKind`), never a wording. During a full
 listing, trouble that does not stop the folder is not counted. When the service is not running, a
 client shows `offline` by itself.
+
+`Folder.SyncReason` is the reason that holds when nothing needs the person: what the folder's sync
+is doing, under whatever reason `Overall` says. It is the first of `paused`, `held-back`,
+`throttled`, `listing`, `transferring` and `up-to-date` that holds, in the order above, and empty
+while the folder does not run (the five rows before `conflicts`). The same function decides it
+(`overall::sync_reason`), and it is sent with `Overall`.
 
 ### 2.3 `Files`
 
@@ -174,8 +180,11 @@ connection with no limit.
 - A list is read again when the count beside it changes.
 - A one-second clock ages the times it shows.
 
-**The state is the daemon's.** The words and icon of an account come from `Folder.Overall` alone.
-The window says only one thing by itself: that the service is not running.
+**The state is the daemon's.** The words and icon of an account come from `Folder.Overall` and,
+under a reason that needs the person, `Folder.SyncReason` (§2.2): conflicts during a pause say
+"Needs your attention" over "Paused until you resume". The counts, times and sentences the daemon
+publishes fill the words in (`account_status`). The window says only one thing by itself: that the
+service is not running.
 
 **What the window holds and what its pages choose.** The Store (`ui/store.slint`) holds what there
 is: every account as it is now (`AccountSummary`), the details of the one shown, and the app's own
