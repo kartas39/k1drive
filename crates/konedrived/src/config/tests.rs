@@ -72,22 +72,27 @@ fn each_account_has_its_own_files() {
     }
 }
 
+/// The rule of a label is `konedrive_dbus::account_label`'s: here, what the daemon says of each
+/// problem, and the label another account has.
 #[test]
 fn labels_follow_the_rules() {
     let config = Config { accounts: vec![account("3f9a1c0e5b7d", "Personal")], ..Config::default() };
     assert_eq!(check_label("  Family ", &config, None), Ok("Family".into()));
-    assert!(check_label(&"é".repeat(40), &config, None).is_ok(), "40 characters, not bytes");
-    let bad_labels = ["", "   ", &"x".repeat(41), "Home/Work", "tab\there", "PERSONAL", "8C21D07A44E1"];
-    for bad in bad_labels {
-        assert!(check_label(bad, &config, None).is_err(), "{bad:?} should be refused");
+    for (label, refusal) in [
+        ("   ", "the label is empty"),
+        (&"x".repeat(41), "the label is 41 characters long; at most 40 are allowed"),
+        ("Home/Work", "a label may not contain '/'"),
+        ("tab\there", "a label may not contain '\\t'"),
+        ("8C21D07A44E1", "a label may not be 12 hexadecimal digits, which is what an account id looks like"),
+        ("PERSONAL", "the label \"Personal\" is already used"),
+    ] {
+        assert_eq!(check_label(label, &config, None), Err(refusal.to_owned()), "{label:?}");
     }
     assert_eq!(
         check_label("PERSONAL", &config, Some(&id("3f9a1c0e5b7d"))),
         Ok("PERSONAL".into()),
         "an account may change the case of its own label"
     );
-    // An account is commonly named by its email.
-    assert_eq!(check_label("ann@outlook.com", &config, None), Ok("ann@outlook.com".into()));
 }
 
 /// The label of an account a sign-in added: its email, the next free `<email> N` when
