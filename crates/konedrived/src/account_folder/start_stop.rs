@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use konedrive_tree::StoreOrigin;
 
+use crate::account::state::WritesRefusal;
 use crate::account_folder::folder::{Down, Is, Standing, Stopped, Sync, SyncChange, TakeDownTry, Why};
 use crate::account_folder::mode::decide_account_holds;
 use crate::account_folder::pause::decide_paused_until;
@@ -45,11 +46,15 @@ impl SyncService {
         // account sets them by afterwards. The account works its mode out again first, from `config.toml` as it is
         // now (read off the runtime): a file that cannot be read since holds the sending from the start.
         let account = Arc::clone(&self.wiring.account);
-        if let Err(error) = tokio::task::spawn_blocking(move || account.recheck_mode()).await {
-            tracing::warn!("the task working the account's mode out again failed: {error}");
-        }
+        let rechecked = tokio::task::spawn_blocking(move || account.recheck_mode()).await;
         let snapshot = self.wiring.account.snapshot();
-        let account_holds = decide_account_holds(&snapshot);
+        let mut account_holds = decide_account_holds(&snapshot);
+        // Not worked out again: the sending is held as for a `config.toml` that cannot be read (fail closed), until the
+        // account's next change says otherwise.
+        if let Err(error) = rechecked {
+            tracing::warn!("the task working the account's mode out again failed; the folder sends nothing until the account says it may: {error}");
+            account_holds.writes_refusal.get_or_insert(WritesRefusal::ConfigUnreadable);
+        }
         let standing_holds = StandingSendingHolds {
             paused_until: decide_paused_until(self.running.stop()),
             is_signed_out: account_holds.is_signed_out,
