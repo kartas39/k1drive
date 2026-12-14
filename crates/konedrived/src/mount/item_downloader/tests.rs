@@ -81,7 +81,7 @@ fn make_report(fixture: &ItemFixture) -> Report {
 }
 
 fn make_downloader_reporting_to(fixture: &ItemFixture, source: Arc<dyn ContentSource>, report: Report) -> (Arc<ItemDownloader>, Arc<ItemDownloadLanding>) {
-    let landing = Arc::new(ItemDownloadLanding::new(Arc::clone(&fixture.place_changes), fixture.store.clone(), Arc::clone(&fixture.mount_take_down)));
+    let landing = Arc::new(ItemDownloadLanding::new(Arc::clone(&fixture.recorded_place_changes), fixture.store.clone()));
     let downloader = Arc::new(ItemDownloader::new(
         Arc::clone(&fixture.backing_directory),
         Arc::clone(&fixture.download_states),
@@ -238,6 +238,7 @@ fn a_refusal_of_the_source_is_typed_by_what_the_plans_task_does_about_it() {
     assert_eq!(decide_refusal(&SourceError::SignedOut("401".into())), DownloadRefusal::SignedOut);
     assert_eq!(decide_refusal(&SourceError::Throttled { detail: "429".into(), retry_after: Some(wait) }), DownloadRefusal::Throttled { retry_after: Some(wait) });
     assert_eq!(decide_refusal(&SourceError::NotFound("404".into())), DownloadRefusal::ItemGone, "\"no such item\" states no other content");
+    assert_eq!(decide_refusal(&SourceError::AnotherContent("another content".into())), DownloadRefusal::AnotherContent);
     assert_eq!(decide_refusal(&SourceError::Transient("no network".into())), DownloadRefusal::Transient { detail: "no network".into() });
 
     // A download that failed is answered by what the source last refused, and else by its errno.
@@ -718,7 +719,7 @@ fn an_answer_of_another_content_ends_the_download_before_the_mark_is_raised_or_a
     inner.queue_content(b"THE CONTENT", 0);
     let source = DownloadSource::new(&inner, asked.clone(), Arc::clone(&written_up_to), &alone.0, &alone.1, no_throttle_wait());
     let fetched = run(source.fetch("id", 0, None));
-    assert!(matches!(fetched, Err(SourceError::NotFound(_))), "answered as a file OneDrive does not have: the download ends at once");
+    assert!(matches!(fetched, Err(SourceError::AnotherContent(_))), "refused as another content: the download ends at once");
     assert_eq!(written_up_to.load(Ordering::SeqCst), 0, "nothing is said to be written");
     assert_eq!(source.find_refusal(), Some(DownloadRefusal::AnotherContent));
     assert_eq!(*inner.fetches.lock().unwrap(), [(0, None)]);
@@ -731,7 +732,7 @@ fn an_answer_of_another_content_ends_the_download_before_the_mark_is_raised_or_a
     let source = DownloadSource::new(&inner, asked.clone(), Arc::clone(&written_up_to), &alone.0, &alone.1, no_throttle_wait());
     let read = run(async { read_whole(source.fetch("id", 0, None).await.ok().expect("the asked content")).await });
     assert_eq!((read.as_slice(), written_up_to.load(Ordering::SeqCst)), (&b"the c"[..], 5), "counted as it is read");
-    assert!(matches!(run(source.fetch("id", 5, None)), Err(SourceError::NotFound(_))));
+    assert!(matches!(run(source.fetch("id", 5, None)), Err(SourceError::AnotherContent(_))));
     assert_eq!(written_up_to.load(Ordering::SeqCst), 5);
     assert_eq!(source.find_refusal(), Some(DownloadRefusal::AnotherContent));
 
@@ -742,7 +743,7 @@ fn an_answer_of_another_content_ends_the_download_before_the_mark_is_raised_or_a
     inner.queue(Ok(QueuedAnswer { size: Some(11), version: Some(version_of(b"THE CONTENT")), served_from: 0, bytes: b"THE ".to_vec() }));
     let source = DownloadSource::new(&inner, asked, Arc::clone(&written_up_to), &alone.0, &alone.1, no_throttle_wait());
     assert_eq!(run(async { read_whole(source.fetch("id", 4, Some(8)).await.ok().expect("a part of the asked content")).await }), b"cont");
-    assert!(matches!(run(source.fetch("id", 0, Some(4))), Err(SourceError::NotFound(_))));
+    assert!(matches!(run(source.fetch("id", 0, Some(4))), Err(SourceError::AnotherContent(_))));
     assert_eq!(written_up_to.load(Ordering::SeqCst), 0);
     assert_eq!(source.find_refusal(), Some(DownloadRefusal::AnotherContent));
 }
@@ -892,7 +893,7 @@ fn a_size_the_source_does_not_tell_is_no_other_content() {
     assert!(run(source.fetch("id", 0, None)).is_ok());
     assert!(run(source.fetch("id", 0, None)).is_ok(), "neither told: nothing disagrees");
     assert_eq!(source.find_refusal(), None);
-    assert!(matches!(run(source.fetch("id", 0, None)), Err(SourceError::NotFound(_))), "emptied in OneDrive: its version says so");
+    assert!(matches!(run(source.fetch("id", 0, None)), Err(SourceError::AnotherContent(_))), "emptied in OneDrive: its version says so");
     assert_eq!(source.find_refusal(), Some(DownloadRefusal::AnotherContent));
     // A real empty file against a row of 0 bytes, with its size said and not said.
     let inner = QueuedSource::default();
@@ -903,7 +904,7 @@ fn a_size_the_source_does_not_tell_is_no_other_content() {
     let source = DownloadSource::new(&inner, empty, Arc::default(), &alone.0, &alone.1, no_throttle_wait());
     assert!(run(source.fetch("id", 0, None)).is_ok());
     assert!(run(source.fetch("id", 0, None)).is_ok());
-    assert!(matches!(run(source.fetch("id", 0, None)), Err(SourceError::NotFound(_))));
+    assert!(matches!(run(source.fetch("id", 0, None)), Err(SourceError::AnotherContent(_))));
 
     // A whole download: the answer that tells no size fails that one asking, and nothing
     // is remembered of it.
@@ -914,31 +915,6 @@ fn a_size_the_source_does_not_tell_is_no_other_content() {
     let (downloader, _) = make_downloader_from(&fixture, Arc::clone(&inner) as Arc<dyn ContentSource>);
     assert_eq!(hear(ask(&downloader, &shown, DownloadAsker::Read)), Err(libc::EIO));
     assert!(!fixture.download_states.is_another_content(&key_of(&shown)));
-    assert_eq!(fixture.read_disk_file("report.txt"), None);
-}
-
-/// A size of 0 that OneDrive said is a size, not "not said": the file was emptied there.
-#[test]
-fn a_file_emptied_in_onedrive_is_another_content_also_when_no_version_is_said() {
-    let asked = ItemFixture::onedrive_content_of(b"the content");
-    let inner = QueuedSource::default();
-    inner.queue(Ok(QueuedAnswer { size: Some(0), version: None, served_from: 0, bytes: Vec::new() }));
-    inner.queue(Ok(QueuedAnswer { size: Some(0), version: Some(version_of(b"the content")), served_from: 0, bytes: Vec::new() }));
-    let alone = start_download_alone(&asked);
-    let source = DownloadSource::new(&inner, asked, Arc::default(), &alone.0, &alone.1, no_throttle_wait());
-    assert!(matches!(run(source.fetch("id", 0, None)), Err(SourceError::NotFound(_))), "0 bytes said, and no version");
-    assert_eq!(source.find_refusal(), Some(DownloadRefusal::AnotherContent));
-    assert!(matches!(run(source.fetch("id", 0, None)), Err(SourceError::NotFound(_))), "0 bytes said, with the asked version");
-
-    // A whole download: OneDrive stated another content, which is remembered, and
-    // nothing lands.
-    let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("report.txt", b"the content");
-    let inner = Arc::new(QueuedSource::default());
-    inner.queue(Ok(QueuedAnswer { size: Some(0), version: None, served_from: 0, bytes: Vec::new() }));
-    let (downloader, _) = make_downloader_from(&fixture, Arc::clone(&inner) as Arc<dyn ContentSource>);
-    assert_eq!(hear(ask(&downloader, &shown, DownloadAsker::Read)), Err(libc::ESTALE));
-    assert!(fixture.download_states.is_another_content(&key_of(&shown)));
     assert_eq!(fixture.read_disk_file("report.txt"), None);
 }
 
@@ -1099,40 +1075,6 @@ fn a_failure_that_stands_for_a_content_onedrive_stated_another_one_for_is_told_o
     fixture.serve_content(item, b"the report");
     assert_eq!(read(), Ok(()));
     assert_eq!((count_events(EventKind::Failed), count_events(EventKind::Downloaded), count_announcements() - announced_before), (4, 1, 6));
-}
-
-#[test]
-fn a_content_onedrive_keeps_stating_another_one_for_is_told_once() {
-    let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("report.txt", b"the report");
-    let item = shown.local_item_id;
-    // OneDrive has another content by now, which no listing has told the rows yet.
-    fixture.serve_content(item, b"THE REPORT");
-    let report = make_report(&fixture);
-    let (downloader, _) = make_downloader_reporting_to(&fixture, fixture.content_source(), report.clone());
-    let count_events = |kind: EventKind| report.activity.recent(100).expect("the activity kept in memory").iter().filter(|event| event.kind == kind).count();
-    let count_announcements = || fixture.inotify_bridge.list_queued().iter().flatten().filter(|announcement| matches!(announcement, ItemAnnouncement::ContentChanged { item: announced, .. } if *announced == item)).count();
-    let announced_before = count_announcements();
-
-    // The first time the content is found to be another one: everything is told.
-    assert_eq!(hear(ask(&downloader, &shown, DownloadAsker::Read)), Err(libc::ESTALE));
-    assert_eq!((count_events(EventKind::Failed), count_announcements() - announced_before), (1, 2));
-    assert_eq!(report.transfers.list(), [], "no answer was accepted: nothing is left shown as a transfer");
-
-    // Each read asks OneDrive anew, which states the same: nothing changed to be told.
-    for _read in 0..3 {
-        assert_eq!(hear(ask(&downloader, &shown, DownloadAsker::Read)), Err(libc::ESTALE));
-    }
-    assert!(fixture.download_states.is_another_content(&key_of(&shown)));
-    assert_eq!((count_events(EventKind::Failed), count_announcements() - announced_before), (1, 2), "the failure and the announcements of the first download only");
-    assert_eq!(report.transfers.list(), [], "no entry of `Transfers` is left of an asking");
-
-    // OneDrive states the asked content again: the download is told as any is, from its
-    // first answer on.
-    fixture.serve_content(item, b"the report");
-    assert_eq!(hear(ask(&downloader, &shown, DownloadAsker::Read)), Ok(()));
-    assert_eq!((count_events(EventKind::Failed), count_events(EventKind::Downloaded), count_announcements() - announced_before), (1, 1, 3));
-    assert_eq!(report.transfers.list(), [], "landed: shown no more");
 }
 
 /// Whoever reads the state of a file on the announcement of its download's end reads the

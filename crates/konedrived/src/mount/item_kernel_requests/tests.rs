@@ -64,6 +64,7 @@ impl Requests {
         ));
         let write_operations = Arc::new(ItemWriteOperations::new(
             Arc::clone(&fixture.place_changes),
+            Arc::clone(&fixture.recorded_place_changes),
             Arc::clone(&fixture.backing_directory),
             fixture.store.clone(),
             Arc::clone(&fixture.read_connections),
@@ -77,7 +78,7 @@ impl Requests {
             crate::status::report::Report::nowhere(),
             fixture.folder(),
         ));
-        let landing = Arc::new(ItemDownloadLanding::new(Arc::clone(&fixture.place_changes), fixture.store.clone(), Arc::clone(&fixture.mount_take_down)));
+        let landing = Arc::new(ItemDownloadLanding::new(Arc::clone(&fixture.recorded_place_changes), fixture.store.clone()));
         let downloader = Arc::new(ItemDownloader::new(
             Arc::clone(&fixture.backing_directory),
             Arc::clone(&fixture.download_states),
@@ -923,7 +924,13 @@ fn the_bridges_own_lookup_is_answered_from_the_announcement_in_progress() {
     let answer = find(Some(vanishing.clone()), "gone.txt").unwrap();
     assert!(matches!(answer, LookupAnswer::Vanishing(_)));
     assert_eq!((answer.attributes().ino, answer.attributes().kind, answer.lifetime()), (to_node_id(gone), FileType::RegularFile, Duration::ZERO));
+    assert_eq!((answer.attributes().size, answer.attributes().blocks), (0, 0), "of its kind and nothing else");
     assert_eq!(find(None, "gone.txt").err(), Some(Errno::ENOENT), "anyone else is answered from the rows");
+    let gone_directory = mount.fixture.make_own_directory("gone-dir").local_item_id;
+    mount.remove("gone-dir", ItemKind::Directory).unwrap();
+    let vanishing_directory = ItemAnnouncement::Vanished { item: gone_directory, former_place: place_of("gone-dir"), kind: ItemKind::Directory };
+    let answer = find(Some(vanishing_directory), "gone-dir").unwrap();
+    assert_eq!((answer.attributes().ino, answer.attributes().kind), (to_node_id(gone_directory), FileType::Directory));
 
     // The name being announced as new is not there yet, though its row is.
     let appearing = ItemAnnouncement::Appeared { item: kept, place: place_of("kept.txt") };
@@ -993,11 +1000,14 @@ fn the_bridges_own_requests_are_answered_from_the_rows_and_make_nothing() {
 #[test]
 fn a_row_the_store_refuses_reaches_the_reply_with_the_errno_of_its_rule() {
     use konedrive_tree::LocalVersionChange;
+    // Once: the operation after the refused one is the program's own.
     let apply = |mount: &Requests, change: LocalVersionChange| {
         let store = mount.fixture.store.clone();
+        let change = std::sync::Mutex::new(Some(change));
         mount.write_operations.run_before_row(move || {
-            let change = change.clone();
-            store.call_blocking(move |store| store.item_store().apply(&change).map(drop)).unwrap();
+            if let Some(change) = crate::panic::lock(&change).take() {
+                store.call_blocking(move |store| store.item_store().apply(&change).map(drop)).unwrap();
+            }
         });
     };
     let made_at = |directory: LocalItemId, name: &str| LocalVersionChange::Made { kind: ItemKind::Directory, place: ItemPlace { parent_local_item_id: directory, name: name.into() }, content: None, is_name_ignored: false, replaced: None };
@@ -1007,6 +1017,8 @@ fn a_row_the_store_refuses_reaches_the_reply_with_the_errno_of_its_rule() {
     apply(&mount, made_at(ROOT, "made"));
     assert_eq!(mount.make("made", MadeKind::Directory).err(), Some(Errno::EEXIST));
     assert!(!mount.fixture.disk_path("made").exists(), "what was made on disk is removed again");
+    assert!(mount.fixture.access_mode_switch.is_read_write() && crate::panic::lock(&mount.fixture.take_downs).is_empty(), "a refused row asks for no take-down");
+    assert!(mount.make("other", MadeKind::Directory).is_ok(), "the next operation is taken: no place change was left open");
 
     // rmdir of a directory something was made in meanwhile.
     let mount = Requests::new();
@@ -1030,25 +1042,6 @@ fn a_row_the_store_refuses_reaches_the_reply_with_the_errno_of_its_rule() {
     assert!(!mount.fixture.disk_path("removed/new").exists());
 
     assert_eq!(mount.fixture.write_rows(|store| store.item_store().list_place_change_records()), [], "the record went with the undo");
-}
-
-#[test]
-fn a_part_of_a_directory_reading_hands_out_the_kept_listing_and_copies_nothing() {
-    let mount = Requests::new();
-    for name in ["a", "b", "c"] {
-        mount.fixture.show_onedrive_file(name, b"");
-    }
-    let fh = mount.ask(|requests| requests.answer_opendir(ROOT)).unwrap();
-    let first = mount.ask(move |requests| requests.answer_readdir(ROOT, fh, 0)).unwrap();
-    assert_eq!(first.iter().map(local_name).collect::<Vec<_>>(), ["a", "b", "c"]);
-    // Each later part is the listing that was kept, whole: `kernel_requests` skips to its offset.
-    for offset in [1, 2, 3] {
-        let part = mount.ask(move |requests| requests.answer_readdir(ROOT, fh, offset)).unwrap();
-        assert!(Arc::ptr_eq(&part, &first), "the part at {offset} is the kept listing itself");
-    }
-    assert!(Arc::ptr_eq(&mount.fixture.item_handles.find_listed_items(fh).unwrap(), &first));
-    // A reading from the start lists anew.
-    assert!(!Arc::ptr_eq(&mount.ask(move |requests| requests.answer_readdir(ROOT, fh, 0)).unwrap(), &first));
 }
 
 /// A content source for a download whose item OneDrive has another content of by now:

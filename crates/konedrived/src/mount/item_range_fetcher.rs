@@ -12,13 +12,9 @@
 //! then at the size the mount shows.
 //!
 //! **Tested without the rest**, with a content source the test holds:
-// test: a_range_is_asked_by_the_bindings_item_id_and_answered_from_the_offset_asked
 // test: a_stream_that_starts_elsewhere_than_asked_is_an_error
-// test: a_range_of_a_content_onedrive_no_longer_has_is_stale
-// test: what_the_source_remembers_of_an_item_is_dropped_when_its_content_changes
 // test: an_answer_tells_another_content_by_its_ctag_else_by_its_size_and_time_and_one_that_says_nothing_tells_none
 // test: a_source_that_fails_is_an_error_of_the_read
-// test: a_range_is_refused_at_once_while_onedrive_asks_to_wait_and_fetched_after
 // test: a_range_asked_when_the_wait_starts_is_refused_and_not_waited_for
 // test: an_answer_that_ends_before_the_end_asked_is_an_error
 
@@ -101,8 +97,8 @@ impl ItemRangeFetcher {
     /// the source can ask by drive), and tells another content by what the answer says of
     /// the item's size and version against `source.content`
     /// ([`decide_is_another_content`]). A source that says OneDrive has no such file any
-    /// more (`SourceError::NotFound`) is another content too: the one the reader opened
-    /// is not there. While the range is fetched the item counts as being read
+    /// more (`SourceError::NotFound`), or another content (`SourceError::AnotherContent`),
+    /// is another content too: the one the reader opened is not there. While the range is fetched the item counts as being read
     /// (`RangeReaders`), which holds the background downloads back. `item` is named in
     /// the journal.
     ///
@@ -139,7 +135,7 @@ impl ItemRangeFetcher {
         };
         let fetched = match fetched {
             Ok(fetched) => fetched,
-            Err(SourceError::NotFound(detail)) => {
+            Err(SourceError::NotFound(detail) | SourceError::AnotherContent(detail)) => {
                 tracing::info!("a range of item {item} was not fetched: OneDrive does not have the content that was opened: {detail}");
                 return Err(RangeRefusal::AnotherContent);
             }

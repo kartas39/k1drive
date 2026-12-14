@@ -1,6 +1,7 @@
 //! The sentences for a refused call on the accounts themselves, and on the token export.
 
-use konedrive_dbus::{Refusal, LABEL_RULE};
+use konedrive_dbus::account_label::LABEL_RULE;
+use konedrive_dbus::Refusal;
 
 use super::read_error;
 
@@ -64,6 +65,9 @@ fn dev_text(refusal: Option<&Refusal>, detail: &str, prefix: &str) -> String {
         | Refusal::UnknownInterface
         | Refusal::NotUp
         | Refusal::Internal
+        | Refusal::ItemChanged
+        | Refusal::Paused
+        | Refusal::Throttled
         | Refusal::Other(_) => other(),
     }
 }
@@ -162,6 +166,9 @@ fn mode_text(label: &str, mode: &str, prefix: &str, refusal: Option<&Refusal>, d
         | Refusal::UnknownInterface
         | Refusal::NotUp
         | Refusal::Internal
+        | Refusal::ItemChanged
+        | Refusal::Paused
+        | Refusal::Throttled
         | Refusal::Other(_) => other(),
     }
 }

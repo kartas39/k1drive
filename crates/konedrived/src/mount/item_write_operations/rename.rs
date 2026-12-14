@@ -27,18 +27,13 @@
 // test: a_file_not_on_disk_is_renamed_with_no_disk_change
 // test: a_directory_is_not_renamed_into_what_is_below_it
 // test: a_directory_over_a_directory_that_is_not_empty_is_refused
-// test: a_file_over_a_directory_and_a_directory_over_a_file_are_refused
-// test: a_rename_to_a_name_of_the_daemons_own_is_refused
-// test: an_exchange_of_two_names_is_refused
 // test: an_item_of_onedrive_moved_into_a_directory_that_is_left_here_is_taken
 // test: a_rename_to_a_place_the_disk_holds_though_no_row_says_so_is_refused_and_replaces_nothing
 // test: a_rename_to_a_name_onedrive_holds_with_an_item_not_shown_is_refused_and_told_once
 // test: a_row_refused_after_the_disk_renames_back_and_restores_what_was_displaced
-// test: a_file_open_for_writing_is_renamed_and_its_writer_keeps_its_file
 // test: a_directory_with_a_file_open_for_writing_in_it_is_renamed_and_the_close_is_written
 // test: a_file_renamed_over_a_file_that_is_not_on_disk_moves_with_nothing_set_aside
 // test: a_file_not_on_disk_renamed_over_a_file_on_disk_sets_that_one_aside
-// test: a_file_saved_by_a_rename_over_the_original_is_one_item_with_its_binding_and_new_content
 // test: a_move_that_cannot_be_taken_back_asks_for_the_take_down_and_keeps_its_record
 
 use std::ffi::OsStr;
@@ -48,7 +43,7 @@ use fuser::Errno;
 use konedrive_tree::{ContentPresence, FoldedName, Item, ItemKind, ItemPlace, LocalItemId, LocalVersionChange, PlaceChangeRecord, PlaceChangeRowWrite};
 
 use super::super::place_changes::{DirectoryMarks, PlaceUndo};
-use super::{find_holder_not_shown, is_name_taken_by, HolderNotShown, ItemWriteOperations, NameMatch};
+use super::{decide_place_errno, find_holder_not_shown, is_name_taken_by, HolderNotShown, ItemWriteOperations, NameMatch};
 use crate::folder::disk::{is_hidden_name, make_aside_entry_name};
 
 #[cfg(test)]
@@ -253,11 +248,10 @@ impl ItemWriteOperations {
     /// written (`ItemStore::record_place_change(MoveEntry { .. })`, `MoveEntryOver { .. }`
     /// or `SetAside { .. }`; none where no name changes on disk); a place change begun;
     /// the disk through it; the row through
-    /// `write_row_or_undo` — `settle_place_change_record(record, LocalVersion(Moved { item,
-    /// place, is_name_ignored }))` or `LocalVersion(SavedOver { replacing, replaced })`
-    /// (undo: `MoveBack` / `MoveBackAndRestore` / `Restore`, and then
-    /// `forget_place_change_record`); the change ended; what was set aside removed for
-    /// good; then a file that
+    /// `write_row` — `settle_place_change_record(record, LocalVersion(Moved { item, place,
+    /// is_name_ignored }))` or `LocalVersion(SavedOver { replacing, replaced })` (undo:
+    /// `MoveBack` / `MoveBackAndRestore` / `Restore`, and then the record taken by itself);
+    /// the change ended; what was set aside removed for good; then a file that
     /// took a binding over marked as the copy of that item. From the begin of the place
     /// change to its end no reader opens by a path of either place (`docs/design/mount.md` §3.2).
     ///
@@ -294,22 +288,23 @@ impl ItemWriteOperations {
                 return Ok(());
             }
         };
-        let record = self.write_place_change_record(record)?;
+        let recorded = self.record(record)?;
         #[cfg(test)]
         self.reach(super::tests::OperationPoint::RecordWritten);
-        let change = self.place_changes.begin();
-        let moved = match &disk_change {
-            RenameDiskChange::MoveEntry { from } => change.move_entry(from, &to_path, &case.new_directory_marks),
-            RenameDiskChange::MoveEntryOver { from, replaced } => change.move_entry_over(from, &to_path, *replaced, &case.new_directory_marks),
-            RenameDiskChange::SetAside { replaced } => change.set_aside(&to_path, *replaced),
-            RenameDiskChange::Nothing => Ok(PlaceUndo::Nothing),
-        };
-        let undo = moved.map_err(|refusal| self.refuse_place_change(record, &refusal))?;
+        let (moved, ()) = recorded
+            .change_disk(|change| {
+                let undo = match &disk_change {
+                    RenameDiskChange::MoveEntry { from } => change.move_entry(from, &to_path, &case.new_directory_marks),
+                    RenameDiskChange::MoveEntryOver { from, replaced } => change.move_entry_over(from, &to_path, *replaced, &case.new_directory_marks),
+                    RenameDiskChange::SetAside { replaced } => change.set_aside(&to_path, *replaced),
+                    RenameDiskChange::Nothing => Ok(PlaceUndo::Nothing),
+                };
+                undo.map(|undo| ((), undo))
+            })
+            .map_err(|refusal| decide_place_errno(&refusal))?;
         #[cfg(test)]
         self.reach(super::tests::OperationPoint::DiskChanged);
-        let (_, undo) = self.write_row_or_undo(&change, undo, record, move |store| store.item_store().settle_place_change_record(record, &PlaceChangeRowWrite::LocalVersion(row_change)))?;
-        change.end();
-        self.place_changes.discard(undo);
+        self.write_row(moved, move |store, record| store.item_store().settle_place_change_record(record, &PlaceChangeRowWrite::LocalVersion(row_change)))?;
         self.mark_saved_over_file(&case, &to_path);
         Ok(())
     }

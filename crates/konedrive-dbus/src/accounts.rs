@@ -138,10 +138,16 @@ pub trait Files {
     /// `NotUploaded` for an item OneDrive does not have yet, `NotSignedIn`,
     /// and `Unreachable` when OneDrive does not answer.
     fn web_url(&self, path: &str) -> zbus::Result<String>;
+    /// The revisions OneDrive keeps of the file at `path`, newest first, and its eTag now.
+    /// Asks OneDrive and changes nothing.
+    fn revisions(&self, path: &str) -> zbus::Result<crate::rows::FileRevisions>;
+    /// Makes revision `revision_id` the current content of the file at `path` in OneDrive,
+    /// while the file there is still what `etag` (from `revisions`) says.
+    fn restore_revision(&self, path: &str, etag: &str, revision_id: &str) -> zbus::Result<()>;
     /// What a context menu may offer for the selection `paths`, under the keys of
     /// `dbus/org.konedrive.Files.xml`: `paths`, `always-keep`, `free-up`, `free-up-why`,
-    /// `open-online` and `open-online-path`. Changes nothing, opens no file, and is
-    /// never refused for a path it does not take.
+    /// `open-online`, `open-online-path` and `revision-history`. Changes nothing, opens no
+    /// file, and is never refused for a path it does not take.
     fn menu(&self, paths: &[&str]) -> zbus::Result<std::collections::HashMap<String, zbus::zvariant::OwnedValue>>;
 }
 
@@ -159,8 +165,8 @@ pub trait Account {
     fn cancel_sign_in(&self) -> zbus::Result<()>;
     fn sign_out(&self) -> zbus::Result<()>;
     fn refresh_info(&self) -> zbus::Result<()>;
-    /// The label rules (`konedrived::config::check_label`): trimmed, 1 to 40 characters, no `/`,
-    /// no control character, not 12 hexadecimal digits, unique regardless of case.
+    /// The rule of a label ([`check_label`](crate::account_label::check_label)), and no other
+    /// account's label, regardless of case; `InvalidArgs` otherwise.
     fn set_label(&self, label: &str) -> zbus::Result<()>;
     /// Switches the mode to `read-only` or `read-write`; the URL of the
     /// sign-in the switch needs, empty when it needs none. Refused
@@ -268,13 +274,15 @@ pub trait Folder {
     /// [`overall::State`](crate::overall::State) and [`overall::Reason`](crate::overall::Reason).
     #[zbus(property)]
     fn overall(&self) -> zbus::Result<crate::overall::Overall>;
+    /// What the folder's sync is doing, the reason that holds when nothing needs the person:
+    /// one of [`overall::Reason`](crate::overall::Reason)'s spellings, empty while the
+    /// folder does not run.
+    #[zbus(property)]
+    fn sync_reason(&self) -> zbus::Result<String>;
     /// The sentence of the trouble there is now, whatever `Overall`'s reason is: the error
     /// the folder stopped on, or the trouble that does not stop it; empty with none.
     #[zbus(property)]
     fn trouble(&self) -> zbus::Result<String>;
-    /// The failed-update note alone, whenever there is one; empty otherwise.
-    #[zbus(property)]
-    fn not_updated(&self) -> zbus::Result<String>;
     /// `onedrive`, `local`, or empty for none.
     #[zbus(property)]
     fn source(&self) -> zbus::Result<String>;

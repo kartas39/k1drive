@@ -36,7 +36,7 @@ Properties change through `PropertiesChanged`. Tables decide how: the folder's i
 | Kind | Properties | Sent |
 |---|---|---|
 | coalesced | counters, `Conflicts.Count`, busy `Transfers` ones | at most every 250 ms |
-| at once | state, `Path`, `Source`, errors, pause, hold, `Writable`, `LiveChanges`, `Overall`, `Trouble`, `NotUpdated`; every `Account` property | on change; a new `Overall` after pending counters |
+| at once | state, `Path`, `Source`, errors, pause, hold, `Writable`, `LiveChanges`, `Overall`, `SyncReason`, `Trouble`; every `Account` property | on change; a new `Overall` or `SyncReason` after pending counters |
 
 So a drive of many items cannot flood the bus, and a reason never arrives before its count.
 What one change sends at once goes out as one `PropertiesChanged` of each interface, carrying every
@@ -73,6 +73,12 @@ decides it (`crates/konedrived/src/status/overall.rs`), and the first row that h
 listing, trouble that does not stop the folder is not counted. When the service is not running, a
 client shows `offline` by itself.
 
+`Folder.SyncReason` is the reason that holds when nothing needs the person: what the folder's sync
+is doing, under whatever reason `Overall` says. It is the first of `paused`, `held-back`,
+`throttled`, `listing`, `transferring` and `up-to-date` that holds, in the order above, and empty
+while the folder does not run (the five rows before `conflicts`). The same rules decide it
+(`overall::sync_reason`), and it is sent the moment it changes, as `Overall` is.
+
 ### 2.3 `Files`
 
 `org.konedrive.Files` takes paths. Each call is routed by path to the account whose folder holds it
@@ -81,6 +87,14 @@ exceptions: `ItemState` answers `not-managed`, and `Menu` leaves the path out.
 
 `Files.Menu` decides in one place what the calls behind it would do (`account_folder/menu.rs`). It
 changes nothing, opens no file, and never waits for the store's writer.
+
+`Files.Revisions` asks OneDrive for the revisions it keeps of one file, newest first, and the
+file's eTag now; nothing of the file here is read. `Files.RestoreRevision` names that eTag: the
+daemon reads the eTag again, then sends one `restoreVersion` guarded by it
+(`account_folder/file_revisions.rs`). Before anything is sent, `decide_restore` refuses what holds
+every write to OneDrive ([writes.md](writes.md) §6.1), a read-only folder, a file open for writing
+and a file changed here and not uploaded. The file here follows at the next sync. A change in
+OneDrive between that read and the restore is [F305](../limitations/F305.md).
 
 ### 2.4 Errors
 
@@ -100,7 +114,13 @@ A refusal is an error name under `org.konedrive.Error` (`konedrive_dbus::Refusal
 | `Unreachable` | OneDrive did not answer |
 | `NoConflict` | The path names no conflict |
 | `WritesNotAllowed`, `ModeNotGranted` | The token export's refusals (§2.5) |
+| `ItemChanged` | The file changed in OneDrive since its revisions were read, or is gone there |
+| `Paused`, `Throttled` | The sync is paused, or OneDrive asked the account to wait |
 | `Failed` | Anything else |
+
+`RestoreRevision` is also refused `ModeNotGranted` in a read-only account, `InUse` for a file open
+for writing and `ModifiedLocally` for a file changed here and not uploaded. A download (`Hydrate`)
+OneDrive asks to wait is refused `Throttled`.
 
 A bad argument is refused with the bus's `InvalidArgs`. A call `Accounts` or `Account` cannot make
 now gets the bus's `Failed`. `SetMode` and `TokenExport` refuse under the names above instead:
@@ -134,10 +154,11 @@ What a code means to a person is written once, in English, in the crate `konedri
 | `files` | `Refusal`, for each file operation |
 | `menu` | `Files.Menu`'s `free-up-why` |
 
-The window and `konedrivectl` read the catalogue directly. The Dolphin plugin uses C++ generated
-from it (`dolphin/src/generated/`), each sentence inside `i18nc` for KDE's translators. The
-generated files are in git, so the C++ build needs no cargo. A new code without words fails the
-tests. The steps are in `docs/developing.md`, "A new reason or refusal".
+The window and `konedrivectl` read the catalogue directly, and decide by a reason or its group
+(`NotUploadedSummary()`) as `konedrive-reason`'s types, never by their spelling. The Dolphin plugin
+uses C++ generated from it (`dolphin/src/generated/`), each sentence inside `i18nc` for KDE's
+translators. The generated files are in git, so the C++ build needs no cargo. A new code without
+words fails the tests. The steps are in `docs/developing.md`, "A new reason or refusal".
 
 ## 3. The command line
 
@@ -174,8 +195,11 @@ connection with no limit.
 - A list is read again when the count beside it changes.
 - A one-second clock ages the times it shows.
 
-**The state is the daemon's.** The words and icon of an account come from `Folder.Overall` alone.
-The window says only one thing by itself: that the service is not running.
+**The state is the daemon's.** The words and icon of an account come from `Folder.Overall` and,
+under a reason that needs the person, `Folder.SyncReason` (§2.2): conflicts during a pause say
+"Needs your attention" over "Paused until you resume". The counts, times and sentences the daemon
+publishes fill the words in (`account_status`). The window says only one thing by itself: that the
+service is not running.
 
 **What the window holds and what its pages choose.** The Store (`ui/store.slint`) holds what there
 is: every account as it is now (`AccountSummary`), the details of the one shown, and the app's own
@@ -262,7 +286,7 @@ the hint `desktop-entry=org.konedrive.KOneDrive`, so the desktop's settings cont
 | Event | When |
 |---|---|
 | `signedOut` | An account signed out by itself |
-| `diskFull`, `downloadFailed`, `updateFailed` | A download or update failed |
+| `diskFull`, `downloadFailed` | A download failed |
 | `uploadFailed` | A change cannot be uploaded, or OneDrive is full |
 | `conflict` | A conflict copy was made |
 | `notRemovedHere`, `nameTaken` | OneDrive holds what the folder cannot show (F299, F304) |
@@ -385,8 +409,8 @@ show as downloaded.
 
 ### 11.2 The context menu
 
-The action plugin adds "Always Keep on This Device", "Free Up Space" and "Open in OneDrive"
-([pinning.md](pinning.md) §4).
+The action plugin adds "Always Keep on This Device", "Free Up Space", "Open in OneDrive"
+([pinning.md](pinning.md) §4) and "Version History…".
 
 **The daemon decides.** For a selection inside a folder, the plugin makes one `Files.Menu` call
 and sets each entry from the answer. Elsewhere it makes no call.
@@ -401,6 +425,14 @@ know hides the entry.
 **An entry's action** calls `Pin`, `Unpin` or `FreeUp` with the answer's paths, with no timeout,
 since downloads can take minutes. A click starts the daemon if it stopped. "Open in OneDrive"
 calls `WebUrl` and opens only an `https` address. Refusals use the catalogue's words.
+
+**"Version History…"** is offered for one file. It opens a dialog of the file's revisions
+(`Revisions`), the current one first. The code says revision; every text a person reads says
+version, as OneDrive does, because `version` names a version of an item in the store. Restore
+asks first, then calls `RestoreRevision` with the eTag the revisions were read with; it is never
+offered for the current revision. Once OneDrive has restored it, the dialog reads the revisions
+again. A refusal is said in the dialog. With no session bus nothing is sent, and the dialog says
+so at once.
 
 ## 12. Known limits
 
