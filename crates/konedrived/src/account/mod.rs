@@ -69,7 +69,7 @@ use konedrive_graph::drive::{DriveClient, Status};
 use konedrive_graph::loopback::Answer;
 use konedrive_graph::oauth::{grants_writes, is_read_only, scopes_for, Endpoints, OAuthClient, TokenResponse};
 use crate::account::secret::SecretStore;
-use crate::account::state::{AccountSnapshot, ModeNote, SignInState, StateHandle};
+use crate::account::state::{AccountSnapshot, ModeNote, SignInState, StateHandle, WritesRefusal};
 use konedrive_graph::token::{AuthError, TokenManager};
 use konedrive_proxy::http_client::HttpClient;
 
@@ -189,8 +189,10 @@ pub trait FolderAccount: Send + Sync {
     fn changes(&self) -> tokio::sync::watch::Receiver<state::AccountSnapshot>;
     /// The account's one quota, which the uploads' space check reads and adjusts.
     fn quota(&self) -> Quota;
-    /// Works the account's mode out again: the folder found that the account may not
-    /// write, before anything on the account's side saw why.
+    /// Works the account's mode out again, from `config.toml` as it is now: the folder's
+    /// start asks it before it takes whether the account may write
+    /// (`AccountSnapshot::writes_refusal`), so that a file that cannot be read since holds
+    /// the sending from the start.
     fn recheck_mode(&self);
     /// The folder's cycle saw the account's token reach `drive`, which is not the drive
     /// the folder was listed from.
@@ -444,8 +446,12 @@ impl AccountService {
     ///   recorded drive is never trusted on its own);
     /// - its last token carrying `Files.ReadWrite`.
     ///
-    /// Called whenever one of them may have changed, the folder finding that the
-    /// account may not write included ([`FolderAccount::recheck_mode`]). The folder follows
+    /// Which of them fails is `mode::decide_writes_refusal`'s alone to say: kept in
+    /// `AccountSnapshot::writes_refusal`, which the folder holds its sending with, and said in
+    /// `LastError` while the account is signed in.
+    ///
+    /// Called whenever one of them may have changed, and at the start of the account's
+    /// folder ([`FolderAccount::recheck_mode`]). The folder follows
     /// `Mode` (`crate::account_folder::mode::watch_account`).
     fn recompute_mode(&self) {
         self.update_with_mode(|_| {});
@@ -460,33 +466,20 @@ impl AccountService {
         // file that cannot be read now fails closed: read-only, and `LastError` says why when
         // the file last read said read-write.
         let standing = self.config.write_standing(&self.id);
-        let unreadable = standing.is_none() && self.config.account(&self.id).is_some_and(|a| a.mode == Mode::ReadWrite);
+        let was_read_write = self.config.account(&self.id).is_some_and(|a| a.mode == Mode::ReadWrite);
         let is_read_only_wanted = self.config.account(&self.id).is_some_and(|a| a.read_only_wanted);
-        let WriteStanding { mode: configured, recorded_drive: recorded } =
-            standing.unwrap_or(WriteStanding { mode: Mode::ReadOnly, recorded_drive: None });
+        let configured = standing.as_ref().map_or(Mode::ReadOnly, |standing| standing.mode);
         self.state.update(|s| {
             change(s);
-            let granted = grants_writes(&s.granted_scopes);
-            let same_drive = recorded.as_ref().is_some_and(|drive| *drive == s.live_drive);
-            s.mode = if configured == Mode::ReadWrite && same_drive && granted { Mode::ReadWrite } else { Mode::ReadOnly };
+            s.writes_refusal = mode::decide_writes_refusal(standing.as_ref(), &s.granted_scopes, &s.live_drive);
+            s.mode = if configured == Mode::ReadWrite && s.writes_refusal.is_none() { Mode::ReadWrite } else { Mode::ReadOnly };
             let signed_in = s.state == SignInState::SignedIn;
-            let why = if signed_in && !s.wider_grant.is_empty() {
-                Some(ModeNote::WiderGrant(s.wider_grant.clone()))
-            } else if signed_in && unreadable {
-                Some(ModeNote::ConfigUnreadable)
-            } else if signed_in && configured == Mode::ReadWrite {
-                match &recorded {
-                    None => Some(ModeNote::NoDriveRecorded),
-                    // Another drive seen comes first: signing in again cannot cure it.
-                    Some(drive) if !s.live_drive.is_empty() && !same_drive => {
-                        Some(ModeNote::DriveMismatch { live: s.live_drive.clone(), recorded: drive.as_str().to_owned() })
-                    }
-                    Some(_) if !granted => Some(ModeNote::SignInToWrite),
-                    Some(_) if s.live_drive.is_empty() => Some(ModeNote::DriveNotSeen),
-                    Some(_) => None,
-                }
-            } else {
-                None
+            let why = match &s.writes_refusal {
+                _ if !signed_in => None,
+                _ if !s.wider_grant.is_empty() => Some(ModeNote::WiderGrant(s.wider_grant.clone())),
+                // Said only of an account the file said was read-write when it could last be read.
+                Some(WritesRefusal::ConfigUnreadable) if !was_read_write => None,
+                refusal => refusal.clone().map(ModeNote::WritesRefused),
             };
             // The wish for read-only is said while it stands and the account is read-write: its count is left as it is
             // (`tell_unsent_count` writes it), 0 until the folder's first plan counted.

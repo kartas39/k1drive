@@ -15,9 +15,9 @@ use tokio::sync::watch;
 
 use super::folder::{Standing, Sync, Why};
 use super::SyncService;
-use crate::account::state::{AccountSnapshot, ModeNote, SignInState};
+use crate::account::state::{AccountSnapshot, SignInState, WritesRefusal};
 use crate::account::{HeldUnsentChanges, AccountFolder};
-use crate::config::{Mode, WriteStanding};
+use crate::config::Mode;
 use crate::sync_parts::sending_holds::SendingHold;
 use crate::sync_parts::sync_plan_wake::WakeCause;
 use crate::sync_parts::running_steps::StepClass;
@@ -99,40 +99,22 @@ async fn switch_kept_mount(mount: &crate::mount::ItemMount, mode: Mode) {
 pub(crate) struct AccountHolds {
     /// Nobody is signed in.
     pub(crate) is_signed_out: bool,
-    /// Why the account may not write to OneDrive now; `None` when it may, and when the
-    /// only cause is that the account or the folder is read-only (that is the folder's
-    /// own hold, `SendingHold::FolderReadOnly`).
-    pub(crate) writes_refusal: Option<ModeNote>,
+    /// Why the account may not write to OneDrive now, as the account says it
+    /// (`AccountSnapshot::writes_refusal`); `None` when it may, and when it is read-only by
+    /// the user's choice (that is the folder's own hold, `SendingHold::FolderReadOnly`).
+    pub(crate) writes_refusal: Option<WritesRefusal>,
 }
 
-/// What `snapshot`, the account's state, and `standing`, what `config.toml` says of its
-/// mode and drive now (`ConfigStore::write_standing`; `None` when the file cannot be
-/// read), hold of the folder's sending. Pure. `is_signed_out` for any state but signed
-/// in. The refusal, the first that holds, for an account `config.toml` says is
-/// read-write: `config.toml` cannot be read; it records no drive; which drive the token
-/// reaches has not been seen yet; the token was last seen
-/// to reach another drive than the recorded one (with both); the sign-in does not allow
-/// changes (`oauth::grants_writes`). None for an account `config.toml` says is read-only:
-/// its folder is read-only, and held as such. The folder's own trouble
+/// What `snapshot`, the account's state, holds of the folder's sending. Pure.
+/// `is_signed_out` for any state but signed in. The refusal is the account's, as it is:
+/// the folder does not decide again why the account may not write
+/// (`crate::account::mode::decide_writes_refusal`). The folder's own trouble
 /// (`cycle.sync_trouble`) is no part of it: a cycle that fails for another account's
 /// drive tells the account (`drive_seen`), and the refusal follows from the snapshot.
 /// One function for the start (`StandingSendingHolds::is_signed_out`, `writes_refusal`)
 /// and for every later change ([`watch_account`]).
-pub fn decide_account_holds(snapshot: &AccountSnapshot, standing: Option<&WriteStanding>) -> AccountHolds {
-    let is_signed_out = snapshot.state != SignInState::SignedIn;
-    let writes_refusal = match standing {
-        None => Some(ModeNote::ConfigUnreadable),
-        // A read-only account's folder is read-only, and held as such.
-        Some(WriteStanding { mode: Mode::ReadOnly, .. }) => None,
-        Some(WriteStanding { recorded_drive: None, .. }) => Some(ModeNote::NoDriveRecorded),
-        Some(WriteStanding { recorded_drive: Some(_), .. }) if snapshot.live_drive.is_empty() => Some(ModeNote::DriveNotSeen),
-        Some(WriteStanding { recorded_drive: Some(drive), .. }) if *drive != snapshot.live_drive => {
-            Some(ModeNote::DriveMismatch { live: snapshot.live_drive.clone(), recorded: drive.as_str().to_owned() })
-        }
-        Some(_) if !konedrive_graph::oauth::grants_writes(&snapshot.granted_scopes) => Some(ModeNote::SignInToWrite),
-        Some(_) => None,
-    };
-    AccountHolds { is_signed_out, writes_refusal }
+pub fn decide_account_holds(snapshot: &AccountSnapshot) -> AccountHolds {
+    AccountHolds { is_signed_out: snapshot.state != SignInState::SignedIn, writes_refusal: snapshot.writes_refusal.clone() }
 }
 
 impl SyncService {
@@ -157,10 +139,8 @@ impl SyncService {
     pub(super) async fn follow_account(&self, snapshot: &AccountSnapshot) {
         // 1: the mode.
         self.follow_mode(snapshot.mode).await;
-        // 2: what of the account holds the sending of a running sync. `config.toml` is read off the runtime.
-        let persist = self.wiring.persist.clone();
-        let standing = tokio::task::spawn_blocking(move || persist.store.write_standing(&persist.account)).await.ok().flatten();
-        let holds = decide_account_holds(snapshot, standing.as_ref());
+        // 2: what of the account holds the sending of a running sync.
+        let holds = decide_account_holds(snapshot);
         let now = self.clock.now();
         // The handles of the running sync, taken under the folder's lock and used without it.
         let (signed_in_again, waits_for_drive) = {
@@ -183,8 +163,14 @@ impl SyncService {
         if let Some((store, sending_holds, poll)) = signed_in_again {
             crate::sync_tasks::stop_order::release_after_sign_in(&store, &sending_holds, &poll).await;
         }
-        // 3: a folder that waited for the account's drive, when one is named now.
-        if waits_for_drive && (!snapshot.live_drive.is_empty() || standing.is_some_and(|standing| standing.recorded_drive.is_some())) {
+        // 3: a folder that waited for the account's drive, when one is named now. `config.toml` is read off the runtime.
+        let is_drive_named = waits_for_drive
+            && (!snapshot.live_drive.is_empty() || {
+                let persist = self.wiring.persist.clone();
+                let standing = tokio::task::spawn_blocking(move || persist.store.write_standing(&persist.account)).await.ok().flatten();
+                standing.is_some_and(|standing| standing.recorded_drive.is_some())
+            });
+        if is_drive_named {
             let mut stopped = self.change().await;
             if matches!(stopped.folder().up().map(|up| &up.sync), Some(Sync::Stopped(Why::DriveNotKnown(_)))) && stopped.folder().standing == Standing::Active {
                 self.start_sync(&mut stopped).await;

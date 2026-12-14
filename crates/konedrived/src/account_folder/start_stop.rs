@@ -42,11 +42,14 @@ impl SyncService {
             return self.refuse_start(stopped, StartRefusal::Mount(why), &root);
         };
         // What stands of the account now: its sign-in and whether it may write, by the function the watcher of the
-        // account sets them by afterwards; `config.toml` is read off the runtime.
+        // account sets them by afterwards. The account works its mode out again first, from `config.toml` as it is
+        // now (read off the runtime): a file that cannot be read since holds the sending from the start.
+        let account = Arc::clone(&self.wiring.account);
+        if let Err(error) = tokio::task::spawn_blocking(move || account.recheck_mode()).await {
+            tracing::warn!("the task working the account's mode out again failed: {error}");
+        }
         let snapshot = self.wiring.account.snapshot();
-        let persist = self.wiring.persist.clone();
-        let standing = tokio::task::spawn_blocking(move || persist.store.write_standing(&persist.account)).await.ok().flatten();
-        let account_holds = decide_account_holds(&snapshot, standing.as_ref());
+        let account_holds = decide_account_holds(&snapshot);
         let standing_holds = StandingSendingHolds {
             paused_until: decide_paused_until(self.running.stop()),
             is_signed_out: account_holds.is_signed_out,

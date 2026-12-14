@@ -442,6 +442,16 @@ The account's side (`account/mode.rs`):
   records a drive, the account's last token reached that drive, and that token was granted
   `Files.ReadWrite`. The scopes and the drive are kept in `account.json`. Otherwise the account runs
   read-only, and `LastError` says why.
+- **Why it may not write** is decided in one place, `decide_writes_refusal`, the first that
+  holds: `config.toml` cannot be read; it records no drive; the token reaches another drive
+  (before the grant: signing in again cannot cure it); the token was not granted
+  `Files.ReadWrite` (before the drive: a sign-in that grants writes sees the drive too); the
+  drive has not been seen yet. The account keeps the answer in its state
+  (`AccountSnapshot::writes_refusal`). `LastError` says it while the account is signed in, and
+  the folder holds its sending with it ([writes.md](writes.md) §2.1). A file that cannot be read
+  refuses any account (fail closed); `LastError` says so only of one it last read as read-write.
+  A read-only request answered with a token that can write is said in `LastError` too (F66), but
+  it is no refusal: the account is read-only already.
 - **The scope.** Read-only asks for `Files.Read User.Read offline_access`, read-write for
   `Files.ReadWrite User.Read offline_access`. A refresh asks by the mode the account runs in; the
   sign-in that adds an account, by the mode chosen. A read-only request answered with a token that

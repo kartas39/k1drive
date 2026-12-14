@@ -104,7 +104,7 @@ use crate::sync_plan_task::row_steps::RowSteps;
 use crate::sync_plan_task::step_runners::{RunningFuture, StepRunners};
 use crate::sync_plan_task::{SyncPlanTask, SyncPlanTaskParts};
 use crate::account::quota::Quota;
-use crate::account::state::ModeNote;
+use crate::account::state::WritesRefusal;
 use crate::conditions::running::Running;
 use crate::config::Mode;
 use crate::sync_parts::published_plan::PublishedPlan;
@@ -164,11 +164,11 @@ pub(crate) struct StandingSendingHolds {
     pub(crate) paused_until: Option<Option<i64>>,
     pub(crate) is_signed_out: bool,
     /// Why the account may not write to OneDrive now, as the account says it; `None` when
-    /// it may. As `SendingHolds::set_writes_refusal` takes it. Computed by the owner with
+    /// it may. As `SendingHolds::set_writes_refusal` takes it. Taken by the owner with
     /// the same function its watcher of the account sets it by afterwards
     /// (`account_folder::mode::decide_account_holds`), from the account's snapshot read
-    /// when the start begins.
-    pub(crate) writes_refusal: Option<ModeNote>,
+    /// when the start begins, once the account worked its mode out again.
+    pub(crate) writes_refusal: Option<WritesRefusal>,
 }
 
 /// Everything a folder's start needs.
