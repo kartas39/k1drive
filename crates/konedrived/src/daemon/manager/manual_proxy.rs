@@ -10,12 +10,13 @@
 //! **Order of a change of the manual proxy:** a new password goes into the wallet first, then
 //! `config.toml` takes the address and the user name, and only then the password of an
 //! earlier proxy or user is deleted and the connections take the new proxy. A change that
-//! fails part of the way leaves `config.toml` and what connections go through as they were.
+//! fails part of the way leaves `config.toml`, the wallet and what connections go through as
+//! they were: a new password for the same proxy and user has the one it replaced put back.
 
 use konedrive_proxy::proxy_setting::{ProxyLogin, ProxyServer, ProxySetting};
 
 use super::{AccountManager, ManagerError};
-use crate::account::secret::Slot;
+use crate::account::secret::{SecretError, Slot};
 
 /// The wallet item's label.
 const PASSWORD_LABEL: &str = "KOneDrive: the proxy's password";
@@ -73,21 +74,29 @@ impl AccountManager {
         let server = ProxyServer::parse(address, user, password, kept.as_ref()).map_err(|refusal| ManagerError::InvalidArgs(refusal.to_string()))?;
         let (slot, kept_slot) = (password_slot(&server), kept.as_ref().and_then(password_slot));
         let wallet = &self.options.wallet;
-        // A password given is a new one: kept before anything names it. One left out is in
-        // its slot already.
+        let cannot_keep = |e: SecretError| ManagerError::Failed(format!("cannot keep the proxy's password in the wallet: {e}"));
+        // A password given is a new one: kept before anything names it. One that takes the
+        // slot of the login kept takes its password's place: that one is read first, to be
+        // put back if `config.toml` cannot take the change. One left out is in its slot
+        // already.
+        let mut replaced = None;
         if let (Some(slot), Some(login), false) = (&slot, &server.login, password.is_empty()) {
-            wallet
-                .store(slot, PASSWORD_LABEL, login.password())
-                .await
-                .map_err(|e| ManagerError::Failed(format!("cannot keep the proxy's password in the wallet: {e}")))?;
+            if Some(slot) == kept_slot.as_ref() {
+                replaced = Some(wallet.load(slot).await.map_err(cannot_keep)?);
+            }
+            wallet.store(slot, PASSWORD_LABEL, login.password()).await.map_err(cannot_keep)?;
         }
         let setting = ProxySetting::Manual(server.clone());
         if let Err(e) = self.config.set_proxy(&setting) {
-            // A slot of its own that nothing names now: gone again.
-            if let Some(slot) = slot.as_ref().filter(|slot| Some(*slot) != kept_slot.as_ref()) {
-                if let Err(e) = wallet.delete(slot).await {
-                    tracing::warn!("the proxy's password not taken stays in the wallet: {e}");
-                }
+            // The slot as it was: the password it held put back, or one of its own gone again.
+            let undone = match (&slot, replaced) {
+                (Some(slot), Some(Some(before))) => wallet.store(slot, PASSWORD_LABEL, &before).await,
+                (Some(slot), Some(None)) => wallet.delete(slot).await,
+                (Some(slot), None) if Some(slot) != kept_slot.as_ref() => wallet.delete(slot).await,
+                _ => Ok(()),
+            };
+            if let Err(e) = undone {
+                tracing::warn!("the proxy's password not taken stays in the wallet: {e}");
             }
             return Err(e.into());
         }

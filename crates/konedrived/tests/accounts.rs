@@ -288,6 +288,17 @@ async fn the_proxy_is_one_setting_for_every_account() {
     d.manager.set_manual_proxy(given, "ann", "").await.unwrap();
     d.manager.set_proxy("system").await.unwrap();
     assert_eq!(announced().await, ["Proxy"], "the login stays");
+    // A new password `config.toml` cannot take: refused, and the one it replaced put back.
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(d.config.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let refused = d.manager.set_manual_proxy(given, "ann", "n3wpa55").await;
+        std::fs::set_permissions(d.config.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let refused = refused.unwrap_err();
+        assert_eq!(error_name(&refused), Some("org.freedesktop.DBus.Error.Failed"), "{refused}");
+        assert!(!refused.to_string().contains("n3wpa55"), "{refused}");
+        assert_eq!((d.wallet.current(&slot).as_deref(), d.wallet.count()), (Some("pa55w0rd"), 1));
+    }
     d.manager.set_proxy("manual").await.unwrap();
     assert_eq!(announced().await, ["Proxy"]);
     assert_eq!(resolver.setting(), ProxySetting::Manual(logged_in.clone()), "the login kept with the address");

@@ -65,9 +65,12 @@ async fn a_request_goes_through_a_socks5_proxy() {
 #[tokio::test]
 async fn a_proxy_that_asks_for_a_login_is_given_it() {
     let server = server_saying_hello().await;
-    let http = TestHttpProxy::asking("ann", "se:cret").await;
-    let socks = TestSocksProxy::asking("ann", "se:cret").await;
-    let login = Some(ProxyLogin::new("ann", "se:cret"));
+    // Characters a URL's userinfo holds encoded, and one that looks encoded already: each
+    // goes as it is.
+    const PASSWORD: &str = "se:c@r%3At ü";
+    let http = TestHttpProxy::asking("ann", PASSWORD).await;
+    let socks = TestSocksProxy::asking("ann", PASSWORD).await;
+    let login = Some(ProxyLogin::new("ann", PASSWORD));
     for proxy in [ProxyServer { address: http.address(), login: login.clone() }, ProxyServer { address: socks.address(), login }] {
         let client = HttpClient::new(&ProxyResolver::new(ProxySetting::Manual(proxy), None, ProxyEnvironment::default()), "konedrive-test");
         assert_eq!(get(&client, &hello(&server)).await, "hi");
@@ -79,7 +82,7 @@ async fn a_proxy_that_asks_for_a_login_is_given_it() {
     let port = server.address().port();
     let url = Url::parse(&format!("https://127.0.0.1:{port}/hello")).unwrap();
     let client = HttpClient::new(
-        &ProxyResolver::new(ProxySetting::Manual(ProxyServer { address: http.address(), login: Some(ProxyLogin::new("ann", "se:cret")) }), None, ProxyEnvironment::default()),
+        &ProxyResolver::new(ProxySetting::Manual(ProxyServer { address: http.address(), login: Some(ProxyLogin::new("ann", PASSWORD)) }), None, ProxyEnvironment::default()),
         "konedrive-test",
     );
     assert!(client.client_for(&url).await.unwrap().get(url.clone()).send().await.is_err(), "no TLS behind the tunnel");

@@ -104,12 +104,20 @@ fn build(user_agent: &str, proxy: &HostProxy) -> reqwest::Result<reqwest::Client
         HostProxy::Through(server) => {
             let proxy = reqwest::Proxy::all(server.address.proxy_url())?;
             builder.proxy(match &server.login {
-                Some(login) => proxy.basic_auth(login.user(), login.password()),
+                Some(login) => proxy.basic_auth(&url_userinfo(login.user()), &url_userinfo(login.password())),
                 None => proxy,
             })
         }
     };
     builder.build()
+}
+
+/// A user name or a password as `Proxy::basic_auth` must be given it: every byte but a
+/// letter or a digit percent-encoded. reqwest writes it into the proxy's URL, which leaves a
+/// `%` as it is, and hyper-util decodes the URL's userinfo into the login it sends, HTTP
+/// Basic's or SOCKS5's: a password `p%3Ass` given as it is would go as `p:ss`.
+fn url_userinfo(text: &str) -> String {
+    percent_encoding::utf8_percent_encode(text, percent_encoding::NON_ALPHANUMERIC).to_string()
 }
 
 #[cfg(test)]
