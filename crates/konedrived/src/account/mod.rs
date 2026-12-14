@@ -45,6 +45,7 @@ pub mod quota;
 pub mod secret;
 mod sign_in;
 pub(crate) use account_trouble::Refused;
+pub(crate) use mode::decide_writes_refusal;
 pub use attempt::UserCode;
 pub(crate) use sign_in::{claim_new, new_account_access, signed_in_sentence, NewAccountAccess};
 pub mod state;

@@ -41,8 +41,8 @@ impl SyncService {
             let why = format!("{} shows OneDrive, but no drive is configured; it is not synced", root.path.display());
             return self.refuse_start(stopped, StartRefusal::Mount(why), &root);
         };
-        // What stands of the account now: its sign-in and whether it may write, by the account's answer, which the
-        // watcher of the account sets afterwards; `config.toml` is read off the runtime, only to fail closed.
+        // What stands of the account now: its sign-in, and whether it may write by the account's own rule with
+        // `config.toml` as it is now, read off the runtime; the watcher of the account takes the account's answer afterwards.
         let snapshot = self.wiring.account.snapshot();
         let persist = self.wiring.persist.clone();
         let standing = tokio::task::spawn_blocking(move || persist.store.write_standing(&persist.account)).await.ok().flatten();

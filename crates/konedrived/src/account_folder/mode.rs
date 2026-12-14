@@ -16,7 +16,7 @@ use tokio::sync::watch;
 use super::folder::{Standing, Sync, Why};
 use super::SyncService;
 use crate::account::state::{AccountSnapshot, SignInState, WritesRefusal};
-use crate::account::{HeldUnsentChanges, AccountFolder};
+use crate::account::{decide_writes_refusal, HeldUnsentChanges, AccountFolder};
 use crate::config::{Mode, WriteStanding};
 use crate::sync_parts::sending_holds::SendingHold;
 use crate::sync_parts::sync_plan_wake::WakeCause;
@@ -118,16 +118,17 @@ pub fn decide_account_holds(snapshot: &AccountSnapshot) -> AccountHolds {
 }
 
 /// What of the account holds the sending of a sync that starts now
-/// (`StandingSendingHolds::is_signed_out`, `writes_refusal`): [`decide_account_holds`] of
-/// `snapshot`, and while `config.toml` cannot be read at the start (`standing` is `None`:
-/// `ConfigStore::write_standing`), the refusal `ConfigUnreadable` in place of the account's,
-/// whatever the account last said. The start fails closed; it decides nothing else of why the
-/// account may not write. Pure.
+/// (`StandingSendingHolds::is_signed_out`, `writes_refusal`), from `snapshot`, the account's
+/// state, and `standing`, what `config.toml` says of its mode and drive as the start reads it
+/// (`ConfigStore::write_standing`; `None` when it cannot be read). Pure. `is_signed_out` as
+/// [`decide_account_holds`] says it. The refusal is the account's own decision
+/// ([`decide_writes_refusal`]), made with the file as it is at the start and the grant and
+/// drive of `snapshot`: a hand edit since the account last looked holds the start, and a file
+/// that cannot be read fails closed. The account's state is not changed for it.
 pub fn decide_start_holds(snapshot: &AccountSnapshot, standing: Option<&WriteStanding>) -> AccountHolds {
-    let holds = decide_account_holds(snapshot);
-    match standing {
-        Some(_) => holds,
-        None => AccountHolds { writes_refusal: Some(WritesRefusal::ConfigUnreadable), ..holds },
+    AccountHolds {
+        writes_refusal: decide_writes_refusal(standing, &snapshot.granted_scopes, &snapshot.live_drive),
+        ..decide_account_holds(snapshot)
     }
 }
 
