@@ -9,12 +9,13 @@
 //! [`waits`] for what keeps an item on this computer, [`skipped`] for why an
 //! item OneDrive has is not shown in the folder, [`files`] for a file that
 //! was not kept on this device, unpinned, freed up or opened in OneDrive,
-//! [`menu`] for why an entry of Dolphin's menu is disabled. `konedrivectl`
-//! and the window read them directly ([`reasons::text`], [`waits::text`],
-//! [`skipped::text`], [`files::text`], [`download_failures::text`]). The
-//! Dolphin plugin gets C++ files generated from them ([`cpp`]), every sentence
-//! inside `i18nc`, so its translation stays where KDE's tools expect it; it
-//! shows no download failure, and gets none of those.
+//! [`menu`] for why an entry of Dolphin's menu is disabled, [`service`] for
+//! the service not running and a start of it. `konedrivectl` and the window read them
+//! directly ([`reasons::text`], [`waits::text`], [`skipped::text`],
+//! [`files::text`], [`service`], [`download_failures::text`]). The Dolphin
+//! plugin gets C++ files generated from them ([`cpp`]), every sentence inside
+//! `i18nc`, so its translation stays where KDE's tools expect it; it shows no
+//! download failure, and gets none of those.
 //!
 //! A sentence is written as the window or the plugin shows it: a capital
 //! first letter, a full stop, and named places for what is filled in
@@ -32,6 +33,7 @@ pub mod download_failures;
 pub mod files;
 pub mod menu;
 pub mod reasons;
+pub mod service;
 pub mod skipped;
 pub mod waits;
 
