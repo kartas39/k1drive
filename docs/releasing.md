@@ -147,7 +147,7 @@ order. [0.3.0](release-notes/0.3.0.md) is the example.
 
 **One place holds it:** `version` in `[workspace.package]` of the root `Cargo.toml`, `X.Y.Z`.
 Every build carries it as it is, with no suffix: in the packages (`X.Y.Z-1`), in Cargo and on
-screen. The spec's `Version:` is a placeholder that `scripts/build-rpm.sh` fills in. Only the
+screen. A package build takes it from `HEAD`, which is what it packages. The spec's `Version:` is a placeholder that `scripts/build-rpm.sh` fills in. Only the
 release's pull request and the move to `X.Y.99` after the release change it, so feature pull
 requests never touch it and can merge in any order.
 

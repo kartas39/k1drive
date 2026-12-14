@@ -17,8 +17,8 @@
 # and the spec's build dependencies (`sudo dnf builddep packaging/rpm/konedrive.spec`).
 # Uncommitted changes are not packaged.
 #
-# The version: Cargo.toml's as it is (scripts/version.sh), such as 0.3.99 between
-# releases. It is written into the build's copy of the spec, with HEAD's hash;
+# The version: HEAD's Cargo.toml's as it is (scripts/version.sh), such as 0.3.99
+# between releases. It is written into the build's copy of the spec, with HEAD's hash;
 # the version in the spec in git is a placeholder (docs/releasing.md).
 set -eu
 

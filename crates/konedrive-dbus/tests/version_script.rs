@@ -29,18 +29,23 @@ fn ok(dir: &Path, program: &str, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
-/// A repository holding the script and a Cargo.toml at `version`, with `commits` commits.
+/// The workspace's Cargo.toml at `version`. A `version =` in another table is not the workspace's.
+fn cargo_toml(version: &str) -> String {
+    format!(
+        "[workspace]\nmembers = []\n\n[workspace.package]\n# the next release's\nversion = \"{version}\"\n\
+         edition = \"2021\"\n\n[workspace.dependencies]\nversion = \"9.9.9\"\n"
+    )
+}
+
+/// A repository holding the script and a Cargo.toml at `version`, both in its first commit, with
+/// `commits` commits (at least one).
 fn repository(version: &str, commits: usize) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("scripts")).unwrap();
     std::fs::copy(repo_root().join("scripts/version.sh"), dir.path().join("scripts/version.sh")).unwrap();
-    // A `version =` in another table is not the workspace's.
-    let toml = format!(
-        "[workspace]\nmembers = []\n\n[workspace.package]\n# the next release's\nversion = \"{version}\"\n\
-         edition = \"2021\"\n\n[workspace.dependencies]\nversion = \"9.9.9\"\n"
-    );
-    std::fs::write(dir.path().join("Cargo.toml"), toml).unwrap();
+    std::fs::write(dir.path().join("Cargo.toml"), cargo_toml(version)).unwrap();
     ok(dir.path(), "git", &["init", "-q"]);
+    ok(dir.path(), "git", &["add", "-A"]);
     for n in 0..commits {
         ok(dir.path(), "git", &["commit", "-q", "--allow-empty", "-m", &format!("commit {n}")]);
     }
@@ -63,6 +68,22 @@ fn every_build_carries_the_files_version_as_it_is() {
     assert_eq!(ok(dir, "sh", &["scripts/version.sh", "build"]), "0.4.2");
     assert_eq!(ok(dir, "sh", &["scripts/version.sh", "release"]), "0.4.2");
     assert_eq!(ok(dir, "sh", &["scripts/version.sh", "previous", "0.4.2"]), "v0.4.1");
+}
+
+/// A build packages HEAD: a version changed and not committed is not the build's, and a release
+/// is not built with it.
+#[test]
+fn an_uncommitted_version_is_not_taken() {
+    let repo = repository("0.3.99", 1);
+    let dir = repo.path();
+    std::fs::write(dir.join("Cargo.toml"), cargo_toml("0.4.0")).unwrap();
+    assert_eq!(ok(dir, "sh", &["scripts/version.sh", "build"]), "0.3.99");
+    assert!(!run(dir, "sh", &["scripts/version.sh", "release"]).status.success());
+    assert!(!check_release(dir, "0.4.0").status.success());
+
+    ok(dir, "git", &["commit", "-q", "-am", "the release"]);
+    assert_eq!(ok(dir, "sh", &["scripts/version.sh", "release"]), "0.4.0");
+    assert!(check_release(dir, "0.4.0").status.success());
 }
 
 #[test]

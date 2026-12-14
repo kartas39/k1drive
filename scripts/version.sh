@@ -1,6 +1,7 @@
 #!/bin/sh
 # The version a build carries. It lives in one place: `version` in
-# [workspace.package] of the root Cargo.toml, X.Y.Z. Between releases it is
+# [workspace.package] of the root Cargo.toml, X.Y.Z, as HEAD has it: a build
+# packages HEAD, never uncommitted changes. Between releases it is
 # X.Y.99, the development version of main; a release's pull request sets the
 # release's version. Every build carries it as it is, with no suffix. Used by
 # scripts/build-rpm.sh, scripts/build-deb.sh and by the release workflow
@@ -15,11 +16,11 @@
 # Or sourced (`. scripts/version.sh`), for the functions alone. Each takes the
 # repository's root as its first argument.
 
-# The version in [workspace.package] of Cargo.toml; fails unless it is X.Y.Z.
+# The version in [workspace.package] of HEAD's Cargo.toml; fails unless it is X.Y.Z.
 konedrive_file_version() {
-    kv_file=$(sed -n '/^\[workspace\.package\]$/,/^\[/s/^version = "\(.*\)"$/\1/p' "$1/Cargo.toml" | head -n 1)
+    kv_file=$(git -C "$1" show HEAD:Cargo.toml | sed -n '/^\[workspace\.package\]$/,/^\[/s/^version = "\(.*\)"$/\1/p' | head -n 1)
     if ! echo "$kv_file" | grep -qx '[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*'; then
-        echo "no X.Y.Z version in [workspace.package] of $1/Cargo.toml (found '$kv_file')" >&2
+        echo "no X.Y.Z version in [workspace.package] of HEAD's Cargo.toml in $1 (found '$kv_file')" >&2
         return 1
     fi
     echo "$kv_file"

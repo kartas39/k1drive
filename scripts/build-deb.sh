@@ -21,8 +21,8 @@
 # is downloaded by the skia-bindings crate); for konedrive-kde cmake, extra-cmake-modules and the
 # headers of Qt 6 and of KIO, KCoreAddons and KI18n.
 #
-# The version: Cargo.toml's as it is (scripts/version.sh), such as 0.3.99 between releases, with
-# Debian's revision -1: X.Y.Z-1. Uncommitted changes are not packaged.
+# The version: HEAD's Cargo.toml's as it is (scripts/version.sh), such as 0.3.99 between releases,
+# with Debian's revision -1: X.Y.Z-1. Uncommitted changes are not packaged.
 set -eu
 # What the package installs is readable by everyone, whatever the caller's umask; dpkg-deb also
 # refuses a DEBIAN directory that is not.
