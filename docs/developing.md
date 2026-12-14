@@ -203,8 +203,9 @@ The daemon sends codes. What a code means to a person is written once, in
 2. **Its words:** an entry in `src/reasons.rs`, `src/waits.rs`, `src/skipped.rs`, `src/files.rs`
    or `src/menu.rs` of `konedrive-text`: one sentence, as the window or the plugin shows it. The
    crate's tests fail until the code has an entry; an entry may say that the code has no sentence.
-3. **The generated C++**, when `src/files.rs` or `src/menu.rs` changed: write it again and commit
-   it. Never edit `dolphin/src/generated/` by hand. CI fails when it differs from the catalogue.
+3. **The generated C++**, when `src/files.rs`, `src/menu.rs` or `src/service.rs` changed: write it
+   again and commit it. Never edit `dolphin/src/generated/` by hand. CI fails when it differs from
+   the catalogue.
 
 A refusal whose sentence needs more than its name (the path it is about, why) gets it as a value
 (`RefusalValues`, [design/desktop.md](design/desktop.md) §2.4): the daemon puts it there in
