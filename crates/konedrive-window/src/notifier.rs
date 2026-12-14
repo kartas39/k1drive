@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use konedrive_dbus::rows::Event;
+use konedrive_reason::Reason;
 use zbus::zvariant::OwnedObjectPath;
 
 use crate::account_list::AccountList;
@@ -155,7 +156,7 @@ pub fn of_event(event: &Event) -> Option<Notice> {
                 format!("{name} changed in OneDrive but could not be updated here: {detail}"),
                 "",
             ),
-            Failure::Upload if detail == "quota-exceeded" => Notice::new(
+            Failure::Upload if Reason::parse(detail) == Reason::Quota => Notice::new(
                 "uploadFailed",
                 "cantUpload",
                 "OneDrive is full",

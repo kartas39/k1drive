@@ -140,10 +140,11 @@ What a code means to a person is written once, in English, in the crate `konedri
 | `files` | `Refusal`, for each file operation |
 | `menu` | `Files.Menu`'s `free-up-why` |
 
-The window and `konedrivectl` read the catalogue directly. The Dolphin plugin uses C++ generated
-from it (`dolphin/src/generated/`), each sentence inside `i18nc` for KDE's translators. The
-generated files are in git, so the C++ build needs no cargo. A new code without words fails the
-tests. The steps are in `docs/developing.md`, "A new reason or refusal".
+The window and `konedrivectl` read the catalogue directly, and decide by a reason or its group
+(`NotUploadedSummary()`) as `konedrive-reason`'s types, never by their spelling. The Dolphin plugin
+uses C++ generated from it (`dolphin/src/generated/`), each sentence inside `i18nc` for KDE's
+translators. The generated files are in git, so the C++ build needs no cargo. A new code without
+words fails the tests. The steps are in `docs/developing.md`, "A new reason or refusal".
 
 ## 3. The command line
 

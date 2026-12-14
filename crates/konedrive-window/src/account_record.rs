@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use konedrive_dbus::overall::{Reason, State};
 use konedrive_dbus::rows::{Conflict, Event, KeptBackFiles, KeptBackReason, Transfer};
+use konedrive_reason::Group;
 use zbus::zvariant::OwnedObjectPath;
 
 use crate::account_connection::{AccountCall, AccountEvent, CallError, UnsentPurpose, ACTIVITY_ROWS, SYNC_INTERFACES};
@@ -636,7 +637,7 @@ impl AccountRecord {
                     self.not_uploaded.files.retain(|reason, _| reasons.contains(reason.as_str()));
                     self.not_uploaded.blocked_bytes = summary
                         .iter()
-                        .filter(|row| row.group == "one-action" || row.group == "per-file")
+                        .filter(|row| matches!(Group::parse(&row.group), Some(Group::OneAction | Group::PerFile)))
                         .map(|row| row.bytes)
                         .sum();
                     self.not_uploaded.summary = summary;

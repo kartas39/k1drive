@@ -3,6 +3,7 @@
 
 use konedrive_dbus::overall::Reason;
 use konedrive_dbus::rows::Event;
+use konedrive_reason::Group;
 use konedrive_text::Client;
 use slint::SharedString;
 
@@ -267,7 +268,7 @@ pub fn waiting_lines(record: Option<&AccountRecord>) -> Vec<SharedString> {
         .not_uploaded
         .summary
         .iter()
-        .filter(|row| row.group == "waiting")
+        .filter(|row| Group::parse(&row.group) == Some(Group::Waiting))
         .map(|row| {
             let why = upload_reason_text(&row.reason);
             if row.count == 1 { format!("1 waits: {why}") } else { format!("{} wait: {why}", row.count) }.into()
