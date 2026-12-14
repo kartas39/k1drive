@@ -17,7 +17,7 @@ use super::folder::{Standing, Sync, Why};
 use super::SyncService;
 use crate::account::state::{AccountSnapshot, SignInState, WritesRefusal};
 use crate::account::{HeldUnsentChanges, AccountFolder};
-use crate::config::Mode;
+use crate::config::{Mode, WriteStanding};
 use crate::sync_parts::sending_holds::SendingHold;
 use crate::sync_parts::sync_plan_wake::WakeCause;
 use crate::sync_parts::running_steps::StepClass;
@@ -111,10 +111,24 @@ pub(crate) struct AccountHolds {
 /// (`crate::account::mode::decide_writes_refusal`). The folder's own trouble
 /// (`cycle.sync_trouble`) is no part of it: a cycle that fails for another account's
 /// drive tells the account (`drive_seen`), and the refusal follows from the snapshot.
-/// One function for the start (`StandingSendingHolds::is_signed_out`, `writes_refusal`)
-/// and for every later change ([`watch_account`]).
+/// One function for the start ([`decide_start_holds`]) and for every later change
+/// ([`watch_account`]).
 pub fn decide_account_holds(snapshot: &AccountSnapshot) -> AccountHolds {
     AccountHolds { is_signed_out: snapshot.state != SignInState::SignedIn, writes_refusal: snapshot.writes_refusal.clone() }
+}
+
+/// What of the account holds the sending of a sync that starts now
+/// (`StandingSendingHolds::is_signed_out`, `writes_refusal`): [`decide_account_holds`] of
+/// `snapshot`, and while `config.toml` cannot be read at the start (`standing` is `None`:
+/// `ConfigStore::write_standing`), the refusal `ConfigUnreadable` in place of the account's,
+/// whatever the account last said. The start fails closed; it decides nothing else of why the
+/// account may not write. Pure.
+pub fn decide_start_holds(snapshot: &AccountSnapshot, standing: Option<&WriteStanding>) -> AccountHolds {
+    let holds = decide_account_holds(snapshot);
+    match standing {
+        Some(_) => holds,
+        None => AccountHolds { writes_refusal: Some(WritesRefusal::ConfigUnreadable), ..holds },
+    }
 }
 
 impl SyncService {

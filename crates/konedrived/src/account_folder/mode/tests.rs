@@ -37,6 +37,28 @@ fn what_of_the_account_holds_the_sending_is_its_sign_in_and_its_own_refusal() {
     }
 }
 
+/// A sync that starts takes the account's holds while `config.toml` can be read, and fails
+/// closed while it cannot: `ConfigUnreadable` in place of whatever the account last said, its
+/// sign-in kept.
+#[test]
+fn a_start_takes_the_accounts_holds_and_fails_closed_while_config_toml_cannot_be_read() {
+    let snapshot = |state: SignInState, refusal: Option<WritesRefusal>| AccountSnapshot { state, writes_refusal: refusal, ..AccountSnapshot::default() };
+    let readable = WriteStanding { mode: Mode::ReadWrite, recorded_drive: crate::config::DriveId::new("d1") };
+    let unreadable = Some(WritesRefusal::ConfigUnreadable);
+    // (the snapshot, `config.toml` at the start, signed out, the refusal)
+    let cases = [
+        (snapshot(SignInState::SignedIn, None), Some(&readable), false, None),
+        (snapshot(SignInState::SignedIn, Some(WritesRefusal::SignInToWrite)), Some(&readable), false, Some(WritesRefusal::SignInToWrite)),
+        (snapshot(SignInState::SignedIn, None), None, false, unreadable.clone()),
+        (snapshot(SignInState::SignedIn, Some(WritesRefusal::DriveNotSeen)), None, false, unreadable.clone()),
+        (snapshot(SignInState::SignedOut, None), None, true, unreadable.clone()),
+    ];
+    for (snapshot, standing, is_signed_out, refusal) in cases {
+        let holds = decide_start_holds(&snapshot, standing);
+        assert_eq!(holds, AccountHolds { is_signed_out, writes_refusal: refusal }, "{:?} {:?} {standing:?}", snapshot.state, snapshot.writes_refusal);
+    }
+}
+
 /// The account switches to read-only while the folder's sync does not run but its mount is
 /// still served: the folder takes the mode, the kept mount takes no change from then on,
 /// and what is unsent is counted and stays.

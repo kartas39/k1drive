@@ -42,9 +42,9 @@ For the folder, the mode is two facts with one owner each:
 The hold `WritesNotAllowed` stands while a read-write account cannot write after all, with the
 account's own reason (`AccountSnapshot::writes_refusal`, [accounts.md](accounts.md) §10):
 `account_folder/mode.rs` (`decide_account_holds`) takes it and does not decide it again. The
-folder's start first asks the account to work its mode out again, so `config.toml` is read as it
-is then; if that fails, the start holds the sending as for a file that cannot be read. After
-that the folder takes the account's answer at each change of its state, as it takes the mode.
+folder's start also reads `config.toml`, only to fail closed: a file that cannot be read then
+holds the sending with `ConfigUnreadable`, whatever the account last said. After that the folder
+takes the account's answer at each change of its state, as it takes the mode.
 
 Why: a read-only client cannot damage the copy in OneDrive, and the token enforces it, not only the
 code.

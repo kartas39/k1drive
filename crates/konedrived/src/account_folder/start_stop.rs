@@ -5,9 +5,8 @@ use std::sync::Arc;
 
 use konedrive_tree::StoreOrigin;
 
-use crate::account::state::WritesRefusal;
 use crate::account_folder::folder::{Down, Is, Standing, Stopped, Sync, SyncChange, TakeDownTry, Why};
-use crate::account_folder::mode::decide_account_holds;
+use crate::account_folder::mode::decide_start_holds;
 use crate::account_folder::pause::decide_paused_until;
 use crate::account_folder::take_down::decide_retry_wait;
 use crate::account_folder::{SyncError, SyncService};
@@ -42,19 +41,12 @@ impl SyncService {
             let why = format!("{} shows OneDrive, but no drive is configured; it is not synced", root.path.display());
             return self.refuse_start(stopped, StartRefusal::Mount(why), &root);
         };
-        // What stands of the account now: its sign-in and whether it may write, by the function the watcher of the
-        // account sets them by afterwards. The account works its mode out again first, from `config.toml` as it is
-        // now (read off the runtime): a file that cannot be read since holds the sending from the start.
-        let account = Arc::clone(&self.wiring.account);
-        let rechecked = tokio::task::spawn_blocking(move || account.recheck_mode()).await;
+        // What stands of the account now: its sign-in and whether it may write, by the account's answer, which the
+        // watcher of the account sets afterwards; `config.toml` is read off the runtime, only to fail closed.
         let snapshot = self.wiring.account.snapshot();
-        let mut account_holds = decide_account_holds(&snapshot);
-        // Not worked out again: the sending is held as for a `config.toml` that cannot be read (fail closed), until the
-        // account's next change says otherwise.
-        if let Err(error) = rechecked {
-            tracing::warn!("the task working the account's mode out again failed; the folder sends nothing until the account says it may: {error}");
-            account_holds.writes_refusal.get_or_insert(WritesRefusal::ConfigUnreadable);
-        }
+        let persist = self.wiring.persist.clone();
+        let standing = tokio::task::spawn_blocking(move || persist.store.write_standing(&persist.account)).await.ok().flatten();
+        let account_holds = decide_start_holds(&snapshot, standing.as_ref());
         let standing_holds = StandingSendingHolds {
             paused_until: decide_paused_until(self.running.stop()),
             is_signed_out: account_holds.is_signed_out,

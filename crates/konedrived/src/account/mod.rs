@@ -189,10 +189,8 @@ pub trait FolderAccount: Send + Sync {
     fn changes(&self) -> tokio::sync::watch::Receiver<state::AccountSnapshot>;
     /// The account's one quota, which the uploads' space check reads and adjusts.
     fn quota(&self) -> Quota;
-    /// Works the account's mode out again, from `config.toml` as it is now: the folder's
-    /// start asks it before it takes whether the account may write
-    /// (`AccountSnapshot::writes_refusal`), so that a file that cannot be read since holds
-    /// the sending from the start.
+    /// Works the account's mode out again: the folder found that the account may not
+    /// write, before anything on the account's side saw why.
     fn recheck_mode(&self);
     /// The folder's cycle saw the account's token reach `drive`, which is not the drive
     /// the folder was listed from.
@@ -450,8 +448,8 @@ impl AccountService {
     /// `AccountSnapshot::writes_refusal`, which the folder holds its sending with, and said in
     /// `LastError` while the account is signed in.
     ///
-    /// Called whenever one of them may have changed, and at the start of the account's
-    /// folder ([`FolderAccount::recheck_mode`]). The folder follows
+    /// Called whenever one of them may have changed, the folder finding that the
+    /// account may not write included ([`FolderAccount::recheck_mode`]). The folder follows
     /// `Mode` (`crate::account_folder::mode::watch_account`).
     fn recompute_mode(&self) {
         self.update_with_mode(|_| {});
