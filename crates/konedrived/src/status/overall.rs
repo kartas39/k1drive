@@ -83,8 +83,10 @@ pub fn reason(sign_in: SignInState, s: &SyncSnapshot, downloads: usize) -> Reaso
 /// and trouble included. `None` while the folder does not run: signing in, signed out, no
 /// folder, starting, stopped.
 pub fn sync_reason(sign_in: SignInState, s: &SyncSnapshot, downloads: usize) -> Option<Reason> {
-    let runs = !matches!(reason(sign_in, s, downloads), Reason::SigningIn | Reason::SignedOut | Reason::NoFolder | Reason::Starting | Reason::Stopped);
-    runs.then(|| decide_sync_reason(s, downloads))
+    match reason(sign_in, s, downloads) {
+        Reason::SigningIn | Reason::SignedOut | Reason::NoFolder | Reason::Starting | Reason::Stopped => None,
+        _ => Some(decide_sync_reason(s, downloads)),
+    }
 }
 
 /// What the sync of a folder that runs is doing: the first rule that holds decides, in the
