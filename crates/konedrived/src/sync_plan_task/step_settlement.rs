@@ -321,7 +321,10 @@ pub(crate) fn decide_step_settlement(step: &SyncStep, outcome: &StepOutcome, tri
 ///   failed; a failed try for a reason that passes by itself retried; nothing kept (a failed
 ///   undo) stopped. The settlement, not the outcome, as a step from a row that is not unsent
 ///   keeps a refusal as a failed try of the task's, of the same reason.
-pub(crate) fn decide_upload_outcome(outcome: &StepOutcome, settlement: &StepSettlement) -> (TransferOutcome, Option<Reason>) {
+/// - A refusal the store could not keep (`is_memory_unwritten`, the item among
+///   `SettlementsWritten::unwritten_items`) is kept as a try of the task's, `Reason::Store`
+///   ([`keep_unwritten_tries`]): retried.
+pub(crate) fn decide_upload_outcome(outcome: &StepOutcome, settlement: &StepSettlement, is_memory_unwritten: bool) -> (TransferOutcome, Option<Reason>) {
     match outcome {
         StepOutcome::Written { .. } => return (TransferOutcome::Done, None),
         StepOutcome::NotRun(StepObstacle::OpenForWriting) => return (TransferOutcome::Retry, Some(Reason::OpenForWriting)),
@@ -334,6 +337,7 @@ pub(crate) fn decide_upload_outcome(outcome: &StepOutcome, settlement: &StepSett
     }
     let kept = settlement.memory.iter().find_map(|write| match write {
         MemoryWrite::FailedTry { reason, .. } => Some(reason.clone()),
+        MemoryWrite::Refusal(_) | MemoryWrite::SpaceRefusal(_) if is_memory_unwritten => Some(Reason::Store),
         MemoryWrite::Refusal(refusal) => Some(refusal.reason.clone()),
         MemoryWrite::SpaceRefusal(SpaceRefusal { content, free_space }) => Some(Reason::TooBig(Some((content.size(), *free_space)))),
         MemoryWrite::TakenName(_) => None,

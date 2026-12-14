@@ -235,11 +235,20 @@ fn an_upload_ends_by_what_came_of_its_step_case_by_case() {
     for (outcome, ended, reason) in cases {
         for step in [send_content(unsent(2, 7)), send_content(not_unsent(2))] {
             let settled = decide_step_settlement(&step, &outcome, 0, NOW);
-            assert_eq!(decide_upload_outcome(&outcome, &settled), (ended, reason.clone()), "{outcome:?} of {step:?}");
+            assert_eq!(decide_upload_outcome(&outcome, &settled, false), (ended, reason.clone()), "{outcome:?} of {step:?}");
         }
     }
     // Too big for the space OneDrive has left: kept by the store of an unsent row, with the sizes.
     let too_big = StepOutcome::Refused(StepRefusal::NoSpace { free_space: Some(1) });
     let settled = decide_step_settlement(&send_content(unsent(2, 7)), &too_big, 0, NOW);
-    assert_eq!(decide_upload_outcome(&too_big, &settled), (Failed, Some(Reason::TooBig(Some((3, 1))))));
+    assert_eq!(decide_upload_outcome(&too_big, &settled, false), (Failed, Some(Reason::TooBig(Some((3, 1))))));
+    // A refusal the store could not keep is a try of the task's: retried. A failed try kept
+    // by the task instead waits as it would have.
+    assert_eq!(decide_upload_outcome(&too_big, &settled, true), (Retry, Some(Reason::Store)));
+    let refused = StepOutcome::Refused(StepRefusal::Forbidden);
+    let settled = decide_step_settlement(&send_content(unsent(2, 7)), &refused, 0, NOW);
+    assert_eq!(decide_upload_outcome(&refused, &settled, true), (Retry, Some(Reason::Store)));
+    let locked = StepOutcome::Refused(StepRefusal::Locked);
+    let settled = decide_step_settlement(&send_content(unsent(2, 7)), &locked, 0, NOW);
+    assert_eq!(decide_upload_outcome(&locked, &settled, true), (Retry, Some(Reason::Locked)));
 }
