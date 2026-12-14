@@ -219,6 +219,8 @@ pub(crate) struct Parts {
     /// Read by this crate's tests alone.
     #[cfg(test)]
     pub(crate) account: Arc<Account>,
+    #[cfg(test)]
+    pub(crate) persist: Persist,
     /// The directory of a `config.toml` made for the service, kept as long as its parts.
     _config: Option<Arc<tempfile::TempDir>>,
 }
@@ -309,7 +311,7 @@ impl Builder {
         let mut wiring = Wiring {
             onedrive: self.onedrive,
             sources: Arc::clone(&sources) as Arc<dyn wiring::Sources>,
-            ..Wiring::new(Arc::clone(&registry), Arc::clone(&account) as Arc<dyn FolderAccount>, persist)
+            ..Wiring::new(Arc::clone(&registry), Arc::clone(&account) as Arc<dyn FolderAccount>, persist.clone())
         };
         if let Some(baloo) = self.baloo {
             wiring.baloo = baloo;
@@ -326,6 +328,8 @@ impl Builder {
         let parts = Parts {
             #[cfg(test)]
             account,
+            #[cfg(test)]
+            persist,
             _config: config,
         };
         let mut made = MADE.lock().unwrap();

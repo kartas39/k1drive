@@ -164,10 +164,10 @@ pub(crate) struct StandingSendingHolds {
     pub(crate) paused_until: Option<Option<i64>>,
     pub(crate) is_signed_out: bool,
     /// Why the account may not write to OneDrive now, as the account says it; `None` when
-    /// it may. As `SendingHolds::set_writes_refusal` takes it. Decided by the owner with the
-    /// account's own rule, from `config.toml` read when the start begins and the account's
-    /// snapshot (`account_folder::mode::decide_start_holds`); its watcher of the account
-    /// takes the account's answer afterwards.
+    /// it may. As `SendingHolds::set_writes_refusal` takes it. Computed by the owner with
+    /// the same function its watcher of the account sets it by afterwards
+    /// (`account_folder::mode::decide_account_holds`), from the account's snapshot read
+    /// when the start begins.
     pub(crate) writes_refusal: Option<WritesRefusal>,
 }
 

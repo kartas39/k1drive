@@ -47,8 +47,8 @@ pub(crate) enum SendingHold {
     Stopping,
     /// The account is signed out.
     SignedOut,
-    /// The account may not write to OneDrive: why, as the account says it
-    /// (`AccountSnapshot::writes_refusal`).
+    /// The account may not write to OneDrive: why, by the account's own rule
+    /// (`account::mode::decide_writes_refusal`).
     WritesNotAllowed { reason: WritesRefusal },
     /// The folder is read-only: what is unsent stays here, not sent and not lost, and is
     /// sent when the folder is read-write again. Set by a switch to read-only
@@ -212,12 +212,13 @@ impl SendingHolds {
         self.change(|holds| holds.is_signed_out = is_signed_out);
     }
 
-    /// Why the account may not write to OneDrive now, or none, as the account says it
-    /// (`AccountSnapshot::writes_refusal`, decided by `account::mode::decide_writes_refusal`:
-    /// `config.toml` cannot be read or records no drive, the token reaches another drive
-    /// than the recorded one, the sign-in grants no writes, the drive is not seen yet).
-    /// Called by the owner's watcher of the account (`account_folder::mode::watch_account`)
-    /// at every change of the account's state; what stands at the start is given with the start
+    /// Why the account may not write to OneDrive now, or none
+    /// (`account_folder::mode::decide_account_holds`, by the account's own rule
+    /// `account::mode::decide_writes_refusal`: `config.toml` cannot be read or records no
+    /// drive, the token reaches another drive than the recorded one, the sign-in grants no
+    /// writes, the drive is not seen yet). Called by the owner's watcher of the account
+    /// (`account_folder::mode::watch_account`) whenever what that function answers
+    /// changed; what stands at the start is given with the start
     /// (`StandingSendingHolds::writes_refusal`). That the folder is read-only is NOT
     /// given here: that is a hold of its own
     /// ([`set_folder_read_only`](Self::set_folder_read_only)), with another setter.

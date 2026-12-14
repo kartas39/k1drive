@@ -6,7 +6,7 @@ use std::sync::Arc;
 use konedrive_tree::StoreOrigin;
 
 use crate::account_folder::folder::{Down, Is, Standing, Stopped, Sync, SyncChange, TakeDownTry, Why};
-use crate::account_folder::mode::decide_start_holds;
+use crate::account_folder::mode::decide_account_holds;
 use crate::account_folder::pause::decide_paused_until;
 use crate::account_folder::take_down::decide_retry_wait;
 use crate::account_folder::{SyncError, SyncService};
@@ -41,12 +41,12 @@ impl SyncService {
             let why = format!("{} shows OneDrive, but no drive is configured; it is not synced", root.path.display());
             return self.refuse_start(stopped, StartRefusal::Mount(why), &root);
         };
-        // What stands of the account now: its sign-in, and whether it may write by the account's own rule with
-        // `config.toml` as it is now, read off the runtime; the watcher of the account takes the account's answer afterwards.
+        // What stands of the account now: its sign-in and whether it may write, by the function the watcher of the
+        // account sets them by afterwards; `config.toml` is read off the runtime.
         let snapshot = self.wiring.account.snapshot();
         let persist = self.wiring.persist.clone();
         let standing = tokio::task::spawn_blocking(move || persist.store.write_standing(&persist.account)).await.ok().flatten();
-        let account_holds = decide_start_holds(&snapshot, standing.as_ref());
+        let account_holds = decide_account_holds(&snapshot, standing.as_ref());
         let standing_holds = StandingSendingHolds {
             paused_until: decide_paused_until(self.running.stop()),
             is_signed_out: account_holds.is_signed_out,

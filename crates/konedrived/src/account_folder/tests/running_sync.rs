@@ -8,7 +8,7 @@ use crate::account_folder::folder::{Sync, SyncView, Why};
 use crate::account_folder::staged_folder::{end_running_sync, make_service_with_drive, read_sync, stage_running_sync};
 use crate::account_folder::testing::parts;
 use crate::conditions::running::Clock;
-use crate::config::Mode;
+use crate::config::{ConfigError, Mode};
 use crate::mount::item_fixture::ItemFixture;
 use crate::sync_parts::running_steps::{RunningStep, StepClass};
 use crate::sync_parts::sending_holds::SendingHold;
@@ -120,7 +120,15 @@ fn the_accounts_state_sets_and_ends_the_holds_of_a_running_sync() {
         let made = parts(&service);
         let holds = service.view().sending_holds.expect("the sync runs");
         let shown = || holds.find(clock.now());
-        // A read-write account of drive d1, as its state says.
+        // A read-write account of drive d1, as `config.toml` and its state say.
+        made.persist.store.record_drive(&made.persist.account, &crate::config::DriveId::new("d1").unwrap()).unwrap();
+        made.persist
+            .store
+            .update_account(&made.persist.account, |account| {
+                account.mode = Mode::ReadWrite;
+                Ok::<_, ConfigError>(())
+            })
+            .unwrap();
         let read_write = AccountSnapshot { state: SignInState::SignedIn, mode: Mode::ReadWrite, granted_scopes: "Files.ReadWrite".into(), live_drive: "d1".into(), ..AccountSnapshot::default() };
         made.account.state().update(|s| *s = read_write.clone());
         service.follow_account(&read_write).await;
@@ -136,9 +144,8 @@ fn the_accounts_state_sets_and_ends_the_holds_of_a_running_sync() {
         service.follow_account(&read_write).await;
         assert!(!matches!(shown(), Some(SendingHold::SignedOut)), "the sign-in ended the hold: {:?}", shown());
 
-        // The token was seen to reach another drive: the account may not write, and the folder says the account's why.
-        let refusal = WritesRefusal::DriveMismatch { live: "d9".into(), recorded: "d1".into() };
-        let other_drive = AccountSnapshot { live_drive: "d9".into(), writes_refusal: Some(refusal), ..read_write.clone() };
+        // The token was seen to reach another drive: the account may not write, and the folder says why.
+        let other_drive = AccountSnapshot { live_drive: "d9".into(), ..read_write.clone() };
         made.account.state().update(|s| *s = other_drive.clone());
         service.follow_account(&other_drive).await;
         assert!(matches!(shown(), Some(SendingHold::WritesNotAllowed { reason: WritesRefusal::DriveMismatch { live, .. } }) if live == "d9"), "{:?}", shown());

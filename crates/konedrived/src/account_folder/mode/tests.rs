@@ -11,63 +11,37 @@ use crate::mount::item_fixture::ItemFixture;
 use crate::sync_parts::running_steps::RunningStep;
 
 /// What of the account holds the folder's sending: signed out for any state but signed in,
-/// and the refusal the account says, as it is, whatever else the snapshot holds: the folder
-/// does not decide again why the account may not write.
+/// and why it may not write by the account's own rule, with `config.toml` as the folder reads
+/// it and the grant and drive of the account's state. A hand edit since the account last
+/// looked counts, and a file that cannot be read fails closed.
 #[test]
-fn what_of_the_account_holds_the_sending_is_its_sign_in_and_its_own_refusal() {
-    let refused = |state: SignInState, refusal: Option<WritesRefusal>| AccountSnapshot {
-        state,
-        // A token for the recorded drive that can write: the account's refusal is taken, not this.
-        granted_scopes: "Files.ReadWrite User.Read offline_access".into(),
-        live_drive: "D1".into(),
-        writes_refusal: refusal,
-        ..AccountSnapshot::default()
-    };
-    // (the snapshot, signed out, the refusal)
-    let cases = [
-        (refused(SignInState::SignedIn, None), false, None),
-        (refused(SignInState::SignedOut, None), true, None),
-        (refused(SignInState::SigningIn, None), true, None),
-        (refused(SignInState::SignedIn, Some(WritesRefusal::SignInToWrite)), false, Some(WritesRefusal::SignInToWrite)),
-        (refused(SignInState::SignedOut, Some(WritesRefusal::ConfigUnreadable)), true, Some(WritesRefusal::ConfigUnreadable)),
-    ];
-    for (snapshot, is_signed_out, refusal) in cases {
-        let holds = decide_account_holds(&snapshot);
-        assert_eq!(holds, AccountHolds { is_signed_out, writes_refusal: refusal }, "{:?} {:?}", snapshot.state, snapshot.writes_refusal);
-    }
-}
-
-/// A sync that starts is held by the account's own decision made with `config.toml` as the
-/// start reads it, and the grant and drive of the account's state: a hand edit since the account
-/// last looked holds it, whatever the state's refusal says, and a file that cannot be read fails
-/// closed. Signed out as the state says.
-#[test]
-fn a_start_decides_by_the_accounts_rule_with_config_toml_as_it_is_then() {
-    // A read-write account of drive d1 that may write, as its state last said.
+fn what_of_the_account_holds_the_sending_is_its_sign_in_and_the_accounts_rule() {
+    // A read-write account of drive d1 that may write, as its state says.
     let state = |sign_in: SignInState| AccountSnapshot {
         state: sign_in,
         granted_scopes: "Files.ReadWrite User.Read offline_access".into(),
         live_drive: "d1".into(),
-        writes_refusal: None,
         ..AccountSnapshot::default()
     };
     let standing = |mode: Mode, drive: Option<&str>| WriteStanding { mode, recorded_drive: drive.and_then(crate::config::DriveId::new) };
     let (read_write, no_drive, other_drive, read_only) =
         (standing(Mode::ReadWrite, Some("d1")), standing(Mode::ReadWrite, None), standing(Mode::ReadWrite, Some("d2")), standing(Mode::ReadOnly, None));
-    // (the state, `config.toml` at the start, signed out, the refusal)
+    let not_seen_without_writes = AccountSnapshot { granted_scopes: "Files.Read User.Read offline_access".into(), live_drive: String::new(), ..state(SignInState::SignedIn) };
+    // (the state, `config.toml` as the folder reads it, signed out, the refusal)
     let cases = [
         (state(SignInState::SignedIn), Some(&read_write), false, None),
+        (state(SignInState::SignedOut), Some(&read_write), true, None),
+        (state(SignInState::SigningIn), Some(&read_write), true, None),
         (state(SignInState::SignedIn), Some(&read_only), false, None),
         (state(SignInState::SignedIn), Some(&no_drive), false, Some(WritesRefusal::NoDriveRecorded)),
         (state(SignInState::SignedIn), Some(&other_drive), false, Some(WritesRefusal::DriveMismatch { live: "d1".into(), recorded: "d2".into() })),
         (state(SignInState::SignedIn), None, false, Some(WritesRefusal::ConfigUnreadable)),
-        (state(SignInState::SignedOut), Some(&read_write), true, None),
-        // The state's refusal is the account's last look: the start looks again.
-        (AccountSnapshot { writes_refusal: Some(WritesRefusal::DriveNotSeen), ..state(SignInState::SignedIn) }, Some(&read_write), false, None),
+        // The account's order: a grant that cannot write is said before a drive not seen yet.
+        (not_seen_without_writes, Some(&read_write), false, Some(WritesRefusal::SignInToWrite)),
     ];
     for (snapshot, standing, is_signed_out, refusal) in cases {
-        let holds = decide_start_holds(&snapshot, standing);
-        assert_eq!(holds, AccountHolds { is_signed_out, writes_refusal: refusal }, "{:?} {standing:?}", snapshot.state);
+        let holds = decide_account_holds(&snapshot, standing);
+        assert_eq!(holds, AccountHolds { is_signed_out, writes_refusal: refusal }, "{:?} {:?} {:?} {standing:?}", snapshot.state, snapshot.granted_scopes, snapshot.live_drive);
     }
 }
 

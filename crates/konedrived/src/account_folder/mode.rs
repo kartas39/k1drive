@@ -99,36 +99,26 @@ async fn switch_kept_mount(mount: &crate::mount::ItemMount, mode: Mode) {
 pub(crate) struct AccountHolds {
     /// Nobody is signed in.
     pub(crate) is_signed_out: bool,
-    /// Why the account may not write to OneDrive now, as the account says it
-    /// (`AccountSnapshot::writes_refusal`); `None` when it may, and when it is read-only by
-    /// the user's choice (that is the folder's own hold, `SendingHold::FolderReadOnly`).
+    /// Why the account may not write to OneDrive now; `None` when it may, and when it is
+    /// read-only by the user's choice (that is the folder's own hold,
+    /// `SendingHold::FolderReadOnly`).
     pub(crate) writes_refusal: Option<WritesRefusal>,
 }
 
-/// What `snapshot`, the account's state, holds of the folder's sending. Pure.
-/// `is_signed_out` for any state but signed in. The refusal is the account's, as it is:
-/// the folder does not decide again why the account may not write
-/// (`crate::account::mode::decide_writes_refusal`). The folder's own trouble
-/// (`cycle.sync_trouble`) is no part of it: a cycle that fails for another account's
-/// drive tells the account (`drive_seen`), and the refusal follows from the snapshot.
-/// One function for the start ([`decide_start_holds`]) and for every later change
-/// ([`watch_account`]).
-pub fn decide_account_holds(snapshot: &AccountSnapshot) -> AccountHolds {
-    AccountHolds { is_signed_out: snapshot.state != SignInState::SignedIn, writes_refusal: snapshot.writes_refusal.clone() }
-}
-
-/// What of the account holds the sending of a sync that starts now
-/// (`StandingSendingHolds::is_signed_out`, `writes_refusal`), from `snapshot`, the account's
-/// state, and `standing`, what `config.toml` says of its mode and drive as the start reads it
-/// (`ConfigStore::write_standing`; `None` when it cannot be read). Pure. `is_signed_out` as
-/// [`decide_account_holds`] says it. The refusal is the account's own decision
-/// ([`decide_writes_refusal`]), made with the file as it is at the start and the grant and
-/// drive of `snapshot`: a hand edit since the account last looked holds the start, and a file
-/// that cannot be read fails closed. The account's state is not changed for it.
-pub fn decide_start_holds(snapshot: &AccountSnapshot, standing: Option<&WriteStanding>) -> AccountHolds {
+/// What `snapshot`, the account's state, and `standing`, what `config.toml` says of its
+/// mode and drive now (`ConfigStore::write_standing`; `None` when the file cannot be
+/// read), hold of the folder's sending. Pure. `is_signed_out` for any state but signed
+/// in. The refusal is the account's own rule ([`decide_writes_refusal`]: the one order of
+/// it, which `LastError` says too), applied to the file as the folder reads it and to the
+/// grant and drive of `snapshot`; the folder has no rule of its own. The folder's own
+/// trouble (`cycle.sync_trouble`) is no part of it: a cycle that fails for another
+/// account's drive tells the account (`drive_seen`), and the refusal follows from the
+/// snapshot. One function for the start (`StandingSendingHolds::is_signed_out`,
+/// `writes_refusal`) and for every later change ([`watch_account`]).
+pub fn decide_account_holds(snapshot: &AccountSnapshot, standing: Option<&WriteStanding>) -> AccountHolds {
     AccountHolds {
+        is_signed_out: snapshot.state != SignInState::SignedIn,
         writes_refusal: decide_writes_refusal(standing, &snapshot.granted_scopes, &snapshot.live_drive),
-        ..decide_account_holds(snapshot)
     }
 }
 
@@ -154,8 +144,10 @@ impl SyncService {
     pub(super) async fn follow_account(&self, snapshot: &AccountSnapshot) {
         // 1: the mode.
         self.follow_mode(snapshot.mode).await;
-        // 2: what of the account holds the sending of a running sync.
-        let holds = decide_account_holds(snapshot);
+        // 2: what of the account holds the sending of a running sync. `config.toml` is read off the runtime.
+        let persist = self.wiring.persist.clone();
+        let standing = tokio::task::spawn_blocking(move || persist.store.write_standing(&persist.account)).await.ok().flatten();
+        let holds = decide_account_holds(snapshot, standing.as_ref());
         let now = self.clock.now();
         // The handles of the running sync, taken under the folder's lock and used without it.
         let (signed_in_again, waits_for_drive) = {
@@ -178,14 +170,8 @@ impl SyncService {
         if let Some((store, sending_holds, poll)) = signed_in_again {
             crate::sync_tasks::stop_order::release_after_sign_in(&store, &sending_holds, &poll).await;
         }
-        // 3: a folder that waited for the account's drive, when one is named now. `config.toml` is read off the runtime.
-        let is_drive_named = waits_for_drive
-            && (!snapshot.live_drive.is_empty() || {
-                let persist = self.wiring.persist.clone();
-                let standing = tokio::task::spawn_blocking(move || persist.store.write_standing(&persist.account)).await.ok().flatten();
-                standing.is_some_and(|standing| standing.recorded_drive.is_some())
-            });
-        if is_drive_named {
+        // 3: a folder that waited for the account's drive, when one is named now.
+        if waits_for_drive && (!snapshot.live_drive.is_empty() || standing.is_some_and(|standing| standing.recorded_drive.is_some())) {
             let mut stopped = self.change().await;
             if matches!(stopped.folder().up().map(|up| &up.sync), Some(Sync::Stopped(Why::DriveNotKnown(_)))) && stopped.folder().standing == Standing::Active {
                 self.start_sync(&mut stopped).await;

@@ -446,10 +446,10 @@ The account's side (`account/mode.rs`):
   holds: `config.toml` cannot be read; it records no drive; the token reaches another drive
   (before the grant: signing in again cannot cure it); the token was not granted
   `Files.ReadWrite` (before the drive: a sign-in that grants writes sees the drive too); the
-  drive has not been seen yet. The account keeps the answer in its state
-  (`AccountSnapshot::writes_refusal`). `LastError` says it while the account is signed in, and
-  the folder holds its sending with it ([writes.md](writes.md) §2.1). A file that cannot be read
-  refuses any account (fail closed); `LastError` says so only of one it last read as read-write.
+  drive has not been seen yet. `LastError` says it while the account is signed in, and the
+  folder holds its sending by the same rule ([writes.md](writes.md) §2.1). A file that cannot be
+  read refuses any account (fail closed); `LastError` says so only of one it last read as
+  read-write.
   A read-only request answered with a token that can write is said in `LastError` too (F66), but
   it is no refusal: the account is read-only already.
 - **The scope.** Read-only asks for `Files.Read User.Read offline_access`, read-write for

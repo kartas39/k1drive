@@ -36,13 +36,6 @@ pub struct AccountSnapshot {
     /// for: `recompute_mode`'s alone to set and to take back. It stands in `LastError`
     /// where an error would, so one takes the other's place.
     pub mode_note: Option<ModeNote>,
-    /// Why the account may not write to OneDrive now, in any state of its sign-in;
-    /// `None` when it may, and when it is read-only by the user's choice
-    /// (`crate::account::mode::decide_writes_refusal`). `recompute_mode`'s alone to set,
-    /// with `mode`. Its folder holds what it sends with it
-    /// (`crate::account_folder::mode::decide_account_holds`); `LastError` says it through
-    /// `mode_note`, which an error may take the place of.
-    pub writes_refusal: Option<WritesRefusal>,
     /// The user asked for read-only while changes were unsent: the account is still
     /// read-write and sends them, and switches by itself when none is left
     /// (`AccountService::keep_read_only_wish`). `None` with no such wish, and once the
@@ -86,7 +79,6 @@ impl Default for AccountSnapshot {
             state: SignInState::SignedOut,
             trouble: None,
             mode_note: None,
-            writes_refusal: None,
             read_only_wish: None,
             registration: AppRegistration::KOneDrive,
             label: String::new(),

@@ -445,9 +445,9 @@ impl AccountService {
     ///   recorded drive is never trusted on its own);
     /// - its last token carrying `Files.ReadWrite`.
     ///
-    /// Which of them fails is `mode::decide_writes_refusal`'s alone to say: kept in
-    /// `AccountSnapshot::writes_refusal`, which the folder holds its sending with, and said in
-    /// `LastError` while the account is signed in.
+    /// Which of them fails is [`decide_writes_refusal`]'s to say, the one rule of it: said in
+    /// `LastError` while the account is signed in. The folder holds its sending by the same
+    /// rule, with `config.toml` as it reads it (`crate::account_folder::mode::decide_account_holds`).
     ///
     /// Called whenever one of them may have changed, the folder finding that the
     /// account may not write included ([`FolderAccount::recheck_mode`]). The folder follows
@@ -470,15 +470,15 @@ impl AccountService {
         let configured = standing.as_ref().map_or(Mode::ReadOnly, |standing| standing.mode);
         self.state.update(|s| {
             change(s);
-            s.writes_refusal = mode::decide_writes_refusal(standing.as_ref(), &s.granted_scopes, &s.live_drive);
-            s.mode = if configured == Mode::ReadWrite && s.writes_refusal.is_none() { Mode::ReadWrite } else { Mode::ReadOnly };
+            let refusal = decide_writes_refusal(standing.as_ref(), &s.granted_scopes, &s.live_drive);
+            s.mode = if configured == Mode::ReadWrite && refusal.is_none() { Mode::ReadWrite } else { Mode::ReadOnly };
             let signed_in = s.state == SignInState::SignedIn;
-            let why = match &s.writes_refusal {
+            let why = match refusal {
                 _ if !signed_in => None,
                 _ if !s.wider_grant.is_empty() => Some(ModeNote::WiderGrant(s.wider_grant.clone())),
                 // Said only of an account the file said was read-write when it could last be read.
                 Some(WritesRefusal::ConfigUnreadable) if !was_read_write => None,
-                refusal => refusal.clone().map(ModeNote::WritesRefused),
+                refusal => refusal.map(ModeNote::WritesRefused),
             };
             // The wish for read-only is said while it stands and the account is read-write: its count is left as it is
             // (`tell_unsent_count` writes it), 0 until the folder's first plan counted.
