@@ -786,15 +786,21 @@ impl FakeGoogleDrive {
     }
 
     pub fn client(&self) -> DriveApiClient {
-        let base = Url::parse(&format!("{}/", self.server.uri())).expect("the server's address");
-        DriveApiClient::new(base, Arc::new(StaticToken::new("T")), &HttpClient::direct())
-            .with_retry(RetryPolicy { attempts: 2, default_wait: Duration::from_millis(5), max_wait: Duration::from_millis(20) })
+        client_at(&self.server.uri())
     }
 
     /// The drive as the daemon reaches it: Google Drive's implementation over [`client`](Self::client).
     pub fn drive(&self) -> Arc<dyn konedrive_cloud::CloudDrive> {
         Arc::new(GoogleDrive::new(self.client()))
     }
+}
+
+/// The client of a fake Google Drive that listens at `address`, also one in another process
+/// (the VM suite's `fake-google-drive`): a fixed token, a short wait when asked to wait.
+pub fn client_at(address: &str) -> DriveApiClient {
+    let base = Url::parse(&format!("{address}/")).expect("the fake's address");
+    DriveApiClient::new(base, Arc::new(StaticToken::new("T")), &HttpClient::direct())
+        .with_retry(RetryPolicy { attempts: 2, default_wait: Duration::from_millis(5), max_wait: Duration::from_millis(20) })
 }
 
 #[cfg(test)]

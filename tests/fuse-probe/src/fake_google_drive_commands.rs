@@ -11,7 +11,8 @@
 //!
 //! What it was asked: `count <method> <fragment>`, `changes` (the requests that are not `GET`).
 //!
-//! How it answers: `cut <id> <bytes> <times>`, `delay <method> <fragment> <ms> <times>`,
+//! How it answers: `cut <id> <bytes> <times>`, `corrupt <id> <times>` (a download of the
+//! file's length whose bytes are not the file's), `delay <method> <fragment> <ms> <times>`,
 //! `throttle <method> <fragment> <pass> <seconds> <times>`, `lose <method> <fragment> <times>`,
 //! `limit <bytes>|unlimited` (the drive's storage limit), `outage on|off` (every request that
 //! is not a `GET` answered `500`).
@@ -99,6 +100,14 @@ impl FakeGoogleDriveCommands {
                 google.with(|drive| {
                     let start = drive.file(id).map(|file| file.content[..bytes.parse().unwrap()].to_vec()).unwrap_or_default();
                     drive.script("GET", &format!("files/{id}?alt=media"), ResponseTemplate::new(200).set_body_bytes(start), times.parse().unwrap());
+                });
+                String::new()
+            }
+            // The next `times` downloads of `id` give as many bytes as it has, each inverted.
+            ["corrupt", id, times] => {
+                google.with(|drive| {
+                    let wrong: Vec<u8> = drive.file(id).map(|file| file.content.iter().map(|byte| !byte).collect()).unwrap_or_default();
+                    drive.script("GET", &format!("files/{id}?alt=media"), ResponseTemplate::new(200).set_body_bytes(wrong), times.parse().unwrap());
                 });
                 String::new()
             }

@@ -199,9 +199,10 @@ ONLY="<scenario>" tests/fuse-probe/run.sh file_writes  # one scenario of a group
 tests/fuse-probe/run.sh kio_trash                      # by name only; needs Qt and KF 6 headers
 ```
 
-- **Groups:** `service`, `mounted_folder`, `file_writes`, `file_reads`, `daemon_restarts` and
-  `cli`. `service` prints the daemon's answers for a person and checks nothing. `cli` runs
-  `konedrivectl`'s tests of a mounted folder.
+- **Groups:** `service`, `mounted_folder`, `file_writes`, `file_reads`, `daemon_restarts`,
+  `google_drive` and `cli`. `service` prints the daemon's answers for a person and checks nothing.
+  `google_drive` runs Google Drive's own cases over a fake Google Drive (`fake-google-drive`); the
+  other groups run over the fake OneDrive. `cli` runs `konedrivectl`'s tests of a mounted folder.
 - **A failure:** the run fails when a scenario fails that `tests/fuse-probe/expected-to-fail.txt`
   does not name. `SERVICE_LOG=debug` sets the daemon's log level, and `EVIDENCE_LOG_LINES=400` how
   much of it a failed scenario prints.
