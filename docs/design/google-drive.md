@@ -14,8 +14,9 @@ assumed.
 ## 1. What a person sees
 
 - **Add Google Drive…** in the window, `konedrivectl account add --service google-drive`: with
-  the person's own OAuth client (its client ID and secret, [google-oauth-client.md]), and the mode,
-  read-only or read-write, as for OneDrive.
+  the person's own app registration (what Google's console calls an OAuth client: its client ID
+  and secret, [google-app-registration.md]), and the mode, read-only or read-write, as for
+  OneDrive.
 - A folder of **My Drive**: online-only files, pins, two-way sync, conflicts, thumbnails, Issues,
   as for OneDrive. Shared drives and "Shared with me" are not in it (§8).
 - **Google Docs, Sheets, Slides** and every other Google item that has no bytes are shown as a
@@ -28,7 +29,7 @@ assumed.
   Google Drive account, Microsoft's for OneDrive; and "Open in Google Drive" (§7.7).
 - Dolphin's "Version History…" is not offered for a Google Drive file yet (§14, decision 6).
 
-[google-oauth-client.md]: ../google-oauth-client.md
+[google-app-registration.md]: ../google-app-registration.md
 
 ## 2. The components
 
@@ -53,7 +54,7 @@ flowchart TB
 | Crate | Change |
 |---|---|
 | `konedrive-google-drive` | new: the implementation (§2.1) |
-| `konedrive-cloud` | `CloudService`, moved here from `konedrived` (§7.7); the new cases of §3.4; `CloudItemState::web_link_extension` (§5); `CloudDrive::request_item_id` and the id a new item is made with (§3.2) |
+| `konedrive-cloud` | `CloudService`, moved here from `konedrived` (§7.7); the new cases of §3.4; `QuotaState::Unlimited` and `Quota`'s restated rule (§3.5); `CloudItemState::web_link_extension` (§5); `CloudDrive::request_item_id` and the id a new item is made with (§3.2) |
 | `konedrive-oauth` | a client secret in the code exchange and the refresh; the service's own parameters of the authorization address (§4) |
 | `konedrive-tree` | store v35 (§7.1); names compared by the store's `NameRule` (§6.1); the duplicate number (§6.2); the shown name of a web link (§5.2) |
 | `konedrived` | `CloudService::GoogleDrive` in the dispatch; the sign-in by `SignInRule` (§4); the client secret in the secret store; the mount's refusals for a web link (§5.3); the steps' requested ids; the bus members of §7.4 |
@@ -85,7 +86,7 @@ MD5 comes from the RustCrypto crate `md-5` (MIT or Apache-2.0).
 |---|---|---|
 | `read_identity` | `GET about?fields=user` | display name and email |
 | `read_drive_id` | `GET files/root?fields=id` | the id of My Drive's root folder: the account's identity |
-| `read_quota` | `GET about?fields=storageQuota` | `limit` absent: no limit; Google gives no state, so `QuotaState` is not said |
+| `read_quota` | `GET about?fields=storageQuota` | §3.5 |
 | `read_changes` | `changes.list` from the cursor; a full listing is §3.1 | §3.1 |
 | `read_item` | `GET files/{id}` | a trashed item is `NotFound` |
 | `read_child` | `files.list`, `q` by parent and name | several: the one made first; read by no step of this service (§3.2) |
@@ -126,22 +127,40 @@ expire". A child may come before its parent; the store writes a page in any orde
    with the account and not shown (§8).
 4. The children of My Drive's folders, several folders a request (`'a' in parents or 'b' in
    parents …`), 1000 a page.
-5. `UpToDate` with the token of step 1, so what changed during the walk is read next.
+5. `NextPage` with the token of step 1. The full listing then reads the changes made during the
+   walk before it takes what it did not see (`FullListingSweeps` comes at an `UpToDate` of a full
+   listing), so an item moved during the walk into a folder already walked is not taken for gone.
+   `UpToDate` comes at the end of those changes, from `newStartPageToken`.
 
 A walk is not one query of every file: such a query also lists what others share with the account,
-which can be many times My Drive. It costs a request per 1000 folders, and per about 50 folders or
-1000 items after. The cursor of a page under way names the step, the token of step 1, the last
-folder finished and the page token. After a restart the walk lists the folders again (step 3,
-without giving them twice), then goes on from that folder.
+which can be many times My Drive. It costs a request per 1000 folders, and per batch of folders or
+1000 items after; how many folders one `q` may name is measured (§10). The cursor says whether it
+is the walk's or the feed's. The walk's names the step, the token of step 1 and the last batch of
+folders finished, and keeps no `files.list` page token: Google says such a token "is typically
+valid for several hours", and a stopped walk may resume the next day. After a restart the walk
+lists the folders again (step 3), then goes on from the start of the unfinished batch; what it
+gives again is the same version, written again.
+
+**A folder that comes back** from the trash, or into My Drive from outside it, comes as `Present`;
+its `Removed` had taken everything below it (`cloud_versions`). Whether the feed then names its
+children too is measured (§10). If it does not, `GoogleDrive` lists what is below each folder a
+page of changes gives, within the same `read_changes`: a folder made in Drive costs one empty
+request, a renamed one a walk of what is below it. That holds only if a folder is not in the feed
+at every change of a child, which is measured with it; if it is, this point goes back to the
+coordinator with the measurement.
 
 ### 3.2 Writes, and what the item must still be
 
-Google documents no conditional write (cloud-services.md §6.3). `precondition_read` reads `version`,
-`headRevisionId`, `trashed` and the parent just before each write that has a precondition, and
-answers `ItemChanged` when the item is not what the precondition says. `meets_precondition` is that
-same comparison, which a lost answer reads too:
+Google documents no conditional write (cloud-services.md §6.3). `precondition_read` reads the
+item just before each write that has a precondition, and answers `ItemChanged` when the item is
+not what the precondition says. `meets_precondition` is that same comparison, which a lost answer
+reads too:
 
-- **`WriteKind::Item`** (a move, a removal): the `ItemTag`, which is `version`.
+- **`WriteKind::Item`** (a move, a removal): the `ItemTag`, which `GoogleDrive` makes of what such
+  a write must still find: the name, the parent, `trashed` and `headRevisionId`. Not `version`:
+  Google says it "reflects every change made to the file on the server, even those not visible to
+  the user", and a rise the feed never brings would leave the row's tag stale for good, every move
+  or removal of the item then answered `ItemChanged`.
 - **`WriteKind::Content`**: the `ContentTag`, which is `headRevisionId`, of the cloud version, else
   of the synced version, else the `ItemTag`. A rename in Drive does not hold such an upload back,
   as OneDrive's content tag does not.
@@ -157,7 +176,10 @@ The step records the id with its request (`request_records`) or with its upload 
 then makes the item with it (`make_directory`, and `UploadTarget::NewFile` both carry it). A lost
 answer is then read by that id: there, as asked, it went through; not there, it did not. So a
 lost answer never takes another item of the same name for the step's own, which under
-`NameRule::NotUnique` it could. What a second create with an id that is taken answers is measured.
+`NameRule::NotUnique` it could. Google documents the retry: with the same pre-generated id it
+answers `409 Conflict` and makes no second file (the uploads guide); `GoogleDrive` then reads the
+item by that id and answers as the create would have. The id is kept across a restart, so whether
+a generated id expires is measured (§10).
 
 ### 3.3 Answers
 
@@ -167,16 +189,21 @@ decides by. What a person reads of it is Google's own sentence, from Google's ta
 
 | Google's answer | `CloudError` |
 |---|---|
-| `401` after the token's renewal | `SignedOut` (the token layer's) |
+| `401` after the token's renewal | `Transient`, as OneDrive's; a token that cannot be renewed is `SignedOut`, the token layer's |
 | `403 userRateLimitExceeded`, `403 rateLimitExceeded`, `429` | `Throttled`, with `Retry-After` where given |
+| `403 dailyLimitExceeded`: the person's own Google project reached its daily quota | `Throttled`; Google's sentence says so (§7.7) |
 | `403 storageQuotaExceeded` | `NoSpace` |
 | `403 insufficientFilePermissions`, another `403` | `Forbidden` |
 | `404` from an item | `NotFound` |
 | `404` from a session's address | `UploadSessionEnded` ("the upload session has expired") |
+| `409` to a create with a requested id | none: the create went through (§3.2) |
 | `400` from `changes.list` with a kept token | `ChangeFeedExpired` (measured, §10) |
 | another `400` | `Refused`, with Google's message |
 | another `4xx` | `Failed` |
 | `5xx`, the network, a timeout, an answer that cannot be read | `Transient` |
+
+No answer is `NameTaken`: Google refuses no name taken ("This isn't necessarily unique within a
+folder", the `files` reference). What that means for a name contest is §6.3.
 
 ### 3.4 The capabilities
 
@@ -198,13 +225,26 @@ is measured too: whether an open session holds a name or an id.
 name with `/` cannot be a directory entry, and the listing's own rule does not place it
 (`SkipReason::Unsupported`, §11).
 
+### 3.5 How full the drive is
+
+Google gives `limit` and `usage`, and no state and no free space of its own. The daemon decides a
+full cloud by what is left or by the state (`decide_is_full`), so with neither it would never
+hold uploads for a full Google Drive, nor lift the hold `NoSpace` set.
+
+- `remaining` is `limit − usage`, made by `GoogleDrive`. `Quota`'s rule in `drive_account.rs` is
+  restated: the service's own figure where it gives one; for a service that gives only the limit
+  and the usage, the limit less the usage, made by its implementation.
+- A drive with no limit ("will not be present if the user has unlimited storage") is the new
+  `QuotaState::Unlimited`, with `used` and no total: it is never full, the bus says `unlimited`
+  in `Account.QuotaState`, and the window shows the space used with no bar.
+
 ## 4. Sign-in
 
 `SignInRule` (cloud-services.md §3.3), now built:
 
 | | OneDrive | Google Drive |
 |---|---|---|
-| `registration` | `BuiltInOrOwn` | `OwnOnly`: the person's own OAuth client, of type "Desktop app", published |
+| `registration` | `BuiltInOrOwn` | `OwnOnly`: the person's own app registration, an OAuth client of type "Desktop app", published |
 | `client_secret` | `NotUsed` | `Used` |
 | `tenant` | `Used` | `NotUsed` |
 | `device_code` | `Offered` | `NotOffered`: Google's device flow takes only `drive.file` and `drive.appdata` |
@@ -213,15 +253,20 @@ Google's values (`konedrive-google-drive`'s `sign_in`):
 
 - **Addresses**: `https://accounts.google.com/o/oauth2/v2/auth`,
   `https://oauth2.googleapis.com/token`.
-- **Redirect**: `http://127.0.0.1:<port>`, the form Google gives first for a desktop app; the
-  listener is `konedrive-oauth`'s, as for OneDrive. A desktop client needs no redirect registered.
+- **Redirect**: `http://127.0.0.1:<port>`, the form Google recommends for Linux desktop apps; the
+  listener is `konedrive-oauth`'s, as for OneDrive. Whether a Desktop app client takes a loopback
+  address with any port, none registered, is measured (§10).
 - **Scopes**: read-only `https://www.googleapis.com/auth/drive.readonly`, read-write
   `https://www.googleapis.com/auth/drive`. A granted scope writes when it holds `…/auth/drive`; it
   is read-only when each scope it holds ends in `.readonly`.
-- **Authorization parameters**: `access_type=offline`, so Google gives a refresh token; and
-  `prompt=consent select_account` for a new account, `prompt=consent` with `login_hint` for an
-  account's own sign-in, so Google gives a refresh token at every sign-in, not only the first.
-  `konedrive-oauth` takes these from the service, as it takes Microsoft's `prompt` values now.
+- **Authorization parameters**: `prompt=select_account` for a new account, and `login_hint` for
+  an account's own sign-in. Google's page for desktop apps lists `login_hint` and says "refresh
+  tokens are always returned for installed applications"; `prompt` and `access_type=offline` are
+  from its page for web-server apps, the same endpoint. Whether a second sign-in of one account
+  still gives a refresh token without `access_type=offline` and `prompt=consent` is measured
+  (§10); they are sent only if it does not. The `prompt` values are fixed in `konedrive-oauth`
+  today (`select_account`, and Microsoft's `login`); this piece moves them into each service's
+  `sign_in`.
 - **The client secret** goes with the code exchange and every refresh. Google lists it as optional
   for a desktop client; whether a sign-in works without it is measured, and until then it is
   `Used`.
@@ -249,7 +294,7 @@ is the code, the hold `FolderReadOnly` and the read-only mount, not Google. A re
 `drive.readonly` is measured; if Google narrows the token, the switch asks for it as OneDrive's
 does, otherwise the limit is an entry (§11).
 
-**The person's steps** are a page of the docs, `docs/google-oauth-client.md`, made like
+**The person's steps** are a page of the docs, `docs/google-app-registration.md`, made like
 [app-registration.md](../app-registration.md): a Google Cloud project; the Google Drive API
 enabled; the consent screen, external, with the two scopes; **Publish app** (an app left in
 "Testing" gets refresh tokens that expire in 7 days); a client of type "Desktop app"; its ID and
@@ -261,7 +306,11 @@ mends each, as the page for Microsoft has.
 
 Decided: each Google Doc, Sheet and Slide is shown as a file that opens its page (`webViewLink`).
 This piece applies the same to every Google item without bytes but a folder: Forms, Drawings, My
-Maps, Sites, Apps Script, and shortcuts, whose page is their target's (§14, decision 3).
+Maps, Sites, Apps Script, shortcuts, whose page is their target's, and the rest (§14, decision 3).
+
+**What is a web link**, by one rule: an item that is no folder and has no `md5Checksum`. Google
+gives that checksum for "files with binary content" and only for them, so the rule needs no list
+of Google's types and takes the types Google adds; that it holds is measured (§10).
 
 ### 5.1 The file
 
@@ -281,14 +330,17 @@ again:
 
 Its content as the listing gives it: the size and the MD5 of those bytes, which `GoogleDrive` makes
 of `webViewLink`; the time of the item; no content tag; the MIME type `text/html`, so no thumbnail
-is asked. A download is the same bytes, made again of `webViewLink` read afresh; another address
-is another content, which the download already answers (mount.md §5.5).
+is asked. That MD5 is not Google's: `ContentHash`'s contract, "as the service gives it", widens to
+the hash of the bytes the implementation gives. A download is the same bytes, made again of
+`webViewLink` read afresh; another address is another content, which the download already answers
+(mount.md §5.5).
 
 **Its name** is the item's name and an extension of its kind, in the form Google's Drive for
-desktop gives Docs, Sheets and Slides (`.gdoc`, `.gsheet`, `.gslides`), then `.html`:
-`.gdoc.html`, `.gsheet.html`, `.gslides.html`, `.gform.html`, `.gdraw.html`, `.gmap.html`,
-`.gsite.html`, `.gscript.html`, and `.glink.html` for a shortcut and a kind not in this list. So
-`Budget` in Drive is `Budget.gsheet.html` here.
+desktop gives Docs, Sheets and Slides (`.gdoc`, `.gsheet`, `.gslides`), then `.html`. The kind
+comes from the MIME type `application/vnd.google-apps.<kind>`: `.gdoc.html`, `.gsheet.html`,
+`.gslides.html`, `.gform.html`, `.gdraw.html`, `.gmap.html`, `.gsite.html`, `.gscript.html`,
+`.gjam.html`, `.gvid.html`; `.glink.html` for a shortcut and every other type. So `Budget` in
+Drive is `Budget.gsheet.html` here.
 
 ### 5.2 The web link in the interface and the store
 
@@ -300,6 +352,10 @@ desktop gives Docs, Sheets and Slides (`.gdoc`, `.gsheet`, `.gslides`), then `.h
 - **The shown name** of a cloud item is its cloud name, then its duplicate number (§6.2), then its
   web link extension: `Untitled document (2).gdoc.html`. The plan's reading gives the cloud place
   under the shown name, so the plan's tables compare it as they compare every name.
+- **The length.** The listing's placement checks the name with its web link extension, as the
+  folder shows it: one past 255 bytes is not shown (`SkipReason::NameTooLong`), as now. A
+  duplicate number that would take a shown name past 255 bytes shortens the name before it, at a
+  character's edge, so that it fits.
 - **A rename sent** takes the extension off a local name that ends with it, and sends the rest as
   typed: `Budget 2026.gsheet.html` here renames the sheet `Budget 2026`. A local name without the
   extension is sent whole; Drive's answer then shows it with the extension, and the folder follows,
@@ -334,13 +390,18 @@ the rule, writes its folded columns by it, and gives it to the plan's input; `Fo
 it, in every place that folds now. Why: under OneDrive's fold, `Makefile` and `makefile` made here
 would clash, and one would be renamed to a conflict copy for a clash Google never has.
 
+Under `NotUnique` the store's `cloud_folded_name` holds the cloud name with its web link extension,
+byte for byte: the name the folder shows before a number. Two items clash on it, not on the cloud
+name: a Sheet `Budget` and a file `Budget.gsheet.html`, which a copy of the link here makes (§5.3),
+have two cloud names and one shown name.
+
 ### 6.2 The duplicate number
 
 cloud-services.md §6.2 is built so:
 
 - **`DuplicateNumber`** (`konedrive-tree`'s `duplicate_number`): the number a second item of one
-  cloud name is shown with, 2 or more, before the name's last dot as a conflict copy's mark is
-  (`Report (2).docx`, `.bashrc (2)`), and before a web link's extension. It is the first number
+  shown name (§6.1) is shown with, 2 or more, before the name's last dot as a conflict copy's mark
+  is (`Report (2).docx`, `.bashrc (2)`), and before a web link's extension. It is the first number
   whose shown name is free among the local names and the shown cloud names of the directory.
 - **`items.duplicate_number`** keeps it with the cloud version. Every writer of a cloud name keeps
   it while the name stays and drops it when the name changes, by one function: a rename in Drive
@@ -351,15 +412,20 @@ cloud-services.md §6.2 is built so:
 
 ### 6.3 The plan's cases
 
-- **The second holder** (`cloud_name_holders`). Under `NotUnique`, an item that comes to a cloud
-  name another row shows already, or that a row of a lower id comes to as well, is shown under its
-  number: `ShowItem`,
-  `MoveItem` and `TakeMoveBack` carry it, and their commit writes it with the local place. Under
-  `Unique`, the second holder waits for the listing as now.
+- **The second holder** (`cloud_name_holders`). While a listing is under way, it waits under both
+  rules, as now: a swap of names split over two pages looks like two holders for a moment, and a
+  number given then would stay. After the listing, under `NotUnique`, an item that comes to a
+  shown name another row shows already, or that a row of a lower id comes to as well, is shown
+  under its number: `ShowItem`, `MoveItem` and `TakeMoveBack` carry it, and their commit writes it
+  with the local place. Under `Unique`, the second holder asks for a full listing as now.
 - **The name contest, a swap of names, a merge of two new items, stepping aside** keep their rules
-  under both. So this folder never makes a second item of one name in Drive: a new item here whose
-  name a new item in Drive has merges with it or steps aside, as for OneDrive. A duplicate comes
-  only from Drive.
+  under both, for what the store knows: a new item here whose name the listing has brought from
+  Drive merges with it or steps aside, as for OneDrive.
+- **A duplicate made from here.** Google refuses no name taken (§3.3), so a create, a rename or a
+  move sent in the minute before the listing brings an item of that name from Drive makes a second
+  item of one name in Drive. The listing then brings the other one, and it is shown under its
+  number: the item shown here keeps its name. Nothing is lost. No read before each write closes
+  that moment, only narrows it, so none is made.
 - Each case has a test in `sync_plan/tests/item_relations.rs`, and the enumeration test runs every
   row against every relation under both rules.
 
@@ -414,10 +480,11 @@ The refresh token, as for every account; and for Google the client secret,
 |---|---|
 | `Account.Service` (s) | new: `onedrive` or `google-drive` |
 | `Accounts.SignInToService(service, client_id, client_secret, mode) → (sign_in, url)` | new: adds an account of a service whose registration is `OwnOnly`; ends with `SignInFinished`, as `SignIn` |
-| `Account.SetOAuthClient(client_id, client_secret) → sign_in_url` | new: a Google account's client changed, by a sign-in that must reach its own drive, as `SetAppRegistration` for Microsoft |
-| `Account.ClientId` | the OAuth client's ID for a Google account |
+| `Account.SetAppRegistrationWithSecret(client_id, client_secret) → sign_in_url` | new: a Google account's app registration changed, by a sign-in that must reach its own drive, as `SetAppRegistration` for Microsoft |
+| `Account.ClientId` | the client ID of a Google account's app registration |
+| `Account.QuotaState` | the word `unlimited` (§3.5) |
 | `Folder.Source` | `google-drive` for a Google account's folder |
-| `SignIn`, `SetAppRegistration…`, every `…WithDeviceCode` | refused for a Google account, `InvalidArgs` and `Failed`, saying what to call instead |
+| `SignIn`, `SetAppRegistration`, every `…WithDeviceCode` | refused for a Google account, `InvalidArgs` and `Failed`, saying what to call instead |
 | `Files.Menu` | says the service of the paths, for "Open in …" (§7.7); offers no "Version History…" for a Google Drive file |
 
 `InvalidArgs` for a client ID that is not Google's, an empty secret, a service not built. The
@@ -432,8 +499,10 @@ secret is in no property and in no answer.
 - **Add Google Drive…** opens a form: Client ID, Client secret (hidden as typed), a line "Make
   your own Google app first: How?" that opens the docs page, then the mode, as for OneDrive. It
   calls `SignInToService` and waits for `SignInFinished`.
-- **Account Settings** of a Google account shows "OAuth client" with its client ID and Change…,
-  where a OneDrive account shows "App registration".
+- **Account Settings** of a Google account shows "App registration" with its client ID and
+  Change…, as a OneDrive account does; Change… asks for the client ID and the secret. One word for
+  the thing in every client and on the bus: app registration; the page for Google says that
+  Google's console calls it an OAuth client.
 - The sidebar, the pages, the tray's tooltips and Places name the account's service (`Google
   Drive — <label>`).
 
@@ -442,7 +511,8 @@ secret is in no property and in no answer.
 - `account add --service google-drive --client-id <ID> --mode <MODE>` asks for the secret in the
   terminal without echo, or reads one line from standard input when that is no terminal, as
   `settings proxy` asks for a password. `--tenant` and `--device-code` are refused with it.
-- `account app-registration --client-id <ID>` changes a Google account's client the same way.
+- `account app-registration --client-id <ID>` changes a Google account's app registration, asking
+  for the secret the same way.
 - `account list` and `status` show the service.
 
 ### 7.7 The service's own words
@@ -523,7 +593,7 @@ Google's terms:
    session the run opened. A refused request never leaves the machine. At the end the run deletes
    its folder for good (`files.delete`), so nothing stays in the account's trash.
 4. At most 64 MiB a file, 200 MiB and 500 requests a run.
-5. The token: the harness signs in by itself with the test account's OAuth client, since the
+5. The token: the harness signs in by itself with the test account's app registration, since the
    measurements come before the daemon can add the account. It prints the address; the user
    opens it and signs in as the test account. The refresh token stays in a `0600` file outside
    the repository, which the harness names, and is deleted when the measurements are done.
@@ -535,20 +605,27 @@ Its checks are the table of what is assumed of Google (§10), as writes.md §9 i
 | Point | Why the design leans on it |
 |---|---|
 | Whether names differ by case, and whether one name twice is taken | `NameRule::NotUnique`, the fold (§6.1) |
-| By how much `version` rises for one change, and for one write of ours | whether a write's answer can say another change came between (§3.2, §11) |
+| Whether Drive keeps a name's Unicode as sent, or normalises it | names compared byte for byte (§6.1) |
 | Whether an open resumable session holds a name or an id; whether a `DELETE` ends it | `HoldsNothing`, `cancel_upload` |
 | What a page token answers when old, and when not a token | `ChangeFeedExpired` |
-| What a second `files.create` with a taken id answers | lost answers (§3.2) |
+| That a second `files.create` with a taken id answers `409`, as documented | lost answers (§3.2) |
+| Whether a generated id expires, and when | an id kept across a restart (§3.2) |
+| How many folders one `q` of the walk may name | the walk's batch (§3.1) |
+| Whether the feed names the children of a folder brought back from the trash, or moved into My Drive; whether a folder is in the feed at a change of a child | §3.1 |
 | Whether a sign-in and a refresh work without the client secret | `client_secret` |
+| Whether a second sign-in of one account gives a refresh token without `access_type=offline` and `prompt=consent` | the authorization parameters (§4) |
+| Whether a Desktop app client takes `127.0.0.1` with any port, none registered | the redirect (§4) |
 | Whether a refresh with `scope=…drive.readonly` gives a narrower token | the access mode (§4) |
 | What `restrictToMyDrive` gives for an item that leaves My Drive | §3.1 |
 | Whether `sha256Checksum` is on every binary file | `HashKind` (§3.4) |
+| That `md5Checksum` is on every file with bytes, an empty one included, and on no Google type | `HashKind`; what is a web link (§5) |
 | An empty file made with metadata alone: its size and MD5 | `send_empty_file` |
 | `modifiedTime` kept as sent, in whole seconds | times (writes.md §4.1) |
 | The refusal of `alt=media` for a Google document | a web link's range (§3) |
 | `thumbnailLink`'s size parameter | thumbnails |
 | `webViewLink` of each Google kind and of a shortcut | §5.1 |
 | A move and a rename in one `PATCH`; a trashed folder's children in the feed | `move_item`, `remove_directory` |
+| `storageQuota` of the test account, and its `403` when full | §3.5 |
 
 Checked by hand by the user, not on the account: a `.gsheet.html` link opens the page from Dolphin,
 and from Nautilus where he has it; a `.desktop` link of `Type=Link` does not from Nautilus (§5.1).
@@ -563,7 +640,8 @@ Under a new heading, "What Google decides":
 - **F307** — Google Docs, Sheets and Slides are links to their page: they have no bytes to keep
   on this computer, and cannot be read offline or edited here.
 - **F308** — Two items of one name in a Google Drive folder are shown under two names: a directory
-  holds one entry per name.
+  holds one entry per name. One can be made from here: Google refuses no name taken, and a change
+  in Drive comes here up to a minute late.
 - **F309** — A change made in Google Drive comes here within a minute: Google tells changes only to
   a public HTTPS address.
 - **F310** — Some Google Drive items are never shown: names with `/`, which no directory entry can
@@ -591,7 +669,7 @@ One branch, one pull request, in this order:
    client secret in the secret store comes after #390 is in `main`, merged then.
 6. The window, `konedrivectl`, Dolphin, and the sentences per service (§7.7).
 7. `FakeGoogleDrive` and the VM group; the documents: `docs/design/` (§13), the user guide, the
-   command line, `google-oauth-client.md`, the limitations, the release notes of 0.4.0.
+   command line, `google-app-registration.md`, the limitations, the release notes of 0.4.0.
 8. The whole checks, the VM suite once.
 
 About 15,000 changed lines: the crate and its tests 4,000; the store and the plan 2,000; the
