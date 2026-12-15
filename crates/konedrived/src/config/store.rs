@@ -41,6 +41,8 @@ pub struct WriteStanding {
     /// The drive recorded for the account; `None` for an account with no drive yet, which
     /// is read-only whatever its mode says.
     pub(crate) recorded_drive: Option<DriveId>,
+    /// The account's service, whose scopes say whether a grant writes.
+    pub(crate) service: crate::cloud_service::CloudService,
 }
 
 impl WriteStanding {
@@ -342,7 +344,7 @@ impl ConfigStore {
     pub fn write_standing(&self, id: &AccountId) -> Option<WriteStanding> {
         let config = self.current()?;
         let account = config.account(id)?;
-        Some(WriteStanding { mode: account.mode, recorded_drive: account.drive_id.clone() })
+        Some(WriteStanding { mode: account.mode, recorded_drive: account.drive_id.clone(), service: account.service })
     }
 
     /// Records `drive` as the account's drive when it has none yet, and returns the

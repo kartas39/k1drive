@@ -8,7 +8,7 @@ use konedrive_dbus::account_path;
 use tokio::task::JoinHandle;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath};
 use zbus::Connection;
-use konedrive_onedrive::sign_in::Endpoints;
+use crate::cloud_service::ServiceEndpoints;
 use konedrive_proxy::http_client::HttpClient;
 use konedrive_proxy::proxy_resolver::ProxyResolver;
 use konedrive_proxy::system_proxy::ProxyEnvironment;
@@ -51,7 +51,7 @@ pub fn no_drive() -> DriveOf {
 /// (`account::testing::SecretMemoryStore`), [`Baloo::disabled`], no thumbnails, the drive its
 /// folders show, or none, no proxy variables, and no check for a newer release.
 pub struct Options {
-    pub endpoints: Endpoints,
+    pub endpoints: ServiceEndpoints,
     /// The Secret Service and the files; `config.toml`'s `secret_store` says which one keeps
     /// the secrets.
     pub secret_stores: SecretStores,
@@ -344,7 +344,12 @@ impl AccountManager {
             &self.http,
         );
         self.siblings.add(&account);
-        let persist = Persist { store: Arc::clone(&self.config), account: entry.id.clone(), record: paths.folder_record.clone() };
+        let persist = Persist {
+            store: Arc::clone(&self.config),
+            account: entry.id.clone(),
+            service: entry.service,
+            record: paths.folder_record.clone(),
+        };
         let config = self.config.snapshot();
         // The folder asks its account for the sign-in, the one quota, the mode
         // worked out again when the folder finds that the account may not write, and tells it

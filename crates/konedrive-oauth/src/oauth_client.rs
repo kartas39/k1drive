@@ -115,6 +115,12 @@ impl OAuthClient {
         self
     }
 
+    /// The client secret it sends, and the same client without it: what a sign-in was made
+    /// with, parted for the secret store and the client every refresh starts from.
+    pub fn take_client_secret(mut self) -> (Option<String>, Self) {
+        (self.client_secret.take(), self)
+    }
+
     /// The same client asking for `scope` instead.
     pub fn with_scope(mut self, scope: &'static str) -> Self {
         self.scope = scope;

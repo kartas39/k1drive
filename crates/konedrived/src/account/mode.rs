@@ -43,6 +43,7 @@ impl AccountService {
     /// [`set_mode`](Self::set_mode), whose sign-in, when the switch needs one, is with a device
     /// code: the code, where to enter it and how long it works; `None` when it needs none.
     pub async fn set_mode_with_device_code(self: &Arc<Self>, mode: &str, force: bool) -> Result<Option<UserCode>, ModeError> {
+        self.offers_device_code().map_err(ModeError::Failed)?;
         self.change_mode(mode, force, async |oauth| Self::start_with_device_code(oauth).await).await
     }
 
@@ -91,6 +92,8 @@ impl AccountService {
                 return Err(ModeError::Failed(format!("{DRIVE_NOT_KNOWN} ({e})")));
             }
         }
+        // Read before the lock: the secret store may prompt the user to unlock it.
+        let client_secret = self.kept_client_secret().await.map_err(ModeError::Failed)?;
         let (cancel_tx, cancel_rx) = oneshot::channel();
         let (attempt, told, generation) = {
             let mut session = self.session.lock().await;
@@ -111,7 +114,7 @@ impl AccountService {
             // the lock, as `begin` starts a sign-in: a switch to read-only or a cancel that
             // comes while Microsoft is asked for a device code waits for the start, and then
             // ends what it started.
-            let (attempt, told) = start(self.oauth_client(&snapshot.registration, Mode::ReadWrite))
+            let (attempt, told) = start(self.oauth_client(&snapshot.registration, Mode::ReadWrite, client_secret))
                 .await
                 .map_err(|failure| ModeError::Failed(failure.to_string()))?;
             // A switch still waiting for its tokens gives way to this one.
@@ -146,7 +149,7 @@ impl AccountService {
     /// is dropped says nothing.
     async fn commit_read_write(&self, generation: u64, asked: &'static str, tokens: TokenResponse, browser: Option<Answer>) {
         let granted = tokens.granted(asked);
-        if !grants_writes(&granted) {
+        if !(self.scopes().grants_writes)(&granted) {
             return self.abort_read_write(generation, ReadWriteFailure::NotGranted { granted }, browser).await;
         }
         let SignedIn { tokens, refresh_token, identity } = match attempt::confirm(tokens, self.service, &self.endpoints, &self.http).await {
@@ -451,7 +454,7 @@ impl AccountService {
             return Err(not_granted());
         }
         let token = match self.tokens.access_token_and_scope().await {
-            Ok((token, scope)) if grants_writes(&scope) => token,
+            Ok((token, scope)) if (self.scopes().grants_writes)(&scope) => token,
             Ok(_) => return Err(not_granted()),
             Err(AuthError::SignedOut) => return Err(ModeError::NotSignedIn("nobody is signed in".into())),
             Err(e) => return Err(ModeError::Failed(e.to_string())),
@@ -516,7 +519,7 @@ pub(crate) fn decide_writes_refusal(standing: Option<&WriteStanding>, granted_sc
     if !live_drive.is_empty() && *recorded != live_drive {
         return Some(WritesRefusal::DriveMismatch { live: live_drive.to_owned(), recorded: recorded.as_str().to_owned() });
     }
-    if !grants_writes(granted_scopes) {
+    if !(crate::cloud_service::access_scopes(standing.service).grants_writes)(granted_scopes) {
         return Some(WritesRefusal::SignInToWrite);
     }
     if live_drive.is_empty() {

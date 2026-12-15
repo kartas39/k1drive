@@ -73,6 +73,13 @@ impl Account {
         Ok(self.service.set_app_registration(client_id, tenant).await?)
     }
 
+    /// Changes the app registration of an account whose service's registration has a secret,
+    /// a Google Drive account's: as `SetAppRegistration`, with `client_secret` for `tenant`.
+    #[zbus(out_args("sign_in_url"))]
+    async fn set_app_registration_with_secret(&self, client_id: &str, client_secret: &str) -> Result<String> {
+        Ok(self.service.set_app_registration_with_secret(client_id, client_secret).await?)
+    }
+
     /// `SetMode`, whose sign-in is with a device code: as `BeginSignInWithDeviceCode`
     /// answers, all empty and 0 when the switch needs no sign-in.
     #[zbus(out_args("user_code", "verification_uri", "expires_in"))]
@@ -96,6 +103,12 @@ impl Account {
     #[zbus(property)]
     async fn label(&self) -> String {
         LABEL.read_from(&self.service.state().get())
+    }
+
+    /// The cloud drive service of the account: `onedrive` or `google-drive`. It never changes.
+    #[zbus(property)]
+    async fn service(&self) -> String {
+        self.service.service().as_str().to_owned()
     }
 
     /// The client ID of the account's own app registration; empty for konedrive's.
@@ -218,7 +231,7 @@ const ACCOUNT: &str = konedrive_dbus::ACCOUNT_INTERFACE_NAME;
 
 crate::dbus::properties::properties! {
     /// What `Account` emits of the account's state, read as its getters read it: every
-    /// property but `Id`, which never changes. All one change of the state changed goes out
+    /// property but `Id` and `Service`, which never change. All one change of the state changed goes out
     /// in one `PropertiesChanged` (`export`).
     PROPERTIES<AccountSnapshot>:
     LABEL: String = ACCOUNT, "Label", |s| s.label.clone();

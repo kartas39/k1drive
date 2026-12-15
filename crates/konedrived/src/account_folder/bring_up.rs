@@ -239,7 +239,7 @@ impl SyncService {
             self.record_folder(None);
             return;
         };
-        self.record_folder(Some(&persisted.to_config()));
+        self.record_folder(Some(&persisted.to_config(self.wiring.persist.service)));
         let (record, down) = self.recorded(persisted).await;
         stopped.folder_mut().is = Is::Down(record, down);
     }
@@ -294,7 +294,7 @@ impl SyncService {
     /// with a `source` that was read, does. A folder held with a `source` that could not
     /// be read never comes up on a guess: `config.toml` says — the file as it is now, read
     /// again, so that a word corrected while the daemon runs counts — and a word that is
-    /// still not `"onedrive"`, a file that cannot be read now, or one that no longer
+    /// still not the account's service's, a file that cannot be read now, or one that no longer
     /// records the folder, leaves it down.
     fn source_brought_back(&self, is: &Is) -> Result<(), Down> {
         let Is::Down(record, Down::UnreadSource { written }) = is else { return Ok(()) };

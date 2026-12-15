@@ -13,7 +13,6 @@ use std::time::Duration;
 use konedrive_dbus::ANSWER_LIMIT;
 use konedrive_oauth::device_code::{DeviceAuthorization, DeviceCodeError};
 use konedrive_oauth::loopback::{Answer, Callback, LoopbackError, LoopbackListener};
-use konedrive_onedrive::sign_in::Endpoints;
 use konedrive_oauth::oauth_client::{OAuthClient, TokenResponse};
 use konedrive_oauth::pkce::{random_token, Pkce};
 use konedrive_oauth::token::StaticToken;
@@ -22,13 +21,15 @@ use std::sync::Arc;
 use tokio::sync::oneshot;
 
 use crate::account::account_trouble::SignInFailure;
-use crate::cloud_service::CloudService;
+use crate::cloud_service::{connect, oauth_endpoints, redirect_host, CloudService, ServiceEndpoints};
 use crate::config::{AppRegistration, DriveId};
 
-/// A client of `registration` at its tenant, asking for `scope`, for the authorization, the
-/// code exchange or a refresh.
-pub fn oauth_client(http: HttpClient, endpoints: &Endpoints, registration: &AppRegistration, scope: &'static str) -> OAuthClient {
-    OAuthClient::new(http, endpoints.oauth_endpoints(registration.tenant().as_segment()), registration.client_id().to_owned(), scope)
+/// A client of `registration` to `service`, at its tenant where the service has them, asking
+/// for `scope`, for the authorization, the code exchange or a refresh. A client secret is the
+/// caller's to add: for a sign-in, the one given or kept; a refresh reads the kept one itself.
+pub fn oauth_client(http: HttpClient, service: CloudService, endpoints: &ServiceEndpoints, registration: &AppRegistration, scope: &'static str) -> OAuthClient {
+    let endpoints = oauth_endpoints(service, endpoints, registration.tenant().as_segment());
+    OAuthClient::new(http, endpoints, registration.client_id().to_owned(), scope)
 }
 
 /// An attempt that has started, in either way: what waits for its tokens.
@@ -143,10 +144,11 @@ pub(crate) struct BrowserAttempt {
 }
 
 impl BrowserAttempt {
-    /// Binds the loopback listener the browser answers on. `Err` says why it cannot be.
-    pub(crate) async fn bind(oauth: OAuthClient) -> Result<Self, SignInFailure> {
+    /// Binds the loopback listener the browser answers on, for a sign-in to `service`. `Err`
+    /// says why it cannot be.
+    pub(crate) async fn bind(oauth: OAuthClient, service: CloudService) -> Result<Self, SignInFailure> {
         let listener = LoopbackListener::bind().await.map_err(|e| SignInFailure::CannotListen { detail: e.to_string() })?;
-        let redirect_uri = listener.redirect_uri(konedrive_onedrive::sign_in::REDIRECT_HOST);
+        let redirect_uri = listener.redirect_uri(redirect_host(service));
         Ok(Self { oauth, listener, redirect_uri, pkce: Pkce::new(), csrf: random_token() })
     }
 
@@ -211,9 +213,9 @@ pub(crate) struct SignedIn {
 /// A token response as a sign-in: its refresh token, and whose it is, asked of `service`
 /// at `endpoints` through `http`, on a drive made with the new access token. Only the drive
 /// is needed: it is the check (§6.2). The email names the account and its secret.
-pub(crate) async fn confirm(tokens: TokenResponse, service: CloudService, endpoints: &Endpoints, http: &HttpClient) -> Result<SignedIn, SignInFailure> {
+pub(crate) async fn confirm(tokens: TokenResponse, service: CloudService, endpoints: &ServiceEndpoints, http: &HttpClient) -> Result<SignedIn, SignInFailure> {
     let Some(refresh_token) = tokens.refresh_token.clone() else { return Err(SignInFailure::NoRefreshToken) };
-    let drive = service.connect(endpoints, Arc::new(StaticToken::new(tokens.access_token.clone())), http).open_alone();
+    let drive = connect(service, endpoints, Arc::new(StaticToken::new(tokens.access_token.clone())), http).open_alone();
     let (drive_id, identity) = tokio::join!(drive.read_drive_id(), drive.read_identity());
     let drive = drive_id.map_err(|e| SignInFailure::Unidentified { detail: e.to_string() })?;
     let identity = Identity { drive, email: identity.ok().map(|identity| identity.address).filter(|e| !e.is_empty()) };

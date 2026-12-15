@@ -53,6 +53,11 @@ pub trait Accounts {
     /// cancelled as `sign_in`'s is. Refused as `sign_in` is, and `Failed` when Microsoft gives
     /// no code.
     fn sign_in_with_device_code(&self, client_id: &str, tenant: &str, mode: &str) -> zbus::Result<(u32, String, String, u32)>;
+    /// [`sign_in`](Self::sign_in) for a new account of `service`, `google-drive`, with the
+    /// app registration of the person's own `client_id` and `client_secret`, which the account
+    /// keeps: the secret in the secret store. Refused `InvalidArgs` for a service that is not
+    /// one, `onedrive`, a client ID that is not Google's, an empty secret and any other mode.
+    fn sign_in_to_service(&self, service: &str, client_id: &str, client_secret: &str, mode: &str) -> zbus::Result<(u32, String)>;
     /// Cancels the sign-in `sign_in`: `true` when this call ended it, and `cancelled`
     /// follows. `false` for a number that is not under way, which includes a sign-in whose
     /// account is being made at that moment: its own `SignInFinished` says how it ended.
@@ -207,12 +212,20 @@ pub trait Account {
     /// code: the code, the address and how many seconds it works for, all empty and 0 for
     /// the registration the account has already.
     fn set_app_registration_with_device_code(&self, client_id: &str, tenant: &str) -> zbus::Result<(String, String, u32)>;
+    /// [`set_app_registration`](Self::set_app_registration) for a Google Drive account: its
+    /// app registration is `client_id` and `client_secret`. Signed in with again for the
+    /// client ID it has already, as the secret given may be one the secret store does not
+    /// keep.
+    fn set_app_registration_with_secret(&self, client_id: &str, client_secret: &str) -> zbus::Result<String>;
 
     /// The last element of the object path.
     #[zbus(property)]
     fn id(&self) -> zbus::Result<String>;
     #[zbus(property)]
     fn label(&self) -> zbus::Result<String>;
+    /// The account's cloud drive service, `onedrive` or `google-drive`; it never changes.
+    #[zbus(property)]
+    fn service(&self) -> zbus::Result<String>;
     /// The client ID of the account's own app registration; empty for KOneDrive's.
     #[zbus(property)]
     fn client_id(&self) -> zbus::Result<String>;
