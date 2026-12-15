@@ -206,9 +206,11 @@ implementation of the common function they already are
 ### 3.3 Sign-in and token refresh
 
 Sign-in comes before any drive, so it is not on `CloudDrive`: it is `CloudService`'s (§7). OneDrive
-and Google Drive sign in with OAuth 2.0 as an installed app: an authorization code, PKCE, a loopback
-redirect (`http://127.0.0.1:<port>`), a refresh token. That flow, the token manager and the secret
-store are `konedrive-oauth`'s, as they are `konedrive-graph`'s now.
+and Google Drive sign in with OAuth 2.0 as an installed app: an authorization code, PKCE, a redirect
+to a listener on this machine's loopback, a refresh token. That flow, the token manager and the
+secret store are `konedrive-oauth`'s, as they are `konedrive-graph`'s now. The listener takes a
+port of its own each time, on `127.0.0.1` and `::1`, whatever the service; the host the redirect
+names is the service's.
 
 An account signs in through an `AppRegistration`: a client ID, a client secret where the service
 uses one, a tenant where the service has them. What a service needs of it is its `SignInRule`:
@@ -223,6 +225,7 @@ uses one, a tenant where the service has them. What a service needs of it is its
 | Given by the service | OneDrive's |
 |---|---|
 | the authorization, token and device-code addresses | `login.microsoftonline.com/<tenant>/oauth2/v2.0/` |
+| the redirect's host | `http://localhost`, which a person's own registration lists ([app-registration.md](../app-registration.md)); Entra matches the host, so it never changes |
 | the scope for read-only and for read-write | `Files.Read …`, `Files.ReadWrite …` |
 | whether a granted scope writes, whether it is read-only | `grants_writes`, `is_read_only` |
 | who signed in: `read_identity` on a drive made with the new token | `GET /me/drive`, `GET /me` |
@@ -244,6 +247,9 @@ Google Drive, from Google's own pages (read 2026-12-15):
   desktop apps "are public clients and cannot keep secrets confidential", lists the secret as
   optional at the token endpoint, and says "Always use PKCE". Whether a sign-in without the secret
   works is measured with that piece; until then `client_secret` is `Used`.
+- The redirect is to a loopback address, "`http://127.0.0.1:port` or `http://[::1]:port`", which
+  Google's installed-app page recommends for desktop apps on Linux; the piece reads that page again
+  for `localhost`.
 
 ### 3.4 The errors
 
