@@ -62,9 +62,9 @@ comment that says what it holds. These rules hold for every change:
    by topic. Integration tests go in `crates/*/tests/`.
 3. **Layers.** In `crates/konedrived/src`, a directory uses only the directories before it in
    this order: `config`, `account`, `folder`, `conditions`, `status`, `content_source`, `local`,
-   `sync_parts`, `mount`, `folder_steps`, `onedrive_steps`, `listing`, `desktop`, `upload_queue`,
+   `sync_parts`, `mount`, `folder_steps`, `cloud_steps`, `listing`, `desktop`, `upload_queue`,
    `sync_plan_task`, `sync_tasks`, `account_folder`, `daemon`, `sentences`, `dbus`. `listing`
-   does not use `onedrive_steps`. A lower directory reaches a higher one through a trait.
+   does not use `cloud_steps`. A lower directory reaches a higher one through a trait.
 4. **One D-Bus interface, one file** in `crates/konedrived/src/dbus/`, named like its XML in
    `dbus/`.
 5. **Every `impl SyncService` is in `account_folder/`.** The directories before it do not know
