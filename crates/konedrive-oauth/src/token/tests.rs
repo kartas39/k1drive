@@ -330,6 +330,18 @@ async fn forget_deletes_the_secret_and_the_cache() {
 }
 
 #[tokio::test]
+async fn forget_cached_keeps_the_secret_and_drops_the_cache() {
+    let server = MockServer::start().await;
+    mock_refresh(&server, 200, rotated(), 1).await;
+    let store = Arc::new(RefreshTokenMemoryStore::with_token("RT0"));
+    let (tokens, _) = manager(&server, store.clone());
+    tokens.seed(&response("AT0", 3600)).await;
+    tokens.forget_cached().await;
+    assert_eq!(store.current().as_deref(), Some("RT0"), "the stored token stays");
+    assert_eq!(tokens.access_token().await.unwrap(), "AT1", "the cached one is gone: a refresh is asked");
+}
+
+#[tokio::test]
 async fn forget_waits_for_an_in_flight_refresh_to_commit_first() {
     let server = MockServer::start().await;
     mock_refresh(&server, 200, rotated(), 1).await;

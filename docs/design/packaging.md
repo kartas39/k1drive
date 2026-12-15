@@ -26,9 +26,10 @@ with comments that say what it does and why:
 
 **`konedrived`** holds the daemon, `konedrivectl`, the user unit and the D-Bus activation file. It
 needs no desktop: `fuse3`, whose `fusermount3` mounts the folders, the system's certificates, and a
-session bus, which Debian and Ubuntu install apart (`default-dbus-session-bus`). A machine without a
-desktop, such as a server or one reached over SSH, installs it alone, and so does one where another
-program drives the daemon over D-Bus. Where no Secret Service runs, the user switches the daemon's
+session bus, which a minimal system may lack (`default-dbus-session-bus` on Debian and Ubuntu,
+`dbus` on Fedora, `dbus-service` on openSUSE). A machine without a desktop, such as a server or
+one reached over SSH, installs it alone, and so does one where another program drives the daemon
+over D-Bus. Where no Secret Service runs, the user switches the daemon's
 secrets to files before the first sign-in ([accounts.md](accounts.md) §9).
 
 **`konedrive`** holds the window, with its tray, and the launcher entry. It needs nothing of KDE or

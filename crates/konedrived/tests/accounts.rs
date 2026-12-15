@@ -347,8 +347,8 @@ async fn the_proxy_password_is_taken_from_the_secret_store_at_start() {
 
 /// `docs/design/accounts.md` §9: a switch of the secret store moves no secret. This
 /// configuration's go from the store left, its account's token and its proxy's password; another
-/// configuration's token stays. Every account is signed out, and the manual proxy is gone
-/// through without its password. `SecretStore` and `config.toml` say the new store, and the
+/// configuration's token stays. Every account is signed out, though the new store is locked:
+/// the sign-out asks no store. The manual proxy is gone through without its password. `SecretStore` and `config.toml` say the new store, and the
 /// reply what to do now. The same store again changes nothing; another word is refused.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_switch_of_the_secret_store_moves_no_secret() {
@@ -392,8 +392,10 @@ async fn a_switch_of_the_secret_store_moves_no_secret() {
     service.store(&SecretId::AccountToken(account.id.clone()), "label", "RT1").await.unwrap();
     account.account.state().update(|s| s.state = SignInState::SignedIn);
     assert_eq!(manager.secret_store().await.unwrap(), "secret-service");
+    files.set_locked(true);
 
     let said = manager.set_secret_store("files").await.unwrap();
+    files.set_locked(false);
 
     assert!(said.starts_with("KOneDrive's secrets are kept in files only you can read from now on. The account is signed out"), "{said}");
     assert!(said.contains("--user ann") && !said.contains("not all deleted"), "{said}");

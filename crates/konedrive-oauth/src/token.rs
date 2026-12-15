@@ -244,6 +244,14 @@ impl TokenManager {
         Ok(())
     }
 
+    /// Clears the cached access tokens and leaves the stored refresh token where it is, for
+    /// the caller to delete: once an in-flight refresh has stored its rotated token, as
+    /// [`forget`](Self::forget) waits for it.
+    pub async fn forget_cached(&self) {
+        let _refreshing = self.refreshing.lock().await;
+        self.clear();
+    }
+
     pub async fn access_token(&self) -> Result<String, AuthError> {
         self.access_token_and_scope().await.map(|(token, _)| token)
     }

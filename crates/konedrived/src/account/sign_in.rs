@@ -259,15 +259,37 @@ impl AccountService {
     /// was signed in stays signed in, as it was. One that was signing in is `signed-out` by
     /// then, its attempt given up: that does not wait for the secret store.
     pub async fn sign_out(&self) -> Result<(), AccountError> {
-        // Held for the whole call: supersedes any in-flight sign-in attempt, and makes
-        // this mutually exclusive with `refresh_account_info`'s cache-save-and-apply step,
-        // so neither a stale sign-in nor a stale refresh can resurrect state afterwards.
+        let _session = self.give_up_sign_in().await;
+        // Takes TokenManager's own lock, so an in-flight access-token refresh commits its
+        // rotated refresh token to the secret store before this deletes it.
+        self.tokens.forget().await.map_err(|e| AccountError::Failed(e.to_string()))?;
+        self.forget_session();
+        Ok(())
+    }
+
+    /// Signs the account out here alone, as [`sign_out`](Self::sign_out) does, and leaves its
+    /// refresh token in the secret store, for the caller to delete: a switch of the secret
+    /// store, which deletes it by name from the store it leaves (`docs/design/accounts.md` §9).
+    /// Asks no secret store, so it cannot fail; a refresh in flight has stored its rotated
+    /// token when this returns.
+    pub async fn sign_out_here(&self) {
+        let _session = self.give_up_sign_in().await;
+        self.tokens.forget_cached().await;
+        self.forget_session();
+    }
+
+    /// The first half of a sign-out: the session's lock, taken and returned for the whole
+    /// sign-out, and a sign-in under way given up. The lock supersedes any in-flight sign-in
+    /// attempt, and makes the sign-out mutually exclusive with `refresh_account_info`'s
+    /// cache-save-and-apply step, so neither a stale sign-in nor a stale refresh can resurrect
+    /// state afterwards.
+    async fn give_up_sign_in(&self) -> tokio::sync::MutexGuard<'_, Session> {
         let mut session = self.session.lock().await;
         session.generation += 1;
         if let Some(cancel) = session.cancel.take() {
             let _ = cancel.send(());
         }
-        // The attempt is over whatever the secret store answers below: an account never shows
+        // The attempt is over whatever the secret store answers next: an account never shows
         // `signing-in` with no attempt behind it.
         self.state.update(|s| {
             if s.state == SignInState::SigningIn {
@@ -275,9 +297,12 @@ impl AccountService {
                 s.clear_error();
             }
         });
-        // Takes TokenManager's own lock, so an in-flight access-token refresh commits its
-        // rotated refresh token to the secret store before this deletes it.
-        self.tokens.forget().await.map_err(|e| AccountError::Failed(e.to_string()))?;
+        session
+    }
+
+    /// The last half of a sign-out, with the session's lock held: the cached name and quota
+    /// forgotten, and the account signed out.
+    fn forget_session(&self) {
         crate::account::cache::remove(&self.cache);
         // Nothing is granted any more: read-only until the next sign-in, which asks for the
         // mode config.toml keeps; said with the sign-out.
@@ -286,7 +311,6 @@ impl AccountService {
             s.clear_error();
             s.clear_account();
         });
-        Ok(())
     }
 
     pub async fn refresh_account_info(&self) {

@@ -437,8 +437,10 @@ named at the moment it is needed.
 `konedrivectl settings secret-store`; `Accounts.SecretStore` says which is set. The same store
 changes nothing. Another, under `changing` (`daemon/manager/secret_store_switch.rs`):
 
-1. `config.toml` takes it: every secret goes to the new store from now on;
-2. every account is signed out, and signs in again;
+1. every account is signed out, and signs in again. The sign-out asks no store, so it cannot
+   fail: the token stays where it is until step 4, and a token being refreshed meanwhile is
+   stored first;
+2. `config.toml` takes it: every secret goes to the new store from now on;
 3. the manual proxy is gone through without its password, as at a start before the password is
    read, until it is given again;
 4. this configuration's secrets are deleted from the store left: the token of every account it

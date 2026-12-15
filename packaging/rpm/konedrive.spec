@@ -130,6 +130,10 @@ Summary:        OneDrive client with files on demand: the daemon and the command
 Requires:       fuse3
 # The daemon checks the server's certificate against the system's roots.
 Requires:       ca-certificates
+# The user unit is Type=dbus, on the user's session bus, which a minimal system may lack:
+# Fedora's systemd does not require one. Fedora's dbus brings dbus-broker; openSUSE has no
+# dbus, and its daemons provide dbus-service.
+Requires:       (dbus or dbus-service)
 # A konedrive before 0.3.99 holds the daemon, konedrivectl, the unit and the
 # D-Bus activation file, which are this package's now: the two are upgraded
 # together, as apt's Breaks has it (docs/design/packaging.md §4).

@@ -42,10 +42,12 @@ impl AccountManager {
     /// `Accounts.SetSecretStore`: `secret-service` or `files`; refused `InvalidArgs`
     /// otherwise. The same store changes nothing. Another, in this order, under `changing`:
     ///
-    /// 1. written to `config.toml`: every secret goes to the new store from now on;
-    /// 2. every account signed out, its token deleted from the new store, where it has none
-    ///    unless an earlier switch left one there; a token being refreshed meanwhile is
-    ///    stored first, and goes with it;
+    /// 1. every account signed out here, its token left in the store
+    ///    ([`sign_out_here`](crate::account::AccountService::sign_out_here)): a sign-out
+    ///    that asks no store cannot fail, and a token being refreshed meanwhile is stored
+    ///    first, in the store left;
+    /// 2. written to `config.toml`: every secret goes to the new store from now on. A write
+    ///    that fails leaves the accounts signed out, their tokens where they were;
     /// 3. the manual proxy gone through without its password, as at a start before the
     ///    password is taken;
     /// 4. the secrets of this configuration deleted from the store left
@@ -59,13 +61,11 @@ impl AccountManager {
         if kind == left {
             return Ok(switch);
         }
-        self.config.set_secret_store(kind)?;
         for account in self.accounts() {
-            match account.account.sign_out().await {
-                Ok(()) => switch.signed_out += 1,
-                Err(e) => tracing::warn!("cannot sign the account {} out after the switch of the secret store: {e}", account.id),
-            }
+            account.account.sign_out_here().await;
+            switch.signed_out += 1;
         }
+        self.config.set_secret_store(kind)?;
         let snapshot = self.config.snapshot();
         let manual = snapshot.kept_manual_proxy();
         switch.proxy_user = manual.as_ref().and_then(|server| server.login.as_ref()).map(|login| login.user().to_owned());
