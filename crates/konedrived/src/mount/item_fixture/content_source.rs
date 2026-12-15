@@ -30,7 +30,7 @@ struct ServedContent {
     bytes: Vec<u8>,
     /// Unix seconds: the time the source says the item was modified at.
     mtime: i64,
-    /// The cTag and the hash the source says the bytes are of, when it says any.
+    /// The content tag and the hash the source says the bytes are of, when it says any.
     version: Option<Version>,
 }
 
@@ -118,5 +118,14 @@ impl ContentSource for FixtureContentSource {
 
     fn forget(&self, item_id: &str) {
         crate::panic::lock(&self.forgotten).push(item_id.to_owned());
+    }
+
+    /// The fixture's versions carry the cloud's hashes.
+    fn content_hasher(&self) -> Box<dyn konedrive_cloud::ContentHasher> {
+        Box::new(konedrive_onedrive::quickxor::QuickXor::new())
+    }
+
+    fn content_hasher_at(&self, offset: u64) -> Option<Box<dyn konedrive_cloud::ContentHasher>> {
+        Some(Box::new(konedrive_onedrive::quickxor::QuickXor::at(offset)))
     }
 }

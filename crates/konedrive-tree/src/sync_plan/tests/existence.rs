@@ -184,12 +184,12 @@ fn open_an_item_bound_to_what_no_listing_told_of_waits_for_a_listing_and_then_gi
 
 // -- removed here, is there in the cloud
 
-/// The guard is the eTag the step carries with the versions.
+/// The guard is the item tag the step carries with the versions.
 #[test]
-fn the_removal_of_a_file_is_sent_guarded_by_its_etag() {
+fn the_removal_of_a_file_is_sent_guarded_by_its_item_tag() {
     let given = input(vec![removed_here(synced_file(2, ROOT, "a.txt"))]);
     assert_eq!(answer(&given, 2), cloud_step(CloudStep::SendFileRemoval { item: versions(&given, 2) }));
-    assert_eq!(versions(&given, 2).cloud_item_tag.as_deref(), Some("e2"));
+    assert_eq!(versions(&given, 2).cloud_item_tag.as_ref().map(|tag| tag.as_str()), Some("e2"));
 }
 
 /// The scenario `file_changed_in_cloud_while_removed_here_comes_back`: the rows say it
@@ -204,7 +204,7 @@ fn a_file_removed_here_whose_content_cloud_changed_comes_back() {
 fn the_removal_of_a_file_cloud_only_moved_is_sent() {
     let given = input(vec![synced_directory(3, ROOT, "d"), moved_in_cloud(removed_here(synced_file(2, ROOT, "a.txt")), id(3), "b.txt")]);
     assert_eq!(answer(&given, 2), cloud_step(CloudStep::SendFileRemoval { item: versions(&given, 2) }));
-    assert_eq!(versions(&given, 2).cloud_item_tag.as_deref(), Some("e-moved"));
+    assert_eq!(versions(&given, 2).cloud_item_tag.as_ref().map(|tag| tag.as_str()), Some("e-moved"));
 }
 
 /// Unguarded, it stands whatever the cloud did to the directory since; what goes with it

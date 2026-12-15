@@ -1,5 +1,5 @@
 //! The store: one row per item, what the steps remember, the pins, the activity log, the
-//! conflicts, and the delta link. What the folder shows is written here alone; a store
+//! conflicts, and the change cursor. What the folder shows is written here alone; a store
 //! that is lost is rebuilt from the cloud and the disk, which costs one listing and every
 //! unsent change that left nothing on disk.
 //!
@@ -32,7 +32,7 @@ mod sync_plan_reading;
 pub use activity::{ActivityKind, ActivityRow, ACTIVITY_KEPT};
 pub use conflicts::ConflictRow;
 pub use folded_name::FoldedName;
-pub use item_store::{ConfirmedItem, ConfirmedCloudVersion, ItemStore, ListedChangeOutcome, ListedChangeRefusal, ListedPageOutcome, ListingId, ListingKind, ListingLink, ListingUnderWay, StepCommitOutcome};
+pub use item_store::{ConfirmedItem, ConfirmedCloudVersion, ItemStore, ListedChangeOutcome, ListedChangeRefusal, ListedPageOutcome, ListingId, ListingKind, ListingUnderWay, StepCommitOutcome};
 pub use step_memory::{
     is_content_of, EmptyFileSession, FactStanding, FailedTries, FailedTryStanding, ItemMemory, ItemMemoryParts, ItemRefusalReason, ItemTakenName, MismatchedItem, MismatchedItemStanding, MismatchedItemUpload, OpeningTry, OpeningWindow, RecordedRequest, Refusal, RefusedVersion, RequestRecord,
     SpaceFit, SpaceRefusal, StepMemory, TakenName, TemporaryName, TimedWait, UploadSession, UploadSessionAddress, UploadSessionStanding, UploadTag,
@@ -42,8 +42,8 @@ pub use item_store::{OwnUploadContent, PinChange};
 pub use item_store::{MadeEntryOwner, PlaceChangeRecord, PlaceChangeRecordId, PlaceChangeRowWrite};
 pub use item_store::{CountsBelow, CountsBelowWatcher, FullListingCause, ItemCounts, ItemNotShown, ItemReader, ItemsNeverShown, PinnedDownloadTotal, PinnedTotal, ThumbnailCandidate, ThumbnailMark, UnsentTotal};
 pub use model::{
-    usable_id, Change, ContentPresence, ContentVersion, DriveId, FileSyncState, FolderVisibility, Item, ItemKind, ItemPlace, ItemVersion, Kind, LocalItemId,
-    LocalVersionChange, CloudItemId, CloudItemReference, Placement, Row, SkipReason,
+    usable_id, ChangeCursor, ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentPresence, ContentTag, ContentVersion, DriveId,
+    FileSyncState, FolderVisibility, Item, ItemKind, ItemPlace, ItemTag, ItemVersion, LocalItemId, LocalVersionChange, Placement, SkipReason,
 };
 pub use konedrive_reason::WaitsFor;
 /// The reasons a change waits or is refused for: `konedrive-reason`'s, named here so that

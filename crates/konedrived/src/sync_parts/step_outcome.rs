@@ -56,32 +56,33 @@ pub(crate) enum RowsChangedFollowUp {
 /// A refusal of the cloud, by what the plan's task does about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum StepRefusal {
-    /// 409: another item has the name at `place`, spelt `holder_name` there. Kept as a
-    /// taken name; a listing cycle is asked for.
+    /// `CloudError::NameTaken`: another item has the name at `place`, spelt `holder_name` there.
+    /// Kept as a taken name; a listing cycle is asked for.
     NameTaken { place: ItemPlace, holder_name: OsString },
-    /// 409: the empty file of an upload session holds the name, and it is not provably
-    /// this folder's own: the step waits for it (`docs/design/writes.md` §4.4).
+    /// `CloudError::NameTaken`: the empty file of an upload session holds the name, and it is not
+    /// provably this folder's own: the step waits for it (`docs/design/writes.md` §4.4).
     NameHeldByUploadSession,
-    /// 412: the item changed in OneDrive since the versions the step was planned from. A
-    /// listing cycle is asked for.
+    /// `CloudError::ItemChanged`: the item changed in the cloud since the versions the step was
+    /// planned from. A listing cycle is asked for.
     ItemChanged,
-    /// 404 where the item itself was asked for: OneDrive does not have it. A listing
-    /// cycle is asked for.
+    /// `CloudError::NotFound` where the item itself was asked for: the cloud does not have it. A
+    /// listing cycle is asked for.
     ItemGone,
-    /// 404 for the directory sent into. A listing cycle is asked for.
+    /// `CloudError::NotFound` for the directory sent into. A listing cycle is asked for.
     DirectoryGone,
-    /// 507: no space for this content. `free_space` is what the quota read after it said,
-    /// when it could be read: with space left, the file alone is too big.
+    /// `CloudError::NoSpace`: no space for this content. `free_space` is what the quota read after
+    /// it said, when it could be read: with space left, the file alone is too big.
     NoSpace { free_space: Option<u64> },
-    /// 429 or 503: all sending waits, until the time OneDrive named or one chosen.
+    /// `CloudError::Throttled`: all sending waits, until the time the cloud named or one chosen.
     Throttled { retry_after: Option<Duration> },
-    /// 423: the item is locked in OneDrive. Tried again later.
+    /// `CloudError::Locked`: the item is locked in the cloud. Tried again later.
     Locked,
-    /// 403: not allowed. Refused for good as this version, until a sign-in.
+    /// `CloudError::Forbidden`: not allowed. Refused for good as this version, until a sign-in.
     Forbidden,
-    /// 400: refused for good as this version, with OneDrive's message.
+    /// `CloudError::Refused`: refused for good as this version, with the cloud's message.
     RefusedForGood { message: String },
-    /// 413: the file is larger than OneDrive takes. Refused for good as this version.
+    /// `CloudError::TooLarge`: the file is larger than the cloud takes. Refused for good as this
+    /// version.
     TooLarge,
     /// The account is signed out: all sending waits for the sign-in.
     SignedOut,
@@ -127,7 +128,7 @@ pub(crate) enum StepFailure {
     /// refused: the mount is taken down, and the folder starts over through the check at
     /// start (`docs/design/mount.md` §8.1).
     UndoFailed { path: PathBuf },
-    /// Graph answered what cannot be read as the item asked for.
+    /// The cloud answered what cannot be read as the item asked for.
     AnswerUnreadable { detail: String },
     /// The runner's task ended by a panic: a fault of the daemon, of no part the step
     /// went through. Answered by the plan's task for a step whose task ended so
@@ -135,8 +136,8 @@ pub(crate) enum StepFailure {
     /// as a failed try for `Reason::Failed`, so that the step ends, waits and is tried
     /// again, and said in the journal. Whether the request of a step towards the cloud
     /// left is not known, and nothing holds the sending for it: its settlement asks for a
-    /// listing cycle, and its next try finds out by the replay's own reads at a 409, a
-    /// 412 or a 404 (`cloud_steps::lost_answers`).
+    /// listing cycle, and its next try finds out by the replay's own reads at a taken name, a
+    /// changed item or a missing one (`cloud_steps::lost_answers`).
     RunnerPanicked { detail: String },
 }
 

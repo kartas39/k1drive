@@ -107,7 +107,7 @@ pub enum SyncError {
     /// ([`file_revisions::decide_restore`]).
     #[error("{0}")]
     RestoreRefused(file_revisions::RestoreRefusal),
-    /// OneDrive did not answer (`WebUrl`): no network, Graph kept refusing, the
+    /// The cloud did not answer (`WebUrl`): no network, the service kept refusing, the
     /// secret storage is locked, or the answer could not be read. The message
     /// is that cause alone; the clients put their own sentence in front of it.
     #[error("{0}")]
@@ -132,7 +132,7 @@ pub enum SyncError {
     /// The account is held back (`config.toml` gives it what an earlier account has): why.
     #[error("{0}")]
     HeldBack(String),
-    /// OneDrive asked the account to wait (`429` or `503` with a `Retry-After`), and a
+    /// The cloud asked the account to wait (`429` or `503` with a `Retry-After`), and a
     /// download was asked for meanwhile (`Files.Hydrate`), or it answered a restore of a
     /// revision so (`Files.RestoreRevision`): the sentence, with the seconds left.
     #[error("{0}")]
@@ -200,8 +200,15 @@ pub struct SyncService {
     /// The pause as it is shown, and the timer that ends a timed one (`pause`).
     clock: pause::PauseClock,
     /// The account's transfer pool (`konedrive_cloud::transfer_pool`): every download, upload and change of
-    /// an item takes a slot of it. The drive of the wiring reports into it.
+    /// an item takes a slot of it. The folder's drive reports into it.
     pool: Arc<konedrive_cloud::transfer_pool::TransferPool>,
+    /// The folder's drive, opened once from the wiring's connection; `None` when the
+    /// account has none.
+    drive: Option<Arc<dyn konedrive_cloud::CloudDrive>>,
+    /// Whether the service answers the account's requests: one for the account's life,
+    /// which the drive reports into and every sync of its folder follows
+    /// (`SendingHolds::follow_reachability`).
+    reachability: Arc<konedrive_cloud::reachability::Reachability>,
     /// The large pinned files downloading in parts, and how many streams each has: who is
     /// due the next free large slot of `pool` (`source::parts`).
     parts: Arc<source::Share>,
@@ -232,7 +239,7 @@ impl SyncService {
     /// One account's folder, made with `wiring`, on a tokio runtime: its totals are counted
     /// from now on. It is not one of the daemon's accounts until whoever made it adds it
     /// to the registry ([`registry::Registry::add`]).
-    pub fn new(mut wiring: Wiring) -> Arc<Self> {
+    pub fn new(wiring: Wiring) -> Arc<Self> {
         let settings = wiring.persist.store.account(&wiring.persist.account).map(|a| running::Settings::of(&a)).unwrap_or_default();
         let ignore = settings::configured_ignore(&wiring.persist);
         let published = settings::folder_settings(&settings, &crate::panic::read(&ignore));
@@ -241,17 +248,16 @@ impl SyncService {
         let shown = state.clone();
         pool.set_observer(Arc::new(move |throughput| shown.set_throughput(throughput)));
         pool.set_limits(wiring.transfers.ceiling, wiring.transfers.large);
-        // The drive reports into the account's pool, and into one reachability for the account's life: every sync
-        // of its folder follows it (`SendingHolds::follow_reachability`).
-        if let Some(cloud) = wiring.cloud.take() {
-            let drive = cloud.drive.with_pool(Arc::clone(&pool)).with_reachability(konedrive_cloud::reachability::Reachability::new());
-            wiring.cloud = Some(Cloud { drive, paths: cloud.paths });
-        }
+        // The drive reports into the account's pool, and into one reachability for the account's life.
+        let reachability = konedrive_cloud::reachability::Reachability::new();
+        let drive = wiring.cloud.as_ref().map(|cloud| cloud.connection.open(Arc::clone(&pool), Arc::clone(&reachability)));
         let report = Report::new(state.clone());
         // The pins' downloads go through this very service, which they must
         // not keep alive: a weak reference.
         Arc::new_cyclic(|me: &std::sync::Weak<Self>| Self {
             pool,
+            drive,
+            reachability,
             parts: source::Share::new(),
             ignore,
             running: Arc::new(running::Running::new(settings, Arc::clone(&wiring.clock))),
@@ -308,8 +314,8 @@ impl SyncService {
     }
 
     /// The drive a folder shows; without one, none can be registered.
-    fn drive(&self) -> Option<&konedrive_onedrive::drive::DriveClient> {
-        self.wiring.cloud.as_ref().map(|cloud| &cloud.drive)
+    fn drive(&self) -> Option<&Arc<dyn konedrive_cloud::CloudDrive>> {
+        self.drive.as_ref()
     }
 
     /// Where a cloud folder's tree store and thumbnails go.

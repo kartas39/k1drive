@@ -220,12 +220,12 @@ properties! {
     /// read-only although its account is read-write.
     WRITABLE: bool = FOLDER, "Writable", |s| s.snapshot.folder.writable;
     /// How changes made in the cloud reach this computer: `connected` (at once, through the
-    /// notification socket), `connecting` (trying; the poll runs meanwhile), or `off`
+    /// push channel), `connecting` (trying; the poll runs meanwhile), or `off`
     /// (stopped, or not a cloud folder).
     LIVE_CHANGES: String = FOLDER, "LiveChanges", |s| s.snapshot.cycle.live_changes.as_str().to_owned();
     /// The cloud is full: no content goes up.
     QUOTA_FULL: bool = QUEUE, "QuotaFull", |s| s.snapshot.upload_queue.quota_full;
-    /// Whether Graph's thumbnails of images, videos and documents are fetched.
+    /// Whether the cloud's thumbnails of images, videos and documents are fetched.
     THUMBNAILS: bool = FOLDER, "Thumbnails", |s| s.snapshot.settings.thumbnails;
     /// How many gigabytes of the free space of this computer's disk the downloads of pinned
     /// files leave.

@@ -129,10 +129,10 @@ fn read_one(backing_directory: &BackingDirectory, rel: &Path) -> DirectoryScan {
         let wholeness = if marks.is_whole() { CopyWholeness::Whole } else { CopyWholeness::NotWhole };
         // A directory's count of links is of the directories in it.
         let links = if kind == ItemKind::File && metadata.nlink() > 1 { EntryLinks::Several } else { EntryLinks::One };
-        let ctag = match kind == ItemKind::File && cloud_id.is_some() {
-            true => match backing_directory.read_ctag_mark(&rel.join(&name)) {
-                Ok(ctag) => ctag,
-                // A cTag that is not known would compare as the row's own.
+        let content_tag = match kind == ItemKind::File && cloud_id.is_some() {
+            true => match backing_directory.read_content_tag_mark(&rel.join(&name)) {
+                Ok(content_tag) => content_tag,
+                // A content tag that is not known would compare as the row's own.
                 Err(e) => {
                     read.unknown_names.push((name, UnresolvedReason::Unreadable(e.to_string())));
                     continue;
@@ -140,7 +140,7 @@ fn read_one(backing_directory: &BackingDirectory, rel: &Path) -> DirectoryScan {
             },
             false => None,
         };
-        let file = DiskContent { size: metadata.size(), mtime: metadata.mtime(), mtime_nsec: metadata.mtime_nsec() as u32, ctag };
+        let file = DiskContent { size: metadata.size(), mtime: metadata.mtime(), mtime_nsec: metadata.mtime_nsec() as u32, content_tag };
         read.entries.push(BackingDirectoryEntry { name, kind, cloud_id, wholeness, links, file });
     }
     read.entries.sort_by(|a, b| a.name.cmp(&b.name));

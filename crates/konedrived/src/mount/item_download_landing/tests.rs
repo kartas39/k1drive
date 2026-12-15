@@ -93,14 +93,14 @@ fn the_decision_of_a_landing_has_a_case_for_each_row_it_can_meet() {
     let unbound = Item { cloud_item: None, ..shown.clone() };
     assert_eq!(decide_landing(&for_a_read, Some(&unbound)), LandingDecision::RowsChanged);
 
-    // Another eTag of OneDrive's: nothing to a read, another row to the plan.
+    // Another item tag of the cloud's: nothing to a read, another row to the plan.
     let listed_again = Item { cloud_item_tag: Some("e-later".into()), ..shown.clone() };
     assert!(matches!(decide_landing(&for_a_read, Some(&listed_again)), LandingDecision::Link { .. }));
     assert_eq!(decide_landing(&for_the_plan, Some(&listed_again)), LandingDecision::RowsChanged);
 }
 
 #[test]
-fn a_landed_file_is_named_marked_with_id_state_and_ctag_and_then_on_disk_in_its_row() {
+fn a_landed_file_is_named_marked_with_id_state_and_content_tag_and_then_on_disk_in_its_row() {
     let fixture = ItemFixture::new();
     fixture.show_cloud_directory("docs");
     let shown = fixture.show_cloud_file("docs/report.txt", b"the report");
@@ -110,7 +110,7 @@ fn a_landed_file_is_named_marked_with_id_state_and_ctag_and_then_on_disk_in_its_
 
     assert_eq!(landed, ItemLandingOutcome::Landed { place: shown.local.clone().unwrap().place.unwrap(), path: "docs/report.txt".into() });
     assert_eq!(fixture.read_disk_file("docs/report.txt").as_deref(), Some(&b"the report"[..]));
-    assert_eq!(fixture.read_disk_marks("docs/report.txt"), DiskMarksRead { cloud_item_id: Some("docs!report.txt".into()), is_whole: true, ctag: Some(format!("c-{}", qx(b"the report"))) });
+    assert_eq!(fixture.read_disk_marks("docs/report.txt"), DiskMarksRead { cloud_item_id: Some("docs!report.txt".into()), is_whole: true, content_tag: Some(format!("c-{}", qx(b"the report")).into()) });
     assert_eq!(disk_mtime(&fixture, "docs/report.txt"), CLOUD_MTIME, "the time of the content");
     assert_eq!(fixture.read_disk_marks("docs").cloud_item_id.as_deref(), Some("docs"), "the directory above was made and marked");
     assert_eq!(presence_of(&fixture, &shown), ContentPresence::OnDisk);
@@ -195,7 +195,7 @@ fn a_landing_while_a_listing_changed_the_content_does_not_say_the_old_content_is
     assert_eq!(land(&fixture, &landing, b"the old content", &old), ItemLandingOutcome::Landed { place: shown.local.clone().unwrap().place.unwrap(), path: "report.txt".into() });
     let row = fixture.find_item(shown.local_item_id).unwrap();
     assert_eq!(row.local.as_ref().unwrap().content, shown.local.as_ref().unwrap().content, "the row's local content is the one that was downloaded");
-    assert_eq!(fixture.read_disk_marks("report.txt").ctag, Some(format!("c-{}", qx(b"the old content"))), "marked as the old content");
+    assert_eq!(fixture.read_disk_marks("report.txt").content_tag, Some(format!("c-{}", qx(b"the old content")).into()), "marked as the old content");
     fixture.assert_rows_and_disk_agree();
 
     // Once the folder shows the new content, a download of the old one lands nothing.
@@ -260,13 +260,13 @@ fn a_landing_for_the_plan_asks_every_version_and_one_for_a_read_the_content_alon
     let (store, listing) = (fixture.store.clone(), fixture.find_item(crossed.local_item_id).unwrap());
     let condition = LandingCondition::VersionsUnchanged { item: ItemVersions::of(&crossed) };
     let landed = land_with(&fixture, &landing, b"crossed", &condition, move || {
-        // What a page does to the row: OneDrive's eTag is another.
+        // What a page does to the row: the cloud's item tag is another.
         let reference = listing.cloud_item.clone().unwrap();
         store
             .call_blocking(move |store| {
                 let began = store.item_store().begin_delta_listing()?;
-                let row = konedrive_tree::Row { id: reference.item_id.as_str().into(), parent_id: Some(crate::mount::item_fixture::ROOT_CLOUD_ID.into()), name: "crossed.txt".into(), kind: konedrive_tree::Kind::File, size: 7, mtime: CLOUD_MTIME, etag: Some("e-crossed-later".into()), ctag: Some("c-later".into()), quickxor: None, mime: None, placement: konedrive_tree::Placement::Placed };
-                store.item_store().write_listed_changes(began.id, &[konedrive_tree::Change::Upsert(row)], began.began_at_count, &konedrive_tree::ListingLink::DeltaLink("link-crossed".into()))
+                let listed = crate::mount::item_fixture::listed_root_file(reference.item_id.as_str(), "crossed.txt", 7, "c-later", "e-crossed-later");
+                store.item_store().write_listed_changes(began.id, &[listed], began.began_at_count, &konedrive_tree::ChangePageEnd::UpToDate(konedrive_tree::ChangeCursor::new("link-crossed")))
             })
             .expect("the page is written");
     });

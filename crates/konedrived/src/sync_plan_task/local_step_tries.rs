@@ -16,7 +16,7 @@
 //! happen for every way the fact can stop being true. The tries of a step towards the cloud
 //! are of an unsent change, which the row's stamp tells from the next. A step towards the
 //! folder is planned for what the cloud has, and nothing a row keeps tells its work from
-//! the next: the eTag is the same after the work ended (a content landed by a read, a pin
+//! the next: the item tag is the same after the work ended (a content landed by a read, a pin
 //! taken off) and another one while the work is the same (another client renamed the
 //! item), and an item the cloud removed has none. A step towards the cloud planned from a
 //! row that is not unsent has no stamp either: the store answers its try as one of a
@@ -31,7 +31,7 @@
 //!   reading is of);
 //! - the daemon's run of the folder ends: nothing is written anywhere.
 //!
-//! An eTag alone that changed voids nothing: it tells no piece of work from another here.
+//! An item tag alone that changed voids nothing: it tells no piece of work from another here.
 //! A try whose step is not planned any more while its rows are as they were (a pin taken
 //! off) stays, and makes nothing wait: the plan answers a wait only in place of a step.
 //!
@@ -52,7 +52,7 @@
 // test: the_tries_end_when_what_the_two_sides_agreed_on_changes
 // test: the_tries_end_when_the_items_row_goes
 // test: the_tries_of_a_merge_end_when_either_row_changes
-// test: an_etag_alone_that_changed_ends_no_tries
+// test: an_item_tag_alone_that_changed_ends_no_tries
 // test: the_step_for_an_item_cloud_removed_waits_as_any_other
 // test: a_try_of_a_step_planned_from_other_versions_is_counted_from_one
 // test: the_tries_of_one_kind_of_step_are_not_those_of_another
@@ -162,7 +162,7 @@ pub(crate) struct LocalStepTries {
 /// Whether `now`, the versions of a row as a plan's reading has them, are the piece of work
 /// a step planned from `planned_from` was for: the same binding, local version, the cloud
 /// version, place and content agreed on, and the content on disk or not as it was. The
-/// eTag is not asked, nor the stamp of what is unsent: neither tells one piece of such
+/// item tag is not asked, nor the stamp of what is unsent: neither tells one piece of such
 /// work from another. Pure.
 pub(crate) fn is_same_work(planned_from: &ItemVersions, now: &ItemVersions) -> bool {
     let ItemVersions { local_item_id, cloud_item, local, cloud, cloud_item_tag: _, synced_place, synced_content, content_presence, unsent_since: _ } = planned_from;

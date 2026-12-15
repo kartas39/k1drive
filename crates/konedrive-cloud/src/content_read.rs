@@ -10,7 +10,7 @@ use std::any::Any;
 
 use tokio::io::AsyncRead;
 
-use crate::cloud_item::{CloudContent, ContentHash};
+use crate::cloud_item::{ContentHash, ContentTag};
 
 /// The bytes asked of a content: from `from`, up to `end` (not included), or to the end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,14 +24,22 @@ impl ByteRange {
     pub const WHOLE: Self = Self { from: 0, end: None };
 }
 
-/// A content's bytes as the service serves them.
+/// A content's bytes as the service serves them, and what the read said of the content.
 pub struct ContentRead {
-    /// The offset the first byte of `stream` belongs at: `from` where the service served the
-    /// range, 0 where it served the whole content.
+    /// The offset the first byte of `stream` belongs at: whoever asks writes the bytes there,
+    /// and an implementation sets it to where its stream truly starts, never to where it was
+    /// asked to (a server may answer a range with the whole content).
     pub served_from: u64,
-    /// The content the bytes are of, where the read said it: the caller compares it with the
-    /// one it asked for, and another is no error of the service's.
-    pub content: Option<CloudContent>,
+    /// The content's size by now, `None` where the read did not say it: a size left out is
+    /// not an empty file.
+    pub size: Option<u64>,
+    /// The content's time, Unix seconds; 0 where the read did not say it.
+    pub mtime: i64,
+    /// The tag of the content the bytes are of, where the read said it.
+    pub content_tag: Option<ContentTag>,
+    /// The hash of the whole content, where the read said it: the caller compares the bytes
+    /// with it, and another content is no error of the service's.
+    pub hash: Option<ContentHash>,
     pub stream: Box<dyn AsyncRead + Send + Unpin>,
 }
 

@@ -289,7 +289,7 @@ impl Running {
         self.stop().is_some()
     }
 
-    /// Whether the thumbnail filler may ask Graph for thumbnails now.
+    /// Whether the thumbnail filler may ask the cloud for thumbnails now.
     pub(crate) fn thumbnails_go(&self) -> bool {
         self.settings().thumbnails && !self.stopped()
     }

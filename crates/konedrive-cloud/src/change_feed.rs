@@ -21,10 +21,32 @@ pub enum CloudChange {
     Removed(CloudItemId),
 }
 
+impl CloudChange {
+    /// The item the change is of.
+    pub fn item_id(&self) -> &CloudItemId {
+        match self {
+            CloudChange::Root(state) | CloudChange::Present(state) => &state.item.item_id,
+            CloudChange::Removed(item) => item,
+        }
+    }
+}
+
 /// The service's own token of a place in the feed, kept as text: Graph's link, Google's page
 /// token, Dropbox's cursor, Box's stream position.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChangeCursor(String);
+
+impl From<String> for ChangeCursor {
+    fn from(text: String) -> Self {
+        Self(text)
+    }
+}
+
+impl From<&str> for ChangeCursor {
+    fn from(text: &str) -> Self {
+        Self(text.to_owned())
+    }
+}
 
 impl ChangeCursor {
     pub fn new(text: impl Into<String>) -> Self {

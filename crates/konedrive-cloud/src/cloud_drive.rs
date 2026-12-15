@@ -18,11 +18,11 @@ use url::Url;
 use crate::change_feed::{ChangeFeedFrom, ChangePage};
 use crate::cloud_capabilities::CloudCapabilities;
 use crate::cloud_error::CloudError;
-use crate::cloud_item::{CloudItemId, CloudItemState};
+use crate::cloud_item::{CloudItemId, CloudItemState, DriveId};
 use crate::content_read::{ByteRange, ContentHasher, ContentRead};
 use crate::drive_account::{CloudIdentity, Quota};
 use crate::item_extras::{FileRevision, PushChannel, RevisionId, Thumbnail, ThumbnailSize};
-use crate::item_write::{ItemMove, UploadPartAnswer, UploadSession, UploadTarget, WritePrecondition};
+use crate::item_write::{ItemMove, UploadPartAnswer, UploadProgress, UploadSession, UploadTarget, WriteKind, WritePrecondition};
 use crate::name_refusal::NameRefusal;
 
 /// One drive at a service. Each write answers the item as the service has it after it.
@@ -37,19 +37,34 @@ pub trait CloudDrive: Send + Sync {
     /// A hasher of the part of a content that begins at `offset`, to be combined with the
     /// others ([`ContentHasher::combine`]); `None` where the kind allows no part.
     fn content_hasher_at(&self, offset: u64) -> Option<Box<dyn ContentHasher>>;
+    /// Whether `found` still is the item `precondition` describes, as a write of `kind` guarded
+    /// with it would find it: what a step whose answer was lost reads of the item.
+    fn meets_precondition(&self, found: &CloudItemState, precondition: &WritePrecondition, kind: WriteKind) -> bool;
 
     // Who the token reaches, and room.
+    /// Who the token signs in as.
     async fn read_identity(&self) -> Result<CloudIdentity, CloudError>;
+    /// The drive the token reaches, alone: one request, which each listing cycle asks.
+    async fn read_drive_id(&self) -> Result<DriveId, CloudError>;
     async fn read_quota(&self) -> Result<Quota, CloudError>;
 
     // The change feed, and single items.
     async fn read_changes(&self, from: &ChangeFeedFrom) -> Result<ChangePage, CloudError>;
     async fn read_item(&self, item: &CloudItemId) -> Result<CloudItemState, CloudError>;
+    /// The drive's root folder: what the account's folder itself shows.
+    async fn read_root(&self) -> Result<CloudItemState, CloudError>;
     /// The item under `name` in `parent`, `None` where there is none.
     async fn read_child(&self, parent: &CloudItemId, name: &str) -> Result<Option<CloudItemState>, CloudError>;
 
     // Bytes.
+    /// `range` of the content the service has now, with what it says of that content.
     async fn read_content(&self, item: &CloudItemId, range: ByteRange) -> Result<ContentRead, CloudError>;
+    /// `range` of the content, as cheaply as the service serves it: a program reads a file a
+    /// piece at a time. The read may say nothing of the content.
+    async fn read_content_range(&self, item: &CloudItemId, range: ByteRange) -> Result<ContentRead, CloudError>;
+    /// Forgets what the drive keeps to serve `item`'s ranges, after a range whose bytes were
+    /// not the content asked for: the next range is asked afresh.
+    fn forget_content_range(&self, item: &CloudItemId);
 
     // Writes.
     async fn make_directory(&self, parent: &CloudItemId, name: &str) -> Result<CloudItemState, CloudError>;
@@ -57,8 +72,8 @@ pub trait CloudDrive: Send + Sync {
     async fn send_empty_file(&self, target: &UploadTarget, mtime: i64) -> Result<CloudItemState, CloudError>;
     async fn open_upload(&self, target: &UploadTarget, size: u64, mtime: i64) -> Result<UploadSession, CloudError>;
     async fn send_upload_part(&self, session: &UploadSession, offset: u64, size: u64, part: Bytes) -> Result<UploadPartAnswer, CloudError>;
-    /// The offset the session expects next.
-    async fn read_upload_offset(&self, session: &UploadSession) -> Result<u64, CloudError>;
+    /// Where the session stands.
+    async fn read_upload_progress(&self, session: &UploadSession) -> Result<UploadProgress, CloudError>;
     async fn cancel_upload(&self, session: &UploadSession) -> Result<(), CloudError>;
     async fn move_item(&self, item: &CloudItemId, to: &ItemMove, precondition: &WritePrecondition) -> Result<CloudItemState, CloudError>;
     async fn remove_item(&self, item: &CloudItemId, precondition: &WritePrecondition) -> Result<(), CloudError>;
@@ -69,6 +84,7 @@ pub trait CloudDrive: Send + Sync {
     async fn read_thumbnail(&self, item: &CloudItemId, size: ThumbnailSize) -> Result<Thumbnail, CloudError>;
     async fn list_revisions(&self, item: &CloudItemId) -> Result<Vec<FileRevision>, CloudError>;
     async fn restore_revision(&self, item: &CloudItemId, revision: &RevisionId, precondition: &WritePrecondition) -> Result<(), CloudError>;
-    async fn read_web_page(&self, item: &CloudItemId) -> Result<Url, CloudError>;
+    /// The item's page at the service, `None` where it gives none.
+    async fn read_web_page(&self, item: &CloudItemId) -> Result<Option<Url>, CloudError>;
     async fn open_push_channel(&self) -> Result<Box<dyn PushChannel>, CloudError>;
 }

@@ -46,7 +46,7 @@ fn a_content_the_folders_own_upload_left_in_cloud_is_sent_again() {
 #[test]
 fn a_content_put_back_to_the_one_agreed_on_is_hashed_and_then_sent_as_an_unsent_change() {
     let file = |number: i64, name: &str| with_content_in_cloud(synced_file(number, ROOT, name), left());
-    let mut hashed_and_unsent = with_content_here(file(5, "hashed.txt"), ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some("h5".to_owned()), ctag: None });
+    let mut hashed_and_unsent = with_content_here(file(5, "hashed.txt"), ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some("h5".into()), content_tag: None });
     hashed_and_unsent.synced_content = Some(hashed("h5"));
     let mut given = input(vec![on_disk(file(4, "put-back.txt")), hashed_and_unsent, file(6, "freed-up.txt")]);
     given.own_upload_contents = [own_upload(4, left()), own_upload(5, left()), own_upload(6, left())].into();
@@ -62,13 +62,13 @@ fn a_content_put_back_to_the_one_agreed_on_is_hashed_and_then_sent_as_an_unsent_
     assert_eq!(answer(&given, 5), Answer::Wait(WaitReason::Time { until: given.now + 30, reason: Reason::Hash }));
 }
 
-/// A content of this folder's own that is the one agreed on, with no cTag, cannot be made
+/// A content of this folder's own that is the one agreed on, with no content tag, cannot be made
 /// unsent by a hash: it is sent from the row as it is, and waits for its next try, which
 /// the caller keeps.
 #[test]
-fn a_content_agreed_on_that_carries_no_ctag_is_sent_from_a_row_that_is_not_unsent() {
+fn a_content_agreed_on_that_carries_no_content_tag_is_sent_from_a_row_that_is_not_unsent() {
     let mut merged = on_disk(with_content_in_cloud(synced_file(4, ROOT, "merged.txt"), left()));
-    let own = ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some("h4".to_owned()), ctag: None };
+    let own = ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some("h4".into()), content_tag: None };
     (merged.local.as_mut().unwrap().content, merged.synced_content) = (Some(own.clone()), Some(own));
     let mut given = input(vec![merged]);
     given.own_upload_contents = [own_upload(4, left())].into();

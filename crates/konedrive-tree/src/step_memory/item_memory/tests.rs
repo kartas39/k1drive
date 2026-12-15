@@ -63,7 +63,7 @@ fn everything() -> ItemMemory {
     ItemMemory {
         unsent_since: Some(LEARNT_UNDER),
         upload_session: Some(UploadSession { address: UploadSessionAddress::new("https://up/1"), expires_at: Some(9), next_offset: 3, content: content(1), empty_file_place: Some(place("report")) }),
-        mismatched_item: Some(MismatchedItem::of_answer(reference("B"), Some("c-B"), Some("e-B"))),
+        mismatched_item: Some(MismatchedItem::of_answer(reference("B"), Some(&"c-B".into()), Some(&"e-B".into()))),
         temporary_name: Some(TemporaryName { name: ".konedrive-swap-A".into(), toward: place("report") }),
         failed_tries: Some(FailedTries { count: 2, next_try_at: Some(50), last_failure: Reason::Network }),
         space_refusal: Some(SpaceRefusal { content: content(1), free_space: 5 }),
@@ -180,7 +180,7 @@ fn a_memory_with_no_fact_of_an_unsent_change_holds_no_stamp() {
 /// one, the same bytes, and a fact of another content is left.
 #[test]
 fn a_content_told_by_its_hash_is_carried_into_the_facts_that_hold_it() {
-    let hashed = ContentVersion::Hashed { size: 10, mtime: 200, mtime_nsec: 7, hash: Some("h".to_owned()), ctag: None };
+    let hashed = ContentVersion::Hashed { size: 10, mtime: 200, mtime_nsec: 7, hash: Some("h".into()), content_tag: None };
     let mut memory = everything();
     memory.carry_content(&content(1), &hashed);
     assert_eq!(memory.upload_session.as_ref().map(|session| &session.content), Some(&hashed));
@@ -251,17 +251,17 @@ fn what_cloud_answered_about_a_directory_is_dropped_when_it_gives_its_binding_up
     assert_eq!((removed_there.refusal, removed_there.unsent_since), (refused_removal, Some(LEARNT_UNDER)), "removed from the same directory of OneDrive");
 }
 
-/// What tells an item an upload left from what another client wrote since: the cTag of the
-/// answer, its eTag when it carried no cTag, and nothing when it carried neither.
+/// What tells an item an upload left from what another client wrote since: the content tag of the
+/// answer, its item tag when it carried no content tag, and nothing when it carried neither.
 #[test]
 fn an_item_an_upload_left_is_told_by_the_tag_of_the_answer() {
-    let by_ctag = MismatchedItem::of_answer(reference("B"), Some("c1"), Some("e1"));
-    assert_eq!(by_ctag.tag, UploadTag::CTag("c1".to_owned()));
-    assert!(by_ctag.is_unchanged_since_upload(Some("c1"), Some("e2")), "the eTag moved, the content did not");
-    assert!(!by_ctag.is_unchanged_since_upload(Some("c2"), Some("e1")));
-    let by_etag = MismatchedItem::of_answer(reference("B"), None, Some("e1"));
-    assert!(by_etag.is_unchanged_since_upload(None, Some("e1")) && !by_etag.is_unchanged_since_upload(Some("c1"), Some("e2")));
-    assert!(MismatchedItem::of_answer(reference("B"), None, None).is_unchanged_since_upload(Some("c9"), Some("e9")), "nothing says it is not");
+    let by_content_tag = MismatchedItem::of_answer(reference("B"), Some(&"c1".into()), Some(&"e1".into()));
+    assert_eq!(by_content_tag.tag, UploadTag::ContentTag("c1".into()));
+    assert!(by_content_tag.is_unchanged_since_upload(Some(&"c1".into()), Some(&"e2".into())), "the item tag moved, the content did not");
+    assert!(!by_content_tag.is_unchanged_since_upload(Some(&"c2".into()), Some(&"e1".into())));
+    let by_item_tag = MismatchedItem::of_answer(reference("B"), None, Some(&"e1".into()));
+    assert!(by_item_tag.is_unchanged_since_upload(None, Some(&"e1".into())) && !by_item_tag.is_unchanged_since_upload(Some(&"c1".into()), Some(&"e2".into())));
+    assert!(MismatchedItem::of_answer(reference("B"), None, None).is_unchanged_since_upload(Some(&"c9".into()), Some(&"e9".into())), "nothing says it is not");
 }
 
 /// The address of an upload session is not printed.
@@ -275,14 +275,14 @@ fn the_address_of_an_upload_session_is_not_printed() {
 /// stamp or for a row nothing is unsent of.
 #[test]
 fn the_failed_tries_are_said_while_the_row_has_the_stamp_they_were_learnt_under() {
-    let with_etag = |etag: &str, unsent_since: Option<u64>| Item { cloud_item_tag: Some(etag.to_owned()), unsent_since, ..row(Some(version("report", 1)), true, true) };
+    let with_item_tag = |item_tag: &str, unsent_since: Option<u64>| Item { cloud_item_tag: Some(item_tag.into()), unsent_since, ..row(Some(version("report", 1)), true, true) };
     let tries = FailedTries { count: 1, next_try_at: Some(50), last_failure: Reason::Network };
     let memory = ItemMemory { unsent_since: Some(LEARNT_UNDER), failed_tries: Some(tries), ..ItemMemory::default() };
     let is_said = |item: &Item| said(memory.clone(), item).failed_tries.is_some();
-    assert!(is_said(&with_etag("e1", Some(LEARNT_UNDER))));
-    assert!(is_said(&with_etag("e2", Some(LEARNT_UNDER))), "the stamp, whatever OneDrive has");
-    assert!(!is_said(&with_etag("e1", Some(LEARNT_UNDER + 1))), "another unsent change");
-    assert!(!is_said(&with_etag("e1", None)), "nothing unsent");
+    assert!(is_said(&with_item_tag("e1", Some(LEARNT_UNDER))));
+    assert!(is_said(&with_item_tag("e2", Some(LEARNT_UNDER))), "the stamp, whatever OneDrive has");
+    assert!(!is_said(&with_item_tag("e1", Some(LEARNT_UNDER + 1))), "another unsent change");
+    assert!(!is_said(&with_item_tag("e1", None)), "nothing unsent");
 }
 
 /// A listing wrote where the cloud has the item: the temporary name stays only when that is

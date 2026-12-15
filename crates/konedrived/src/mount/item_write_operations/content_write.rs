@@ -23,7 +23,7 @@
 //!
 //! **What the made file carries.** The empty backing file of an empty file of the cloud
 //! that a writer opened IS that content whole: it gets the marks of a downloaded copy
-//! (the item id, whole, the cTag) and the content's time, so that a close with nothing
+//! (the item id, whole, the content tag) and the content's time, so that a close with nothing
 //! written leaves a clean copy the row and the check at start agree on. The file made
 //! for an overwrite or a truncation holds the user's own content from its making: it
 //! gets the item id alone.
@@ -259,8 +259,8 @@ impl ItemWriteOperations {
             return Ok(());
         }
         placeholder::write_state(made, State::Hydrated)?;
-        if let ContentVersion::Hashed { ctag: Some(ctag), .. } = &file.content {
-            placeholder::write_ctag(made, ctag)?;
+        if let ContentVersion::Hashed { content_tag: Some(tag), .. } = &file.content {
+            placeholder::write_content_tag(made, tag.as_str())?;
         }
         let (mtime, mtime_nsec) = file.content.mtime();
         placeholder::set_mtime(made, to_system_time(mtime, mtime_nsec))

@@ -37,7 +37,7 @@ pub(crate) fn place(parent: LocalItemId, name: &str) -> ItemPlace {
 
 /// A content the cloud has, told by `hash`.
 pub(crate) fn hashed(hash: &str) -> ContentVersion {
-    ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some(hash.to_owned()), ctag: Some(format!("c-{hash}")) }
+    ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some(hash.into()), content_tag: Some(format!("c-{hash}").into()) }
 }
 
 /// A content a program wrote here, of the size of [`hashed`], with no hash known.
@@ -47,7 +47,7 @@ pub(crate) fn written_here() -> ContentVersion {
 
 /// The content [`written_here`] once it was hashed, as `hash`.
 pub(crate) fn hashed_here(hash: &str) -> ContentVersion {
-    ContentVersion::Hashed { size: 3, mtime: 200, mtime_nsec: 7, hash: Some(hash.to_owned()), ctag: None }
+    ContentVersion::Hashed { size: 3, mtime: 200, mtime_nsec: 7, hash: Some(hash.into()), content_tag: None }
 }
 
 /// A row of `kind` with nothing on either side and nothing agreed on.
@@ -82,7 +82,7 @@ pub(crate) fn root() -> Item {
 }
 
 /// An item both sides have at `parent`/`name` and agree on, bound to the item `I<number>`
-/// of OneDrive with the eTag `e<number>`; a file with the content `h<number>`, not on disk.
+/// of the cloud with the item tag `e<number>`; a file with the content `h<number>`, not on disk.
 fn synced(number: i64, kind: ItemKind, parent: LocalItemId, name: &str) -> Item {
     let content = (kind == ItemKind::File).then(|| hashed(&format!("h{number}")));
     let version = ItemVersion { place: Some(place(parent, name)), content: content.clone() };
@@ -90,7 +90,7 @@ fn synced(number: i64, kind: ItemKind, parent: LocalItemId, name: &str) -> Item 
     item.cloud_item = Some(reference(&format!("I{number}")));
     item.local = Some(version.clone());
     item.cloud = Some(version);
-    item.cloud_item_tag = Some(format!("e{number}"));
+    item.cloud_item_tag = Some(format!("e{number}").into());
     item.synced_place = Some(place(parent, name));
     item.synced_content = content;
     item
@@ -152,10 +152,10 @@ pub(crate) fn moved_here(mut item: Item, parent: LocalItemId, name: &str) -> Ite
     item
 }
 
-/// `item`, moved in OneDrive to `parent`/`name`, with another eTag.
+/// `item`, moved in the cloud to `parent`/`name`, with another item tag.
 pub(crate) fn moved_in_cloud(mut item: Item, parent: LocalItemId, name: &str) -> Item {
     item.cloud.as_mut().unwrap().place = Some(place(parent, name));
-    item.cloud_item_tag = Some("e-moved".to_owned());
+    item.cloud_item_tag = Some("e-moved".into());
     item
 }
 
@@ -172,10 +172,10 @@ pub(crate) fn with_content_here(mut item: Item, content: ContentVersion) -> Item
     on_disk(item)
 }
 
-/// The file `item`, its content `content` in OneDrive, with another eTag.
+/// The file `item`, its content `content` in the cloud, with another item tag.
 pub(crate) fn with_content_in_cloud(mut item: Item, content: ContentVersion) -> Item {
     item.cloud.as_mut().unwrap().content = Some(content);
-    item.cloud_item_tag = Some("e-changed".to_owned());
+    item.cloud_item_tag = Some("e-changed".into());
     item
 }
 

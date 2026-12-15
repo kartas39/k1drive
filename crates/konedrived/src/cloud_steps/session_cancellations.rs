@@ -31,13 +31,13 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use konedrive_onedrive::drive::{DriveError, WriteError};
 use konedrive_cloud::transfer_pool::Class;
+use konedrive_cloud::{CloudError, UploadSession};
 use konedrive_tree::{LocalItemId, MismatchedItem, CloudItemReference, UploadSessionAddress, UPLOAD_SESSION_OPENING_KEPT};
 
-use super::confirmed_item::to_guard_of_answer;
+use super::confirmed_item::to_precondition_of_answer;
 use super::lost_answers::{LostAnswers, SettledRecord};
-use super::GraphAccess;
+use super::CloudAccess;
 use crate::sync_parts::running_steps::RunningSteps;
 use crate::sync_parts::step_outcome::StepRefusal;
 
@@ -99,7 +99,7 @@ enum CleanedOutcome {
 /// What cancels and removes this folder's leftovers in the cloud.
 #[derive(Clone)]
 pub(crate) struct SessionCancellations {
-    graph: GraphAccess,
+    cloud: CloudAccess,
     /// What settles a request record that stands.
     lost_answers: LostAnswers,
     /// Asked whether the step of a record's item runs: its record is the step's then.
@@ -108,8 +108,8 @@ pub(crate) struct SessionCancellations {
 }
 
 impl SessionCancellations {
-    pub fn new(graph: GraphAccess, lost_answers: LostAnswers, running_steps: Arc<RunningSteps>) -> Self {
-        Self { graph, lost_answers, running_steps, tries: Arc::default() }
+    pub fn new(cloud: CloudAccess, lost_answers: LostAnswers, running_steps: Arc<RunningSteps>) -> Self {
+        Self { cloud, lost_answers, running_steps, tries: Arc::default() }
     }
 
     /// Whether the next try of `thing` is not due at `now`.
@@ -149,16 +149,16 @@ impl SessionCancellations {
                 round.done_count += 1;
             }
             CleanedOutcome::Failed { retry_after } => {
-                self.count_failed_try(thing, retry_after, (self.graph.clock)());
+                self.count_failed_try(thing, retry_after, (self.cloud.clock)());
                 round.failed_count += 1;
             }
         }
     }
 
     /// The time the cloud named in `error`, when it is a throttle.
-    fn find_retry_after(error: &WriteError) -> Option<Duration> {
+    fn find_retry_after(error: &CloudError) -> Option<Duration> {
         match error {
-            WriteError::Throttled { retry_after } => *retry_after,
+            CloudError::Throttled { retry_after } => *retry_after,
             _ => None,
         }
     }
@@ -166,15 +166,16 @@ impl SessionCancellations {
     /// Cancels the session at `address` and forgets it when it is gone; what came of it.
     async fn cancel_one_session(&self, address: &UploadSessionAddress) -> CleanedOutcome {
         let cancelled = {
-            let _slot = self.graph.drive.pool().acquire(Class::Metadata).await;
-            self.graph.drive.cancel_upload(address.as_str()).await
+            let _slot = self.cloud.pool.acquire(Class::Metadata).await;
+            // The cloud cancels by the address alone: when the session expires is not asked.
+            self.cloud.drive.cancel_upload(&UploadSession { address: address.as_str().to_owned(), expires_at: None }).await
         };
         if let Err(error) = cancelled {
             tracing::info!("an upload session nothing goes on with is not cancelled yet: {error}");
             return CleanedOutcome::Failed { retry_after: Self::find_retry_after(&error) };
         }
         let forgotten = address.clone();
-        match self.graph.store.call(move |store| store.step_memory().forget_upload_session_cancellation(&forgotten)).await {
+        match self.cloud.store.call(move |store| store.step_memory().forget_upload_session_cancellation(&forgotten)).await {
             Ok(()) => CleanedOutcome::Done,
             Err(error) => {
                 tracing::warn!("a cancelled upload session is not forgotten: {error}");
@@ -210,7 +211,7 @@ impl SessionCancellations {
         let is_session = |thing: &CleanedThing| matches!(thing, CleanedThing::UploadSession(_));
         let mut round = CancellationRound::default();
         let listed_count = limit.saturating_add(self.count_tried(is_session));
-        let addresses = match self.graph.store.read_items(move |items| items.list_upload_session_cancellations(listed_count)).await {
+        let addresses = match self.cloud.store.read_items(move |items| items.list_upload_session_cancellations(listed_count)).await {
             Ok(addresses) => addresses,
             Err(error) => {
                 tracing::warn!("cannot read the upload sessions left to cancel: {error}");
@@ -219,7 +220,7 @@ impl SessionCancellations {
         };
         for address in addresses {
             let thing = CleanedThing::UploadSession(address.clone());
-            if self.is_waiting(&thing, (self.graph.clock)()) {
+            if self.is_waiting(&thing, (self.cloud.clock)()) {
                 round.waiting_count += 1;
                 continue;
             }
@@ -236,24 +237,24 @@ impl SessionCancellations {
     /// Removes `left` in the cloud while it is still what the upload left, and forgets it
     /// when it is removed, gone or another's by now; what came of it.
     async fn remove_one_mismatched_item(&self, left: &MismatchedItem) -> CleanedOutcome {
-        // The Graph client asks in the account's own drive: an item of another is not this client's to reach.
-        if left.item.drive_id != self.graph.drive_id {
+        // The drive asks in the account's own drive: an item of another is not its to reach.
+        if left.item.drive_id != self.cloud.drive_id {
             tracing::warn!("an item an upload left is in another drive than the folder's: it is not removed");
             return CleanedOutcome::Failed { retry_after: None };
         }
-        let id = left.item.item_id.as_str();
+        let id = &left.item.item_id;
         // Whether the cloud does not have the item any more; false for one that is another's by now and left where it is.
-        let removed: Result<bool, WriteError> = {
-            let _slot = self.graph.drive.pool().acquire(Class::Metadata).await;
-            match self.graph.drive.item(id).await {
-                Err(DriveError::NotFound) => Ok(true),
-                Err(error) => Err(WriteError::from(error)),
+        let removed: Result<bool, CloudError> = {
+            let _slot = self.cloud.pool.acquire(Class::Metadata).await;
+            match self.cloud.drive.read_item(id).await {
+                Err(CloudError::NotFound) => Ok(true),
+                Err(error) => Err(error),
                 // Another changed it since the upload: theirs now.
-                Ok(found) if !left.is_unchanged_since_upload(found.c_tag.as_deref(), found.e_tag.as_deref()) => Ok(false),
-                Ok(found) => match self.graph.drive.delete_item(id, to_guard_of_answer(&found).as_str()).await {
-                    Ok(()) | Err(WriteError::NotFound) => Ok(true),
-                    // A 412: changed between the read and the removal.
-                    Err(WriteError::Changed) => Ok(false),
+                Ok(found) if !left.is_unchanged_since_upload(found.content.as_ref().and_then(|content| content.content_tag.as_ref()), found.item_tag.as_ref()) => Ok(false),
+                Ok(found) => match self.cloud.drive.remove_item(id, &to_precondition_of_answer(&found)).await {
+                    Ok(()) | Err(CloudError::NotFound) => Ok(true),
+                    // Changed between the read and the removal.
+                    Err(CloudError::ItemChanged) => Ok(false),
                     Err(error) => Err(error),
                 },
             }
@@ -268,7 +269,7 @@ impl SessionCancellations {
         let forgotten = left.item.clone();
         // Removed or gone: the row a listing made of it loses its cloud version in the same transaction.
         let forget = move |store: &mut konedrive_tree::TreeStore| if is_gone { store.step_memory().forget_removed_mismatched_item(&forgotten) } else { store.step_memory().forget_mismatched_item(&forgotten) };
-        match self.graph.store.call(forget).await {
+        match self.cloud.store.call(forget).await {
             Ok(()) => CleanedOutcome::Done,
             Err(error) => {
                 tracing::warn!("an item an upload left is not forgotten: {error}");
@@ -280,8 +281,8 @@ impl SessionCancellations {
     /// Removes up to `limit` items of `ItemReader::list_mismatched_item_removals` in
     /// the cloud, each in the drive it is listed with (`MismatchedItem::item`), and each
     /// only while it is unchanged since the upload that left it
-    /// (`MismatchedItem::is_unchanged_since_upload`, read by `item`;
-    /// `delete_item`, guarded by the eTag just read), and forgets each
+    /// (`MismatchedItem::is_unchanged_since_upload`, read by `read_item`;
+    /// `remove_item`, guarded by the tags just read), and forgets each
     /// that was removed or found gone (`StepMemory::forget_removed_mismatched_item`: the
     /// row a listing made of it loses its cloud version with it) or found changed by
     /// another (`StepMemory::forget_mismatched_item`). The list never holds an item the folder
@@ -291,7 +292,7 @@ impl SessionCancellations {
         let is_item = |thing: &CleanedThing| matches!(thing, CleanedThing::MismatchedItem(_));
         let mut round = CancellationRound::default();
         let listed_count = limit.saturating_add(self.count_tried(is_item));
-        let items_left = match self.graph.store.read_items(move |items| items.list_mismatched_item_removals(listed_count)).await {
+        let items_left = match self.cloud.store.read_items(move |items| items.list_mismatched_item_removals(listed_count)).await {
             Ok(items_left) => items_left,
             Err(error) => {
                 tracing::warn!("cannot read the items uploads left to remove: {error}");
@@ -300,7 +301,7 @@ impl SessionCancellations {
         };
         for left in items_left {
             let thing = CleanedThing::MismatchedItem(left.item.clone());
-            if self.is_waiting(&thing, (self.graph.clock)()) {
+            if self.is_waiting(&thing, (self.cloud.clock)()) {
                 round.waiting_count += 1;
                 continue;
             }
@@ -331,7 +332,7 @@ impl SessionCancellations {
         let mut round = CancellationRound::default();
         // Those of the running steps are listed too, and passed over.
         let listed_count = limit.saturating_add(self.count_tried(is_record)).saturating_add(self.running_steps.list_items().len());
-        let records = match self.graph.store.read_items(move |items| items.list_request_records(listed_count)).await {
+        let records = match self.cloud.store.read_items(move |items| items.list_request_records(listed_count)).await {
             Ok(records) => records,
             Err(error) => {
                 tracing::warn!("cannot read the requests whose answer was not committed: {error}");
@@ -340,7 +341,7 @@ impl SessionCancellations {
         };
         for record in records {
             let thing = CleanedThing::RequestRecord(record.item);
-            if self.running_steps.has_running_step(record.item) || self.is_waiting(&thing, (self.graph.clock)()) {
+            if self.running_steps.has_running_step(record.item) || self.is_waiting(&thing, (self.cloud.clock)()) {
                 round.waiting_count += 1;
                 continue;
             }
@@ -369,8 +370,8 @@ impl SessionCancellations {
     /// `UPLOAD_SESSION_OPENING_KEPT` (`StepMemory::forget_upload_session_openings_before`).
     /// Called by the plan's task at its start and once a day.
     pub(crate) async fn forget_old_openings(&self) {
-        let before = (self.graph.clock)().saturating_sub(UPLOAD_SESSION_OPENING_KEPT);
-        match self.graph.store.call(move |store| store.step_memory().forget_upload_session_openings_before(before)).await {
+        let before = (self.cloud.clock)().saturating_sub(UPLOAD_SESSION_OPENING_KEPT);
+        match self.cloud.store.call(move |store| store.step_memory().forget_upload_session_openings_before(before)).await {
             Ok(0) => {}
             Ok(forgotten_count) => tracing::debug!("{forgotten_count} openings of upload sessions that name no file are forgotten"),
             Err(error) => tracing::warn!("cannot forget the old openings of upload sessions: {error}"),

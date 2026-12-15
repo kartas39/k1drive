@@ -67,7 +67,7 @@
 //! answers it has told to be of that content (`item_downloader::download_source`), and
 //! which is taken back to 0 the moment the download finds what it wrote not to be the
 //! content. `fetch_read_range` answers what the range fetcher lets through
-//! (`item_range_fetcher::decide_is_another_content`), which through Graph cannot tell
+//! (`item_range_fetcher::decide_is_another_content`), which through OneDrive cannot tell
 //! another content of the item until a download or a listing did.
 //!
 //! **A content the cloud stated another one for** in its answer to the last download of it
@@ -666,7 +666,7 @@ impl ItemKernelRequests {
     /// [`fetch_read_range`](Self::fetch_read_range).
     ///
     /// **What one such read costs.** One asking of the cloud for the content — through
-    /// Graph the item's metadata and the request for its bytes, whose body is dropped
+    /// The cloud the item's metadata and the request for its bytes, whose body is dropped
     /// unread where the metadata states another content — in one slot of the pool's open
     /// class, given back when the download ends; reads that come before the cloud has
     /// answered it join it. While the cloud states another content again, nothing but

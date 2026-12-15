@@ -14,6 +14,9 @@ pub struct CloudCapabilities {
     pub push_channel: PushChannelOffer,
     pub byte_ranges: ByteRanges,
     pub case_only_rename: CaseOnlyRename,
+    /// The size of each part of an upload but the last: a multiple of what the service
+    /// takes, which it answers part by part.
+    pub upload_part_size: u64,
 }
 
 /// How names of one directory are told apart.

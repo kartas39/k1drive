@@ -2,9 +2,10 @@
 //! read.
 //!
 //! **State owned:** whether the account's cloud is full, and when the quota is read
-//! next while it is. Changed by a quota read and by a 507, through the functions here;
+//! next while it is. Changed by a quota read and by a refusal for lack of space, through
+//! the functions here;
 //! what waits for space per file is the step memory's (`SpaceRefusal`), not kept here.
-//! It is the ONE owner of "OneDrive is full": the plan is given it as a value, an upload
+//! It is the ONE owner of "the cloud is full": the plan is given it as a value, an upload
 //! asks it between two fragments, the bus reads it. It is not kept across a restart: the
 //! folder's start reads the quota once before the first plan (`sync_tasks::start_order`).
 //!
@@ -25,7 +26,7 @@
 // test: a_quota_with_a_state_and_no_remaining_leaves_nothing_free_to_fit_into
 // test: what_is_free_after_a_507_is_what_the_read_it_made_said
 
-use konedrive_onedrive::drive::{DriveClient, DriveQuota};
+use konedrive_cloud::{CloudDrive, Quota as CloudQuota, QuotaState};
 
 use crate::account::quota::Quota;
 use crate::sync_parts::step_outcome::StepRefusal;
@@ -59,11 +60,11 @@ const QUOTA_READ_REUSE: i64 = 10;
 /// Whether `quota` says the cloud is full: its state is "exceeded", or less than a
 /// mebibyte is left. `None` for a quota that says nothing of
 /// the space: neither what is left nor a state. Pure.
-pub(crate) fn decide_is_full(quota: &DriveQuota) -> Option<bool> {
-    if quota.remaining.is_none() && quota.state.is_empty() {
+pub(crate) fn decide_is_full(quota: &CloudQuota) -> Option<bool> {
+    if quota.remaining.is_none() && quota.state == QuotaState::NotSaid {
         return None;
     }
-    Some(quota.state == "exceeded" || quota.remaining.is_some_and(|free_space| free_space < LEAST_FREE_SPACE))
+    Some(quota.state == QuotaState::Exceeded || quota.remaining.is_some_and(|free_space| free_space < LEAST_FREE_SPACE))
 }
 
 /// The space of one account's cloud, as its folder's sync sees it.
@@ -71,7 +72,7 @@ pub(crate) struct CloudSpace {
     /// The account's one quota, which this reads and adjusts and keeps no copy of.
     quota: Quota,
     is_full: std::sync::atomic::AtomicBool,
-    /// Whether the quota applied here last said what is left (`DriveQuota::remaining`);
+    /// Whether the quota applied here last said what is left (`Quota::remaining`);
     /// `None` until a quota that says something of the space was applied here: before
     /// that the account's figures are not this folder's to go by. One that gave a state
     /// and no `remaining` leaves the account's figure at what an earlier read said, which
@@ -96,7 +97,7 @@ pub(crate) fn decide_is_quota_read(is_refresh_asked: bool, next_read_at: Option<
 impl CloudSpace {
     /// What `quota`, which says something of the space, changes: whether the cloud is
     /// full, and when the quota is read next.
-    fn decide_change(&self, quota: &DriveQuota, is_full: bool, now: i64) -> SpaceChange {
+    fn decide_change(&self, quota: &CloudQuota, is_full: bool, now: i64) -> SpaceChange {
         let was_full = self.is_full.swap(is_full, std::sync::atomic::Ordering::SeqCst);
         *crate::panic::lock(&self.is_remaining_applied) = Some(quota.remaining.is_some());
         let mut next_read_at = crate::panic::lock(&self.next_read_at);
@@ -143,15 +144,15 @@ impl CloudSpace {
     /// wrote already this writes the same figures again, and what was uploaded between
     /// that read and this call comes back onto what is left until the next read. A quota
     /// that says nothing of the space is written nowhere. `HasSpace.free_space` is 0 when
-    /// Graph gave a state and no `remaining`: nothing that waits is taken to fit.
-    pub(crate) fn apply_quota(&self, quota: &DriveQuota, now: i64) -> SpaceChange {
+    /// the cloud gave a state and no `remaining`: nothing that waits is taken to fit.
+    pub(crate) fn apply_quota(&self, quota: &CloudQuota, now: i64) -> SpaceChange {
         let Some(is_full) = decide_is_full(quota) else { return SpaceChange::NotKnown };
         self.quota.read_at(quota, now);
         self.decide_change(quota, is_full, now)
     }
 
-    /// OneDrive answered 507 to content of `size` bytes: reads the quota at once
-    /// (`DriveClient::quota`; a read less
+    /// The cloud refused content of `size` bytes for lack of space: reads the quota at once
+    /// (`CloudDrive::read_quota`; a read less
     /// than 10 s old is used again) and answers the refusal: with space left the file
     /// alone is too big (`free_space` given), with none the cloud is full. Called by the
     /// steps that send content.
@@ -162,23 +163,23 @@ impl CloudSpace {
     /// journal's line. No lock is held across the request, so two refusals that come at
     /// the same instant may each ask once; the second of two that come one after the
     /// other uses the first's read.
-    pub(crate) async fn refuse_for_space(&self, drive: &DriveClient, size: u64, now: i64) -> StepRefusal {
+    pub(crate) async fn refuse_for_space(&self, drive: &dyn CloudDrive, size: u64, now: i64) -> StepRefusal {
         // The account's read of a moment ago, when it says something of the space, was
         // applied when it was made; a new one is applied here.
         let reused = self.quota.read_within(QUOTA_READ_REUSE).filter(|quota| decide_is_full(quota).is_some());
         let quota = match reused {
             Some(quota) => Some(quota),
-            None => match drive.quota().await {
+            None => match drive.read_quota().await {
                 Ok(quota) if decide_is_full(&quota).is_some() => {
                     self.quota.read_at(&quota, now);
                     Some(quota)
                 }
                 Ok(_) => {
-                    tracing::warn!("OneDrive gave no quota after it refused {size} bytes for lack of space");
+                    tracing::warn!("the cloud gave no quota after it refused {size} bytes for lack of space");
                     None
                 }
                 Err(error) => {
-                    tracing::warn!("cannot read the OneDrive quota after it refused {size} bytes for lack of space: {error}");
+                    tracing::warn!("cannot read the cloud's quota after it refused {size} bytes for lack of space: {error}");
                     None
                 }
             },

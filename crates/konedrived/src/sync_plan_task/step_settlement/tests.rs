@@ -19,7 +19,7 @@ fn place(name: &str) -> ItemPlace {
 }
 
 fn content(hash: &str) -> ContentVersion {
-    ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some(hash.to_owned()), ctag: Some(format!("c-{hash}")) }
+    ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some(hash.into()), content_tag: Some(format!("c-{hash}").into()) }
 }
 
 fn reference(number: i64) -> CloudItemReference {
@@ -35,7 +35,7 @@ fn not_unsent(number: i64) -> ItemVersions {
         cloud_item: Some(reference(number)),
         local: Some(version.clone()),
         cloud: Some(ItemVersion { place: Some(place(".konedrive-temporary")), ..version }),
-        cloud_item_tag: Some("e1".to_owned()),
+        cloud_item_tag: Some("e1".into()),
         synced_place: Some(place("report")),
         synced_content: Some(content("agreed")),
         content_presence: ContentPresence::OnDisk,

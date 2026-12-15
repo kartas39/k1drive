@@ -13,7 +13,7 @@
 //!
 //! **Tested without the rest**, with a content source the test holds:
 // test: a_stream_that_starts_elsewhere_than_asked_is_an_error
-// test: an_answer_tells_another_content_by_its_ctag_else_by_its_size_and_time_and_one_that_says_nothing_tells_none
+// test: an_answer_tells_another_content_by_its_content_tag_else_by_its_size_and_time_and_one_that_says_nothing_tells_none
 // test: a_source_that_fails_is_an_error_of_the_read
 // test: a_range_asked_when_the_wait_starts_is_refused_and_not_waited_for
 // test: an_answer_that_ends_before_the_end_asked_is_an_error
@@ -50,25 +50,25 @@ pub(super) struct RangeAnswerFacts {
     pub(super) size: Option<u64>,
     /// The item's modification time in Unix seconds; 0 from a source that does not say.
     pub(super) mtime: i64,
-    /// The cTag of the content the bytes are of, when the source says it.
-    pub(super) ctag: Option<String>,
+    /// The tag of the content the bytes are of, when the source says it.
+    pub(super) content_tag: Option<konedrive_tree::ContentTag>,
 }
 
 impl RangeAnswerFacts {
     fn of(fetched: &Fetched) -> Self {
         let mtime = fetched.mtime.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64);
-        RangeAnswerFacts { size: fetched.size, mtime, ctag: fetched.version.as_ref().map(|version| version.ctag.clone()) }
+        RangeAnswerFacts { size: fetched.size, mtime, content_tag: fetched.version.as_ref().map(|version| version.content_tag.clone()) }
     }
 }
 
 /// Whether an answer that says `answer` is of another content than `content`, the one the
-/// reader opened. Pure. The cTags decide when both sides have one. Else the size and the
+/// reader opened. Pure. The content tags decide when both sides have one. Else the size and the
 /// time in whole seconds do, each when the answer says it: what was not said disagrees
 /// with nothing, and a size of 0 that was said is a size — against a content that has
 /// bytes, another content. An answer with neither (`ContentSource::read_range` may leave
-/// both out, and the source over Graph does) says nothing, and tells no other content.
+/// both out, and the source over the cloud does) says nothing, and tells no other content.
 pub(super) fn decide_is_another_content(answer: &RangeAnswerFacts, content: &ContentVersion) -> bool {
-    if let (Some(answered), ContentVersion::Hashed { ctag: Some(opened), .. }) = (&answer.ctag, content) {
+    if let (Some(answered), ContentVersion::Hashed { content_tag: Some(opened), .. }) = (&answer.content_tag, content) {
         return answered != opened;
     }
     let is_another_size = answer.size.is_some_and(|size| size != content.size());
@@ -110,13 +110,13 @@ impl ItemRangeFetcher {
     /// throttle itself (`SourceError::Throttled`: the drive waited out as much as it
     /// does) is the same refusal.
     ///
-    /// **The limit:** the source over Graph answers a range with no size, no time and no
-    /// cTag, so that through it another content is told only by OneDrive not having the
-    /// file; a content the cloud replaced is read as the one opened until the listing's
-    /// step changes the row (`decide_not_on_disk_read_origin` then says `ESTALE`). And
-    /// where a source says a size and a time and no cTag, a content of the same size and
-    /// time reads as the same content.
-    // Graph's answer to a range names no version: another content is told after the
+    /// **The limit:** a drive whose range answers say no size, no time and no content tag
+    /// (OneDrive's) tells another content through them only by not having the file; a
+    /// content the cloud replaced is read as the one opened until the listing's step
+    /// changes the row (`decide_not_on_disk_read_origin` then says `ESTALE`). And where a
+    /// source says a size and a time and no content tag, a content of the same size and time
+    /// reads as the same content.
+    // A range answer may name no version (OneDrive's): another content is told after the
     // answer, not by a refused request (`docs/limitations/F297.md`).
     pub(super) async fn fetch_range(&self, item: LocalItemId, source: &RangeSource, from: u64, end: u64) -> Result<Vec<u8>, RangeRefusal> {
         use tokio::io::AsyncReadExt;
@@ -129,14 +129,14 @@ impl ItemRangeFetcher {
         let (fetched, _active_read) = match self.throttle_wait.ask_unless_refused(ContentAsker::Program, asking).await {
             Ok(answered) => answered,
             Err(seconds_left) => {
-                tracing::info!("a range of item {item} was not fetched: OneDrive asked to wait, {seconds_left} s are left");
+                tracing::info!("a range of item {item} was not fetched: the cloud asked to wait, {seconds_left} s are left");
                 return Err(RangeRefusal::ThrottleWait);
             }
         };
         let fetched = match fetched {
             Ok(fetched) => fetched,
             Err(SourceError::NotFound(detail) | SourceError::AnotherContent(detail)) => {
-                tracing::info!("a range of item {item} was not fetched: OneDrive does not have the content that was opened: {detail}");
+                tracing::info!("a range of item {item} was not fetched: the cloud does not have the content that was opened: {detail}");
                 return Err(RangeRefusal::AnotherContent);
             }
             // A sign-out and a throttle are no other content: the read fails, and is asked again.
@@ -164,10 +164,10 @@ impl ItemRangeFetcher {
         // The caller asks within the content it opened: an answer that ends sooner is not the range, and its end is
         // not the file's.
         if bytes.len() as u64 != wanted {
-            tracing::warn!("item {item}: asked for {wanted} bytes at {from} and the answer of OneDrive ended after {}", bytes.len());
+            tracing::warn!("item {item}: asked for {wanted} bytes at {from} and the answer of the cloud ended after {}", bytes.len());
             return Err(RangeRefusal::Failed { errno: libc::EIO });
         }
-        tracing::info!("{} bytes at {from} of item {item} came from OneDrive in {} ms ({} ms to the answer)", bytes.len(), asked.elapsed().as_millis(), answered.as_millis());
+        tracing::info!("{} bytes at {from} of item {item} came from the cloud in {} ms ({} ms to the answer)", bytes.len(), asked.elapsed().as_millis(), answered.as_millis());
         Ok(bytes)
     }
 

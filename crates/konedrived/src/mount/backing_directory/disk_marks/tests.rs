@@ -54,7 +54,7 @@ fn the_cloud_marks_are_taken_off_a_copy_without_a_write_bit_and_its_pin_stays() 
     let (dir, backing_directory) = empty_backing_directory();
     let path = dir.path().join(AT);
     file(dir.path(), Some("A"), Some(State::Hydrated));
-    xattr::set(&path, konedrive_fs::placeholder::XATTR_CTAG, b"c1").unwrap();
+    xattr::set(&path, konedrive_fs::placeholder::XATTR_CONTENT_TAG, b"c1").unwrap();
     xattr::set(&path, konedrive_fs::placeholder::XATTR_PIN, b"1").unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
 
@@ -77,10 +77,10 @@ fn marks_that_could_not_be_read_are_not_known_and_are_not_taken_for_no_marks() {
     let (dir, backing_directory) = empty_backing_directory();
     file(dir.path(), None, None);
     assert_eq!(DiskMarks::try_read(&dir.path().join(AT)).unwrap().cloud_id(), None, "no such attribute: no mark");
-    assert_eq!(backing_directory.read_ctag_mark(Path::new(AT)).unwrap(), None);
+    assert_eq!(backing_directory.read_content_tag_mark(Path::new(AT)).unwrap(), None);
     // Not a denial: the entry the marks are asked of is not there.
     assert!(DiskMarks::try_read(&dir.path().join("gone.txt")).is_err());
-    assert!(backing_directory.read_ctag_mark(Path::new("gone.txt")).is_err());
+    assert!(backing_directory.read_content_tag_mark(Path::new("gone.txt")).is_err());
 }
 
 /// The id alone, also on a file without a write bit, whose mode stays.

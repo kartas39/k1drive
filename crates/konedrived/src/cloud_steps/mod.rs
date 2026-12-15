@@ -1,5 +1,5 @@
 //! The runner of the sync plan's steps towards the cloud: one function per case of
-//! `CloudStep`, each one request to Graph (an upload is one request in fragments),
+//! `CloudStep`, each one request to the cloud (an upload is one request in parts),
 //! the answer turned into what its commit takes, and the commit.
 //!
 //! **State owned:** none. [`CloudSteps`] holds the parts a step goes through — the
@@ -12,11 +12,11 @@
 //!
 //! 1. takes what it sends from the versions it was planned from, never from the row as it
 //!    is when the request leaves: the place sent is the step's `parent` and `name`, the
-//!    guard is `item.cloud_item_tag`, else the cTag of `item.synced_content`
-//!    (`confirmed_item::decide_guard`) — for a content sent into an item, the cTag of the
-//!    content the cloud has (`confirmed_item::decide_content_guard`) —, the content is
+//!    precondition is `item.cloud_item_tag` and the content tags of `item.cloud` and of
+//!    `item.synced_content` (`confirmed_item::decide_precondition`, by the write's kind:
+//!    the service checks the tag the kind is guarded with), the content is
 //!    `item.local.content`. A name is
-//!    given to Graph through `confirmed_item::to_graph_name`. What it reads of the store
+//!    given to the cloud through `confirmed_item::to_sent_name`. What it reads of the store
 //!    before the request is one read (`Store::read_items`): the item's memory
 //!    (`ItemReader::find_item_memory`), and what its case says;
 //! 2. writes into the step memory what must outlive a crash BEFORE the request that makes
@@ -29,17 +29,18 @@
 //!    `remember_temporary_name(item, TemporaryName { name, toward })`, `toward` that
 //!    local place;
 //! 3. sends the request, with no lock held, and with a slot of the account's pool
-//!    (`DriveClient::pool`): `Class::Metadata` taken here for a step that sends no
+//!    (`CloudAccess::pool`): `Class::Metadata` taken here for a step that sends no
 //!    content, held for its requests and let go before any wait; the upload's by
 //!    `ContentUpload`. The plan's task takes none;
-//! 4. a refusal is read (`graph_refusal::decide_refusal`); a taken name, a changed item
+//! 4. a refusal is read (`cloud_refusal::decide_refusal`); a taken name, a changed item
 //!    and a missing item are looked at once more only for the two causes no listing will
 //!    ever show — the empty file of an upload session, and its own earlier request whose
 //!    answer was lost (`name_holders`, `lost_answers`) — and otherwise decide nothing. A
-//!    507 of a step that sends no content is `CloudSpace::refuse_for_space` with a
-//!    size of 0; its settlement counts a failed try (`Reason::Quota`) and keeps no
-//!    refusal for lack of space, which is a content's: the step waits and is tried again. An answer that says nothing certain (`RefusedRequest::AnswerLost`, and
-//!    an answer of success that cannot be read) is read ONCE for what became of the
+//!    `CloudError::NoSpace` of a step that sends no content is
+//!    `CloudSpace::refuse_for_space` with a size of 0; its settlement counts a failed try
+//!    (`Reason::Quota`) and keeps no refusal for lack of space, which is a content's: the
+//!    step waits and is tried again. An answer that says nothing certain
+//!    (`RefusedRequest::AnswerLost`, and an answer of success that cannot be read) is read ONCE for what became of the
 //!    request (`LostAnswers::read_request_outcome`), and the step goes on as the fate
 //!    says — `WentThrough`: the commit; `DidNotGoThrough`:
 //!    `StepRefusal::Transient`; `ItemChanged`: `StepRefusal::ItemChanged`; `NameHeld`:
@@ -47,8 +48,9 @@
 //!    ends `StepRefusal::Transient` with its record standing (point 2), and the record
 //!    keeps the item and the directory it was sent into busy to the plan until it is
 //!    settled (`lost_answers`);
-//! 5. turns Graph's `driveItem` into a `ConfirmedItem` (`confirmed_item`): the id, the
-//!    parent's reference, the name Graph stored, the eTag, a file's content;
+//! 5. turns the item state the cloud answered into a `ConfirmedItem` (`confirmed_item`):
+//!    the id, the parent's reference, the name the cloud stored, the item's tag, a file's
+//!    content;
 //! 6. says its commit begins (`RunningSteps::begin_commit`: a stop aborts the step's task
 //!    no more; when the answer is that the step runs no more, it was aborted, and the
 //!    runner returns `StepOutcome::NotRun(StepObstacle::SendingStopped)` with nothing
@@ -59,7 +61,7 @@
 //!    confirmed place. A commit the store refuses or fails is `StepFailure::Store`;
 //! 7. with NO lock: on `Written` marks what it sent on disk — a mark that fails is
 //!    logged and the step is written all the same — and answers the event; on
-//!    `RowsChanged` asks Graph again where it must (`made_items`: a made item whose row
+//!    `RowsChanged` asks the cloud again where it must (`made_items`: a made item whose row
 //!    is gone is removed in the cloud), and everything else asks for a listing cycle.
 //!
 //! **The event of a written step** (`StepOutcome::Written { events }`), one each, its
@@ -75,15 +77,14 @@
 //! by the plan's task from the answer (`sync_plan_task::step_settlement`), not
 //! here: one place counts tries.
 //!
-//! Each function names the call of the Graph client it sends its request with
-//! (`crates/konedrive-onedrive/src/drive/`).
+//! Each function names the call of `CloudDrive` it sends its request with.
 //!
 //! **Tested without the rest**, over the fixture (`mount::item_fixture`: its store, its
 //! backing directory, its fake OneDrive) with `ItemContentFiles` made over it, and the
 //! races' test (`docs/design/sync.md` §10) puts a death at every point between a request
 //! and its commit:
 // test: each_case_sends_the_request_of_its_planned_versions_and_commits_the_answer
-// test: a_request_is_guarded_by_the_etag_planned_from_else_the_synced_ctag_and_a_content_by_its_ctag
+// test: a_request_is_guarded_by_the_item_tag_planned_from_else_the_synced_content_tag_and_a_content_by_its_content_tag
 // test: a_temporary_name_is_remembered_before_the_request_of_a_new_item_and_of_a_move
 // test: a_commit_that_finds_the_rows_changed_after_a_new_item_was_made_removes_it_when_the_row_is_gone
 // test: a_commit_that_finds_the_rows_changed_otherwise_asks_for_a_cycle
@@ -104,20 +105,18 @@
 // test: a_move_to_where_the_rows_say_cloud_has_the_item_sends_nothing
 // test: a_step_that_names_an_item_of_another_drive_sends_nothing
 // test: a_directorys_removal_is_not_sent_once_the_rows_say_cloud_has_more_in_it
-// A 412 is answered `ItemChanged` and waits for a listing to write the item's eTag or cTag
-// (`SendContent`, `SendMove`, `SendFileRemoval`). That is enough: OneDrive moves an eTag with no change
-// of content (an image's moved twice within a minute of its upload), and the delta names an item whose
-// eTag alone moved, with the new eTag and the cTag it had (measured on a personal account, 2026-10-11,
-// by a change of the time of last change and of the description). A content is guarded by its cTag,
-// which none of that moves.
+// A `CloudError::ItemChanged` is answered `ItemChanged` and waits for a listing to write the
+// item's tags (`SendContent`, `SendMove`, `SendFileRemoval`). That is enough where a change the
+// item's tag alone says is listed too; which tag a write is checked against is the service's
+// (`CloudDrive::meets_precondition`).
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use konedrive_onedrive::drive::{DriveError, ItemChange, WriteError};
-use konedrive_cloud::transfer_pool::Class;
+use konedrive_cloud::transfer_pool::{Class, TransferPool};
+use konedrive_cloud::{CloudDrive, CloudError, ItemMove, WriteKind, WritePrecondition};
 use konedrive_tree::{ActivityKind, ConfirmedItem, ItemPlace, ItemVersions, LocalItemId, CloudItemReference, CloudStep, RecordedRequest, RequestRecord, StepCommitOutcome, Store, TemporaryName, TreeError, TreeStore};
 
 use crate::mount::{ItemContentFiles, LocalContentFile};
@@ -125,12 +124,12 @@ use crate::sync_parts::cloud_space::CloudSpace;
 use crate::sync_parts::running_steps::RunningSteps;
 use crate::sync_parts::step_outcome::{RowsChangedFollowUp, StepEvent, StepFailure, StepObstacle, StepOutcome, StepRefusal, StepTrouble};
 
-/// Graph's answer to a step as its commit takes it, and the guard of a request.
+/// The cloud's answer to a step as its commit takes it, and the precondition of a write.
 pub(crate) mod confirmed_item;
 /// A file's content sent: empty at once, otherwise through an upload session.
 pub(crate) mod content_upload;
-/// A refusal of Graph, by what a step does about it.
-pub(crate) mod graph_refusal;
+/// A refusal of the cloud, by what a step does about it.
+pub(crate) mod cloud_refusal;
 /// A step's own earlier request whose answer was lost.
 pub(crate) mod lost_answers;
 /// What a step made in the cloud that its commit did not write.
@@ -141,19 +140,22 @@ pub(crate) mod name_holders;
 /// whose answer was never committed.
 pub(crate) mod session_cancellations;
 
-use confirmed_item::{decide_content_guard, decide_guard, to_confirmed_item, to_graph_name, RequestGuard};
+use confirmed_item::{decide_precondition, to_confirmed_item, to_sent_name};
 use content_upload::{hash_content, ContentTarget, ContentUpload, NewFilePlace, SendContentError, SentContent};
-use graph_refusal::{decide_plain_refusal, decide_read_refusal, decide_refusal, RefusedRequest};
+use cloud_refusal::{decide_plain_refusal, decide_read_refusal, decide_refusal, RefusedRequest};
 use lost_answers::{FailedRead, LostAnswerFate, LostAnswers, SentRequest};
 use made_items::MadeItems;
 use name_holders::{NameHolder, NameHolders};
 
-/// What every part that asks Graph is made with.
+/// What every part that asks the cloud is made with.
 #[derive(Clone)]
-pub(crate) struct GraphAccess {
-    pub(crate) drive: konedrive_onedrive::drive::DriveClient,
-    /// The folder's drive: what an answer's item and parent are referenced in. The Graph
-    /// client asks by item id in the account's own drive, and nothing of another drive is
+pub(crate) struct CloudAccess {
+    pub(crate) drive: Arc<dyn CloudDrive>,
+    /// The account's transfer pool: a request that sends no content holds a slot of it
+    /// (`Class::Metadata`).
+    pub(crate) pool: Arc<TransferPool>,
+    /// The folder's drive: what an answer's item and parent are referenced in. The drive
+    /// is asked by item id in the account's own drive, and nothing of another drive is
     /// ever shown (a shared folder), so every reference a step meets
     /// is of this drive; a step whose reference names another is answered
     /// `StepFailure::AnswerUnreadable`, and nothing is sent.
@@ -204,13 +206,13 @@ fn find_sent_place(item: &ItemVersions, name: &OsStr) -> Option<ItemPlace> {
 fn describe_name_taken(item: &ItemVersions, name: &OsStr, holder_name: std::ffi::OsString) -> StepOutcome {
     match find_sent_place(item, name) {
         Some(place) => StepOutcome::Refused(StepRefusal::NameTaken { place, holder_name }),
-        None => StepOutcome::Refused(StepRefusal::Transient { detail: format!("the name of item {} is taken in OneDrive, and the item has no local place", item.local_item_id) }),
+        None => StepOutcome::Refused(StepRefusal::Transient { detail: format!("the name of item {} is taken in the cloud, and the item has no local place", item.local_item_id) }),
     }
 }
 
 /// The runner of the steps towards the cloud, for one folder.
 pub(crate) struct CloudSteps {
-    graph: GraphAccess,
+    cloud: CloudAccess,
     /// Held across each commit and nothing else (`docs/design/sync.md` §7.1): never across
     /// a request, a hash or a sync of a file.
     tree_lock: Arc<tokio::sync::Mutex<()>>,
@@ -223,7 +225,7 @@ pub(crate) struct CloudSteps {
     /// Read for the items and the destinations of the running steps before a directory's
     /// removal leaves.
     running_steps: Arc<RunningSteps>,
-    /// Asked about a 507 of a step that sends no content, and told the bytes of each
+    /// Asked about a `NoSpace` of a step that sends no content, and told the bytes of each
     /// upload that was committed (`CloudSpace::count_uploaded`).
     cloud_space: Arc<CloudSpace>,
 }
@@ -232,8 +234,8 @@ impl CloudSteps {
     /// Made by the folder's start (`sync_tasks::start_order::start_sync_tasks`),
     /// with the parts it made before.
     #[allow(clippy::too_many_arguments)]
-    pub fn new(graph: GraphAccess, tree_lock: Arc<tokio::sync::Mutex<()>>, content_files: Arc<ItemContentFiles>, content_upload: ContentUpload, name_holders: NameHolders, lost_answers: LostAnswers, made_items: MadeItems, running_steps: Arc<RunningSteps>, cloud_space: Arc<CloudSpace>) -> Self {
-        Self { graph, tree_lock, content_files, content_upload, name_holders, lost_answers, made_items, running_steps, cloud_space }
+    pub fn new(cloud: CloudAccess, tree_lock: Arc<tokio::sync::Mutex<()>>, content_files: Arc<ItemContentFiles>, content_upload: ContentUpload, name_holders: NameHolders, lost_answers: LostAnswers, made_items: MadeItems, running_steps: Arc<RunningSteps>, cloud_space: Arc<CloudSpace>) -> Self {
+        Self { cloud, tree_lock, content_files, content_upload, name_holders, lost_answers, made_items, running_steps, cloud_space }
     }
 
     /// Runs `step` and answers what came of it: the function of its case. Called by the
@@ -257,21 +259,21 @@ impl CloudSteps {
 
     /// Refuses a reference of another drive than the folder's: nothing is sent for it.
     fn check_drive(&self, item: &ItemVersions, reference: &CloudItemReference) -> Result<(), StepOutcome> {
-        match reference.drive_id == self.graph.drive_id {
+        match reference.drive_id == self.cloud.drive_id {
             true => Ok(()),
             false => Err(StepOutcome::Failed(StepFailure::AnswerUnreadable { detail: format!("item {} names an item of another drive than the folder's", item.local_item_id) })),
         }
     }
 
-    /// The item of the cloud `item` is bound to, in the folder's drive, and what a request
-    /// about it is guarded with, by `decide` (`decide_guard`, or `decide_content_guard` for
-    /// a content); the failure for an item with neither.
-    fn find_guarded_item(&self, item: &ItemVersions, decide: fn(&ItemVersions) -> Option<RequestGuard>) -> Result<(CloudItemReference, RequestGuard), StepOutcome> {
+    /// The item of the cloud `item` is bound to, in the folder's drive, and what a write of
+    /// `kind` about it must still find (`decide_precondition`); the failure for an item with
+    /// neither.
+    fn find_guarded_item(&self, item: &ItemVersions, kind: WriteKind) -> Result<(CloudItemReference, WritePrecondition), StepOutcome> {
         let unreadable = |what: &str| StepOutcome::Failed(StepFailure::AnswerUnreadable { detail: format!("item {} has {what}", item.local_item_id) });
-        let cloud_item = item.cloud_item.clone().ok_or_else(|| unreadable("no item of OneDrive"))?;
+        let cloud_item = item.cloud_item.clone().ok_or_else(|| unreadable("no item of the cloud"))?;
         self.check_drive(item, &cloud_item)?;
-        let guard = decide(item).ok_or_else(|| unreadable("no eTag and no cTag to guard a request with"))?;
-        Ok((cloud_item, guard))
+        let precondition = decide_precondition(item, kind).ok_or_else(|| unreadable("no tag to guard a request with"))?;
+        Ok((cloud_item, precondition))
     }
 
     /// Writes what must outlive a crash before the request leaves, in one job of the
@@ -284,11 +286,11 @@ impl CloudSteps {
             (Some(name), Some(toward)) if toward.name != name => Some(TemporaryName { name: name.to_owned(), toward }),
             _ => None,
         };
-        let record = request.map(|request| RequestRecord { item: id, cloud_item: item.cloud_item.clone(), request, sent_at: (self.graph.clock)() });
+        let record = request.map(|request| RequestRecord { item: id, cloud_item: item.cloud_item.clone(), request, sent_at: (self.cloud.clock)() });
         if temporary_name.is_none() && record.is_none() {
             return Ok(());
         }
-        self.graph
+        self.cloud
             .store
             .call(move |store| {
                 if let Some(temporary_name) = &temporary_name {
@@ -307,7 +309,7 @@ impl CloudSteps {
     /// became of the request was read. A failure of the store is the step's outcome.
     async fn forget_request_record(&self, item: &ItemVersions) -> Result<(), StepOutcome> {
         let id = item.local_item_id;
-        self.graph.store.call(move |store| store.step_memory().forget_request_record(id)).await.map_err(fail_store)
+        self.cloud.store.call(move |store| store.step_memory().forget_request_record(id)).await.map_err(fail_store)
     }
 
     /// Ends the step with `outcome` after a refusal that is certain: the record goes.
@@ -318,12 +320,12 @@ impl CloudSteps {
         }
     }
 
-    /// What the step does with the fate of its request, read from the cloud. `name` is the
-    /// name sent, for a taken name. `is_refused_for_certain`: the request was refused, so
-    /// an item found as planned is no request that did not go through but a changed item
-    /// (a 412 said so) — but for a new item, where "nothing is there by now" after a 409
-    /// is a name that is free again, tried again. The record goes with every fate but
-    /// `WentThrough`, whose commit takes it.
+    /// What the step does with the fate of its request, read from the cloud. `name` is the name
+    /// sent, for a taken name. `is_refused_for_certain`: the request was refused, so an item found
+    /// as planned is no request that did not go through but a changed item
+    /// (`CloudError::ItemChanged` said so) — but for a new item, where "nothing is there by now"
+    /// after a `CloudError::NameTaken` is a name that is free again, tried again. The record goes
+    /// with every fate but `WentThrough`, whose commit takes it.
     async fn follow_fate(&self, item: &ItemVersions, fate: LostAnswerFate, name: Option<&OsStr>, is_refused_for_certain: bool, detail: &str) -> RequestAnswer {
         let outcome = match fate {
             LostAnswerFate::WentThrough(confirmed) => return Ok(confirmed),
@@ -337,10 +339,10 @@ impl CloudSteps {
         Err(self.refuse_for_certain(item, outcome).await)
     }
 
-    /// After a refusal that is certain and that an earlier try of the same step may
-    /// explain (a 409 of a new directory, a 412 of a move): one read of what OneDrive
-    /// has, and the fate followed. A read that fails is the step's outcome, and the
-    /// record goes: the request was refused.
+    /// After a refusal that is certain and that an earlier try of the same step may explain (a
+    /// `NameTaken` of a new directory, an `ItemChanged` of a move): one read of what the cloud has,
+    /// and the fate followed. A read that fails is the step's outcome, and the record goes: the
+    /// request was refused.
     async fn follow_explained_refusal(&self, item: &ItemVersions, request: SentRequest<'_>, name: Option<&OsStr>, detail: &str) -> RequestAnswer {
         match self.lost_answers.read_request_outcome(item, request).await {
             Ok(fate) => self.follow_fate(item, fate, name, true, detail).await,
@@ -360,18 +362,18 @@ impl CloudSteps {
             Ok(fate) => self.follow_fate(item, fate, name, false, &detail).await,
             Err(FailedRead::NothingCertain(_)) => Err(StepOutcome::Refused(StepRefusal::Transient { detail })),
             Err(FailedRead::RefusedForCertain(outcome)) => {
-                tracing::warn!("what became of the request of item {} cannot be read from OneDrive ({outcome:?}): a listing is what is left", item.local_item_id);
+                tracing::warn!("what became of the request of item {} cannot be read from the cloud ({outcome:?}): a listing is what is left", item.local_item_id);
                 Err(self.refuse_for_certain(item, StepOutcome::Refused(StepRefusal::ItemChanged)).await)
             }
         }
     }
 
     /// What a refusal that needs no second look leaves a step that sends no content to
-    /// answer; the record goes. A 507 reads the quota, with a size of 0.
-    async fn refuse_plainly(&self, item: &ItemVersions, error: &WriteError, not_found: StepRefusal) -> StepOutcome {
+    /// answer; the record goes. A `NoSpace` reads the quota, with a size of 0.
+    async fn refuse_plainly(&self, item: &ItemVersions, error: &CloudError, not_found: StepRefusal) -> StepOutcome {
         let refusal = match decide_refusal(error) {
             RefusedRequest::NotFound => not_found,
-            RefusedRequest::NoSpace => self.cloud_space.refuse_for_space(&self.graph.drive, 0, (self.graph.clock)()).await,
+            RefusedRequest::NoSpace => self.cloud_space.refuse_for_space(self.cloud.drive.as_ref(), 0, (self.cloud.clock)()).await,
             RefusedRequest::Settled(refusal) => refusal,
             RefusedRequest::NameExists | RefusedRequest::Changed | RefusedRequest::SessionGone | RefusedRequest::AnswerLost { .. } => decide_plain_refusal(error),
         };
@@ -388,7 +390,7 @@ impl CloudSteps {
             return Err(StepOutcome::NotRun(StepObstacle::SendingStopped));
         }
         let _tree = self.tree_lock.lock().await;
-        self.graph
+        self.cloud
             .store
             .call(move |store| {
                 let path_before = store.read_items(|items| Ok(items.find_synced_path(id)?.or(items.find_path(id)?)))?;
@@ -404,26 +406,25 @@ impl CloudSteps {
     /// `MakeDirectory`: a directory made here is made in the cloud in `parent` under
     /// `name`.
     ///
-    /// Request: `create_folder`. Answer: the made `driveItem` as a `ConfirmedItem`. 409: one
-    /// read of the place (`LostAnswers::read_request_outcome` with
-    /// `SentRequest::MakeDirectory`): an EMPTY directory there that no
-    /// row is bound to is this step's own earlier request, and is adopted (`WentThrough`);
-    /// another item — a directory with something in it too: another client's, whose
-    /// content no row knows — is `StepRefusal::NameTaken` with the name it has there
-    /// (`NameHeld`) and the place the step memory names (the directory of the place of
-    /// `item.local`, under `name`);
-    /// nothing there by now is `StepRefusal::Transient`. 404: `DirectoryGone`.
-    /// Commit: `commit_make_directory(item, parent, name, made)`; then, with no lock,
-    /// `ItemContentFiles::mark_made_directory`. Step memory before the request: the
-    /// record of the request, and a temporary name, when `name` is one; the commit
-    /// forgets the tries and a temporary name the directory was not made under.
-    /// `RowsChanged`: `MadeItems::follow_up_new_item`.
+    /// Request: `make_directory`. Answer: the made item's state as a `ConfirmedItem`. `NameTaken`:
+    /// one read of the place (`LostAnswers::read_request_outcome` with
+    /// `SentRequest::MakeDirectory`): an EMPTY directory there that no row is bound to is this
+    /// step's own earlier request, and is adopted (`WentThrough`); another item — a directory with
+    /// something in it too: another client's, whose content no row knows — is
+    /// `StepRefusal::NameTaken` with the name it has there (`NameHeld`) and the place the step
+    /// memory names (the directory of the place of `item.local`, under `name`); nothing there by
+    /// now is `StepRefusal::Transient`. `NotFound`: `DirectoryGone`. Commit:
+    /// `commit_make_directory(item, parent, name, made)`; then, with no lock,
+    /// `ItemContentFiles::mark_made_directory`. Step memory before the request: the record of the
+    /// request, and a temporary name, when `name` is one; the commit forgets the tries and a
+    /// temporary name the directory was not made under. `RowsChanged`:
+    /// `MadeItems::follow_up_new_item`.
     async fn run_make_directory(&self, item: &ItemVersions, parent: &CloudItemReference, name: &OsStr) -> StepOutcome {
         if let Err(outcome) = self.check_drive(item, parent) {
             return outcome;
         }
-        let graph_name = match to_graph_name(name) {
-            Ok(graph_name) => graph_name,
+        let cloud_name = match to_sent_name(name) {
+            Ok(cloud_name) => cloud_name,
             Err(refusal) => return StepOutcome::Refused(refusal),
         };
         let recorded = RecordedRequest::MakeDirectory { parent: parent.clone(), name: name.to_owned() };
@@ -432,23 +433,23 @@ impl CloudSteps {
         }
         let request = SentRequest::MakeDirectory { parent, name };
         let answered = {
-            let _slot = self.graph.drive.pool().acquire(Class::Metadata).await;
-            self.graph.drive.create_folder(parent.item_id.as_str(), graph_name).await
+            let _slot = self.cloud.pool.acquire(Class::Metadata).await;
+            self.cloud.drive.make_directory(&parent.item_id, cloud_name).await
         };
         let made = match answered {
-            Ok(answer) => match to_confirmed_item(&answer, &self.graph.drive_id) {
+            Ok(answer) => match to_confirmed_item(&answer, &self.cloud.drive_id) {
                 Ok(made) => Ok(Some(made)),
                 Err(failure) => self.follow_lost_answer(item, request, Some(name), format!("{failure:?}")).await,
             },
             Err(error) => match decide_refusal(&error) {
-                RefusedRequest::NameExists => self.follow_explained_refusal(item, request, Some(name), "nothing holds the name of the new directory in OneDrive any more").await,
+                RefusedRequest::NameExists => self.follow_explained_refusal(item, request, Some(name), "nothing holds the name of the new directory in the cloud any more").await,
                 RefusedRequest::AnswerLost { detail } => self.follow_lost_answer(item, request, Some(name), detail).await,
                 _ => Err(self.refuse_plainly(item, &error, StepRefusal::DirectoryGone).await),
             },
         };
         let made = match made {
             Ok(Some(made)) => made,
-            Ok(None) => return self.refuse_for_certain(item, StepOutcome::Failed(StepFailure::AnswerUnreadable { detail: "OneDrive answered no directory for the one that was made".to_owned() })).await,
+            Ok(None) => return self.refuse_for_certain(item, StepOutcome::Failed(StepFailure::AnswerUnreadable { detail: "the cloud answered no directory for the one that was made".to_owned() })).await,
             Err(outcome) => return outcome,
         };
         let (planned, sent_parent, sent_name, committed_item) = (item.clone(), parent.clone(), name.to_owned(), made.clone());
@@ -500,7 +501,7 @@ impl CloudSteps {
     /// with other content is removed, or adopted and committed as the upload
     /// (`ContentUpload::remove_mismatched_item`). Request:
     /// `ContentUpload::send_content` with `ContentTarget::NewFile`. Answer: a
-    /// `SentContent`, its hash asked already. 409 (`SendContentError::NameExists`): the
+    /// `SentContent`, its hash asked already. `NameTaken` (`SendContentError::NameExists`): the
     /// hash of the file is read (`LocalContentFile::hash`) and
     /// `NameHolders::find_name_holder` asked — the
     /// empty file of this item's own session: the upload goes on; this folder's own empty
@@ -510,7 +511,7 @@ impl CloudSteps {
     /// `NameHeldByUploadSession`; the same content there
     /// that no row is bound to: adopted; another item: `NameTaken`, with the place the
     /// step memory names (the directory of the place of `item.local`, under `name`).
-    /// 404: `DirectoryGone`. 507: `NoSpace`, read by the upload.
+    /// `NotFound`: `DirectoryGone`. `NoSpace`: the same, read by the upload.
     /// Commit: `commit_send_new_file(item, parent, name, made, ended_session)` — `parent`
     /// and `name` those of `SentContent::new_file_place`, the place of the session's
     /// empty file when a session was gone on with; `ended_session` the address of the
@@ -526,14 +527,14 @@ impl CloudSteps {
         if let Err(outcome) = self.check_drive(item, parent) {
             return outcome;
         }
-        if let Err(refusal) = to_graph_name(name) {
+        if let Err(refusal) = to_sent_name(name) {
             return StepOutcome::Refused(refusal);
         }
         let file = match self.open_content(item).await {
             Ok(file) => file,
             Err(outcome) => return outcome,
         };
-        let memory = match self.graph.store.read_items(move |items| items.find_item_memory(id)).await {
+        let memory = match self.cloud.store.read_items(move |items| items.find_item_memory(id)).await {
             Ok(memory) => memory,
             Err(error) => return fail_store(error),
         };
@@ -551,11 +552,11 @@ impl CloudSteps {
                     match self.content_upload.send_content(item, &target, &file).await {
                         Ok(sent) => break sent,
                         Err(SendContentError::Outcome(outcome)) => return outcome,
-                        // A second 409 in the same step: no step asks a third time.
+                        // A second taken name in the same step: no step asks a third time.
                         Err(SendContentError::NameExists) if is_sent_once_more => return StepOutcome::Refused(StepRefusal::NameHeldByUploadSession),
                         Err(SendContentError::NameExists) => {}
                     }
-                    let sent_hash = match hash_content(&file).await {
+                    let sent_hash = match hash_content(&file, self.cloud.drive.content_hasher()).await {
                         Ok(sent_hash) => sent_hash,
                         Err(outcome) => return outcome,
                     };
@@ -587,30 +588,29 @@ impl CloudSteps {
     /// `SendContent`: the content of a file the cloud has, changed here, is sent into that
     /// item where the cloud has it, guarded.
     ///
-    /// The content is opened as for a new file. Guarded by the cTag of the content OneDrive
-    /// has (`confirmed_item::decide_content_guard`); an item with no guard is
-    /// `StepFailure::AnswerUnreadable`. Request: `ContentUpload::send_content` with
-    /// `ContentTarget::ExistingItem { guard }`. The commit writes to
-    /// the row that has the binding at the commit, which after a save-over is another
-    /// local item id than the step's. Answer: a `SentContent`. What the upload decides
-    /// itself and answers as the outcome: 412 — the hash sent, there already, is this
-    /// step's own earlier upload and is answered as sent; anything else is
-    /// `ItemChanged`, and the next plan has the case as rows —, 404 `ItemGone`, 507 `NoSpace`.
-    /// Commit: `commit_send_content(item, sent, ended_session)`, which forgets the session
-    /// it is told ended and the tries; then `mark_sent_file` and
-    /// `CloudSpace::count_uploaded`. `RowsChanged` — the versions changed, no row has the
-    /// binding any more, or a second `SendContent` of the same item committed first: a
+    /// The content is opened as for a new file. Guarded by the content tag of what the cloud has
+    /// (`confirmed_item::decide_precondition` of `WriteKind::Content`); an item with no
+    /// precondition is `StepFailure::AnswerUnreadable`. Request: `ContentUpload::send_content` with
+    /// `ContentTarget::ExistingItem { precondition }`. The commit writes to the row that has the
+    /// binding at the commit, which after a save-over is another local item id than the step's.
+    /// Answer: a `SentContent`. What the upload decides itself and answers as the outcome:
+    /// `ItemChanged` — the hash sent, there already, is this step's own earlier upload and is
+    /// answered as sent; anything else is `ItemChanged`, and the next plan has the case as rows —,
+    /// `NotFound` `ItemGone`, `NoSpace` the same. Commit: `commit_send_content(item, sent,
+    /// ended_session)`, which forgets the session it is told ended and the tries; then
+    /// `mark_sent_file` and `CloudSpace::count_uploaded`. `RowsChanged` — the versions changed, no
+    /// row has the binding any more, or a second `SendContent` of the same item committed first: a
     /// listing cycle is asked for.
     async fn run_send_content(&self, item: &ItemVersions) -> StepOutcome {
-        let guard = match self.find_guarded_item(item, decide_content_guard) {
-            Ok((_, guard)) => guard,
+        let precondition = match self.find_guarded_item(item, WriteKind::Content) {
+            Ok((_, precondition)) => precondition,
             Err(outcome) => return outcome,
         };
         let file = match self.open_content(item).await {
             Ok(file) => file,
             Err(outcome) => return outcome,
         };
-        let sent = match self.content_upload.send_content(item, &ContentTarget::ExistingItem { guard }, &file).await {
+        let sent = match self.content_upload.send_content(item, &ContentTarget::ExistingItem { precondition }, &file).await {
             Ok(sent) => sent,
             Err(SendContentError::Outcome(outcome)) => return outcome,
             // No place is named for an existing item: the upload answers this itself.
@@ -633,42 +633,38 @@ impl CloudSteps {
     /// `SendMove`: a move or a rename made here is sent, guarded: the item goes into
     /// `parent` under `name`, the local name or a temporary one.
     ///
-    /// Step memory before the request: the record of the request, and, when `name` is a
-    /// temporary name, `remember_temporary_name`.
-    /// Request: `update_item` with only what differs from where the row says the cloud has the
-    /// item (`item.onedrive`'s place): the name when it is not `name`, the directory when
-    /// the row bound to `parent` (`ItemReader::find_bound_item`, in the read before the
-    /// request) is not that place's directory. When neither differs nothing is sent —
-    /// the item is there already, an answer lost and the rows merged since
-    /// —: the item is read (`item`) and committed as it
-    /// is. An item with no guard is `StepFailure::AnswerUnreadable`. Answer: the
-    /// `driveItem` as a `ConfirmedItem`: the name Graph stored. 409: `NameTaken` with the
-    /// holder's name as the cloud spells it (`NameHolders::find_holder_name`) and the
-    /// place the step memory names (the directory of the place of `item.local`, under
-    /// `name`); `Transient` when nothing holds the name by now. 412: the
-    /// item is read once (`LostAnswers::read_request_outcome` with
-    /// `SentRequest::SendMove`): there already under the place
-    /// sent is this step's own earlier request and is adopted;
-    /// anything else is `ItemChanged`. 404: `ItemGone`, also when it is the directory
-    /// sent into that is gone, which Graph answers alike: both ask for a cycle.
-    /// Commit: `commit_send_move(item, parent, name, moved)`, which forgets the tries and
-    /// the temporary name when the confirmed place is the one it led to.
-    /// `RowsChanged` — also when the directory sent into has no cloud version any
-    /// more: a listing cycle is asked for.
+    /// Step memory before the request: the record of the request, and, when `name` is a temporary
+    /// name, `remember_temporary_name`. Request: `move_item` with only what differs from where the
+    /// row says the cloud has the item (`item.cloud`'s place): the name when it is not `name`, the
+    /// directory when the row bound to `parent` (`ItemReader::find_bound_item`, in the read before
+    /// the request) is not that place's directory. When neither differs nothing is sent — the item
+    /// is there already, an answer lost and the rows merged since —: the item is read (`read_item`)
+    /// and committed as it is. An item with no guard is `StepFailure::AnswerUnreadable`. Answer:
+    /// the item's state as a `ConfirmedItem`: the name the cloud stored. `NameTaken`: `NameTaken`
+    /// with the holder's name as the cloud spells it (`NameHolders::find_holder_name`) and the
+    /// place the step memory names (the directory of the place of `item.local`, under `name`);
+    /// `Transient` when nothing holds the name by now. `ItemChanged`: the item is read once
+    /// (`LostAnswers::read_request_outcome` with `SentRequest::SendMove`): there already under the
+    /// place sent is this step's own earlier request and is adopted; anything else is
+    /// `ItemChanged`. `NotFound`: `ItemGone`, also when it is the directory sent into that is gone,
+    /// which the cloud answers alike: both ask for a cycle. Commit: `commit_send_move(item, parent,
+    /// name, moved)`, which forgets the tries and the temporary name when the confirmed place is
+    /// the one it led to. `RowsChanged` — also when the directory sent into has no cloud version
+    /// any more: a listing cycle is asked for.
     async fn run_send_move(&self, item: &ItemVersions, parent: &CloudItemReference, name: &OsStr) -> StepOutcome {
-        let (cloud_item, guard) = match self.find_guarded_item(item, decide_guard) {
+        let (cloud_item, precondition) = match self.find_guarded_item(item, WriteKind::Item) {
             Ok(guarded) => guarded,
             Err(outcome) => return outcome,
         };
         if let Err(outcome) = self.check_drive(item, parent) {
             return outcome;
         }
-        let graph_name = match to_graph_name(name) {
-            Ok(graph_name) => graph_name,
+        let cloud_name = match to_sent_name(name) {
+            Ok(cloud_name) => cloud_name,
             Err(refusal) => return StepOutcome::Refused(refusal),
         };
         let bound = parent.clone();
-        let parent_row = match self.graph.store.read_items(move |items| Ok(items.find_bound_item(&bound)?.map(|row| row.local_item_id))).await {
+        let parent_row = match self.cloud.store.read_items(move |items| Ok(items.find_bound_item(&bound)?.map(|row| row.local_item_id))).await {
             Ok(parent_row) => parent_row,
             Err(error) => return fail_store(error),
         };
@@ -678,19 +674,18 @@ impl CloudSteps {
             (Some(place), Some(parent_row)) => place.parent_local_item_id != parent_row,
             _ => true,
         };
-        let item_id = cloud_item.item_id.as_str();
         let moved = if !is_name_other && !is_directory_other {
             // The item is there already: nothing is sent, and it is committed as it is.
             if let Err(outcome) = self.remember_before_request(item, Some(name), None).await {
                 return outcome;
             }
             let read = {
-                let _slot = self.graph.drive.pool().acquire(Class::Metadata).await;
-                self.graph.drive.item(item_id).await
+                let _slot = self.cloud.pool.acquire(Class::Metadata).await;
+                self.cloud.drive.read_item(&cloud_item.item_id).await
             };
             match read {
-                Ok(answer) => to_confirmed_item(&answer, &self.graph.drive_id).map(Some).map_err(StepOutcome::Failed),
-                Err(DriveError::NotFound) => Err(StepOutcome::Refused(StepRefusal::ItemGone)),
+                Ok(answer) => to_confirmed_item(&answer, &self.cloud.drive_id).map(Some).map_err(StepOutcome::Failed),
+                Err(CloudError::NotFound) => Err(StepOutcome::Refused(StepRefusal::ItemGone)),
                 Err(error) => Err(StepOutcome::Refused(decide_read_refusal(error))),
             }
         } else {
@@ -699,13 +694,13 @@ impl CloudSteps {
                 return outcome;
             }
             let request = SentRequest::SendMove { parent, name };
-            let change = ItemChange { name: is_name_other.then_some(graph_name), parent_id: is_directory_other.then_some(parent.item_id.as_str()), modified: None };
+            let change = ItemMove { name: is_name_other.then(|| cloud_name.to_owned()), parent: is_directory_other.then(|| parent.item_id.clone()), mtime: None };
             let answered = {
-                let _slot = self.graph.drive.pool().acquire(Class::Metadata).await;
-                self.graph.drive.update_item(item_id, guard.as_str(), &change).await
+                let _slot = self.cloud.pool.acquire(Class::Metadata).await;
+                self.cloud.drive.move_item(&cloud_item.item_id, &change, &precondition).await
             };
             match answered {
-                Ok(answer) => match to_confirmed_item(&answer, &self.graph.drive_id) {
+                Ok(answer) => match to_confirmed_item(&answer, &self.cloud.drive_id) {
                     Ok(moved) => Ok(Some(moved)),
                     Err(failure) => self.follow_lost_answer(item, request, None, format!("{failure:?}")).await,
                 },
@@ -713,12 +708,12 @@ impl CloudSteps {
                     RefusedRequest::NameExists => {
                         let outcome = match self.name_holders.find_holder_name(parent, name).await {
                             Ok(Some(holder_name)) => describe_name_taken(item, name, holder_name),
-                            Ok(None) => StepOutcome::Refused(StepRefusal::Transient { detail: "nothing holds the name the item is moved to in OneDrive any more".to_owned() }),
+                            Ok(None) => StepOutcome::Refused(StepRefusal::Transient { detail: "nothing holds the name the item is moved to in the cloud any more".to_owned() }),
                             Err(outcome) => outcome,
                         };
                         Err(self.refuse_for_certain(item, outcome).await)
                     }
-                    RefusedRequest::Changed => self.follow_explained_refusal(item, request, None, "the item changed in OneDrive").await,
+                    RefusedRequest::Changed => self.follow_explained_refusal(item, request, None, "the item changed in the cloud").await,
                     RefusedRequest::AnswerLost { detail } => self.follow_lost_answer(item, request, None, detail).await,
                     _ => Err(self.refuse_plainly(item, &error, StepRefusal::ItemGone).await),
                 },
@@ -741,11 +736,11 @@ impl CloudSteps {
     }
 
     /// What a removal's request leaves the step: `Ok` when the item is gone in the cloud —
-    /// removed, found gone (a 404 is a confirmation), or read as gone after a lost
-    /// answer —, else the outcome. A 412 is `ItemChanged`.
-    async fn follow_removal_answer(&self, item: &ItemVersions, answered: Result<(), WriteError>) -> Result<(), StepOutcome> {
+    /// removed, found gone (`NotFound` is a confirmation), or read as gone after a lost
+    /// answer —, else the outcome. A `CloudError::ItemChanged` is `ItemChanged`.
+    async fn follow_removal_answer(&self, item: &ItemVersions, answered: Result<(), CloudError>) -> Result<(), StepOutcome> {
         let error = match answered {
-            Ok(()) | Err(WriteError::NotFound) => return Ok(()),
+            Ok(()) | Err(CloudError::NotFound) => return Ok(()),
             Err(error) => error,
         };
         match decide_refusal(&error) {
@@ -761,15 +756,14 @@ impl CloudSteps {
 
     /// `SendFileRemoval`: the removal of a file that was removed here is sent, guarded.
     ///
-    /// Request: `delete_item`, on record before it leaves. An item with no guard is
-    /// `StepFailure::AnswerUnreadable`.
-    /// Answer: nothing. 404 is a confirmation: the item is gone. 412: `ItemChanged`; the
-    /// next plan has "OneDrive changed its content: the item comes back" or "only moved
-    /// it: the removal is sent" as rows, with the eTag a listing wrote.
-    /// Commit: `commit_send_file_removal(item)`, which forgets what was kept for the
+    /// Request: `remove_item`, on record before it leaves. An item with no guard is
+    /// `StepFailure::AnswerUnreadable`. Answer: nothing. `NotFound` is a confirmation: the item is
+    /// gone. `ItemChanged`: the same; the next plan has "the cloud changed its content: the item
+    /// comes back" or "only moved it: the removal is sent" as rows, with the item tag a listing
+    /// wrote. Commit: `commit_send_file_removal(item)`, which forgets what was kept for the
     /// request. `RowsChanged`: a listing cycle is asked for.
     async fn run_send_file_removal(&self, item: &ItemVersions) -> StepOutcome {
-        let (cloud_item, guard) = match self.find_guarded_item(item, decide_guard) {
+        let (cloud_item, precondition) = match self.find_guarded_item(item, WriteKind::Item) {
             Ok(guarded) => guarded,
             Err(outcome) => return outcome,
         };
@@ -777,8 +771,8 @@ impl CloudSteps {
             return outcome;
         }
         let answered = {
-            let _slot = self.graph.drive.pool().acquire(Class::Metadata).await;
-            self.graph.drive.delete_item(cloud_item.item_id.as_str(), guard.as_str()).await
+            let _slot = self.cloud.pool.acquire(Class::Metadata).await;
+            self.cloud.drive.remove_item(&cloud_item.item_id, &precondition).await
         };
         if let Err(outcome) = self.follow_removal_answer(item, answered).await {
             return outcome;
@@ -797,7 +791,7 @@ impl CloudSteps {
     /// `SendDirectoryRemoval`: the removal of a directory is sent, with no guard, as one
     /// removal of all the cloud has in it.
     ///
-    /// Request: `delete_folder`. 404 is a confirmation. BEFORE the request
+    /// Request: `remove_directory`. `NotFound` is a confirmation. BEFORE the request
     /// leaves, under the tree lock, in one job of the store:
     /// `ItemStore::can_directory_removal_be_sent(item,
     /// below, items_with_running_step, destinations_of_running_steps)`, the two sets as
@@ -822,7 +816,7 @@ impl CloudSteps {
     async fn run_send_directory_removal(&self, item: &ItemVersions, below: &[ItemVersions]) -> StepOutcome {
         let id = item.local_item_id;
         let Some(cloud_item) = item.cloud_item.clone() else {
-            return StepOutcome::Failed(StepFailure::AnswerUnreadable { detail: format!("item {id} has no item of OneDrive to remove") });
+            return StepOutcome::Failed(StepFailure::AnswerUnreadable { detail: format!("item {id} has no item of the cloud to remove") });
         };
         if let Err(outcome) = self.check_drive(item, &cloud_item) {
             return outcome;
@@ -831,8 +825,8 @@ impl CloudSteps {
             let _tree = self.tree_lock.lock().await;
             let (mut busy_items, mut destinations) = (self.running_steps.list_items(), self.running_steps.list_destinations());
             let (planned, planned_below) = (item.clone(), below.to_vec());
-            let record = RequestRecord { item: id, cloud_item: Some(cloud_item.clone()), request: RecordedRequest::SendDirectoryRemoval, sent_at: (self.graph.clock)() };
-            self.graph
+            let record = RequestRecord { item: id, cloud_item: Some(cloud_item.clone()), request: RecordedRequest::SendDirectoryRemoval, sent_at: (self.cloud.clock)() };
+            self.cloud
                 .store
                 .call(move |store| {
                     let destination_rows = store.read_items(|items| {
@@ -861,8 +855,8 @@ impl CloudSteps {
             Err(error) => return fail_store(error),
         }
         let answered = {
-            let _slot = self.graph.drive.pool().acquire(Class::Metadata).await;
-            self.graph.drive.delete_folder(cloud_item.item_id.as_str()).await
+            let _slot = self.cloud.pool.acquire(Class::Metadata).await;
+            self.cloud.drive.remove_directory(&cloud_item.item_id).await
         };
         if let Err(outcome) = self.follow_removal_answer(item, answered).await {
             return outcome;

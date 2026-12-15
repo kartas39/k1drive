@@ -7,11 +7,13 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use konedrive_cloud::reachability::Reachability;
 use konedrive_onedrive::drive::DriveClient;
 
 use super::start_order::{start_folder_sync, FolderStartInput, KeptFolderParts, StandingSendingHolds, StartedFolder};
 use super::stop_order::stop_folder_sync;
 use crate::account::quota::Quota;
+use crate::cloud_service::DriveConnection;
 use crate::conditions::running::Running;
 use crate::config::Mode;
 use crate::folder::root::SyncRoot;
@@ -27,13 +29,20 @@ use crate::sync_plan_task::plan_input::PlanSettings;
 const LONG: Duration = Duration::from_secs(3600);
 
 /// What a start over the fixture's folder is given: the fixture's store file, tree lock,
-/// ignore list, pool and clock, `drive` for the cloud, a lease on a lock nobody holds,
+/// ignore list, pool and clock, the cloud over `client` opened as an account opens it (with
+/// the fixture's pool and a reachability of its own), a lease on a lock nobody holds,
 /// read-write wanted, nothing held, nothing kept, no thumbnail cache.
-pub(crate) fn make_start_input(fixture: &ItemFixture, drive: DriveClient) -> FolderStartInput {
+pub(crate) fn make_start_input(fixture: &ItemFixture, client: DriveClient) -> FolderStartInput {
+    let connection = DriveConnection::OneDrive(client);
+    let reachability = Reachability::new();
+    let drive = connection.open(Arc::clone(&fixture.pool), Arc::clone(&reachability));
     FolderStartInput {
         root: SyncRoot { path: fixture.folder(), root_id: ROOT_CLOUD_ID.into() },
         tree_db: fixture.store_path.clone(),
+        limits: Limits::of(&drive.capabilities()),
         drive,
+        reachability,
+        proxy: connection.proxy_changes(),
         recorded_drive: None,
         account_drive: None,
         drive_record: None,
@@ -48,7 +57,6 @@ pub(crate) fn make_start_input(fixture: &ItemFixture, drive: DriveClient) -> Fol
         ignore: Arc::clone(&fixture.ignore),
         state: SyncStateHandle::new(SyncSnapshot::default()),
         quota: Quota::detached(),
-        limits: Limits::default(),
         settings: PlanSettings::of("this-computer".into()),
         schedule: Schedule::polled(LONG, Vec::new()),
         running: Arc::new(Running::default()),

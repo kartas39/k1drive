@@ -174,7 +174,7 @@ fn a_move_into_a_directory_whose_answer_was_lost_holds_the_directorys_removal_un
 ///
 /// End: the folder shows `a/a.txt` as the cloud has it, not on disk; `d/a.txt` is the
 /// folder's own file, sent as a new item; the item the mark named is in the cloud where it
-/// was, under the eTag the listing said — nothing was moved or removed there.
+/// was, under the item tag the listing said — nothing was moved or removed there.
 #[test]
 fn an_entry_bound_by_its_mark_at_another_place_than_cloud_has_the_item_gives_the_binding_up() {
     let mut world = World::new(1);
@@ -189,7 +189,7 @@ fn an_entry_bound_by_its_mark_at_another_place_than_cloud_has_the_item_gives_the
     assert_eq!(ran[0], format!("{copy}:GiveUpBinding"));
     assert!(ran.contains(&format!("{copy}:SendNewFile")) && !ran.iter().any(|step| step.ends_with("Move") || step.ends_with("MoveItem") || step.ends_with("Removal") || step.ends_with("RemoveItem")), "{ran:?}");
     let listed = world.store.item_store().find_bound_item(&cloud_reference("Z1")).unwrap().expect("the row of the item the mark named");
-    assert_eq!((local_place(&listed), cloud_place(&listed), listed.cloud_item_tag.as_deref(), listed.content_presence), (Some(place(a, "a.txt")), Some(place(a, "a.txt")), Some("e-Z1"), ContentPresence::NotOnDisk));
+    assert_eq!((local_place(&listed), cloud_place(&listed), listed.cloud_item_tag.as_ref().map(|tag| tag.as_str()), listed.content_presence), (Some(place(a, "a.txt")), Some(place(a, "a.txt")), Some("e-Z1"), ContentPresence::NotOnDisk));
     let own = row(&mut world, copy);
     assert!(own.cloud_item.is_some() && own.cloud_item != listed.cloud_item && own.local == own.cloud, "{own:?}");
     assert_eq!((local_place(&own), content_of(&own.local)), (Some(place(d, "a.txt")), Some("h888-5888".to_owned())));
@@ -427,7 +427,7 @@ fn a_file_whose_upload_left_other_content_is_sent_again_and_what_was_left_is_nev
     let mut world = World::new(1);
     let file = make_file(&mut world, ROOT, "new.txt");
     let left = cloud_reference("LEFT");
-    let standing = world.store.step_memory().remember_mismatched_item(file, &crate::MismatchedItem::of_answer(left.clone(), Some("c-h-left"), None)).unwrap();
+    let standing = world.store.step_memory().remember_mismatched_item(file, &crate::MismatchedItem::of_answer(left.clone(), Some(&"c-h-left".into()), None)).unwrap();
     assert_eq!(standing, crate::MismatchedItemStanding::LeftToRemove);
     write_listing_of_changes(&mut world.store, &[listed_file("LEFT", "R", "new.txt", (888, "h-left"), "e-left")]);
     let left_row = world.store.item_store().find_bound_item(&left).unwrap().unwrap().local_item_id;
@@ -470,7 +470,7 @@ fn a_content_the_own_upload_left_in_cloud_is_sent_again_and_confirmed() {
     world.store.item_store().remember_own_upload_content(file, &own_upload).unwrap();
     assert_eq!(run_and_tell_steps(&mut world), [format!("{file}:SendContent")]);
     let sent = row(&mut world, file);
-    assert_eq!((hash_of(&content(&sent.local)), hash_of(&content(&sent.cloud)), sent.unsent_since), ("h99-7000".to_owned(), "h99-7000".to_owned(), None));
+    assert_eq!((hash_of(&content(&sent.local)), hash_of(&content(&sent.cloud)), sent.unsent_since), ("h99-7000".into(), "h99-7000".into(), None));
     assert_eq!((local_place(&sent), sent.synced_content.is_some()), (Some(place(a, "e.txt")), true));
     assert_eq!(world.store.item_store().reader().find_own_upload_content(file).unwrap(), None);
     assert_nothing_is_left_to_plan(&mut world);

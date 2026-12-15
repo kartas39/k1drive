@@ -19,7 +19,7 @@
 //! has that directory's binding.
 //!
 //! What is the cloud's goes with the binding, in every one of them: the cloud version, its
-//! eTag, the placement, the stamp of the last confirmation and the full listing that saw
+//! item tag, the placement, the stamp of the last confirmation and the full listing that saw
 //! the item. An item that lets its binding go keeps none of it.
 
 use rusqlite::{params, Connection, Transaction};
@@ -32,7 +32,7 @@ use crate::{meta, TreeError};
 impl ItemStore<'_> {
     /// The item, which the folder shows, keeps its id, its local version and its content,
     /// and is an item the cloud does not have; a new row of its kind takes the binding and
-    /// all that is OneDrive's of the item — the OneDrive version, its eTag, the placement,
+    /// all that is the cloud's of the item — the cloud version, its item tag, the placement,
     /// the stamp of the last confirmation and the full listing that saw it — and what
     /// the cloud has in the item, and is returned. Nothing agreed on goes to it: the two
     /// sides agree on nothing of an item that is a conflict copy now. `is_name_ignored` is what the upload rules say of the item's name, written
@@ -84,7 +84,7 @@ fn move_children_of_binding(conn: &Connection, from: LocalItemId, to: LocalItemI
     Ok(())
 }
 
-/// What is OneDrive's of `from` is `to`'s: the binding, the OneDrive version, its eTag, the
+/// What is the cloud's of `from` is `to`'s: the binding, the cloud version, its item tag, the
 /// MIME type of its content, the placement and the stamp. `from` keeps none of it.
 fn move_cloud_side(from: &mut Item, to: &mut Item) {
     to.cloud_item = from.cloud_item.take();
@@ -99,7 +99,7 @@ fn move_cloud_side(from: &mut Item, to: &mut Item) {
 /// place and content.
 fn hand_over(conn: &Connection, mut from: Item, mut to: Item) -> Result<(), TreeError> {
     if from.kind != to.kind {
-        return Err(refuse(format!("item {} and item {} are not of one kind: an item of OneDrive never changes its kind", from.local_item_id, to.local_item_id)));
+        return Err(refuse(format!("item {} and item {} are not of one kind: an item of the cloud never changes its kind", from.local_item_id, to.local_item_id)));
     }
     check_empty(conn, from.local_item_id)?;
     move_children_of_binding(conn, from.local_item_id, to.local_item_id)?;
@@ -184,7 +184,7 @@ pub(crate) fn merge_items(tx: &Transaction<'_>, local: LocalItemId, cloud: Local
         return Err(refuse(format!("item {local} is not a new item of the folder: it has a binding, or the folder does not show it")));
     }
     if giver.cloud_item.is_none() || giver.local.is_some() {
-        return Err(refuse(format!("item {cloud} is not a new item of OneDrive: it has no binding, or the folder shows it as an item of its own")));
+        return Err(refuse(format!("item {cloud} is not a new cloud item: it has no binding, or the folder shows it as an item of its own")));
     }
     hand_over(tx, giver, taker)
 }
@@ -201,7 +201,7 @@ pub(crate) fn bind_item(tx: &Transaction<'_>, item: LocalItemId, cloud_item: &Cl
             crate::step_memory::drop_facts_of_binding(tx, item)?;
             set_binding(tx, item, cloud_item)
         }
-        Some(holder) if holder.local.is_some() => Err(refuse(format!("the folder shows item {} as the item of OneDrive {}: item {item} is not bound to it too", holder.local_item_id, cloud_item.item_id.as_str()))),
+        Some(holder) if holder.local.is_some() => Err(refuse(format!("the folder shows item {} as the cloud item {}: item {item} is not bound to it too", holder.local_item_id, cloud_item.item_id.as_str()))),
         Some(holder) => merge_items(tx, item, holder.local_item_id),
     }
 }
@@ -210,7 +210,7 @@ pub(crate) fn bind_item(tx: &Transaction<'_>, item: LocalItemId, cloud_item: &Cl
 /// caller drops its transaction and never commits it.
 pub(crate) fn make_cloud_item(tx: &Transaction<'_>, cloud_item: &CloudItemReference, kind: ItemKind) -> Result<LocalItemId, TreeError> {
     if let Some(holder) = find_bound_item(tx, cloud_item)? {
-        return Err(refuse(format!("item {} is the item of OneDrive {} already", holder.local_item_id, cloud_item.item_id.as_str())));
+        return Err(refuse(format!("item {} is the cloud item {} already", holder.local_item_id, cloud_item.item_id.as_str())));
     }
     insert_item(tx, kind, Some(cloud_item), None, ContentPresence::NotOnDisk, false)
 }

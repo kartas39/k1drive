@@ -35,10 +35,10 @@ fn every_marked_entry_is_bound_to_the_id_of_its_mark_and_an_unmarked_one_is_new(
     for path in ["mine", "mine/own.txt", "top.txt"] {
         assert_eq!(f.row(path).unwrap().cloud_item, None, "{path}");
     }
-    // A whole copy is taken with the content its cTag mark tells, with no hash: the plan
+    // A whole copy is taken with the content its content tag mark tells, with no hash: the plan
     // compares it with what a listing brings. Nothing is agreed on yet.
     let a = f.row("docs/a.txt").unwrap();
-    assert_eq!(content(&a), Some(ContentVersion::Hashed { size: 3, mtime: MTIME, mtime_nsec: 0, hash: None, ctag: Some("c-A".to_owned()) }));
+    assert_eq!(content(&a), Some(ContentVersion::Hashed { size: 3, mtime: MTIME, mtime_nsec: 0, hash: None, content_tag: Some("c-A".into()) }));
     assert_eq!((a.content_presence, a.synced_place.clone(), a.synced_content.clone(), a.cloud.clone()), (ContentPresence::OnDisk, None, None, None));
     assert_eq!(content(&f.row("top.txt").unwrap()), changed_here(3, 1));
     f.assert_settled();

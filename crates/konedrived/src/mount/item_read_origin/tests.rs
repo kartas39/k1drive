@@ -3,8 +3,8 @@ use konedrive_tree::{DriveId, CloudItemId};
 use super::*;
 use crate::mount::item_attributes::tests::shown_item;
 
-fn content(ctag: &str, size: u64) -> ContentVersion {
-    ContentVersion::Hashed { size, mtime: 1_600_000_000, mtime_nsec: 0, hash: None, ctag: Some(ctag.into()) }
+fn content(content_tag: &str, size: u64) -> ContentVersion {
+    ContentVersion::Hashed { size, mtime: 1_600_000_000, mtime_nsec: 0, hash: None, content_tag: Some(content_tag.into()) }
 }
 
 fn binding() -> CloudItemReference {

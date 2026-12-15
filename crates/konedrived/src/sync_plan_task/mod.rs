@@ -98,7 +98,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use konedrive_dbus::TransferOutcome;
-use konedrive_onedrive::drive::DriveQuota;
+use konedrive_cloud::CloudDrive;
+use konedrive_cloud::Quota as CloudQuota;
 use konedrive_cloud::transfer_pool::TransferPool;
 use konedrive_tree::{FolderStep, FullListingCause, LocalItemId, PlanFault, Reason, Store, SyncPlan, SyncStep, WaitReason};
 use tokio_util::sync::CancellationToken;
@@ -169,13 +170,16 @@ pub(crate) struct SyncPlanTaskParts {
     pub(crate) folder: std::path::PathBuf,
     /// Unix seconds: the account's clock.
     pub(crate) clock: Arc<dyn Fn() -> i64 + Send + Sync>,
-    /// Reads the account's quota from the cloud (`DriveClient::quota`); `None` when it
+    /// Reads the account's quota from the cloud (`CloudDrive::read_quota`); `None` when it
     /// could not be read. Asked when the quota's next read is due
     /// (`CloudSpace::find_next_read`) and for a refresh the user asked for
     /// (`WakeCause::RefreshAsked`: the ONE read of a refresh, nobody else reads for it),
     /// and what it answers is applied by the task (`CloudSpace::apply_quota`). On
     /// `WakeCause::QuotaRead` it is NOT asked: another read the quota and applied it.
-    pub(crate) quota_reader: Arc<dyn Fn() -> RunningFuture<Option<DriveQuota>> + Send + Sync>,
+    pub(crate) quota_reader: Arc<dyn Fn() -> RunningFuture<Option<CloudQuota>> + Send + Sync>,
+    /// The folder's drive, asked by each plan which names it refuses
+    /// (`plan_input::find_name_refusal`).
+    pub(crate) drive: Arc<dyn CloudDrive>,
     /// The folder's activity log: every event the settlement of a step wrote into the
     /// store is announced through it (`Activity::announce`: `ActivityLog.Added`), and
     /// `Conflicts.Count` read again after a conflict (`Activity::prune`). The task is the
@@ -563,7 +567,7 @@ impl SyncPlanTask {
         }
         if is_refresh_asked {
             if let Err(error) = parts.store.call(|store| store.step_memory().forget_refusals_for(&Reason::Forbidden)).await {
-                tracing::warn!("cannot forget what OneDrive refused as not allowed: {error}");
+                tracing::warn!("cannot forget what the cloud refused as not allowed: {error}");
             }
             if let Err(error) = parts.store.call(|store| store.step_memory().clear_next_tries()).await {
                 tracing::warn!("cannot make the next tries due: {error}");
@@ -819,7 +823,8 @@ impl SyncPlanTask {
     /// those the round answers (`PlannedRound::local_step_tries`): the ones the rows of
     /// that reading still say.
     async fn make_plan(&self, facts: DaemonFacts) -> Result<PlannedRound, konedrive_tree::TreeError> {
-        let round = self.parts.store.read_items(move |items| plan_input::plan_round(items, &facts)).await?;
+        let drive = Arc::clone(&self.parts.drive);
+        let round = self.parts.store.read_items(move |items| plan_input::plan_round(items, &facts, drive.as_ref())).await?;
         *crate::panic::lock(&self.local_step_tries) = round.local_step_tries.clone();
         missing_pinned_files::log_download_news(self.missing_pinned_files.note_reading(round.pinned_files_reading), &self.parts.folder);
         Ok(round)

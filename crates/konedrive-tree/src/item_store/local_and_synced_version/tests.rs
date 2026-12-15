@@ -8,7 +8,7 @@ const ROOT: LocalItemId = LocalItemId::ROOT;
 fn listed(store: &mut TreeStore, id: LocalItemId) -> Item {
     let mut row = item(store, id);
     row.cloud = row.local.clone();
-    row.cloud_item_tag = Some(format!("e-{id}"));
+    row.cloud_item_tag = Some(format!("e-{id}").into());
     crate::item_store::item_row::write_item(&store.conn, &row).unwrap();
     item(store, id)
 }

@@ -7,8 +7,7 @@
 //! of the folder waits (`docs/design/writes.md` §6.2). A fragment of an upload session is
 //! sent with [`Throttle::Return`] too, and
 //! [`DriveClient::upload_chunk`] does the rest: it waits, asks the session where it stands,
-//! and sends the fragment again only if the session still expects it. The account page's
-//! two calls get the answer back and tell nobody ([`Throttle::Pass`]).
+//! and sends the fragment again only if the session still expects it.
 //!
 //! Each try tells the account's [`Reachability`](konedrive_cloud::reachability::Reachability) how it
 //! ended: an answer of any status, or none — the request could not be sent, nothing came
@@ -45,12 +44,10 @@ impl Default for RetryPolicy {
 
 /// What a request is authorised by.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Auth<'a> {
+pub(super) enum Auth {
     /// The account's token, from the client's token source. A `401` is answered once by
     /// dropping the cached token and asking again; a second one is an error.
     Account,
-    /// A token the caller holds: sent as it is, and a `401` goes back to the caller.
-    Bearer(&'a str),
     /// A pre-authenticated download URL: it carries its own authorisation, and never gets
     /// a token.
     Link,
@@ -58,11 +55,11 @@ pub(super) enum Auth<'a> {
     Session,
 }
 
-impl Auth<'_> {
+impl Auth {
     /// Who did not answer, for the error's text.
     fn service(self) -> &'static str {
         match self {
-            Auth::Account | Auth::Bearer(_) => "Microsoft Graph",
+            Auth::Account => "Microsoft Graph",
             Auth::Link => "OneDrive",
             Auth::Session => "OneDrive's upload service",
         }
@@ -77,9 +74,6 @@ pub(super) enum Throttle {
     Wait,
     /// The answer goes back to the caller as it is, the pool told of it first.
     Return,
-    /// The answer goes back to the caller as it is, and the pool is not told: the call is
-    /// none of the account's transfers.
-    Pass,
 }
 
 /// How long one try of a request may take.
@@ -100,7 +94,7 @@ impl DriveClient {
     pub(super) async fn send(
         &self,
         url: &Url,
-        auth: Auth<'_>,
+        auth: Auth,
         throttle: Throttle,
         bound: Bound,
         request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
@@ -109,17 +103,17 @@ impl DriveClient {
         let mut renewed = false;
         let mut throttled = 0;
         loop {
+            // A client that cannot be made (the proxy's settings) sent nothing, and passes.
             let client = self
                 .http
                 .client_for(url)
                 .await
-                .map_err(|e| DriveError::Failed(format!("cannot make an HTTP client: {}", e.without_url()).into()))?;
+                .map_err(|e| DriveError::Transient(format!("cannot make an HTTP client: {}", e.without_url()).into()))?;
             let request = match auth {
                 Auth::Account => {
                     let token = self.token().await?;
                     request(&client).bearer_auth(token)
                 }
-                Auth::Bearer(token) => request(&client).bearer_auth(token),
                 Auth::Link | Auth::Session => request(&client),
             };
             let began = Instant::now();

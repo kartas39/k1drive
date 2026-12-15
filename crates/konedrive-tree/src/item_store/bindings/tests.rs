@@ -369,13 +369,13 @@ fn a_binding_with_an_empty_item_id_is_refused() {
     assert_eq!(item(&mut store, ROOT).cloud_item, None);
 }
 
-/// `id`, which is bound, as OneDrive has it at `at` with the eTag `etag`, stamped and seen
+/// `id`, which is bound, as the cloud has it at `at` with the item tag `item_tag`, stamped and seen
 /// by a full listing: every column of the cloud side set to something of its own.
-fn with_cloud_version(store: &mut TreeStore, id: LocalItemId, at: crate::model::ItemPlace, etag: &str) -> Item {
+fn with_cloud_version(store: &mut TreeStore, id: LocalItemId, at: crate::model::ItemPlace, item_tag: &str) -> Item {
     let mut row = item(store, id);
-    let content = (row.kind == ItemKind::File).then(|| hashed(etag));
+    let content = (row.kind == ItemKind::File).then(|| hashed(item_tag));
     row.cloud = Some(crate::model::ItemVersion { place: Some(at), content });
-    row.cloud_item_tag = Some(etag.to_owned());
+    row.cloud_item_tag = Some(item_tag.into());
     row.placement = crate::model::Placement::Skipped(crate::model::SkipReason::NameTooLong);
     row.confirmed_at_count = 7;
     write_item(&store.conn, &row).unwrap();
@@ -388,7 +388,7 @@ fn seen_in_full_listing(store: &TreeStore, id: LocalItemId) -> u64 {
 }
 
 /// The binding is moved with all that is the cloud's: the item that takes a binding takes
-/// the OneDrive version, its eTag, the placement, the stamp of the confirmation and the
+/// The cloud version, its item tag, the placement, the stamp of the confirmation and the
 /// full listing that saw the item, and what the cloud has in the directory is in the row
 /// that has the directory's binding. A merge of two directories shows all of it.
 #[test]
@@ -404,7 +404,7 @@ fn an_item_that_takes_a_binding_takes_what_cloud_has_under_it() {
     store.item_store().merge_items(local, listed).unwrap();
     assert_eq!(
         item(&mut store, local),
-        Item { cloud_item: Some(reference("P")), cloud: listed_row.cloud, cloud_item_tag: Some("e-P".to_owned()), placement: listed_row.placement, confirmed_at_count: 7, ..before }
+        Item { cloud_item: Some(reference("P")), cloud: listed_row.cloud, cloud_item_tag: Some("e-P".into()), placement: listed_row.placement, confirmed_at_count: 7, ..before }
     );
     assert_eq!(seen_in_full_listing(&store, local), 3);
     assert_eq!(item(&mut store, child).cloud.unwrap().place, Some(place(local, "child")), "what OneDrive has in the directory is in the row that has its binding");
@@ -427,7 +427,7 @@ fn give_up_binding_hands_what_cloud_has_to_the_row_that_takes_the_binding() {
     assert_eq!((giver.cloud, giver.cloud_item_tag, giver.placement, giver.confirmed_at_count), (None, None, crate::model::Placement::Placed, 0));
     assert_eq!(seen_in_full_listing(&store, directory), 0);
     let taker_row = item(&mut store, taker);
-    assert_eq!((taker_row.cloud, taker_row.cloud_item_tag, taker_row.placement, taker_row.confirmed_at_count), (listed_row.cloud, Some("e-P".to_owned()), listed_row.placement, 7));
+    assert_eq!((taker_row.cloud, taker_row.cloud_item_tag, taker_row.placement, taker_row.confirmed_at_count), (listed_row.cloud, Some("e-P".into()), listed_row.placement, 7));
     assert_eq!(seen_in_full_listing(&store, taker), 3);
     assert_eq!(item(&mut store, child).cloud.unwrap().place, Some(place(taker, "child")));
 }

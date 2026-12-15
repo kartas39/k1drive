@@ -6,7 +6,7 @@
 use std::ffi::OsStr;
 
 use crate::item_store::tests::listed_drive::reference;
-use crate::model::{ContentVersion, Item, ItemPlace, ItemVersion, LocalItemId, CloudItemReference};
+use crate::model::{CloudItemReference, ContentHash, ContentVersion, Item, ItemPlace, ItemVersion, LocalItemId};
 use crate::{ConfirmedItem, FactStanding, FoldedName, FolderStep, ItemVersions, CloudStep, RowStep, StepCommitOutcome, SyncStep, TakenName, TreeError, TreeStore};
 
 /// The tests' upload rule: a name that begins with `~` is ignored.
@@ -17,10 +17,10 @@ pub(crate) fn is_name_ignored(name: &OsStr) -> bool {
 /// What tells one content from another in these tests, whichever way a row tells it: the
 /// hash the cloud gave, and for a content changed here the hash its bytes would have, which
 /// the tests make of its size and its time.
-pub(crate) fn hash_of(content: &ContentVersion) -> String {
+pub(crate) fn hash_of(content: &ContentVersion) -> ContentHash {
     match content {
         ContentVersion::Hashed { hash: Some(hash), .. } => hash.clone(),
-        ContentVersion::Hashed { size, mtime, .. } | ContentVersion::ChangedHere { size, mtime, .. } => format!("h{size}-{mtime}"),
+        ContentVersion::Hashed { size, mtime, .. } | ContentVersion::ChangedHere { size, mtime, .. } => format!("h{size}-{mtime}").into(),
     }
 }
 
@@ -61,7 +61,7 @@ impl StepStandIn {
     fn confirm_content(&mut self, local: Option<&ItemVersion>) -> Option<ContentVersion> {
         let content = local?.content.as_ref()?;
         let hash = hash_of(content);
-        Some(ContentVersion::Hashed { size: content.size(), mtime: content.mtime().0, mtime_nsec: 0, ctag: Some(format!("c-{hash}")), hash: Some(hash) })
+        Some(ContentVersion::Hashed { size: content.size(), mtime: content.mtime().0, mtime_nsec: 0, content_tag: Some(format!("c-{}", hash.as_str()).into()), hash: Some(hash) })
     }
 
     /// Whether the cloud has another item than `item` under `name` in `parent`, as it
@@ -73,11 +73,11 @@ impl StepStandIn {
     }
 
     /// The cloud's answer for the item of `row` as the cloud has it, with `content` and a new
-    /// eTag.
+    /// item tag.
     fn confirm_where_it_is(&mut self, store: &mut TreeStore, row: &Item, content: Option<ContentVersion>) -> Option<ConfirmedItem> {
         let place = row.cloud.as_ref().and_then(|cloud| cloud.place.clone())?;
         let parent = store.item_store().find_item(place.parent_local_item_id).unwrap().and_then(|parent| parent.cloud_item)?;
-        Some(ConfirmedItem { item: row.cloud_item.clone()?, parent, name: place.name, content, etag: format!("e-{}", self.next_answer()) })
+        Some(ConfirmedItem { item: row.cloud_item.clone()?, parent, name: place.name, content, item_tag: format!("e-{}", self.next_answer()).into() })
     }
 
     /// Runs `step` to its end: asks the cloud or changes the folder, as far as these tests
@@ -174,7 +174,7 @@ impl StepStandIn {
         let outcome = match step {
             CloudStep::MakeDirectory { item, parent, name } | CloudStep::SendNewFile { item, parent, name } => {
                 let answer = self.next_answer();
-                let made = ConfirmedItem { item: reference(&format!("N{answer}")), parent: parent.clone(), name: name.clone(), content: self.confirm_content(item.local.as_ref()), etag: format!("e-{answer}") };
+                let made = ConfirmedItem { item: reference(&format!("N{answer}")), parent: parent.clone(), name: name.clone(), content: self.confirm_content(item.local.as_ref()), item_tag: format!("e-{answer}").into() };
                 if made.content.is_some() {
                     store.item_store().commit_send_new_file(item, parent, name, &made, None)
                 } else {

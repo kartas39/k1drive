@@ -7,8 +7,8 @@ fn download_states() -> ItemDownloadStates {
     ItemDownloadStates::new()
 }
 
-fn key(item: i64, ctag: &str) -> DownloadKey {
-    DownloadKey { item: LocalItemId::new(item), content: ContentVersion::Hashed { size: 10, mtime: 1_700_000_000, mtime_nsec: 0, hash: None, ctag: Some(ctag.into()) } }
+fn key(item: i64, content_tag: &str) -> DownloadKey {
+    DownloadKey { item: LocalItemId::new(item), content: ContentVersion::Hashed { size: 10, mtime: 1_700_000_000, mtime_nsec: 0, hash: None, content_tag: Some(content_tag.into()) } }
 }
 
 /// The plan's pin, as its step asks: with the versions the step was planned from.

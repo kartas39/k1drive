@@ -3,10 +3,10 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-use konedrive_fs::placeholder::{self, State, XATTR_CTAG, XATTR_ITEM_ID, XATTR_STATE};
+use konedrive_fs::placeholder::{self, State, XATTR_CONTENT_TAG, XATTR_ITEM_ID, XATTR_STATE};
 use konedrive_tree::{
-    make_sync_plan, Change, ContentPresence, ContentVersion, DriveId, FileSyncState, Item, ItemKind, ItemPlace, Kind, ListingLink, LocalItemId, LocalVersionChange, CloudItemId, CloudItemReference,
-    CloudStep, Placement, Row, SyncPlan, SyncPlanInput, SyncStep, TreeStore,
+    make_sync_plan, ChangeCursor, ChangePageEnd, CloudChange, CloudContent, CloudItemKind, CloudItemState, ContentPresence, ContentVersion, DriveId, FileSyncState, Item, ItemKind, ItemPlace, LocalItemId,
+    LocalVersionChange, CloudItemId, CloudItemReference, CloudStep, Placement, SyncPlan, SyncPlanInput, SyncStep, TreeStore,
 };
 
 use super::{BackingDirectoryCheck, DiskFinding, DiskFindings, UnresolvedReason};
@@ -49,10 +49,26 @@ fn store_with_listed_root() -> TreeStore {
     let mut store = TreeStore::in_memory().unwrap();
     store.set_drive_id("d1").unwrap();
     let listing = store.item_store().begin_full_listing().unwrap();
-    let root = Change::Root(Row { id: "ROOT".into(), parent_id: None, name: String::new(), kind: Kind::Folder, size: 0, mtime: 0, etag: Some("e-R".into()), ctag: None, quickxor: None, mime: None, placement: Placement::Placed });
-    let outcome = store.item_store().write_listed_changes(listing.id, &[root], listing.began_at_count, &ListingLink::DeltaLink("link-0".into())).unwrap();
-    assert!(outcome.is_link_written());
+    let root = CloudChange::Root(listed_state("ROOT", None, "", None, "e-R"));
+    let outcome = store.item_store().write_listed_changes(listing.id, &[root], listing.began_at_count, &ChangePageEnd::UpToDate(ChangeCursor::new("link-0"))).unwrap();
+    assert!(outcome.is_cursor_written());
     store
+}
+
+/// The item `id` of `d1` as a listing gives it: in `parent` under `name`, a file with
+/// `content` or else a directory, with the item tag `item_tag`, placed.
+fn listed_state(id: &str, parent: Option<&str>, name: &str, content: Option<CloudContent>, item_tag: &str) -> CloudItemState {
+    CloudItemState {
+        item: reference("d1", id),
+        parent: parent.map(|parent| reference("d1", parent)),
+        name: name.to_owned(),
+        kind: if content.is_some() { CloudItemKind::File } else { CloudItemKind::Directory },
+        content,
+        item_tag: Some(item_tag.into()),
+        placement: Placement::Placed,
+        child_count: None,
+        created_at: None,
+    }
 }
 
 pub(super) fn reference(drive: &str, id: &str) -> CloudItemReference {
@@ -92,12 +108,12 @@ impl Folder {
         fs::rename(self.disk(from), self.disk(to)).unwrap();
     }
 
-    /// Marks the file as the whole copy of the OneDrive file `id`, of the cTag `c-<id>`.
+    /// Marks the file as the whole copy of the cloud file `id`, of the content tag `c-<id>`.
     pub(super) fn mark_copy(&self, rel: impl AsRef<Path>, id: &str) {
         let path = self.disk(rel);
         xattr::set(&path, XATTR_ITEM_ID, id.as_bytes()).unwrap();
         xattr::set(&path, XATTR_STATE, State::Hydrated.as_str().as_bytes()).unwrap();
-        xattr::set(&path, XATTR_CTAG, format!("c-{id}").as_bytes()).unwrap();
+        xattr::set(&path, XATTR_CONTENT_TAG, format!("c-{id}").as_bytes()).unwrap();
     }
 
     /// A copy of the file at `from` made at `to` as `cp -a` makes it: the bytes, the time
@@ -106,7 +122,7 @@ impl Folder {
         let (from, to) = (self.disk(from), self.disk(to));
         fs::copy(&from, &to).unwrap();
         fs::set_permissions(&to, fs::Permissions::from_mode(0o644)).unwrap();
-        for mark in [XATTR_ITEM_ID, XATTR_STATE, XATTR_CTAG] {
+        for mark in [XATTR_ITEM_ID, XATTR_STATE, XATTR_CONTENT_TAG] {
             if let Some(value) = xattr::get(&from, mark).unwrap() {
                 xattr::set(&to, mark, &value).unwrap();
             }
@@ -119,11 +135,11 @@ impl Folder {
         fs::hard_link(self.disk(from), self.disk(to)).unwrap();
     }
 
-    /// Whether the file is marked whole, and the cTag it is marked with.
+    /// Whether the file is marked whole, and the content tag it is marked with.
     pub(super) fn copy_marks_of(&self, rel: impl AsRef<Path>) -> (bool, Option<String>) {
         let path = self.disk(rel);
         let is_whole = xattr::get(&path, XATTR_STATE).unwrap().as_deref() == Some(State::Hydrated.as_str().as_bytes());
-        (is_whole, xattr::get(&path, XATTR_CTAG).unwrap().map(|ctag| String::from_utf8(ctag).unwrap()))
+        (is_whole, xattr::get(&path, XATTR_CONTENT_TAG).unwrap().map(|content_tag| String::from_utf8(content_tag).unwrap()))
     }
 
     pub(super) fn mark_directory(&self, rel: impl AsRef<Path>, id: &str) {
@@ -173,7 +189,7 @@ impl Folder {
 
     /// The row of `id` as it is once the cloud has the item as `cloud_id` and the two
     /// sides agree: bound, its synced place and its place in the cloud the local one, and for
-    /// a file one hashed content of the cTag `c-<cloud_id>` on all three. Written as it
+    /// a file one hashed content of the content tag `c-<cloud_id>` on all three. Written as it
     /// is: the listing and the commits that write these are not the check's to run.
     pub(super) fn agree(&mut self, id: LocalItemId, cloud_id: &str) {
         self.agree_in(id, "d1", cloud_id);
@@ -281,48 +297,37 @@ impl Folder {
 
     /// What the cloud has, as the rows say it: each item a listing would name, a directory
     /// before what is in it.
-    pub(super) fn list_cloud(&mut self) -> Vec<Change> {
+    pub(super) fn list_cloud(&mut self) -> Vec<CloudChange> {
         let rows = self.rows();
         let cloud_id = |id: LocalItemId| rows.iter().find(|row| row.local_item_id == id).and_then(|row| row.cloud_item.as_ref()).map(|reference| reference.item_id.as_str().to_owned());
         let mut listed = Vec::new();
         for row in &rows {
             let (Some(reference), Some(cloud)) = (&row.cloud_item, &row.cloud) else { continue };
             let Some(place) = &cloud.place else { continue };
-            let (size, mtime, quickxor, ctag) = match &cloud.content {
-                Some(ContentVersion::Hashed { size, mtime, hash, ctag, .. }) => (*size, *mtime, hash.clone(), ctag.clone()),
-                _ => (0, 0, None, None),
-            };
-            let kind = if row.kind == ItemKind::Directory { Kind::Folder } else { Kind::File };
-            listed.push(Change::Upsert(Row {
-                id: reference.item_id.as_str().to_owned(),
-                parent_id: Some(cloud_id(place.parent_local_item_id).expect("OneDrive has the directory it is in")),
-                name: place.name.to_str().unwrap().to_owned(),
-                kind,
-                size,
-                mtime,
-                etag: row.cloud_item_tag.clone(),
-                ctag,
-                quickxor,
-                mime: None,
-                placement: Placement::Placed,
-            }));
+            let content = (row.kind == ItemKind::File).then(|| match &cloud.content {
+                Some(ContentVersion::Hashed { size, mtime, hash, content_tag, .. }) => CloudContent { size: *size, mtime: *mtime, hash: hash.clone(), content_tag: content_tag.clone(), mime: None },
+                _ => CloudContent { size: 0, mtime: 0, hash: None, content_tag: None, mime: None },
+            });
+            let parent = cloud_id(place.parent_local_item_id).expect("the cloud has the directory it is in");
+            let listed_item = listed_state(reference.item_id.as_str(), Some(&parent), place.name.to_str().unwrap(), content, "");
+            listed.push(CloudChange::Present(CloudItemState { item_tag: row.cloud_item_tag.clone(), ..listed_item }));
         }
         listed
     }
 
     /// The store is lost and made again, as at a change of its schema: no row but the
     /// root's. What the cloud had, for the listing that follows the check.
-    pub(super) fn rebuild_store(&mut self) -> Vec<Change> {
+    pub(super) fn rebuild_store(&mut self) -> Vec<CloudChange> {
         let listed = self.list_cloud();
         self.store = store_with_listed_root();
         listed
     }
 
     /// A listing of changes that says `changes` in one page and ends.
-    pub(super) fn write_listing(&mut self, changes: &[Change]) {
+    pub(super) fn write_listing(&mut self, changes: &[CloudChange]) {
         let listing = self.store.item_store().begin_delta_listing().unwrap();
-        let outcome = self.store.item_store().write_listed_changes(listing.id, changes, listing.began_at_count, &ListingLink::DeltaLink("link".into())).unwrap();
-        assert!(outcome.is_link_written(), "the listing left something to read again: {outcome:?}");
+        let outcome = self.store.item_store().write_listed_changes(listing.id, changes, listing.began_at_count, &ChangePageEnd::UpToDate(ChangeCursor::new("link"))).unwrap();
+        assert!(outcome.is_cursor_written(), "the listing left something to read again: {outcome:?}");
     }
 
     /// The plan made from every row there is: the set is closed, nothing is left to ask

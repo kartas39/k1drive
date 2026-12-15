@@ -50,9 +50,10 @@ impl World {
     fn filler(&self) -> ThumbnailFiller {
         // Short throttle waits, so a `503` is given up on in milliseconds.
         let retry = konedrive_onedrive::drive::RetryPolicy { attempts: 2, default_wait: Duration::from_millis(10), max_wait: Duration::from_millis(50) };
-        let drive = konedrive_onedrive::drive::DriveClient::new(Url::parse(&format!("{}/", self.server.uri())).unwrap(), Arc::new(StaticToken::new("T")), &HttpClient::direct()).with_retry(retry);
+        let client = konedrive_onedrive::drive::DriveClient::new(Url::parse(&format!("{}/", self.server.uri())).unwrap(), Arc::new(StaticToken::new("T")), &HttpClient::direct()).with_retry(retry);
+        let (pool, reachability) = (Arc::clone(client.pool()), Arc::clone(client.reachability()));
         let root = SyncRoot { path: self.root(), root_id: "r".into() };
-        ThumbnailFiller::new(drive, self.fixture.store.clone(), root, self.cache.path().to_path_buf(), Arc::default(), self.state.clone())
+        ThumbnailFiller::new(Arc::new(konedrive_onedrive::OneDrive::new(client)), pool, reachability, self.fixture.store.clone(), root, self.cache.path().to_path_buf(), Arc::default(), self.state.clone())
     }
 
     fn cached(&self, dir: &str, name: &str) -> std::path::PathBuf {
@@ -242,7 +243,7 @@ async fn a_few_thumbnails_are_asked_for_at_once_and_none_takes_a_slot_of_the_poo
     // the filler to ask once more whether the third may start.
     Mock::given(method("GET")).and(path_regex(r"^/me/drive/items/p\d\.jpg/thumbnails/0/c512x512/content$")).respond_with(ResponseTemplate::new(404).set_delay(Duration::from_millis(600))).mount(&w.server).await;
     let filler = Arc::new(w.filler());
-    let pool = Arc::clone(filler.drive.pool());
+    let pool = Arc::clone(&filler.pool);
     let run = {
         let filler = Arc::clone(&filler);
         tokio::spawn(async move { filler.run_once(&CancellationToken::new(), 100).await })
@@ -267,7 +268,7 @@ async fn nothing_is_asked_while_a_listing_is_under_way() {
     assert_eq!(asked_count(&w).await, 0);
 }
 
-/// Before a full listing ended (the store has no delta link) nothing is asked.
+/// Before a full listing ended (the store has no change cursor) nothing is asked.
 #[tokio::test]
 async fn nothing_is_asked_before_the_first_listing_ended() {
     let w = world(&[("p.jpg", "image/jpeg")]).await;
@@ -282,7 +283,7 @@ async fn nothing_is_asked_before_the_first_listing_ended() {
 async fn nothing_is_asked_while_a_file_is_opened_a_transfer_waits_or_cloud_throttles() {
     let w = world(&[("p.jpg", "image/jpeg")]).await;
     let filler = w.filler();
-    let pool = Arc::clone(filler.drive.pool());
+    let pool = Arc::clone(&filler.pool);
 
     let opened = pool.acquire(Class::Open).await;
     run_briefly(&filler).await;
@@ -310,7 +311,7 @@ async fn nothing_is_asked_while_a_file_is_opened_a_transfer_waits_or_cloud_throt
 
     let w = world(&[("p.jpg", "image/jpeg")]).await;
     let filler = w.filler();
-    filler.drive.pool().throttled(Some(Duration::from_secs(300)));
+    filler.pool.throttled(Some(Duration::from_secs(300)));
     run_briefly(&filler).await;
     assert_eq!(asked_count(&w).await, 0, "OneDrive asked to wait");
 }

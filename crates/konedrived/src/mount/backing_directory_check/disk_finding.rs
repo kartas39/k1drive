@@ -3,7 +3,7 @@
 //! ([`PlaceRow`]) and of what the backing directory has there ([`PlaceEntry`]), with no disk
 //! and no store in it. It is the table of `docs/design/mount.md` §7.2, a row of the table an arm.
 //!
-//! A file's content is compared by its size, its time and its cTag mark, with one
+//! A file's content is compared by its size, its time and its content tag mark, with one
 //! exception: a row that still keeps the content of before a write ([`WriterAtStop::Open`])
 //! is of a file a program held open when the daemon stopped, and is changed here whatever
 //! the comparison says. A file opened for writing and never written is so sent once more.
@@ -113,7 +113,7 @@ pub(super) enum CopyWholeness {
 }
 
 /// Whether a file on disk has the content its row has, as far as its size, its time and its
-/// cTag mark tell ([`compare_content`]).
+/// content tag mark tell ([`compare_content`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ContentComparison {
     Same,
@@ -156,25 +156,25 @@ pub(super) struct DiskContent {
     /// Whole Unix seconds, and the nanoseconds beyond them.
     pub(super) mtime: i64,
     pub(super) mtime_nsec: u32,
-    /// The cTag the file is marked with, when it is.
-    pub(super) ctag: Option<String>,
+    /// The content tag the file is marked with, when it is.
+    pub(super) content_tag: Option<String>,
 }
 
-/// Whether the file on disk has the content `row` says: its size and its time in whole
-/// seconds are the row's, and its cTag mark is the row's cTag where both have one. A row
-/// whose content was changed here has no cTag, and the mark, which is of the copy the change
-/// began from, is not asked.
+/// Whether the file on disk has the content `row` says: its size and its time in whole seconds are
+/// the row's, and its content tag mark is the row's content tag where both have one. A row whose
+/// content was changed here has no content tag, and the mark, which is of the copy the change began
+/// from, is not asked.
 ///
-/// The cTag mark of a file that has several names is not asked either: the mark is the
+/// The content tag mark of a file that has several names is not asked either: the mark is the
 /// file's, written through whichever name was last sent or downloaded, and says nothing of
 /// the item of another name.
 pub(super) fn compare_content(row: &ContentVersion, file: &DiskContent, links: EntryLinks) -> ContentComparison {
 
-    let row_ctag = match row {
-        ContentVersion::Hashed { ctag, .. } => ctag.as_deref(),
+    let row_content_tag = match row {
+        ContentVersion::Hashed { content_tag, .. } => content_tag.as_ref().map(|tag| tag.as_str()),
         ContentVersion::ChangedHere { .. } => None,
     };
-    let is_marked_as_the_rows = match (links, row_ctag, file.ctag.as_deref()) {
+    let is_marked_as_the_rows = match (links, row_content_tag, file.content_tag.as_deref()) {
         (EntryLinks::One, Some(of_row), Some(mark)) => of_row == mark,
         _ => true,
     };

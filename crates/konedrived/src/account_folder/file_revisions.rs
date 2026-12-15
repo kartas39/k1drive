@@ -30,7 +30,7 @@
 // test: a_folder_and_a_file_cloud_does_not_have_have_no_revisions
 // test: a_restore_is_refused_before_anything_is_sent_when_the_case_says_so
 // test: a_restore_of_a_file_changed_in_cloud_since_its_revisions_were_read_is_never_sent
-// test: a_restore_is_sent_guarded_by_the_etag_read_and_asks_for_a_sync
+// test: a_restore_is_sent_guarded_by_the_item_tag_read_and_asks_for_a_sync
 // test: a_throttled_restore_holds_the_folders_sending_and_is_refused_by_name
 // test: a_throttle_answered_after_the_sync_was_replaced_holds_the_sync_that_runs_then
 // test: an_answer_after_the_mount_was_made_again_asks_the_sync_that_runs_then_for_a_cycle
@@ -39,7 +39,7 @@
 
 use std::path::Path;
 
-use konedrive_onedrive::drive::{DriveError, DriveItem, FileRevision, WriteError};
+use konedrive_cloud::{CloudError, CloudItemState, FileRevision, ItemTag, RevisionId, WritePrecondition};
 use konedrive_tree::FileSyncState;
 
 use crate::mount::{AccessMode, FilesRefusal, ItemPathStatus};
@@ -88,7 +88,7 @@ pub enum RestoreRefusal {
 /// Whether a restore may be sent in `case`. Pure.
 ///
 /// Whatever holds all sending to the cloud holds a restore too, but for an unanswering
-/// Microsoft and a first listing that has not ended: the restore is guarded by the eTag read
+/// Microsoft and a first listing that has not ended: the restore is guarded by the item tag read
 /// just before it, not by the rows, and the cloud answers it or not right then. Then the
 /// folder must take changes, and the file must be closed for writing and hold nothing of its
 /// own that is not uploaded.
@@ -116,31 +116,31 @@ pub(crate) fn decide_restore(case: &RestoreCase) -> Result<(), RestoreRefusal> {
 }
 
 impl SyncService {
-    /// `Files.Revisions`: the eTag of the file at `path` as OneDrive has it now, and the
-    /// revisions OneDrive keeps of the file, newest first. A restore names that eTag
-    /// ([`restore_revision`](Self::restore_revision)). Two reads, with the drive client's own
-    /// waits; nothing is opened, and nothing changed.
+    /// `Files.Revisions`: the item tag of the file at `path` as the cloud has it now (the
+    /// bus calls it `etag`), and the revisions the cloud keeps of the file, newest first. A
+    /// restore names that tag ([`restore_revision`](Self::restore_revision)). Two reads, with
+    /// the drive's own waits; nothing is opened, and nothing changed.
     pub(crate) async fn list_revisions(&self, path: &Path) -> Result<(String, Vec<FileRevision>), SyncError> {
         let (file, _) = self.find_cloud_file(path).await?;
         let drive = self.drive().ok_or(SyncError::NotSignedIn)?;
         let shown = path.display().to_string();
-        let id = file.cloud_item.item_id.as_str();
-        let etag = read_etag(drive.item(id).await, &shown)?;
+        let id = &file.cloud_item.item_id;
+        let item_tag = read_item_tag(drive.read_item(id).await, &shown)?;
         let revisions = drive.list_revisions(id).await.map_err(|error| read_refusal(error, &shown))?;
-        Ok((etag, revisions))
+        Ok((item_tag, revisions))
     }
 
     /// `Files.RestoreRevision`: makes revision `revision_id` the current content of the file
-    /// at `path` in the cloud, while the file is what `etag` says was read of it
+    /// at `path` in the cloud, while the file is what `item_tag` says was read of it
     /// ([`list_revisions`](Self::list_revisions)). [`decide_restore`] is asked before
     /// the cloud is, and again after: a program may have saved the file meanwhile. The
-    /// restore is sent once, guarded by the eTag. A throttle holds all of the folder's
+    /// restore is sent once, guarded by the tag. A throttle holds all of the folder's
     /// sending, as a step's does (`docs/design/writes.md` §6.2). Any other answer asks for a
     /// sync, which brings the restored content here. Both go to the sync of this folder
     /// that runs when the cloud answers: the one read before may have been replaced
     /// meanwhile, and a folder registered since is told nothing.
-    pub(crate) async fn restore_revision(&self, path: &Path, etag: &str, revision_id: &str) -> Result<(), SyncError> {
-        if etag.is_empty() || matches!(revision_id, "" | "." | "..") {
+    pub(crate) async fn restore_revision(&self, path: &Path, item_tag: &str, revision_id: &str) -> Result<(), SyncError> {
+        if item_tag.is_empty() || matches!(revision_id, "" | "." | "..") {
             return Err(SyncError::InvalidArgs("a restore names a version and the eTag its list was read with".into()));
         }
         let shown = path.display().to_string();
@@ -151,8 +151,8 @@ impl SyncService {
         // registration, which a take-down and a mount made again leave as it is.
         let folder = self.check_restore(None, &file, sync_state, &shown)?;
         let drive = self.drive().ok_or(SyncError::NotSignedIn)?;
-        let id = file.cloud_item.item_id.as_str();
-        if read_etag(drive.item(id).await, &shown)? != etag {
+        let id = &file.cloud_item.item_id;
+        if read_item_tag(drive.read_item(id).await, &shown)? != item_tag {
             return Err(changed());
         }
         let (checked, sync_state) = self.find_cloud_file(path).await?;
@@ -164,7 +164,8 @@ impl SyncService {
         let request = self.restore_requests.begin();
         self.check_restore(Some(&folder), &checked, sync_state, &shown)?;
 
-        let answer = drive.restore_revision(id, revision_id, etag).await;
+        let precondition = WritePrecondition { item_tag: Some(ItemTag::from(item_tag)), ..WritePrecondition::default() };
+        let answer = drive.restore_revision(id, &RevisionId::new(revision_id), &precondition).await;
         drop(request);
         // The sync of this folder that runs now has the answer; a folder registered since
         // is another, and is told nothing.
@@ -173,18 +174,18 @@ impl SyncService {
             Some(record) if is_same_folder(&record.root, &folder) => (answered.poll.as_ref(), answered.sending_holds.as_ref()),
             _ => (None, None),
         };
-        if !matches!(answer, Err(WriteError::Throttled { .. })) {
+        if !matches!(answer, Err(CloudError::Throttled { .. })) {
             if let Some(poll) = poll {
                 poll.refresh();
             }
         }
         match answer {
             Ok(()) => Ok(()),
-            Err(WriteError::Changed) => Err(changed()),
-            Err(WriteError::NotFound) => {
+            Err(CloudError::ItemChanged) => Err(changed()),
+            Err(CloudError::NotFound) => {
                 Err(SyncError::ItemChanged(format!("{shown}, or its version {revision_id}, is not in OneDrive any more")))
             }
-            Err(WriteError::Throttled { retry_after }) => {
+            Err(CloudError::Throttled { retry_after }) => {
                 if let Some(holds) = holds {
                     holds.throttle(retry_after, self.wiring.clock.now());
                 }
@@ -193,10 +194,8 @@ impl SyncService {
                     None => "OneDrive asked the account to wait".to_owned(),
                 }))
             }
-            Err(WriteError::SignedOut) => Err(SyncError::NotSignedIn),
-            Err(WriteError::Transient(why)) => {
-                Err(SyncError::Unreachable(format!("{}; the version may have been restored all the same", why.message)))
-            }
+            Err(CloudError::SignedOut) => Err(SyncError::NotSignedIn),
+            Err(CloudError::Transient(why)) => Err(SyncError::Unreachable(format!("{why}; the version may have been restored all the same"))),
             Err(other) => Err(SyncError::Io(format!("OneDrive refused the restore of {shown}: {other}"))),
         }
     }
@@ -247,21 +246,19 @@ fn is_same_folder(a: &SyncRoot, b: &SyncRoot) -> bool {
     a.path == b.path && a.root_id == b.root_id
 }
 
-/// The eTag out of OneDrive's answer about the file shown as `shown`.
-fn read_etag(answer: Result<DriveItem, DriveError>, shown: &str) -> Result<String, SyncError> {
+/// The item tag out of the cloud's answer about the file shown as `shown`: a removed item
+/// is answered as not found.
+fn read_item_tag(answer: Result<CloudItemState, CloudError>, shown: &str) -> Result<String, SyncError> {
     let item = answer.map_err(|error| read_refusal(error, shown))?;
-    if item.deleted.is_some() {
-        return Err(SyncError::ItemChanged(format!("{shown} is not in OneDrive any more")));
-    }
-    item.e_tag.filter(|etag| !etag.is_empty()).ok_or_else(|| SyncError::Io(format!("OneDrive gave no eTag for {shown}")))
+    item.item_tag.map(|tag| tag.as_str().to_owned()).filter(|item_tag| !item_tag.is_empty()).ok_or_else(|| SyncError::Io(format!("OneDrive gave no eTag for {shown}")))
 }
 
 /// What a read about the file shown as `shown` failed with, as the folder refuses.
-fn read_refusal(error: DriveError, shown: &str) -> SyncError {
+fn read_refusal(error: CloudError, shown: &str) -> SyncError {
     match error {
-        DriveError::SignedOut => SyncError::NotSignedIn,
-        DriveError::Transient(why) => SyncError::Unreachable(why.message),
-        DriveError::NotFound => SyncError::ItemChanged(format!("{shown} is not in OneDrive any more")),
+        CloudError::SignedOut => SyncError::NotSignedIn,
+        CloudError::Transient(why) => SyncError::Unreachable(why),
+        CloudError::NotFound => SyncError::ItemChanged(format!("{shown} is not in OneDrive any more")),
         other => SyncError::Io(format!("asking OneDrive about the versions of {shown}: {other}")),
     }
 }

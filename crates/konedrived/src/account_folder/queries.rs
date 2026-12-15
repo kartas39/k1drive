@@ -79,15 +79,17 @@ impl SyncService {
             Err(refused) => return Err(refused.into()),
         };
         let drive = self.drive().ok_or(SyncError::NotSignedIn)?;
-        page_of(drive.item(status.cloud_item.item_id.as_str()).await, &path.display().to_string())
+        page_of(drive.read_web_page(&status.cloud_item.item_id).await, &path.display().to_string())
     }
 
     /// `Files.WebUrl` of the account's folder itself: the address of the page
-    /// of the drive's root. One GET, as [`web_url`](Self::web_url).
+    /// of the drive's root, read first (`CloudDrive::read_root`), as [`web_url`](Self::web_url).
     pub(crate) async fn root_web_url(&self) -> Result<String, SyncError> {
         let reg = self.require_record()?;
         let drive = self.drive().ok_or(SyncError::NotSignedIn)?;
-        page_of(drive.root_item().await, &reg.root.path.display().to_string())
+        let shown = reg.root.path.display().to_string();
+        let root = drive.read_root().await.map_err(|error| refuse_page(error, &shown))?;
+        page_of(drive.read_web_page(&root.item.item_id).await, &shown)
     }
 
     /// The item's state, as the mount answers `user.konedrive.state` — a
@@ -127,17 +129,22 @@ impl SyncService {
 }
 
 /// The page's address out of the cloud's answer about the item shown as `shown`.
-fn page_of(answer: Result<konedrive_onedrive::drive::DriveItem, konedrive_onedrive::drive::DriveError>, shown: &str) -> Result<String, SyncError> {
-    use konedrive_onedrive::drive::DriveError;
+fn page_of(answer: Result<Option<url::Url>, konedrive_cloud::CloudError>, shown: &str) -> Result<String, SyncError> {
     match answer {
-        Ok(item) => item
-            .web_url
-            .filter(|url| !url.is_empty())
-            .ok_or_else(|| SyncError::Io(format!("OneDrive gave no address for the page of {shown}"))),
-        Err(DriveError::SignedOut) => Err(SyncError::NotSignedIn),
-        Err(DriveError::Transient(why)) => Err(SyncError::Unreachable(why.message)),
-        Err(DriveError::NotFound) => Err(SyncError::Io(format!("{shown} is not in OneDrive any more"))),
-        Err(other) => Err(SyncError::Io(format!("asking OneDrive for the page of {shown}: {other}"))),
+        Ok(page) => page.map(String::from).ok_or_else(|| SyncError::Io(format!("OneDrive gave no address for the page of {shown}"))),
+        Err(error) => Err(refuse_page(error, shown)),
+    }
+}
+
+/// What the question of the page of the item shown as `shown` is refused with, when the
+/// cloud answered `error`.
+fn refuse_page(error: konedrive_cloud::CloudError, shown: &str) -> SyncError {
+    use konedrive_cloud::CloudError;
+    match error {
+        CloudError::SignedOut => SyncError::NotSignedIn,
+        CloudError::Transient(why) => SyncError::Unreachable(why),
+        CloudError::NotFound => SyncError::Io(format!("{shown} is not in OneDrive any more")),
+        other => SyncError::Io(format!("asking OneDrive for the page of {shown}: {other}")),
     }
 }
 

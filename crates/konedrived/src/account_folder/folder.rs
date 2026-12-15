@@ -329,7 +329,7 @@ pub(super) struct View {
     /// take-down or a Forget closes the store: each holds it open.
     pub(crate) parts: Option<KeptFolderParts>,
     /// The poll of a RUNNING sync (`SyncTasks::poll`): what asks its listing for a cycle
-    /// and has its live socket looked at again, for the callers that are not async and
+    /// and has its push channel looked at again, for the callers that are not async and
     /// hold no lock of the folder (`show_pause`, `refresh_now`, `nudge`). `None` while no
     /// sync runs.
     pub(crate) poll: Option<crate::listing::listing_poller::ListingPollHandle>,

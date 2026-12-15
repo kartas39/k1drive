@@ -1,14 +1,13 @@
 use std::ffi::OsStr;
 
-use konedrive_onedrive::drive::{Detail, DriveError, Status};
-use konedrive_tree::{ContentVersion, ItemPlace, LocalItemId};
-use serde_json::{json, Value};
+use konedrive_cloud::CloudContent;
+use konedrive_tree::{CloudItemId, ContentVersion, ItemPlace, LocalItemId};
 
 use super::*;
-use crate::fake_onedrive::qx;
-use crate::mount::item_fixture::ItemFixture;
-use crate::cloud_steps::confirmed_item::tests::{drive_item, versions};
+use crate::cloud_steps::confirmed_item::tests::{answered_content, answered_item, versions};
 use crate::cloud_steps::tests::StepsFolder;
+use crate::fake_onedrive::{qx, unreached_drive};
+use crate::mount::item_fixture::ItemFixture;
 
 fn drive() -> DriveId {
     DriveId::new("d1").expect("a drive id")
@@ -18,25 +17,22 @@ fn reference(id: &str) -> CloudItemReference {
     CloudItemReference { drive_id: drive(), item_id: CloudItemId::new(id) }
 }
 
-fn found(item: Value, is_bound: bool, is_held_by_upload_session: bool) -> FoundItem {
-    FoundItem { item: drive_item(item), is_bound, is_held_by_upload_session }
+fn found(item: CloudItemState, is_bound: bool, is_held_by_upload_session: bool) -> FoundItem {
+    FoundItem { item, is_bound, is_held_by_upload_session }
 }
 
-fn file(hash: Option<&str>, size: u64, etag: &str, ctag: &str, parent: &str, name: &str) -> Value {
-    json!({ "id": "F", "name": name, "eTag": etag, "cTag": ctag, "size": size, "parentReference": { "id": parent }, "file": { "hashes": { "quickXorHash": hash } } })
+fn file(hash: Option<&str>, size: u64, item_tag: &str, content_tag: &str, parent: &str, name: &str) -> CloudItemState {
+    answered_item("F", Some(parent), name, Some(answered_content(size, hash, Some(content_tag))), Some(item_tag))
 }
 
-fn directory(child_count: Option<u64>) -> Value {
-    let mut value = json!({ "id": "D", "name": "New", "eTag": "e-d", "parentReference": { "id": "P" }, "folder": {} });
-    if let Some(child_count) = child_count {
-        value["folder"]["childCount"] = json!(child_count);
-    }
-    value
+fn directory(child_count: Option<u64>) -> CloudItemState {
+    CloudItemState { child_count, ..answered_item("D", Some("P"), "New", None, Some("e-d")) }
 }
 
-/// The fate, as a word: what a table compares.
+/// The fate, as a word: what a table compares. The drive is the cloud's: what is as
+/// planned is what its `If-Match` would still match.
 fn fate(request: &SentRequest<'_>, item: &ItemVersions, found: Option<&FoundItem>) -> &'static str {
-    match decide_lost_answer_fate(request, item, found, &drive()) {
+    match decide_lost_answer_fate(request, item, found, &drive(), unreached_drive().as_ref()) {
         Ok(LostAnswerFate::WentThrough(Some(_))) => "went through",
         Ok(LostAnswerFate::WentThrough(None)) => "went through, gone",
         Ok(LostAnswerFate::DidNotGoThrough) => "did not go through",
@@ -62,15 +58,15 @@ fn a_directory_of_the_name_is_the_steps_own_only_when_it_is_empty_and_no_row_is_
     for (found, expected) in cases {
         assert_eq!(fate(&request, &item, found.as_ref()), expected, "{found:?}");
     }
-    let held = decide_lost_answer_fate(&request, &item, Some(&found(directory(Some(2)), false, false)), &drive());
-    assert_eq!(held, Ok(LostAnswerFate::NameHeld { holder_name: "New".into() }), "spelt as OneDrive has it");
+    let held = decide_lost_answer_fate(&request, &item, Some(&found(directory(Some(2)), false, false)), &drive(), unreached_drive().as_ref());
+    assert_eq!(held, Ok(LostAnswerFate::NameHeld { holder_name: "New".into() }), "spelt as the cloud has it");
 }
 
 #[test]
 fn a_file_of_the_name_is_the_steps_own_only_with_the_hash_sent_unbound_and_no_sessions_empty_file() {
     let (parent, item) = (reference("P"), versions(None, None));
-    let empty_hash = qx(b"");
-    let request = SentRequest::SendNewFile { parent: &parent, name: OsStr::new("a.txt"), sent_hash: "h" };
+    let (sent_hash, empty_hash) = (ContentHash::new("h"), ContentHash::new(qx(b"")));
+    let request = SentRequest::SendNewFile { parent: &parent, name: OsStr::new("a.txt"), sent_hash: &sent_hash };
     let empty_request = SentRequest::SendNewFile { parent: &parent, name: OsStr::new("a.txt"), sent_hash: &empty_hash };
     let cases = [
         (request, None, "did not go through"),
@@ -80,7 +76,7 @@ fn a_file_of_the_name_is_the_steps_own_only_with_the_hash_sent_unbound_and_no_se
         (request, Some(found(directory(Some(0)), false, false)), "name held"),
         // An empty file with no hash holds the empty content.
         (empty_request, Some(found(file(None, 0, "e", "c", "P", "a.txt"), false, false)), "went through"),
-        (empty_request, Some(found(file(Some(&empty_hash), 0, "e", "c", "P", "a.txt"), false, false)), "went through"),
+        (empty_request, Some(found(file(Some(empty_hash.as_str()), 0, "e", "c", "P", "a.txt"), false, false)), "went through"),
         // The empty file of an upload session of this folder is never adopted.
         (empty_request, Some(found(file(None, 0, "e", "c", "P", "a.txt"), false, true)), "name held"),
         (request, Some(found(file(None, 0, "e", "c", "P", "a.txt"), false, false)), "name held"),
@@ -94,11 +90,12 @@ fn a_file_of_the_name_is_the_steps_own_only_with_the_hash_sent_unbound_and_no_se
 fn a_request_about_an_item_is_told_by_what_the_item_is_now() {
     let parent = reference("P2");
     let planned = versions(Some("e-planned"), None);
-    let by_ctag = versions(None, Some(ContentVersion::Hashed { size: 1, mtime: 1, mtime_nsec: 0, hash: None, ctag: Some("c-planned".to_owned()) }));
-    let no_guard = versions(None, None);
-    let content = SentRequest::SendContent { sent_hash: "h" };
+    let by_content_tag = versions(None, Some(ContentVersion::Hashed { size: 1, mtime: 1, mtime_nsec: 0, hash: None, content_tag: Some("c-planned".into()) }));
+    let unguarded = versions(None, None);
+    let sent_hash = ContentHash::new("h");
+    let content = SentRequest::SendContent { sent_hash: &sent_hash };
     let moved = SentRequest::SendMove { parent: &parent, name: OsStr::new("b.txt") };
-    let at = |hash: &str, etag: &str, ctag: &str, parent: &str, name: &str| Some(found(file(Some(hash), 5, etag, ctag, parent, name), true, false));
+    let at = |hash: &str, item_tag: &str, content_tag: &str, parent: &str, name: &str| Some(found(file(Some(hash), 5, item_tag, content_tag, parent, name), true, false));
     let cases = [
         (content, &planned, None, "item changed"),
         (content, &planned, at("h", "e-new", "c-new", "P", "a.txt"), "went through"),
@@ -106,15 +103,15 @@ fn a_request_about_an_item_is_told_by_what_the_item_is_now() {
         (content, &planned, at("another", "e-other", "c", "P", "a.txt"), "item changed"),
         (moved, &planned, None, "item changed"),
         (moved, &planned, at("old", "e-new", "c", "P2", "b.txt"), "went through"),
-        // Graph spells an item's id in more than one case.
+        // The cloud spells an item's id in more than one case.
         (moved, &planned, at("old", "e-new", "c", "p2", "b.txt"), "went through"),
         (moved, &planned, at("old", "e-planned", "c", "P", "a.txt"), "did not go through"),
         (moved, &planned, at("old", "e-other", "c", "P", "elsewhere"), "item changed"),
         (moved, &planned, at("old", "e-other", "c", "P2", "B.TXT"), "item changed"),
-        // Guarded by the cTag of the synced content: as planned while it has that cTag.
-        (moved, &by_ctag, at("old", "e-any", "c-planned", "P", "a.txt"), "did not go through"),
-        (moved, &by_ctag, at("old", "e-any", "c-other", "P", "a.txt"), "item changed"),
-        (moved, &no_guard, at("old", "e", "c", "P", "a.txt"), "item changed"),
+        // Guarded by the content tag of the synced content: as planned while it has that tag.
+        (moved, &by_content_tag, at("old", "e-any", "c-planned", "P", "a.txt"), "did not go through"),
+        (moved, &by_content_tag, at("old", "e-any", "c-other", "P", "a.txt"), "item changed"),
+        (moved, &unguarded, at("old", "e", "c", "P", "a.txt"), "item changed"),
         (SentRequest::SendRemoval, &planned, None, "went through, gone"),
         (SentRequest::SendRemoval, &planned, at("old", "e-planned", "c", "P", "a.txt"), "did not go through"),
         (SentRequest::SendRemoval, &planned, at("old", "e-other", "c", "P", "a.txt"), "item changed"),
@@ -127,31 +124,32 @@ fn a_request_about_an_item_is_told_by_what_the_item_is_now() {
 #[test]
 fn an_item_that_went_through_and_cannot_be_read_as_one_is_the_failure() {
     let item = versions(Some("e"), None);
-    let no_etag = found(json!({ "id": "F", "name": "a.txt", "parentReference": { "id": "P" }, "file": { "hashes": { "quickXorHash": "h" } } }), true, false);
-    assert_eq!(fate(&SentRequest::SendContent { sent_hash: "h" }, &item, Some(&no_etag)), "unreadable");
+    let content = CloudContent { hash: Some("h".into()), ..answered_content(5, None, None) };
+    let untagged = found(answered_item("F", Some("P"), "a.txt", Some(content), None), true, false);
+    let sent_hash = ContentHash::new("h");
+    assert_eq!(fate(&SentRequest::SendContent { sent_hash: &sent_hash }, &item, Some(&untagged)), "unreadable");
 }
 
-/// A read that failed, by its status: certain only for a 4xx that is no 401, 408 or 429.
+/// A read that failed is certain only where the cloud answered and refused: a refusal for
+/// anything else — a network, a timeout, a server's failure, an expired token, a wait —
+/// says nothing of the item.
 #[test]
-fn a_failed_read_is_certain_by_its_status() {
-    let failed = |status: Option<u16>| DriveError::Failed(Detail { message: "x".to_owned(), status: status.map(Status::new), code: None });
-    for status in [Some(403), Some(400), Some(405), Some(410)] {
-        assert!(matches!(decide_failed_read(failed(status)), FailedRead::RefusedForCertain(_)), "{status:?}");
+fn a_failed_read_is_certain_when_the_cloud_answered_so() {
+    assert!(matches!(decide_failed_read(CloudError::Failed("x".to_owned())), FailedRead::RefusedForCertain(_)));
+    for error in [CloudError::Transient("x".to_owned()), CloudError::Throttled { retry_after: None }] {
+        assert!(matches!(decide_failed_read(error.clone()), FailedRead::NothingCertain(_)), "{error:?}");
     }
-    for status in [None, Some(401), Some(408), Some(429), Some(500), Some(503)] {
-        assert!(matches!(decide_failed_read(failed(status)), FailedRead::NothingCertain(_)), "{status:?}");
-    }
-    assert!(matches!(decide_failed_read(DriveError::SignedOut), FailedRead::NothingCertain(StepOutcome::Refused(StepRefusal::SignedOut))));
+    assert!(matches!(decide_failed_read(CloudError::SignedOut), FailedRead::NothingCertain(StepOutcome::Refused(StepRefusal::SignedOut))));
     assert_eq!(FailedRead::RefusedForCertain(StepOutcome::Refused(StepRefusal::Forbidden)).into_outcome(), StepOutcome::Refused(StepRefusal::Forbidden));
 }
 
 #[test]
 fn the_request_of_a_record_is_the_request_that_was_sent() {
-    let (parent, name) = (reference("P"), std::ffi::OsString::from("n"));
+    let (parent, name, sent_hash) = (reference("P"), std::ffi::OsString::from("n"), ContentHash::new("h"));
     let cases = [
         (RecordedRequest::MakeDirectory { parent: parent.clone(), name: name.clone() }, SentRequest::MakeDirectory { parent: &parent, name: &name }),
-        (RecordedRequest::SendNewFile { parent: parent.clone(), name: name.clone(), sent_hash: "h".into() }, SentRequest::SendNewFile { parent: &parent, name: &name, sent_hash: "h" }),
-        (RecordedRequest::SendContent { sent_hash: "h".into() }, SentRequest::SendContent { sent_hash: "h" }),
+        (RecordedRequest::SendNewFile { parent: parent.clone(), name: name.clone(), sent_hash: "h".into() }, SentRequest::SendNewFile { parent: &parent, name: &name, sent_hash: &sent_hash }),
+        (RecordedRequest::SendContent { sent_hash: "h".into() }, SentRequest::SendContent { sent_hash: &sent_hash }),
         (RecordedRequest::SendMove { parent: parent.clone(), name: name.clone() }, SentRequest::SendMove { parent: &parent, name: &name }),
         (RecordedRequest::SendFileRemoval, SentRequest::SendRemoval),
         (RecordedRequest::SendDirectoryRemoval, SentRequest::SendRemoval),
@@ -231,7 +229,7 @@ async fn an_empty_file_found_where_a_session_or_an_opening_is_kept_is_not_the_st
     let versions = fixture.versions_of(empty.local_item_id);
     let folder = StepsFolder::start(fixture).await;
     folder.graph.with(|cloud| cloud.open_elsewhere("R", "a.txt", 0));
-    let (root, empty_hash) = (StepsFolder::root(), qx(b""));
+    let (root, empty_hash) = (StepsFolder::root(), ContentHash::new(qx(b"")));
     let request = SentRequest::SendNewFile { parent: &root, name: OsStr::new("a.txt"), sent_hash: &empty_hash };
 
     // Nothing of this folder explains the empty file: it holds the content sent.

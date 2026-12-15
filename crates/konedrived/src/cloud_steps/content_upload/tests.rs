@@ -228,7 +228,7 @@ async fn a_file_changed_between_two_fragments_abandons_the_session() {
 
 #[tokio::test]
 async fn a_fragment_refused_for_good_abandons_the_session_and_one_refused_for_now_keeps_it() {
-    // 413: the file is larger than OneDrive takes, as the first fragment is answered (issue #265).
+    // 413: the file is larger than the cloud takes, as the first fragment is answered (issue #265).
     for (status, kept_session, queued_cancels) in [(400, false, 1), (413, false, 1), (423, true, 0), (500, true, 0)] {
         let (folder, step) = folder_with_a_new_file(&two_fragments()).await;
         folder.refuse("PUT", "upload/", status, 1);
@@ -280,7 +280,7 @@ fn answer_with_another_hash(id: &str, status: u16) -> ResponseTemplate {
     ResponseTemplate::new(status).set_body_json(json!({
         "id": id, "name": "a.txt", "eTag": "e-wrong", "cTag": "c-wrong", "size": 1000,
         "parentReference": { "id": "R", "driveId": "d1" },
-        "file": { "hashes": { "quickXorHash": "another-hash" } },
+        "file": { "hashes": { "quickXorHash": crate::fake_onedrive::qx(b"another content") } },
         "fileSystemInfo": { "lastModifiedDateTime": "2024-05-01T10:00:00Z" },
     }))
 }
@@ -314,7 +314,7 @@ async fn an_answer_with_another_hash_whose_item_is_removed_at_once_is_forgotten(
     assert_eq!(folder.run(step.clone()).await, StepOutcome::Refused(StepRefusal::ContentMismatch));
     // The fake does not have the item: found gone, forgotten.
     assert_eq!((folder.memory(step.item().local_item_id).mismatched_item, folder.count("DELETE", "items/WRONG")), (None, 1));
-    assert_eq!(folder.graph.with(|cloud| cloud.guards.last().cloned()), Some(("me/drive/items/WRONG".to_owned(), "e-wrong".to_owned())), "guarded by the answer's eTag");
+    assert_eq!(folder.graph.with(|cloud| cloud.guards.last().cloned()), Some(("me/drive/items/WRONG".to_owned(), "e-wrong".to_owned())), "guarded by the answer's item tag");
 }
 
 #[tokio::test]
@@ -330,7 +330,7 @@ async fn an_item_an_earlier_upload_left_is_removed_adopted_or_left_before_the_fi
         let (folder, step) = folder_with_a_new_file(&content).await;
         let item = step.item().local_item_id;
         folder.graph.with(|cloud| cloud.add_file("LEFT", "R", "left.txt", &left_content));
-        let left = MismatchedItem::of_answer(ItemFixture::cloud_reference_of("LEFT"), Some("c-LEFT"), Some("e-LEFT"));
+        let left = MismatchedItem::of_answer(ItemFixture::cloud_reference_of("LEFT"), Some(&"c-LEFT".into()), Some(&"e-LEFT".into()));
         folder.fixture.write_rows(move |store| store.step_memory().remember_mismatched_item(item, &left).map(|_| ()));
         if changed_since {
             folder.graph.with(|cloud| cloud.edit("LEFT", b"another's work"));
@@ -357,19 +357,29 @@ async fn an_answer_with_another_hash_for_an_existing_item_keeps_the_fact_of_the_
     assert_eq!(folder.fixture.read_rows(move |items| items.find_own_upload_content(item)), None, "answered only once the row says OneDrive has that content");
 
     // The listing the refusal asks for brings what the upload left: the fact tells the plan whose content it is.
-    use konedrive_tree::{Change, Kind, Placement, Row};
-    let listed = Row { id: "a.txt".into(), parent_id: Some("R".into()), name: "a.txt".into(), kind: Kind::File, size: 1000, mtime: 1_714_557_600, etag: Some("e-wrong".into()), ctag: Some("c-wrong".into()), quickxor: Some("another-hash".into()), mime: None, placement: Placement::Placed };
-    folder.fixture.write_listing(vec![Change::Upsert(listed)]);
+    use konedrive_tree::{CloudChange, CloudContent, CloudItemKind, CloudItemState, Placement};
+    let listed = CloudItemState {
+        item: ItemFixture::cloud_reference_of("a.txt"),
+        parent: Some(ItemFixture::cloud_reference_of("")),
+        name: "a.txt".into(),
+        kind: CloudItemKind::File,
+        content: Some(CloudContent { size: 1000, mtime: 1_714_557_600, hash: Some(crate::fake_onedrive::qx(b"another content").into()), content_tag: Some("c-wrong".into()), mime: None }),
+        item_tag: Some("e-wrong".into()),
+        placement: Placement::Placed,
+        child_count: None,
+        created_at: None,
+    };
+    folder.fixture.write_listing(vec![CloudChange::Present(listed)]);
     let fact = folder.fixture.read_rows(move |items| items.find_own_upload_content(item)).expect("the fact is kept for the plan");
     assert_eq!(Some(fact.local_content), step.item().local.as_ref().and_then(|local| local.content.clone()));
-    assert!(matches!(fact.cloud_content, ContentVersion::Hashed { hash: Some(hash), .. } if hash == "another-hash"));
+    assert!(matches!(fact.cloud_content, ContentVersion::Hashed { hash: Some(hash), .. } if hash.as_str() == crate::fake_onedrive::qx(b"another content")));
 }
 
 #[tokio::test]
 async fn a_changed_item_that_holds_the_hash_sent_is_the_upload_that_went_through() {
     let content = two_fragments();
     let (folder, step) = folder_with_a_changed_file(&content).await;
-    // This step's own earlier upload: OneDrive has the content, under another eTag than the step was planned from.
+    // This step's own earlier upload: the cloud has the content, under another item tag than the step was planned from.
     folder.graph.with(|cloud| cloud.edit("a.txt", &content));
     assert!(matches!(folder.run(step.clone()).await, StepOutcome::Written { .. }));
     assert_eq!((folder.count("PUT", "upload/"), folder.count("GET", "items/a.txt")), (0, 1));
@@ -383,7 +393,7 @@ async fn a_changed_item_that_holds_the_hash_sent_is_the_upload_that_went_through
 }
 
 /// A change made here to a file the cloud has, of several fragments: it goes into the item
-/// in one session, though opening that session raised the item's eTag, and the item is not
+/// in one session, though opening that session raised the item's item tag, and the item is not
 /// read before the last fragment.
 #[tokio::test]
 async fn a_changed_file_of_several_fragments_goes_into_its_item() {
@@ -395,8 +405,8 @@ async fn a_changed_file_of_several_fragments_goes_into_its_item() {
     assert_eq!((folder.count("POST", "createUploadSession"), folder.count("GET", "items/a.txt")), (1, 0));
 }
 
-/// The content is guarded by its cTag: a rename in OneDrive, which raises the eTag alone,
-/// does not hold the upload back, before its session is opened or during it.
+/// The content is guarded by its content tag: a rename in the cloud, which raises the item tag
+/// alone, does not hold the upload back, before its session is opened or during it.
 #[tokio::test]
 async fn a_rename_in_cloud_does_not_hold_back_the_content_sent_into_the_item() {
     let content = two_fragments();

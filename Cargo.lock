@@ -2900,6 +2900,7 @@ version = "0.3.99"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "bytes",
  "futures-util",
  "http",
  "konedrive-cloud",
@@ -3045,6 +3046,7 @@ version = "0.3.99"
 dependencies = [
  "anyhow",
  "async-trait",
+ "bytes",
  "dirs",
  "fuser",
  "futures-util",

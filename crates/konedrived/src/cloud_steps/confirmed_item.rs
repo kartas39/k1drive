@@ -1,151 +1,117 @@
-//! Graph's answer to a step as the step's commit takes it, and what a request is guarded
+//! The cloud's answer to a step as the step's commit takes it, and what a write is guarded
 //! with.
 //!
-//! **State owned:** none: two pure functions.
+//! **State owned:** none: pure functions.
 //!
-//! **Answers for:** Graph's `driveItem` as a step's commit takes it, a
-//! `ConfirmedItem` — the id, `parentReference`, the name Graph stored (not the one sent),
-//! the eTag, and for a file size, time, quickXorHash and cTag as
-//! `ContentVersion::Hashed`. And the guard comes from the versions the step was planned
-//! from (`docs/design/writes.md` §4.2).
+//! **Answers for:** the item state a write answered, as a step's commit takes it, a
+//! `ConfirmedItem` — the id, the parent's reference, the name the cloud stored (not the one
+//! sent), the item's tag, and for a file its content as `ContentVersion::Hashed`. And the
+//! precondition of a write comes from the versions the step was planned from
+//! (`docs/design/writes.md` §4.2); which tag of it the service checks is the service's
+//! (`CloudDrive::meets_precondition`).
 //!
 //! **Tested without the rest:**
-// test: an_answer_is_confirmed_with_the_name_graph_stored
+// test: an_answer_is_confirmed_with_the_name_the_cloud_stored
 // test: a_files_answer_carries_its_content_as_hashed_and_a_directorys_none
-// test: an_answer_with_no_id_no_parent_no_name_or_no_etag_is_unreadable
-// test: an_answer_that_names_the_item_as_deleted_or_as_the_root_is_unreadable
+// test: an_answer_with_no_id_no_parent_no_name_or_no_item_tag_is_unreadable
 // test: a_drive_id_spelt_in_another_case_is_the_folders_drive
-// test: the_guard_is_the_etag_planned_from_else_the_ctag_of_the_synced_content
-// test: an_item_with_neither_has_no_guard
-// test: the_guard_of_a_content_is_the_ctag_of_clouds_content_else_the_synced_ones_else_the_etag
-// test: a_guard_matches_an_item_by_the_tag_it_names
-// test: the_guard_of_an_answer_is_its_etag_else_its_ctag
+// test: an_opaque_drive_id_is_not_matched_by_ignoring_case
+// test: a_precondition_says_every_tag_the_versions_were_planned_from
+// test: a_write_of_the_item_has_no_precondition_without_its_tag_or_the_synced_contents
+// test: a_write_of_a_content_has_one_with_any_tag
+// test: the_precondition_of_an_answer_is_its_tags
+// test: a_file_holds_a_content_by_its_hash_and_an_empty_one_with_no_hash_the_empty_content
 // test: a_name_that_is_not_utf8_is_refused_for_good_and_any_other_is_given_as_it_is
 
 use std::ffi::OsStr;
 
-use konedrive_onedrive::drive::DriveItem;
-use konedrive_tree::{ConfirmedItem, ContentVersion, DriveId, ItemVersions, CloudItemId, CloudItemReference};
+use konedrive_cloud::{CloudItemKind, CloudItemState, ContentHash, ContentTag, WriteKind, WritePrecondition};
+use konedrive_tree::{ConfirmedItem, ContentVersion, DriveId, ItemVersions};
 
 use crate::sync_parts::step_outcome::{StepFailure, StepRefusal};
 
-/// The `If-Match` value of a guarded request, and which of the item's two tags it is.
-/// OneDrive takes either (measured on OneDrive personal, 2026-10-14).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum RequestGuard {
-    /// The item's eTag, which any change of the item raises: of its content, and of its
-    /// name, place or time too.
-    ETag(String),
-    /// The cTag of the item's content, which only a change of the content raises.
-    CTag(String),
-}
-
-impl RequestGuard {
-    pub fn as_str(&self) -> &str {
-        match self {
-            Self::ETag(tag) | Self::CTag(tag) => tag,
-        }
-    }
-
-    /// Whether `found` still has the tag this guard names. Pure.
-    pub fn matches(&self, found: &DriveItem) -> bool {
-        match self {
-            Self::ETag(tag) => found.e_tag.as_deref() == Some(tag.as_str()),
-            Self::CTag(tag) => found.c_tag.as_deref() == Some(tag.as_str()),
-        }
-    }
-}
-
-/// `name` as Graph's client takes it. A name that is not UTF-8 is never planned to be
-/// sent (the upload rules refuse it: `SyncPlanInput::name_refusals`); met here it is
+/// `name` as the cloud is sent it. A name that is not UTF-8 is never planned to be sent
+/// (the upload rules refuse it: `SyncPlanInput::name_refusals`); met here it is
 /// `StepRefusal::RefusedForGood`, and nothing is sent. Pure.
-pub(crate) fn to_graph_name(name: &OsStr) -> Result<&str, StepRefusal> {
+pub(crate) fn to_sent_name(name: &OsStr) -> Result<&str, StepRefusal> {
     name.to_str().ok_or_else(|| StepRefusal::RefusedForGood { message: format!("the name {name:?} is not UTF-8") })
 }
 
-/// What a request about `item` is guarded with: the eTag of the OneDrive version it was
-/// planned from, else the cTag of the content the two sides agreed on (an edit made on a
-/// download whose eTag is not known). `None`
-/// for an item with neither: its guarded step is answered `StepFailure::AnswerUnreadable`,
-/// which counts a try and asks for nothing: the step waits, and is planned with a guard
-/// once a listing that names the item wrote its eTag. Pure.
-pub(crate) fn decide_guard(item: &ItemVersions) -> Option<RequestGuard> {
-    let synced_ctag = || find_ctag(item.synced_content.as_ref()).map(RequestGuard::CTag);
-    item.cloud_item_tag.clone().map(RequestGuard::ETag).or_else(synced_ctag)
-}
-
-/// What a request that sends a content into `item`'s item of the cloud is guarded with:
-/// the cTag of the content OneDrive has as the row knows it — its OneDrive version's,
-/// else the synced content's. Only a change of the content breaks it: a rename or a move
-/// made in OneDrive meanwhile does not hold the upload back, and neither does the eTag
-/// OneDrive raises when an upload session is opened with the file's time (measured on
-/// OneDrive personal, 2026-10-14). With no cTag known, the guard of any other request
-/// ([`decide_guard`]). Pure.
-pub(crate) fn decide_content_guard(item: &ItemVersions) -> Option<RequestGuard> {
+/// What a write of `kind` about `item` must still find, from the versions it was planned
+/// from: the item's tag, the content tag of its cloud version, and the content tag of the
+/// content the two sides agreed on (an edit made on a download whose item tag is not
+/// known). `None` for a write with nothing to be guarded by — of the item, neither its tag
+/// nor the synced content's; of a content, no tag at all: its step is answered
+/// `StepFailure::AnswerUnreadable`, which counts a try and asks for nothing: the step waits,
+/// and is planned with a precondition once a listing that names the item wrote its tag.
+/// Pure.
+pub(crate) fn decide_precondition(item: &ItemVersions, kind: WriteKind) -> Option<WritePrecondition> {
     let cloud_content = item.cloud.as_ref().and_then(|cloud| cloud.content.as_ref());
-    find_ctag(cloud_content).or_else(|| find_ctag(item.synced_content.as_ref())).map(RequestGuard::CTag).or_else(|| decide_guard(item))
+    let precondition = WritePrecondition {
+        item_tag: item.cloud_item_tag.clone(),
+        cloud_content_tag: find_content_tag(cloud_content),
+        synced_content_tag: find_content_tag(item.synced_content.as_ref()),
+    };
+    let is_guarded = match kind {
+        WriteKind::Item => precondition.item_tag.is_some() || precondition.synced_content_tag.is_some(),
+        WriteKind::Content => precondition.item_tag.is_some() || precondition.synced_content_tag.is_some() || precondition.cloud_content_tag.is_some(),
+    };
+    is_guarded.then_some(precondition)
 }
 
-/// The cTag of `content`, when it is one OneDrive answered with. Pure.
-fn find_ctag(content: Option<&ContentVersion>) -> Option<String> {
+/// The tag of `content`, when it is one the cloud answered with. Pure.
+fn find_content_tag(content: Option<&ContentVersion>) -> Option<ContentTag> {
     match content {
-        Some(ContentVersion::Hashed { ctag, .. }) => ctag.clone(),
+        Some(ContentVersion::Hashed { content_tag, .. }) => content_tag.clone(),
         Some(ContentVersion::ChangedHere { .. }) | None => None,
     }
 }
 
-/// What a request that follows a read of `answer` is guarded with: the eTag just read,
-/// else its cTag; an answer with neither gives an empty guard, and what OneDrive makes of
-/// it. Pure.
-pub(crate) fn to_guard_of_answer(answer: &DriveItem) -> RequestGuard {
-    match (&answer.e_tag, &answer.c_tag) {
-        (Some(etag), _) => RequestGuard::ETag(etag.clone()),
-        (None, Some(ctag)) => RequestGuard::CTag(ctag.clone()),
-        (None, None) => RequestGuard::ETag(String::new()),
+/// What a write that follows a read of `found` must still find: the tags just read. Pure.
+pub(crate) fn to_precondition_of_answer(found: &CloudItemState) -> WritePrecondition {
+    let content_tag = found.content.as_ref().and_then(|content| content.content_tag.clone());
+    WritePrecondition { item_tag: found.item_tag.clone(), cloud_content_tag: content_tag, synced_content_tag: None }
+}
+
+/// Whether `found` is a file that holds the content of `hash`: by its hash, or, for an empty
+/// file the cloud gives no hash of, when `hash` is the empty content's (`empty_hash`, of the
+/// cloud's kind). Pure.
+pub(crate) fn holds_content(found: &CloudItemState, hash: &ContentHash, empty_hash: &ContentHash) -> bool {
+    let Some(content) = found.content.as_ref().filter(|_| found.kind == CloudItemKind::File) else { return false };
+    match &content.hash {
+        Some(found_hash) => found_hash == hash,
+        None => content.size == 0 && hash == empty_hash,
     }
 }
 
-/// `answer` as a commit takes it, in the drive `drive_id` unless the answer names
-/// another. Pure. The commit resolves both references to rows itself. A file's content is
-/// `ContentVersion::Hashed` of the answer's size, `fileSystemInfo` time in whole
-/// seconds, quickXorHash and cTag. Unreadable (`StepFailure::AnswerUnreadable`): an
-/// answer with no id, no parent's id, no name or no eTag, and one that names the item as
-/// deleted or as the root — the cloud's failure, tried again as any other.
-pub fn to_confirmed_item(answer: &DriveItem, drive_id: &DriveId) -> Result<ConfirmedItem, StepFailure> {
-    let unreadable = |what: &str| StepFailure::AnswerUnreadable { detail: format!("OneDrive answered an item {what}") };
-    if answer.id.is_empty() {
+/// `answer` as a commit takes it, in the folder's drive `drive_id` where the answer names
+/// it in any spelling. Pure. The commit resolves both references to rows itself. A file's
+/// content is `ContentVersion::Hashed` of the answer's size, time, hash and content tag.
+/// Unreadable (`StepFailure::AnswerUnreadable`): an answer with no id, no name or no item
+/// tag, and one of the root — the cloud's failure, tried again as any other.
+pub fn to_confirmed_item(answer: &CloudItemState, drive_id: &DriveId) -> Result<ConfirmedItem, StepFailure> {
+    let unreadable = |what: &str| StepFailure::AnswerUnreadable { detail: format!("the cloud answered an item {what}") };
+    if answer.item.item_id.as_str().is_empty() {
         return Err(unreadable("with no id"));
     }
-    if answer.deleted.is_some() {
-        return Err(unreadable("that is deleted"));
+    let Some(parent) = answer.parent.clone().filter(|parent| !parent.item_id.as_str().is_empty()) else { return Err(unreadable("with no parent")) };
+    if answer.name.is_empty() {
+        return Err(unreadable("with no name"));
     }
-    if answer.root.is_some() {
-        return Err(unreadable("that is the root"));
-    }
-    let parent = answer.parent_reference.as_ref();
-    let Some(parent_id) = parent.and_then(|parent| parent.id.clone()).filter(|id| !id.is_empty()) else { return Err(unreadable("with no parent")) };
-    let Some(name) = answer.name.clone().filter(|name| !name.is_empty()) else { return Err(unreadable("with no name")) };
-    let Some(etag) = answer.e_tag.clone().filter(|etag| !etag.is_empty()) else { return Err(unreadable("with no eTag")) };
+    let Some(item_tag) = answer.item_tag.clone().filter(|tag| !tag.as_str().is_empty()) else { return Err(unreadable("with no item tag")) };
     // Personal hexadecimal ids may vary in case; opaque Business ids must match exactly.
-    let answered_drive = parent.and_then(|parent| parent.drive_id.as_deref()).filter(|answered| drive_id != *answered);
-    let drive_id = match answered_drive {
-        Some(answered) => DriveId::new(answered).ok_or_else(|| unreadable("in a drive that cannot be read"))?,
-        None => drive_id.clone(),
+    let in_folders_drive = |reference: konedrive_tree::CloudItemReference| match reference.drive_id == *drive_id {
+        true => konedrive_tree::CloudItemReference { drive_id: drive_id.clone(), ..reference },
+        false => reference,
     };
-    let content = answer.file.is_some().then(|| ContentVersion::Hashed {
-        size: answer.size.unwrap_or(0),
-        mtime: answer.mtime(),
+    let content = answer.content.as_ref().map(|content| ContentVersion::Hashed {
+        size: content.size,
+        mtime: content.mtime,
         mtime_nsec: 0,
-        hash: answer.quick_xor_hash().map(str::to_owned),
-        ctag: answer.c_tag.clone(),
+        hash: content.hash.clone(),
+        content_tag: content.content_tag.clone(),
     });
-    Ok(ConfirmedItem {
-        item: CloudItemReference { drive_id: drive_id.clone(), item_id: CloudItemId::new(answer.id.clone()) },
-        parent: CloudItemReference { drive_id, item_id: CloudItemId::new(parent_id) },
-        name: name.into(),
-        content,
-        etag,
-    })
+    Ok(ConfirmedItem { item: in_folders_drive(answer.item.clone()), parent: in_folders_drive(parent), name: answer.name.clone().into(), content, item_tag })
 }
 
 #[cfg(test)]

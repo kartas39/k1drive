@@ -2,13 +2,13 @@ use super::*;
 use crate::item_store::tests::listed_drive::{listed_file, store_with_listed_root, write_listing_of_changes};
 use crate::item_store::tests::shown_items::{listed_content, row, show_listed_file};
 use crate::item_store::tests::{is_refused, make_file};
-use crate::model::{ContentPresence, LocalVersionChange};
+use crate::model::{CloudChange, ContentPresence, LocalVersionChange};
 use crate::sync_plan::ItemVersions;
 use crate::TreeStore;
 
 /// The content the cloud has after an upload it rewrote: another than `sent`.
 fn left_by_upload() -> ContentVersion {
-    ContentVersion::Hashed { size: 11, mtime: 300, mtime_nsec: 0, hash: Some("rewritten".into()), ctag: Some("c-rewritten".into()) }
+    ContentVersion::Hashed { size: 11, mtime: 300, mtime_nsec: 0, hash: Some("rewritten".into()), content_tag: Some("c-rewritten".into()) }
 }
 
 fn sent() -> ContentVersion {
@@ -25,11 +25,10 @@ fn find(store: &mut TreeStore, item: LocalItemId) -> Option<OwnUploadContent> {
 
 /// The cloud has `content` of the file `F` in the root, by a listing.
 fn list_content(store: &mut TreeStore, content: &ContentVersion) {
-    let ContentVersion::Hashed { size, hash: Some(hash), .. } = content else { panic!("a content as OneDrive tells one") };
-    write_listing_of_changes(store, &[crate::model::Change::Upsert(match listed_file("F", "R", "f", (*size, hash), "e-F-2") {
-        crate::model::Change::Upsert(listed) => crate::model::Row { mtime: content.mtime().0, ..listed },
-        _ => unreachable!(),
-    })]);
+    let ContentVersion::Hashed { size, hash: Some(hash), .. } = content else { panic!("a content as the cloud tells one") };
+    let CloudChange::Present(mut listed) = listed_file("F", "R", "f", (*size, hash.as_str()), "e-F-2") else { unreachable!() };
+    listed.content.as_mut().unwrap().mtime = content.mtime().0;
+    write_listing_of_changes(store, &[CloudChange::Present(listed)]);
 }
 
 /// The file `F`, shown as `f`, changed here, whose upload the cloud answered with

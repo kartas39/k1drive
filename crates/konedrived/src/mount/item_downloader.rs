@@ -157,7 +157,6 @@ use std::sync::Arc;
 
 use konedrive_dbus::{DownloadFailure, TransferOutcome};
 use konedrive_cloud::transfer_pool::{Class, Size, Slot, TransferPool};
-use konedrive_onedrive::quickxor::decode_base64;
 use konedrive_tree::{ContentVersion, ItemVersions, LocalItemId, CloudItemReference};
 use tokio::sync::{oneshot, watch};
 
@@ -257,20 +256,20 @@ pub(super) fn decide_content_asker(asker: &DownloadAsker) -> ContentAsker {
 /// told disagrees with nothing: the content is told by what else was.
 ///
 /// - Another size: no.
-/// - The source said a version: it is the asked one when both have a QuickXorHash and the
-///   hashes are equal; when either has none, when the asked content has no cTag or the
-///   cTags are equal.
+/// - The source said a version: it is the asked one when both have a hash and the
+///   hashes are equal; when either has none, when the asked content has no content tag or
+///   the tags are equal.
 /// - The source said none: the size alone says it.
 /// - Neither was told: nothing disagrees.
 pub(super) fn decide_is_asked_content(content: &ContentVersion, size: Option<u64>, version: Option<&Version>) -> bool {
-    let (asked_hash, asked_ctag) = match content {
-        ContentVersion::Hashed { hash, ctag, .. } => (hash.as_deref().and_then(decode_base64), ctag.as_deref()),
+    let (asked_hash, asked_tag) = match content {
+        ContentVersion::Hashed { hash, content_tag, .. } => (hash.as_ref(), content_tag.as_ref()),
         ContentVersion::ChangedHere { .. } => (None, None),
     };
     size.is_none_or(|size| content.size() == size)
-        && version.is_none_or(|version| match (asked_hash, version.quick_xor) {
+        && version.is_none_or(|version| match (asked_hash, version.hash.as_ref()) {
             (Some(asked), Some(downloaded)) => asked == downloaded,
-            (None, _) | (_, None) => asked_ctag.is_none_or(|ctag| ctag == version.ctag),
+            (None, _) | (_, None) => asked_tag.is_none_or(|tag| *tag == version.content_tag),
         })
 }
 
@@ -721,7 +720,7 @@ impl ItemDownloader {
         // Every answer was held against the asked content already; asked once more of
         // what the download says it checked the whole file as.
         if !decide_is_asked_content(&file.content, Some(downloaded.size), downloaded.version.as_ref()) {
-            tracing::info!("{shown_path}: OneDrive has another content than the one that was asked for; nothing lands");
+            tracing::info!("{shown_path}: the cloud has another content than the one that was asked for; nothing lands");
             return Err((Err(DownloadRefusal::AnotherContent), Some(fetched)));
         }
         Ok((staged, fetched))

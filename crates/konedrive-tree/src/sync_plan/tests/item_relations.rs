@@ -112,7 +112,7 @@ fn an_item_cloud_moved_that_is_in_the_way_of_another_goes_through_a_temporary_na
     // An item that is under its temporary name there already goes through no other: what a
     // temporary name did not break is a fault the plan says.
     let mut at_temporary_name = moved_in_cloud(synced_directory(2, ROOT, ".konedrive-swap-2"), id(3), "in");
-    at_temporary_name.cloud_item_tag = Some("e".to_owned());
+    at_temporary_name.cloud_item_tag = Some("e".into());
     let given = input(vec![at_temporary_name, listed(3, ItemKind::Directory, ROOT, ".konedrive-swap-2")]);
     assert_eq!(answer(&given, 2), Answer::OtherFault(PlanFault::WaitWithoutEnd(id(2))));
 }
@@ -666,7 +666,7 @@ fn the_removal_of_a_directory_waits_for_a_listing_under_way_to_end() {
     given.is_listing_under_way = true;
     assert_eq!(answer(&given, 2), Answer::Wait(WaitReason::Listing));
     assert_eq!(answer(&given, 3), waits_for(2));
-    assert_eq!(answer(&given, 4), cloud_step(CloudStep::SendFileRemoval { item: versions(&given, 4) }), "a file's removal is guarded by its eTag");
+    assert_eq!(answer(&given, 4), cloud_step(CloudStep::SendFileRemoval { item: versions(&given, 4) }), "a file's removal is guarded by its item tag");
 }
 
 fn cannot_be_shown(mut given: SyncPlanInput, numbers: &[i64]) -> SyncPlanInput {

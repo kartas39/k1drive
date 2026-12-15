@@ -42,6 +42,7 @@ use konedrived::daemon::stop;
 use konedrived::account_folder::SyncService;
 use konedrived::account_folder::testing;
 use konedrived::account_folder::wiring::SyncPaths;
+use konedrived::cloud_service::DriveConnection;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 #[tokio::main]
@@ -91,7 +92,7 @@ async fn main() {
         live_drive: FAKE_DRIVE.into(),
         ..AccountSnapshot::default()
     });
-    let service = testing::wiring().account(account.clone()).persist(persist.clone()).cloud(drive, paths).build();
+    let service = testing::wiring().account(account.clone()).persist(persist.clone()).cloud(DriveConnection::OneDrive(drive), paths).build();
     // The folder takes the account's mode before it is brought up, as the accounts manager
     // has it.
     service.follow_mode(mode).await;

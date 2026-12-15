@@ -150,10 +150,22 @@ pub enum CloudItemKind {
 }
 
 /// The service's tag of a whole item, which any change of it moves — its content, its name, its
-/// place: OneDrive's eTag. What a write is guarded with where no content is sent
+/// place: OneDrive's item tag. What a write is guarded with where no content is sent
 /// ([`WritePrecondition`](crate::item_write::WritePrecondition)).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ItemTag(String);
+
+impl From<String> for ItemTag {
+    fn from(text: String) -> Self {
+        Self(text)
+    }
+}
+
+impl From<&str> for ItemTag {
+    fn from(text: &str) -> Self {
+        Self(text.to_owned())
+    }
+}
 
 impl ItemTag {
     pub fn new(text: impl Into<String>) -> Self {
@@ -166,9 +178,21 @@ impl ItemTag {
 }
 
 /// The service's tag of an item's content alone, which a rename or a move leaves: OneDrive's
-/// cTag.
+/// content tag.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ContentTag(String);
+
+impl From<String> for ContentTag {
+    fn from(text: String) -> Self {
+        Self(text)
+    }
+}
+
+impl From<&str> for ContentTag {
+    fn from(text: &str) -> Self {
+        Self(text.to_owned())
+    }
+}
 
 impl ContentTag {
     pub fn new(text: impl Into<String>) -> Self {
@@ -185,6 +209,18 @@ impl ContentTag {
 /// store keeps the text; a hash of another kind is never given beside it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ContentHash(String);
+
+impl From<String> for ContentHash {
+    fn from(text: String) -> Self {
+        Self(text)
+    }
+}
+
+impl From<&str> for ContentHash {
+    fn from(text: &str) -> Self {
+        Self(text.to_owned())
+    }
+}
 
 impl ContentHash {
     pub fn new(text: impl Into<String>) -> Self {
@@ -228,6 +264,13 @@ pub struct CloudItemState {
     /// Whether the folder may show it, by the service's own reasons alone: the folder's are
     /// the listing's to add.
     pub placement: Placement,
+    /// How many items a directory holds, where the answer said it: a directory made by a
+    /// request whose answer was lost is the request's own only while it is empty.
+    pub child_count: Option<u64>,
+    /// When the service made the item, Unix seconds, where the answer said it: the empty file
+    /// an unfinished upload holds its name with is told by it
+    /// ([`UnfinishedUpload::HoldsItsName`](crate::cloud_capabilities::UnfinishedUpload::HoldsItsName)).
+    pub created_at: Option<i64>,
 }
 
 #[cfg(test)]

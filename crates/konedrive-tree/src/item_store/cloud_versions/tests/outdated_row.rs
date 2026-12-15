@@ -23,12 +23,12 @@ fn store_of_tree(is_x_shown: bool) -> TreeStore {
         synced(&mut store, x, "X");
     }
     let tree = [directory("G", "R", "G"), directory("D", "G", "D"), directory("X", "D", "x"), file("C", "X", "c", "1"), file("K", "X", "kept", "1"), directory("S", "X", "s"), file("F", "S", "f", "1")];
-    write_fetched_at(&mut store, &tree, 0, &delta_link("link-1"));
+    write_fetched_at(&mut store, &tree, 0, &up_to_date("link-1"));
     begin_delta_listing(&mut store);
     store
 }
 
-/// A step's rename of `X` to `name` in `D` is confirmed, under an eTag no listing gives.
+/// A step's rename of `X` to `name` in `D` is confirmed, under an item tag no listing gives.
 /// What the two sides agree on is not written here: the place agreed on names no row of
 /// the tree, so that a row is seen to go when nothing of the cloud's names it.
 fn confirm_rename_of_x(store: &mut TreeStore, name: &str) -> u64 {
@@ -50,11 +50,11 @@ const CONFIRMED: &str = "C=X/c D=G/D F=S/f G=R/G K=X/kept S=X/s X=D/x2";
 
 /// What a page fetched before the confirmation says of `X`: another client moved it to
 /// the root.
-fn x_moved_to_root() -> Change {
+fn x_moved_to_root() -> CloudChange {
     directory("X", "R", "x2")
 }
 
-/// What the rows say OneDrive has, in OneDrive's own words: each bound row but the
+/// What the rows say the cloud has, in OneDrive's own words: each bound row but the
 /// root's by its item id, with the item id of its directory and its name there, or `-`
 /// when the row has no cloud version; by item id.
 fn said(store: &mut TreeStore) -> String {
@@ -76,17 +76,17 @@ fn said(store: &mut TreeStore) -> String {
 }
 
 /// What a call left: the items to read again, what the rows say ([`said`]), and the
-/// delta link the store has.
+/// change cursor the store has.
 type Left = (Vec<String>, String, Option<String>);
 
 /// Gives the page `changes`, fetched at `fetch_began_at_count` and followed by `link`.
-fn give(store: &mut TreeStore, changes: &[Change], fetch_began_at_count: u64, link: &ListingLink) -> Left {
+fn give(store: &mut TreeStore, changes: &[CloudChange], fetch_began_at_count: u64, link: &ChangePageEnd) -> Left {
     let outdated_items = write_fetched_at(store, changes, fetch_began_at_count, link);
-    (outdated_items, said(store), store.delta_link().unwrap())
+    (outdated_items, said(store), store.change_cursor().unwrap().map(crate::ChangeCursor::into_string))
 }
 
-fn left(outdated_items: &[&str], said: &str, delta_link: Option<&str>) -> Left {
-    (outdated_items.iter().map(|id| (*id).to_owned()).collect(), said.to_owned(), delta_link.map(str::to_owned))
+fn left(outdated_items: &[&str], said: &str, change_cursor: Option<&str>) -> Left {
+    (outdated_items.iter().map(|id| (*id).to_owned()).collect(), said.to_owned(), change_cursor.map(str::to_owned))
 }
 
 /// The cell with nothing beside the row: the page names `X` alone. The call leaves the
@@ -98,11 +98,11 @@ fn a_row_left_by_a_page_that_says_nothing_else() {
     let page = [x_moved_to_root()];
     let after_call = || {
         let mut store = store_of_confirmed_x(false);
-        assert_eq!(give(&mut store, &page, 0, &delta_link("link-2")), left(&["X"], CONFIRMED, Some("link-1")));
+        assert_eq!(give(&mut store, &page, 0, &up_to_date("link-2")), left(&["X"], CONFIRMED, Some("link-1")));
         store
     };
-    assert_eq!(give(&mut after_call(), &[x_moved_to_root()], 1, &delta_link("link-2")), left(&[], AT_ROOT, Some("link-2")), "read again");
-    assert_eq!(give(&mut after_call(), &page, 1, &delta_link("link-2")), left(&[], AT_ROOT, Some("link-2")), "the page asked again");
+    assert_eq!(give(&mut after_call(), &[x_moved_to_root()], 1, &up_to_date("link-2")), left(&[], AT_ROOT, Some("link-2")), "read again");
+    assert_eq!(give(&mut after_call(), &page, 1, &up_to_date("link-2")), left(&[], AT_ROOT, Some("link-2")), "the page asked again");
 }
 
 /// The same page says the directory `X` was in is gone. A removal
@@ -116,11 +116,11 @@ fn a_row_left_and_the_directory_it_is_in_listed_gone() {
     let page = [x_moved_to_root(), gone("D")];
     let after_call = || {
         let mut store = store_of_confirmed_x(false);
-        assert_eq!(give(&mut store, &page, 0, &delta_link("link-2")), left(&["X", "D"], CONFIRMED, Some("link-1")));
+        assert_eq!(give(&mut store, &page, 0, &up_to_date("link-2")), left(&["X", "D"], CONFIRMED, Some("link-1")));
         store
     };
-    assert_eq!(give(&mut after_call(), &[x_moved_to_root(), gone("D")], 1, &delta_link("link-2")), left(&[], AT_ROOT, Some("link-2")), "read again");
-    assert_eq!(give(&mut after_call(), &page, 1, &delta_link("link-2")), left(&[], AT_ROOT, Some("link-2")), "the page asked again");
+    assert_eq!(give(&mut after_call(), &[x_moved_to_root(), gone("D")], 1, &up_to_date("link-2")), left(&[], AT_ROOT, Some("link-2")), "read again");
+    assert_eq!(give(&mut after_call(), &page, 1, &up_to_date("link-2")), left(&[], AT_ROOT, Some("link-2")), "the page asked again");
 }
 
 /// The same with the directory two above `X` listed gone, and the one between them named
@@ -131,11 +131,11 @@ fn a_row_left_and_a_directory_two_above_it_listed_gone() {
     let page = [x_moved_to_root(), gone("G")];
     let after_call = || {
         let mut store = store_of_confirmed_x(false);
-        assert_eq!(give(&mut store, &page, 0, &delta_link("link-2")), left(&["X", "G"], CONFIRMED, Some("link-1")));
+        assert_eq!(give(&mut store, &page, 0, &up_to_date("link-2")), left(&["X", "G"], CONFIRMED, Some("link-1")));
         store
     };
-    assert_eq!(give(&mut after_call(), &[x_moved_to_root(), gone("G")], 1, &delta_link("link-2")), left(&[], AT_ROOT, Some("link-2")), "read again");
-    assert_eq!(give(&mut after_call(), &page, 1, &delta_link("link-2")), left(&[], AT_ROOT, Some("link-2")), "the page asked again");
+    assert_eq!(give(&mut after_call(), &[x_moved_to_root(), gone("G")], 1, &up_to_date("link-2")), left(&[], AT_ROOT, Some("link-2")), "read again");
+    assert_eq!(give(&mut after_call(), &page, 1, &up_to_date("link-2")), left(&[], AT_ROOT, Some("link-2")), "the page asked again");
 }
 
 /// A page that does not name `X` says the directory it is in is gone: the removal's walk
@@ -147,13 +147,13 @@ fn a_row_left_by_the_removal_of_the_directory_it_is_in() {
     let page = [gone("D")];
     let after_call = || {
         let mut store = store_of_confirmed_x(false);
-        assert_eq!(give(&mut store, &page, 0, &delta_link("link-2")), left(&["D", "X"], CONFIRMED, Some("link-1")));
+        assert_eq!(give(&mut store, &page, 0, &up_to_date("link-2")), left(&["D", "X"], CONFIRMED, Some("link-1")));
         store
     };
     const GONE: &str = "G=R/G K=- X=-";
-    assert_eq!(give(&mut after_call(), &[gone("D"), gone("X")], 1, &delta_link("link-2")), left(&[], GONE, Some("link-2")), "read again: gone, and the row that was stamped stays until a listing ends that began after");
-    assert_eq!(give(&mut after_call(), &[gone("D"), x_moved_to_root()], 1, &delta_link("link-2")), left(&[], "C=X/c F=S/f G=R/G K=X/kept S=X/s X=R/x2", Some("link-2")), "read again: at the root");
-    assert_eq!(give(&mut after_call(), &page, 1, &delta_link("link-2")), left(&[], GONE, Some("link-2")), "the page asked again");
+    assert_eq!(give(&mut after_call(), &[gone("D"), gone("X")], 1, &up_to_date("link-2")), left(&[], GONE, Some("link-2")), "read again: gone, and the row that was stamped stays until a listing ends that began after");
+    assert_eq!(give(&mut after_call(), &[gone("D"), x_moved_to_root()], 1, &up_to_date("link-2")), left(&[], "C=X/c F=S/f G=R/G K=X/kept S=X/s X=R/x2", Some("link-2")), "read again: at the root");
+    assert_eq!(give(&mut after_call(), &page, 1, &up_to_date("link-2")), left(&[], GONE, Some("link-2")), "the page asked again");
 }
 
 /// The same from two above. The cell that did not hold while a removal was written as far
@@ -165,11 +165,11 @@ fn a_row_left_by_the_removal_of_a_directory_two_above_it() {
     let page = [gone("G")];
     let after_call = || {
         let mut store = store_of_confirmed_x(false);
-        assert_eq!(give(&mut store, &page, 0, &delta_link("link-2")), left(&["G", "X"], CONFIRMED, Some("link-1")));
+        assert_eq!(give(&mut store, &page, 0, &up_to_date("link-2")), left(&["G", "X"], CONFIRMED, Some("link-1")));
         store
     };
-    assert_eq!(give(&mut after_call(), &[gone("G"), gone("X")], 1, &delta_link("link-2")), left(&[], "K=- X=-", Some("link-2")), "read again: gone");
-    assert_eq!(give(&mut after_call(), &page, 1, &delta_link("link-2")), left(&[], "K=- X=-", Some("link-2")), "the page asked again");
+    assert_eq!(give(&mut after_call(), &[gone("G"), gone("X")], 1, &up_to_date("link-2")), left(&[], "K=- X=-", Some("link-2")), "read again: gone");
+    assert_eq!(give(&mut after_call(), &page, 1, &up_to_date("link-2")), left(&[], "K=- X=-", Some("link-2")), "the page asked again");
 }
 
 /// Two removals on one page, of which one meets `X`: that one is not written, and the
@@ -178,7 +178,7 @@ fn a_row_left_by_the_removal_of_a_directory_two_above_it() {
 fn a_removal_that_meets_no_row_left_is_written_beside_one_that_does() {
     let mut store = store_of_confirmed_x(false);
     write_fetched_at(&mut store, &[directory("Q", "R", "q"), file("P", "Q", "p", "1")], 0, &next_link("next-1"));
-    assert_eq!(give(&mut store, &[gone("D"), gone("Q")], 0, &delta_link("link-2")), left(&["D", "X"], CONFIRMED, Some("link-1")));
+    assert_eq!(give(&mut store, &[gone("D"), gone("Q")], 0, &up_to_date("link-2")), left(&["D", "X"], CONFIRMED, Some("link-1")));
     assert_eq!((bound(&mut store, "Q"), bound(&mut store, "P")), (None, None));
 }
 
@@ -189,11 +189,11 @@ fn a_row_left_by_its_own_removal() {
     let page = [gone("X")];
     let after_call = || {
         let mut store = store_of_confirmed_x(false);
-        assert_eq!(give(&mut store, &page, 0, &delta_link("link-2")), left(&["X"], CONFIRMED, Some("link-1")));
+        assert_eq!(give(&mut store, &page, 0, &up_to_date("link-2")), left(&["X"], CONFIRMED, Some("link-1")));
         store
     };
-    assert_eq!(give(&mut after_call(), &[x_moved_to_root()], 1, &delta_link("link-2")), left(&[], "C=X/c D=G/D F=S/f G=R/G K=X/kept S=X/s X=R/x2", Some("link-2")), "read again");
-    assert_eq!(give(&mut after_call(), &page, 1, &delta_link("link-2")), left(&[], "D=G/D G=R/G K=- X=-", Some("link-2")), "the page asked again: the row that was stamped stays until a listing ends that began after");
+    assert_eq!(give(&mut after_call(), &[x_moved_to_root()], 1, &up_to_date("link-2")), left(&[], "C=X/c D=G/D F=S/f G=R/G K=X/kept S=X/s X=R/x2", Some("link-2")), "read again");
+    assert_eq!(give(&mut after_call(), &page, 1, &up_to_date("link-2")), left(&[], "D=G/D G=R/G K=- X=-", Some("link-2")), "the page asked again: the row that was stamped stays until a listing ends that began after");
 }
 
 /// A full listing's last page names `X` and leaves it: the listing takes nothing at that
@@ -206,14 +206,14 @@ fn a_row_left_by_the_last_page_of_a_full_listing() {
         store.item_store().begin_full_listing().unwrap();
         confirm_rename_of_x(&mut store, "x2");
         assert_eq!(give(&mut store, &seen, 0, &next_link("next-1")), left(&[], CONFIRMED, None));
-        assert_eq!(give(&mut store, &[x_moved_to_root()], 0, &delta_link("link-2")), left(&["X"], CONFIRMED, None));
+        assert_eq!(give(&mut store, &[x_moved_to_root()], 0, &up_to_date("link-2")), left(&["X"], CONFIRMED, None));
         store
     };
     const AT_ROOT: &str = "C=X/c D=G/D F=S/f G=R/G K=X/kept S=X/s X=R/x2";
-    assert_eq!(give(&mut after_call(), &[x_moved_to_root()], 1, &delta_link("link-2")), left(&[], AT_ROOT, Some("link-2")), "read again");
+    assert_eq!(give(&mut after_call(), &[x_moved_to_root()], 1, &up_to_date("link-2")), left(&[], AT_ROOT, Some("link-2")), "read again");
     let mut resumed = after_call();
-    assert_eq!(under_way(&mut resumed).and_then(|listing| listing.next_link), Some("next-1".to_owned()));
-    assert_eq!(give(&mut resumed, &[x_moved_to_root()], 1, &delta_link("link-2")), left(&[], AT_ROOT, Some("link-2")), "the last page asked again");
+    assert_eq!(under_way(&mut resumed).and_then(|listing| listing.next_page), Some("next-1".into()));
+    assert_eq!(give(&mut resumed, &[x_moved_to_root()], 1, &up_to_date("link-2")), left(&[], AT_ROOT, Some("link-2")), "the last page asked again");
 }
 
 /// A full listing ends without having seen `X` or anything below it. The sweep leaves `X`
@@ -228,12 +228,12 @@ fn a_row_left_by_the_sweep_of_a_full_listing_and_what_is_below_it() {
         let mut store = store_of_tree(false);
         store.item_store().begin_full_listing().unwrap();
         confirm_rename_of_x(&mut store, "x2");
-        assert_eq!(give(&mut store, &last_page, 0, &delta_link("link-2")), left(&["X"], CONFIRMED, None));
+        assert_eq!(give(&mut store, &last_page, 0, &up_to_date("link-2")), left(&["X"], CONFIRMED, None));
         store
     };
-    assert_eq!(give(&mut after_call(), &[directory("X", "D", "x2")], 1, &delta_link("link-2")), left(&[], "D=G/D G=R/G K=- X=D/x2", Some("link-2")), "read again: there");
-    assert_eq!(give(&mut after_call(), &[gone("X")], 1, &delta_link("link-2")), left(&[], "D=G/D G=R/G K=- X=-", Some("link-2")), "read again: gone");
-    assert_eq!(give(&mut after_call(), &last_page, 1, &delta_link("link-2")), left(&["X"], CONFIRMED, None), "the last page asked again");
+    assert_eq!(give(&mut after_call(), &[directory("X", "D", "x2")], 1, &up_to_date("link-2")), left(&[], "D=G/D G=R/G K=- X=D/x2", Some("link-2")), "read again: there");
+    assert_eq!(give(&mut after_call(), &[gone("X")], 1, &up_to_date("link-2")), left(&[], "D=G/D G=R/G K=- X=-", Some("link-2")), "read again: gone");
+    assert_eq!(give(&mut after_call(), &last_page, 1, &up_to_date("link-2")), left(&["X"], CONFIRMED, None), "the last page asked again");
 }
 
 /// A full listing ends without having seen `X`, and saw what is below it: only `X` is
@@ -244,8 +244,8 @@ fn a_row_left_by_the_sweep_of_a_full_listing_that_saw_what_is_below_it() {
     let mut store = store_of_tree(false);
     store.item_store().begin_full_listing().unwrap();
     confirm_rename_of_x(&mut store, "x2");
-    assert_eq!(give(&mut store, &seen, 0, &delta_link("link-2")), left(&["X"], CONFIRMED, None));
-    assert_eq!(give(&mut store, &[directory("X", "D", "x2")], 1, &delta_link("link-2")), left(&[], CONFIRMED, Some("link-2")), "read again");
+    assert_eq!(give(&mut store, &seen, 0, &up_to_date("link-2")), left(&["X"], CONFIRMED, None));
+    assert_eq!(give(&mut store, &[directory("X", "D", "x2")], 1, &up_to_date("link-2")), left(&[], CONFIRMED, Some("link-2")), "read again");
 }
 
 /// The page that leaves `X` brings the root of the drive, whose id a row made at a first
@@ -261,7 +261,7 @@ fn a_row_left_and_the_root_listed_after_it() {
         confirm(&mut store, x, version(first_mention, "x2", None), Some("e-X-ours"));
         assert_eq!(give(&mut store, &[root(), directory("X", "R", "other")], 0, &next_link("next-2")), left(&["X"], "C=X/c X=R/x2", None));
         assert_eq!(cloud_place(&mut store, "X"), Some(place(ROOT, "x2")));
-        assert_eq!(under_way(&mut store).and_then(|listing| listing.next_link), Some("next-1".to_owned()));
+        assert_eq!(under_way(&mut store).and_then(|listing| listing.next_page), Some("next-1".into()));
         store
     };
     assert_eq!(give(&mut after_call(), &[directory("X", "R", "other")], 1, &next_link("next-2")), left(&[], "C=X/c X=R/other", None), "read again");
@@ -277,12 +277,12 @@ fn a_row_left_and_its_children_changed_made_and_moved_out() {
     let page = [x_moved_to_root(), file("C", "X", "c", "22"), file("N", "X", "n", "1"), file("K", "R", "kept", "1")];
     let after_call = || {
         let mut store = store_of_confirmed_x(false);
-        assert_eq!(give(&mut store, &page, 0, &delta_link("link-2")), left(&["X"], "C=X/c D=G/D F=S/f G=R/G K=R/kept N=X/n S=X/s X=D/x2", Some("link-1")));
+        assert_eq!(give(&mut store, &page, 0, &up_to_date("link-2")), left(&["X"], "C=X/c D=G/D F=S/f G=R/G K=R/kept N=X/n S=X/s X=D/x2", Some("link-1")));
         assert_eq!(listed(&mut store, "C").cloud.and_then(|cloud| cloud.content), Some(content("22")));
         store
     };
-    assert_eq!(give(&mut after_call(), &[x_moved_to_root()], 1, &delta_link("link-2")), left(&[], AT_ROOT, Some("link-2")), "read again");
-    assert_eq!(give(&mut after_call(), &page, 1, &delta_link("link-2")), left(&[], AT_ROOT, Some("link-2")), "the page asked again");
+    assert_eq!(give(&mut after_call(), &[x_moved_to_root()], 1, &up_to_date("link-2")), left(&[], AT_ROOT, Some("link-2")), "read again");
+    assert_eq!(give(&mut after_call(), &page, 1, &up_to_date("link-2")), left(&[], AT_ROOT, Some("link-2")), "the page asked again");
 }
 
 /// The page that leaves `X` names a directory for the first time, as the parent of a new
@@ -294,7 +294,7 @@ fn a_row_left_and_a_parent_first_mentioned_below_it() {
     let mut store = store_of_confirmed_x(false);
     assert_eq!(give(&mut store, &page, 0, &next_link("next-1")), left(&["X"], "C=X/c D=G/D F=S/f G=R/G K=X/kept N=Q/n Q=- S=X/s X=D/x2", Some("link-1")));
     assert_eq!(give(&mut store, &[x_moved_to_root()], 1, &next_link("next-1")), left(&[], "C=X/c D=G/D F=S/f G=R/G K=X/kept N=Q/n Q=- S=X/s X=R/x2", Some("link-1")), "read again");
-    assert_eq!(give(&mut store, &[directory("Q", "X", "q")], 1, &delta_link("link-2")), left(&[], "C=X/c D=G/D F=S/f G=R/G K=X/kept N=Q/n Q=X/q S=X/s X=R/x2", Some("link-2")));
+    assert_eq!(give(&mut store, &[directory("Q", "X", "q")], 1, &up_to_date("link-2")), left(&[], "C=X/c D=G/D F=S/f G=R/G K=X/kept N=Q/n Q=X/q S=X/s X=R/x2", Some("link-2")));
 }
 
 /// The page that leaves `X` says it is in a directory no row knows: no row is made for
@@ -303,9 +303,9 @@ fn a_row_left_and_a_parent_first_mentioned_below_it() {
 fn a_row_left_makes_no_row_for_the_parent_the_page_names() {
     let page = [directory("X", "P", "x2")];
     let mut store = store_of_confirmed_x(false);
-    assert_eq!(give(&mut store, &page, 0, &delta_link("link-2")), left(&["X"], CONFIRMED, Some("link-1")));
+    assert_eq!(give(&mut store, &page, 0, &up_to_date("link-2")), left(&["X"], CONFIRMED, Some("link-1")));
     assert_eq!(bound(&mut store, "P"), None);
-    assert_eq!(give(&mut store, &page, 1, &delta_link("link-2")), left(&[], "C=X/c D=G/D F=S/f G=R/G K=X/kept P=- S=X/s X=P/x2", Some("link-2")), "read again");
+    assert_eq!(give(&mut store, &page, 1, &up_to_date("link-2")), left(&[], "C=X/c D=G/D F=S/f G=R/G K=X/kept P=- S=X/s X=P/x2", Some("link-2")), "read again");
 }
 
 /// Between the call and what was read again, `X`, which the folder shows, gives its
@@ -316,12 +316,12 @@ fn a_row_left_makes_no_row_for_the_parent_the_page_names() {
 fn a_row_left_gives_its_binding_up_before_it_is_read_again() {
     let mut store = store_of_confirmed_x(true);
     let shown = listed(&mut store, "X").local_item_id;
-    assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 0, &delta_link("link-2")), left(&["X", "D"], CONFIRMED, Some("link-1")));
+    assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 0, &up_to_date("link-2")), left(&["X", "D"], CONFIRMED, Some("link-1")));
     let taker = store.item_store().give_up_binding(shown, false).unwrap();
     assert_eq!((listed(&mut store, "X").local_item_id, listed(&mut store, "X").confirmed_at_count), (taker, 1));
     assert_eq!(said(&mut store), CONFIRMED);
-    assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 0, &delta_link("link-2")).0, ["X", "D"], "the page given again is left again");
-    assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 1, &delta_link("link-2")), left(&[], "C=X/c F=S/f G=R/G K=X/kept S=X/s X=R/x2", Some("link-2")), "read again");
+    assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 0, &up_to_date("link-2")).0, ["X", "D"], "the page given again is left again");
+    assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 1, &up_to_date("link-2")), left(&[], "C=X/c F=S/f G=R/G K=X/kept S=X/s X=R/x2", Some("link-2")), "read again");
     assert_eq!(item(&mut store, shown).cloud_item, None);
 }
 
@@ -333,7 +333,7 @@ fn a_row_left_is_merged_with_a_new_item_before_it_is_read_again() {
     for by_binding in [false, true] {
         let mut store = store_of_confirmed_x(false);
         let listed_row = listed(&mut store, "X").local_item_id;
-        assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 0, &delta_link("link-2")), left(&["X", "D"], CONFIRMED, Some("link-1")));
+        assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 0, &up_to_date("link-2")), left(&["X", "D"], CONFIRMED, Some("link-1")));
         let made = make_directory(&mut store, ROOT, "made");
         if by_binding {
             store.item_store().bind_item(made, &reference("X")).unwrap();
@@ -342,8 +342,8 @@ fn a_row_left_is_merged_with_a_new_item_before_it_is_read_again() {
         }
         assert_eq!((listed(&mut store, "X").local_item_id, listed(&mut store, "X").confirmed_at_count), (made, 1), "by_binding: {by_binding}");
         assert_eq!(said(&mut store), CONFIRMED);
-        assert_eq!(give(&mut store, &[gone("X")], 0, &delta_link("link-2")).0, ["X"], "a page fetched before the confirmation is left still");
-        assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 1, &delta_link("link-2")), left(&[], "C=X/c F=S/f G=R/G K=X/kept S=X/s X=R/x2", Some("link-2")), "read again, by_binding: {by_binding}");
+        assert_eq!(give(&mut store, &[gone("X")], 0, &up_to_date("link-2")).0, ["X"], "a page fetched before the confirmation is left still");
+        assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 1, &up_to_date("link-2")), left(&[], "C=X/c F=S/f G=R/G K=X/kept S=X/s X=R/x2", Some("link-2")), "read again, by_binding: {by_binding}");
     }
 }
 
@@ -358,9 +358,9 @@ fn a_row_left_is_the_row_of_a_confirmed_removal() {
     let mut store = store_of_tree(false);
     let x = listed(&mut store, "X").local_item_id;
     assert_eq!(confirm(&mut store, x, None, None), 1);
-    assert_eq!(give(&mut store, &[directory("X", "D", "x"), gone("D")], 0, &delta_link("link-2")), left(&["X"], "C=X/c F=S/f G=R/G K=X/kept S=X/s X=-", Some("link-1")));
-    assert_eq!(give(&mut store, &[gone("X")], 1, &delta_link("link-2")), left(&[], "G=R/G K=- X=-", Some("link-2")), "read again");
-    assert_eq!(give(&mut store, &[], 1, &delta_link("link-3")), left(&[], "G=R/G K=-", Some("link-3")), "a listing that began after the removal ends");
+    assert_eq!(give(&mut store, &[directory("X", "D", "x"), gone("D")], 0, &up_to_date("link-2")), left(&["X"], "C=X/c F=S/f G=R/G K=X/kept S=X/s X=-", Some("link-1")));
+    assert_eq!(give(&mut store, &[gone("X")], 1, &up_to_date("link-2")), left(&[], "G=R/G K=- X=-", Some("link-2")), "read again");
+    assert_eq!(give(&mut store, &[], 1, &up_to_date("link-3")), left(&[], "G=R/G K=-", Some("link-3")), "a listing that began after the removal ends");
 }
 
 /// What was read again is outdated again: a second confirmation came between. The call
@@ -369,10 +369,10 @@ fn a_row_left_is_the_row_of_a_confirmed_removal() {
 #[test]
 fn a_row_left_is_read_again_and_left_again() {
     let mut store = store_of_confirmed_x(false);
-    assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 0, &delta_link("link-2")), left(&["X", "D"], CONFIRMED, Some("link-1")));
+    assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 0, &up_to_date("link-2")), left(&["X", "D"], CONFIRMED, Some("link-1")));
     assert_eq!(confirm_rename_of_x(&mut store, "x3"), 2);
-    assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 1, &delta_link("link-2")), left(&["X", "D"], "C=X/c D=G/D F=S/f G=R/G K=X/kept S=X/s X=D/x3", Some("link-1")), "read again, and left again");
-    assert_eq!(give(&mut store, &[directory("X", "R", "x3"), gone("D")], 2, &delta_link("link-2")), left(&[], "C=X/c F=S/f G=R/G K=X/kept S=X/s X=R/x3", Some("link-2")), "read again");
+    assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 1, &up_to_date("link-2")), left(&["X", "D"], "C=X/c D=G/D F=S/f G=R/G K=X/kept S=X/s X=D/x3", Some("link-1")), "read again, and left again");
+    assert_eq!(give(&mut store, &[directory("X", "R", "x3"), gone("D")], 2, &up_to_date("link-2")), left(&[], "C=X/c F=S/f G=R/G K=X/kept S=X/s X=R/x3", Some("link-2")), "read again");
 }
 
 /// The step that renamed `X` wrote that the two sides agree it is in `D`. The row of the
@@ -383,10 +383,10 @@ fn a_row_left_is_read_again_and_left_again() {
 fn the_row_of_the_removed_directory_stays_while_a_place_agreed_on_names_it() {
     let mut store = store_of_confirmed_x(false);
     agree(&mut store, "X");
-    assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 0, &delta_link("link-2")), left(&["X", "D"], CONFIRMED, Some("link-1")));
-    assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 1, &delta_link("link-2")), left(&[], "C=X/c D=- F=S/f G=R/G K=X/kept S=X/s X=R/x2", Some("link-2")), "read again");
+    assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 0, &up_to_date("link-2")), left(&["X", "D"], CONFIRMED, Some("link-1")));
+    assert_eq!(give(&mut store, &[x_moved_to_root(), gone("D")], 1, &up_to_date("link-2")), left(&[], "C=X/c D=- F=S/f G=R/G K=X/kept S=X/s X=R/x2", Some("link-2")), "read again");
     agree(&mut store, "X");
-    assert_eq!(give(&mut store, &[], 1, &delta_link("link-3")), left(&[], "C=X/c F=S/f G=R/G K=X/kept S=X/s X=R/x2", Some("link-3")));
+    assert_eq!(give(&mut store, &[], 1, &up_to_date("link-3")), left(&[], "C=X/c F=S/f G=R/G K=X/kept S=X/s X=R/x2", Some("link-3")));
 }
 
 /// The removal of the directory `S`, with the file in
@@ -402,9 +402,9 @@ fn a_page_names_items_into_a_directory_whose_removal_was_confirmed_after_the_fet
     let (f, s) = (listed(&mut store, "F").local_item_id, listed(&mut store, "S").local_item_id);
     assert_eq!((confirm(&mut store, f, None, None), confirm(&mut store, s, None, None)), (1, 2));
     let page = [file("N", "S", "new", "1"), file("C", "S", "c", "1")];
-    assert_eq!(give(&mut store, &page, 0, &delta_link("link-2")), left(&["N", "S", "C"], REMOVED, Some("link-1")));
+    assert_eq!(give(&mut store, &page, 0, &up_to_date("link-2")), left(&["N", "S", "C"], REMOVED, Some("link-1")));
     assert!(bound(&mut store, "N").is_none(), "no row is made for an item in a directory OneDrive does not have");
-    assert_eq!(give(&mut store, &[gone("N"), gone("S"), file("C", "X", "c", "1")], 2, &delta_link("link-2")), left(&[], REMOVED, Some("link-2")), "read again");
+    assert_eq!(give(&mut store, &[gone("N"), gone("S"), file("C", "X", "c", "1")], 2, &up_to_date("link-2")), left(&[], REMOVED, Some("link-2")), "read again");
 }
 
 /// A page fetched after a removal was confirmed is not older than it: what it says the cloud
@@ -414,5 +414,5 @@ fn a_page_fetched_after_a_confirmed_removal_is_written_as_it_says() {
     let mut store = store_of_tree(false);
     let c = listed(&mut store, "C").local_item_id;
     assert_eq!(confirm(&mut store, c, None, None), 1);
-    assert_eq!(give(&mut store, &[file("C2", "X", "c", "1")], 1, &delta_link("link-2")), left(&[], "C2=X/c C=- D=G/D F=S/f G=R/G K=X/kept S=X/s X=D/x", Some("link-2")));
+    assert_eq!(give(&mut store, &[file("C2", "X", "c", "1")], 1, &up_to_date("link-2")), left(&[], "C2=X/c C=- D=G/D F=S/f G=R/G K=X/kept S=X/s X=D/x", Some("link-2")));
 }

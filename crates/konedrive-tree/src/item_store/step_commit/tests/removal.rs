@@ -61,9 +61,9 @@ fn the_removal_of_a_directory_can_be_sent_while_all_cloud_has_below_it_was_remov
     assert!(can_be_sent(&mut store, &planned_from, &below));
     // Versions that are not the rows' any more are no removal to send: of the directory, of
     // what was removed with it, and a plan that did not name all that is below.
-    let outdated = ItemVersions { cloud_item_tag: Some("e-outdated".to_owned()), ..planned_from.clone() };
+    let outdated = ItemVersions { cloud_item_tag: Some("e-outdated".into()), ..planned_from.clone() };
     assert!(!can_be_sent(&mut store, &outdated, &below));
-    assert!(!can_be_sent(&mut store, &planned_from, &[ItemVersions { cloud_item_tag: Some("e-outdated".to_owned()), ..below[0].clone() }]));
+    assert!(!can_be_sent(&mut store, &planned_from, &[ItemVersions { cloud_item_tag: Some("e-outdated".into()), ..below[0].clone() }]));
     assert!(!can_be_sent(&mut store, &planned_from, &[]));
     assert!(is_left_unwritten(&mut store, |items| items.commit_send_directory_removal(&planned_from, &[])));
     assert_eq!(store.item_store().commit_send_directory_removal(&planned_from, &below).unwrap(), StepCommitOutcome::Written);
@@ -140,7 +140,7 @@ fn the_removal_of_a_directory_is_not_sent_while_a_request_not_settled_sends_into
     assert!(!can_be_sent(&mut store, &[directory, inside], &[directory]), "its own request sends nothing into it: another one does");
     let listing = store.item_store().begin_delta_listing().unwrap();
     assert!(!can_be_sent(&mut store, &[], &[]), "a listing is under way");
-    store.item_store().write_listed_changes(listing.id, &[], listing.began_at_count, &crate::ListingLink::DeltaLink("link".into())).unwrap();
+    store.item_store().write_listed_changes(listing.id, &[], listing.began_at_count, &crate::ChangePageEnd::UpToDate("link".into())).unwrap();
     assert!(can_be_sent(&mut store, &[], &[]));
 }
 
@@ -155,7 +155,7 @@ fn a_page_fetched_before_a_directory_removal_was_confirmed_puts_nothing_into_the
     let listing = store.item_store().begin_delta_listing().unwrap();
     assert_eq!(store.item_store().commit_send_directory_removal(&planned_from, &below).unwrap(), StepCommitOutcome::Written);
     let page = [listed_file("N", "D", "new.txt", (4, "h-N"), "e-N"), listed_file("G", "D", "g", (3, "h-G"), "e-G2"), listed_file("F", "D", "f", (3, "h-F"), "e-F")];
-    let outcome = store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &crate::ListingLink::DeltaLink("link".into())).unwrap();
+    let outcome = store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &crate::ChangePageEnd::UpToDate("link".into())).unwrap();
     assert_eq!(outcome.changes, [crate::ListedChangeOutcome::Outdated; 3]);
     let read_again: Vec<&str> = outcome.outdated_items.iter().map(|id| id.as_str()).collect();
     assert_eq!(read_again, ["N", "D", "G", "F"]);
@@ -187,7 +187,7 @@ fn the_removal_of_a_directory_is_planned_asked_and_committed_with_what_an_upload
     let store_with_what_an_upload_left = || {
         let (mut store, [directory, inside, _]) = store_of_removed_directory();
         let uploaded = make(&mut store, ItemKind::File, ROOT, "n");
-        let standing = store.step_memory().remember_mismatched_item(uploaded, &crate::MismatchedItem::of_answer(reference("LEFT"), Some("c-h-LEFT"), None)).unwrap();
+        let standing = store.step_memory().remember_mismatched_item(uploaded, &crate::MismatchedItem::of_answer(reference("LEFT"), Some(&"c-h-LEFT".into()), None)).unwrap();
         assert_eq!(standing, crate::MismatchedItemStanding::LeftToRemove);
         write_listing_of_changes(&mut store, &[listed_file("LEFT", "D", "left.txt", (4, "h-LEFT"), "e-LEFT")]);
         (store, directory, inside)

@@ -19,8 +19,8 @@ fn the_versions_a_step_was_planned_from_are_those_of_the_row_until_one_of_them_c
     assert!(!planned_from.are_those_of(&moved_here(row.clone(), ROOT, "b.txt")), "the local version");
     assert!(!planned_from.are_those_of(&with_content_in_cloud(row.clone(), hashed("theirs"))), "the OneDrive version");
     let mut other = row.clone();
-    other.cloud_item_tag = Some("e-other".to_owned());
-    assert!(!planned_from.are_those_of(&other), "the eTag");
+    other.cloud_item_tag = Some("e-other".into());
+    assert!(!planned_from.are_those_of(&other), "the item tag");
     let mut other = row.clone();
     other.synced_content = Some(hashed("other"));
     assert!(!planned_from.are_those_of(&other), "the synced content");

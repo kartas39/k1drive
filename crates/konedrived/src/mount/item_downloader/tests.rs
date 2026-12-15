@@ -5,7 +5,7 @@ use std::sync::mpsc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
-use konedrive_tree::{ContentPresence, Item, ItemPlace, LocalVersionChange};
+use konedrive_tree::{ContentHash, ContentPresence, Item, ItemPlace, LocalVersionChange};
 
 use super::download_source::{decide_answer_use, decide_refusal, find_gravest_refusal, AnswerUse};
 use super::*;
@@ -59,6 +59,14 @@ impl ContentSource for HeldSource {
             Some(refusal) => Err(refusal()),
             None => self.inner.fetch(item_id, from, end).await,
         }
+    }
+
+    fn content_hasher(&self) -> Box<dyn konedrive_cloud::ContentHasher> {
+        Box::new(konedrive_onedrive::quickxor::QuickXor::new())
+    }
+
+    fn content_hasher_at(&self, offset: u64) -> Option<Box<dyn konedrive_cloud::ContentHasher>> {
+        Some(Box::new(konedrive_onedrive::quickxor::QuickXor::at(offset)))
     }
 }
 
@@ -162,6 +170,14 @@ impl ContentSource for QueuedSource {
         let answer = self.answers.lock().unwrap().pop_front().expect("an answer the test queued")?;
         Ok(Fetched { served_from: answer.served_from, size: answer.size, mtime: SystemTime::UNIX_EPOCH, version: answer.version, stream: Box::new(std::io::Cursor::new(answer.bytes)) })
     }
+
+    fn content_hasher(&self) -> Box<dyn konedrive_cloud::ContentHasher> {
+        Box::new(konedrive_onedrive::quickxor::QuickXor::new())
+    }
+
+    fn content_hasher_at(&self, offset: u64) -> Option<Box<dyn konedrive_cloud::ContentHasher>> {
+        Some(Box::new(konedrive_onedrive::quickxor::QuickXor::at(offset)))
+    }
 }
 
 /// Download states of its own with one download of `asked` that runs, for a source that
@@ -176,7 +192,7 @@ fn start_download_alone(asked: &ContentVersion) -> (ItemDownloadStates, Download
 
 /// The version the cloud tells for `content`, as the fixture's source says it.
 fn version_of(content: &[u8]) -> Version {
-    Version { ctag: format!("c-{}", crate::fake_onedrive::qx(content)), quick_xor: decode_base64(&crate::fake_onedrive::qx(content)) }
+    Version { content_tag: format!("c-{}", crate::fake_onedrive::qx(content)).into(), hash: Some(crate::fake_onedrive::qx(content).into()) }
 }
 
 /// Runs a future that waits for nothing but its own lines.
@@ -301,27 +317,27 @@ fn a_download_ends_by_what_came_of_it_and_who_asked_case_by_case() {
 #[test]
 fn content_of_another_size_or_version_than_was_asked_for_is_not_the_asked_content() {
     let asked = ItemFixture::cloud_content_of(b"the content");
-    let (hash, other_hash) = (decode_base64(&crate::fake_onedrive::qx(b"the content")).unwrap(), decode_base64(&crate::fake_onedrive::qx(b"THE CONTENT")).unwrap());
-    let ctag = format!("c-{}", crate::fake_onedrive::qx(b"the content"));
-    let version = |ctag: &str, quick_xor| Version { ctag: ctag.to_owned(), quick_xor };
+    let (hash, other_hash) = (ContentHash::new(crate::fake_onedrive::qx(b"the content")), ContentHash::new(crate::fake_onedrive::qx(b"THE CONTENT")));
+    let content_tag = format!("c-{}", crate::fake_onedrive::qx(b"the content"));
+    let version = |content_tag: &str, hash: Option<&ContentHash>| Version { content_tag: content_tag.into(), hash: hash.cloned() };
 
-    assert!(decide_is_asked_content(&asked, Some(11), Some(&version(&ctag, Some(hash)))));
-    assert!(decide_is_asked_content(&asked, Some(11), Some(&version("another cTag", Some(hash)))), "the hash says it where both have one");
-    assert!(!decide_is_asked_content(&asked, Some(11), Some(&version(&ctag, Some(other_hash)))), "another hash");
-    assert!(!decide_is_asked_content(&asked, Some(12), Some(&version(&ctag, Some(hash)))), "another size");
-    assert!(decide_is_asked_content(&asked, Some(11), Some(&version(&ctag, None))), "no hash of the source's: the cTag");
-    assert!(!decide_is_asked_content(&asked, Some(11), Some(&version("another cTag", None))));
+    assert!(decide_is_asked_content(&asked, Some(11), Some(&version(&content_tag, Some(&hash)))));
+    assert!(decide_is_asked_content(&asked, Some(11), Some(&version("another content tag", Some(&hash)))), "the hash says it where both have one");
+    assert!(!decide_is_asked_content(&asked, Some(11), Some(&version(&content_tag, Some(&other_hash)))), "another hash");
+    assert!(!decide_is_asked_content(&asked, Some(12), Some(&version(&content_tag, Some(&hash)))), "another size");
+    assert!(decide_is_asked_content(&asked, Some(11), Some(&version(&content_tag, None))), "no hash of the source's: the content tag");
+    assert!(!decide_is_asked_content(&asked, Some(11), Some(&version("another content tag", None))));
     assert!(decide_is_asked_content(&asked, Some(11), None), "a source that says no version: the size alone");
-    let without_marks = ContentVersion::Hashed { size: 11, mtime: 0, mtime_nsec: 0, hash: None, ctag: None };
-    assert!(decide_is_asked_content(&without_marks, Some(11), Some(&version("any", Some(hash)))), "a content told by neither is any content of its size");
+    let without_marks = ContentVersion::Hashed { size: 11, mtime: 0, mtime_nsec: 0, hash: None, content_tag: None };
+    assert!(decide_is_asked_content(&without_marks, Some(11), Some(&version("any", Some(&hash)))), "a content told by neither is any content of its size");
     // A size that was not told disagrees with nothing: the version tells, where one was told.
-    assert!(decide_is_asked_content(&asked, None, Some(&version(&ctag, Some(hash)))));
-    assert!(!decide_is_asked_content(&asked, None, Some(&version(&ctag, Some(other_hash)))));
-    assert!(!decide_is_asked_content(&asked, None, Some(&version("another cTag", None))));
+    assert!(decide_is_asked_content(&asked, None, Some(&version(&content_tag, Some(&hash)))));
+    assert!(!decide_is_asked_content(&asked, None, Some(&version(&content_tag, Some(&other_hash)))));
+    assert!(!decide_is_asked_content(&asked, None, Some(&version("another content tag", None))));
     assert!(decide_is_asked_content(&asked, None, None), "nothing was told: nothing disagrees");
     // A size of 0 that was told is a size like any other.
     assert!(!decide_is_asked_content(&asked, Some(0), None), "emptied in OneDrive, and no version said");
-    assert!(!decide_is_asked_content(&asked, Some(0), Some(&version(&ctag, Some(hash)))));
+    assert!(!decide_is_asked_content(&asked, Some(0), Some(&version(&content_tag, Some(&hash)))));
     let empty = ItemFixture::cloud_content_of(b"");
     assert!(decide_is_asked_content(&empty, Some(0), None), "an empty file is 0 bytes long");
     assert!(!decide_is_asked_content(&empty, Some(5), None));
@@ -455,7 +471,7 @@ fn the_file_is_synced_before_the_landing_job_is_queued() {
     // its name after a power loss has them too.
     let mark_of = |mark: &str| xattr::FileExt::get_xattr(&*running.file, mark).expect("the marks are read").map(|value| String::from_utf8_lossy(&value).into_owned());
     assert_eq!(mark_of(konedrive_fs::placeholder::XATTR_ITEM_ID).as_deref(), Some("report.txt"), "marked before the landing's job runs");
-    assert_eq!(mark_of(konedrive_fs::placeholder::XATTR_CTAG), Some(format!("c-{}", crate::fake_onedrive::qx(b"the report"))));
+    assert_eq!(mark_of(konedrive_fs::placeholder::XATTR_CONTENT_TAG), Some(format!("c-{}", crate::fake_onedrive::qx(b"the report"))));
     assert!(mark_of(konedrive_fs::placeholder::XATTR_STATE).is_some(), "the whole-copy state");
     assert_eq!(running.file.metadata().expect("its file").mtime(), crate::mount::item_fixture::CLOUD_MTIME, "the content's time");
     assert_eq!(fixture.read_disk_file("report.txt"), None, "the file has no name yet");
@@ -868,7 +884,7 @@ fn a_download_whose_landing_removed_what_it_named_starts_the_next_with_a_new_fil
     let source = HeldSource::open(&fixture);
     let (downloader, landing) = make_downloader_and_landing(&fixture, &source);
     // A listing's page comes between the link and the commit of the plan's landing:
-    // another eTag, the same content. The step's versions are the row's no more.
+    // another item tag, the same content. The step's versions are the row's no more.
     let listing = Arc::clone(&fixture);
     landing.run_before_commit(move || {
         listing.list_cloud_file("report.txt", b"the report");
@@ -1156,6 +1172,14 @@ impl ContentSource for CountedSource {
             Some(refusal) => Err(refusal()),
             None => self.inner.fetch(item_id, from, end).await,
         }
+    }
+
+    fn content_hasher(&self) -> Box<dyn konedrive_cloud::ContentHasher> {
+        Box::new(konedrive_onedrive::quickxor::QuickXor::new())
+    }
+
+    fn content_hasher_at(&self, offset: u64) -> Option<Box<dyn konedrive_cloud::ContentHasher>> {
+        Some(Box::new(konedrive_onedrive::quickxor::QuickXor::at(offset)))
     }
 }
 

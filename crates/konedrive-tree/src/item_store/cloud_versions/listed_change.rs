@@ -3,6 +3,7 @@
 //! say it. The decision is made here from what the listing says and from the rows it is
 //! about, which the entry finds first; nothing here reads or writes the store.
 
+use crate::model::{ItemTag};
 use std::ffi::OsString;
 
 use super::listing_under_way::LeftToReadAgain;
@@ -59,18 +60,18 @@ pub(super) struct ListedItem {
     pub(super) name: OsString,
     /// Of a file, and of nothing else.
     pub(super) content: Option<ContentVersion>,
-    pub(super) etag: Option<String>,
+    pub(super) item_tag: Option<ItemTag>,
     /// The MIME type of a file's content, when the listing gives one.
     pub(super) mime: Option<String>,
     pub(super) placement: Placement,
 }
 
-/// Whether what a page says `item` is — a version with the eTag `listed_etag` — may be
+/// Whether what a page says `item` is — a version with the item tag `listed_item_tag` — may be
 /// older than what the cloud confirmed of it: the row was stamped after the page's fetch
 /// began, and the page does not say what was confirmed. It says that when the cloud was
-/// confirmed to have the item and the page's eTag is the confirmed one.
-pub(super) fn is_listed_version_outdated(item: &Item, fetch_began_at_count: u64, listed_etag: Option<&str>) -> bool {
-    let is_what_was_confirmed = item.cloud.is_some() && listed_etag.is_some() && item.cloud_item_tag.as_deref() == listed_etag;
+/// confirmed to have the item and the page's item tag is the confirmed one.
+pub(super) fn is_listed_version_outdated(item: &Item, fetch_began_at_count: u64, listed_item_tag: Option<&ItemTag>) -> bool {
+    let is_what_was_confirmed = item.cloud.is_some() && listed_item_tag.is_some() && item.cloud_item_tag.as_ref() == listed_item_tag;
     item.confirmed_at_count > fetch_began_at_count && !is_what_was_confirmed
 }
 
@@ -119,7 +120,7 @@ pub(super) fn decide_listed_item(listed: &ListedItem, row: Option<&Item>, parent
     if row.is_some_and(|row| row.kind != listed.kind) {
         return Refused(ListedChangeRefusal::KindChanged);
     }
-    if row.is_some_and(|row| is_listed_version_outdated(row, fetch_began_at_count, listed.etag.as_deref())) {
+    if row.is_some_and(|row| is_listed_version_outdated(row, fetch_began_at_count, listed.item_tag.as_ref())) {
         return Outdated;
     }
     if parent_row.is_some_and(|parent| is_listed_parent_outdated(parent, fetch_began_at_count)) {

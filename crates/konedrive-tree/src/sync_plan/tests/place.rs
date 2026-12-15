@@ -85,7 +85,7 @@ fn an_item_both_sides_have_that_cannot_be_judged_yet_waits_for_the_listing_to_en
 // -- moved here, same in the cloud
 
 /// The scenarios `renamed_file_keeps_its_item`, `moved_file_keeps_its_item`,
-/// `renamed_and_moved_directory_keeps_its_items`. The guard is the eTag the step carries
+/// `renamed_and_moved_directory_keeps_its_items`. The guard is the item tag the step carries
 /// with the versions.
 #[test]
 fn a_move_made_here_is_sent() {
@@ -107,14 +107,14 @@ fn a_move_made_here_waits_for_its_directory_to_be_in_cloud() {
     assert_eq!(answer(&given, 2), Answer::Wait(WaitReason::AnotherItem(id(3))));
 }
 
-/// Moved here, its content changed in OneDrive: the move is sent with the fresh eTag,
+/// Moved here, its content changed in the cloud: the move is sent with the fresh item tag,
 /// which is the row's. The
 /// plan made after it takes the cloud's content.
 #[test]
 fn a_move_made_here_is_sent_when_cloud_changed_the_content() {
     let given = input(vec![with_content_in_cloud(moved_here(synced_file(2, ROOT, "a.txt"), ROOT, "b.txt"), hashed("theirs"))]);
     assert_eq!(answer(&given, 2), cloud_step(CloudStep::SendMove { item: versions(&given, 2), parent: reference("root"), name: "b.txt".into() }));
-    assert_eq!(versions(&given, 2).cloud_item_tag.as_deref(), Some("e-changed"));
+    assert_eq!(versions(&given, 2).cloud_item_tag.as_ref().map(|tag| tag.as_str()), Some("e-changed"));
 }
 
 // -- moved on both sides

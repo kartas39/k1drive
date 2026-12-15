@@ -181,7 +181,7 @@ fn remember_everything_of_a_shown_file(store: &mut TreeStore, file: LocalItemId)
     let expected = ItemMemory {
         unsent_since: stamp(store, file),
         upload_session: Some(new_file_session(store, file, "1")),
-        mismatched_item: Some(MismatchedItem::of_answer(reference("B"), Some("c-B"), None)),
+        mismatched_item: Some(MismatchedItem::of_answer(reference("B"), Some(&"c-B".into()), None)),
         temporary_name: Some(temporary_toward(store, file)),
         failed_tries: Some(FailedTries { count: 1, next_try_at: Some(60), last_failure: Reason::Refused(Some("no".to_owned())) }),
         space_refusal: Some(space_refusal(store, file, 5)),
@@ -705,7 +705,7 @@ fn a_session_is_kept_without_a_place_in_a_directory_that_went() {
 fn the_item_an_upload_left_is_kept_to_be_removed_when_its_files_row_goes() {
     let mut store = TreeStore::in_memory().unwrap();
     let (first, second, kept_file) = (make_file(&mut store, ROOT, "first"), make_file(&mut store, ROOT, "second"), make_file(&mut store, ROOT, "kept"));
-    let left = |id: &str| MismatchedItem::of_answer(reference(id), Some(&format!("c-{id}")), None);
+    let left = |id: &str| MismatchedItem::of_answer(reference(id), Some(&format!("c-{id}").into()), None);
     for (file, id) in [(first, "B1"), (second, "B2"), (kept_file, "B3")] {
         assert_eq!(store.step_memory().remember_mismatched_item(file, &left(id)).unwrap(), LeftToRemove);
     }

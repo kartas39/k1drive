@@ -1,17 +1,15 @@
-//! Who a drive is ([`CloudIdentity`]) and how full it is ([`Quota`]).
+//! Who a token signs in as ([`CloudIdentity`]) and how full its drive is ([`Quota`]).
 //!
 //! **State owned:** none; values the implementation makes of an answer.
 //!
 //! **Tested without the rest:** a quota state's word, read and written.
 // test: a_quota_state_is_read_from_its_word_and_an_unknown_one_is_not_said
 
-use crate::cloud_item::DriveId;
-
-/// Who a token reaches: the drive, the account's identity
-/// (`docs/design/accounts.md` §2), and the person's name and address where the service gives them.
+/// Who a token signs in as: the person's name and address, where the service gives them. The
+/// drive it reaches, the account's identity (`docs/design/accounts.md` §2), is read alone
+/// (`CloudDrive::read_drive_id`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloudIdentity {
-    pub drive_id: DriveId,
     /// Empty where the service gives none.
     pub display_name: String,
     /// The account's address; empty where the service gives none.

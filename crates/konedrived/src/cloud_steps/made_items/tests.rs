@@ -19,7 +19,7 @@ fn confirmed(folder: &StepsFolder, path: &str) -> ConfirmedItem {
         parent: ItemFixture::cloud_reference_of(""),
         name: answered.name.clone().into(),
         content: (!answered.folder).then(|| ItemFixture::cloud_content_of(&answered.content)),
-        etag: answered.etag,
+        item_tag: answered.item_tag.into(),
     }
 }
 
@@ -31,7 +31,7 @@ async fn a_new_item_whose_row_is_gone_is_removed_in_cloud() {
     let folder = StepsFolder::start(fixture).await;
     folder.graph.with(|cloud| {
         cloud.add_file("MADE", "R", "a.txt", b"a");
-        cloud.add(crate::fake_onedrive::FakeItem { id: "MADEDIR".into(), parent: Some("R".into()), name: "new".into(), folder: true, content: Vec::new(), hash: None, size: 0, etag: "e-d".into(), ctag: "c-d".into(), mtime: 0 });
+        cloud.add(crate::fake_onedrive::FakeItem { id: "MADEDIR".into(), parent: Some("R".into()), name: "new".into(), folder: true, content: Vec::new(), hash: None, size: 0, item_tag: "e-d".into(), content_tag: "c-d".into(), mtime: 0 });
     });
     let (made_file, made_directory) = (confirmed(&folder, "a.txt"), confirmed(&folder, "new"));
     folder.fixture.remove_here(file.local_item_id);
@@ -40,8 +40,8 @@ async fn a_new_item_whose_row_is_gone_is_removed_in_cloud() {
     assert_eq!(folder.made_items.follow_up_new_item(&file_versions, &made_file).await, RowsChangedFollowUp::MadeItemRemoved(made_file.item.clone()));
     assert_eq!(folder.made_items.follow_up_new_item(&directory_versions, &made_directory).await, RowsChangedFollowUp::MadeItemRemoved(made_directory.item.clone()));
     assert_eq!(folder.graph.with(|cloud| cloud.paths()), Vec::<String>::new());
-    // The file's removal is guarded by the eTag of the answer; a directory's has no guard.
-    assert_eq!(folder.graph.with(|cloud| cloud.guards.clone()), [("me/drive/items/MADE".to_owned(), made_file.etag.clone())]);
+    // The file's removal is guarded by the item tag of the answer; a directory's has no guard.
+    assert_eq!(folder.graph.with(|cloud| cloud.guards.clone()), [("me/drive/items/MADE".to_owned(), made_file.item_tag.as_str().to_owned())]);
 }
 
 #[tokio::test]

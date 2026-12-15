@@ -37,7 +37,7 @@ impl SyncService {
         let Some(up) = stopped.folder().up() else { return };
         let (root, source, tree_lock) = (up.record.root.clone(), up.record.kept.source.clone(), Arc::clone(&up.record.kept.tree_lock));
         let wanted = stopped.folder().wanted;
-        let (Some(me), Some(crate::account_folder::Cloud { drive, paths }), Some(source)) = (self.me.upgrade(), self.wiring.cloud.clone(), source) else {
+        let (Some(me), Some(crate::account_folder::Cloud { connection, paths }), Some(drive), Some(source)) = (self.me.upgrade(), self.wiring.cloud.clone(), self.drive().cloned(), source) else {
             let why = format!("{} shows OneDrive, but no drive is configured; it is not synced", root.path.display());
             return self.refuse_start(stopped, StartRefusal::Mount(why), &root);
         };
@@ -62,9 +62,12 @@ impl SyncService {
         let input = FolderStartInput {
             root: root.clone(),
             tree_db: paths.tree_db,
+            limits: Limits::of(&drive.capabilities()),
             drive,
+            reachability: Arc::clone(&self.reachability),
+            proxy: connection.proxy_changes(),
             recorded_drive,
-            // The drive the account's token was last seen to reach (`AccountSnapshot::live_drive`: `GET /me/drive` at a sign-in), none before the first sign-in: what a start falls back to when neither the store nor `config.toml` names a drive (`decide_check_drive`).
+            // The drive the account's token was last seen to reach (`AccountSnapshot::live_drive`: read from the cloud at a sign-in), none before the first sign-in: what a start falls back to when neither the store nor `config.toml` names a drive (`decide_check_drive`).
             account_drive: DriveId::new(snapshot.live_drive.clone()),
             drive_record: Some(drive_record),
             neighbours: Some(self.neighbours()),
@@ -78,7 +81,6 @@ impl SyncService {
             ignore: Arc::clone(&self.ignore),
             state: self.state.clone(),
             quota: self.quota(),
-            limits: Limits::default(),
             settings: PlanSettings::of(self.machine_name()),
             schedule: self.wiring.schedule.clone(),
             running: Arc::clone(&self.running),
@@ -296,7 +298,7 @@ impl SyncService {
     pub(super) fn nudge(&self) -> bool {
         match self.view().poll {
             Some(poll) => {
-                // The notification socket too: tried again at once when the network came back.
+                // The push channel too: tried again at once when the network came back.
                 poll.wake_live();
                 poll.refresh();
                 true

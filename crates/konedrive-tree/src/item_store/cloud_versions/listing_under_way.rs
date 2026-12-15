@@ -11,9 +11,10 @@
 //! full listing that was not begun cannot be taken as a listing of changes.
 //!
 //! One listing is under way at a time: one that begins gives up the one before. While a
-//! full listing is under way the store has no delta link, so no listing of changes can be
+//! full listing is under way the store has no change cursor, so no listing of changes can be
 //! begun beside it.
 
+use konedrive_cloud::{ChangeCursor, ChangePageEnd};
 use rusqlite::{Connection, Transaction};
 
 use super::confirmed_cloud_version::read_confirmation_count;
@@ -22,33 +23,33 @@ use crate::item_store::{refuse, ItemStore};
 use crate::{meta, TreeError};
 
 impl ItemStore<'_> {
-    /// A full listing begins: from now until a page with a
-    /// [`DeltaLink`](ListingLink::DeltaLink) ends it, what the pages say is all the cloud
+    /// A full listing begins: from now until a page that is
+    /// [`UpToDate`](ChangePageEnd::UpToDate) ends it, what the pages say is all the cloud
     /// has. The listing, with the id its pages are given with and the count of
     /// confirmations it begins at, which the caller gives with its first pages. A listing
-    /// that was under way is given up for this one, with the link to its next page: a page
-    /// of it that comes later is refused. The delta link is forgotten in the same
+    /// that was under way is given up for this one, with the cursor of its next page: a page
+    /// of it that comes later is refused. The change cursor is forgotten in the same
     /// transaction: while a full listing is under way the store has none.
     pub fn begin_full_listing(&mut self) -> Result<ListingUnderWay, TreeError> {
         self.write(|tx| ListingUnderWay::begin(tx, ListingKind::Full))
     }
 
-    /// A listing of changes begins: what is asked from the delta link the store has. The
+    /// A listing of changes begins: what is asked from the change cursor the store has. The
     /// listing, with the id its pages are given with and the count of confirmations it
     /// begins at. A listing of changes that was under way is given up for this one, with
-    /// the link to its next page: what was stopped is asked again from the delta link.
-    /// Refused when the store has no delta link, as it has none before the first full
+    /// the cursor of its next page: what was stopped is asked again from the change cursor.
+    /// Refused when the store has no change cursor, as it has none before the first full
     /// listing ended and while one is under way: a full listing is begun then.
     pub fn begin_delta_listing(&mut self) -> Result<ListingUnderWay, TreeError> {
         self.write(|tx| ListingUnderWay::begin(tx, ListingKind::Delta))
     }
 
     /// The listing the store was given the beginning of and not the end, each until a page
-    /// with a [`DeltaLink`](ListingLink::DeltaLink) leaves nothing to read again. `None`
+    /// that is [`UpToDate`](ChangePageEnd::UpToDate) leaves nothing to read again. `None`
     /// when none is under way. While one is, the rows may say the cloud does not have an
     /// item, or has it where the folder cannot show it, that a page still to come says
     /// otherwise of. A listing that was stopped goes on with the id found here only from
-    /// the next link the store kept of it: an id names one enumeration of the cloud, so a
+    /// the next page's cursor the store kept of it: an id names one enumeration of the cloud, so a
     /// full listing asked from the start is begun anew, with a new id.
     pub fn find_listing_under_way(&self) -> Result<Option<ListingUnderWay>, TreeError> {
         ListingUnderWay::find(&self.store.conn)
@@ -73,23 +74,13 @@ impl std::fmt::Display for ListingId {
     }
 }
 
-/// What follows a page of a listing, in Graph's own words.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ListingLink {
-    /// `@odata.nextLink`: the listing goes on, and its next page is asked from this link.
-    NextLink(String),
-    /// `@odata.deltaLink`: the listing ended, and the next listing of changes is asked from
-    /// this link.
-    DeltaLink(String),
-}
-
-/// Whether a listing says all the cloud has, or what changed since a delta link.
+/// Whether a listing says all the cloud has, or what changed since a change cursor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ListingKind {
     /// All the cloud has: begun with [`ItemStore::begin_full_listing`]. What it does not see
     /// is gone.
     Full,
-    /// What changed since the delta link the store had: begun with
+    /// What changed since the change cursor the store had: begun with
     /// [`ItemStore::begin_delta_listing`].
     Delta,
 }
@@ -103,24 +94,24 @@ pub struct ListingUnderWay {
     pub kind: ListingKind,
     /// The count of confirmations the listing began at.
     pub began_at_count: u64,
-    /// The link its next page is asked from, as the last page that left nothing to read
+    /// The cursor its next page is asked from, as the last page that left nothing to read
     /// again gave it; `None` before the first such page.
-    pub next_link: Option<String>,
+    pub next_page: Option<ChangeCursor>,
 }
 
-/// What becomes of the link that followed a page, and of the listing, once the page's
+/// What becomes of the cursor that followed a page, and of the listing, once the page's
 /// changes are written ([`decide_page_end`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum PageEnd {
-    /// Something is left to be read again: no link is written and the listing has not
-    /// ended. It goes on from the link the store had.
-    LinkNotWritten,
-    /// The listing goes on: the link to its next page is written.
-    NextLinkWritten,
+    /// Something is left to be read again: no cursor is written and the listing has not
+    /// ended. It goes on from the cursor the store had.
+    CursorNotWritten,
+    /// The listing goes on: the cursor of its next page is written.
+    NextPageWritten,
     /// The last page of a full listing left nothing to read again: the listing takes what
     /// it did not see, and what ends the page is decided again from what that left.
     FullListingSweeps,
-    /// The listing ends: its delta link is written, and nothing is under way.
+    /// The listing ends: its change cursor is written, and nothing is under way.
     ListingEnds,
 }
 
@@ -140,17 +131,17 @@ pub(super) enum LeftToReadAgain {
     Something,
 }
 
-/// What ends a page of a listing of `kind` that was followed by `link`. The first that
-/// holds: while something is left to be read again no link is written, whatever the link;
-/// a link to a next page is written; a full listing's last page sweeps before it ends; a
-/// listing ends.
-pub(super) fn decide_page_end(kind: ListingKind, link: &ListingLink, written: PageProgress, left: LeftToReadAgain) -> PageEnd {
-    match (left, link, kind, written) {
-        (LeftToReadAgain::Something, _, _, _) => PageEnd::LinkNotWritten,
-        (LeftToReadAgain::Nothing, ListingLink::NextLink(_), _, _) => PageEnd::NextLinkWritten,
-        (LeftToReadAgain::Nothing, ListingLink::DeltaLink(_), ListingKind::Full, PageProgress::Changes) => PageEnd::FullListingSweeps,
-        (LeftToReadAgain::Nothing, ListingLink::DeltaLink(_), ListingKind::Full, PageProgress::ChangesAndSweep) => PageEnd::ListingEnds,
-        (LeftToReadAgain::Nothing, ListingLink::DeltaLink(_), ListingKind::Delta, _) => PageEnd::ListingEnds,
+/// What ends a page of a listing of `kind` that was followed by `page_end`. The first that
+/// holds: while something is left to be read again no cursor is written, whatever the
+/// cursor; the cursor of a next page is written; a full listing's last page sweeps before
+/// it ends; a listing ends.
+pub(super) fn decide_page_end(kind: ListingKind, page_end: &ChangePageEnd, written: PageProgress, left: LeftToReadAgain) -> PageEnd {
+    match (left, page_end, kind, written) {
+        (LeftToReadAgain::Something, _, _, _) => PageEnd::CursorNotWritten,
+        (LeftToReadAgain::Nothing, ChangePageEnd::NextPage(_), _, _) => PageEnd::NextPageWritten,
+        (LeftToReadAgain::Nothing, ChangePageEnd::UpToDate(_), ListingKind::Full, PageProgress::Changes) => PageEnd::FullListingSweeps,
+        (LeftToReadAgain::Nothing, ChangePageEnd::UpToDate(_), ListingKind::Full, PageProgress::ChangesAndSweep) => PageEnd::ListingEnds,
+        (LeftToReadAgain::Nothing, ChangePageEnd::UpToDate(_), ListingKind::Delta, _) => PageEnd::ListingEnds,
     }
 }
 
@@ -165,13 +156,14 @@ impl ListingUnderWay {
     pub(in crate::item_store) fn find(conn: &Connection) -> Result<Option<Self>, TreeError> {
         let Some(id) = meta::get(conn, meta::LISTING_UNDER_WAY)?.and_then(|id| id.parse().ok()) else { return Ok(None) };
         let kind = if meta::get(conn, meta::FULL_LISTING_UNDER_WAY)?.is_some() { ListingKind::Full } else { ListingKind::Delta };
-        Ok(Some(Self { id: ListingId(id), kind, began_at_count: read_count(conn, meta::LISTING_BEGAN_AT_COUNT)?, next_link: meta::get(conn, meta::LISTING_NEXT_PAGE)? }))
+        Ok(Some(Self { id: ListingId(id), kind, began_at_count: read_count(conn, meta::LISTING_BEGAN_AT_COUNT)?, next_page: meta::get(conn, meta::LISTING_NEXT_PAGE)?.map(ChangeCursor::new) }))
     }
 
     /// A listing of `kind` begins, at the count of confirmations the store has reached,
     /// with the next id; the one that was under way is given up. A full listing forgets
-    /// the delta link, and takes away the request for one (`full_listing_request`). Refused, with nothing written, for a listing of changes in a store
-    /// that has no delta link.
+    /// the change cursor, and takes away the request for one (`full_listing_request`).
+    /// Refused, with nothing written, for a listing of changes in a store that has no
+    /// change cursor.
     pub(super) fn begin(tx: &Transaction<'_>, kind: ListingKind) -> Result<Self, TreeError> {
         match kind {
             ListingKind::Full => {
@@ -180,11 +172,11 @@ impl ListingUnderWay {
                 forget_full_listing_request(tx)?;
             }
             ListingKind::Delta if meta::get(tx, meta::CHANGE_CURSOR)?.is_none() => {
-                return Err(refuse("the store has no delta link to ask a listing of changes from: a full listing is begun".to_owned()));
+                return Err(refuse("the store has no change cursor to ask a listing of changes from: a full listing is begun".to_owned()));
             }
             ListingKind::Delta => {}
         }
-        let listing = Self { id: ListingId(read_count(tx, meta::LISTING_COUNT)? + 1), kind, began_at_count: read_confirmation_count(tx)?, next_link: None };
+        let listing = Self { id: ListingId(read_count(tx, meta::LISTING_COUNT)? + 1), kind, began_at_count: read_confirmation_count(tx)?, next_page: None };
         meta::set(tx, meta::LISTING_COUNT, Some(&listing.id.to_string()))?;
         meta::set(tx, meta::LISTING_UNDER_WAY, Some(&listing.id.to_string()))?;
         meta::set(tx, meta::FULL_LISTING_UNDER_WAY, (kind == ListingKind::Full).then_some("1"))?;
@@ -226,19 +218,20 @@ impl ListingUnderWay {
     pub(super) fn binding_alone_left_after_count(&self, end: PageEnd) -> u64 {
         match end {
             PageEnd::ListingEnds => self.began_at_count,
-            PageEnd::LinkNotWritten | PageEnd::NextLinkWritten | PageEnd::FullListingSweeps => 0,
+            PageEnd::CursorNotWritten | PageEnd::NextPageWritten | PageEnd::FullListingSweeps => 0,
         }
     }
 
-    /// Writes what `end` says becomes of `link` and of the listing: nothing; the link to
-    /// its next page; or the delta link, with which nothing is under way any more.
-    pub(super) fn write_page_end(&self, tx: &Transaction<'_>, end: PageEnd, link: &ListingLink) -> Result<(), TreeError> {
-        let (ListingLink::NextLink(text) | ListingLink::DeltaLink(text)) = link;
+    /// Writes what `end` says becomes of `page_end` and of the listing: nothing; the
+    /// cursor of its next page; or the change cursor, with which nothing is under way any
+    /// more.
+    pub(super) fn write_page_end(&self, tx: &Transaction<'_>, end: PageEnd, page_end: &ChangePageEnd) -> Result<(), TreeError> {
+        let (ChangePageEnd::NextPage(cursor) | ChangePageEnd::UpToDate(cursor)) = page_end;
         match end {
-            PageEnd::LinkNotWritten | PageEnd::FullListingSweeps => {}
-            PageEnd::NextLinkWritten => meta::set(tx, meta::LISTING_NEXT_PAGE, Some(text))?,
+            PageEnd::CursorNotWritten | PageEnd::FullListingSweeps => {}
+            PageEnd::NextPageWritten => meta::set(tx, meta::LISTING_NEXT_PAGE, Some(cursor.as_str()))?,
             PageEnd::ListingEnds => {
-                meta::set(tx, meta::CHANGE_CURSOR, Some(text))?;
+                meta::set(tx, meta::CHANGE_CURSOR, Some(cursor.as_str()))?;
                 for key in [meta::LISTING_UNDER_WAY, meta::FULL_LISTING_UNDER_WAY, meta::LISTING_BEGAN_AT_COUNT, meta::LISTING_NEXT_PAGE] {
                     meta::set(tx, key, None)?;
                 }

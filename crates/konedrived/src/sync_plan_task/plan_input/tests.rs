@@ -20,7 +20,7 @@ fn facts() -> DaemonFacts {
 }
 
 fn plan(fixture: &ItemFixture, facts: DaemonFacts) -> PlannedRound {
-    fixture.read_rows(move |items| plan_round(items, &facts))
+    fixture.read_rows(move |items| plan_round(items, &facts, crate::fake_onedrive::unreached_drive().as_ref()))
 }
 
 /// The cloud refuses `item` for good as it is.

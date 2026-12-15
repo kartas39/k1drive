@@ -179,7 +179,7 @@ fn review_2_m1_a_twin_saved_by_rename() {
         f.file_of_drive("shared/h.txt", "d2", "X", true);
         assert_eq!(found(&f.check()), [(DiskFinding::NothingChanged, 3)]);
         let expected = if marks_alone_taken_off {
-            for mark in [konedrive_fs::placeholder::XATTR_ITEM_ID, konedrive_fs::placeholder::XATTR_STATE, konedrive_fs::placeholder::XATTR_CTAG] {
+            for mark in [konedrive_fs::placeholder::XATTR_ITEM_ID, konedrive_fs::placeholder::XATTR_STATE, konedrive_fs::placeholder::XATTR_CONTENT_TAG] {
                 xattr::remove(f.disk("l.bin"), mark).unwrap();
             }
             vec![(DiskFinding::NothingChanged, 3)]
@@ -309,7 +309,7 @@ fn review_3_m2_two_items_on_one_file() {
     let b = f.copy("docs/b.txt", b"bbb", "B");
     fs::remove_file(f.disk("docs/b.txt")).unwrap();
     f.link("docs/a.txt", "docs/b.txt");
-    assert_eq!(check_removing_and_moving_nothing_of_cloud(&mut f), [(DiskFinding::NothingChanged, 7)], "of the size and time of both rows; the cTag mark of a file with two names is not asked");
+    assert_eq!(check_removing_and_moving_nothing_of_cloud(&mut f), [(DiskFinding::NothingChanged, 7)], "of the size and time of both rows; the content tag mark of a file with two names is not asked");
     for _ in 0..4 {
         f.assert_settled();
     }

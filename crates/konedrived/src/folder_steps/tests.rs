@@ -2,12 +2,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use konedrive_tree::{make_temporary_name, Change, Kind, ListingLink, CloudItemReference, Placement, Row};
+use konedrive_tree::{make_temporary_name, ChangeCursor, ChangePageEnd, CloudItemReference};
 
 use super::*;
 use crate::sync_parts::running_steps::{RunningStep, StepClass, WithdrawalCause};
 use crate::mount::{DownloadKey, ItemDownloadLanding};
-use crate::mount::item_fixture::{DiskMarksRead, ItemFixture, CLOUD_MTIME, ROOT_CLOUD_ID};
+use crate::mount::item_fixture::{listed_root_file, DiskMarksRead, ItemFixture};
 use crate::status::report::Report;
 
 /// The races' test (`docs/design/sync.md` §10): the steps against a program's writes and renames.
@@ -189,13 +189,13 @@ fn run_in_halves(fixture: &ItemFixture, steps: &Arc<FolderSteps>, step: &FolderS
 }
 
 /// What a listing's page does to the row of `item` between a step's disk and its commit:
-/// OneDrive says the item again, with another eTag. Made here, to be written inside the
+/// The cloud says the item again, with another item tag. Made here, to be written inside the
 /// step's job.
 fn make_crossing_page(fixture: &ItemFixture, item: LocalItemId) -> impl FnOnce() -> Option<()> + Send + 'static {
     let row = fixture.find_item(item).expect("the row");
     let binding = row.cloud_item.clone().unwrap_or_else(|| CloudItemReference { drive_id: fixture.drive_id(), item_id: konedrive_tree::CloudItemId::new("never-listed") });
     let store = fixture.store.clone();
-    let listed = Row { id: binding.item_id.as_str().into(), parent_id: Some(ROOT_CLOUD_ID.into()), name: "listed again.txt".into(), kind: Kind::File, size: 3, mtime: CLOUD_MTIME, etag: Some("e-crossing".into()), ctag: Some("c-crossing".into()), quickxor: None, mime: None, placement: Placement::Placed };
+    let listed = listed_root_file(binding.item_id.as_str(), "listed again.txt", 3, "c-crossing", "e-crossing");
     let is_bound = row.cloud_item.is_some();
     move || {
         store
@@ -205,7 +205,7 @@ fn make_crossing_page(fixture: &ItemFixture, item: LocalItemId) -> impl FnOnce()
                     return store.item_store().apply(&konedrive_tree::LocalVersionChange::OpenedForWriting { item }).map(|_| ());
                 }
                 let began = store.item_store().begin_delta_listing()?;
-                store.item_store().write_listed_changes(began.id, &[Change::Upsert(listed)], began.began_at_count, &ListingLink::DeltaLink("link-crossing".into())).map(|_| ())
+                store.item_store().write_listed_changes(began.id, &[listed], began.began_at_count, &ChangePageEnd::UpToDate(ChangeCursor::new("link-crossing"))).map(|_| ())
             })
             .expect("the rows are crossed");
         Some(())
@@ -278,7 +278,7 @@ fn each_case_changes_the_disk_and_the_rows_as_its_line_of_the_table_says() {
             }
         }
         if case == Case::MoveItem || case == Case::MoveToTemporaryName {
-            assert_eq!(fixture.read_disk_marks("docs"), DiskMarksRead { cloud_item_id: Some("docs".into()), is_whole: false, ctag: None }, "{case:?}: the directory above was made and marked");
+            assert_eq!(fixture.read_disk_marks("docs"), DiskMarksRead { cloud_item_id: Some("docs".into()), is_whole: false, content_tag: None }, "{case:?}: the directory above was made and marked");
         }
         assert!(disk.keys().all(|path| !path.starts_with(".konedrive-aside")), "{case:?}: nothing is left set aside: {disk:?}");
         assert_eq!(count_records(&fixture), 0, "{case:?}: the commit took the record");
@@ -305,7 +305,7 @@ fn a_step_planned_from_other_versions_than_the_rows_touches_nothing() {
     for case in CASES {
         let fixture = ItemFixture::new();
         let step = make_case(&fixture, case);
-        let outdated = |item: &ItemVersions| ItemVersions { cloud_item_tag: Some("an eTag the row never had".into()), ..item.clone() };
+        let outdated = |item: &ItemVersions| ItemVersions { cloud_item_tag: Some("an item tag the row never had".into()), ..item.clone() };
         let step = match step {
             FolderStep::MoveItem { item } => FolderStep::MoveItem { item: outdated(&item) },
             FolderStep::TakeMoveBack { item } => FolderStep::TakeMoveBack { item: outdated(&item) },
@@ -543,7 +543,7 @@ fn the_items_of_several_show_steps_are_committed_in_one_job_each_by_its_own_vers
     let deep = fixture.list_cloud_directory("docs/deep");
     let ignored = fixture.list_cloud_file("notes.tmp", b"notes");
     let outdated = fixture.list_cloud_file("outdated.txt", b"outdated");
-    let outdated_versions = ItemVersions { cloud_item_tag: Some("an eTag the row never had".into()), ..ItemVersions::of(&outdated) };
+    let outdated_versions = ItemVersions { cloud_item_tag: Some("an item tag the row never had".into()), ..ItemVersions::of(&outdated) };
     let steps = make_steps(&fixture);
     // What is in a directory is given before the directory.
     let items = vec![ItemVersions::of(&inside), outdated_versions, ItemVersions::of(&deep), ItemVersions::of(&directory), ItemVersions::of(&ignored)];
@@ -580,7 +580,7 @@ fn a_pinned_files_content_is_downloaded_as_the_plans_step() {
 
     // Planned from other versions: nothing lands.
     let other = fixture.show_cloud_file("other.txt", b"other");
-    let outdated = ItemVersions { cloud_item_tag: Some("an eTag the row never had".into()), ..ItemVersions::of(&other) };
+    let outdated = ItemVersions { cloud_item_tag: Some("an item tag the row never had".into()), ..ItemVersions::of(&other) };
     assert_eq!(run(&fixture, &steps, FolderStep::DownloadContent { item: outdated }), rows_changed());
     assert_eq!(fixture.read_disk_file("other.txt"), None);
 

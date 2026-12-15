@@ -198,8 +198,12 @@ pub struct AccountConfig {
     pub mode: Mode,
     #[serde(default)]
     pub(crate) origin: Origin,
-    /// The Graph drive id: the account's identity, recorded at its first sign-in or its
-    /// first `GET /me/drive`, and never changed. `None` until then.
+    /// The cloud service the account is of; absent reads as the cloud, and it is written
+    /// from the next write on.
+    #[serde(default)]
+    pub(crate) service: crate::cloud_service::CloudService,
+    /// The cloud's drive id: the account's identity, recorded at its first sign-in or its
+    /// first read of which drive the token reaches, and never changed. `None` until then.
     #[serde(default, deserialize_with = "drive_or_none", skip_serializing_if = "Option::is_none")]
     pub drive_id: Option<DriveId>,
     /// The Microsoft account's email as its last sign-in found it: the `login_hint` of a
@@ -232,10 +236,10 @@ pub struct AccountConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) ignore: Option<Vec<String>>,
     /// The name a conflict copy carries (`docs/design/writes.md` §5); empty for the host's
-    /// (`local::names::default_machine_name`).
+    /// (`local::machine_name::default_machine_name`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) machine_name: String,
-    /// Whether Graph's thumbnails of the account's images, videos and documents are fetched;
+    /// Whether the cloud's thumbnails of the account's images, videos and documents are fetched;
     /// `None` for yes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) thumbnails: Option<bool>,
@@ -275,6 +279,7 @@ impl AccountConfig {
             label: label.into(),
             mode: Mode::ReadOnly,
             origin,
+            service: crate::cloud_service::CloudService::OneDrive,
             drive_id: None,
             login_hint: String::new(),
             client_id: String::new(),

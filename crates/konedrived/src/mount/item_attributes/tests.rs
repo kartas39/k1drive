@@ -7,7 +7,7 @@ use super::*;
 const MOUNT_STARTED_AT: i64 = 1_700_000_000;
 
 fn content(size: u64, mtime: i64, mtime_nsec: u32) -> ContentVersion {
-    ContentVersion::Hashed { size, mtime, mtime_nsec, hash: None, ctag: Some("c1".into()) }
+    ContentVersion::Hashed { size, mtime, mtime_nsec, hash: None, content_tag: Some("c1".into()) }
 }
 
 /// A row the folder shows as `kind`, with `content`.

@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
-use konedrive_fs::placeholder::{self, State, XATTR_CTAG, XATTR_ITEM_ID, XATTR_STATE};
+use konedrive_fs::placeholder::{self, State, XATTR_CONTENT_TAG, XATTR_ITEM_ID, XATTR_STATE};
 
 use super::BackingDirectory;
 
@@ -87,21 +87,21 @@ impl BackingDirectory {
         xattr::set(&path, XATTR_STATE, State::Hydrated.as_str().as_bytes())
     }
 
-    /// The cTag the file at `rel` is marked with: the version of the OneDrive file its
+    /// The content tag the file at `rel` is marked with: the version of the cloud file its
     /// downloaded copy holds. Only an attribute that is not there is no mark; whatever else
     /// the filesystem answers is an error.
-    pub(in crate::mount) fn read_ctag_mark(&self, rel: &Path) -> io::Result<Option<String>> {
-        Ok(xattr::get(self.resolve_path(rel), XATTR_CTAG)?.map(|ctag| String::from_utf8_lossy(&ctag).into_owned()))
+    pub(in crate::mount) fn read_content_tag_mark(&self, rel: &Path) -> io::Result<Option<String>> {
+        Ok(xattr::get(self.resolve_path(rel), XATTR_CONTENT_TAG)?.map(|content_tag| String::from_utf8_lossy(&content_tag).into_owned()))
     }
 
     /// Takes off the entry at `rel` the marks that say which item of the cloud it is and
-    /// which content of it: the OneDrive id first, then the state and the cTag. It is the
+    /// which content of it: the cloud id first, then the state and the content tag. It is the
     /// user's own from here on. What else konedrive keeps on it stays, its pin among it.
     /// Also off a downloaded copy, which has no write bit: the bit is lifted for the call.
     pub(in crate::mount) fn remove_cloud_marks(&self, rel: &Path) -> io::Result<()> {
         let entry = File::open(self.resolve_path(rel))?;
         placeholder::with_owner_write(&entry, || {
-            for mark in [XATTR_ITEM_ID, XATTR_STATE, XATTR_CTAG] {
+            for mark in [XATTR_ITEM_ID, XATTR_STATE, XATTR_CONTENT_TAG] {
                 match xattr::FileExt::remove_xattr(&entry, mark) {
                     Ok(()) => {}
                     Err(e) if e.raw_os_error() == Some(libc::ENODATA) => {}

@@ -1,4 +1,4 @@
-//! The runner of the steps towards OneDrive over the fixture and the fake OneDrive, and
+//! The runner of the steps towards the cloud over the fixture and the fake OneDrive, and
 //! what the tests of its parts are staged with ([`StepsFolder`]).
 
 use std::sync::atomic::Ordering;
@@ -16,7 +16,7 @@ use crate::fake_onedrive::{qx, FakeGraph};
 use crate::mount::item_fixture::{ItemFixture, DRIVE_ID};
 use crate::sync_plan_task::step_choice::describe_running_step;
 
-/// A folder with no mount, a fake OneDrive that has what the rows say OneDrive has, and
+/// A folder with no mount, a fake OneDrive that has what the rows say the cloud has, and
 /// every part of the steps towards the cloud made over them as the folder's start makes
 /// them. The first listing has ended: nothing holds the sending.
 pub(in crate::cloud_steps) struct StepsFolder {
@@ -38,8 +38,8 @@ impl StepsFolder {
         // The fake answers items of the store's own drive.
         graph.with(|cloud| cloud.drive_id = Some(DRIVE_ID.to_owned()));
         fixture.sending_holds.set_listing_ended();
-        let access = fixture.graph_access(&graph);
-        let pool = Arc::clone(access.drive.pool());
+        let access = fixture.cloud_access(&graph);
+        let pool = Arc::clone(&access.pool);
         let lost_answers = LostAnswers::new(access.clone(), Arc::clone(&fixture.tree_lock));
         let cancellations = SessionCancellations::new(access.clone(), lost_answers.clone(), Arc::clone(&fixture.running_steps));
         let made_items = MadeItems::new(access.clone());
@@ -261,33 +261,33 @@ async fn each_written_step_answers_its_event_with_the_path_of_its_commit() {
 }
 
 #[tokio::test]
-async fn a_request_is_guarded_by_the_etag_planned_from_else_the_synced_ctag_and_a_content_by_its_ctag() {
+async fn a_request_is_guarded_by_the_item_tag_planned_from_else_the_synced_content_tag_and_a_content_by_its_content_tag() {
     for staged in [StagedStep::SendMove, StagedStep::SendFileRemoval] {
         let (folder, step) = stage(staged).await;
-        let etag = step.item().cloud_item_tag.clone().expect("a listed item has an eTag");
+        let item_tag = step.item().cloud_item_tag.as_ref().expect("a listed item has an item tag").as_str().to_owned();
         folder.run(step).await;
         let guards = folder.graph.with(|cloud| cloud.guards.clone());
-        assert_eq!(guards.first().map(|(_, tag)| tag.clone()), Some(etag), "{staged:?}: {guards:?}");
+        assert_eq!(guards.first().map(|(_, tag)| tag.clone()), Some(item_tag), "{staged:?}: {guards:?}");
     }
-    // A content sent into the item: the cTag of the content OneDrive has, which a rename does not raise.
+    // A content sent into the item: the content tag of the content the cloud has, which a rename does not raise.
     let (folder, step) = stage(StagedStep::SendEmptyContent).await;
-    let ctag = match step.item().cloud.as_ref().and_then(|cloud| cloud.content.as_ref()) {
-        Some(konedrive_tree::ContentVersion::Hashed { ctag: Some(ctag), .. }) => ctag.clone(),
-        other => panic!("OneDrive's content with a cTag: {other:?}"),
+    let content_tag = match step.item().cloud.as_ref().and_then(|cloud| cloud.content.as_ref()) {
+        Some(konedrive_tree::ContentVersion::Hashed { content_tag: Some(content_tag), .. }) => content_tag.as_str().to_owned(),
+        other => panic!("OneDrive's content with a content tag: {other:?}"),
     };
     folder.run(step).await;
     let guards = folder.graph.with(|cloud| cloud.guards.clone());
-    assert_eq!(guards.first(), Some(&("me/drive/items/a.txt/content".to_owned(), ctag)), "{guards:?}");
-    // No eTag is known: the cTag of the content the two sides agreed on guards.
+    assert_eq!(guards.first(), Some(&("me/drive/items/a.txt/content".to_owned(), content_tag)), "{guards:?}");
+    // No item tag is known: the content tag of the content the two sides agreed on guards.
     let (folder, step) = stage(StagedStep::SendFileRemoval).await;
     let CloudStep::SendFileRemoval { mut item } = step else { unreachable!() };
     item.cloud_item_tag = None;
-    let ctag = match &item.synced_content {
-        Some(konedrive_tree::ContentVersion::Hashed { ctag: Some(ctag), .. }) => ctag.clone(),
-        other => panic!("a synced content with a cTag: {other:?}"),
+    let content_tag = match &item.synced_content {
+        Some(konedrive_tree::ContentVersion::Hashed { content_tag: Some(content_tag), .. }) => content_tag.as_str().to_owned(),
+        other => panic!("a synced content with a content tag: {other:?}"),
     };
     folder.steps.run(CloudStep::SendFileRemoval { item }).await;
-    assert_eq!(folder.graph.with(|cloud| cloud.guards.clone()), [("me/drive/items/a.txt".to_owned(), ctag)]);
+    assert_eq!(folder.graph.with(|cloud| cloud.guards.clone()), [("me/drive/items/a.txt".to_owned(), content_tag)]);
     // Neither: nothing is sent.
     let (folder, step) = stage(StagedStep::SendFileRemoval).await;
     let CloudStep::SendFileRemoval { mut item } = step else { unreachable!() };
@@ -435,8 +435,8 @@ async fn a_record_whose_request_never_left_goes_and_the_step_is_sent_again() {
         let (folder, step) = stage(staged).await;
         let request = match &step {
             CloudStep::MakeDirectory { parent, name, .. } => RecordedRequest::MakeDirectory { parent: parent.clone(), name: name.clone() },
-            CloudStep::SendNewFile { parent, name, .. } => RecordedRequest::SendNewFile { parent: parent.clone(), name: name.clone(), sent_hash: qx(b"") },
-            CloudStep::SendContent { .. } => RecordedRequest::SendContent { sent_hash: qx(b"") },
+            CloudStep::SendNewFile { parent, name, .. } => RecordedRequest::SendNewFile { parent: parent.clone(), name: name.clone(), sent_hash: qx(b"").into() },
+            CloudStep::SendContent { .. } => RecordedRequest::SendContent { sent_hash: qx(b"").into() },
             CloudStep::SendMove { parent, name, .. } => RecordedRequest::SendMove { parent: parent.clone(), name: name.clone() },
             CloudStep::SendFileRemoval { .. } => RecordedRequest::SendFileRemoval,
             CloudStep::SendDirectoryRemoval { .. } => RecordedRequest::SendDirectoryRemoval,
@@ -505,7 +505,7 @@ async fn a_temporary_name_is_remembered_before_the_request_of_a_new_item_and_of_
 async fn a_directory_of_the_name_that_no_row_is_bound_to_is_adopted_only_when_it_is_empty() {
     // The step's own earlier request made it: empty, and no row is bound to it.
     let (folder, step) = stage(StagedStep::MakeDirectory).await;
-    folder.graph.with(|cloud| cloud.add(crate::fake_onedrive::FakeItem { id: "EARLIER".into(), parent: Some("R".into()), name: "new".into(), folder: true, content: Vec::new(), hash: None, size: 0, etag: "e-x".into(), ctag: "c-x".into(), mtime: 0 }));
+    folder.graph.with(|cloud| cloud.add(crate::fake_onedrive::FakeItem { id: "EARLIER".into(), parent: Some("R".into()), name: "new".into(), folder: true, content: Vec::new(), hash: None, size: 0, item_tag: "e-x".into(), content_tag: "c-x".into(), mtime: 0 }));
     let outcome = folder.run(step.clone()).await;
     assert!(matches!(outcome, StepOutcome::Written { .. }), "{outcome:?}");
     assert_eq!(folder.fixture.find_item(step.item().local_item_id).and_then(|row| row.cloud_item), Some(ItemFixture::cloud_reference_of("EARLIER")));
@@ -513,7 +513,7 @@ async fn a_directory_of_the_name_that_no_row_is_bound_to_is_adopted_only_when_it
     // Another client's directory of the same name, with a file in it no row knows.
     let (folder, step) = stage(StagedStep::MakeDirectory).await;
     folder.graph.with(|cloud| {
-        cloud.add(crate::fake_onedrive::FakeItem { id: "THEIRS".into(), parent: Some("R".into()), name: "New".into(), folder: true, content: Vec::new(), hash: None, size: 0, etag: "e-x".into(), ctag: "c-x".into(), mtime: 0 });
+        cloud.add(crate::fake_onedrive::FakeItem { id: "THEIRS".into(), parent: Some("R".into()), name: "New".into(), folder: true, content: Vec::new(), hash: None, size: 0, item_tag: "e-x".into(), content_tag: "c-x".into(), mtime: 0 });
         cloud.add_file("THEIRS!f", "THEIRS", "f.txt", b"theirs");
     });
     let place = step.item().local.as_ref().and_then(|local| local.place.clone()).expect("a local place");
@@ -535,7 +535,7 @@ async fn a_move_whose_name_is_taken_answers_the_holder_as_cloud_spells_it() {
 #[tokio::test]
 async fn a_step_replayed_after_a_death_between_its_request_and_its_commit_adopts_what_it_finds() {
     let (folder, step) = stage(StagedStep::SendMove).await;
-    // The earlier request: the item is at the place sent, under another eTag than the step was planned from.
+    // The earlier request: the item is at the place sent, under another item tag than the step was planned from.
     folder.graph.with(|cloud| cloud.rename("a.txt", "R", "b.txt"));
     let outcome = folder.run(step.clone()).await;
     assert!(matches!(outcome, StepOutcome::Written { .. }), "{outcome:?}");
@@ -588,7 +588,7 @@ async fn a_commit_that_finds_the_rows_changed_otherwise_asks_for_a_cycle() {
     let (folder, step) = stage(StagedStep::SendMove).await;
     // A listing wrote another version of the item while the step was planned: the commit finds the rows changed.
     folder.fixture.list_cloud_file("a.txt", b"changed in OneDrive");
-    // The fake still has the eTag the step was planned from: the request goes through.
+    // The fake still has the item tag the step was planned from: the request goes through.
     assert_eq!(folder.run(step).await, StepOutcome::RowsChanged(RowsChangedFollowUp::CycleWanted));
     assert_eq!((folder.cloud_paths(), folder.records()), (vec!["b.txt".to_owned()], vec![]));
 }

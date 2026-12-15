@@ -1,6 +1,6 @@
 //! The stand-in for the runners of steps: each step is one job of the store's thread that
 //! answers the request as the cloud would from what the rows say the cloud has, and commits
-//! by the step's own commit. Nothing is asked of Graph and nothing is changed on disk: a
+//! by the step's own commit. Nothing is asked of the cloud and nothing is changed on disk: a
 //! `DownloadContent` it ran leaves a row that says on disk over no file.
 //!
 //! It is the daemon's own writing of what `konedrive-tree`'s convergence test runs its
@@ -25,10 +25,10 @@ use crate::sync_plan_task::step_runners::StepRunners;
 /// What tells one content from another in the stand-in's answers: the hash the cloud gave,
 /// and for a content changed here the hash its bytes are taken to have, made of its size
 /// and its time.
-pub(crate) fn make_stand_in_hash(content: &ContentVersion) -> String {
+pub(crate) fn make_stand_in_hash(content: &ContentVersion) -> konedrive_tree::ContentHash {
     match content {
         ContentVersion::Hashed { hash: Some(hash), .. } => hash.clone(),
-        ContentVersion::Hashed { size, mtime, .. } | ContentVersion::ChangedHere { size, mtime, .. } => format!("h{size}-{mtime}"),
+        ContentVersion::Hashed { size, mtime, .. } | ContentVersion::ChangedHere { size, mtime, .. } => format!("h{size}-{mtime}").into(),
     }
 }
 
@@ -55,7 +55,7 @@ pub(super) struct StepStandIn {
     store: Store,
     tree_lock: Arc<tokio::sync::Mutex<()>>,
     upload_rules: Arc<UploadRules>,
-    /// How many answers OneDrive gave: what a new id and a fresh eTag are made of.
+    /// How many answers the cloud gave: what a new id and a fresh item tag are made of.
     answer_count: Arc<AtomicU64>,
 }
 
@@ -78,7 +78,7 @@ impl Answers {
     fn confirm_content(local: Option<&ItemVersion>) -> Option<ContentVersion> {
         let content = local?.content.as_ref()?;
         let hash = make_stand_in_hash(content);
-        Some(ContentVersion::Hashed { size: content.size(), mtime: content.mtime().0, mtime_nsec: 0, ctag: Some(format!("c-{hash}")), hash: Some(hash) })
+        Some(ContentVersion::Hashed { size: content.size(), mtime: content.mtime().0, mtime_nsec: 0, content_tag: Some(format!("c-{}", hash.as_str()).into()), hash: Some(hash) })
     }
 
     /// The name of another item than `item` that the cloud has under `name` in `parent`, as
@@ -91,12 +91,12 @@ impl Answers {
     }
 
     /// The cloud's answer for the item of `row` where the cloud has it, with `content` and a
-    /// new eTag.
+    /// new item tag.
     fn confirm_where_it_is(&self, store: &mut TreeStore, row: &Item, content: Option<ContentVersion>) -> Result<Option<ConfirmedItem>, TreeError> {
         let Some(place) = row.cloud.as_ref().and_then(|cloud| cloud.place.clone()) else { return Ok(None) };
         let Some(parent) = store.item_store().find_item(place.parent_local_item_id)?.and_then(|parent| parent.cloud_item) else { return Ok(None) };
         let Some(item) = row.cloud_item.clone() else { return Ok(None) };
-        Ok(Some(ConfirmedItem { item, parent, name: place.name, content, etag: format!("e-stand-in-{}", self.next_answer()) }))
+        Ok(Some(ConfirmedItem { item, parent, name: place.name, content, item_tag: format!("e-stand-in-{}", self.next_answer()).into() }))
     }
 
     /// The row that has the binding of `item` now: another than the step's when a file was
@@ -151,7 +151,7 @@ impl Answers {
             CloudStep::MakeDirectory { item, parent, name } | CloudStep::SendNewFile { item, parent, name } => {
                 let answer = self.next_answer();
                 let made_item = CloudItemReference { drive_id: parent.drive_id.clone(), item_id: CloudItemId::new(format!("stand-in-{answer}")) };
-                let made = ConfirmedItem { item: made_item, parent: parent.clone(), name: name.clone(), content: Self::confirm_content(item.local.as_ref()), etag: format!("e-stand-in-{answer}") };
+                let made = ConfirmedItem { item: made_item, parent: parent.clone(), name: name.clone(), content: Self::confirm_content(item.local.as_ref()), item_tag: format!("e-stand-in-{answer}").into() };
                 match made.content {
                     Some(_) => store.item_store().commit_send_new_file(item, parent, name, &made, None)?,
                     None => store.item_store().commit_make_directory(item, parent, name, &made)?,

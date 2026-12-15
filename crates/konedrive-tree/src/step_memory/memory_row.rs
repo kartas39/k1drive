@@ -2,6 +2,7 @@
 //! and written to it, and the table as the schema has it ([`schema`], `item_gone_statements`).
 //! What is here writes a row as it is told and asks no rule.
 
+use crate::model::{ContentHash, ContentTag, ItemTag};
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
@@ -154,12 +155,12 @@ impl RowReader<'_, '_> {
 
     fn content(&mut self) -> rusqlite::Result<Option<ContentVersion>> {
         let (size, mtime, mtime_nsec): (Option<i64>, Option<i64>, Option<u32>) = (self.next()?, self.next()?, self.next()?);
-        let (hash, ctag, change_count): (Option<String>, Option<String>, Option<i64>) = (self.next()?, self.next()?, self.next()?);
+        let (hash, content_tag, change_count): (Option<String>, Option<String>, Option<i64>) = (self.next()?, self.next()?, self.next()?);
         let Some(size) = size else { return Ok(None) };
         let (size, mtime, mtime_nsec) = (size.max(0) as u64, mtime.unwrap_or(0), mtime_nsec.unwrap_or(0));
         Ok(Some(match change_count {
             Some(change_count) => ContentVersion::ChangedHere { size, mtime, mtime_nsec, change_count: change_count.max(0) as u64 },
-            None => ContentVersion::Hashed { size, mtime, mtime_nsec, hash, ctag },
+            None => ContentVersion::Hashed { size, mtime, mtime_nsec, hash: hash.map(ContentHash::new), content_tag: content_tag.map(ContentTag::new) },
         }))
     }
 }
@@ -178,8 +179,8 @@ fn memory_from(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<ItemMe
         content,
         empty_file_place,
     });
-    let (drive_id, item_id, ctag, etag): (Option<String>, Option<String>, Option<String>, Option<String>) = (read.next()?, read.next()?, read.next()?, read.next()?);
-    let mismatched_item = mismatched_item_from(drive_id, item_id, ctag.as_deref(), etag.as_deref());
+    let (drive_id, item_id, content_tag, item_tag): (Option<String>, Option<String>, Option<String>, Option<String>) = (read.next()?, read.next()?, read.next()?, read.next()?);
+    let mismatched_item = mismatched_item_from(drive_id, item_id, content_tag.map(ContentTag::new), item_tag.map(ItemTag::new));
     let (name, toward) = (read.name()?, read.place()?);
     let temporary_name = name.zip(toward).map(|(name, toward)| TemporaryName { name, toward });
     let (count, next_try_at, last_failure): (Option<u32>, Option<i64>, Option<String>) = (read.next()?, read.next()?, read.next()?);
@@ -201,26 +202,27 @@ fn memory_from(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<ItemMe
 
 /// The item an upload left, as two tables keep it: its drive, its id, and the tag of the
 /// upload's answer. `None` where no id is kept, and for a drive id that is no drive's.
-pub(super) fn mismatched_item_from(drive_id: Option<String>, item_id: Option<String>, ctag: Option<&str>, etag: Option<&str>) -> Option<MismatchedItem> {
+pub(super) fn mismatched_item_from(drive_id: Option<String>, item_id: Option<String>, content_tag: Option<ContentTag>, item_tag: Option<ItemTag>) -> Option<MismatchedItem> {
     let item = CloudItemReference { drive_id: drive_id.and_then(DriveId::new)?, item_id: CloudItemId::new(item_id?) };
-    Some(MismatchedItem::of_answer(item, ctag, etag))
+    Some(MismatchedItem::of_answer(item, content_tag.as_ref(), item_tag.as_ref()))
 }
 
-/// The cTag and the eTag an upload's tag is kept as.
+/// The content tag and the item tag an upload's tag is kept as.
 fn tag_values(tag: Option<&UploadTag>) -> [Value; 2] {
-    let (ctag, etag) = match tag {
-        Some(UploadTag::CTag(ctag)) => (Some(ctag.clone()), None),
-        Some(UploadTag::ETag(etag)) => (None, Some(etag.clone())),
+    let (content_tag, item_tag) = match tag {
+        Some(UploadTag::ContentTag(tag)) => (Some(tag.as_str().to_owned()), None),
+        Some(UploadTag::ItemTag(tag)) => (None, Some(tag.as_str().to_owned())),
         Some(UploadTag::NotGiven) | None => (None, None),
     };
-    [optional(ctag), optional(etag)]
+    [optional(content_tag), optional(item_tag)]
 }
 
 fn content_values(content: Option<&ContentVersion>) -> [Value; 6] {
     match content {
         None => [Value::Null, Value::Null, Value::Null, Value::Null, Value::Null, Value::Null],
-        Some(ContentVersion::Hashed { size, mtime, mtime_nsec, hash, ctag }) => {
-            [(*size as i64).into(), (*mtime).into(), i64::from(*mtime_nsec).into(), hash.clone().into(), ctag.clone().into(), Value::Null]
+        Some(ContentVersion::Hashed { size, mtime, mtime_nsec, hash, content_tag }) => {
+            let (hash, content_tag) = (hash.as_ref().map(|hash| hash.as_str().to_owned()), content_tag.as_ref().map(|tag| tag.as_str().to_owned()));
+            [(*size as i64).into(), (*mtime).into(), i64::from(*mtime_nsec).into(), hash.into(), content_tag.into(), Value::Null]
         }
         Some(ContentVersion::ChangedHere { size, mtime, mtime_nsec, change_count }) => {
             [(*size as i64).into(), (*mtime).into(), i64::from(*mtime_nsec).into(), Value::Null, Value::Null, (*change_count as i64).into()]

@@ -134,7 +134,7 @@ impl AccountService {
         browser: Option<Answer>,
     ) {
         let asked = oauth.scope();
-        let SignedIn { tokens, refresh_token, identity } = match attempt::confirm(tokens, self.graph()).await {
+        let SignedIn { tokens, refresh_token, identity } = match attempt::confirm(tokens, self.service, &self.endpoints, &self.http).await {
             Ok(signed_in) => signed_in,
             Err(failure) => {
                 return self.abort_app_registration_change(generation, AppRegistrationFailure::Failed(failure), browser).await

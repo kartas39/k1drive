@@ -24,7 +24,6 @@ use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use url::Url;
 
-pub use account::{Drive, Profile};
 pub use error::{Detail, DriveError, Status};
 pub use item::DriveItem;
 pub use revisions::FileRevision;

@@ -118,8 +118,8 @@ fn the_session_a_commit_is_told_ended_is_forgotten_and_another_is_cancelled() {
         store.item_store().apply(&LocalVersionChange::OpenedForWriting { item: file }).unwrap();
         assert!(said(&mut store, file).upload_session.is_some(), "what it was before the writer is what the session sends");
         let planned_from = versions(&mut store, file);
-        let content = ContentVersion::Hashed { size: 77, mtime: 1000, mtime_nsec: 0, hash: Some("h-sent".to_owned()), ctag: Some("c-h-sent".to_owned()) };
-        let sent = ConfirmedItem { item: reference("X"), parent: reference("D"), name: "report".into(), content: Some(content), etag: "e-X2".to_owned() };
+        let content = ContentVersion::Hashed { size: 77, mtime: 1000, mtime_nsec: 0, hash: Some("h-sent".into()), content_tag: Some("c-h-sent".into()) };
+        let sent = ConfirmedItem { item: reference("X"), parent: reference("D"), name: "report".into(), content: Some(content), item_tag: "e-X2".into() };
         let ended = address("1");
         assert_eq!(store.item_store().commit_send_content(&planned_from, &sent, is_told.then_some(&ended)).unwrap(), StepCommitOutcome::Written);
         assert_eq!((item(&mut store, file).unsent_since, said(&mut store, file).upload_session), (None, None), "told: {is_told}");
@@ -141,8 +141,8 @@ fn a_new_file_renamed_during_its_upload_is_committed_under_its_sessions_name() {
     store.item_store().apply(&LocalVersionChange::Moved { item: file, place: place(docs, "final"), is_name_ignored: false }).unwrap();
     let session = said(&mut store, file).upload_session.expect("a rename leaves the bytes");
     let at = session.empty_file_place.expect("of a new file");
-    let content = ContentVersion::Hashed { size: 0, mtime: 200, mtime_nsec: 0, hash: Some("h-new".to_owned()), ctag: Some("c-new".to_owned()) };
-    let made = ConfirmedItem { item: reference("NEW"), parent: reference("D"), name: at.name.clone(), content: Some(content), etag: "e-NEW".to_owned() };
+    let content = ContentVersion::Hashed { size: 0, mtime: 200, mtime_nsec: 0, hash: Some("h-new".into()), content_tag: Some("c-new".into()) };
+    let made = ConfirmedItem { item: reference("NEW"), parent: reference("D"), name: at.name.clone(), content: Some(content), item_tag: "e-NEW".into() };
     assert_eq!(store.item_store().commit_send_new_file(&planned_from, &reference("D"), OsStr::new(&at.name), &made, Some(&session.address)).unwrap(), StepCommitOutcome::Written);
     let row = item(&mut store, file);
     assert_eq!((row.local.unwrap().place, row.cloud.unwrap().place, row.synced_place), (Some(place(docs, "final")), Some(at.clone()), Some(at)));

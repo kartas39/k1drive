@@ -16,11 +16,11 @@
 // test: a_made_item_that_cannot_be_removed_is_left_and_said
 // test: the_fate_of_a_made_item_is_by_its_row
 
-use konedrive_onedrive::drive::WriteError;
 use konedrive_cloud::transfer_pool::Class;
+use konedrive_cloud::{CloudError, WritePrecondition};
 use konedrive_tree::{ConfirmedItem, Item, ItemVersions};
 
-use super::GraphAccess;
+use super::CloudAccess;
 use crate::sync_parts::step_outcome::RowsChangedFollowUp;
 
 /// What is done about an item a step made in the cloud whose commit wrote nothing.
@@ -45,27 +45,27 @@ pub(crate) fn decide_made_item_fate(row: Option<&Item>) -> MadeItemFate {
 /// What follows up on made items.
 #[derive(Clone)]
 pub(crate) struct MadeItems {
-    graph: GraphAccess,
+    cloud: CloudAccess,
 }
 
 impl MadeItems {
-    pub fn new(graph: GraphAccess) -> Self {
-        Self { graph }
+    pub fn new(cloud: CloudAccess) -> Self {
+        Self { cloud }
     }
 
     /// After `RowsChanged` on `MakeDirectory` or `SendNewFile`: reads the row,
-    /// [`decide_made_item_fate`], and removes what was made (`delete_item`, guarded by
-    /// the eTag of the answer; `delete_folder`, for
+    /// [`decide_made_item_fate`], and removes what was made (`remove_item`, guarded by
+    /// the item tag of the answer; `remove_directory`, for
     /// a directory: unguarded, and it takes only what this step made — a directory is
     /// adopted as the step's own only when it is empty, `lost_answers`) or asks for a
     /// cycle. Called with NO lock held: the tree lock of the
     /// commit was let go. Answers `MadeItemRemoved` for an item removed or found gone,
-    /// `MadeItemLeft` for a removal OneDrive did not carry out (a 412: another changed it
+    /// `MadeItemLeft` for a removal the cloud did not carry out (another changed it
     /// since; any failure), `CycleWanted` for a row that is still there — and for a row
     /// that cannot be read: nothing is removed on a guess.
     pub(crate) async fn follow_up_new_item(&self, item: &ItemVersions, made: &ConfirmedItem) -> RowsChangedFollowUp {
         let id = item.local_item_id;
-        let row = match self.graph.store.read_items(move |items| items.find_item(id)).await {
+        let row = match self.cloud.store.read_items(move |items| items.find_item(id)).await {
             Ok(row) => row,
             Err(error) => {
                 tracing::warn!("cannot read the row of item {id} after its commit found the rows changed: {error}");
@@ -75,18 +75,18 @@ impl MadeItems {
         if decide_made_item_fate(row.as_ref()) == MadeItemFate::LeaveForListing {
             return RowsChangedFollowUp::CycleWanted;
         }
-        let made_id = made.item.item_id.as_str();
+        let made_id = &made.item.item_id;
         let removed = {
-            let _slot = self.graph.drive.pool().acquire(Class::Metadata).await;
+            let _slot = self.cloud.pool.acquire(Class::Metadata).await;
             match made.content {
-                Some(_) => self.graph.drive.delete_item(made_id, &made.etag).await,
-                None => self.graph.drive.delete_folder(made_id).await,
+                Some(_) => self.cloud.drive.remove_item(made_id, &WritePrecondition { item_tag: Some(made.item_tag.clone()), ..WritePrecondition::default() }).await,
+                None => self.cloud.drive.remove_directory(made_id).await,
             }
         };
         match removed {
-            Ok(()) | Err(WriteError::NotFound) => RowsChangedFollowUp::MadeItemRemoved(made.item.clone()),
+            Ok(()) | Err(CloudError::NotFound) => RowsChangedFollowUp::MadeItemRemoved(made.item.clone()),
             Err(error) => {
-                tracing::warn!("what item {id} made in OneDrive before its row went is not removed there: {error}");
+                tracing::warn!("what item {id} made in the cloud before its row went is not removed there: {error}");
                 RowsChangedFollowUp::MadeItemLeft(made.item.clone())
             }
         }

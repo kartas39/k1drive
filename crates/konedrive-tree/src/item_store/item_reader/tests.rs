@@ -400,7 +400,7 @@ fn an_item_an_upload_left_below_a_directory_is_none_the_folder_never_showed() {
     // A listing brings the item an upload of `f` left with other content: no step shows it.
     write_listing_of_changes(&mut store, &[listed_file("BAD", "A", "f 1", (4, "h9"), "e-BAD")]);
     assert_eq!(never_shown_below(&mut store, a), ItemsNeverShown::NotShownYet, "before the step memory says whose it is");
-    let left = MismatchedItem::of_answer(reference("BAD"), Some("c-h9"), None);
+    let left = MismatchedItem::of_answer(reference("BAD"), Some(&"c-h9".into()), None);
     assert_eq!(store.step_memory().remember_mismatched_item(f, &left).unwrap(), MismatchedItemStanding::LeftToRemove);
     assert_eq!(never_shown_below(&mut store, a), ItemsNeverShown::Nothing, "the folder's own leftover goes with the directory");
 

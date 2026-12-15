@@ -65,7 +65,7 @@ impl ItemStore<'_> {
         self.write(|tx| {
             let row = find_item(tx, item)?.ok_or_else(|| refuse(format!("item {item} has no row")))?;
             if row.kind != ItemKind::File || row.cloud_item.is_none() {
-                return Err(refuse(format!("item {item} is no file OneDrive has: no upload left a content in it")));
+                return Err(refuse(format!("item {item} is no file the cloud has: no upload left a content in it")));
             }
             let mut values: Vec<Value> = vec![item.as_i64().into()];
             values.extend(content_values(Some(&upload.cloud_content)));

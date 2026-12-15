@@ -336,7 +336,7 @@ fn a_landing_that_died_after_the_link_has_its_row_say_on_disk() {
 #[test]
 fn a_landed_file_whose_row_has_another_content_by_now_is_removed_and_nothing_is_sent() {
     let mut f = folder_of_each();
-    let older = ContentVersion::Hashed { size: 5, mtime: MTIME - 100, mtime_nsec: 0, hash: Some("h-older".to_owned()), ctag: Some("c-older".to_owned()) };
+    let older = ContentVersion::Hashed { size: 5, mtime: MTIME - 100, mtime_nsec: 0, hash: Some("h-older".into()), content_tag: Some("c-older".into()) };
     land_remote(&mut f, older, true);
     let before = f.rows();
     assert_eq!(found(&f.check()), [(DiskFinding::NothingChanged, 6)]);
@@ -459,7 +459,7 @@ fn a_file_the_person_made_at_the_new_place_of_a_move_that_never_reached_the_disk
 #[test]
 fn a_file_of_the_recorded_size_and_time_that_is_not_marked_as_the_landed_copy_is_not_removed() {
     let mut f = folder_of_each();
-    let older = ContentVersion::Hashed { size: 5, mtime: MTIME - 100, mtime_nsec: 0, hash: Some("h-older".to_owned()), ctag: Some("c-older".to_owned()) };
+    let older = ContentVersion::Hashed { size: 5, mtime: MTIME - 100, mtime_nsec: 0, hash: Some("h-older".into()), content_tag: Some("c-older".into()) };
     land_remote(&mut f, older, false);
     f.write("docs/remote.bin", b"12345");
     set_mtime(&f.disk("docs/remote.bin"), MTIME - 100);

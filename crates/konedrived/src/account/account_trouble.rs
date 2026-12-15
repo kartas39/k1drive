@@ -27,7 +27,7 @@ pub enum SignInFailure {
     CodeNotExchanged { detail: String },
     /// The token response carries no refresh token.
     NoRefreshToken,
-    /// Graph did not say which drive the token is for: why.
+    /// The service did not say which drive the token is for: why.
     Unidentified { detail: String },
     /// Microsoft gave no device code: why.
     DeviceCodeNotIssued { detail: String },
@@ -79,7 +79,7 @@ pub enum ReadWriteFailure {
     Unidentified { detail: String },
     /// The account was removed meanwhile.
     Removed,
-    /// `config.toml` records no drive for the account, and Graph does not say which it is.
+    /// `config.toml` records no drive for the account, and the service does not say which it is.
     DriveNotKnown,
     /// The account is `who`, and the browser signed in as another Microsoft account.
     OtherMicrosoftAccount { who: String },

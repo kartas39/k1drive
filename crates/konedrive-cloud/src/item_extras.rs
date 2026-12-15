@@ -1,7 +1,7 @@
 //! What a service may offer of an item beyond its content, each optional
 //! ([`CloudError::Unsupported`](crate::cloud_error::CloudError::Unsupported) where it has none):
 //! a thumbnail ([`Thumbnail`]), the revisions of a file ([`FileRevision`]), and a channel that
-//! says when the drive changed ([`PushChannel`]).
+//! says when the drive changed ([`PushChannel`], [`PushHeard`]).
 //!
 //! **State owned:** none; values the implementation makes of an answer.
 //!
@@ -53,12 +53,27 @@ pub struct FileRevision {
     pub size: Option<u64>,
 }
 
+/// What a [`PushChannel`] heard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushHeard {
+    /// The drive changed, or may have changed unheard (the channel was renewed): a listing
+    /// is due.
+    Change,
+    /// The service says the channel is alive, and nothing changed.
+    Alive,
+}
+
 /// A channel over which the service says that the drive changed: OneDrive's notification
 /// socket. Whoever holds it lists the changes when it speaks; while it is up, the listing
-/// waits longer between cycles of its own.
+/// waits longer between cycles of its own. The channel keeps itself open: it renews what
+/// the service gives for a time, and opens again when the account's proxy changes.
 #[async_trait]
 pub trait PushChannel: Send {
-    /// Answers `Ok` when the service says the drive changed, and `Err` with why when the
-    /// channel ended: a new one is asked for then.
-    async fn wait_for_change(&mut self) -> Result<(), String>;
+    /// What the channel hears next; `Err` with why when it ended: a new one is asked for
+    /// then.
+    async fn hear(&mut self) -> Result<PushHeard, String>;
+    /// Where the channel goes to, for the journal.
+    fn host(&self) -> String;
+    /// Closes the channel, as the service asks to be told.
+    async fn close(self: Box<Self>);
 }

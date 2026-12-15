@@ -9,15 +9,15 @@ use super::row_rules::find_broken_rule;
 use crate::item_store::counts_below::counted_anew;
 use crate::model::{ContentVersion, Item, LocalItemId};
 use crate::sync_plan::ItemVersions;
-use crate::{ListingLink, StepCommitOutcome, TreeStore};
+use crate::{ChangePageEnd, StepCommitOutcome, TreeStore};
 
 /// `store` knows its drive, `d1`, and a full listing told of the drive's root, `R`, and
 /// ended.
 pub(crate) fn write_listed_root(store: &mut TreeStore) {
     store.set_drive_id("d1").unwrap();
     let listing = store.item_store().begin_full_listing().unwrap();
-    let outcome = store.item_store().write_listed_changes(listing.id, &[listed_root()], listing.began_at_count, &ListingLink::DeltaLink("link-0".into())).unwrap();
-    assert!(outcome.is_link_written());
+    let outcome = store.item_store().write_listed_changes(listing.id, &[listed_root()], listing.began_at_count, &ChangePageEnd::UpToDate("link-0".into())).unwrap();
+    assert!(outcome.is_cursor_written());
 }
 
 /// A store in a file at `path`, whose root a full listing told of: one a second connection
@@ -60,7 +60,7 @@ pub(crate) fn show_listed_file(store: &mut TreeStore, item_id: &str, parent: &st
 
 /// The content [`show_listed_file`] gives a file of `hash`.
 pub(crate) fn listed_content(hash: &str) -> ContentVersion {
-    ContentVersion::Hashed { size: 3, mtime: 1000, mtime_nsec: 0, hash: Some(hash.to_owned()), ctag: Some(format!("c-{hash}")) }
+    ContentVersion::Hashed { size: 3, mtime: 1000, mtime_nsec: 0, hash: Some(hash.into()), content_tag: Some(format!("c-{hash}").into()) }
 }
 
 /// The rows keep their rules, with no listing under way, and each directory counts what is

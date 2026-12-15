@@ -355,7 +355,7 @@ fn the_unfinished_downloads_are_listed_by_path_with_their_size_and_checkpoint() 
     // One that runs, with a checkpoint; one that failed, with none; one that has no file yet; one whose file is whole.
     let (_, running) = start("docs/running.bin", &[1; 100]);
     let running_file = unfinished_file("running", &[1; 40]);
-    write_progress(&running_file, &Progress { ctag: "c-running".into(), bytes: 32 }).unwrap();
+    write_progress(&running_file, &Progress { content_tag: "c-running".into(), bytes: 32 }).unwrap();
     fixture.download_states.begin_writing(&running, running_file);
     let (_, failed) = start("docs/failed.bin", &[2; 100]);
     fixture.download_states.begin_writing(&failed, unfinished_file("failed", &[2; 7]));

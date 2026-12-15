@@ -21,12 +21,12 @@ fn to_refused(error: TreeError) -> UnresolvedReason {
 }
 
 /// The content a file is made with: of a file bound by its mark that is marked whole and
-/// with a cTag, the one that cTag tells, with no hash, for the plan to compare with
+/// with a content tag, the one that content tag tells, with no hash, for the plan to compare with
 /// the cloud's; of any other, one changed here. A directory has none.
 pub(super) fn tell_made_content(entry: &BackingDirectoryEntry, finding: DiskFinding) -> Option<ContentVersion> {
     let (size, mtime, mtime_nsec) = (entry.file.size, entry.file.mtime, entry.file.mtime_nsec);
-    (entry.kind == ItemKind::File).then(|| match &entry.file.ctag {
-        Some(ctag) if finding == DiskFinding::MarkedWithoutRow && entry.wholeness == CopyWholeness::Whole => ContentVersion::Hashed { size, mtime, mtime_nsec, hash: None, ctag: Some(ctag.clone()) },
+    (entry.kind == ItemKind::File).then(|| match &entry.file.content_tag {
+        Some(content_tag) if finding == DiskFinding::MarkedWithoutRow && entry.wholeness == CopyWholeness::Whole => ContentVersion::Hashed { size, mtime, mtime_nsec, hash: None, content_tag: Some(content_tag.as_str().into()) },
         _ => ContentVersion::ChangedHere { size, mtime, mtime_nsec, change_count: 1 },
     })
 }

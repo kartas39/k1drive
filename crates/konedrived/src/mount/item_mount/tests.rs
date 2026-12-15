@@ -60,7 +60,7 @@ fn the_parts_are_built_in_an_order_in_which_each_has_what_it_is_made_with() {
 fn the_check_at_start_runs_before_any_part_reads_the_rows() {
     let fixture = ItemFixture::new();
     fixture.write_disk_file("kept.txt", b"kept");
-    fixture.write_disk_marks("kept.txt", &DiskMarksRead { cloud_item_id: Some("KEPT".into()), is_whole: true, ctag: Some("c-kept".into()) });
+    fixture.write_disk_marks("kept.txt", &DiskMarksRead { cloud_item_id: Some("KEPT".into()), is_whole: true, content_tag: Some("c-kept".into()) });
 
     let (mount, _kernel_requests) = build(&fixture);
 

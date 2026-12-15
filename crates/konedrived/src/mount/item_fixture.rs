@@ -1,7 +1,7 @@
 //! The one fixture the tests of the mount over the rows, of the steps and of the plan's
 //! task share: a store in a file of a temporary directory (so that a reading connection
 //! is a real second connection), a temporary backing directory under no mount, the leaf
-//! state, and the fake OneDrive holding what the rows say OneDrive has.
+//! state, and the fake OneDrive holding what the rows say the cloud has.
 //!
 //! Test code, so that no part's tests build their own "store + backing directory + fake
 //! OneDrive": each part's tests make this fixture and the ONE part they test, and reach
@@ -12,7 +12,7 @@
 //! makes for it: a mount that is built and not served (`build_mount`: its
 //! `ItemContentFiles`, `ItemFilesInterface` and the parts of the folder steps through the
 //! accessors), a content source and
-//! a clock the test holds, a `GraphAccess` over the fake OneDrive, a poll handle that
+//! a clock the test holds, a `CloudAccess` over the fake OneDrive, a poll handle that
 //! counts what it was asked, and a stand-in for the runners of steps.
 //!
 //! **Two sets of leaves, never mixed.** A mount built by [`ItemFixture::build_mount`] has
@@ -44,11 +44,11 @@ use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
-use konedrive_fs::placeholder::{self, State, XATTR_CTAG, XATTR_ITEM_ID, XATTR_STATE};
+use konedrive_fs::placeholder::{self, State, XATTR_CONTENT_TAG, XATTR_ITEM_ID, XATTR_STATE};
 use konedrive_cloud::transfer_pool::TransferPool;
 use konedrive_tree::{
-    Change, ContentPresence, ContentVersion, DriveId, Item, ItemKind, ItemPlace, ItemReader, ItemVersions, Kind, ListedChangeOutcome, ListingLink, LocalItemId, LocalVersionChange, CloudItemId, CloudItemReference,
-    Placement, Row, StepCommitOutcome, Store, TreeError, TreeStore,
+    ChangeCursor, ChangePageEnd, CloudChange, CloudContent, CloudItemKind, CloudItemState, ContentPresence, ContentTag, ContentVersion, DriveId, Item, ItemKind, ItemPlace, ItemReader, ItemTag, ItemVersions, ListedChangeOutcome,
+    LocalItemId, LocalVersionChange, CloudItemId, CloudItemReference, Placement, StepCommitOutcome, Store, TreeError, TreeStore,
 };
 
 use super::access_mode_switch::{AccessMode, AccessModeSwitch};
@@ -82,7 +82,7 @@ use crate::status::snapshot::{SyncSnapshot, SyncStateHandle};
 use crate::status::throttle_wait::ThrottleWait;
 use crate::sync_plan_task::step_runners::StepRunners;
 use crate::sync_parts::cloud_space::CloudSpace;
-use crate::cloud_steps::GraphAccess;
+use crate::cloud_steps::CloudAccess;
 use crate::sync_parts::sending_holds::SendingHolds;
 
 /// The content source of the fixture.
@@ -116,8 +116,8 @@ pub(crate) struct DiskMarksRead {
     pub(crate) cloud_item_id: Option<String>,
     /// Whether it is marked as a whole downloaded copy.
     pub(crate) is_whole: bool,
-    /// The cTag it is marked as downloaded with.
-    pub(crate) ctag: Option<String>,
+    /// The content tag it is marked as downloaded with.
+    pub(crate) content_tag: Option<ContentTag>,
 }
 
 /// One job of a thread the fixture runs jobs on.
@@ -199,6 +199,42 @@ fn split_path(path: &str) -> (&str, &str) {
     path.rsplit_once('/').unwrap_or(("", path))
 }
 
+/// A page a test writes by hand: the cloud has the file `id` in the root under `name`, of
+/// `size` bytes last changed at [`CLOUD_MTIME`], with the content tag `content_tag` and the
+/// item tag `item_tag`, and no hash.
+pub(crate) fn listed_root_file(id: &str, name: &str, size: u64, content_tag: &str, item_tag: &str) -> CloudChange {
+    let content = CloudContent { size, mtime: CLOUD_MTIME, hash: None, content_tag: Some(content_tag.into()), mime: None };
+    let reference = |id: &str| CloudItemReference { drive_id: DriveId::new(DRIVE_ID).expect("a drive id"), item_id: CloudItemId::new(id) };
+    CloudChange::Present(CloudItemState {
+        item: reference(id),
+        parent: Some(reference(ROOT_CLOUD_ID)),
+        name: name.to_owned(),
+        kind: CloudItemKind::File,
+        content: Some(content),
+        item_tag: Some(item_tag.into()),
+        placement: Placement::Placed,
+        child_count: None,
+        created_at: None,
+    })
+}
+
+/// The item the fixture lists at `path` as a listing gives it: of `kind`, with `content`,
+/// the item tag `item_tag`, placed. The root, for the empty path, has no parent.
+fn listed_state(path: &str, kind: CloudItemKind, content: Option<CloudContent>, item_tag: ItemTag) -> CloudItemState {
+    let (parent, name) = split_path(path);
+    CloudItemState {
+        item: ItemFixture::cloud_reference_of(path),
+        parent: (!path.is_empty()).then(|| ItemFixture::cloud_reference_of(parent)),
+        name: name.to_owned(),
+        kind,
+        content,
+        item_tag: Some(item_tag),
+        placement: Placement::Placed,
+        child_count: None,
+        created_at: None,
+    }
+}
+
 /// A folder with no mount, no kernel and no daemon.
 pub(crate) struct ItemFixture {
     pub(crate) directory: tempfile::TempDir,
@@ -244,7 +280,7 @@ pub(crate) struct ItemFixture {
     /// `mount_take_down` and by a built mount's.
     pub(crate) take_downs: Arc<Mutex<Vec<TakeDownCause>>>,
     content_source: Arc<FixtureContentSource>,
-    /// How many versions of items the fixture listed: what an eTag is made of.
+    /// How many versions of items the fixture listed: what an item tag is made of.
     listed_version_count: AtomicU64,
     /// `None` once the fixture is dropped.
     runtime: Option<tokio::runtime::Runtime>,
@@ -262,9 +298,9 @@ impl ItemFixture {
         let mut tree_store = TreeStore::open(&store_path).expect("the store");
         tree_store.set_drive_id(DRIVE_ID).expect("the drive");
         let listing = tree_store.item_store().begin_full_listing().expect("a full listing");
-        let root = Change::Root(Row { id: ROOT_CLOUD_ID.into(), parent_id: None, name: String::new(), kind: Kind::Folder, size: 0, mtime: 0, etag: Some("e-R".into()), ctag: None, quickxor: None, mime: None, placement: Placement::Placed });
-        let listed = tree_store.item_store().write_listed_changes(listing.id, &[root], listing.began_at_count, &ListingLink::DeltaLink("link-0".into())).expect("the root is listed");
-        assert!(listed.is_link_written(), "the first listing ended");
+        let root = CloudChange::Root(listed_state("", CloudItemKind::Directory, None, "e-R".into()));
+        let listed = tree_store.item_store().write_listed_changes(listing.id, &[root], listing.began_at_count, &ChangePageEnd::UpToDate(ChangeCursor::new("link-0"))).expect("the root is listed");
+        assert!(listed.is_cursor_written(), "the first listing ended");
         let store = Store::new(tree_store);
 
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().expect("the fixture's runtime");
@@ -381,9 +417,7 @@ impl ItemFixture {
     }
 
     fn serve_cloud_content(&self, cloud_item_id: &str, content: &[u8]) {
-        let mut hash = konedrive_onedrive::quickxor::QuickXor::new();
-        hash.update(content);
-        let version = Version { ctag: format!("c-{}", qx(content)), quick_xor: Some(hash.finish()) };
+        let version = Version { content_tag: format!("c-{}", qx(content)).into(), hash: Some(qx(content).into()) };
         self.content_source.serve(cloud_item_id, content, CLOUD_MTIME, Some(version));
     }
 
@@ -394,7 +428,7 @@ impl ItemFixture {
     ///
     /// `GET me/drive` answers the store's drive ([`DRIVE_ID`]) with the fake's own quota
     /// (`cloud.free`), and is in `cloud.log`; what a test scripts, throttles or delays for
-    /// that one request is not applied to it. The store's delta link is the fake's from
+    /// that one request is not applied to it. The store's change cursor is the fake's from
     /// here on, unless a listing is under way or the store has none: a listing cycle over
     /// the fixture asks the changes made in `cloud` after this call.
     pub async fn start_fake_onedrive(&self) -> FakeGraph {
@@ -407,8 +441,8 @@ impl ItemFixture {
                 // The root is in the fake drive already.
                 let Some(place) = &version.place else { continue };
                 let id = reference.item_id.as_str().to_owned();
-                let (hash, ctag) = match &version.content {
-                    Some(ContentVersion::Hashed { hash, ctag, .. }) => (hash.clone(), ctag.clone()),
+                let (hash, content_tag) = match &version.content {
+                    Some(ContentVersion::Hashed { hash, content_tag, .. }) => (hash.as_ref().map(|hash| hash.as_str().to_owned()), content_tag.as_ref().map(|tag| tag.as_str().to_owned())),
                     _ => (None, None),
                 };
                 let size = version.content.as_ref().map_or(0, ContentVersion::size);
@@ -420,29 +454,31 @@ impl ItemFixture {
                     content,
                     hash,
                     size,
-                    etag: item.cloud_item_tag.clone().unwrap_or_else(|| format!("e-{id}")),
-                    ctag: ctag.unwrap_or_else(|| format!("c-{id}")),
+                    item_tag: item.cloud_item_tag.as_ref().map_or_else(|| format!("e-{id}"), |tag| tag.as_str().to_owned()),
+                    content_tag: content_tag.unwrap_or_else(|| format!("c-{id}")),
                     mtime: version.content.as_ref().map_or(0, |content| content.mtime().0),
                     id,
                 });
             }
         });
         wiremock::Mock::given(wiremock::matchers::method("GET")).and(wiremock::matchers::path("/me/drive")).respond_with(FixtureDriveAnswer { cloud: Arc::clone(&graph.cloud) }).mount(&graph.server).await;
-        let delta_link = graph.with(|cloud| cloud.delta_body())["@odata.deltaLink"].as_str().expect("the fake's delta link").to_owned();
+        let delta_link = graph.with(|cloud| cloud.delta_body())["@odata.deltaLink"].as_str().expect("the fake's change cursor").to_owned();
         self.write_rows(move |store| {
-            if store.delta_link()?.is_some() && store.item_store().find_listing_under_way()?.is_none() {
+            if store.change_cursor()?.is_some() && store.item_store().find_listing_under_way()?.is_none() {
                 let listing = store.item_store().begin_delta_listing()?;
-                store.item_store().write_listed_changes(listing.id, &[], listing.began_at_count, &ListingLink::DeltaLink(delta_link))?;
+                store.item_store().write_listed_changes(listing.id, &[], listing.began_at_count, &ChangePageEnd::UpToDate(ChangeCursor::new(delta_link)))?;
             }
             Ok(())
         });
         graph
     }
 
-    /// What every part that asks Graph is made with, over `fake_onedrive`, with the
+    /// What every part that asks the cloud is made with, over `fake_onedrive`, with the
     /// fixture's store, drive and clock.
-    pub fn graph_access(&self, fake_onedrive: &FakeGraph) -> GraphAccess {
-        GraphAccess { drive: fake_onedrive.client(), drive_id: self.drive_id(), store: self.store.clone(), clock: self.clock() }
+    pub fn cloud_access(&self, fake_onedrive: &FakeGraph) -> CloudAccess {
+        let client = fake_onedrive.client();
+        let pool = Arc::clone(client.pool());
+        CloudAccess { drive: Arc::new(konedrive_onedrive::OneDrive::new(client)), pool, drive_id: self.drive_id(), store: self.store.clone(), clock: self.clock() }
     }
 
     /// The local contents of the folder as a step towards the cloud reads and marks them,
@@ -461,7 +497,7 @@ impl ItemFixture {
     /// A stand-in for the runners of steps, as the plan's task takes them
     /// (`sync_plan_task::step_runners::StepRunners`): each step is committed by its own
     /// commit of `step_commit`, under the tree lock, with answers made up as the cloud
-    /// would give them from what the rows say it has (a new id, a fresh eTag, the content
+    /// would give them from what the rows say it has (a new id, a fresh item tag, the content
     /// sent; the name taken where another item of the cloud has it), and nothing on disk:
     /// after a `DownloadContent` it ran, the row says on disk over no file. Written here,
     /// in the fixture (`item_fixture::step_stand_in`); the convergence test's stand-in in
@@ -581,10 +617,10 @@ impl ItemFixture {
     // The rows, made through the store's operations, and the disk beside them.
 
     /// The content version the cloud would tell for `content`: its size, a fixed time
-    /// ([`CLOUD_MTIME`]), its QuickXorHash and a cTag made of it.
+    /// ([`CLOUD_MTIME`]), its QuickXorHash and a content tag made of it.
     pub(crate) fn cloud_content_of(content: &[u8]) -> ContentVersion {
         let hash = qx(content);
-        ContentVersion::Hashed { size: content.len() as u64, mtime: CLOUD_MTIME, mtime_nsec: 0, ctag: Some(format!("c-{hash}")), hash: Some(hash) }
+        ContentVersion::Hashed { size: content.len() as u64, mtime: CLOUD_MTIME, mtime_nsec: 0, content_tag: Some(format!("c-{hash}").into()), hash: Some(hash.into()) }
     }
 
     /// The reference of the cloud item the fixture lists at `path`.
@@ -594,34 +630,26 @@ impl ItemFixture {
 
     /// A listing of changes that begins now, says `changes` in one page and ends: what a
     /// cycle of the delta listing writes. Every change must be written whole. It ends
-    /// with the delta link the store had, which stays the store's.
-    pub fn write_listing(&self, changes: Vec<Change>) {
+    /// with the change cursor the store had, which stays the store's.
+    pub fn write_listing(&self, changes: Vec<CloudChange>) {
         let listed = self.write_rows(move |store| {
-            let link = store.delta_link()?.unwrap_or_else(|| "link-0".to_owned());
+            let cursor = store.change_cursor()?.unwrap_or_else(|| ChangeCursor::new("link-0"));
             let listing = store.item_store().begin_delta_listing()?;
-            store.item_store().write_listed_changes(listing.id, &changes, listing.began_at_count, &ListingLink::DeltaLink(link))
+            store.item_store().write_listed_changes(listing.id, &changes, listing.began_at_count, &ChangePageEnd::UpToDate(cursor))
         });
-        assert!(listed.is_link_written(), "the listing left something to read again: {listed:?}");
+        assert!(listed.is_cursor_written(), "the listing left something to read again: {listed:?}");
         assert!(listed.changes.iter().all(|change| *change == ListedChangeOutcome::Written), "the listing was not written whole: {listed:?}");
     }
 
-    fn make_listed_row(&self, path: &str, kind: Kind, content: Option<&[u8]>) -> Row {
-        let (parent, name) = split_path(path);
+    /// The item at `path` as a listing gives it now: of `kind`, with `content` for a file,
+    /// and an item tag of its own.
+    fn make_listed_state(&self, path: &str, kind: CloudItemKind, content: Option<&[u8]>) -> CloudItemState {
         let version = self.listed_version_count.fetch_add(1, Ordering::SeqCst) + 1;
-        let hash = content.map(qx);
-        Row {
-            id: cloud_id_of(path),
-            parent_id: Some(cloud_id_of(parent)),
-            name: name.to_owned(),
-            kind,
-            size: content.map_or(0, |content| content.len() as u64),
-            mtime: CLOUD_MTIME,
-            etag: Some(format!("e-{}-{version}", cloud_id_of(path))),
-            ctag: hash.as_ref().map(|hash| format!("c-{hash}")),
-            quickxor: hash,
-            mime: None,
-            placement: Placement::Placed,
-        }
+        let content = (kind == CloudItemKind::File).then(|| {
+            let hash = content.map(qx);
+            CloudContent { size: content.map_or(0, |content| content.len() as u64), mtime: CLOUD_MTIME, content_tag: hash.as_ref().map(|hash| format!("c-{hash}").into()), hash: hash.map(Into::into), mime: None }
+        });
+        listed_state(path, kind, content, format!("e-{}-{version}", cloud_id_of(path)).into())
     }
 
     fn find_listed(&self, path: &str) -> Item {
@@ -634,7 +662,7 @@ impl ItemFixture {
     /// the cloud. Called again for the same path, the cloud changed the file's content:
     /// what the folder shows stays. The content source serves `content` for it. Its row.
     pub(crate) fn list_cloud_file(&self, path: &str, content: &[u8]) -> Item {
-        self.write_listing(vec![Change::Upsert(self.make_listed_row(path, Kind::File, Some(content)))]);
+        self.write_listing(vec![CloudChange::Present(self.make_listed_state(path, CloudItemKind::File, Some(content)))]);
         self.serve_cloud_content(&cloud_id_of(path), content);
         self.find_listed(path)
     }
@@ -642,13 +670,13 @@ impl ItemFixture {
     /// As [`list_cloud_file`](Self::list_cloud_file) for a file the folder cannot
     /// show, for `reason`: no step ever shows it.
     pub(crate) fn list_cloud_file_not_placed(&self, path: &str, content: &[u8], reason: konedrive_tree::SkipReason) -> Item {
-        self.write_listing(vec![Change::Upsert(Row { placement: Placement::Skipped(reason), ..self.make_listed_row(path, Kind::File, Some(content)) })]);
+        self.write_listing(vec![CloudChange::Present(CloudItemState { placement: Placement::Skipped(reason), ..self.make_listed_state(path, CloudItemKind::File, Some(content)) })]);
         self.find_listed(path)
     }
 
     /// As [`list_cloud_file`](Self::list_cloud_file) for a directory.
     pub(crate) fn list_cloud_directory(&self, path: &str) -> Item {
-        self.write_listing(vec![Change::Upsert(self.make_listed_row(path, Kind::Folder, None))]);
+        self.write_listing(vec![CloudChange::Present(self.make_listed_state(path, CloudItemKind::Directory, None))]);
         self.find_listed(path)
     }
 
@@ -658,18 +686,18 @@ impl ItemFixture {
     pub(crate) fn list_cloud_move(&self, from: &str, to: &str) -> Item {
         let listed = self.find_listed(from);
         let (parent, name) = split_path(to);
-        let moved = self.make_listed_row(from, if listed.kind == ItemKind::Directory { Kind::Folder } else { Kind::File }, None);
-        let (size, quickxor, ctag) = match listed.cloud.as_ref().and_then(|cloud| cloud.content.as_ref()) {
-            Some(ContentVersion::Hashed { size, hash, ctag, .. }) => (*size, hash.clone(), ctag.clone()),
-            _ => (0, None, None),
-        };
-        self.write_listing(vec![Change::Upsert(Row { parent_id: Some(cloud_id_of(parent)), name: name.to_owned(), size, quickxor, ctag, ..moved })]);
+        let moved = self.make_listed_state(from, if listed.kind == ItemKind::Directory { CloudItemKind::Directory } else { CloudItemKind::File }, None);
+        let content = moved.content.map(|content| match listed.cloud.as_ref().and_then(|cloud| cloud.content.as_ref()) {
+            Some(ContentVersion::Hashed { size, hash, content_tag, .. }) => CloudContent { size: *size, hash: hash.clone(), content_tag: content_tag.clone(), ..content },
+            _ => CloudContent { size: 0, hash: None, content_tag: None, ..content },
+        });
+        self.write_listing(vec![CloudChange::Present(CloudItemState { parent: Some(Self::cloud_reference_of(parent)), name: name.to_owned(), content, ..moved })]);
         self.find_listed(from)
     }
 
     /// A listing says the cloud does not have the item it had at `path` any more.
     pub(crate) fn list_cloud_removal(&self, path: &str) {
-        self.write_listing(vec![Change::Delete(cloud_id_of(path))]);
+        self.write_listing(vec![CloudChange::Removed(CloudItemId::new(cloud_id_of(path)))]);
     }
 
     /// The folder shows the item of `listed` as the cloud has it: the commit of the step
@@ -732,7 +760,7 @@ impl ItemFixture {
 
     /// Puts the whole copy of the shown file `item` on disk — in its directory, made and
     /// marked where it was not there, with the marks of a downloaded copy (the item id,
-    /// the whole state, the cTag) and the time of the content — and says so in its row,
+    /// the whole state, the content tag) and the time of the content — and says so in its row,
     /// as a landing does (`commit_landed_content`): an agreed file with a clean copy.
     /// `content` must be the bytes of the row's local content, by its size.
     pub(crate) fn land_copy(&self, item: LocalItemId, content: &[u8]) {
@@ -746,8 +774,8 @@ impl ItemFixture {
         fs::write(&on_disk, content).expect("the copy");
         xattr::set(&on_disk, XATTR_ITEM_ID, binding.item_id.as_str().as_bytes()).expect("the copy's id mark");
         xattr::set(&on_disk, XATTR_STATE, State::Hydrated.as_str().as_bytes()).expect("the copy's whole mark");
-        if let ContentVersion::Hashed { ctag: Some(ctag), .. } = &downloaded {
-            xattr::set(&on_disk, XATTR_CTAG, ctag.as_bytes()).expect("the copy's cTag mark");
+        if let ContentVersion::Hashed { content_tag: Some(content_tag), .. } = &downloaded {
+            xattr::set(&on_disk, XATTR_CONTENT_TAG, content_tag.as_str().as_bytes()).expect("the copy's content tag mark");
         }
         self.set_disk_mtime(&path.to_string_lossy(), downloaded.mtime().0);
         let landed = self.write_rows(move |store| store.item_store().commit_landed_content(item, &downloaded, None));
@@ -876,7 +904,7 @@ impl ItemFixture {
     pub(crate) fn read_disk_marks(&self, path: &str) -> DiskMarksRead {
         let on_disk = self.disk_path(path);
         let read = |mark: &str| xattr::get(&on_disk, mark).ok().flatten().map(|value| String::from_utf8_lossy(&value).into_owned());
-        DiskMarksRead { cloud_item_id: read(XATTR_ITEM_ID), is_whole: read(XATTR_STATE).as_deref() == Some(State::Hydrated.as_str()), ctag: read(XATTR_CTAG) }
+        DiskMarksRead { cloud_item_id: read(XATTR_ITEM_ID), is_whole: read(XATTR_STATE).as_deref() == Some(State::Hydrated.as_str()), content_tag: read(XATTR_CONTENT_TAG).map(ContentTag::new) }
     }
 
     /// Puts a file with `content` at `path` in the backing directory, with no mark and no
@@ -892,7 +920,8 @@ impl ItemFixture {
     pub(crate) fn write_disk_marks(&self, path: &str, marks: &DiskMarksRead) {
         let on_disk = self.disk_path(path);
         let whole = marks.is_whole.then(|| State::Hydrated.as_str().to_owned());
-        for (mark, value) in [(XATTR_ITEM_ID, &marks.cloud_item_id), (XATTR_STATE, &whole), (XATTR_CTAG, &marks.ctag)] {
+        let content_tag = marks.content_tag.as_ref().map(|tag| tag.as_str().to_owned());
+        for (mark, value) in [(XATTR_ITEM_ID, &marks.cloud_item_id), (XATTR_STATE, &whole), (XATTR_CONTENT_TAG, &content_tag)] {
             match value {
                 Some(value) => xattr::set(&on_disk, mark, value.as_bytes()).unwrap_or_else(|error| panic!("the mark {mark} of {path:?} is written: {error}")),
                 None => drop(xattr::remove(&on_disk, mark)),

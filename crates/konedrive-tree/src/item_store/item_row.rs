@@ -5,6 +5,7 @@
 //! [`ItemStore`]'s operations and the operations on bindings call it, and
 //! nothing outside `item_store` can.
 
+use crate::model::{ContentHash, ContentTag, ItemTag};
 use std::ffi::OsStr;
 use std::path::Path;
 
@@ -186,7 +187,7 @@ pub(super) fn check_name(name: &OsStr) -> Result<(), TreeError> {
 /// empty text. A drive id never is ([`DriveId`]).
 fn check_cloud_item_id(cloud_item: Option<&CloudItemReference>) -> Result<(), TreeError> {
     match cloud_item {
-        Some(reference) if reference.item_id.as_str().is_empty() => Err(refuse("the empty text is no item id of OneDrive".to_owned())),
+        Some(reference) if reference.item_id.as_str().is_empty() => Err(refuse("the empty text is no item id of the cloud".to_owned())),
         _ => Ok(()),
     }
 }
@@ -200,7 +201,7 @@ pub(super) fn content_from(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::R
     let (size, mtime, mtime_nsec) = (size.max(0) as u64, row.get::<_, Option<i64>>(first + 1)?.unwrap_or(0), row.get::<_, Option<u32>>(first + 2)?.unwrap_or(0));
     Ok(Some(match row.get::<_, Option<i64>>(first + 5)? {
         Some(change_count) => ContentVersion::ChangedHere { size, mtime, mtime_nsec, change_count: change_count.max(0) as u64 },
-        None => ContentVersion::Hashed { size, mtime, mtime_nsec, hash: row.get(first + 3)?, ctag: row.get(first + 4)? },
+        None => ContentVersion::Hashed { size, mtime, mtime_nsec, hash: row.get::<_, Option<String>>(first + 3)?.map(ContentHash::new), content_tag: row.get::<_, Option<String>>(first + 4)?.map(ContentTag::new) },
     }))
 }
 
@@ -237,7 +238,7 @@ pub(super) fn item_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
         kind: ItemKind::decode(&row.get::<_, String>(column_index::KIND)?),
         local,
         cloud,
-        cloud_item_tag: row.get(column_index::CLOUD_ITEM_TAG)?,
+        cloud_item_tag: row.get::<_, Option<String>>(column_index::CLOUD_ITEM_TAG)?.map(ItemTag::new),
         cloud_mime: row.get(column_index::CLOUD_MIME)?,
         synced_place: place_from(row, column_index::SYNCED_PARENT_ID, column_index::SYNCED_NAME)?,
         synced_content: content_from(row, column_index::SYNCED_CONTENT)?,
@@ -254,8 +255,9 @@ pub(super) fn item_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
 pub(super) fn content_values(content: Option<&ContentVersion>) -> [Value; CONTENT_COLUMNS.len()] {
     match content {
         None => [Value::Null, Value::Null, Value::Null, Value::Null, Value::Null, Value::Null],
-        Some(ContentVersion::Hashed { size, mtime, mtime_nsec, hash, ctag }) => {
-            [(*size as i64).into(), (*mtime).into(), i64::from(*mtime_nsec).into(), hash.clone().into(), ctag.clone().into(), Value::Null]
+        Some(ContentVersion::Hashed { size, mtime, mtime_nsec, hash, content_tag }) => {
+            let (hash, content_tag) = (hash.as_ref().map(|hash| hash.as_str().to_owned()), content_tag.as_ref().map(|tag| tag.as_str().to_owned()));
+            [(*size as i64).into(), (*mtime).into(), i64::from(*mtime_nsec).into(), hash.into(), content_tag.into(), Value::Null]
         }
         Some(ContentVersion::ChangedHere { size, mtime, mtime_nsec, change_count }) => {
             [(*size as i64).into(), (*mtime).into(), i64::from(*mtime_nsec).into(), Value::Null, Value::Null, (*change_count as i64).into()]
@@ -277,12 +279,12 @@ fn folded_place_values(place: Option<&ItemPlace>) -> [Value; 3] {
     [parent, name, place.map_or(Value::Null, |place| name_value(FoldedName::of(&place.name).as_os_str()))]
 }
 
-/// The values of the `cloud_` columns, in their order: the place, the content, the eTag,
-/// the MIME type.
-fn cloud_values(cloud: Option<&ItemVersion>, etag: Option<&str>, mime: Option<&str>) -> Vec<Value> {
+/// The values of the `cloud_` columns, in their order: the place, the content, the item
+/// tag, the MIME type.
+fn cloud_values(cloud: Option<&ItemVersion>, item_tag: Option<&ItemTag>, mime: Option<&str>) -> Vec<Value> {
     let mut values: Vec<Value> = folded_place_values(cloud.and_then(|cloud| cloud.place.as_ref())).into();
     values.extend(content_values(cloud.and_then(|cloud| cloud.content.as_ref())));
-    values.push(etag.map(str::to_owned).into());
+    values.push(item_tag.map(|tag| tag.as_str().to_owned()).into());
     values.push(mime.map(str::to_owned).into());
     values
 }
@@ -295,7 +297,7 @@ fn values_of(item: &Item) -> Vec<Value> {
     values.push(item.kind.as_str().to_owned().into());
     values.extend(folded_place_values(local.and_then(|local| local.place.as_ref())));
     values.extend(content_values(local.and_then(|local| local.content.as_ref())));
-    values.extend(cloud_values(item.cloud.as_ref(), item.cloud_item_tag.as_deref(), item.cloud_mime.as_deref()));
+    values.extend(cloud_values(item.cloud.as_ref(), item.cloud_item_tag.as_ref(), item.cloud_mime.as_deref()));
     values.extend(place_values(item.synced_place.as_ref()));
     values.extend(content_values(item.synced_content.as_ref()));
     values.push(item.content_presence.as_str().to_owned().into());
@@ -452,13 +454,13 @@ fn cloud_columns() -> Vec<String> {
     columns
 }
 
-/// What OneDrive has of `item` is `cloud` from now on, with this eTag, this MIME type of
+/// What the cloud has of `item` is `cloud` from now on, with this item tag, this MIME type of
 /// its content and this placement, and nothing else of the row is written.
 /// `seen_in_full_listing`: the id of the full listing that says so, when one does; the
 /// row keeps what it has otherwise. A name is kept as the cloud gave it and is not asked to
 /// be the name of a directory entry: whether the folder can show the item is its placement.
-pub(super) fn set_cloud_version(conn: &Connection, item: LocalItemId, cloud: &ItemVersion, etag: Option<&str>, mime: Option<&str>, placement: Placement, seen_in_full_listing: Option<u64>) -> Result<(), TreeError> {
-    let mut values = cloud_values(Some(cloud), etag, mime);
+pub(super) fn set_cloud_version(conn: &Connection, item: LocalItemId, cloud: &ItemVersion, item_tag: Option<&ItemTag>, mime: Option<&str>, placement: Placement, seen_in_full_listing: Option<u64>) -> Result<(), TreeError> {
+    let mut values = cloud_values(Some(cloud), item_tag, mime);
     let mut sets: Vec<String> = cloud_columns().iter().enumerate().map(|(n, column)| format!("{column} = ?{}", n + 1)).collect();
     values.push(crate::model::encode_placement(placement).into());
     sets.push(format!("placement = ?{}", values.len()));
@@ -470,7 +472,7 @@ pub(super) fn set_cloud_version(conn: &Connection, item: LocalItemId, cloud: &It
     Ok(())
 }
 
-/// OneDrive does not have `item` from now on: no version, no eTag, no MIME type, and the
+/// The cloud does not have `item` from now on: no version, no item tag, no MIME type, and the
 /// placement of an item it does not have. Nothing else of the row is written; the pin of
 /// its binding goes, as wherever a row loses its cloud version to a removal
 /// ([`item_pins`](super::item_pins)).
@@ -480,10 +482,10 @@ pub(super) fn clear_cloud_version(conn: &Connection, item: LocalItemId) -> Resul
     Ok(())
 }
 
-/// The eTag OneDrive gave for `item` is `etag` from now on: the root's, which has no other
+/// The item tag the cloud gave for `item` is `item_tag` from now on: the root's, which has no other
 /// version there.
-pub(super) fn set_cloud_item_tag(conn: &Connection, item: LocalItemId, etag: Option<&str>) -> Result<(), TreeError> {
-    conn.prepare_cached("UPDATE items SET cloud_item_tag = ?2 WHERE local_item_id = ?1")?.execute(params![item.as_i64(), etag])?;
+pub(super) fn set_cloud_item_tag(conn: &Connection, item: LocalItemId, item_tag: Option<&ItemTag>) -> Result<(), TreeError> {
+    conn.prepare_cached("UPDATE items SET cloud_item_tag = ?2 WHERE local_item_id = ?1")?.execute(params![item.as_i64(), item_tag.map(ItemTag::as_str)])?;
     Ok(())
 }
 
@@ -529,7 +531,7 @@ pub(super) fn list_below_in_cloud(conn: &Connection, directory: LocalItemId) -> 
     Ok(items)
 }
 
-/// SQL that takes the OneDrive version from the rows it is run for: no version, no eTag,
+/// SQL that takes the cloud version from the rows it is run for: no version, no item tag,
 /// no MIME type, and the placement of an item the cloud does not have. Nothing else of a row
 /// is written. `found_by`: how the statement finds its rows, the empty text or an
 /// `INDEXED BY`, so that a statement an index cannot serve fails and reads no table whole.

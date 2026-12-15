@@ -21,7 +21,7 @@ use konedrive_reason::Reason;
 use super::*;
 use crate::item_store::tests::listed_drive::{listed_directory, listed_file, listed_gone, reference, store_with_listed_root, write_listing_of_changes};
 use crate::item_store::{ConfirmedItem, StepCommitOutcome};
-use crate::model::{Change, Item, ItemKind, CloudItemId, CloudItemReference};
+use crate::model::{CloudChange, Item, ItemKind, CloudItemId, CloudItemReference};
 use crate::sync_plan::ItemVersions;
 
 /// What the item of a cell is when the fact is learnt.
@@ -497,19 +497,19 @@ fn show(store: &mut TreeStore, item_id: &str) -> LocalItemId {
 }
 
 fn listed_content(size: u64, hash: &str) -> ContentVersion {
-    ContentVersion::Hashed { size, mtime: 1000, mtime_nsec: 0, hash: Some(hash.to_owned()), ctag: Some(format!("c-{hash}")) }
+    ContentVersion::Hashed { size, mtime: 1000, mtime_nsec: 0, hash: Some(hash.into()), content_tag: Some(format!("c-{hash}").into()) }
 }
 
 /// An item of the cell's kind as a listing gives it: a file with the hash `h-<id>`.
-fn listed(kind: ItemKind, id: &str, name: &str, etag: &str) -> Change {
+fn listed(kind: ItemKind, id: &str, name: &str, item_tag: &str) -> CloudChange {
     match kind {
-        ItemKind::File => listed_file(id, "D", name, (3, &format!("h-{id}")), etag),
-        ItemKind::Directory => listed_directory(id, "D", name, etag),
+        ItemKind::File => listed_file(id, "D", name, (3, &format!("h-{id}")), item_tag),
+        ItemKind::Directory => listed_directory(id, "D", name, item_tag),
     }
 }
 
 fn confirmed(kind: ItemKind, item_id: &str, name: &str, content: ContentVersion) -> ConfirmedItem {
-    ConfirmedItem { item: reference(item_id), parent: reference("D"), name: name.into(), content: (kind == ItemKind::File).then_some(content), etag: format!("e-{item_id}-confirmed") }
+    ConfirmedItem { item: reference(item_id), parent: reference("D"), name: name.into(), content: (kind == ItemKind::File).then_some(content), item_tag: format!("e-{item_id}-confirmed").into() }
 }
 
 fn apply(store: &mut TreeStore, change: LocalVersionChange) -> LocalItemId {
@@ -639,7 +639,7 @@ impl Scene {
 // What follows is how the enumeration gives a fact to the store.
 
 fn mismatched_item() -> MismatchedItem {
-    MismatchedItem::of_answer(reference(MISMATCHED), Some("c-h-BAD"), None)
+    MismatchedItem::of_answer(reference(MISMATCHED), Some(&"c-h-BAD".into()), None)
 }
 
 fn remember_session(store: &mut TreeStore, id: LocalItemId, unsent_since: u64, session: &UploadSession) -> UploadSessionStanding {
@@ -735,7 +735,7 @@ fn act(scene: &mut Scene, operation: Operation) {
         let content = Some(ContentVersion::ChangedHere { size: 4, mtime: 400, mtime_nsec: 0, change_count: 1 });
         apply(store, LocalVersionChange::Made { kind: ItemKind::File, place: place(directory, "report"), content, is_name_ignored: false, replaced: Some(id) })
     };
-    let made_content = ContentVersion::Hashed { size: 0, mtime: 200, mtime_nsec: 0, hash: Some("h-new".to_owned()), ctag: Some("c-new".to_owned()) };
+    let made_content = ContentVersion::Hashed { size: 0, mtime: 200, mtime_nsec: 0, hash: Some("h-new".into()), content_tag: Some("c-new".into()) };
     let session = address(SESSION);
     match operation {
         Renamed => scene.step(|store| move_to(store, id, place(directory, "renamed"))),
@@ -865,7 +865,7 @@ fn act(scene: &mut Scene, operation: Operation) {
             is_written(store.item_store().commit_merge_items(&planned_from, &cloud));
         }),
         CommitHashLocalContent => {
-            scene.step(|store| is_written(store.item_store().commit_hash_local_content(&planned_from, "h-local")));
+            scene.step(|store| is_written(store.item_store().commit_hash_local_content(&planned_from, &"h-local".into())));
             scene.happening.is_hash_computed = true;
         }
         CommitAgreeOnPlace => scene.step(|store| is_written(store.item_store().commit_agree_on_place(&planned_from))),

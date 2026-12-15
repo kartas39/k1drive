@@ -6,7 +6,7 @@
 use std::fs;
 use std::time::Instant;
 
-use konedrive_fs::placeholder::{State, XATTR_CTAG, XATTR_ITEM_ID, XATTR_STATE};
+use konedrive_fs::placeholder::{State, XATTR_CONTENT_TAG, XATTR_ITEM_ID, XATTR_STATE};
 use konedrive_tree::{ContentVersion, ItemKind};
 
 use super::super::backing_directory_contents::BackingDirectoryContents;
@@ -41,7 +41,7 @@ fn the_cost_of_a_check_of_a_hundred_thousand_files() {
                     let path = f.disk(&rel);
                     xattr::set(&path, XATTR_ITEM_ID, format!("I{id}").as_bytes()).unwrap();
                     xattr::set(&path, XATTR_STATE, State::Hydrated.as_str().as_bytes()).unwrap();
-                    xattr::set(&path, XATTR_CTAG, format!("c-I{id}").as_bytes()).unwrap();
+                    xattr::set(&path, XATTR_CONTENT_TAG, format!("c-I{id}").as_bytes()).unwrap();
                 }
             }
         }

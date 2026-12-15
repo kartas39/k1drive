@@ -28,16 +28,16 @@ use crate::daemon::build_version::BuildVersion;
 use crate::daemon::release_check::{self, NewerRelease};
 use crate::account_folder::{Cloud, Persist, SyncError, SyncPaths, SyncService, Transfers, Wiring};
 
-/// How every request of the service names it: to Microsoft, and to GitHub for a new version.
+/// How every request of the service names it: to the cloud, and to GitHub for a new version.
 const USER_AGENT: &str = concat!("konedrive/", env!("CARGO_PKG_VERSION"));
 
 /// The drive an account's folder shows, asked once as the account is made
 /// ([`Options::drive`]).
-pub type DriveOf = Arc<dyn Fn(&AccountService) -> anyhow::Result<Option<konedrive_onedrive::drive::DriveClient>> + Send + Sync>;
+pub type DriveOf = Arc<dyn Fn(&AccountService) -> anyhow::Result<Option<crate::cloud_service::DriveConnection>> + Send + Sync>;
 
-/// The account's own drive, in Graph, through its tokens: what `main` gives.
+/// The account's own drive, in its cloud, through its tokens: what `main` gives.
 pub fn own_drive() -> DriveOf {
-    Arc::new(|account| Ok(Some(account.drive())))
+    Arc::new(|account| Ok(Some(account.connection())))
 }
 
 /// No drive: no folder can be registered.
@@ -344,8 +344,8 @@ impl AccountManager {
         // of a drive that is not the folder's. A folder registered while signed in shows
         // the cloud only with a drive to show, and a restored one starts syncing as it is
         // brought up.
-        let cloud = (self.options.drive)(&account)?.map(|drive| Cloud {
-            drive,
+        let cloud = (self.options.drive)(&account)?.map(|connection| Cloud {
+            connection,
             paths: SyncPaths {
                 tree_db: paths.tree_db.clone(),
                 thumbnails: self.options.thumbnails.clone(),

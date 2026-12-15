@@ -2,6 +2,7 @@
 //! the count of confirmations, which the guard against an outdated listing compares a
 //! row's stamp with. The count is raised here and nowhere else.
 
+use crate::model::{ItemTag};
 use rusqlite::{Connection, Transaction};
 
 use crate::item_store::item_pins::forget_pin_of_binding;
@@ -23,13 +24,13 @@ impl ItemStore<'_> {
     }
 }
 
-/// What OneDrive confirmed of an item to a step of the client, as Graph answered the step's
+/// What the cloud confirmed of an item to a step of the client, as it answered the step's
 /// request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfirmedCloudVersion {
-    /// OneDrive has the item, as this version, under this eTag: the answer to an upload, a
-    /// move or a rename.
-    Present { version: ItemVersion, etag: String },
+    /// The cloud has the item, as this version, under this item tag: the answer to an
+    /// upload, a move or a rename.
+    Present { version: ItemVersion, item_tag: ItemTag },
     /// The cloud does not have the item any more: the answer to a removal.
     Removed,
 }
@@ -40,7 +41,7 @@ pub(in crate::item_store) fn read_confirmation_count(conn: &Connection) -> Resul
 }
 
 /// The cloud confirmed something of `item` to a step of the client: the row has what was
-/// confirmed as its OneDrive version, with the eTag of that answer, and is stamped with the
+/// confirmed as its cloud version, with the item tag of that answer, and is stamped with the
 /// count of confirmations, which is raised. The count. One statement writes the three, so
 /// that no row is stamped that does not hold what was confirmed: a page fetched before the
 /// confirmation is then told from one that says it.
@@ -64,13 +65,13 @@ pub(in crate::item_store) fn read_confirmation_count(conn: &Connection) -> Resul
 pub(crate) fn confirm_cloud_version(tx: &Transaction<'_>, item: LocalItemId, confirmed: &ConfirmedCloudVersion) -> Result<u64, TreeError> {
     let mut row = find_item(tx, item)?.ok_or_else(|| refuse(format!("item {item} has no row: nothing is confirmed of it")))?;
     let Some(binding) = row.cloud_item.clone() else {
-        return Err(refuse(format!("item {item} has no binding: OneDrive confirms nothing of it")));
+        return Err(refuse(format!("item {item} has no binding: the cloud confirms nothing of it")));
     };
     match confirmed {
-        ConfirmedCloudVersion::Present { version, etag } => {
+        ConfirmedCloudVersion::Present { version, item_tag } => {
             check_confirmed_version(tx, &row, version)?;
             row.cloud = Some(version.clone());
-            row.cloud_item_tag = Some(etag.clone());
+            row.cloud_item_tag = Some(item_tag.clone());
         }
         ConfirmedCloudVersion::Removed => {
             if item == LocalItemId::ROOT || row.local.is_some() {
@@ -110,6 +111,6 @@ fn check_confirmed_version(conn: &Connection, row: &Item, version: &ItemVersion)
     }
     match (&version.content, row.kind) {
         (None, ItemKind::Directory) | (Some(ContentVersion::Hashed { .. }), ItemKind::File) => Ok(()),
-        _ => Err(refuse(format!("a file has a content as OneDrive tells one and a directory has none: not so for item {item}"))),
+        _ => Err(refuse(format!("a file has a content as the cloud tells one and a directory has none: not so for item {item}"))),
     }
 }

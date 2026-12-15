@@ -1,5 +1,5 @@
 //! What a listing of the cloud says of an item, written into its row: its cloud version
-//! (place, and for a file content), the eTag and the placement. Nothing else of a row is
+//! (place, and for a file content), the item tag and the placement. Nothing else of a row is
 //! written here: not the local version, not what the two sides agreed on, not whether the
 //! content is on disk. What then differs between the sides is the plan's to act on.
 //!
@@ -52,7 +52,7 @@
 //!
 //! **The guard against an outdated listing.** The store counts confirmations
 //! ([`ItemStore::confirmation_count`]); a step that the cloud confirmed something to writes
-//! what was confirmed, with its eTag, and the row is stamped with the next count, in one
+//! what was confirmed, with its item tag, and the row is stamped with the next count, in one
 //! statement (`confirmed_cloud_version`). A cycle reads the count when a fetch begins
 //! and gives it with every page of that fetch. What a page says of a row stamped later may
 //! be older than what was confirmed: it is taken only when it is what was confirmed, and
@@ -83,18 +83,18 @@
 //! over) and a listing of changes are each begun by a call, which gives the listing's id;
 //! every page is given with that id, and a page of another listing than the one under way
 //! is refused whole. The store keeps, of the listing under way: its id; the count it began
-//! at; the link to its next page, from which a stopped listing goes on; and that it is a
+//! at; the cursor of its next page, from which a stopped listing goes on; and that it is a
 //! full one, each row whose version a page writes being marked as seen by it.
 //!
-//! **The link is written last.** A call that leaves something to read again writes no
-//! link and ends no listing: the caller reads those items again and gives what it read
-//! with the same link, and only a call that leaves nothing writes the link. A stop in
-//! between loses nothing: the store has the link it had, and what is asked from it again
-//! names the items again. With a [`ListingLink::DeltaLink`] the listing then ends: a full
-//! listing takes what it did not see, as if listed gone, and the rows of removals
-//! confirmed before the listing began go. Both are bounded by the count the listing began
-//! at, not by the count of the call that ends it: a listing that was resumed, or whose
-//! last call brings what was read again, has pages older than that call.
+//! **The cursor is written last.** A call that leaves something to read again writes no cursor and
+//! ends no listing: the caller reads those items again and gives what it read with the same cursor,
+//! and only a call that leaves nothing writes the cursor. A stop in between loses nothing: the
+//! store has the cursor it had, and what is asked from it again names the items again. With an
+//! [`UpToDate`](ChangePageEnd::UpToDate) the listing then ends: a full listing takes what it did
+//! not see, as if listed gone, and the rows of removals confirmed before the listing began go. Both
+//! are bounded by the count the listing began at, not by the count of the call that ends it: a
+//! listing that was resumed, or whose last call brings what was read again, has pages older than
+//! that call.
 
 use crate::step_memory::{
     forget_mismatched_item, forget_mismatched_item_listed_changed, forget_taken_names_cloud_lacks, forget_temporary_name_unless_at, forget_temporary_names_of_items_cloud_lacks,
@@ -107,7 +107,7 @@ use rusqlite::Transaction;
 use super::bindings::{bind_root, make_cloud_item};
 use super::item_row::{clear_cloud_version, clear_cloud_versions_below, clear_cloud_versions_unseen, delete_rows_of_binding_alone, find_bound_item, list_left_below_in_cloud, set_cloud_item_tag, set_cloud_version};
 use super::{refuse, ItemStore};
-use crate::model::{Change, ContentVersion, DriveId, Item, ItemKind, ItemPlace, ItemVersion, Kind, LocalItemId, CloudItemId, CloudItemReference, Row};
+use crate::model::{ChangePageEnd, CloudChange, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentVersion, DriveId, Item, ItemKind, ItemPlace, ItemVersion, LocalItemId};
 use crate::{meta, TreeError};
 
 /// What the cloud confirmed of an item to a step, written into its row; the count of
@@ -123,7 +123,7 @@ pub(crate) use confirmed_cloud_version::confirm_cloud_version as confirm_cloud_v
 pub(super) use confirmed_cloud_version::{confirm_cloud_version, read_confirmation_count};
 pub use listed_change::{ListedChangeOutcome, ListedChangeRefusal};
 use listed_change::{decide_listed_item, decide_listed_removal, decide_listed_root, is_listed_parent_outdated, ListedItem};
-pub use listing_under_way::{ListingId, ListingKind, ListingLink, ListingUnderWay};
+pub use listing_under_way::{ListingId, ListingKind, ListingUnderWay};
 use listing_under_way::{decide_page_end, LeftToReadAgain, PageEnd, PageProgress};
 
 impl ItemStore<'_> {
@@ -134,19 +134,19 @@ impl ItemStore<'_> {
     /// ([`begin_full_listing`](Self::begin_full_listing),
     /// [`begin_delta_listing`](Self::begin_delta_listing)), or that of the listing found
     /// under way after a stop ([`find_listing_under_way`](Self::find_listing_under_way))
-    /// when the page was asked by the next link kept of it.
+    /// when the page was asked by the next page's cursor kept of it.
     /// `fetch_began_at_count` is the count of confirmations
     /// ([`confirmation_count`](Self::confirmation_count)) the caller read when the fetch
-    /// that brought the page began. `link` is what followed the page.
+    /// that brought the page began. `page_end` is what followed the page.
     ///
     /// The answer says what became of each change, and which items are to be read again
     /// from the cloud because something was confirmed of them since the fetch began
     /// ([`ListedPageOutcome`]).
     ///
     /// **The order the caller keeps.** When the answer names no item to read again, the
-    /// link is written with the page: a [`NextLink`](ListingLink::NextLink) as where the
-    /// listing goes on, a [`DeltaLink`](ListingLink::DeltaLink) as the delta link, and
-    /// with it the listing ends. When it names some, **the link is not written and the
+    /// cursor is written with the page: a [`NextPage`](ChangePageEnd::NextPage) as where the
+    /// listing goes on, an [`UpToDate`](ChangePageEnd::UpToDate) as the change cursor, and
+    /// with it the listing ends. When it names some, **the cursor is not written and the
     /// listing has not ended**: the caller reads each of those items again from the cloud
     /// and calls again, with what it read as the changes (an item the cloud has, or one
     /// that is gone), the count that reading began at, and the same link. An item answered
@@ -164,8 +164,8 @@ impl ItemStore<'_> {
     /// `listing` is not the listing under way — none is, or the store gave that one up for
     /// a later one; when `fetch_began_at_count` is a count the store has not reached; and
     /// when it is before the count the listing began at.
-    pub fn write_listed_changes(&mut self, listing: ListingId, changes: &[Change], fetch_began_at_count: u64, link: &ListingLink) -> Result<ListedPageOutcome, TreeError> {
-        self.write(|tx| write_listed_changes(tx, listing, changes, fetch_began_at_count, link))
+    pub fn write_listed_changes(&mut self, listing: ListingId, changes: &[CloudChange], fetch_began_at_count: u64, page_end: &ChangePageEnd) -> Result<ListedPageOutcome, TreeError> {
+        self.write(|tx| write_listed_changes(tx, listing, changes, fetch_began_at_count, page_end))
     }
 }
 
@@ -186,28 +186,31 @@ pub struct ListedPageOutcome {
 }
 
 impl ListedPageOutcome {
-    /// Whether the page's link was written, and with a
-    /// [`DeltaLink`](ListingLink::DeltaLink) the listing ended: only when nothing is left to
+    /// Whether the page's cursor was written, and with an
+    /// [`UpToDate`](ChangePageEnd::UpToDate) the listing ended: only when nothing is left to
     /// read again.
-    pub fn is_link_written(&self) -> bool {
+    pub fn is_cursor_written(&self) -> bool {
         self.outdated_items.is_empty()
     }
 }
 
-/// A listing's folder is a directory, and its file a file.
-fn item_kind_of(kind: Kind) -> ItemKind {
+/// A file of the cloud is a file here, and its directory a directory.
+fn item_kind_of(kind: CloudItemKind) -> ItemKind {
     match kind {
-        Kind::File => ItemKind::File,
-        Kind::Folder => ItemKind::Directory,
+        CloudItemKind::File => ItemKind::File,
+        CloudItemKind::Directory => ItemKind::Directory,
     }
 }
 
-/// What a listing's row says the cloud has of an item, in the store's own types. A time
-/// OneDrive gave is whole seconds; a file it gives no hash for is told by its cTag alone.
-fn listed_item_of(row: &Row) -> ListedItem {
-    let kind = item_kind_of(row.kind);
-    let content = (kind == ItemKind::File).then(|| ContentVersion::Hashed { size: row.size, mtime: row.mtime, mtime_nsec: 0, hash: row.quickxor.clone(), ctag: row.ctag.clone() });
-    ListedItem { item_id: row.id.clone(), parent_id: row.parent_id.clone().unwrap_or_default(), kind, name: OsString::from(&row.name), content, etag: row.etag.clone(), mime: row.mime.clone().filter(|_| kind == ItemKind::File), placement: row.placement }
+/// What a listing says the cloud has of an item, in the store's own types. A time the cloud
+/// gave is whole seconds; a file it gives no hash for is told by its content tag alone.
+fn listed_item_of(state: &CloudItemState) -> ListedItem {
+    let kind = item_kind_of(state.kind);
+    let file_content = state.content.as_ref().filter(|_| kind == ItemKind::File);
+    let content = file_content.map(|content| ContentVersion::Hashed { size: content.size, mtime: content.mtime, mtime_nsec: 0, hash: content.hash.clone(), content_tag: content.content_tag.clone() });
+    let mime = file_content.and_then(|content| content.mime.clone());
+    let parent_id = state.parent.as_ref().map(|parent| parent.item_id.as_str().to_owned()).unwrap_or_default();
+    ListedItem { item_id: state.item.item_id.as_str().to_owned(), parent_id, kind, name: OsString::from(&state.name), content, item_tag: state.item_tag.clone(), mime, placement: state.placement }
 }
 
 /// The row of `item` says the cloud has what `listed` says: a change that was decided to be
@@ -237,20 +240,20 @@ fn write_listed_item(tx: &Transaction<'_>, listed: &ListedItem, row: Option<&Ite
     }
     // An item an upload of this folder left that has another content now is another
     // client's.
-    let ctag = match &listed.content {
-        Some(ContentVersion::Hashed { ctag, .. }) => ctag.as_deref(),
+    let content_tag = match &listed.content {
+        Some(ContentVersion::Hashed { content_tag, .. }) => content_tag.as_ref(),
         Some(ContentVersion::ChangedHere { .. }) | None => None,
     };
-    forget_mismatched_item_listed_changed(tx, &reference(&listed.item_id), ctag, listed.etag.as_deref())?;
+    forget_mismatched_item_listed_changed(tx, &reference(&listed.item_id), content_tag, listed.item_tag.as_ref())?;
     let cloud = ItemVersion { place: Some(place), content: listed.content.clone() };
-    set_cloud_version(tx, item, &cloud, listed.etag.as_deref(), listed.mime.as_deref(), listed.placement, seen_in_full_listing)
+    set_cloud_version(tx, item, &cloud, listed.item_tag.as_ref(), listed.mime.as_deref(), listed.placement, seen_in_full_listing)
 }
 
 /// [`ItemStore::write_listed_changes`], inside the caller's transaction, which is dropped
 /// on any error. The only place of the module that holds what a listing hands over
-/// ([`Change`] and its row): each is taken apart here into the item's id, its kind, its
-/// version, eTag and placement.
-pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, changes: &[Change], fetch_began_at_count: u64, link: &ListingLink) -> Result<ListedPageOutcome, TreeError> {
+/// ([`CloudChange`] and its item's state): each is taken apart here into the item's id, its
+/// kind, its version, item tag and placement.
+pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, changes: &[CloudChange], fetch_began_at_count: u64, page_end: &ChangePageEnd) -> Result<ListedPageOutcome, TreeError> {
     let Some(drive_id) = meta::get(tx, meta::DRIVE_ID)?.and_then(DriveId::new) else {
         return Err(refuse("the store does not know its drive: a listing is not written".to_owned()));
     };
@@ -269,27 +272,28 @@ pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, cha
     // Of several changes of one item, the last counts.
     let mut last_change_of = HashMap::new();
     for (at, change) in changes.iter().enumerate() {
-        last_change_of.insert(change.id(), at);
+        last_change_of.insert(change.item_id().as_str(), at);
     }
-    let counted = || changes.iter().enumerate().filter(|(at, change)| last_change_of.get(change.id()) == Some(at));
+    let counted = || changes.iter().enumerate().filter(|(at, change)| last_change_of.get(change.item_id().as_str()) == Some(at));
     let mut outcomes = vec![ListedChangeOutcome::Written; changes.len()];
     let mut outdated_items = Vec::new();
 
     for (at, change) in counted() {
-        let Change::Root(listed_root) = change else { continue };
-        outcomes[at] = decide_listed_root(&listed_root.id, find_row(&listed_root.id)?.as_ref());
+        let CloudChange::Root(listed_root) = change else { continue };
+        let root_id = listed_root.item.item_id.as_str();
+        outcomes[at] = decide_listed_root(root_id, find_row(root_id)?.as_ref());
         match outcomes[at] {
             ListedChangeOutcome::Written => {
-                bind_root(tx, &CloudItemReference { drive_id: drive_id.clone(), item_id: CloudItemId::new(&listed_root.id) })?;
-                set_cloud_item_tag(tx, LocalItemId::ROOT, listed_root.etag.as_deref())?;
+                bind_root(tx, &CloudItemReference { drive_id: drive_id.clone(), item_id: listed_root.item.item_id.clone() })?;
+                set_cloud_item_tag(tx, LocalItemId::ROOT, listed_root.item_tag.as_ref())?;
             }
-            outcome => tracing::warn!("what the listing says of the root of the drive, {:?}, is not written: {outcome:?}", listed_root.id),
+            outcome => tracing::warn!("what the listing says of the root of the drive, {root_id:?}, is not written: {outcome:?}"),
         }
     }
 
     for (at, change) in counted() {
-        let Change::Upsert(listed_row) = change else { continue };
-        let listed = listed_item_of(listed_row);
+        let CloudChange::Present(listed_state) = change else { continue };
+        let listed = listed_item_of(listed_state);
         let (row, parent_row) = (find_row(&listed.item_id)?, find_row(&listed.parent_id)?);
         outcomes[at] = decide_listed_item(&listed, row.as_ref(), parent_row.as_ref(), fetch_began_at_count);
         match outcomes[at] {
@@ -307,7 +311,8 @@ pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, cha
     }
 
     for (at, change) in counted() {
-        let Change::Delete(item_id) = change else { continue };
+        let CloudChange::Removed(item_id) = change else { continue };
+        let item_id = item_id.as_str();
         let row = find_row(item_id)?;
         // A removal takes what the rows say the cloud has below the item, which a listing
         // does not always name: it is written whole, or, when a row below is left to be
@@ -342,10 +347,10 @@ pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, cha
     // What ends the page: the link is written last, and only when nothing is left to read
     // again. A full listing that ends takes what it did not see first; what was confirmed
     // of that since the listing began is to be read again too.
-    let mut end = decide_page_end(listing.kind, link, PageProgress::Changes, left(&outdated_items));
+    let mut end = decide_page_end(listing.kind, page_end, PageProgress::Changes, left(&outdated_items));
     if let (PageEnd::FullListingSweeps, Some(full_listing)) = (end, full_listing) {
         outdated_items.extend(clear_cloud_versions_unseen(tx, full_listing, listing.began_at_count)?);
-        end = decide_page_end(listing.kind, link, PageProgress::ChangesAndSweep, left(&outdated_items));
+        end = decide_page_end(listing.kind, page_end, PageProgress::ChangesAndSweep, left(&outdated_items));
     }
     // What the page and the sweep wrote that the cloud does not have is under no temporary
     // name any more.
@@ -357,12 +362,12 @@ pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, cha
         forget_taken_names_cloud_lacks(tx)?;
     }
     delete_rows_of_binding_alone(tx, listing.binding_alone_left_after_count(end))?;
-    listing.write_page_end(tx, end, link)?;
+    listing.write_page_end(tx, end, page_end)?;
     let mut answered = HashSet::new();
     outdated_items.retain(|id| answered.insert(id.clone()));
 
     // Each change of an item has the outcome of the last one of it.
-    let changes = changes.iter().enumerate().map(|(at, change)| outcomes[last_change_of.get(change.id()).copied().unwrap_or(at)]).collect();
+    let changes = changes.iter().enumerate().map(|(at, change)| outcomes[last_change_of.get(change.item_id().as_str()).copied().unwrap_or(at)]).collect();
     Ok(ListedPageOutcome { changes, outdated_items })
 }
 

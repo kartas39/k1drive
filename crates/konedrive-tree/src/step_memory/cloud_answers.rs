@@ -8,6 +8,7 @@
 //! **State owned:** none of its own: the rows of `step_memory` and of
 //! `mismatched_item_removals`, through their modules.
 
+use crate::model::{ContentTag, ItemTag};
 use rusqlite::Connection;
 
 use super::memory_row::{self, read_memory};
@@ -71,12 +72,12 @@ pub(crate) fn forget_taken_names_cloud_lacks(conn: &Connection) -> Result<(), Tr
 /// listing's transaction. When an upload of this folder left that item and the tag of the
 /// upload's answer is another one now, another client wrote the item since: it is not what
 /// the upload left any more, and is forgotten wherever it is kept.
-pub(crate) fn forget_mismatched_item_listed_changed(conn: &Connection, cloud_item: &CloudItemReference, ctag: Option<&str>, etag: Option<&str>) -> Result<(), TreeError> {
+pub(crate) fn forget_mismatched_item_listed_changed(conn: &Connection, cloud_item: &CloudItemReference, content_tag: Option<&ContentTag>, item_tag: Option<&ItemTag>) -> Result<(), TreeError> {
     let kept = match list_files_of(conn, cloud_item)?.into_iter().next() {
         Some(file) => read_memory(conn, file)?.mismatched_item,
         None => find_removal(conn, cloud_item)?,
     };
-    if kept.is_some_and(|kept| kept.is_listed_changed(ctag, etag)) {
+    if kept.is_some_and(|kept| kept.is_listed_changed(content_tag, item_tag)) {
         forget_mismatched_item(conn, cloud_item)?;
     }
     Ok(())

@@ -252,7 +252,7 @@ impl SendingHolds {
     /// now on: set while Microsoft does not answer the account's requests, cleared by the
     /// first answer. When it begins, `ask_listing` is called: the listing, which nothing
     /// here holds, is what asks Microsoft again, and a listing whose next cycle is far
-    /// (the notification socket up) would leave everything held until then. Called by the
+    /// (the push channel up) would leave everything held until then. Called by the
     /// start of the folder's sync, once the listing's poller runs; the account's
     /// reachability outlives this run, and keeps no more than a weak reference to these
     /// holds. Each change is said in the journal.

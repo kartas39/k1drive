@@ -4,7 +4,7 @@ use crate::item_store::tests::shown_items::{assert_rules_hold, row, show_listed_
 use crate::item_store::tests::{make_file, place};
 use crate::model::{ContentVersion, LocalVersionChange};
 use crate::sync_plan::ItemVersions;
-use crate::{ListingLink, StepCommitOutcome, TreeStore};
+use crate::{ChangePageEnd, StepCommitOutcome, TreeStore};
 
 const ROOT: LocalItemId = LocalItemId::ROOT;
 
@@ -109,8 +109,8 @@ fn a_listed_removal_and_a_full_listings_sweep_take_the_pin() {
 
     // A full listing that does not name `U` nor `N` ends: what it did not see is gone.
     let listing = store.item_store().begin_full_listing().unwrap();
-    let outcome = store.item_store().write_listed_changes(listing.id, &[listed_root(), listed_file("K", "R", "k", (3, "h4"), "e-K")], listing.began_at_count, &ListingLink::DeltaLink("link-2".into())).unwrap();
-    assert!(outcome.is_link_written());
+    let outcome = store.item_store().write_listed_changes(listing.id, &[listed_root(), listed_file("K", "R", "k", (3, "h4"), "e-K")], listing.began_at_count, &ChangePageEnd::UpToDate("link-2".into())).unwrap();
+    assert!(outcome.is_cursor_written());
     assert_eq!(store.item_store().find_item(never_shown).unwrap(), None, "the row of an item the folder never showed went with the sweep");
     assert!(row(&mut store, unseen).cloud.is_none());
     assert_eq!(pins(&store), ["K"]);

@@ -5,7 +5,7 @@
 //!
 //! One function for each case of a [`SyncStep`](crate::SyncStep), named after it. Each is
 //! given the versions the step carries, what else the case holds, and what only the cloud or
-//! the disk can tell: the item as Graph answered the request ([`ConfirmedItem`]), the hash
+//! the disk can tell: the item as the cloud answered the request ([`ConfirmedItem`]), the hash
 //! that was computed, what the upload rules say of a name the item gets here. It reads
 //! everything else off the rows.
 //!
@@ -18,17 +18,16 @@
 //! it. An error ([`TreeError::Refused`]) is left for what no plan asks for: a step of a
 //! kind of item it is not for, an answer of the cloud that is of another item.
 //!
-//! **Which versions are asked.** A step towards the folder and a step of the rows alone
-//! ask all of them, and whether the content is on disk as it was
-//! (`ItemVersions::are_those_of`). A step that made, moved or filled an item in the cloud
-//! asks the cloud version and what was agreed on
-//! (`ItemVersions::are_cloud_and_synced_those_of`): while its request ran a program
-//! may have renamed the item or changed its content again, and what the cloud confirmed is
-//! written all the same, in the part that was confirmed — OneDrive's version as Graph answered it,
-//! the place that was sent as the place agreed on, the content that was sent as the content
-//! agreed on — and as the local content only when that is still the one that was sent. What
-//! the program did since then differs from what was agreed on, and the next plan sends it.
-//! The removal of an item asks all of them: the folder does not show what was removed.
+//! **Which versions are asked.** A step towards the folder and a step of the rows alone ask all of
+//! them, and whether the content is on disk as it was (`ItemVersions::are_those_of`). A step that
+//! made, moved or filled an item in the cloud asks the cloud version and what was agreed on
+//! (`ItemVersions::are_cloud_and_synced_those_of`): while its request ran a program may have
+//! renamed the item or changed its content again, and what the cloud confirmed is written all the
+//! same, in the part that was confirmed — the cloud version as the cloud answered it, the place
+//! that was sent as the place agreed on, the content that was sent as the content agreed on — and
+//! as the local content only when that is still the one that was sent. What the program did since
+//! then differs from what was agreed on, and the next plan sends it. The removal of an item asks
+//! all of them: the folder does not show what was removed.
 //!
 //! **Which row is written.** What the cloud confirmed of an item it had is written to the
 //! row that has the item's binding at the commit. That is the row the step was planned
@@ -47,7 +46,7 @@
 //! with it.
 //!
 //! **What a commit of a step towards the cloud writes of the cloud** goes through the one
-//! confirmation (`confirm_cloud_version`): the version, the eTag and the stamp of the
+//! confirmation (`confirm_cloud_version`): the version, the item tag and the stamp of the
 //! guard against an outdated listing, in one statement.
 //!
 //! **What the steps remember of the item** ([`step_memory`](crate::step_memory)). What a
@@ -71,6 +70,7 @@
 //! - the commit of the step that hashed the local content carries that content, the same
 //!   bytes, into the facts that hold it.
 
+use crate::model::{ContentHash, ItemTag};
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 
@@ -99,7 +99,7 @@ pub enum StepCommitOutcome {
     RowsChanged,
 }
 
-/// An item as OneDrive has it after a step's request, as Graph answered that request with
+/// An item as the cloud has it after a step's request, as the cloud answered that request with
 /// it: what a step that made, moved or filled an item gives its commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfirmedItem {
@@ -111,7 +111,7 @@ pub struct ConfirmedItem {
     /// A file's content, told as the cloud tells one ([`ContentVersion::Hashed`]); `None` for
     /// a directory.
     pub content: Option<ContentVersion>,
-    pub etag: String,
+    pub item_tag: ItemTag,
 }
 
 impl ItemStore<'_> {
@@ -119,7 +119,7 @@ impl ItemStore<'_> {
     /// the cloud made the directory, sent into `parent` under `name`, as `made`. The item has
     /// that binding, the cloud's version is what was answered, and the place that was sent is
     /// the place agreed on. A row a listing made for the new item meanwhile is merged into
-    /// this one; where that listing said another eTag than the answer's, another client
+    /// this one; where that listing said another item tag than the answer's, another client
     /// changed the item since it was made, and the cloud's version stays what the listing
     /// said: the plan made next takes that change over. When the rows changed, nothing is
     /// written, and the directory the cloud made is the step's to remove where the item's
@@ -320,7 +320,7 @@ impl ItemStore<'_> {
     /// where the cloud has it in the same directory under a name that is the same as
     /// the cloud compares names, and the local content is the content agreed on, where it
     /// is the same bytes as the cloud's. Another spelling of the name in the cloud, another
-    /// cTag or time of the content then read as what OneDrive changed, which the plan
+    /// content tag or time of the content then read as what the cloud changed, which the plan
     /// made next follows or agrees on; and the row is no more one of which nothing is
     /// agreed on, whose binding a later plan would take for a guess.
     pub fn commit_merge_items(&mut self, local: &ItemVersions, cloud: &ItemVersions) -> Result<StepCommitOutcome, TreeError> {
@@ -344,7 +344,7 @@ impl ItemStore<'_> {
     /// The commit of [`RowStep::HashLocalContent`](crate::RowStep::HashLocalContent): the
     /// local content, of the size and the time it had, is told by `hash`, which was
     /// computed from the bytes on disk.
-    pub fn commit_hash_local_content(&mut self, item: &ItemVersions, hash: &str) -> Result<StepCommitOutcome, TreeError> {
+    pub fn commit_hash_local_content(&mut self, item: &ItemVersions, hash: &ContentHash) -> Result<StepCommitOutcome, TreeError> {
         self.write(|tx| commit_hash_local_content(tx, item, hash))
     }
 
@@ -443,12 +443,12 @@ fn read_row(conn: &Connection, item: LocalItemId) -> Result<Item, TreeError> {
 }
 
 /// What the cloud answered of an item is what the cloud has of `item`: its version, with the
-/// directory resolved, and its eTag, written by the one confirmation. `false`, with
+/// directory resolved, and its item tag, written by the one confirmation. `false`, with
 /// nothing written, when no row has the binding of the directory the cloud has it in.
 fn confirm_item(tx: &Transaction<'_>, item: LocalItemId, confirmed: &ConfirmedItem) -> Result<bool, TreeError> {
     let Some(directory) = find_bound_directory(tx, &confirmed.parent)? else { return Ok(false) };
     let version = ItemVersion { place: Some(ItemPlace { parent_local_item_id: directory, name: confirmed.name.clone() }), content: confirmed.content.clone() };
-    confirm_cloud_version(tx, item, &ConfirmedCloudVersion::Present { version, etag: confirmed.etag.clone() })?;
+    confirm_cloud_version(tx, item, &ConfirmedCloudVersion::Present { version, item_tag: confirmed.item_tag.clone() })?;
     Ok(true)
 }
 
@@ -488,9 +488,9 @@ pub(crate) fn commit_new_item(
     if listed.as_ref().is_some_and(|holder| holder.local.is_some()) {
         return Ok(StepCommitOutcome::RowsChanged);
     }
-    // A listing brought it under another eTag than the answer's: another client changed
+    // A listing brought it under another item tag than the answer's: another client changed
     // it since the cloud made it, and what the listing said is the later version.
-    let is_listed_changed = listed.is_some_and(|holder| holder.cloud.is_some() && holder.cloud_item_tag.as_deref() != Some(made.etag.as_str()));
+    let is_listed_changed = listed.is_some_and(|holder| holder.cloud.is_some() && holder.cloud_item_tag.as_ref() != Some(&made.item_tag));
     // Before the binding is given: the item gets a binding, and a session still kept then
     // is taken for one to cancel. All else the steps learnt of the item as one cloud did
     // not have goes with that. The upload ended whichever version of the cloud's the row
@@ -501,7 +501,7 @@ pub(crate) fn commit_new_item(
     let sent = item.local.as_ref().and_then(|local| local.content.as_ref());
     bind_item(tx, id, &made.item)?;
     if !is_listed_changed && !confirm_item(tx, id, made)? {
-        return Err(refuse(format!("the directory OneDrive has item {id} in lost its row within one transaction")));
+        return Err(refuse(format!("the directory the cloud has item {id} in lost its row within one transaction")));
     }
     let mut row = read_row(tx, id)?;
     // The cloud has the item where the answer, or a later listing, said: a temporary name
@@ -522,7 +522,7 @@ pub(crate) fn commit_new_item(
 /// planned from. Refused when the answer is of another item than the step's.
 fn find_planned_item_of_cloud(conn: &Connection, planned: &ItemVersions, confirmed: &ConfirmedItem) -> Result<Option<Item>, TreeError> {
     if planned.cloud_item.as_ref() != Some(&confirmed.item) {
-        return Err(refuse(format!("OneDrive's answer is of the item {}, which is not item {}", confirmed.item.item_id.as_str(), planned.local_item_id)));
+        return Err(refuse(format!("the cloud's answer is of the item {}, which is not item {}", confirmed.item.item_id.as_str(), planned.local_item_id)));
     }
     Ok(find_bound_item(conn, &confirmed.item)?.filter(|row| planned.are_cloud_and_synced_those_of(row)))
 }
@@ -604,7 +604,7 @@ pub(crate) fn commit_send_directory_removal(tx: &Transaction<'_>, item: &ItemVer
 pub(crate) fn commit_show_item(tx: &Transaction<'_>, item: &ItemVersions, is_name_ignored: bool) -> Result<StepCommitOutcome, TreeError> {
     let id = item.local_item_id;
     let Some(mut row) = find_planned(tx, item)? else { return Ok(StepCommitOutcome::RowsChanged) };
-    let (None, Some(cloud)) = (&row.local, row.cloud.clone()) else { return Err(refuse_step(id, "the folder shows it, or OneDrive does not have it")) };
+    let (None, Some(cloud)) = (&row.local, row.cloud.clone()) else { return Err(refuse_step(id, "the folder shows it, or the cloud does not have it")) };
     let place = cloud.place.clone().ok_or_else(|| refuse_step(id, "it is the root"))?;
     if !can_be_shown_at(tx, id, &place)? {
         return Ok(StepCommitOutcome::RowsChanged);
@@ -649,7 +649,7 @@ fn outcome_of(is_written: bool) -> StepCommitOutcome {
 /// caller's transaction, which is dropped on any error.
 pub(crate) fn commit_move_to_cloud_place(tx: &Transaction<'_>, item: &ItemVersions, is_name_ignored: bool) -> Result<StepCommitOutcome, TreeError> {
     let Some(row) = find_planned(tx, item)? else { return Ok(StepCommitOutcome::RowsChanged) };
-    let place = row.cloud.as_ref().and_then(|cloud| cloud.place.clone()).ok_or_else(|| refuse_step(item.local_item_id, "OneDrive has no place for it"))?;
+    let place = row.cloud.as_ref().and_then(|cloud| cloud.place.clone()).ok_or_else(|| refuse_step(item.local_item_id, "the cloud has no place for it"))?;
     write_local_place(tx, row, place, true, is_name_ignored).map(outcome_of)
 }
 
@@ -785,7 +785,7 @@ pub(crate) fn commit_merge_items(tx: &Transaction<'_>, local: &ItemVersions, clo
 pub(crate) fn commit_forget_synced_version(tx: &Transaction<'_>, item: &ItemVersions, is_in_cloud: bool) -> Result<StepCommitOutcome, TreeError> {
     let Some(mut row) = find_planned(tx, item)? else { return Ok(StepCommitOutcome::RowsChanged) };
     if row.local.is_some() || row.cloud.is_some() != is_in_cloud {
-        return Err(refuse_step(item.local_item_id, "the folder shows it, or OneDrive has it where it was to have removed it, or the other way"));
+        return Err(refuse_step(item.local_item_id, "the folder shows it, or the cloud has it where it was to have removed it, or the other way"));
     }
     row.synced_place = None;
     row.synced_content = None;
@@ -795,13 +795,13 @@ pub(crate) fn commit_forget_synced_version(tx: &Transaction<'_>, item: &ItemVers
 
 /// [`ItemStore::commit_hash_local_content`], inside the caller's transaction, which is
 /// dropped on any error.
-pub(crate) fn commit_hash_local_content(tx: &Transaction<'_>, item: &ItemVersions, hash: &str) -> Result<StepCommitOutcome, TreeError> {
+pub(crate) fn commit_hash_local_content(tx: &Transaction<'_>, item: &ItemVersions, hash: &ContentHash) -> Result<StepCommitOutcome, TreeError> {
     let Some(mut row) = find_planned(tx, item)? else { return Ok(StepCommitOutcome::RowsChanged) };
     let Some((local, content)) = row.local.as_mut().and_then(|local| local.content.clone().map(|content| (local, content))) else {
         return Err(refuse_step(item.local_item_id, "the folder shows no content of it"));
     };
     let (mtime, mtime_nsec) = content.mtime();
-    let hashed = ContentVersion::Hashed { size: content.size(), mtime, mtime_nsec, hash: Some(hash.to_owned()), ctag: None };
+    let hashed = ContentVersion::Hashed { size: content.size(), mtime, mtime_nsec, hash: Some(hash.clone()), content_tag: None };
     local.content = Some(hashed.clone());
     write_item(tx, &row)?;
     carry_content(tx, item.local_item_id, &content, &hashed)?;

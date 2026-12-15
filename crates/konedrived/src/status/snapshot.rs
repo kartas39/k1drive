@@ -10,13 +10,13 @@ use crate::status::totals;
 /// `LiveChanges` on the bus: how changes made in the cloud reach this computer now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LiveChanges {
-    /// No socket: the account is stopped (pause or hold), or the folder is not a OneDrive
-    /// folder, or no sync runs.
+    /// No push channel: the account is stopped (pause or hold), or the folder is not a
+    /// cloud folder, or no sync runs, or the service offers none.
     #[default]
     Off,
     /// Trying to connect, or waiting before the next try: the poll runs at its normal interval.
     Connecting,
-    /// The socket is up: changes arrive at once.
+    /// The push channel is up: changes arrive at once.
     Connected,
 }
 
@@ -148,7 +148,7 @@ pub struct CycleStatus {
     /// succeeded, 0 for never.
     pub last_checked: i64,
     /// `LiveChanges`: whether changes made in the cloud arrive at once, through the
-    /// notification socket (`listing::live`).
+    /// push channel (`listing::live`).
     pub live_changes: LiveChanges,
 }
 

@@ -135,9 +135,9 @@ impl SyncService {
         let persist = &self.wiring.persist;
         let configured = persist.store.account(&persist.account).map(|a| a.machine_name).unwrap_or_default();
         if configured.is_empty() {
-            crate::local::names::default_machine_name()
+            crate::local::machine_name::default_machine_name()
         } else {
-            crate::local::names::machine_name(&configured)
+            crate::local::machine_name::machine_name(&configured)
         }
     }
 }

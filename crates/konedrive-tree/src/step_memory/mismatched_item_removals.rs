@@ -25,6 +25,7 @@
 //! take it out of both tables whoever writes such a row; the reader of the removals asks
 //! the rows again; and nothing is kept of it when it is given.
 
+use crate::model::{ContentTag, ItemTag};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use super::item_memory::MismatchedItem;
@@ -99,8 +100,8 @@ pub(super) fn is_item_of_folder(conn: &Connection, item: &CloudItemReference) ->
 }
 
 fn removal_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<MismatchedItem>> {
-    let (drive_id, item_id, ctag, etag): (Option<String>, Option<String>, Option<String>, Option<String>) = (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
-    Ok(mismatched_item_from(drive_id, item_id, ctag.as_deref(), etag.as_deref()))
+    let (drive_id, item_id, content_tag, item_tag): (Option<String>, Option<String>, Option<String>, Option<String>) = (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
+    Ok(mismatched_item_from(drive_id, item_id, content_tag.map(ContentTag::new), item_tag.map(ItemTag::new)))
 }
 
 /// Up to `limit` items left to remove, the one whose file's row went first first. None of
@@ -118,13 +119,13 @@ pub(crate) fn list_removals(conn: &Connection, limit: usize) -> Result<Vec<Misma
 /// `upload` is left to remove with no file's memory keeping it: its file's memory holds a
 /// later one from now on.
 pub(super) fn leave_removal(conn: &Connection, upload: &MismatchedItem) -> Result<(), TreeError> {
-    let (ctag, etag) = match &upload.tag {
-        super::item_memory::UploadTag::CTag(ctag) => (Some(ctag.as_str()), None),
-        super::item_memory::UploadTag::ETag(etag) => (None, Some(etag.as_str())),
+    let (content_tag, item_tag) = match &upload.tag {
+        super::item_memory::UploadTag::ContentTag(tag) => (Some(tag.as_str()), None),
+        super::item_memory::UploadTag::ItemTag(tag) => (None, Some(tag.as_str())),
         super::item_memory::UploadTag::NotGiven => (None, None),
     };
     conn.prepare_cached("INSERT OR IGNORE INTO mismatched_item_removals (cloud_drive_id, cloud_item_id, content_tag, item_tag) VALUES (?1, ?2, ?3, ?4)")?
-        .execute(params![upload.item.drive_id.as_str(), upload.item.item_id.as_str(), ctag, etag])?;
+        .execute(params![upload.item.drive_id.as_str(), upload.item.item_id.as_str(), content_tag, item_tag])?;
     Ok(())
 }
 

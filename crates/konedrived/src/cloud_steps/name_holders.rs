@@ -6,10 +6,10 @@
 //! **State owned:** when a session of another item that names no end was first seen
 //! holding a name, for this run of the folder's sync ([`NameHolders`], in memory, shared
 //! by its copies): such a session counts as ended a day after. All else is read: the
-//! holder from Graph and, from the step memory, the upload sessions whose empty file
+//! holder from the cloud and, from the step memory, the upload sessions whose empty file
 //! holds the place and the windows in which this folder was about to open one there.
 //!
-//! **Answers for:** a 409 never making a conflict copy of the folder's own empty file,
+//! **Answers for:** a taken name never making a conflict copy of the folder's own empty file,
 //! and never a loop: this folder's own is removed, an unknown one's is waited for, and
 //! any other holder is the plan's (`StepRefusal::NameTaken`, kept as a taken name).
 //!
@@ -25,20 +25,19 @@
 // test: an_own_empty_file_cloud_does_not_remove_is_waited_for
 // test: another_items_session_is_waited_for_until_it_ended_and_forgotten_then
 // test: a_file_with_the_hash_sent_that_no_row_is_bound_to_is_adopted_and_any_other_holder_is_another_item
+// test: where_an_unfinished_upload_holds_nothing_no_session_and_no_empty_file_holds_a_name
 
 use std::ffi::{OsStr, OsString};
 use std::sync::{Arc, Mutex};
 
-use konedrive_onedrive::drive::item::parse_graph_time;
-use konedrive_onedrive::drive::{DriveError, DriveItem, WriteError};
 use konedrive_cloud::transfer_pool::Class;
-use konedrive_onedrive::quickxor::QuickXor;
-use konedrive_tree::{ConfirmedItem, EmptyFileSession, ItemPlace, ItemVersions, LocalItemId, CloudItemId, CloudItemReference, OpeningWindow, UploadSessionAddress};
+use konedrive_cloud::{CloudError, CloudItemKind, CloudItemState, UnfinishedUpload};
+use konedrive_tree::{ConfirmedItem, ContentHash, EmptyFileSession, ItemPlace, ItemVersions, LocalItemId, CloudItemReference, OpeningWindow, UploadSessionAddress};
 
-use super::confirmed_item::{to_confirmed_item, to_graph_name, to_guard_of_answer};
-use super::graph_refusal::{decide_read_refusal, decide_refusal, RefusedRequest};
+use super::confirmed_item::{holds_content, to_confirmed_item, to_precondition_of_answer, to_sent_name};
+use super::cloud_refusal::{decide_read_refusal, decide_refusal, RefusedRequest};
 use super::session_cancellations::SessionCancellations;
-use super::GraphAccess;
+use super::CloudAccess;
 use crate::sync_parts::step_outcome::{StepFailure, StepOutcome, StepRefusal};
 
 /// How far the cloud's clock may be behind or ahead of this computer's when the time an
@@ -54,14 +53,21 @@ const SESSION_WITH_NO_END_KEPT: i64 = 24 * 60 * 60;
 #[derive(Debug, Clone)]
 pub(crate) struct NameHolderFacts {
     /// What the cloud has under the name now; `None` when nothing is there any more.
-    pub(crate) holder: Option<DriveItem>,
+    pub(crate) holder: Option<CloudItemState>,
+    /// What an upload session holds at the service while it is not finished
+    /// (`CloudCapabilities::unfinished_upload`): where it holds nothing, no session and
+    /// no empty file of one holds a name.
+    pub(crate) unfinished_upload: UnfinishedUpload,
     /// The holder as a commit takes it, when it can be read as one
     /// (`confirmed_item::to_confirmed_item`).
     pub(crate) holder_item: Option<ConfirmedItem>,
     /// Whether a row is bound to the holder: a listing told of it already.
     pub(crate) is_holder_bound: bool,
     /// The hash of the content this step sends, when it was computed.
-    pub(crate) sent_hash: Option<String>,
+    pub(crate) sent_hash: Option<ContentHash>,
+    /// The hash of an empty content, of the cloud's kind: an empty holder the cloud gives no
+    /// hash of holds it.
+    pub(crate) empty_hash: ContentHash,
     /// The upload sessions whose empty file holds the place
     /// (`ItemReader::list_empty_file_sessions`).
     pub(crate) empty_file_sessions: Vec<EmptyFileSession>,
@@ -116,12 +122,50 @@ pub(crate) enum NameHolder {
 
 /// Who holds the name, from `facts`. Pure; the first case that holds, in the order of
 /// [`NameHolder`]'s cases. `now` is the clock's, for the windows and for the end of
-/// another item's session. A session is "this item's own" by `item.local_item_id`.
+/// another item's session. A session is "this item's own" by `item.local_item_id`. Where
+/// an unfinished upload holds nothing ([`UnfinishedUpload::HoldsNothing`]), the cases of a
+/// session and of an empty file are not: the holder is the step's own earlier upload or
+/// another item.
 pub(crate) fn decide_name_holder(facts: &NameHolderFacts, item: &ItemVersions, now: i64) -> NameHolder {
     let Some(holder) = &facts.holder else { return NameHolder::Nobody };
+    let holds_its_name = match facts.unfinished_upload {
+        UnfinishedUpload::HoldsItsName => true,
+        UnfinishedUpload::HoldsNothing => false,
+    };
+    if holds_its_name {
+        if let Some(session_holder) = decide_session_holder(facts, item, now) {
+            return session_holder;
+        }
+    }
+    let holder_name = || NameHolder::AnotherItem { holder_name: holder.name.clone().into() };
+    // A holder that cannot be read as an item is nobody's to adopt or to remove.
+    let Some(holder_item) = &facts.holder_item else { return holder_name() };
+    let is_unlisted_file = holder.kind == CloudItemKind::File && !facts.is_holder_bound;
+    let is_empty = holder.content.as_ref().is_some_and(|content| content.size == 0);
+    let is_made_within_window = holder
+        .created_at
+        .is_some_and(|made_at| facts.opening_windows.iter().any(|window| window.first_at - CLOCK_SLACK <= made_at && made_at <= window.last_unknown_at + CLOCK_SLACK));
+    if holds_its_name && is_unlisted_file && is_empty && is_made_within_window {
+        return NameHolder::OwnEmptyFile(holder_item.item.clone());
+    }
+    let has_sent_content = facts.sent_hash.as_ref().is_some_and(|sent_hash| holds_content(holder, sent_hash, &facts.empty_hash));
+    if is_unlisted_file && has_sent_content {
+        return NameHolder::OwnEarlierUpload(holder_item.clone());
+    }
+    if holds_its_name && is_unlisted_file && is_empty {
+        return NameHolder::UnknownEmptyFile;
+    }
+    holder_name()
+}
+
+/// The session that holds the name, of the cases before the holder is looked at:
+/// [`NameHolder::OwnSession`], [`NameHolder::AnotherItemsSession`],
+/// [`NameHolder::AnotherItemsEndedSession`] and [`NameHolder::AbandonedSession`]; `None`
+/// where no session of this folder is at the place. Pure.
+fn decide_session_holder(facts: &NameHolderFacts, item: &ItemVersions, now: i64) -> Option<NameHolder> {
     let sessions = &facts.empty_file_sessions;
     if sessions.iter().any(|session| matches!(session, EmptyFileSession::Continued { item: owner, .. } if *owner == item.local_item_id)) {
-        return NameHolder::OwnSession;
+        return Some(NameHolder::OwnSession);
     }
     let is_ended = |address: &UploadSessionAddress, expires_at: Option<i64>| match expires_at {
         Some(expires_at) => expires_at < now,
@@ -131,64 +175,34 @@ pub(crate) fn decide_name_holder(facts: &NameHolderFacts, item: &ItemVersions, n
     for session in sessions {
         if let EmptyFileSession::Continued { item: owner, address, expires_at } = session {
             if !is_ended(address, *expires_at) {
-                return NameHolder::AnotherItemsSession;
+                return Some(NameHolder::AnotherItemsSession);
             }
             ended_session.get_or_insert(NameHolder::AnotherItemsEndedSession { item: *owner, address: address.clone() });
         }
     }
-    if let Some(ended_session) = ended_session {
-        return ended_session;
-    }
-    if let Some(address) = sessions.iter().find_map(|session| if let EmptyFileSession::Abandoned { address } = session { Some(address.clone()) } else { None }) {
-        return NameHolder::AbandonedSession(address);
-    }
-    let holder_name = || NameHolder::AnotherItem { holder_name: holder.name.clone().unwrap_or_default().into() };
-    // A holder that cannot be read as an item is nobody's to adopt or to remove.
-    let Some(holder_item) = &facts.holder_item else { return holder_name() };
-    let is_unlisted_file = holder.file.is_some() && !facts.is_holder_bound;
-    let is_empty = holder.size == Some(0);
-    let is_made_within_window = holder
-        .created_date_time
-        .as_deref()
-        .and_then(parse_graph_time)
-        .is_some_and(|made_at| facts.opening_windows.iter().any(|window| window.first_at - CLOCK_SLACK <= made_at && made_at <= window.last_unknown_at + CLOCK_SLACK));
-    if is_unlisted_file && is_empty && is_made_within_window {
-        return NameHolder::OwnEmptyFile(holder_item.item.clone());
-    }
-    let has_sent_content = facts.sent_hash.as_deref().is_some_and(|sent_hash| holder.quick_xor_hash() == Some(sent_hash) || (holder.quick_xor_hash().is_none() && is_empty && sent_hash == QuickXor::new().finish_base64()));
-    if is_unlisted_file && has_sent_content {
-        return NameHolder::OwnEarlierUpload(holder_item.clone());
-    }
-    if is_unlisted_file && is_empty {
-        return NameHolder::UnknownEmptyFile;
-    }
-    holder_name()
+    ended_session.or_else(|| sessions.iter().find_map(|session| if let EmptyFileSession::Abandoned { address } = session { Some(NameHolder::AbandonedSession(address.clone())) } else { None }))
 }
 
 /// What finds the holder of a taken name.
 #[derive(Clone)]
 pub(crate) struct NameHolders {
-    graph: GraphAccess,
+    cloud: CloudAccess,
     session_cancellations: SessionCancellations,
     /// When each session of another item that names no end was first seen holding a name.
     sessions_first_seen: Arc<Mutex<Vec<(UploadSessionAddress, i64)>>>,
 }
 
 impl NameHolders {
-    pub fn new(graph: GraphAccess, session_cancellations: SessionCancellations) -> Self {
-        Self { graph, session_cancellations, sessions_first_seen: Arc::default() }
+    pub fn new(cloud: CloudAccess, session_cancellations: SessionCancellations) -> Self {
+        Self { cloud, session_cancellations, sessions_first_seen: Arc::default() }
     }
 
     /// What the cloud has under `name` in `parent` now; none when nothing is there. One
     /// read, with a slot of the pool for itself.
-    async fn read_holder(&self, parent: &CloudItemReference, name: &OsStr) -> Result<Option<DriveItem>, StepOutcome> {
-        let name = to_graph_name(name).map_err(StepOutcome::Refused)?;
-        let _slot = self.graph.drive.pool().acquire(Class::Metadata).await;
-        match self.graph.drive.child(parent.item_id.as_str(), name).await {
-            Ok(holder) => Ok(Some(holder)),
-            Err(DriveError::NotFound) => Ok(None),
-            Err(error) => Err(StepOutcome::Refused(decide_read_refusal(error))),
-        }
+    async fn read_holder(&self, parent: &CloudItemReference, name: &OsStr) -> Result<Option<CloudItemState>, StepOutcome> {
+        let name = to_sent_name(name).map_err(StepOutcome::Refused)?;
+        let _slot = self.cloud.pool.acquire(Class::Metadata).await;
+        self.cloud.drive.read_child(&parent.item_id, name).await.map_err(|error| StepOutcome::Refused(decide_read_refusal(error)))
     }
 
     /// Notes the sessions of `sessions` that name no end as first seen at `now`, those
@@ -206,37 +220,37 @@ impl NameHolders {
         seen.clone()
     }
 
-    /// After a 409 on `SendNewFile`: reads the holder (`child`), whether a
+    /// After a taken name on `SendNewFile`: reads the holder (`read_child`), whether a
     /// row is bound to it (`ItemReader::find_bound_item`), and the step memory's sessions
     /// and windows at the place (`ItemReader::list_empty_file_sessions`,
     /// `list_opening_windows`; the place as the step memory names it: the directory of
     /// the place of `item.local`, under `name`), and
     /// decides ([`decide_name_holder`]). Then acts on what is the folder's own: cancels
     /// an abandoned session (`SessionCancellations::cancel_session`), removes its own
-    /// empty file (`delete_item`, guarded by the eTag just read),
+    /// empty file (`remove_item`, guarded by the tags just read),
     /// forgets another item's session that ended
     /// (`StepMemory::forget_ended_upload_session`), and once the place is resolved — the
     /// empty file removed, the name found free, or the holder not this folder's — calls
     /// `StepMemory::forget_upload_session_openings_at`. Answers what the step does next:
     /// for `Nobody`, `AbandonedSession`, `OwnEmptyFile` and `AnotherItemsEndedSession`
-    /// the step sends its request once more, and a second 409 in the same step is
+    /// the step sends its request once more, and a second taken name in the same step is
     /// `StepRefusal::NameHeldByUploadSession`: no step asks a third time. A cancel or a
     /// removal the cloud does not carry out answers `Err` with
     /// `StepRefusal::NameHeldByUploadSession` too; a read that fails, its refusal.
     /// `sent_hash` is the hash of the whole file (`LocalContentFile::hash`), which the
     /// runner reads for this call.
-    pub(crate) async fn find_name_holder(&self, item: &ItemVersions, parent: &CloudItemReference, name: &OsStr, sent_hash: Option<&str>) -> Result<NameHolder, StepOutcome> {
+    pub(crate) async fn find_name_holder(&self, item: &ItemVersions, parent: &CloudItemReference, name: &OsStr, sent_hash: Option<&ContentHash>) -> Result<NameHolder, StepOutcome> {
         let store_failure = |error: konedrive_tree::TreeError| StepOutcome::Failed(StepFailure::Store { detail: error.to_string() });
         let Some(local_place) = item.local.as_ref().and_then(|local| local.place.as_ref()) else {
             return Err(StepOutcome::Failed(StepFailure::Store { detail: format!("item {} was planned to be sent with no local place", item.local_item_id) }));
         };
         let place = ItemPlace { parent_local_item_id: local_place.parent_local_item_id, name: name.to_owned() };
         let holder = self.read_holder(parent, name).await?;
-        let holder_item = holder.as_ref().and_then(|holder| to_confirmed_item(holder, &self.graph.drive_id).ok());
-        let holder_reference = holder.as_ref().map(|holder| CloudItemReference { drive_id: self.graph.drive_id.clone(), item_id: CloudItemId::new(holder.id.clone()) });
+        let holder_item = holder.as_ref().and_then(|holder| to_confirmed_item(holder, &self.cloud.drive_id).ok());
+        let holder_reference = holder.as_ref().map(|holder| CloudItemReference { drive_id: self.cloud.drive_id.clone(), item_id: holder.item.item_id.clone() });
         let read_place = place.clone();
         let (is_holder_bound, empty_file_sessions, opening_windows) = self
-            .graph
+            .cloud
             .store
             .read_items(move |items| {
                 let is_holder_bound = match &holder_reference {
@@ -247,9 +261,11 @@ impl NameHolders {
             })
             .await
             .map_err(store_failure)?;
-        let now = (self.graph.clock)();
+        let now = (self.cloud.clock)();
         let sessions_first_seen = self.note_sessions_seen(&empty_file_sessions, now);
-        let facts = NameHolderFacts { holder, holder_item, is_holder_bound, sent_hash: sent_hash.map(str::to_owned), empty_file_sessions, opening_windows, sessions_first_seen };
+        let empty_hash = self.cloud.drive.content_hasher().finish();
+        let unfinished_upload = self.cloud.drive.capabilities().unfinished_upload;
+        let facts = NameHolderFacts { holder, unfinished_upload, holder_item, is_holder_bound, sent_hash: sent_hash.cloned(), empty_hash, empty_file_sessions, opening_windows, sessions_first_seen };
         let name_holder = decide_name_holder(&facts, item, now);
         let is_place_resolved = match &name_holder {
             NameHolder::Nobody | NameHolder::OwnEarlierUpload(_) | NameHolder::UnknownEmptyFile | NameHolder::AnotherItem { .. } => true,
@@ -257,7 +273,7 @@ impl NameHolders {
             NameHolder::AnotherItemsEndedSession { item: owner, address } => {
                 let (owner, address) = (*owner, address.clone());
                 crate::panic::lock(&self.sessions_first_seen).retain(|(seen, _)| *seen != address);
-                self.graph.store.call(move |store| store.step_memory().forget_ended_upload_session(owner, &address)).await.map_err(store_failure)?;
+                self.cloud.store.call(move |store| store.step_memory().forget_ended_upload_session(owner, &address)).await.map_err(store_failure)?;
                 false
             }
             NameHolder::AbandonedSession(address) => {
@@ -267,14 +283,14 @@ impl NameHolders {
                 false
             }
             NameHolder::OwnEmptyFile(empty_file) => {
-                let guard = facts.holder.as_ref().map(to_guard_of_answer);
+                let precondition = facts.holder.as_ref().map(to_precondition_of_answer).unwrap_or_default();
                 let removed = {
-                    let _slot = self.graph.drive.pool().acquire(Class::Metadata).await;
-                    self.graph.drive.delete_item(empty_file.item_id.as_str(), guard.as_ref().map_or("", |guard| guard.as_str())).await
+                    let _slot = self.cloud.pool.acquire(Class::Metadata).await;
+                    self.cloud.drive.remove_item(&empty_file.item_id, &precondition).await
                 };
                 match removed {
-                    Ok(()) | Err(WriteError::NotFound) => {
-                        tracing::info!("the name of item {} was held in OneDrive by the empty file of an upload session this folder opened: removed", item.local_item_id);
+                    Ok(()) | Err(CloudError::NotFound) => {
+                        tracing::info!("the name of item {} was held in the cloud by the empty file of an upload session this folder opened: removed", item.local_item_id);
                         true
                     }
                     Err(error) => {
@@ -290,19 +306,19 @@ impl NameHolders {
             }
         };
         if is_place_resolved {
-            self.graph.store.call(move |store| store.step_memory().forget_upload_session_openings_at(&place)).await.map_err(store_failure)?;
+            self.cloud.store.call(move |store| store.step_memory().forget_upload_session_openings_at(&place)).await.map_err(store_failure)?;
         }
         Ok(name_holder)
     }
 
-    /// After a 409 on `SendMove`: the name of the item that holds `name` in `parent`, as
-    /// the cloud spells it (`child`), for `StepRefusal::NameTaken`.
+    /// After a taken name on `SendMove`: the name of the item that holds `name` in `parent`,
+    /// as the cloud spells it (`read_child`), for `StepRefusal::NameTaken`.
     /// `None` when nothing holds it by now: the step answers `StepRefusal::Transient`,
     /// and its next try sends the move again. A read that fails is the step's outcome.
-    /// Nothing is adopted here: a move that went through before is answered 412, not
-    /// 409, and is `LostAnswers`'.
+    /// Nothing is adopted here: a move that went through before is answered as a changed
+    /// item, not as a taken name, and is `LostAnswers`'.
     pub(crate) async fn find_holder_name(&self, parent: &CloudItemReference, name: &OsStr) -> Result<Option<OsString>, StepOutcome> {
-        Ok(self.read_holder(parent, name).await?.map(|holder| holder.name.map_or_else(|| name.to_owned(), OsString::from)))
+        Ok(self.read_holder(parent, name).await?.map(|holder| if holder.name.is_empty() { name.to_owned() } else { OsString::from(holder.name) }))
     }
 }
 

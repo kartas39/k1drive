@@ -35,7 +35,7 @@ fn a_store_of_todays_version_is_used() {
     let (mut store, origin) = TreeStore::open_with_origin(&path).unwrap();
     assert_eq!(origin, StoreOrigin::Kept);
     assert!(store.item_store().find_item(file).unwrap().is_some(), "what it held is there");
-    assert_eq!(store.delta_link().unwrap().as_deref(), Some("link"));
+    assert_eq!(store.change_cursor().unwrap(), Some("link".into()));
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn a_store_of_an_older_version_is_rebuilt_and_never_migrated() {
         let (mut store, origin) = TreeStore::open_with_origin(&path).unwrap();
         assert_eq!(origin, StoreOrigin::MadeEmpty { loss: Some(RebuildLoss::default()) }, "version {version}");
         assert_eq!(store.item_store().find_item(file).unwrap(), None, "nothing of the old store is carried over");
-        assert_eq!(store.delta_link().unwrap(), None, "the first listing is a full one");
+        assert_eq!(store.change_cursor().unwrap(), None, "the first listing is a full one");
         assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
         drop(store);
         assert_eq!(TreeStore::open_with_origin(&path).unwrap().1, StoreOrigin::Kept, "rebuilt once, then kept");
@@ -176,7 +176,7 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
         store.add_activity(&[ActivityRow { at: 1, kind: ActivityKind::Uploaded, path: "/d/f".into(), detail: String::new() }]).unwrap();
         store.add_conflicts(&[ConflictRow { at: 1, original: "/d/f".into(), kept_copy: "/d/f (copy)".into() }]).unwrap();
         // A file an upload of `f` left with other content: its tags are in columns version 34 renames.
-        let left = crate::step_memory::MismatchedItem::of_answer(crate::item_store::tests::reference("BAD"), Some("c-h9"), None);
+        let left = crate::step_memory::MismatchedItem::of_answer(crate::item_store::tests::reference("BAD"), Some(&"c-h9".into()), None);
         assert_eq!(store.step_memory().remember_mismatched_item(file, &left).unwrap(), crate::step_memory::MismatchedItemStanding::LeftToRemove);
         drop(store);
         let conn = Connection::open(&path).unwrap();
@@ -191,7 +191,7 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
         assert_eq!(origin, StoreOrigin::Kept, "version {version}: nothing is rebuilt, no full listing follows");
         assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
         assert_eq!([directory, file, made].map(|item| store.item_store().find_item(item).unwrap()), rows, "the rows are as they were");
-        assert_eq!(store.delta_link().unwrap().as_deref(), Some("link"), "the listing goes on from where it was");
+        assert_eq!(store.change_cursor().unwrap(), Some("link".into()), "the listing goes on from where it was");
         assert_eq!(store.pins().unwrap(), ["F".to_owned()], "the pins are kept");
         assert_eq!(rows_of_tables(&store.conn), held, "version {version}: the pins, the activity, the conflicts and the step memory are as they were");
         let counts = store.item_store().reader().find_counts_below(directory).unwrap();

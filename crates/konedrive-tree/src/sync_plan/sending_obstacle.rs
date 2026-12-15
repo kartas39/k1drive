@@ -81,7 +81,7 @@ pub(crate) enum SendingObstacle {
 /// - the cloud being full, and the quiet time, where content is sent;
 /// - a next try that is not before a time still to come, whatever is sent.
 ///
-/// A file larger than OneDrive takes is not foreseen: OneDrive's `413` is kept as a
+/// A file larger than the cloud takes is not foreseen: OneDrive's `413` is kept as a
 /// refusal for good (`docs/design/sync.md` §6.6).
 pub(crate) fn find_sending_obstacle(sent_part: SentPart, conditions: &SendingConditions) -> Option<SendingObstacle> {
     if conditions.is_ignored {

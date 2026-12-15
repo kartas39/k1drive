@@ -23,7 +23,7 @@ fn each_case_of_what_is_downloaded_before_a_write_is_decided() {
     assert_eq!(decide_file_to_fill(&not_on_disk, Some(5)), Ok(download), "cut to a size: what stays is needed");
     assert_eq!(decide_file_to_fill(&not_on_disk, Some(0)), Ok(FileToFill::Nothing), "cut to nothing");
     let mut empty = not_on_disk.clone();
-    empty.local.as_mut().unwrap().content = Some(ContentVersion::Hashed { size: 0, mtime: 1, mtime_nsec: 0, hash: None, ctag: None });
+    empty.local.as_mut().unwrap().content = Some(ContentVersion::Hashed { size: 0, mtime: 1, mtime_nsec: 0, hash: None, content_tag: None });
     assert_eq!(decide_file_to_fill(&empty, None), Ok(FileToFill::Nothing), "an empty file has nothing to download");
     assert_eq!(decide_file_to_fill(&Item { local: None, ..not_on_disk.clone() }, None), Err(Errno::ESTALE), "the folder does not show it");
     assert_eq!(decide_file_to_fill(&make_row(8, ItemKind::Directory), None), Err(Errno::EISDIR));
@@ -156,8 +156,8 @@ fn an_empty_file_opened_and_closed_untouched_is_a_clean_copy_again() {
     let row = operations.fixture.find_item(empty.local_item_id).unwrap();
     assert_eq!((row.local.clone(), row.content_before_write.clone(), row.content_presence, row.file_sync_state()), (empty.local.clone(), None, ContentPresence::OnDisk, Some(FileSyncState::Synced)));
     // The made file is the whole copy of that content: its marks and its time say so.
-    let ContentVersion::Hashed { ctag, .. } = ItemFixture::cloud_content_of(b"") else { unreachable!() };
-    assert_eq!(operations.fixture.read_disk_marks("empty.txt"), DiskMarksRead { cloud_item_id: Some(cloud_id_of("empty.txt")), is_whole: true, ctag });
+    let ContentVersion::Hashed { content_tag, .. } = ItemFixture::cloud_content_of(b"") else { unreachable!() };
+    assert_eq!(operations.fixture.read_disk_marks("empty.txt"), DiskMarksRead { cloud_item_id: Some(cloud_id_of("empty.txt")), is_whole: true, content_tag });
     assert_eq!(disk_time(&operations, "empty.txt"), (CLOUD_MTIME, 0));
     operations.fixture.assert_rows_and_disk_agree();
     // So the check at start finds nothing to change.
@@ -197,7 +197,7 @@ fn a_file_opened_to_be_overwritten_is_not_downloaded() {
     let row = operations.fixture.find_item(remote).unwrap();
     assert_eq!((row.content_presence, row.content_before_write.clone()), (ContentPresence::OnDisk, Some(ItemFixture::cloud_content_of(b"in OneDrive"))));
     // The file is the user's own from its making: the item's, and no whole copy of what the cloud has.
-    assert_eq!(operations.fixture.read_disk_marks("remote.txt"), DiskMarksRead { cloud_item_id: Some(cloud_id_of("remote.txt")), is_whole: false, ctag: None });
+    assert_eq!(operations.fixture.read_disk_marks("remote.txt"), DiskMarksRead { cloud_item_id: Some(cloud_id_of("remote.txt")), is_whole: false, content_tag: None });
     assert_eq!(operations.list_records(), []);
     // Closed with nothing more written, it is changed all the same: it was cut to nothing.
     operations.close(opened.fh);

@@ -1,13 +1,13 @@
-use super::{decide_page_end, LeftToReadAgain, ListingKind, ListingLink, ListingUnderWay, PageEnd, PageProgress};
+use super::{decide_page_end, LeftToReadAgain, ListingKind, ChangePageEnd, ListingUnderWay, PageEnd, PageProgress};
 use crate::item_store::tests::is_refused;
 use crate::{meta, TreeStore};
 
-fn next_link() -> ListingLink {
-    ListingLink::NextLink("next".to_owned())
+fn next_link() -> ChangePageEnd {
+    ChangePageEnd::NextPage("next".into())
 }
 
-fn delta_link() -> ListingLink {
-    ListingLink::DeltaLink("link".to_owned())
+fn up_to_date() -> ChangePageEnd {
+    ChangePageEnd::UpToDate("link".into())
 }
 
 /// While something is left to be read again no link is written: whatever the link, the
@@ -15,9 +15,9 @@ fn delta_link() -> ListingLink {
 #[test]
 fn a_page_that_leaves_something_to_read_again_writes_no_link() {
     for kind in [ListingKind::Full, ListingKind::Delta] {
-        for link in [next_link(), delta_link()] {
+        for link in [next_link(), up_to_date()] {
             for written in [PageProgress::Changes, PageProgress::ChangesAndSweep] {
-                assert_eq!(decide_page_end(kind, &link, written, LeftToReadAgain::Something), PageEnd::LinkNotWritten, "{kind:?} {link:?} {written:?}");
+                assert_eq!(decide_page_end(kind, &link, written, LeftToReadAgain::Something), PageEnd::CursorNotWritten, "{kind:?} {link:?} {written:?}");
             }
         }
     }
@@ -28,27 +28,27 @@ fn a_page_that_leaves_something_to_read_again_writes_no_link() {
 #[test]
 fn a_page_followed_by_a_link_to_the_next_one_writes_it() {
     for kind in [ListingKind::Full, ListingKind::Delta] {
-        assert_eq!(decide_page_end(kind, &next_link(), PageProgress::Changes, LeftToReadAgain::Nothing), PageEnd::NextLinkWritten, "{kind:?}");
+        assert_eq!(decide_page_end(kind, &next_link(), PageProgress::Changes, LeftToReadAgain::Nothing), PageEnd::NextPageWritten, "{kind:?}");
     }
 }
 
 /// The last page of a listing of changes, that left nothing: the listing ends.
 #[test]
 fn the_last_page_of_a_listing_of_changes_ends_it() {
-    assert_eq!(decide_page_end(ListingKind::Delta, &delta_link(), PageProgress::Changes, LeftToReadAgain::Nothing), PageEnd::ListingEnds);
+    assert_eq!(decide_page_end(ListingKind::Delta, &up_to_date(), PageProgress::Changes, LeftToReadAgain::Nothing), PageEnd::ListingEnds);
 }
 
 /// The last page of a full listing, that left nothing: the listing sweeps before it ends.
 #[test]
 fn the_last_page_of_a_full_listing_sweeps_first() {
-    assert_eq!(decide_page_end(ListingKind::Full, &delta_link(), PageProgress::Changes, LeftToReadAgain::Nothing), PageEnd::FullListingSweeps);
+    assert_eq!(decide_page_end(ListingKind::Full, &up_to_date(), PageProgress::Changes, LeftToReadAgain::Nothing), PageEnd::FullListingSweeps);
 }
 
 /// A full listing that swept and left nothing ends; one whose sweep left something is the
 /// first case above.
 #[test]
 fn a_full_listing_whose_sweep_left_nothing_ends() {
-    assert_eq!(decide_page_end(ListingKind::Full, &delta_link(), PageProgress::ChangesAndSweep, LeftToReadAgain::Nothing), PageEnd::ListingEnds);
+    assert_eq!(decide_page_end(ListingKind::Full, &up_to_date(), PageProgress::ChangesAndSweep, LeftToReadAgain::Nothing), PageEnd::ListingEnds);
 }
 
 /// The rows that are a binding and nothing else stay by their stamp: at a listing's end
@@ -62,15 +62,15 @@ fn the_rows_of_confirmed_removals_go_only_at_the_end_of_a_listing_that_began_aft
     let listing = ListingUnderWay::begin(&tx, ListingKind::Full).unwrap();
     assert_eq!(listing.began_at_count, 7);
     assert_eq!(listing.binding_alone_left_after_count(PageEnd::ListingEnds), 7);
-    for end in [PageEnd::LinkNotWritten, PageEnd::NextLinkWritten, PageEnd::FullListingSweeps] {
+    for end in [PageEnd::CursorNotWritten, PageEnd::NextPageWritten, PageEnd::FullListingSweeps] {
         assert_eq!(listing.binding_alone_left_after_count(end), 0, "{end:?}");
     }
 }
 
 /// What `meta` keeps of a listing, from its beginning to its end, each written by its
 /// owner: a listing that begins has the next id, the count of confirmations, its kind and
-/// no link to a next page, and a full one forgets the delta link; a page's end writes
-/// nothing, the link to the next page, or the delta link, with which nothing is under way.
+/// no link to a next page, and a full one forgets the change cursor; a page's end writes
+/// nothing, the link to the next page, or the change cursor, with which nothing is under way.
 #[test]
 fn a_listing_is_kept_from_its_beginning_to_its_end() {
     let mut store = TreeStore::in_memory().unwrap();
@@ -79,24 +79,24 @@ fn a_listing_is_kept_from_its_beginning_to_its_end() {
     assert_eq!(ListingUnderWay::find(&tx).unwrap(), None);
 
     let changes = ListingUnderWay::begin(&tx, ListingKind::Delta).unwrap();
-    assert_eq!((changes.kind, changes.began_at_count, changes.next_link.clone()), (ListingKind::Delta, 0, None));
+    assert_eq!((changes.kind, changes.began_at_count, changes.next_page.clone()), (ListingKind::Delta, 0, None));
     assert_eq!(ListingUnderWay::find(&tx).unwrap(), Some(changes.clone()));
     assert_eq!(meta::get(&tx, meta::CHANGE_CURSOR).unwrap().as_deref(), Some("link-0"), "a listing of changes keeps the link it is asked from");
 
-    changes.write_page_end(&tx, PageEnd::LinkNotWritten, &next_link()).unwrap();
-    changes.write_page_end(&tx, PageEnd::FullListingSweeps, &delta_link()).unwrap();
+    changes.write_page_end(&tx, PageEnd::CursorNotWritten, &next_link()).unwrap();
+    changes.write_page_end(&tx, PageEnd::FullListingSweeps, &up_to_date()).unwrap();
     assert_eq!(ListingUnderWay::find(&tx).unwrap(), Some(changes.clone()));
-    changes.write_page_end(&tx, PageEnd::NextLinkWritten, &next_link()).unwrap();
-    assert_eq!(ListingUnderWay::find(&tx).unwrap(), Some(ListingUnderWay { next_link: Some("next".to_owned()), ..changes.clone() }));
+    changes.write_page_end(&tx, PageEnd::NextPageWritten, &next_link()).unwrap();
+    assert_eq!(ListingUnderWay::find(&tx).unwrap(), Some(ListingUnderWay { next_page: Some("next".into()), ..changes.clone() }));
 
     let full = ListingUnderWay::begin(&tx, ListingKind::Full).unwrap();
     assert!(full.id > changes.id);
-    assert_eq!(ListingUnderWay::find(&tx).unwrap(), Some(ListingUnderWay { id: full.id, kind: ListingKind::Full, began_at_count: 0, next_link: None }));
+    assert_eq!(ListingUnderWay::find(&tx).unwrap(), Some(ListingUnderWay { id: full.id, kind: ListingKind::Full, began_at_count: 0, next_page: None }));
     assert_eq!(meta::get(&tx, meta::CHANGE_CURSOR).unwrap(), None);
-    assert!(is_refused(ListingUnderWay::begin(&tx, ListingKind::Delta)), "no delta link while a full listing is under way");
+    assert!(is_refused(ListingUnderWay::begin(&tx, ListingKind::Delta)), "no change cursor while a full listing is under way");
     assert_eq!(ListingUnderWay::find(&tx).unwrap().map(|listing| listing.id), Some(full.id));
 
-    full.write_page_end(&tx, PageEnd::ListingEnds, &delta_link()).unwrap();
+    full.write_page_end(&tx, PageEnd::ListingEnds, &up_to_date()).unwrap();
     assert_eq!((ListingUnderWay::find(&tx).unwrap(), meta::get(&tx, meta::CHANGE_CURSOR).unwrap().as_deref()), (None, Some("link")));
     let next = ListingUnderWay::begin(&tx, ListingKind::Delta).unwrap();
     assert!(next.id > full.id, "an id is not given twice");
@@ -115,6 +115,6 @@ fn a_page_is_of_the_listing_under_way_by_its_id() {
     assert!(is_refused(ListingUnderWay::find_of_page(&tx, first.id, 0)));
     assert_eq!(ListingUnderWay::find_of_page(&tx, second.id, 0).unwrap(), second);
     assert!(is_refused(ListingUnderWay::find_of_page(&tx, second.id, 1)), "a count the store has not reached");
-    second.write_page_end(&tx, PageEnd::ListingEnds, &delta_link()).unwrap();
+    second.write_page_end(&tx, PageEnd::ListingEnds, &up_to_date()).unwrap();
     assert!(is_refused(ListingUnderWay::find_of_page(&tx, second.id, 0)), "none is under way");
 }

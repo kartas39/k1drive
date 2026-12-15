@@ -7,7 +7,7 @@
 //! beside that: exchanges of two names, saves over a file, a directory removed with what is
 //! in it, moves of directories into one another.
 
-use crate::model::{ContentPresence, ContentVersion, Item, ItemKind, ItemPlace, Kind, LocalItemId, LocalVersionChange};
+use crate::model::{ContentPresence, ContentVersion, Item, ItemKind, ItemPlace, CloudItemKind, LocalItemId, LocalVersionChange};
 use crate::{TreeError, TreeStore};
 
 use super::drive::{DriveItem, CloudChanges, ROOT_ID};
@@ -264,7 +264,7 @@ impl RandomChanges {
             }
             (1, _) if self.makes_items_the_folder_cannot_show => {
                 let name = format!("s{number}");
-                if drive.put(&format!("X{number}"), DriveItem { is_placed: false, ..DriveItem::new(ROOT_ID, &name, Kind::Folder, None) }) {
+                if drive.put(&format!("X{number}"), DriveItem { is_placed: false, ..DriveItem::new(ROOT_ID, &name, CloudItemKind::Directory, None) }) {
                     self.said.push(format!("OneDrive: makes the directory X{number} at {name}, which the folder cannot show, on purpose"));
                     let made = store.item_store().apply(&LocalVersionChange::Made { kind: ItemKind::Directory, place: ItemPlace { parent_local_item_id: LocalItemId::ROOT, name: name.clone().into() }, content: None, is_name_ignored: false, replaced: None });
                     if let Ok(directory) = made {
@@ -299,8 +299,8 @@ impl RandomChanges {
     /// One change of the cloud, made in `drive`, which says it in its next listing.
     pub(crate) fn change_cloud(&mut self, drive: &mut CloudChanges) {
         let ids: Vec<String> = drive.items.keys().cloned().collect();
-        let directories: Vec<String> = std::iter::once(ROOT_ID.to_owned()).chain(drive.items.iter().filter(|(_, item)| item.kind == Kind::Folder).map(|(id, _)| id.clone())).collect();
-        let files: Vec<String> = drive.items.iter().filter(|(_, item)| item.kind == Kind::File).map(|(id, _)| id.clone()).collect();
+        let directories: Vec<String> = std::iter::once(ROOT_ID.to_owned()).chain(drive.items.iter().filter(|(_, item)| item.kind == CloudItemKind::Directory).map(|(id, _)| id.clone())).collect();
+        let files: Vec<String> = drive.items.iter().filter(|(_, item)| item.kind == CloudItemKind::File).map(|(id, _)| id.clone()).collect();
         let directory = self.random.pick(&directories).cloned().unwrap_or_else(|| ROOT_ID.to_owned());
         let name = self.name(false);
         let (size, mtime) = (300 + self.next_number(), 9000 + self.number as i64);
@@ -312,13 +312,13 @@ impl RandomChanges {
         match (self.random.below(100), self.random.pick(&ids).cloned(), self.random.pick(&files).cloned()) {
             (0..20, _, _) => {
                 let id = format!("X{}", self.next_number());
-                if drive.put(&id, DriveItem::new(&directory, &name, Kind::File, Some((size, mtime)))) {
+                if drive.put(&id, DriveItem::new(&directory, &name, CloudItemKind::File, Some((size, mtime)))) {
                     self.said.push(format!("OneDrive: makes the file {id} at {directory}/{name} of {size} bytes at {mtime}"));
                 }
             }
             (20..32, _, _) => {
                 let id = format!("X{}", self.next_number());
-                if drive.put(&id, DriveItem::new(&directory, &name, Kind::Folder, None)) {
+                if drive.put(&id, DriveItem::new(&directory, &name, CloudItemKind::Directory, None)) {
                     self.said.push(format!("OneDrive: makes the directory {id} at {directory}/{name}"));
                 }
             }

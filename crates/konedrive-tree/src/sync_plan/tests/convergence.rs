@@ -38,8 +38,8 @@ use super::*;
 use crate::item_store::tests::listed_drive::{listed_directory, listed_file, reference as cloud_reference, store_with_listed_root, write_listing_of_changes};
 use crate::item_store::tests::row_rules::find_broken_rule;
 use crate::item_store::tests::shown_items::find_counts_below_not_kept;
-use crate::model::{Change, ContentPresence, Kind, LocalVersionChange};
-use crate::{ListingLink, TreeStore};
+use crate::model::{CloudChange, ContentPresence, CloudItemKind, LocalVersionChange};
+use crate::{ChangePageEnd, TreeStore};
 
 /// The cloud in these tests: what it has, and what changes it.
 mod drive;
@@ -101,7 +101,7 @@ fn rows(store: &mut TreeStore) -> Vec<Item> {
 /// The rows in a line each: what a failure is read by.
 fn describe_rows(rows: &[Item]) -> String {
     let place = |place: Option<&ItemPlace>| place.map_or_else(|| "-".to_owned(), |place| format!("{}/{}", place.parent_local_item_id, place.name.to_string_lossy()));
-    let content = |content: Option<&ContentVersion>| content.map_or_else(String::new, |content| format!(" {}", hash_of(content)));
+    let content = |content: Option<&ContentVersion>| content.map_or_else(String::new, |content| format!(" {}", hash_of(content).as_str()));
     let version = |version: &Option<ItemVersion>| version.as_ref().map_or_else(|| "-".to_owned(), |version| format!("{}{}", place(version.place.as_ref()), content(version.content.as_ref())));
     rows.iter()
         .map(|row| {
@@ -349,7 +349,7 @@ impl World {
 
     /// Changes at random: `here` of the folder, then `in_cloud` of the cloud, which are
     /// answered as the changes a listing is to say.
-    fn make_changes(&mut self, here: usize, in_cloud: usize) -> Vec<Change> {
+    fn make_changes(&mut self, here: usize, in_cloud: usize) -> Vec<CloudChange> {
         for _ in 0..here {
             self.changes.change_folder(&mut self.store);
         }
@@ -381,8 +381,8 @@ impl World {
         let listed = self.make_changes(here, in_cloud);
         let (first, second) = listed.split_at(listed.len() / 2);
         let listing = self.store.item_store().begin_delta_listing().unwrap();
-        let outcome = self.store.item_store().write_listed_changes(listing.id, first, listing.began_at_count, &ListingLink::NextLink("next".into())).unwrap();
-        assert!(outcome.is_link_written());
+        let outcome = self.store.item_store().write_listed_changes(listing.id, first, listing.began_at_count, &ChangePageEnd::NextPage("next".into())).unwrap();
+        assert!(outcome.is_cursor_written());
         // What the plan can do meanwhile, it does; what it cannot judge yet waits, for the
         // listing, for the user, or for an item that does.
         let waiting = self.run_to_the_end()?;
@@ -404,8 +404,8 @@ impl World {
         let mut drive = CloudChanges::of(&rows(&mut self.store), self.listing_count * 1_000_000);
         second.iter().for_each(|change| drive.make_again(change));
         let fetch_began_at_count = self.store.item_store().confirmation_count().unwrap();
-        let outcome = self.store.item_store().write_listed_changes(listing.id, &drive.listed, fetch_began_at_count, &ListingLink::DeltaLink("link".into())).unwrap();
-        assert!(outcome.is_link_written() && outcome.changes.iter().all(|change| *change == crate::ListedChangeOutcome::Written), "{outcome:?}");
+        let outcome = self.store.item_store().write_listed_changes(listing.id, &drive.listed, fetch_began_at_count, &ChangePageEnd::UpToDate("link".into())).unwrap();
+        assert!(outcome.is_cursor_written() && outcome.changes.iter().all(|change| *change == crate::ListedChangeOutcome::Written), "{outcome:?}");
         let expected = ExpectedEnd::of(&mut self.store);
         self.run_to_the_end()?;
         self.check_converged(&expected)
@@ -447,7 +447,7 @@ struct ExpectedEnd {
 }
 
 fn content_of(version: &Option<ItemVersion>) -> Option<String> {
-    version.as_ref().and_then(|version| version.content.as_ref()).map(hash_of)
+    version.as_ref().and_then(|version| version.content.as_ref()).map(|content| hash_of(content).into_string())
 }
 
 impl ExpectedEnd {
@@ -483,7 +483,7 @@ impl ExpectedEnd {
         };
         let mut expected = Self { contents: BTreeSet::new(), contents_of_new_items: BTreeSet::new(), new_here: BTreeSet::new(), new_in_cloud: Vec::new(), on_both_sides: BTreeSet::new(), sent_again: BTreeSet::new() };
         for row in rows.iter().filter(|row| row.local_item_id != ROOT) {
-            let agreed_on = row.synced_content.as_ref().map(hash_of);
+            let agreed_on = row.synced_content.as_ref().map(|content| hash_of(content).into_string());
             if is_left_as_it_is(row) {
                 continue;
             }
@@ -681,7 +681,7 @@ fn many_seeds_of_changes_made_at_random_converge_and_nothing_is_lost() {
 /// A world with the files `names` in the root, agreed on: their local item ids.
 fn world_with_files(names: &[&str]) -> (World, Vec<LocalItemId>) {
     let mut world = World::new(1);
-    let listed: Vec<Change> = names.iter().enumerate().map(|(number, name)| listed_file(&format!("C{number}"), "R", name, (500 + number as u64, &format!("h{}-1000", 500 + number)), "e")).collect();
+    let listed: Vec<CloudChange> = names.iter().enumerate().map(|(number, name)| listed_file(&format!("C{number}"), "R", name, (500 + number as u64, &format!("h{}-1000", 500 + number)), "e")).collect();
     write_listing_of_changes(&mut world.store, &listed);
     let expected = ExpectedEnd::of(&mut world.store);
     world.run_to_the_end().and_then(|_| world.check_converged(&expected)).unwrap_or_else(|failure| panic!("{failure}"));
@@ -699,7 +699,7 @@ fn rotate_names_here(world: &mut World, items: &[LocalItemId]) {
 
 /// The names of the files `C<first>` … `C<last>` in the cloud go round by `by`, as a listing
 /// says it: each has the name the file `by` after it had.
-fn rotate_names_in_cloud(names: &[&str], numbers: std::ops::Range<usize>, by: usize) -> Vec<Change> {
+fn rotate_names_in_cloud(names: &[&str], numbers: std::ops::Range<usize>, by: usize) -> Vec<CloudChange> {
     let count = numbers.len();
     numbers.clone().enumerate().map(|(at, number)| listed_file(&format!("C{number}"), "R", names[numbers.start + (at + by) % count], (500 + number as u64, &format!("h{}-1000", 500 + number)), "e-rotated")).collect()
 }
@@ -732,14 +732,14 @@ fn circles_of_four_and_more_names_and_several_circles_at_once_converge() {
 #[test]
 fn directories_moved_into_one_another_in_a_ring_of_four_converge() {
     let mut world = World::new(1);
-    let listed: Vec<Change> = (0..4).map(|number| listed_directory(&format!("G{number}"), "R", &format!("ring{number}"), "e")).collect();
+    let listed: Vec<CloudChange> = (0..4).map(|number| listed_directory(&format!("G{number}"), "R", &format!("ring{number}"), "e")).collect();
     write_listing_of_changes(&mut world.store, &listed);
     world.run_to_the_end().unwrap_or_else(|failure| panic!("{failure}"));
     let ids: Vec<LocalItemId> = (0..4).map(|number| world.store.item_store().find_item_at(ROOT, format!("ring{number}").as_ref()).unwrap().expect("shown").local_item_id).collect();
     for number in [0, 2] {
         world.store.item_store().apply(&LocalVersionChange::Moved { item: ids[number], place: place(ids[number + 1], &format!("ring{number}")), is_name_ignored: false }).unwrap();
     }
-    let listed: Vec<Change> = [1, 3].iter().map(|number| listed_directory(&format!("G{number}"), &format!("G{}", (number + 1) % 4), &format!("ring{number}"), "e-moved")).collect();
+    let listed: Vec<CloudChange> = [1, 3].iter().map(|number| listed_directory(&format!("G{number}"), &format!("G{}", (number + 1) % 4), &format!("ring{number}"), "e-moved")).collect();
     write_listing_of_changes(&mut world.store, &listed);
     let expected = ExpectedEnd::of(&mut world.store);
     world.run_to_the_end().and_then(|_| world.check_converged(&expected)).unwrap_or_else(|failure| panic!("{failure}\n{}", describe_rows(&rows(&mut world.store))));

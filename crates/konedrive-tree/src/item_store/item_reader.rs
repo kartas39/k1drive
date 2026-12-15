@@ -240,7 +240,7 @@ impl ItemReader<'_> {
     }
 
     /// The item that has this binding. Called by a step towards the cloud that asks whether
-    /// an item Graph answered with is known here, and by the bus for a path's web address.
+    /// an item the cloud answered with is known here, and by the bus for a path's web address.
     pub fn find_bound_item(&self, cloud_item: &CloudItemReference) -> Result<Option<Item>, TreeError> {
         item_row::find_bound_item(self.conn(), cloud_item)
     }

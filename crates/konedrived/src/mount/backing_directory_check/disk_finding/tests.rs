@@ -183,23 +183,23 @@ fn a_row_whose_directory_leaves_the_folder_leaves_too_by_its_binding() {
 
 // The comparison of a file's content.
 
-fn hashed(size: u64, mtime: i64, ctag: Option<&str>) -> ContentVersion {
-    ContentVersion::Hashed { size, mtime, mtime_nsec: 0, hash: Some("h".to_owned()), ctag: ctag.map(str::to_owned) }
+fn hashed(size: u64, mtime: i64, content_tag: Option<&str>) -> ContentVersion {
+    ContentVersion::Hashed { size, mtime, mtime_nsec: 0, hash: Some("h".into()), content_tag: content_tag.map(Into::into) }
 }
 
 fn compare_content_of_one_name(row: &ContentVersion, file: &DiskContent) -> ContentComparison {
     compare_content(row, file, EntryLinks::One)
 }
 
-/// The cTag mark is the file's, and says nothing of the item of another name.
+/// The content tag mark is the file's, and says nothing of the item of another name.
 #[test]
-fn the_ctag_mark_is_not_asked_of_a_file_that_has_several_names() {
+fn the_content_tag_mark_is_not_asked_of_a_file_that_has_several_names() {
     assert_eq!(compare_content(&hashed(3, 100, Some("c-1")), &on_disk(3, 100, 0, Some("c-0")), EntryLinks::Several), Same);
     assert_eq!(compare_content(&hashed(3, 100, Some("c-1")), &on_disk(4, 100, 0, Some("c-1")), EntryLinks::Several), Different);
 }
 
-fn on_disk(size: u64, mtime: i64, mtime_nsec: u32, ctag: Option<&str>) -> DiskContent {
-    DiskContent { size, mtime, mtime_nsec, ctag: ctag.map(str::to_owned) }
+fn on_disk(size: u64, mtime: i64, mtime_nsec: u32, content_tag: Option<&str>) -> DiskContent {
+    DiskContent { size, mtime, mtime_nsec, content_tag: content_tag.map(str::to_owned) }
 }
 
 #[test]
@@ -210,7 +210,7 @@ fn a_file_of_the_rows_size_and_whole_seconds_is_the_same_content() {
 }
 
 #[test]
-fn a_ctag_mark_that_is_not_the_rows_ctag_is_another_content_and_one_that_is_missing_says_nothing() {
+fn a_content_tag_mark_that_is_not_the_rows_content_tag_is_another_content_and_one_that_is_missing_says_nothing() {
     assert_eq!(compare_content_of_one_name(&hashed(3, 100, Some("c-1")), &on_disk(3, 100, 0, Some("c-1"))), Same);
     assert_eq!(compare_content_of_one_name(&hashed(3, 100, Some("c-1")), &on_disk(3, 100, 0, Some("c-0"))), Different);
     assert_eq!(compare_content_of_one_name(&hashed(3, 100, Some("c-1")), &on_disk(3, 100, 0, None)), Same);
@@ -218,7 +218,7 @@ fn a_ctag_mark_that_is_not_the_rows_ctag_is_another_content_and_one_that_is_miss
 }
 
 #[test]
-fn the_ctag_mark_is_not_asked_of_a_content_changed_here() {
+fn the_content_tag_mark_is_not_asked_of_a_content_changed_here() {
     let changed = ContentVersion::ChangedHere { size: 3, mtime: 100, mtime_nsec: 0, change_count: 2 };
     assert_eq!(compare_content_of_one_name(&changed, &on_disk(3, 100, 0, Some("c-0"))), Same);
     assert_eq!(compare_content_of_one_name(&changed, &on_disk(5, 100, 0, Some("c-0"))), Different);

@@ -4,14 +4,15 @@ use super::*;
 use crate::item_store::tests::listed_drive::{listed_file, store_with_listed_root, write_listing_of_changes};
 use crate::item_store::tests::shown_items::{listed_content, row, show, show_listed_directory};
 use crate::item_store::tests::{make_file, place};
-use crate::model::{Change, LocalVersionChange, Row};
+use crate::model::{CloudChange, CloudContent, CloudItemState, LocalVersionChange};
 use crate::TreeStore;
 
 /// A listing names the file `item_id` in `parent` under `name`, with the content of `hash`
 /// and the MIME type `mime`.
 fn list_file_of_type(store: &mut TreeStore, item_id: &str, parent: &str, name: &str, hash: &str, mime: Option<&str>) {
-    let Change::Upsert(listed) = listed_file(item_id, parent, name, (3, hash), &format!("e-{item_id}-{hash}")) else { unreachable!() };
-    write_listing_of_changes(store, &[Change::Upsert(Row { mime: mime.map(str::to_owned), ..listed })]);
+    let CloudChange::Present(listed) = listed_file(item_id, parent, name, (3, hash), &format!("e-{item_id}-{hash}")) else { unreachable!() };
+    let content = listed.content.clone().map(|content| CloudContent { mime: mime.map(str::to_owned), ..content });
+    write_listing_of_changes(store, &[CloudChange::Present(CloudItemState { content, ..listed })]);
 }
 
 fn show_file_of_type(store: &mut TreeStore, item_id: &str, parent: &str, name: &str, mime: Option<&str>) -> LocalItemId {

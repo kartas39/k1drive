@@ -40,7 +40,7 @@ use crate::TreeError;
 /// `content` with another modification time: the same bytes, told as they were.
 pub(super) fn with_modified_time(content: &ContentVersion, mtime: i64, mtime_nsec: u32) -> ContentVersion {
     match content.clone() {
-        ContentVersion::Hashed { size, hash, ctag, .. } => ContentVersion::Hashed { size, mtime, mtime_nsec, hash, ctag },
+        ContentVersion::Hashed { size, hash, content_tag, .. } => ContentVersion::Hashed { size, mtime, mtime_nsec, hash, content_tag },
         ContentVersion::ChangedHere { size, change_count, .. } => ContentVersion::ChangedHere { size, mtime, mtime_nsec, change_count },
     }
 }

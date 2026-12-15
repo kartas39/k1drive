@@ -1,14 +1,12 @@
 use std::ffi::OsStr;
 use std::sync::atomic::Ordering;
 
-use konedrive_onedrive::drive::item::format_graph_time;
 use konedrive_tree::{ItemPlace, LocalItemId, CloudItemReference, UploadSession, UploadSessionAddress};
-use serde_json::{json, Value};
 
 use super::*;
 use crate::fake_onedrive::qx;
 use crate::mount::item_fixture::ItemFixture;
-use crate::cloud_steps::confirmed_item::tests::{drive_item, versions};
+use crate::cloud_steps::confirmed_item::tests::{answered_content, answered_item, versions};
 use crate::cloud_steps::tests::StepsFolder;
 use crate::sync_parts::step_outcome::{StepOutcome, StepRefusal};
 
@@ -18,19 +16,24 @@ fn address(of: &str) -> UploadSessionAddress {
     UploadSessionAddress::new(format!("https://up/{of}"))
 }
 
-/// A holder as Graph answers it: a file of `size` bytes made at `made_at`.
-fn holder(size: u64, hash: Option<&str>, made_at: Option<i64>) -> Value {
-    let mut value = json!({ "id": "H", "name": "Report.txt", "eTag": "e-h", "cTag": "c-h", "size": size, "parentReference": { "id": "R" }, "file": { "hashes": { "quickXorHash": hash } } });
-    if let Some(made_at) = made_at {
-        value["createdDateTime"] = json!(format_graph_time(made_at));
-    }
-    value
+/// A holder as the cloud answers it: a file of `size` bytes made at `made_at`.
+fn holder(size: u64, hash: Option<&str>, made_at: Option<i64>) -> CloudItemState {
+    CloudItemState { created_at: made_at, ..answered_item("H", Some("R"), "Report.txt", Some(answered_content(size, hash, Some("c-h"))), Some("e-h")) }
 }
 
-fn facts(holder: Option<Value>) -> NameHolderFacts {
-    let holder = holder.map(drive_item);
+fn facts(holder: Option<CloudItemState>) -> NameHolderFacts {
     let holder_item = holder.as_ref().and_then(|holder| to_confirmed_item(holder, &konedrive_tree::DriveId::new("d1").expect("a drive id")).ok());
-    NameHolderFacts { holder, holder_item, is_holder_bound: false, sent_hash: Some("sent".to_owned()), empty_file_sessions: Vec::new(), opening_windows: Vec::new(), sessions_first_seen: Vec::new() }
+    NameHolderFacts {
+        holder,
+        unfinished_upload: UnfinishedUpload::HoldsItsName,
+        holder_item,
+        is_holder_bound: false,
+        sent_hash: Some("sent".into()),
+        empty_hash: qx(b"").into(),
+        empty_file_sessions: Vec::new(),
+        opening_windows: Vec::new(),
+        sessions_first_seen: Vec::new(),
+    }
 }
 
 fn continued(item: i64, of: &str, expires_at: Option<i64>) -> EmptyFileSession {
@@ -86,7 +89,7 @@ fn a_holder_with_no_session_of_this_folder_is_told_by_what_it_is() {
     let slack = 5 * 60;
     let own_empty_file = || NameHolder::OwnEmptyFile(CloudItemReference { drive_id: konedrive_tree::DriveId::new("d1").expect("a drive id"), item_id: konedrive_tree::CloudItemId::new("H") });
     let another = || NameHolder::AnotherItem { holder_name: "Report.txt".into() };
-    let empty_sent = Some(qx(b""));
+    let empty_sent: Option<ContentHash> = Some(qx(b"").into());
     let cases: Vec<(NameHolderFacts, NameHolder)> = vec![
         // An empty file no listing told of, made within a window of an opening, the clock's slack on both sides: this folder's own.
         (NameHolderFacts { opening_windows: window(NOW - 50, NOW - 10), ..facts(Some(holder(0, None, Some(NOW - 30)))) }, own_empty_file()),
@@ -107,13 +110,37 @@ fn a_holder_with_no_session_of_this_folder_is_told_by_what_it_is() {
         (facts(Some(holder(4, Some("other"), None))), another()),
         (NameHolderFacts { sent_hash: None, ..facts(Some(holder(4, Some("sent"), None))) }, another()),
         // A directory holds the name.
-        (facts(Some(json!({ "id": "H", "name": "Report.txt", "eTag": "e", "parentReference": { "id": "R" }, "folder": { "childCount": 0 } }))), another()),
+        (facts(Some(CloudItemState { child_count: Some(0), ..answered_item("H", Some("R"), "Report.txt", None, Some("e")) })), another()),
         // A holder that cannot be read as an item is nobody's to adopt or to remove.
-        (NameHolderFacts { opening_windows: window(NOW, NOW), ..facts(Some(json!({ "id": "H", "name": "Report.txt", "size": 0, "file": {}, "createdDateTime": format_graph_time(NOW) }))) }, another()),
+        (NameHolderFacts { opening_windows: window(NOW, NOW), ..facts(Some(CloudItemState { parent: None, item_tag: None, ..holder(0, None, Some(NOW)) })) }, another()),
     ];
     for (facts, expected) in cases {
         assert_eq!(decide(&facts), expected, "{:?} windows {:?} bound {} sent {:?}", facts.holder, facts.opening_windows, facts.is_holder_bound, facts.sent_hash);
     }
+}
+
+/// The facts that make each case of a session or an empty file, asked where an unfinished
+/// upload holds nothing: the holder is the step's own earlier upload or another item.
+#[test]
+fn where_an_unfinished_upload_holds_nothing_no_session_and_no_empty_file_holds_a_name() {
+    let window = vec![OpeningWindow { first_at: NOW, last_unknown_at: NOW }];
+    let empty_holder = || facts(Some(holder(0, None, Some(NOW))));
+    let another = NameHolder::AnotherItem { holder_name: "Report.txt".into() };
+    let with_a_session_or_an_empty_file = [
+        NameHolderFacts { empty_file_sessions: vec![continued(7, "own", None)], ..empty_holder() },
+        NameHolderFacts { empty_file_sessions: vec![continued(9, "other", Some(NOW + 1))], ..empty_holder() },
+        NameHolderFacts { empty_file_sessions: vec![continued(9, "other", Some(NOW - 1))], ..empty_holder() },
+        NameHolderFacts { empty_file_sessions: vec![EmptyFileSession::Abandoned { address: address("old") }], ..empty_holder() },
+        NameHolderFacts { opening_windows: window, ..empty_holder() },
+        empty_holder(),
+    ];
+    for facts in with_a_session_or_an_empty_file {
+        let holding_nothing = NameHolderFacts { unfinished_upload: UnfinishedUpload::HoldsNothing, ..facts.clone() };
+        assert_ne!(decide(&facts), another, "{facts:?}");
+        assert_eq!(decide(&holding_nothing), another, "{facts:?}");
+    }
+    let own_upload = NameHolderFacts { unfinished_upload: UnfinishedUpload::HoldsNothing, ..facts(Some(holder(4, Some("sent"), None))) };
+    assert!(matches!(decide(&own_upload), NameHolder::OwnEarlierUpload(_)));
 }
 
 /// A new file `a.txt` of the user's own, and the folder over it.
@@ -133,7 +160,7 @@ fn opening_count(folder: &StepsFolder) -> usize {
 }
 
 async fn find(folder: &StepsFolder, item: &konedrive_tree::ItemVersions, sent: &[u8]) -> Result<NameHolder, StepOutcome> {
-    folder.name_holders.find_name_holder(item, &StepsFolder::root(), OsStr::new("a.txt"), Some(&qx(sent))).await
+    folder.name_holders.find_name_holder(item, &StepsFolder::root(), OsStr::new("a.txt"), Some(&qx(sent).into())).await
 }
 
 #[tokio::test]

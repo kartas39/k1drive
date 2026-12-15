@@ -1,21 +1,21 @@
 use super::{decide_listed_item, decide_listed_removal, decide_listed_root, is_listed_removal_outdated, is_listed_version_outdated, ListedChangeOutcome, ListedChangeRefusal, ListedItem};
 use crate::item_store::cloud_versions::listing_under_way::LeftToReadAgain;
 use crate::item_store::tests::{place, reference};
-use crate::model::{ContentPresence, ContentVersion, Item, ItemKind, ItemVersion, LocalItemId, Placement};
+use crate::model::{ContentPresence, ContentVersion, Item, ItemKind, ItemTag, ItemVersion, LocalItemId, Placement};
 
 const ROOT: LocalItemId = LocalItemId::ROOT;
 
 /// The row of the file `A`, item 2, stamped at the count `confirmed_at_count`: the cloud
 /// has it under `cloud_item_tag`, or does not have it.
 fn stamped(confirmed_at_count: u64, cloud_item_tag: Option<&str>) -> Item {
-    let content = ContentVersion::Hashed { size: 1, mtime: 1000, mtime_nsec: 0, hash: Some("h-1".to_owned()), ctag: Some("c-1".to_owned()) };
+    let content = ContentVersion::Hashed { size: 1, mtime: 1000, mtime_nsec: 0, hash: Some("h-1".into()), content_tag: Some("c-1".into()) };
     Item {
         local_item_id: LocalItemId::new(2),
         cloud_item: Some(reference("A")),
         kind: ItemKind::File,
         local: None,
         cloud: cloud_item_tag.map(|_| ItemVersion { place: Some(place(ROOT, "a")), content: Some(content) }),
-        cloud_item_tag: cloud_item_tag.map(str::to_owned),
+        cloud_item_tag: cloud_item_tag.map(Into::into),
         cloud_mime: None,
         synced_place: None,
         synced_content: None,
@@ -45,15 +45,15 @@ fn root_row() -> Item {
     Item { local_item_id: ROOT, cloud_item: Some(reference("R")), kind: ItemKind::Directory, local: Some(ItemVersion { place: None, content: None }), cloud: Some(ItemVersion { place: None, content: None }), ..stamped(0, Some("e-R")) }
 }
 
-/// What a listing says of the file `A`: in `parent_id`, under the eTag `etag`.
-fn listed_file(item_id: &str, parent_id: Option<&str>, etag: &str) -> ListedItem {
+/// What a listing says of the file `A`: in `parent_id`, under the item tag `item_tag`.
+fn listed_file(item_id: &str, parent_id: Option<&str>, item_tag: &str) -> ListedItem {
     ListedItem {
         item_id: item_id.to_owned(),
         parent_id: parent_id.unwrap_or_default().to_owned(),
         kind: ItemKind::File,
         name: "a".into(),
-        content: Some(ContentVersion::Hashed { size: 1, mtime: 1000, mtime_nsec: 0, hash: None, ctag: None }),
-        etag: Some(etag.to_owned()),
+        content: Some(ContentVersion::Hashed { size: 1, mtime: 1000, mtime_nsec: 0, hash: None, content_tag: None }),
+        item_tag: Some(item_tag.into()),
         mime: None,
         placement: Placement::Placed,
     }
@@ -61,20 +61,21 @@ fn listed_file(item_id: &str, parent_id: Option<&str>, etag: &str) -> ListedItem
 
 /// Whether what a page says an item is, is older than what was confirmed of it, a case
 /// each: a row never stamped, or stamped when the fetch began or before, takes the page;
-/// one stamped later takes it only when the page says what was confirmed, by its eTag.
+/// one stamped later takes it only when the page says what was confirmed, by its item tag.
 #[test]
 fn a_listed_version_is_outdated_for_a_row_stamped_later_unless_it_is_what_was_confirmed() {
-    for (what, row, listed_etag, outdated) in [
+    for (what, row, listed_item_tag, outdated) in [
         ("never stamped", stamped(0, Some("e-1")), Some("e-0"), false),
         ("stamped before the fetch began", stamped(4, Some("e-1")), Some("e-0"), false),
         ("stamped when the fetch began", stamped(5, Some("e-1")), Some("e-0"), false),
         ("stamped later, and the page says what was confirmed", stamped(6, Some("e-1")), Some("e-1"), false),
         ("stamped later, and the page says another version", stamped(6, Some("e-1")), Some("e-0"), true),
-        ("stamped later, and the page gives no eTag", stamped(6, Some("e-1")), None, true),
+        ("stamped later, and the page gives no item tag", stamped(6, Some("e-1")), None, true),
         ("stamped later as removed", stamped(6, None), Some("e-0"), true),
-        ("stamped later as removed, and the page gives no eTag", stamped(6, None), None, true),
+        ("stamped later as removed, and the page gives no item tag", stamped(6, None), None, true),
     ] {
-        assert_eq!(is_listed_version_outdated(&row, 5, listed_etag), outdated, "{what}");
+        let listed_item_tag = listed_item_tag.map(ItemTag::new);
+        assert_eq!(is_listed_version_outdated(&row, 5, listed_item_tag.as_ref()), outdated, "{what}");
     }
 }
 

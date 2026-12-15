@@ -62,7 +62,7 @@ activity_kinds! {
     /// cannot be shown here: it is to be removed in the cloud. The path is the directory.
     NotRemovedHere => "not-removed-here",
     /// A name could not be given here, by a make or a rename, because the cloud has an item
-    /// under it, as OneDrive compares names, that the folder cannot show (a OneNote
+    /// under it, as the cloud compares names, that the folder cannot show (a OneNote
     /// notebook…): that item is to be renamed in the cloud. The path is the name asked for;
     /// the detail, the item's reason (`SkipReason::as_str`).
     NameTakenInCloud => "name-taken-in-onedrive",
@@ -79,7 +79,7 @@ activity_kinds! {
     Uploaded => "uploaded",
     /// Moved or renamed here, and so in the cloud. Detail: where it was.
     CloudMoved => "cloud-moved",
-    /// Deleted here, and so in OneDrive, to its recycle bin.
+    /// Deleted here, and so in the cloud, to its recycle bin.
     CloudDeleted => "cloud-deleted",
     /// A change made here that cannot go up until the user acts (a name
     /// the cloud refuses, the cloud full, a sign-in without write access):

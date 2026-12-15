@@ -60,13 +60,14 @@ use std::time::Duration;
 use tokio::sync::{oneshot, Mutex};
 
 use crate::account::cache::AccountInfo;
+use crate::cloud_service::{CloudService, DriveConnection};
+use konedrive_cloud::CloudDrive;
 use crate::account::quota::Quota;
 use crate::account::account_trouble::{AccountTrouble, AppRegistrationFailure, ReadWriteFailure, SignInFailure};
 use crate::account::attempt::{Attempt, BrowserAttempt, DeviceCodeAttempt, SignedIn};
 use crate::config::{
     AccountConfig, AccountId, AccountPaths, AppRegistration, Config, ConfigError, ConfigStore, DriveId, Mode, Origin, WriteStanding,
 };
-use konedrive_onedrive::drive::{DriveClient, Status};
 use konedrive_oauth::loopback::Answer;
 use konedrive_onedrive::sign_in::{grants_writes, is_read_only, scopes_for, Endpoints};
 use konedrive_oauth::oauth_client::{OAuthClient, TokenResponse};
@@ -124,7 +125,7 @@ pub(crate) const EXPORT_NOT_ALLOWED: &str = "a read-write access token is handed
      accounts listed in write_test_drive_ids in config.toml, and this account's drive is not one of \
      them";
 
-/// What a switch to read-write says of an account with no drive recorded, when Graph does not
+/// What a switch to read-write says of an account with no drive recorded, when the service does not
 /// say which one it is either (`Account.SetMode`, refused before any sign-in), or when the
 /// record was lost by the time the sign-in ended (`LastError`): the sign-in is taken only for
 /// the account's own drive, and there is none to compare with.
@@ -178,7 +179,7 @@ pub trait AccountFolder: Send + Sync {
     }
     /// The account's quota was just read (`RefreshInfo`): a full cloud, or a file
     /// too big for what was left, is decided again by it.
-    fn quota_read(&self, _quota: &konedrive_onedrive::drive::DriveQuota) {}
+    fn quota_read(&self, _quota: &konedrive_cloud::Quota) {}
 }
 
 /// What an account's folder asks of its account (`crate::account_folder`): the one thing the folder
@@ -281,10 +282,15 @@ pub struct AccountService {
     /// The account's folder, as the mode switch asks it about waiting uploads. Empty until
     /// the accounts manager wires the folder up, and in tests without one.
     uploads: std::sync::Mutex<Option<Weak<dyn AccountFolder>>>,
+    /// The cloud service the account is of (`config.toml`'s `service`), at its addresses.
+    service: CloudService,
     endpoints: Endpoints,
     http: HttpClient,
-    /// Graph, for [`Self::graph`]. Its own transfer pool, which nothing else uses.
-    graph: DriveClient,
+    /// What the account's folder opens its drive with, on the account's tokens.
+    connection: DriveConnection,
+    /// The account's drive for its own questions (who is signed in, which drive it is, its
+    /// quota), on its tokens. Its own transfer pool, which nothing else uses.
+    drive: Arc<dyn CloudDrive>,
     secrets: Arc<dyn SecretStore>,
     tokens: Arc<TokenManager>,
     sign_in_timeout: Duration,
@@ -329,7 +335,9 @@ impl AccountService {
             ..AccountSnapshot::default()
         });
         let tokens = Arc::new(TokenManager::new(secrets.clone(), state.clone(), &konedrive_onedrive::sign_in::ACCESS_SCOPES));
-        let graph = DriveClient::new(endpoints.graph.clone(), Arc::clone(&tokens) as Arc<dyn konedrive_oauth::token::TokenSource>, http);
+        let service = config.account(id).map(|a| a.service).unwrap_or_default();
+        let connection = service.connect(&endpoints, Arc::clone(&tokens) as Arc<dyn konedrive_oauth::token::TokenSource>, http);
+        let drive = connection.open_alone();
         let cache_lock = Arc::new(std::sync::Mutex::new(()));
         let quota = Quota::new(state.clone(), Some(keep_quota(paths.account_cache.clone(), Arc::clone(&cache_lock))));
         let service = Arc::new_cyclic(|me: &Weak<Self>| Self {
@@ -341,9 +349,11 @@ impl AccountService {
             cache_lock,
             quota,
             uploads: std::sync::Mutex::new(None),
+            service,
             endpoints,
             http: http.clone(),
-            graph,
+            connection,
+            drive,
             secrets,
             tokens,
             sign_in_timeout,
@@ -406,25 +416,21 @@ impl AccountService {
         &self.state
     }
 
-    /// Access tokens for Graph callers.
+    /// Access tokens for the cloud's callers.
     pub fn tokens(&self) -> &Arc<TokenManager> {
         &self.tokens
     }
 
-    /// A read-only Graph drive client for the sync side, on this account's
-    /// tokens, through the service's client.
-    pub(crate) fn drive(&self) -> konedrive_onedrive::drive::DriveClient {
-        konedrive_onedrive::drive::DriveClient::new(
-            self.endpoints.graph.clone(),
-            Arc::clone(&self.tokens) as Arc<dyn konedrive_oauth::token::TokenSource>,
-            &self.http,
-        )
+    /// What the account's folder opens its drive with: on this account's tokens, through
+    /// the service's client.
+    pub(crate) fn connection(&self) -> DriveConnection {
+        self.connection.clone()
     }
 
-    /// The client the account's own questions go through (who is signed in, which drive it
-    /// is): each is asked with the token its caller holds.
-    fn graph(&self) -> &DriveClient {
-        &self.graph
+    /// A drive on `token` alone, which the token manager does not renew: for the questions of
+    /// which drive a token the account holds reaches.
+    fn drive_of_token(&self, token: &str) -> Arc<dyn CloudDrive> {
+        self.service.connect(&self.endpoints, Arc::new(konedrive_oauth::token::StaticToken::new(token.to_owned())), &self.http).open_alone()
     }
 
     /// A client of `registration` asking for `mode`'s scope, for the authorization, the code
@@ -665,8 +671,6 @@ fn keep_quota(cache: PathBuf, lock: Arc<std::sync::Mutex<()>>) -> crate::account
         }
     })
 }
-
-use attempt::NO_DRIVE;
 
 /// What a retired account answers a sign-in.
 const RETIRED: &str = "this account is being removed";

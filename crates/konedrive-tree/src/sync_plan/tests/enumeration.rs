@@ -38,7 +38,7 @@ enum Shape {
     /// Both sides have it, at two places, and nothing is agreed on of it: bound by a guess.
     BoundByGuess,
     ChangedHere,
-    ChangedInOneDrive,
+    ChangedInCloud,
     ChangedOnBothSides,
     RemovedInCloudChangedHere,
     RemovedHereChangedInCloud,
@@ -58,7 +58,7 @@ const EVERY_SHAPE: [Shape; 17] = [
     Shape::BoundNeverListed,
     Shape::BoundByGuess,
     Shape::ChangedHere,
-    Shape::ChangedInOneDrive,
+    Shape::ChangedInCloud,
     Shape::ChangedOnBothSides,
     Shape::RemovedInCloudChangedHere,
     Shape::RemovedHereChangedInCloud,
@@ -70,7 +70,7 @@ impl Shape {
     fn is_of_directory_too(self) -> bool {
         !matches!(
             self,
-            Shape::ChangedHere | Shape::ChangedInOneDrive | Shape::ChangedOnBothSides | Shape::RemovedInCloudChangedHere | Shape::RemovedHereChangedInCloud
+            Shape::ChangedHere | Shape::ChangedInCloud | Shape::ChangedOnBothSides | Shape::RemovedInCloudChangedHere | Shape::RemovedHereChangedInCloud
         )
     }
 
@@ -97,7 +97,7 @@ impl Shape {
             Shape::BoundNeverListed => (version(at, &agreed), None, None, &None),
             Shape::BoundByGuess => (version(at, &agreed), version(&elsewhere, &theirs), None, &None),
             Shape::ChangedHere => (version(at, &mine), version(at, &agreed), Some(at), &agreed),
-            Shape::ChangedInOneDrive => (version(at, &agreed), version(at, &theirs), Some(at), &agreed),
+            Shape::ChangedInCloud => (version(at, &agreed), version(at, &theirs), Some(at), &agreed),
             Shape::ChangedOnBothSides => (version(at, &Some(hashed_here(&format!("mine{number}")))), version(at, &theirs), Some(at), &agreed),
             Shape::RemovedInCloudChangedHere => (version(at, &mine), None, Some(at), &agreed),
             Shape::RemovedHereChangedInCloud => (None, version(at, &theirs), Some(at), &agreed),
@@ -105,7 +105,7 @@ impl Shape {
         let is_bound = !matches!(self, Shape::MadeHere | Shape::Ignored);
         let mut item = blank(number, kind);
         item.cloud_item = is_bound.then(|| reference(&format!("I{number}")));
-        item.cloud_item_tag = cloud.is_some().then(|| format!("e{number}"));
+        item.cloud_item_tag = cloud.is_some().then(|| format!("e{number}").into());
         item.unsent_since = (local.as_ref().and_then(|local| local.place.as_ref()) != synced_place || local.as_ref().and_then(|local| local.content.as_ref()) != synced_content.as_ref())
             .then_some(number as u64);
         if kind == ItemKind::File && local.as_ref().is_some_and(|local| local.content == mine) {

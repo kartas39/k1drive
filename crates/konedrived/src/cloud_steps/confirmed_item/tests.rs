@@ -1,9 +1,8 @@
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
-use konedrive_onedrive::drive::DriveItem;
-use konedrive_tree::{ContentPresence, ContentVersion, DriveId, ItemPlace, ItemVersion, LocalItemId};
-use serde_json::json;
+use konedrive_cloud::{CloudContent, CloudItemReference, ItemTag, Placement};
+use konedrive_tree::{CloudItemId, ContentPresence, ContentVersion, DriveId, ItemPlace, ItemVersion, LocalItemId};
 
 use super::*;
 
@@ -11,27 +10,45 @@ fn drive() -> DriveId {
     DriveId::new("d1").expect("a drive id")
 }
 
-pub(in crate::cloud_steps) fn drive_item(value: serde_json::Value) -> DriveItem {
-    serde_json::from_value(value).expect("a driveItem")
+/// The item `id` of the drive `drive`.
+fn reference_in(drive: &str, id: &str) -> CloudItemReference {
+    CloudItemReference { drive_id: DriveId::new(drive).expect("a drive id"), item_id: CloudItemId::new(id) }
 }
 
-fn answered_file() -> serde_json::Value {
-    json!({
-        "id": "F1", "name": "Report.TXT", "eTag": "e-1", "cTag": "c-1", "size": 12,
-        "parentReference": { "id": "P1", "driveId": "D1" },
-        "file": { "hashes": { "quickXorHash": "hash-1" } },
-        "fileSystemInfo": { "lastModifiedDateTime": "2024-05-01T10:00:00Z" },
-    })
+/// An item as the cloud answers it, in the drive `d1`: in `parent` (none for the root)
+/// under `name`, of `kind`, with `content` for a file and the item tag `item_tag`.
+pub(in crate::cloud_steps) fn answered_item(id: &str, parent: Option<&str>, name: &str, content: Option<CloudContent>, item_tag: Option<&str>) -> CloudItemState {
+    CloudItemState {
+        item: reference_in("d1", id),
+        parent: parent.map(|parent| reference_in("d1", parent)),
+        name: name.to_owned(),
+        kind: if content.is_some() { CloudItemKind::File } else { CloudItemKind::Directory },
+        content,
+        item_tag: item_tag.map(ItemTag::new),
+        placement: Placement::Placed,
+        child_count: None,
+        created_at: None,
+    }
 }
 
-/// Versions with only what a guard is decided from.
+/// A file's content as the cloud answers it: `size` bytes of `hash`, with the content tag
+/// `content_tag`.
+pub(in crate::cloud_steps) fn answered_content(size: u64, hash: Option<&str>, content_tag: Option<&str>) -> CloudContent {
+    CloudContent { size, mtime: 1_714_557_600, hash: hash.map(Into::into), content_tag: content_tag.map(Into::into), mime: None }
+}
+
+fn answered_file() -> CloudItemState {
+    answered_item("F1", Some("P1"), "Report.TXT", Some(answered_content(12, Some("hash-1"), Some("c-1"))), Some("e-1"))
+}
+
+/// Versions with only what a precondition is decided from.
 pub(in crate::cloud_steps) fn versions(cloud_item_tag: Option<&str>, synced_content: Option<ContentVersion>) -> ItemVersions {
     ItemVersions {
         local_item_id: LocalItemId::new(7),
         cloud_item: None,
         local: Some(ItemVersion { place: Some(ItemPlace { parent_local_item_id: LocalItemId::ROOT, name: "a".into() }), content: None }),
         cloud: None,
-        cloud_item_tag: cloud_item_tag.map(str::to_owned),
+        cloud_item_tag: cloud_item_tag.map(ItemTag::new),
         synced_place: None,
         synced_content,
         content_presence: ContentPresence::NotOnDisk,
@@ -40,63 +57,52 @@ pub(in crate::cloud_steps) fn versions(cloud_item_tag: Option<&str>, synced_cont
 }
 
 #[test]
-fn an_answer_is_confirmed_with_the_name_graph_stored() {
-    let confirmed = to_confirmed_item(&drive_item(answered_file()), &drive()).expect("readable");
+fn an_answer_is_confirmed_with_the_name_the_cloud_stored() {
+    let confirmed = to_confirmed_item(&answered_file(), &drive()).expect("readable");
     assert_eq!(confirmed.name, OsStr::new("Report.TXT"));
-    assert_eq!((confirmed.item.item_id.as_str(), confirmed.parent.item_id.as_str(), confirmed.etag.as_str()), ("F1", "P1", "e-1"));
+    assert_eq!((confirmed.item.item_id.as_str(), confirmed.parent.item_id.as_str(), confirmed.item_tag.as_str()), ("F1", "P1", "e-1"));
 }
 
 #[test]
 fn a_files_answer_carries_its_content_as_hashed_and_a_directorys_none() {
-    let file = to_confirmed_item(&drive_item(answered_file()), &drive()).expect("readable");
-    assert_eq!(file.content, Some(ContentVersion::Hashed { size: 12, mtime: 1_714_557_600, mtime_nsec: 0, hash: Some("hash-1".to_owned()), ctag: Some("c-1".to_owned()) }));
+    let file = to_confirmed_item(&answered_file(), &drive()).expect("readable");
+    assert_eq!(file.content, Some(ContentVersion::Hashed { size: 12, mtime: 1_714_557_600, mtime_nsec: 0, hash: Some("hash-1".into()), content_tag: Some("c-1".into()) }));
 
-    let directory = drive_item(json!({ "id": "D2", "name": "docs", "eTag": "e-2", "parentReference": { "id": "P1" }, "folder": { "childCount": 0 } }));
+    let directory = answered_item("D2", Some("P1"), "docs", None, Some("e-2"));
     assert_eq!(to_confirmed_item(&directory, &drive()).expect("readable").content, None);
 }
 
+/// The root has no parent: an answer of it is no answer of a step.
 #[test]
-fn an_answer_with_no_id_no_parent_no_name_or_no_etag_is_unreadable() {
-    for missing in ["id", "name", "eTag", "parentReference"] {
-        let mut answer = answered_file();
-        match missing {
-            "id" => answer["id"] = json!(""),
-            missing => {
-                answer.as_object_mut().expect("an object").remove(missing);
-            }
-        }
-        let read = to_confirmed_item(&drive_item(answer), &drive());
-        assert!(matches!(read, Err(StepFailure::AnswerUnreadable { .. })), "without {missing}: {read:?}");
-    }
-    let mut no_parent_id = answered_file();
-    no_parent_id["parentReference"] = json!({ "driveId": "d1" });
-    assert!(to_confirmed_item(&drive_item(no_parent_id), &drive()).is_err());
-}
-
-#[test]
-fn an_answer_that_names_the_item_as_deleted_or_as_the_root_is_unreadable() {
-    for facet in ["deleted", "root"] {
-        let mut answer = answered_file();
-        answer[facet] = json!({});
-        assert!(matches!(to_confirmed_item(&drive_item(answer), &drive()), Err(StepFailure::AnswerUnreadable { .. })), "{facet}");
+fn an_answer_with_no_id_no_parent_no_name_or_no_item_tag_is_unreadable() {
+    let unreadable = [
+        CloudItemState { item: reference_in("d1", ""), ..answered_file() },
+        CloudItemState { parent: None, ..answered_file() },
+        CloudItemState { parent: Some(reference_in("d1", "")), ..answered_file() },
+        CloudItemState { name: String::new(), ..answered_file() },
+        CloudItemState { item_tag: None, ..answered_file() },
+        CloudItemState { item_tag: Some(ItemTag::new("")), ..answered_file() },
+    ];
+    for answer in unreadable {
+        let read = to_confirmed_item(&answer, &drive());
+        assert!(matches!(read, Err(StepFailure::AnswerUnreadable { .. })), "{answer:?}: {read:?}");
     }
 }
 
-/// Graph spells one drive's id in more than one case; an answer of another drive keeps
-/// that drive, and one that names none is of the folder's.
+/// The cloud spells one drive's id in more than one case; an answer of another drive keeps
+/// that drive.
 #[test]
 fn a_drive_id_spelt_in_another_case_is_the_folders_drive() {
-    let same = to_confirmed_item(&drive_item(answered_file()), &drive()).expect("readable");
+    let same = to_confirmed_item(&answered_file(), &drive()).expect("readable");
     assert_eq!((same.item.drive_id.as_str(), same.parent.drive_id.as_str()), ("d1", "d1"));
 
-    let mut other = answered_file();
-    other["parentReference"]["driveId"] = json!("another");
-    let other = to_confirmed_item(&drive_item(other), &drive()).expect("readable");
-    assert_eq!((other.item.drive_id.as_str(), other.parent.drive_id.as_str()), ("another", "another"));
+    let in_capitals = CloudItemState { item: reference_in("D1", "F1"), parent: Some(reference_in("D1", "P1")), ..answered_file() };
+    let in_capitals = to_confirmed_item(&in_capitals, &drive()).expect("readable");
+    assert_eq!((in_capitals.item.drive_id.as_str(), in_capitals.parent.drive_id.as_str()), ("d1", "d1"));
 
-    let mut unnamed = answered_file();
-    unnamed["parentReference"] = json!({ "id": "P1" });
-    assert_eq!(to_confirmed_item(&drive_item(unnamed), &drive()).expect("readable").item.drive_id.as_str(), "d1");
+    let other = CloudItemState { item: reference_in("another", "F1"), parent: Some(reference_in("another", "P1")), ..answered_file() };
+    let other = to_confirmed_item(&other, &drive()).expect("readable");
+    assert_eq!((other.item.drive_id.as_str(), other.parent.drive_id.as_str()), ("another", "another"));
 }
 
 /// A Business answer in another case names another drive, not this folder's drive.
@@ -104,67 +110,80 @@ fn a_drive_id_spelt_in_another_case_is_the_folders_drive() {
 fn an_opaque_drive_id_is_not_matched_by_ignoring_case() {
     let own = DriveId::new("b!AbC9D1E2_Gh-Jk").unwrap();
     for answered in ["b!AbC9D1E2_Gh-Jk", "b!abc9d1e2_gh-jk"] {
-        let mut answer = answered_file();
-        answer["parentReference"]["driveId"] = json!(answered);
-        let found = to_confirmed_item(&drive_item(answer), &own).expect("readable");
+        let answer = CloudItemState { item: reference_in(answered, "F1"), parent: Some(reference_in(answered, "P1")), ..answered_file() };
+        let found = to_confirmed_item(&answer, &own).expect("readable");
         assert_eq!(found.item.drive_id.as_str(), answered);
         assert_eq!(found.parent.drive_id.as_str(), answered);
     }
 }
 
-fn hashed(ctag: Option<&str>) -> Option<ContentVersion> {
-    Some(ContentVersion::Hashed { size: 1, mtime: 1, mtime_nsec: 0, hash: None, ctag: ctag.map(str::to_owned) })
+fn hashed(content_tag: Option<&str>) -> Option<ContentVersion> {
+    Some(ContentVersion::Hashed { size: 1, mtime: 1, mtime_nsec: 0, hash: None, content_tag: content_tag.map(Into::into) })
 }
 
-#[test]
-fn the_guard_is_the_etag_planned_from_else_the_ctag_of_the_synced_content() {
-    assert_eq!(decide_guard(&versions(Some("e-9"), hashed(Some("c-9")))), Some(RequestGuard::ETag("e-9".to_owned())));
-    assert_eq!(decide_guard(&versions(None, hashed(Some("c-9")))), Some(RequestGuard::CTag("c-9".to_owned())));
+/// Versions planned with the item tag `item_tag`, a cloud content of `cloud_tag` and a
+/// synced content of `synced_tag`.
+fn planned(item_tag: Option<&str>, cloud_tag: Option<&str>, synced_tag: Option<&str>) -> ItemVersions {
+    ItemVersions { cloud: Some(ItemVersion { place: None, content: hashed(cloud_tag) }), ..versions(item_tag, hashed(synced_tag)) }
 }
 
-/// A content is guarded by the cTag of what OneDrive has, which a rename does not raise.
-#[test]
-fn the_guard_of_a_content_is_the_ctag_of_clouds_content_else_the_synced_ones_else_the_etag() {
-    let with_cloud = |cloud_ctag: Option<&str>, synced_ctag: Option<&str>| ItemVersions {
-        cloud: Some(ItemVersion { place: None, content: hashed(cloud_ctag) }),
-        ..versions(Some("e-9"), hashed(synced_ctag))
-    };
-    assert_eq!(decide_content_guard(&with_cloud(Some("c-onedrive"), Some("c-synced"))), Some(RequestGuard::CTag("c-onedrive".to_owned())));
-    assert_eq!(decide_content_guard(&with_cloud(None, Some("c-synced"))), Some(RequestGuard::CTag("c-synced".to_owned())));
-    assert_eq!(decide_content_guard(&with_cloud(None, None)), Some(RequestGuard::ETag("e-9".to_owned())));
-    assert_eq!(decide_content_guard(&versions(None, None)), None);
+fn precondition(item_tag: Option<&str>, cloud_tag: Option<&str>, synced_tag: Option<&str>) -> WritePrecondition {
+    WritePrecondition { item_tag: item_tag.map(ItemTag::new), cloud_content_tag: cloud_tag.map(Into::into), synced_content_tag: synced_tag.map(Into::into) }
 }
 
+/// Which of them the service checks is the drive's (`CloudDrive::meets_precondition`).
 #[test]
-fn a_guard_matches_an_item_by_the_tag_it_names() {
-    let found = drive_item(json!({ "id": "x", "eTag": "e-2", "cTag": "c-1" }));
-    assert!(RequestGuard::CTag("c-1".to_owned()).matches(&found), "renamed: the content is the same");
-    assert!(!RequestGuard::ETag("e-1".to_owned()).matches(&found));
-    assert!(RequestGuard::ETag("e-2".to_owned()).matches(&found));
-    assert!(!RequestGuard::CTag("e-2".to_owned()).matches(&found), "a cTag is not compared with the eTag");
-}
-
-#[test]
-fn an_item_with_neither_has_no_guard() {
-    let changed_here = Some(ContentVersion::ChangedHere { size: 1, mtime: 1, mtime_nsec: 0, change_count: 1 });
-    let no_ctag = Some(ContentVersion::Hashed { size: 1, mtime: 1, mtime_nsec: 0, hash: Some("h".to_owned()), ctag: None });
-    for synced_content in [None, changed_here, no_ctag] {
-        assert_eq!(decide_guard(&versions(None, synced_content.clone())), None, "{synced_content:?}");
+fn a_precondition_says_every_tag_the_versions_were_planned_from() {
+    let item = planned(Some("e-9"), Some("c-cloud"), Some("c-synced"));
+    for kind in [WriteKind::Item, WriteKind::Content] {
+        assert_eq!(decide_precondition(&item, kind), Some(precondition(Some("e-9"), Some("c-cloud"), Some("c-synced"))), "{kind:?}");
     }
 }
 
-/// The guard of a request that follows a read: the eTag just read, else the cTag, else
-/// empty.
+/// The cloud's content tag alone says nothing of the item's place: a move is not guarded
+/// by it.
 #[test]
-fn the_guard_of_an_answer_is_its_etag_else_its_ctag() {
-    let guard = |value: serde_json::Value| to_guard_of_answer(&drive_item(value)).as_str().to_owned();
-    assert_eq!(guard(json!({ "id": "x", "eTag": "e", "cTag": "c" })), "e");
-    assert_eq!(guard(json!({ "id": "x", "cTag": "c" })), "c");
-    assert_eq!(guard(json!({ "id": "x" })), "");
+fn a_write_of_the_item_has_no_precondition_without_its_tag_or_the_synced_contents() {
+    assert_eq!(decide_precondition(&planned(None, None, Some("c-9")), WriteKind::Item), Some(precondition(None, None, Some("c-9"))));
+    let changed_here = Some(ContentVersion::ChangedHere { size: 1, mtime: 1, mtime_nsec: 0, change_count: 1 });
+    let no_tag = Some(ContentVersion::Hashed { size: 1, mtime: 1, mtime_nsec: 0, hash: Some("h".into()), content_tag: None });
+    for synced_content in [None, changed_here, no_tag] {
+        assert_eq!(decide_precondition(&versions(None, synced_content.clone()), WriteKind::Item), None, "{synced_content:?}");
+    }
+    assert_eq!(decide_precondition(&planned(None, Some("c-cloud"), None), WriteKind::Item), None);
+}
+
+#[test]
+fn a_write_of_a_content_has_one_with_any_tag() {
+    assert_eq!(decide_precondition(&planned(None, Some("c-cloud"), None), WriteKind::Content), Some(precondition(None, Some("c-cloud"), None)));
+    assert_eq!(decide_precondition(&planned(None, None, Some("c-synced")), WriteKind::Content), Some(precondition(None, None, Some("c-synced"))));
+    assert_eq!(decide_precondition(&planned(Some("e-9"), None, None), WriteKind::Content), Some(precondition(Some("e-9"), None, None)));
+    assert_eq!(decide_precondition(&versions(None, None), WriteKind::Content), None);
+}
+
+/// A request that follows a read is guarded by the tags just read.
+#[test]
+fn the_precondition_of_an_answer_is_its_tags() {
+    assert_eq!(to_precondition_of_answer(&answered_file()), precondition(Some("e-1"), Some("c-1"), None));
+    let untagged = answered_item("D", Some("P"), "docs", None, None);
+    assert_eq!(to_precondition_of_answer(&untagged), precondition(None, None, None));
+}
+
+#[test]
+fn a_file_holds_a_content_by_its_hash_and_an_empty_one_with_no_hash_the_empty_content() {
+    let (sent, empty) = (ContentHash::new("hash-1"), ContentHash::new("empty"));
+    assert!(holds_content(&answered_file(), &sent, &empty));
+    assert!(!holds_content(&answered_file(), &ContentHash::new("hash-2"), &empty));
+
+    let unhashed = |size| answered_item("F", Some("P"), "a.txt", Some(answered_content(size, None, Some("c"))), Some("e"));
+    assert!(holds_content(&unhashed(0), &empty, &empty), "an empty file the cloud gives no hash of");
+    assert!(!holds_content(&unhashed(0), &sent, &empty));
+    assert!(!holds_content(&unhashed(3), &empty, &empty));
+    assert!(!holds_content(&answered_item("D", Some("P"), "a.txt", None, Some("e")), &empty, &empty), "a directory holds no content");
 }
 
 #[test]
 fn a_name_that_is_not_utf8_is_refused_for_good_and_any_other_is_given_as_it_is() {
-    assert_eq!(to_graph_name(OsStr::new("Отчёт.txt")), Ok("Отчёт.txt"));
-    assert!(matches!(to_graph_name(OsStr::from_bytes(&[b'a', 0xff])), Err(StepRefusal::RefusedForGood { .. })));
+    assert_eq!(to_sent_name(OsStr::new("Отчёт.txt")), Ok("Отчёт.txt"));
+    assert!(matches!(to_sent_name(OsStr::from_bytes(&[b'a', 0xff])), Err(StepRefusal::RefusedForGood { .. })));
 }

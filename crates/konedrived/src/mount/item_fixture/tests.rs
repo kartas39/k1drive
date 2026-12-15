@@ -70,8 +70,8 @@ fn each_builder_leaves_the_row_and_the_disk_its_doc_says() {
     assert_eq!((copy.file_sync_state(), copy.content_presence), (Some(FileSyncState::Synced), ContentPresence::OnDisk));
     assert_eq!((copy.local.as_ref().unwrap().content.as_ref(), copy.synced_content.as_ref(), copy.cloud.as_ref().unwrap().content.as_ref()), (Some(&content), Some(&content), Some(&content)));
     assert_eq!(fixture.read_disk_file("docs/copy.txt").as_deref(), Some(&b"the copy"[..]));
-    let ContentVersion::Hashed { ctag, .. } = &content else { unreachable!() };
-    assert_eq!(fixture.read_disk_marks("docs/copy.txt"), DiskMarksRead { cloud_item_id: Some(cloud_id_of("docs/copy.txt")), is_whole: true, ctag: ctag.clone() });
+    let ContentVersion::Hashed { content_tag, .. } = &content else { unreachable!() };
+    assert_eq!(fixture.read_disk_marks("docs/copy.txt"), DiskMarksRead { cloud_item_id: Some(cloud_id_of("docs/copy.txt")), is_whole: true, content_tag: content_tag.clone() });
     assert_eq!(std::fs::metadata(fixture.disk_path("docs/copy.txt")).unwrap().modified().unwrap(), std::time::UNIX_EPOCH + std::time::Duration::from_secs(CLOUD_MTIME as u64));
 
     let elsewhere = fixture.find_item_at("empty/elsewhere.txt").unwrap();
@@ -81,7 +81,7 @@ fn each_builder_leaves_the_row_and_the_disk_its_doc_says() {
     let new = fixture.find_item_at("mine/new.txt").unwrap();
     assert_eq!((new.file_sync_state(), new.cloud_item.clone(), new.content_presence), (Some(FileSyncState::LocalOnly), None, ContentPresence::OnDisk));
     assert_eq!(new.local.as_ref().unwrap().content, Some(ContentVersion::ChangedHere { size: 8, mtime: START_TIME, mtime_nsec: 0, change_count: 1 }));
-    assert_eq!(fixture.read_disk_marks("mine/new.txt"), DiskMarksRead { cloud_item_id: None, is_whole: false, ctag: None });
+    assert_eq!(fixture.read_disk_marks("mine/new.txt"), DiskMarksRead { cloud_item_id: None, is_whole: false, content_tag: None });
     assert!(fixture.find_item_at("mine").unwrap().cloud_item.is_none() && fixture.disk_path("mine").is_dir());
 
     assert_eq!(fixture.find_item_at("docs/new-in-onedrive.txt"), None, "the folder does not show what was only listed");
@@ -189,7 +189,7 @@ async fn use_whole_fixture() {
     let mount = fixture.build_mount();
     assert!(mount.start_check_findings().held_items.is_empty());
     let fake_onedrive = fixture.start_fake_onedrive().await;
-    let graph = fixture.graph_access(&fake_onedrive);
+    let graph = fixture.cloud_access(&fake_onedrive);
     assert_eq!((graph.drive_id.as_str(), (graph.clock)()), (DRIVE_ID, START_TIME));
     let runners = fixture.step_runners_stand_in();
     let listed = fixture.read_rows(|reader| reader.find_bound_item(&ItemFixture::cloud_reference_of("docs/new-in-onedrive.txt"))).unwrap();
@@ -222,8 +222,12 @@ async fn the_fake_onedrive_holds_what_the_rows_say_onedrive_has() {
     assert!(!paths.iter().any(|held| held.contains("new.txt") || held.contains("mine")), "what OneDrive never had is not there: {paths:?}");
     let row = fixture.find_item_at("docs/copy.txt").unwrap();
     let held = fake_onedrive.with(|cloud| cloud.item(&cloud_id_of("docs/copy.txt")).cloned()).expect("the file by its id");
-    let ContentVersion::Hashed { hash, ctag, .. } = ItemFixture::cloud_content_of(b"the copy") else { unreachable!() };
-    assert_eq!((held.content, held.hash, Some(held.ctag), Some(held.etag), held.parent.as_deref(), held.mtime), (b"the copy".to_vec(), hash, ctag, row.cloud_item_tag, Some("docs"), CLOUD_MTIME));
+    let ContentVersion::Hashed { hash, content_tag, .. } = ItemFixture::cloud_content_of(b"the copy") else { unreachable!() };
+    let as_text = |tag: Option<&str>| tag.map(str::to_owned);
+    assert_eq!(
+        (held.content, held.hash, Some(held.content_tag), Some(held.item_tag), held.parent.as_deref(), held.mtime),
+        (b"the copy".to_vec(), as_text(hash.as_ref().map(|hash| hash.as_str())), as_text(content_tag.as_ref().map(|tag| tag.as_str())), as_text(row.cloud_item_tag.as_ref().map(|tag| tag.as_str())), Some("docs"), CLOUD_MTIME)
+    );
     assert_eq!(fake_onedrive.with(|cloud| cloud.item("docs").map(|item| (item.folder, item.parent.clone()))), Some((true, Some(ROOT_CLOUD_ID.to_owned()))));
 }
 
@@ -239,12 +243,12 @@ fn the_content_source_serves_what_was_listed_or_given_and_refuses_as_asked() {
             let mut fetched = source.fetch(&id, from, end).await?;
             let mut bytes = Vec::new();
             fetched.stream.read_to_end(&mut bytes).await.unwrap();
-            Ok::<_, SourceError>((fetched.served_from, fetched.size, bytes, fetched.version.map(|version| version.ctag)))
+            Ok::<_, SourceError>((fetched.served_from, fetched.size, bytes, fetched.version.map(|version| version.content_tag)))
         })
     };
-    let ContentVersion::Hashed { ctag, .. } = ItemFixture::cloud_content_of(b"0123456789") else { unreachable!() };
+    let ContentVersion::Hashed { content_tag, .. } = ItemFixture::cloud_content_of(b"0123456789") else { unreachable!() };
 
-    assert_eq!(fetch(0, None).unwrap(), (0, Some(10), b"0123456789".to_vec(), ctag));
+    assert_eq!(fetch(0, None).unwrap(), (0, Some(10), b"0123456789".to_vec(), content_tag));
     assert_eq!(fetch(3, Some(6)).unwrap().2, b"345");
     assert_eq!(fetch(10, None).unwrap().2, b"", "a fetch from the end is answered, empty");
     fixture.serve_content(file.local_item_id, b"other bytes");
@@ -305,7 +309,7 @@ fn the_stand_in_shows_the_items_of_one_plan_together_each_answered_by_itself() {
 }
 
 #[test]
-fn the_stand_in_commits_a_step_towards_cloud_with_a_new_id_a_fresh_etag_and_the_content_sent() {
+fn the_stand_in_commits_a_step_towards_cloud_with_a_new_id_a_fresh_item_tag_and_the_content_sent() {
     let fixture = ItemFixture::new();
     let own = fixture.make_own_file("own.txt", b"own");
     let versions = fixture.versions_of(own.local_item_id);
@@ -315,9 +319,9 @@ fn the_stand_in_commits_a_step_towards_cloud_with_a_new_id_a_fresh_etag_and_the_
 
     let sent = fixture.find_item(own.local_item_id).unwrap();
     let hash = make_stand_in_hash(versions.local.as_ref().unwrap().content.as_ref().unwrap());
-    let confirmed = ContentVersion::Hashed { size: 3, mtime: START_TIME, mtime_nsec: 0, ctag: Some(format!("c-{hash}")), hash: Some(hash) };
+    let confirmed = ContentVersion::Hashed { size: 3, mtime: START_TIME, mtime_nsec: 0, content_tag: Some(format!("c-{}", hash.as_str()).into()), hash: Some(hash) };
     assert_eq!(sent.cloud_item.as_ref().map(|reference| reference.item_id.as_str()), Some("stand-in-1"));
-    assert_eq!((sent.cloud_item_tag.as_deref(), sent.file_sync_state()), (Some("e-stand-in-1"), Some(FileSyncState::Synced)));
+    assert_eq!((sent.cloud_item_tag.as_ref().map(|tag| tag.as_str()), sent.file_sync_state()), (Some("e-stand-in-1"), Some(FileSyncState::Synced)));
     assert_eq!((sent.synced_content.as_ref(), sent.cloud.as_ref().unwrap().content.as_ref()), (Some(&confirmed), Some(&confirmed)));
     assert_eq!(run_stand_in_step(&fixture, step), StepOutcome::RowsChanged(RowsChangedFollowUp::Nothing), "the same step again finds other rows than it was planned from");
     fixture.assert_rows_and_disk_agree();
@@ -365,21 +369,21 @@ async fn the_fake_onedrive_answers_the_drive_the_fixtures_store_knows() {
 }
 
 #[tokio::test]
-async fn the_stores_delta_link_is_the_fake_onedrives_and_a_listing_the_fixture_writes_leaves_it() {
+async fn the_stores_change_cursor_is_the_fake_onedrives_and_a_listing_the_fixture_writes_leaves_it() {
     let fixture = ItemFixture::new();
     fixture.list_cloud_file("before.txt", b"listed before the fake began");
     let fake_onedrive = fixture.start_fake_onedrive().await;
 
-    let link = fixture.write_rows(|store| store.delta_link()).expect("a delta link");
+    let link = fixture.write_rows(|store| store.change_cursor()).expect("a change cursor");
     assert_eq!(Some(link.as_str()), fake_onedrive.with(|cloud| cloud.delta_body())["@odata.deltaLink"].as_str());
     assert_eq!(fixture.read_rows(|reader| reader.find_listing_under_way()), None);
     // Asked from it, the cloud says nothing changed: the fake holds what the rows say.
-    let konedrive_onedrive::drive::DeltaPage { items, .. } = fake_onedrive.client().delta(&konedrive_onedrive::drive::DeltaFrom::Link(link.clone())).await.expect("a page");
+    let konedrive_onedrive::drive::DeltaPage { items, .. } = fake_onedrive.client().delta(&konedrive_onedrive::drive::DeltaFrom::Link(link.as_str().to_owned())).await.expect("a page");
     assert!(items.is_empty());
 
     fixture.list_cloud_file("after.txt", b"listed after");
     fixture.list_cloud_directory("after");
     fixture.list_cloud_move("after.txt", "after/moved.txt");
     fixture.list_cloud_removal("before.txt");
-    assert_eq!(fixture.write_rows(|store| store.delta_link()), Some(link));
+    assert_eq!(fixture.write_rows(|store| store.change_cursor()), Some(link));
 }

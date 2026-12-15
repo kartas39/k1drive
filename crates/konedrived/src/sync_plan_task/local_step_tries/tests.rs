@@ -13,7 +13,7 @@ fn place(name: &str) -> ItemPlace {
 }
 
 fn content(hash: &str) -> ContentVersion {
-    ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some(hash.to_owned()), ctag: Some(format!("c-{hash}")) }
+    ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some(hash.into()), content_tag: Some(format!("c-{hash}").into()) }
 }
 
 fn reference(number: i64) -> CloudItemReference {
@@ -29,7 +29,7 @@ fn agreeing(number: i64) -> ItemVersions {
         cloud_item: Some(reference(number)),
         local: Some(version.clone()),
         cloud: Some(version),
-        cloud_item_tag: Some("e1".to_owned()),
+        cloud_item_tag: Some("e1".into()),
         synced_place: Some(place("report")),
         synced_content: Some(content("theirs")),
         content_presence: ContentPresence::NotOnDisk,
@@ -165,20 +165,20 @@ fn the_tries_of_a_merge_end_when_either_row_changes() {
     assert!(!kept_for(rows(&[&cloud])), "the row of the local item went");
 }
 
-/// Another client renames an item back and forth, or changes its metadata: the eTag is
+/// Another client renames an item back and forth, or changes its metadata: the item tag is
 /// another one and the work is the same. The tries, and the wait, stay.
 #[test]
-fn an_etag_alone_that_changed_ends_no_tries() {
-    let mut with_another_etag = agreeing(2);
-    with_another_etag.cloud_item_tag = Some("e2".to_owned());
-    assert!(is_same_work(&agreeing(2), &with_another_etag));
+fn an_item_tag_alone_that_changed_ends_no_tries() {
+    let mut with_another_item_tag = agreeing(2);
+    with_another_item_tag.cloud_item_tag = Some("e2".into());
+    assert!(is_same_work(&agreeing(2), &with_another_item_tag));
     let mut tries = tries_of_a_download(&agreeing(2));
-    tries.void_by_rows(&rows(&[&with_another_etag]));
-    assert_eq!(tries.remember_failed_try(&download(&with_another_etag), Reason::Network, Some(240)), 3, "counted on");
+    tries.void_by_rows(&rows(&[&with_another_item_tag]));
+    assert_eq!(tries.remember_failed_try(&download(&with_another_item_tag), Reason::Network, Some(240)), 3, "counted on");
 }
 
 /// An item both sides agreed on, removed in the cloud.
-/// Its row has no stamp and no eTag; the step that removes it here fails, and waits.
+/// Its row has no stamp and no item tag; the step that removes it here fails, and waits.
 #[test]
 fn the_step_for_an_item_cloud_removed_waits_as_any_other() {
     let mut removed_in_cloud = agreeing(2);

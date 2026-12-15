@@ -55,7 +55,7 @@ pub(super) fn decide_open_to_read(item: &Item) -> Result<OpenToRead, Errno> {
 pub(crate) struct RangeSource {
     /// The drive and the item; the content source is asked by the item id.
     pub(crate) cloud_item: CloudItemReference,
-    /// The content the range is a part of: its size is the end of the file, and its cTag
+    /// The content the range is a part of: its size is the end of the file, and its content tag
     /// tells a download or a range of another version.
     pub(crate) content: ContentVersion,
 }

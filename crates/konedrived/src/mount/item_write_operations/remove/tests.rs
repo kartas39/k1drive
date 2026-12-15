@@ -294,7 +294,7 @@ fn an_item_an_upload_left_in_a_directory_does_not_keep_the_directory() {
     let left = fixture.list_cloud_file("docs/report 1.txt", b"other content");
     assert_eq!(operations.remove("docs/report.txt", ItemKind::File), Ok(()));
     assert_eq!(operations.remove("docs", ItemKind::Directory), Err(Errno::ENOTEMPTY), "before the step memory says whose the item is");
-    let upload = konedrive_tree::MismatchedItem::of_answer(left.cloud_item.clone().unwrap(), Some("c-other"), None);
+    let upload = konedrive_tree::MismatchedItem::of_answer(left.cloud_item.clone().unwrap(), Some(&"c-other".into()), None);
     assert_eq!(fixture.write_rows(move |store| store.step_memory().remember_mismatched_item(file, &upload)), konedrive_tree::MismatchedItemStanding::LeftToRemove);
     assert_eq!(operations.remove("docs", ItemKind::Directory), Ok(()), "the folder's own leftover goes with the directory");
     assert!(fixture.find_item_at("docs").is_none());

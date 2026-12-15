@@ -68,8 +68,10 @@ impl TreeStore {
         set(&self.conn, key, value)
     }
 
-    pub fn delta_link(&self) -> Result<Option<String>, TreeError> {
-        self.meta(CHANGE_CURSOR)
+    /// Where the next listing of changes is read from; `None` before the first full listing
+    /// ended, and while one is under way.
+    pub fn change_cursor(&self) -> Result<Option<konedrive_cloud::ChangeCursor>, TreeError> {
+        Ok(self.meta(CHANGE_CURSOR)?.map(konedrive_cloud::ChangeCursor::new))
     }
 
     /// The drive the tree is a listing of, once recorded.

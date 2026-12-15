@@ -28,7 +28,7 @@ use rusqlite::{params, Connection};
 
 use super::memory_row::name_value;
 use crate::item_store::{find_item, refuse};
-use crate::model::{DriveId, LocalItemId, CloudItemId, CloudItemReference};
+use crate::model::{ContentHash, DriveId, LocalItemId, CloudItemId, CloudItemReference};
 use crate::path_column::path_from;
 use crate::TreeError;
 
@@ -37,11 +37,11 @@ use crate::TreeError;
 pub enum RecordedRequest {
     /// A directory made in `parent` under `name`.
     MakeDirectory { parent: CloudItemReference, name: OsString },
-    /// A file with the content of `sent_hash` (QuickXorHash, base64) made in `parent`
+    /// A file with the content of `sent_hash` (the cloud's hash of it) made in `parent`
     /// under `name` by one request: an empty file.
-    SendNewFile { parent: CloudItemReference, name: OsString, sent_hash: String },
+    SendNewFile { parent: CloudItemReference, name: OsString, sent_hash: ContentHash },
     /// The content of `sent_hash` sent into the item by one request: an empty content.
-    SendContent { sent_hash: String },
+    SendContent { sent_hash: ContentHash },
     /// The item sent into `parent` under `name`.
     SendMove { parent: CloudItemReference, name: OsString },
     /// The removal of a file.
@@ -158,7 +158,7 @@ fn record_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<RequestRecord
     let parent = reference_from(row.get(4)?, row.get(5)?);
     let name_column = row.get_ref(6)?;
     let name = (name_column != rusqlite::types::ValueRef::Null).then(|| path_from(name_column).into_os_string());
-    let sent_hash: Option<String> = row.get(7)?;
+    let sent_hash = row.get::<_, Option<String>>(7)?.map(ContentHash::new);
     let request = match (kind.as_str(), parent, name, sent_hash) {
         ("make-directory", Some(parent), Some(name), _) => RecordedRequest::MakeDirectory { parent, name },
         ("send-new-file", Some(parent), Some(name), Some(sent_hash)) => RecordedRequest::SendNewFile { parent, name, sent_hash },

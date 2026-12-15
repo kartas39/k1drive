@@ -45,6 +45,7 @@
 //! confirmed (`ConfirmedRequest`), an operation on the item's binding, a directory that
 //! gave its binding up, a content told by its hash from now on.
 
+use crate::model::{ContentTag, ItemTag};
 use std::ffi::OsString;
 
 use konedrive_reason::Reason;
@@ -123,11 +124,11 @@ pub enum UploadSessionStanding {
 /// What tells whether an item of the cloud is still what an upload left there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UploadTag {
-    /// The cTag the upload's answer gave: the item is still that upload while its content
-    /// tag is this one, whatever became of its eTag.
-    CTag(String),
-    /// The eTag of the answer, which carried no cTag.
-    ETag(String),
+    /// The content tag the upload's answer gave: the item is still that upload while its
+    /// content tag is this one, whatever became of its item tag.
+    ContentTag(ContentTag),
+    /// The item tag of the answer, which carried no content tag.
+    ItemTag(ItemTag),
     /// The answer carried neither: nothing says the item is not that upload.
     NotGiven,
 }
@@ -154,12 +155,12 @@ pub struct MismatchedItem {
 }
 
 impl MismatchedItem {
-    /// What the upload's answer says of the item it made: its cTag, or its eTag when it has
-    /// no cTag.
-    pub fn of_answer(item: CloudItemReference, ctag: Option<&str>, etag: Option<&str>) -> Self {
-        let tag = match (ctag, etag) {
-            (Some(ctag), _) => UploadTag::CTag(ctag.to_owned()),
-            (None, Some(etag)) => UploadTag::ETag(etag.to_owned()),
+    /// What the upload's answer says of the item it made: its content tag, or its item tag
+    /// when it has no content tag.
+    pub fn of_answer(item: CloudItemReference, content_tag: Option<&ContentTag>, item_tag: Option<&ItemTag>) -> Self {
+        let tag = match (content_tag, item_tag) {
+            (Some(content_tag), _) => UploadTag::ContentTag(content_tag.clone()),
+            (None, Some(item_tag)) => UploadTag::ItemTag(item_tag.clone()),
             (None, None) => UploadTag::NotGiven,
         };
         Self { item, tag }
@@ -168,20 +169,20 @@ impl MismatchedItem {
     /// Whether a listing that names the item with these tags says that it is not what the
     /// upload left any more: the tag the answer gave is given again, and is another one. A
     /// listing that does not give that tag says nothing.
-    pub fn is_listed_changed(&self, ctag: Option<&str>, etag: Option<&str>) -> bool {
+    pub fn is_listed_changed(&self, content_tag: Option<&ContentTag>, item_tag: Option<&ItemTag>) -> bool {
         match &self.tag {
-            UploadTag::CTag(kept) => ctag.is_some_and(|ctag| ctag != kept),
-            UploadTag::ETag(kept) => etag.is_some_and(|etag| etag != kept),
+            UploadTag::ContentTag(kept) => content_tag.is_some_and(|content_tag| content_tag != kept),
+            UploadTag::ItemTag(kept) => item_tag.is_some_and(|item_tag| item_tag != kept),
             UploadTag::NotGiven => false,
         }
     }
 
     /// Whether an item the cloud has now with these tags is still what the upload left, and
     /// not something another client wrote since. With no tag kept, nothing says it is not.
-    pub fn is_unchanged_since_upload(&self, ctag: Option<&str>, etag: Option<&str>) -> bool {
+    pub fn is_unchanged_since_upload(&self, content_tag: Option<&ContentTag>, item_tag: Option<&ItemTag>) -> bool {
         match &self.tag {
-            UploadTag::CTag(kept) => ctag == Some(kept.as_str()),
-            UploadTag::ETag(kept) => etag == Some(kept.as_str()),
+            UploadTag::ContentTag(kept) => content_tag == Some(kept),
+            UploadTag::ItemTag(kept) => item_tag == Some(kept),
             UploadTag::NotGiven => true,
         }
     }

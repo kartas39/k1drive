@@ -14,7 +14,7 @@ pub(crate) fn place(parent: LocalItemId, name: &str) -> ItemPlace {
 
 /// A content the cloud has, told by `hash`.
 pub(super) fn hashed(hash: &str) -> ContentVersion {
-    ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some(hash.to_owned()), ctag: Some(format!("c-{hash}")) }
+    ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some(hash.into()), content_tag: Some(format!("c-{hash}").into()) }
 }
 
 /// The content of a file a program just made.

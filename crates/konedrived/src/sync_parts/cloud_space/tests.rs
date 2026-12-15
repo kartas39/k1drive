@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use konedrive_onedrive::drive::RetryPolicy;
+use konedrive_onedrive::drive::{DriveClient, RetryPolicy};
+use konedrive_onedrive::OneDrive;
 use konedrive_oauth::token::StaticToken;
 use konedrive_proxy::http_client::HttpClient;
 use wiremock::matchers::{method, path};
@@ -13,8 +14,8 @@ const NOW: i64 = 1_700_000_000;
 const GIBIBYTE: u64 = 1 << 30;
 const MEBIBYTE: u64 = 1 << 20;
 
-fn quota(remaining: Option<u64>, state: &str) -> DriveQuota {
-    DriveQuota { total: 10 * GIBIBYTE, used: 0, remaining, state: state.into() }
+fn quota(remaining: Option<u64>, state: &str) -> CloudQuota {
+    CloudQuota { total: 10 * GIBIBYTE, used: 0, remaining, state: QuotaState::parse(state) }
 }
 
 fn space() -> CloudSpace {
@@ -28,12 +29,12 @@ fn read_account_quota(space: &CloudSpace) -> (u64, i64) {
 }
 
 /// A drive whose quota answers `status` with `quota`, and is asked `times` times.
-async fn drive(status: u16, quota: serde_json::Value, times: u64) -> (MockServer, DriveClient) {
+async fn drive(status: u16, quota: serde_json::Value, times: u64) -> (MockServer, OneDrive) {
     let server = MockServer::start().await;
     Mock::given(method("GET")).and(path("/me/drive")).respond_with(ResponseTemplate::new(status).set_body_json(serde_json::json!({ "id": "drive", "quota": quota }))).expect(times).mount(&server).await;
     let retry = RetryPolicy { attempts: 1, default_wait: Duration::from_millis(1), max_wait: Duration::from_millis(1) };
-    let drive = DriveClient::new(url::Url::parse(&format!("{}/", server.uri())).unwrap(), Arc::new(StaticToken::new("T")), &HttpClient::direct()).with_retry(retry);
-    (server, drive)
+    let client = DriveClient::new(url::Url::parse(&format!("{}/", server.uri())).unwrap(), Arc::new(StaticToken::new("T")), &HttpClient::direct()).with_retry(retry);
+    (server, OneDrive::new(client))
 }
 
 #[test]
@@ -171,7 +172,7 @@ async fn what_is_free_after_a_507_is_what_the_read_it_made_said() {
     let space = space();
     assert_eq!(space.refuse_for_space(&drive, 3 * GIBIBYTE, NOW).await, StepRefusal::NoSpace { free_space: Some(2 * GIBIBYTE) });
     assert_eq!(space.find_free_space(), Some(2 * GIBIBYTE), "the file alone was too big");
-    // A 507 with a quota that cannot be read makes OneDrive full: nothing is free.
+    // A 507 with a quota that cannot be read makes the cloud full: nothing is free.
     let (_server, drive) = self::drive(404, serde_json::json!({}), 1).await;
     let space = self::space();
     assert_eq!(space.refuse_for_space(&drive, 3 * GIBIBYTE, NOW).await, StepRefusal::NoSpace { free_space: None });

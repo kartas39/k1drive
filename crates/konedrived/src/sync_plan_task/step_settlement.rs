@@ -120,7 +120,7 @@ pub(crate) enum LocalStepTriesChange {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CycleRequest {
     None,
-    /// The changes since the delta link (`ListingPollHandle::refresh`).
+    /// The changes since the change cursor (`ListingPollHandle::refresh`).
     Changes,
 }
 
@@ -572,7 +572,7 @@ fn write_memory(store: &mut TreeStore, settlement: &StepSettlement, write: &Memo
                     Ok(Some(path)) => (folder.join(path), refusal.reason.to_string()),
                     Ok(None) => (folder.to_path_buf(), format!("{} (item {item})", refusal.reason)),
                     Err(error) => {
-                        tracing::warn!("cannot read the path of item {item}, which OneDrive refuses: {error}");
+                        tracing::warn!("cannot read the path of item {item}, which the cloud refuses: {error}");
                         (folder.to_path_buf(), format!("{} (item {item})", refusal.reason))
                     }
                 };

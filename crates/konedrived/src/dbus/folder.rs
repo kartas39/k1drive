@@ -62,7 +62,8 @@ impl Folder {
         Ok(())
     }
 
-    /// Whether Graph's thumbnails of images, videos and documents are fetched; written to `config.toml`.
+    /// Whether the cloud's thumbnails of images, videos and documents are fetched; written to
+    /// `config.toml`.
     async fn set_thumbnails(&self, on: bool, #[zbus(signal_emitter)] emitter: SignalEmitter<'_>) -> Result<()> {
         self.service.change_run_settings(move |s| s.thumbnails = on).await?;
         self.send_changed(&emitter).await;

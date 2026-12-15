@@ -241,13 +241,14 @@ async fn graph_401_invalidates_the_cached_token_and_retries_once() {
         .expect(1)
         .mount(&server)
         .await;
+    // The drive's id and its quota: a read each.
     Mock::given(method("GET"))
         .and(path("/me/drive"))
         .and(header("authorization", "Bearer AT-FRESH"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "quota": {"used": 1u64, "total": 2u64}
+            "id": "D1", "quota": {"used": 1u64, "total": 2u64}
         })))
-        .expect(1)
+        .expect(2)
         .mount(&server)
         .await;
     let dir = tempfile::tempdir().unwrap();
@@ -295,7 +296,7 @@ async fn refresh_on_konedrives_registration_uses_the_built_in_client_id() {
         .and(path("/me/drive"))
         .and(header("authorization", "Bearer AT1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "quota": {"used": 1u64, "total": 2u64}
+            "id": "D1", "quota": {"used": 1u64, "total": 2u64}
         })))
         .mount(&server)
         .await;

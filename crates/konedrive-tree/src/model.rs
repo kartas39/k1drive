@@ -4,7 +4,7 @@
 
 use std::ffi::OsString;
 
-pub use konedrive_cloud::{CloudItemId, CloudItemReference, DriveId, Placement, SkipReason};
+pub use konedrive_cloud::{ChangeCursor, ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentTag, DriveId, ItemTag, Placement, SkipReason};
 
 /// A row's `placement` while the item is in the folder, as stored.
 pub(crate) const PLACED: &str = "placed";
@@ -61,12 +61,6 @@ const fn find(list: &str, name: Option<&str>) -> (Option<usize>, usize) {
     (None, count)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    File,
-    Folder,
-}
-
 /// A placement as `items` stores it.
 pub(crate) fn encode_placement(placement: Placement) -> String {
     match placement {
@@ -83,43 +77,6 @@ pub(crate) fn decode_placement(value: &str) -> Placement {
     match value.strip_prefix(SKIPPED) {
         None => Placement::Placed,
         Some(reason) => Placement::Skipped(SkipReason::parse(reason).unwrap_or(SkipReason::Unsupported)),
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Row {
-    pub id: String,
-    /// `None` only for the drive's root.
-    pub parent_id: Option<String>,
-    pub name: String,
-    pub kind: Kind,
-    pub size: u64,
-    /// `fileSystemInfo.lastModifiedDateTime`, Unix seconds.
-    pub mtime: i64,
-    pub etag: Option<String>,
-    pub ctag: Option<String>,
-    /// `file.hashes.quickXorHash`, base64.
-    pub quickxor: Option<String>,
-    pub mime: Option<String>,
-    /// The item's own placement; an item inside a skipped folder is not placed
-    /// either.
-    pub placement: Placement,
-}
-
-/// One entry of the delta feed, as the store applies it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Change {
-    Root(Row),
-    Upsert(Row),
-    Delete(String),
-}
-
-impl Change {
-    pub fn id(&self) -> &str {
-        match self {
-            Change::Root(row) | Change::Upsert(row) => &row.id,
-            Change::Delete(id) => id,
-        }
     }
 }
 
@@ -192,10 +149,10 @@ pub struct ItemPlace {
 /// (`mtime` in whole Unix seconds, `mtime_nsec` the rest of it: 0 for a time the cloud gave).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ContentVersion {
-    /// Told by what OneDrive gave or the client computed from the bytes: the QuickXorHash
-    /// (base64) and the cTag. Either may be missing; a copy on disk whose row was lost has
-    /// the cTag it is marked with and no hash.
-    Hashed { size: u64, mtime: i64, mtime_nsec: u32, hash: Option<String>, ctag: Option<String> },
+    /// Told by what the cloud gave or the client computed from the bytes: the hash of the
+    /// drive's kind and the content tag. Either may be missing; a copy on disk whose row was
+    /// lost has the content tag it is marked with and no hash.
+    Hashed { size: u64, mtime: i64, mtime_nsec: u32, hash: Option<ContentHash>, content_tag: Option<ContentTag> },
     /// Changed by a program here, with no hash known yet: told by a number the client raises
     /// each time a program begins to change the content.
     ChangedHere { size: u64, mtime: i64, mtime_nsec: u32, change_count: u64 },
@@ -277,9 +234,10 @@ pub struct Item {
     /// have it, or the client was never told what it has. The root's has no place, and is
     /// there once the root is bound.
     pub cloud: Option<ItemVersion>,
-    /// The eTag OneDrive gave with that version: what a request to OneDrive is guarded with.
-    pub cloud_item_tag: Option<String>,
-    /// The MIME type the cloud gives for the content of a file it has (`file.mimeType`), as a
+    /// The item tag the cloud gave with that version: what a write to the cloud is guarded
+    /// with.
+    pub cloud_item_tag: Option<ItemTag>,
+    /// The MIME type the cloud gives for the content of a file it has, as a
     /// listing said it: what tells an image or a video, for a thumbnail. `None` for a
     /// directory, for an item the cloud does not have, and until a listing said it.
     pub cloud_mime: Option<String>,

@@ -7,7 +7,7 @@
 //! the step memory's (`UploadSession`: its address, how far it got, the content being
 //! sent, and for a new file the place its empty file holds).
 //!
-//! **The place of a new file** is said twice, as its two readers have it: to Graph the
+//! **The place of a new file** is said twice, as its two readers have it: to the cloud the
 //! directory by its reference and the name ([`NewFilePlace`]); to the step memory an
 //! `ItemPlace`, the directory by its local item id — that of the place of `item.local`,
 //! whose binding the plan read `parent` off — and the name that is sent, a temporary one
@@ -34,14 +34,14 @@
 //! the session it is told ended ([`SentContent::ended_session`]).
 //!
 //! **An empty file is one request, and is on record** as every request of one answer is
-//! (`konedrive_tree::RequestRecord`, written before `upload_empty` leaves): it goes when
+//! (`konedrive_tree::RequestRecord`, written before `send_empty_file` leaves): it goes when
 //! the cloud refuses for certain, and with the step's commit; an answer that says nothing
 //! certain is read once (`LostAnswers::read_request_outcome`), and when that read says
 //! nothing certain either the step ends `Transient` with the record standing. An upload
 //! through a session writes none: the opening and the session are its record.
 //!
 //! **The pool's slot** is taken here, not by the plan's task, which only counts
-//! (`step_choice::StepLimits`): `DriveClient::pool`, `Class::Upload`, by the content's size
+//! (`step_choice::StepLimits`): `CloudAccess::pool`, `Class::Upload`, by the content's size
 //! (`Size::of`), before the first request of [`ContentUpload::send_content`] and held to
 //! its end; an empty file's slot is let go with its one request. A read of `LostAnswers`
 //! takes a `Class::Metadata` slot of its own.
@@ -79,18 +79,18 @@
 use std::ffi::OsString;
 use std::sync::Arc;
 
-use konedrive_onedrive::drive::{ChunkOutcome, DriveError, UploadTarget, WriteError};
+use bytes::Bytes;
 use konedrive_cloud::transfer_pool::{Class, Size, Slot};
-use konedrive_onedrive::quickxor::QuickXor;
+use konedrive_cloud::{CloudCapabilities, CloudError, ContentHasher, UploadPartAnswer, UploadTarget, WritePrecondition};
 use konedrive_tree::{
-    ConfirmedItem, ContentVersion, ItemMemory, ItemPlace, ItemVersions, MismatchedItem, MismatchedItemStanding, CloudItemReference, OwnUploadContent, RecordedRequest, RequestRecord, TreeError, UploadSession,
+    ConfirmedItem, ContentHash, ContentVersion, ItemMemory, ItemPlace, ItemVersions, MismatchedItem, MismatchedItemStanding, CloudItemReference, OwnUploadContent, RecordedRequest, RequestRecord, TreeError, UploadSession,
     UploadSessionAddress, UploadSessionStanding,
 };
 
-use super::confirmed_item::{to_confirmed_item, to_graph_name, to_guard_of_answer, RequestGuard};
-use super::graph_refusal::{decide_plain_refusal, decide_read_refusal, decide_refusal, RefusedRequest};
+use super::confirmed_item::{to_confirmed_item, to_precondition_of_answer, to_sent_name};
+use super::cloud_refusal::{decide_plain_refusal, decide_read_refusal, decide_refusal, RefusedRequest};
 use super::lost_answers::{FailedRead, LostAnswerFate, LostAnswers, SentRequest};
-use super::GraphAccess;
+use super::CloudAccess;
 use crate::mount::LocalContentFile;
 use crate::sync_parts::cloud_space::CloudSpace;
 use crate::sync_parts::running_steps::{RunningSteps, StepClass};
@@ -108,21 +108,21 @@ pub(crate) struct NewFilePlace {
 /// What a content is sent to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ContentTarget {
-    /// A new file at this place, refused with a 409 when the name is taken there
-    /// (`UploadTarget::New`).
+    /// A new file at this place, refused when the name is taken there
+    /// (`UploadTarget::NewFile`).
     NewFile(NewFilePlace),
     /// The item the cloud has (`item.cloud_item`), guarded (`UploadTarget::Existing`).
-    ExistingItem { guard: RequestGuard },
+    ExistingItem { precondition: WritePrecondition },
 }
 
 /// A content the cloud has by now, as the step's commit takes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SentContent {
-    /// The item as Graph answered the last request, or as it was read when the upload
+    /// The item as the cloud answered the last request, or as it was read when the upload
     /// was found to have gone through before.
     pub(crate) item: ConfirmedItem,
-    /// The QuickXorHash, base64, of the bytes that were read here for it.
-    pub(crate) sent_hash: String,
+    /// The cloud's hash of the bytes that were read here for it.
+    pub(crate) sent_hash: ContentHash,
     /// The upload session that ended with the upload: what the commit forgets. None for
     /// an empty file, and for an upload found in the cloud with no session of the item
     /// kept.
@@ -175,11 +175,11 @@ pub(crate) fn decide_stop_between_fragments(is_content_held: bool, is_cloud_full
 /// Why a content was not sent to its end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SendContentError {
-    /// 409 on the request that makes a new file or opens its session, and on a fragment
-    /// of a new file's session, which was given up then (`abandon_upload_session`): the
-    /// runner asks who holds the name (`NameHolders::find_name_holder`) and, for the
-    /// answers that say so, calls `send_content` once more — for `NameHolder::OwnSession`
-    /// with the session the step memory holds, which it goes on in.
+    /// `CloudError::NameTaken` on the request that makes a new file or opens its session, and on a
+    /// fragment of a new file's session, which was given up then (`abandon_upload_session`): the
+    /// runner asks who holds the name (`NameHolders::find_name_holder`) and, for the answers that
+    /// say so, calls `send_content` once more — for `NameHolder::OwnSession` with the session the
+    /// step memory holds, which it goes on in.
     NameExists,
     /// Anything else: the step's outcome.
     Outcome(StepOutcome),
@@ -208,11 +208,16 @@ async fn read_fragment(file: &Arc<LocalContentFile>, offset: u64, len: usize) ->
     tokio::task::spawn_blocking(move || file.read_fragment(offset, len)).await.unwrap_or_else(|error| Err(StepTrouble::Failure(StepFailure::Store { detail: format!("the read of a fragment ended: {error}") })))
 }
 
-/// The QuickXorHash of the whole of `file`, read off the runtime.
-pub(super) async fn hash_content(file: &Arc<LocalContentFile>) -> Result<String, StepOutcome> {
+/// The hash of the whole of `file` by `hasher`, the cloud's, read off the runtime.
+pub(super) async fn hash_content(file: &Arc<LocalContentFile>, hasher: Box<dyn ContentHasher>) -> Result<ContentHash, StepOutcome> {
     let file = Arc::clone(file);
-    let hashed = tokio::task::spawn_blocking(move || file.hash()).await.unwrap_or_else(|error| Err(StepTrouble::Failure(StepFailure::Store { detail: format!("the hash of a content ended: {error}") })));
+    let hashed = tokio::task::spawn_blocking(move || file.hash(hasher)).await.unwrap_or_else(|error| Err(StepTrouble::Failure(StepFailure::Store { detail: format!("the hash of a content ended: {error}") })));
     hashed.map_err(to_outcome)
+}
+
+/// The session the cloud is asked about, of the session the step memory keeps.
+fn to_cloud_session(session: &UploadSession) -> konedrive_cloud::UploadSession {
+    konedrive_cloud::UploadSession { address: session.address.as_str().to_owned(), expires_at: session.expires_at }
 }
 
 /// The place of a new file, when `target` is one.
@@ -226,7 +231,7 @@ fn find_new_file_place(target: &ContentTarget) -> Option<&NewFilePlace> {
 /// What sends a file's content.
 #[derive(Clone)]
 pub(crate) struct ContentUpload {
-    graph: GraphAccess,
+    cloud: CloudAccess,
     lost_answers: LostAnswers,
     /// Asked between two fragments and before a session is opened.
     sending_holds: Arc<SendingHolds>,
@@ -237,18 +242,18 @@ pub(crate) struct ContentUpload {
 }
 
 impl ContentUpload {
-    pub fn new(graph: GraphAccess, lost_answers: LostAnswers, sending_holds: Arc<SendingHolds>, cloud_space: Arc<CloudSpace>, running_steps: Arc<RunningSteps>, limits: Limits) -> Self {
-        Self { graph, lost_answers, sending_holds, cloud_space, running_steps, limits }
+    pub fn new(cloud: CloudAccess, lost_answers: LostAnswers, sending_holds: Arc<SendingHolds>, cloud_space: Arc<CloudSpace>, running_steps: Arc<RunningSteps>, limits: Limits) -> Self {
+        Self { cloud, lost_answers, sending_holds, cloud_space, running_steps, limits }
     }
 
     /// Whether the upload stops now ([`decide_stop_between_fragments`]).
     fn find_stop(&self) -> Option<StepOutcome> {
-        decide_stop_between_fragments(self.sending_holds.is_held(StepClass::Content, (self.graph.clock)()), self.cloud_space.is_full())
+        decide_stop_between_fragments(self.sending_holds.is_held(StepClass::Content, (self.cloud.clock)()), self.cloud_space.is_full())
     }
 
     /// One job of the store's writer about the step memory, a failure of it the step's.
     async fn write_memory<T: Send + 'static>(&self, write: impl FnOnce(&mut konedrive_tree::StepMemory<'_>) -> Result<T, TreeError> + Send + 'static) -> Result<T, StepOutcome> {
-        self.graph.store.call(move |store| write(&mut store.step_memory())).await.map_err(fail_store)
+        self.cloud.store.call(move |store| write(&mut store.step_memory())).await.map_err(fail_store)
     }
 
     /// The session of `item` is given up before it ended.
@@ -264,16 +269,16 @@ impl ContentUpload {
     }
 
     /// The id of the item of the cloud `item` is sent into, in the folder's drive.
-    fn find_existing_item_id(&self, item: &ItemVersions) -> Result<String, StepOutcome> {
+    fn find_existing_item_id(&self, item: &ItemVersions) -> Result<konedrive_tree::CloudItemId, StepOutcome> {
         match &item.cloud_item {
-            Some(cloud_item) if cloud_item.drive_id == self.graph.drive_id => Ok(cloud_item.item_id.as_str().to_owned()),
+            Some(cloud_item) if cloud_item.drive_id == self.cloud.drive_id => Ok(cloud_item.item_id.clone()),
             Some(_) => Err(StepOutcome::Failed(StepFailure::AnswerUnreadable { detail: format!("item {} is in another drive than the folder's", item.local_item_id) })),
-            None => Err(StepOutcome::Failed(StepFailure::AnswerUnreadable { detail: format!("item {} has no item of OneDrive to send its content into", item.local_item_id) })),
+            None => Err(StepOutcome::Failed(StepFailure::AnswerUnreadable { detail: format!("item {} has no item of the cloud to send its content into", item.local_item_id) })),
         }
     }
 
-    /// What the step answers to a 404: the item for an existing one, the directory for a
-    /// new file.
+    /// What the step answers to a `CloudError::NotFound`: the item for an existing one, the
+    /// directory for a new file.
     fn decide_not_found(target: &ContentTarget) -> StepOutcome {
         StepOutcome::Refused(match target {
             ContentTarget::NewFile(_) => StepRefusal::DirectoryGone,
@@ -281,8 +286,8 @@ impl ContentUpload {
         })
     }
 
-    /// What the step does about a 409: the runner's for a new file, a changed item for an
-    /// existing one, which names no place.
+    /// What the step does about a `CloudError::NameTaken`: the runner's for a new file, a changed
+    /// item for an existing one, which names no place.
     fn decide_name_exists(target: &ContentTarget) -> SendContentError {
         match target {
             ContentTarget::NewFile(_) => SendContentError::NameExists,
@@ -291,18 +296,18 @@ impl ContentUpload {
     }
 
     /// The content of `sent_hash` found in the cloud with no session to forget.
-    fn describe_found_content(target: &ContentTarget, found: ConfirmedItem, sent_hash: String) -> SentContent {
+    fn describe_found_content(target: &ContentTarget, found: ConfirmedItem, sent_hash: ContentHash) -> SentContent {
         SentContent { item: found, sent_hash, ended_session: None, new_file_place: find_new_file_place(target).cloned() }
     }
 
-    /// A 412 of an existing item: one read of the item. The hash of the whole file, there
-    /// already, is this step's own earlier upload; anything else is `ItemChanged`.
+    /// A `CloudError::ItemChanged` of an existing item: one read of the item. The hash of the whole
+    /// file, there already, is this step's own earlier upload; anything else is `ItemChanged`.
     async fn follow_changed_item(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>) -> Result<SentContent, StepOutcome> {
         // A new file has no version that could have changed: nothing to read, and tried again.
         if let ContentTarget::NewFile(_) = target {
-            return Err(StepOutcome::Refused(StepRefusal::Transient { detail: "OneDrive answered that a new file changed".to_owned() }));
+            return Err(StepOutcome::Refused(StepRefusal::Transient { detail: "the cloud answered that a new file changed".to_owned() }));
         }
-        let sent_hash = hash_content(file).await?;
+        let sent_hash = hash_content(file, self.cloud.drive.content_hasher()).await?;
         match self.lost_answers.read_request_outcome(item, SentRequest::SendContent { sent_hash: &sent_hash }).await.map_err(FailedRead::into_outcome)? {
             LostAnswerFate::WentThrough(Some(found)) => Ok(Self::describe_found_content(target, found, sent_hash)),
             LostAnswerFate::WentThrough(None) | LostAnswerFate::DidNotGoThrough | LostAnswerFate::ItemChanged | LostAnswerFate::NameHeld { .. } => Err(StepOutcome::Refused(StepRefusal::ItemChanged)),
@@ -316,8 +321,8 @@ impl ContentUpload {
     /// Takes the pool's upload slot (the module's doc). Nothing is sent while the cloud is
     /// full ([`decide_stop_between_fragments`], asked before the first request too).
     /// Reads the item's memory (`ItemReader::find_item_memory`), then
-    /// [`decide_upload_start`]: `upload_empty`, with the content's time; or
-    /// `upload_status`; or `create_upload_session` — and then the
+    /// [`decide_upload_start`]: `send_empty_file`, with the content's time; or
+    /// `read_upload_progress`; or `open_upload` — and then the
     /// fragments ([`send_fragments`](Self::send_fragments)). The step memory is written
     /// in the order the module says.
     ///
@@ -327,16 +332,16 @@ impl ContentUpload {
     /// binding any more gives the session up (`abandon_upload_session`) and a new one is
     /// opened at the target.
     ///
-    /// A refusal is read by `graph_refusal::decide_refusal`, and decided HERE, so that
-    /// the runner is answered an outcome: a 507 by `CloudSpace::refuse_for_space`
-    /// (with `file.size()`); a 412 of an existing item by one read of the item
+    /// A refusal is read by `cloud_refusal::decide_refusal`, and decided HERE, so that
+    /// the runner is answered an outcome: a `NoSpace` by `CloudSpace::refuse_for_space`
+    /// (with `file.size()`); an `ItemChanged` of an existing item by one read of the item
     /// (`LostAnswers::read_request_outcome` with `SentRequest::SendContent`): the hash
     /// sent, there already, is this step's own earlier upload and is answered as sent,
-    /// anything else is `StepRefusal::ItemChanged`; a 404
-    /// is `ItemGone` for an existing item and `DirectoryGone` for a new file; a 409 of
+    /// anything else is `StepRefusal::ItemChanged`; a `NotFound`
+    /// is `ItemGone` for an existing item and `DirectoryGone` for a new file; a `NameTaken` of
     /// an existing item, which names no place, is `ItemChanged`; a gone
     /// session by [`follow_gone_session`](Self::follow_gone_session); an answer lost to
-    /// `upload_empty` by one read of what became of it
+    /// `send_empty_file` by one read of what became of it
     /// (`LostAnswers::read_request_outcome`), its record standing when that read says
     /// nothing certain either; an answer lost to the opening
     /// or to a fragment is `StepRefusal::Transient`, with the opening or the session
@@ -351,15 +356,15 @@ impl ContentUpload {
         let id = item.local_item_id;
         let size = file.size();
         if let ContentTarget::NewFile(place) = target {
-            if place.parent.drive_id != self.graph.drive_id {
+            if place.parent.drive_id != self.cloud.drive_id {
                 return Err(StepOutcome::Failed(StepFailure::AnswerUnreadable { detail: format!("item {id} is sent into another drive than the folder's") }).into());
             }
         }
-        let mut slot = self.graph.drive.pool().acquire_sized(Class::Upload, Size::of(size)).await;
+        let mut slot = self.cloud.pool.acquire_sized(Class::Upload, Size::of(size)).await;
         if let Some(outcome) = self.find_stop() {
             return Err(outcome.into());
         }
-        let memory = self.graph.store.read_items(move |items| items.find_item_memory(id)).await.map_err(fail_store)?;
+        let memory = self.cloud.store.read_items(move |items| items.find_item_memory(id)).await.map_err(fail_store)?;
         self.running_steps.tell_progress(id, 0, size);
         let sent = match decide_upload_start(&memory, size) {
             UploadStart::Empty => return self.send_empty_content(item, target, file, slot).await,
@@ -388,23 +393,15 @@ impl ContentUpload {
         let ContentTarget::NewFile(_) = target else { return Ok(Some(target.clone())) };
         let Some(empty_file_place) = session.empty_file_place.clone() else { return Ok(None) };
         let directory = empty_file_place.parent_local_item_id;
-        let parent = self.graph.store.read_items(move |items| Ok(items.find_item(directory)?.and_then(|row| row.cloud_item))).await.map_err(fail_store)?;
-        Ok(parent.filter(|parent| parent.drive_id == self.graph.drive_id).map(|parent| ContentTarget::NewFile(NewFilePlace { parent, name: empty_file_place.name })))
+        let parent = self.cloud.store.read_items(move |items| Ok(items.find_item(directory)?.and_then(|row| row.cloud_item))).await.map_err(fail_store)?;
+        Ok(parent.filter(|parent| parent.drive_id == self.cloud.drive_id).map(|parent| ContentTarget::NewFile(NewFilePlace { parent, name: empty_file_place.name })))
     }
 
-    /// The target as Graph's client takes it.
-    fn to_upload_target<'a>(target: &'a ContentTarget, existing_item_id: &'a str) -> Result<UploadTarget<'a>, StepOutcome> {
+    /// Where the cloud is told the content goes.
+    fn to_upload_target(&self, item: &ItemVersions, target: &ContentTarget) -> Result<UploadTarget, StepOutcome> {
         match target {
-            ContentTarget::NewFile(place) => Ok(UploadTarget::New { parent_id: place.parent.item_id.as_str(), name: to_graph_name(&place.name).map_err(StepOutcome::Refused)? }),
-            ContentTarget::ExistingItem { guard } => Ok(UploadTarget::Existing { id: existing_item_id, if_match: guard.as_str() }),
-        }
-    }
-
-    /// The id of the existing item `target` names, empty for a new file.
-    fn find_target_item_id(&self, item: &ItemVersions, target: &ContentTarget) -> Result<String, StepOutcome> {
-        match target {
-            ContentTarget::NewFile(_) => Ok(String::new()),
-            ContentTarget::ExistingItem { .. } => self.find_existing_item_id(item),
+            ContentTarget::NewFile(place) => Ok(UploadTarget::NewFile { parent: place.parent.item_id.clone(), name: to_sent_name(&place.name).map_err(StepOutcome::Refused)?.to_owned() }),
+            ContentTarget::ExistingItem { precondition } => Ok(UploadTarget::Existing { item: self.find_existing_item_id(item)?, precondition: precondition.clone() }),
         }
     }
 
@@ -418,21 +415,20 @@ impl ContentUpload {
         let id = item.local_item_id;
         // Still empty, still the planned content, and no writer: as for any read.
         read_fragment(file, 0, 0).await.map_err(to_outcome)?;
-        let sent_hash = QuickXor::new().finish_base64();
+        let sent_hash = self.cloud.drive.content_hasher().finish();
         let recorded = match target {
             ContentTarget::NewFile(place) => RecordedRequest::SendNewFile { parent: place.parent.clone(), name: place.name.clone(), sent_hash: sent_hash.clone() },
             ContentTarget::ExistingItem { .. } => RecordedRequest::SendContent { sent_hash: sent_hash.clone() },
         };
-        let existing_item_id = self.find_target_item_id(item, target)?;
-        let upload_target = Self::to_upload_target(target, &existing_item_id)?;
-        let record = RequestRecord { item: id, cloud_item: item.cloud_item.clone(), request: recorded, sent_at: (self.graph.clock)() };
+        let upload_target = self.to_upload_target(item, target)?;
+        let record = RequestRecord { item: id, cloud_item: item.cloud_item.clone(), request: recorded, sent_at: (self.cloud.clock)() };
         self.write_memory(move |memory| memory.remember_request_record(&record)).await?;
         let request = match target {
             ContentTarget::NewFile(place) => SentRequest::SendNewFile { parent: &place.parent, name: &place.name, sent_hash: &sent_hash },
             ContentTarget::ExistingItem { .. } => SentRequest::SendContent { sent_hash: &sent_hash },
         };
-        let lost_detail = match self.graph.drive.upload_empty(upload_target, Self::find_content_time(item)).await {
-            Ok(answer) => match to_confirmed_item(&answer, &self.graph.drive_id) {
+        let lost_detail = match self.cloud.drive.send_empty_file(&upload_target, Self::find_content_time(item)).await {
+            Ok(answer) => match to_confirmed_item(&answer, &self.cloud.drive_id) {
                 Ok(made) => {
                     slot.succeeded();
                     return Ok(SentContent { item: made, sent_hash: sent_hash.clone(), ended_session: None, new_file_place: find_new_file_place(target).cloned() });
@@ -444,7 +440,7 @@ impl ContentUpload {
                 RefusedRequest::AnswerLost { detail } => detail,
                 refused => {
                     drop(slot);
-                    // A 412 may be this step's own earlier request: the record stays until the item was read.
+                    // A changed item may be this step's own earlier request: the record stays until the item was read.
                     if refused == RefusedRequest::Changed {
                         let followed = self.follow_changed_item(item, target, file).await;
                         if followed.is_err() {
@@ -456,7 +452,7 @@ impl ContentUpload {
                     return Err(match refused {
                         RefusedRequest::NameExists => Self::decide_name_exists(target),
                         RefusedRequest::NotFound => Self::decide_not_found(target).into(),
-                        RefusedRequest::NoSpace => StepOutcome::Refused(self.cloud_space.refuse_for_space(&self.graph.drive, file.size(), (self.graph.clock)()).await).into(),
+                        RefusedRequest::NoSpace => StepOutcome::Refused(self.cloud_space.refuse_for_space(self.cloud.drive.as_ref(), file.size(), (self.cloud.clock)()).await).into(),
                         RefusedRequest::Settled(refusal) => StepOutcome::Refused(refusal).into(),
                         RefusedRequest::SessionGone | RefusedRequest::Changed | RefusedRequest::AnswerLost { .. } => StepOutcome::Refused(decide_plain_refusal(&error)).into(),
                     });
@@ -472,7 +468,7 @@ impl ContentUpload {
             Err(FailedRead::NothingCertain(_)) => return Err(transient().into()),
             // Reading will never say what became of the request: the record goes, and a listing brings what the cloud has.
             Err(FailedRead::RefusedForCertain(outcome)) => {
-                tracing::warn!("what became of the empty file sent for item {id} cannot be read from OneDrive ({outcome:?}): a listing is what is left");
+                tracing::warn!("what became of the empty file sent for item {id} cannot be read from the cloud ({outcome:?}): a listing is what is left");
                 self.forget_request_record(item).await?;
                 return Err(StepOutcome::Refused(StepRefusal::ItemChanged).into());
             }
@@ -496,13 +492,13 @@ impl ContentUpload {
 
     /// Asks the cloud how far `session` got and goes on with it.
     async fn go_on_with_session(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>, mut session: UploadSession) -> Result<SentContent, SendContentError> {
-        match self.graph.drive.upload_status(session.address.as_str()).await {
+        match self.cloud.drive.read_upload_progress(&to_cloud_session(&session)).await {
             Ok(progress) => {
-                session.next_offset = progress.next;
-                session.expires_at = progress.expires.or(session.expires_at);
+                session.next_offset = progress.next_offset;
+                session.expires_at = progress.expires_at.or(session.expires_at);
                 self.send_fragments(item, target, file, session).await
             }
-            Err(WriteError::SessionGone) => Ok(self.follow_gone_session(item, target, file, &session).await?),
+            Err(CloudError::UploadSessionEnded) => Ok(self.follow_gone_session(item, target, file, &session).await?),
             Err(error) => {
                 let refusal = decide_plain_refusal(&error);
                 // Refused for good: nothing goes on with this session. Any other refusal keeps it.
@@ -519,8 +515,7 @@ impl ContentUpload {
     async fn open_session(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>) -> Result<SentContent, SendContentError> {
         let id = item.local_item_id;
         let Some(content) = item.local.as_ref().and_then(|local| local.content.clone()) else { return Err(StepOutcome::NotRun(StepObstacle::ContentChanged).into()) };
-        let existing_item_id = self.find_target_item_id(item, target)?;
-        let upload_target = Self::to_upload_target(target, &existing_item_id)?;
+        let upload_target = self.to_upload_target(item, target)?;
         // The place as the step memory names it: the directory of the item's local place, under the name sent.
         let empty_file_place = match target {
             ContentTarget::NewFile(place) => {
@@ -533,12 +528,12 @@ impl ContentUpload {
         };
         let opening_try = match empty_file_place.clone() {
             Some(place) => {
-                let now = (self.graph.clock)();
+                let now = (self.cloud.clock)();
                 Some(self.write_memory(move |memory| memory.remember_upload_session_opening(id, &place, now)).await?)
             }
             None => None,
         };
-        let opened = match self.graph.drive.create_upload_session(upload_target, content.mtime().0).await {
+        let opened = match self.cloud.drive.open_upload(&upload_target, file.size(), content.mtime().0).await {
             Ok(opened) => opened,
             Err(error) => {
                 let refused = decide_refusal(&error);
@@ -550,13 +545,13 @@ impl ContentUpload {
                     RefusedRequest::NameExists => Err(Self::decide_name_exists(target)),
                     RefusedRequest::Changed => Ok(self.follow_changed_item(item, target, file).await?),
                     RefusedRequest::NotFound => Err(Self::decide_not_found(target).into()),
-                    RefusedRequest::NoSpace => Err(StepOutcome::Refused(self.cloud_space.refuse_for_space(&self.graph.drive, file.size(), (self.graph.clock)()).await).into()),
+                    RefusedRequest::NoSpace => Err(StepOutcome::Refused(self.cloud_space.refuse_for_space(self.cloud.drive.as_ref(), file.size(), (self.cloud.clock)()).await).into()),
                     RefusedRequest::Settled(refusal) => Err(StepOutcome::Refused(refusal).into()),
                     RefusedRequest::SessionGone | RefusedRequest::AnswerLost { .. } => Err(StepOutcome::Refused(decide_plain_refusal(&error)).into()),
                 };
             }
         };
-        let session = UploadSession { address: UploadSessionAddress::new(opened.url), expires_at: opened.expires, next_offset: 0, content, empty_file_place };
+        let session = UploadSession { address: UploadSessionAddress::new(opened.address), expires_at: opened.expires_at, next_offset: 0, content, empty_file_place };
         let (kept, unsent_since) = (session.clone(), item.unsent_since);
         match self.write_memory(move |memory| memory.remember_upload_session(id, unsent_since, &kept)).await? {
             UploadSessionStanding::Continued => self.send_fragments(item, target, file, session).await,
@@ -569,33 +564,33 @@ impl ContentUpload {
         }
     }
 
-    /// Sends the fragments of `file` from `session.next_offset` on: `upload_chunk`, each of at
-    /// most `Limits::chunk` bytes, read by `LocalContentFile::read_fragment` off the
-    /// runtime, each followed by `StepMemory::advance_upload_session` and the progress
-    /// told (`RunningSteps::tell_progress`). The hash sent is that of the bytes read
-    /// here: for a session gone on with, the bytes before `next_offset` are read again
-    /// for it, and it starts over wherever the cloud does not stand at the end of what was
-    /// hashed. Between two fragments, the first too:
-    /// [`decide_stop_between_fragments`] with `SendingHolds::is_held` of content and
-    /// `CloudSpace::is_full`. The item an existing item's session goes into is not read
-    /// before the last fragment: the cloud refuses that fragment itself when the item's
-    /// content changed since the session was opened, as a session gone (`404`), and takes
-    /// it after a rename or a move (measured on OneDrive personal, 2026-10-14).
+    /// Sends the fragments of `file` from `session.next_offset` on: `send_upload_part`, each of at
+    /// most `Limits::chunk` bytes, read by `LocalContentFile::read_fragment` off the runtime, each
+    /// followed by `StepMemory::advance_upload_session` and the progress told
+    /// (`RunningSteps::tell_progress`). The hash sent is that of the bytes read here: for a session
+    /// gone on with, the bytes before `next_offset` are read again for it, and it starts over
+    /// wherever the cloud does not stand at the end of what was hashed. Between two fragments, the
+    /// first too: [`decide_stop_between_fragments`] with `SendingHolds::is_held` of content and
+    /// `CloudSpace::is_full`. The item an existing item's session goes into is not read before the
+    /// last fragment: the cloud refuses that fragment itself when the item's content changed since
+    /// the session was opened, as a session gone (`UploadSessionEnded`), and takes it after a
+    /// rename or a move (measured on OneDrive personal, 2026-10-14).
     ///
     /// What ends it otherwise: a read that says the file changed or is open for writing
-    /// (`StepTrouble`) — the session is given up for a changed file, kept for a writer,
-    /// and the trouble is the outcome; a fragment refused 409, 412, 404 or for good (a
-    /// 400) gives the session up, and is `Err(NameExists)` for a new file's 409, `ItemChanged` for an
-    /// existing item's 409, and the refusal's outcome otherwise; a session that expects bytes at or past the file's end is given up and
-    /// is `StepFailure::AnswerUnreadable`; an answer that takes nothing (the cloud still
-    /// expects the same offset) is `StepRefusal::Transient`, the session kept; a session
-    /// answered gone: [`follow_gone_session`](Self::follow_gone_session); any other
-    /// refusal keeps the session for the next try.
+    /// (`StepTrouble`) — the session is given up for a changed file, kept for a writer, and the
+    /// trouble is the outcome; a fragment refused `NameTaken`, `ItemChanged`, `NotFound` or for
+    /// good gives the session up, and is `Err(NameExists)` for a new file's `NameTaken`,
+    /// `ItemChanged` for an existing item's, and the refusal's outcome otherwise; a session that
+    /// expects bytes at or past the file's end is given up and is `StepFailure::AnswerUnreadable`;
+    /// an answer that takes nothing (the cloud still expects the same offset) is
+    /// `StepRefusal::Transient`, the session kept; a session answered gone:
+    /// [`follow_gone_session`](Self::follow_gone_session); any other refusal keeps the session for
+    /// the next try.
     async fn send_fragments(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>, session: UploadSession) -> Result<SentContent, SendContentError> {
         let id = item.local_item_id;
         let (size, fragment_size) = (file.size(), self.limits.chunk.max(1));
-        let address = session.address.clone();
-        let (mut hasher, mut hashed, mut next) = (QuickXor::new(), 0u64, session.next_offset);
+        let (address, cloud_session) = (session.address.clone(), to_cloud_session(&session));
+        let (mut hasher, mut hashed, mut next) = (self.cloud.drive.content_hasher(), 0u64, session.next_offset);
         // What a read that failed makes of the session and answers.
         let follow_trouble = |trouble: StepTrouble| async move {
             if matches!(trouble, StepTrouble::Obstacle(StepObstacle::ContentChanged)) {
@@ -616,7 +611,7 @@ impl ContentUpload {
             let len = (size - next).min(fragment_size);
             // The hash follows the cloud: it starts over wherever the session does not stand at the end of what was read for it.
             if hashed != next {
-                (hasher, hashed) = (QuickXor::new(), 0);
+                (hasher, hashed) = (self.cloud.drive.content_hasher(), 0);
                 while hashed < next {
                     let hashed_len = (next - hashed).min(fragment_size);
                     let bytes = match read_fragment(file, hashed, hashed_len as usize).await {
@@ -633,13 +628,13 @@ impl ContentUpload {
             };
             hasher.update(&bytes);
             hashed = next + len;
-            match self.graph.drive.upload_chunk(address.as_str(), next, size, bytes).await {
+            match self.cloud.drive.send_upload_part(&cloud_session, next, size, Bytes::from(bytes)).await {
                 // An answer that takes nothing: the session stays, to be gone on with.
-                Ok(ChunkOutcome::More(progress)) if progress.next <= next => {
-                    return Err(StepOutcome::Refused(StepRefusal::Transient { detail: format!("the upload session still expects bytes from {} of {size}", progress.next) }).into());
+                Ok(UploadPartAnswer::More(progress)) if progress.next_offset <= next => {
+                    return Err(StepOutcome::Refused(StepRefusal::Transient { detail: format!("the upload session still expects bytes from {} of {size}", progress.next_offset) }).into());
                 }
-                Ok(ChunkOutcome::More(progress)) => {
-                    let (advanced, next_offset, expires_at) = (address.clone(), progress.next, progress.expires);
+                Ok(UploadPartAnswer::More(progress)) => {
+                    let (advanced, next_offset, expires_at) = (address.clone(), progress.next_offset, progress.expires_at);
                     match self.write_memory(move |memory| memory.advance_upload_session(id, &advanced, next_offset, expires_at)).await? {
                         UploadSessionStanding::Continued => {}
                         UploadSessionStanding::Abandoned => return Err(StepOutcome::NotRun(StepObstacle::ContentChanged).into()),
@@ -648,17 +643,17 @@ impl ContentUpload {
                             return Err(StepOutcome::Failed(StepFailure::Store { detail: format!("the upload session of item {id} is another item's") }).into());
                         }
                     }
-                    next = progress.next;
+                    next = progress.next_offset;
                 }
-                Ok(ChunkOutcome::Done(answer)) => {
+                Ok(UploadPartAnswer::Done(answer)) => {
                     self.running_steps.tell_progress(id, size, size);
-                    return match to_confirmed_item(&answer, &self.graph.drive_id) {
-                        Ok(made) => Ok(SentContent { item: made, sent_hash: hasher.finish_base64(), ended_session: Some(address), new_file_place: find_new_file_place(target).cloned() }),
+                    return match to_confirmed_item(&answer, &self.cloud.drive_id) {
+                        Ok(made) => Ok(SentContent { item: made, sent_hash: hasher.finish(), ended_session: Some(address), new_file_place: find_new_file_place(target).cloned() }),
                         // The session ended and nothing readable says as what: the item is read.
                         Err(_) => Ok(self.follow_gone_session(item, target, file, &session).await?),
                     };
                 }
-                Err(WriteError::SessionGone) => return Ok(self.follow_gone_session(item, target, file, &session).await?),
+                Err(CloudError::UploadSessionEnded) => return Ok(self.follow_gone_session(item, target, file, &session).await?),
                 Err(error) => {
                     return match decide_refusal(&error) {
                         RefusedRequest::NameExists => {
@@ -679,7 +674,7 @@ impl ContentUpload {
                             Err(StepOutcome::Refused(refusal).into())
                         }
                         // The session stays, to be gone on with.
-                        RefusedRequest::NoSpace => Err(StepOutcome::Refused(self.cloud_space.refuse_for_space(&self.graph.drive, size, (self.graph.clock)()).await).into()),
+                        RefusedRequest::NoSpace => Err(StepOutcome::Refused(self.cloud_space.refuse_for_space(self.cloud.drive.as_ref(), size, (self.cloud.clock)()).await).into()),
                         RefusedRequest::Settled(refusal) => Err(StepOutcome::Refused(refusal).into()),
                         RefusedRequest::SessionGone | RefusedRequest::AnswerLost { .. } => Err(StepOutcome::Refused(decide_plain_refusal(&error)).into()),
                     };
@@ -701,7 +696,7 @@ impl ContentUpload {
     async fn follow_gone_session(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>, session: &UploadSession) -> Result<SentContent, StepOutcome> {
         let (id, ended) = (item.local_item_id, session.address.clone());
         self.write_memory(move |memory| memory.forget_ended_upload_session(id, &ended)).await?;
-        let sent_hash = hash_content(file).await?;
+        let sent_hash = hash_content(file, self.cloud.drive.content_hasher()).await?;
         let request = match target {
             ContentTarget::NewFile(place) => SentRequest::SendNewFile { parent: &place.parent, name: &place.name, sent_hash: &sent_hash },
             ContentTarget::ExistingItem { .. } => SentRequest::SendContent { sent_hash: &sent_hash },
@@ -710,11 +705,11 @@ impl ContentUpload {
             LostAnswerFate::WentThrough(Some(found)) => Ok(Self::describe_found_content(target, found, sent_hash)),
             // The cloud ends an existing item's session when the item's content changes meanwhile.
             LostAnswerFate::ItemChanged if matches!(target, ContentTarget::ExistingItem { .. }) => {
-                tracing::info!("the upload session of item {id} ended with the item changed in OneDrive");
+                tracing::info!("the upload session of item {id} ended with the item changed in the cloud");
                 Err(StepOutcome::Refused(StepRefusal::ItemChanged))
             }
             LostAnswerFate::WentThrough(None) | LostAnswerFate::DidNotGoThrough | LostAnswerFate::ItemChanged | LostAnswerFate::NameHeld { .. } => {
-                tracing::info!("the upload session of item {id} ended with its content not in OneDrive: the upload starts over");
+                tracing::info!("the upload session of item {id} ended with its content not in the cloud: the upload starts over");
                 Err(StepOutcome::Refused(StepRefusal::UploadSessionGone))
             }
         }
@@ -725,8 +720,8 @@ impl ContentUpload {
     /// holds another, nothing is committed and the step answers
     /// `StepRefusal::ContentMismatch`, after: for a new file the made item
     /// remembered (`StepMemory::remember_mismatched_item`, with
-    /// `MismatchedItem::of_answer` of the answer's cTag and eTag) BEFORE its removal is
-    /// asked (`delete_item`, guarded by the answer's eTag) — and its
+    /// `MismatchedItem::of_answer` of the answer's content tag and item tag) BEFORE its
+    /// removal is asked (`remove_item`, guarded by the answer's item tag) — and its
     /// removal is asked only when the store
     /// answers `MismatchedItemStanding::LeftToRemove`: `OfFolder` says the folder has
     /// that item by now, and nothing is removed; removed or found gone, it is forgotten
@@ -739,33 +734,34 @@ impl ContentUpload {
     /// ended is forgotten here (`forget_ended_upload_session`): no commit will.
     async fn check_sent_content(&self, item: &ItemVersions, target: &ContentTarget, sent: &SentContent) -> Result<(), StepOutcome> {
         let id = item.local_item_id;
-        let (answered_hash, answered_ctag) = match &sent.item.content {
-            Some(ContentVersion::Hashed { hash, ctag, .. }) => (hash.as_deref(), ctag.as_deref()),
+        let (answered_hash, answered_content_tag) = match &sent.item.content {
+            Some(ContentVersion::Hashed { hash, content_tag, .. }) => (hash.as_ref(), content_tag.as_ref()),
             Some(ContentVersion::ChangedHere { .. }) | None => (None, None),
         };
-        if answered_hash.is_none_or(|answered| answered == sent.sent_hash) {
+        if answered_hash.is_none_or(|answered| *answered == sent.sent_hash) {
             return Ok(());
         }
-        tracing::warn!("OneDrive holds other content than was sent for item {id}: it is sent again");
+        tracing::warn!("the cloud holds other content than was sent for item {id}: it is sent again");
         if let Some(ended) = sent.ended_session.clone() {
             self.write_memory(move |memory| memory.forget_ended_upload_session(id, &ended)).await?;
         }
         match target {
             ContentTarget::NewFile(_) => {
-                let left = MismatchedItem::of_answer(sent.item.item.clone(), answered_ctag, Some(sent.item.etag.as_str()));
+                let left = MismatchedItem::of_answer(sent.item.item.clone(), answered_content_tag, Some(&sent.item.item_tag));
                 // The removal is asked also when the store fails: what cannot be remembered must not stay there.
                 let standing = self.write_memory(move |memory| memory.remember_mismatched_item(id, &left)).await;
                 if let Err(outcome) = &standing {
-                    tracing::warn!("what OneDrive holds for item {id} with other content is not remembered: {outcome:?}");
+                    tracing::warn!("what the cloud holds for item {id} with other content is not remembered: {outcome:?}");
                 }
                 if !matches!(standing, Ok(MismatchedItemStanding::OfFolder)) {
-                    match self.graph.drive.delete_item(sent.item.item.item_id.as_str(), &sent.item.etag).await {
-                        Ok(()) | Err(WriteError::NotFound) => {
+                    let precondition = WritePrecondition { item_tag: Some(sent.item.item_tag.clone()), ..WritePrecondition::default() };
+                    match self.cloud.drive.remove_item(&sent.item.item.item_id, &precondition).await {
+                        Ok(()) | Err(CloudError::NotFound) => {
                             let removed = sent.item.item.clone();
                             self.write_memory(move |memory| memory.forget_removed_mismatched_item(&removed)).await?;
                         }
                         Err(error) => {
-                            tracing::warn!("what OneDrive holds for item {id} with other content is not removed ({error}): it is removed before the file is sent again");
+                            tracing::warn!("what the cloud holds for item {id} with other content is not removed ({error}): it is removed before the file is sent again");
                             // Neither removed nor remembered: the store's failure is the step's.
                             standing.map(|_| ())?;
                         }
@@ -777,26 +773,24 @@ impl ContentUpload {
                 if let (Some(cloud_content), Some(local_content)) = contents {
                     let upload = OwnUploadContent { cloud_content, local_content };
                     // The content is sent again. The fact is the plan's to read (`SyncPlanInput::own_upload_contents`, filled from `ItemReader::find_own_upload_content`): with it the listing that brings what this upload left is no change of the cloud's, and the content is sent again with no conflict copy.
-                    self.graph.store.call(move |store| store.item_store().remember_own_upload_content(id, &upload)).await.map_err(fail_store)?;
+                    self.cloud.store.call(move |store| store.item_store().remember_own_upload_content(id, &upload)).await.map_err(fail_store)?;
                 }
             }
         }
         Err(StepOutcome::Refused(StepRefusal::ContentMismatch))
     }
 
-    /// Before a new file is sent: the item an earlier upload of this item left with other
-    /// content (`memory.mismatched_item`; nothing to do with none) is read (`item`) and:
-    /// adopted — answered as sent, with no session and at the place
-    /// the cloud has it — when it holds the hash of `file` after all and no row is bound
-    /// to it (`ItemReader::find_bound_item`); removed (`delete_item`, guarded by the
-    /// eTag just read) when it is unchanged since that upload
-    /// (`MismatchedItem::is_unchanged_since_upload`); left where it is when another
-    /// changed it since, or the removal is answered 412. Forgotten in each of these cases
-    /// and when it is found gone — removed or gone by
-    /// `StepMemory::forget_removed_mismatched_item`, which takes the cloud version of a
-    /// row a listing made of it; adopted or another's by `forget_mismatched_item`, by the
-    /// item's reference, drive and id —; a read or a removal that fails otherwise leaves it
-    /// remembered and is the step's outcome.
+    /// Before a new file is sent: the item an earlier upload of this item left with other content
+    /// (`memory.mismatched_item`; nothing to do with none) is read (`read_item`) and: adopted —
+    /// answered as sent, with no session and at the place the cloud has it — when it holds the hash
+    /// of `file` after all and no row is bound to it (`ItemReader::find_bound_item`); removed
+    /// (`remove_item`, guarded by the tags just read) when it is unchanged since that upload
+    /// (`MismatchedItem::is_unchanged_since_upload`); left where it is when another changed it
+    /// since, or the removal is answered that the item changed. Forgotten in each of these cases
+    /// and when it is found gone — removed or gone by `StepMemory::forget_removed_mismatched_item`,
+    /// which takes the cloud version of a row a listing made of it; adopted or another's by
+    /// `forget_mismatched_item`, by the item's reference, drive and id —; a read or a removal that
+    /// fails otherwise leaves it remembered and is the step's outcome.
     pub(crate) async fn remove_mismatched_item(&self, item: &ItemVersions, memory: &ItemMemory, file: &Arc<LocalContentFile>) -> Result<Option<SentContent>, StepOutcome> {
         let Some(left) = memory.mismatched_item.clone() else { return Ok(None) };
         // Removed or gone: the row a listing made of it loses its cloud version with it. Another's by now, or adopted: the cloud has it still.
@@ -804,50 +798,51 @@ impl ContentUpload {
             let forgotten = left.item.clone();
             self.write_memory(move |memory| if is_gone { memory.forget_removed_mismatched_item(&forgotten) } else { memory.forget_mismatched_item(&forgotten) })
         };
-        if left.item.drive_id != self.graph.drive_id {
+        if left.item.drive_id != self.cloud.drive_id {
             return Err(StepOutcome::Failed(StepFailure::AnswerUnreadable { detail: format!("what an upload of item {} left is in another drive than the folder's", item.local_item_id) }));
         }
-        let left_id = left.item.item_id.as_str();
+        let left_id = &left.item.item_id;
         // A slot around each request only: the hash between them reads the whole file.
         let read = {
-            let _slot = self.graph.drive.pool().acquire(Class::Metadata).await;
-            self.graph.drive.item(left_id).await
+            let _slot = self.cloud.pool.acquire(Class::Metadata).await;
+            self.cloud.drive.read_item(left_id).await
         };
         let found = match read {
             Ok(found) => found,
-            Err(DriveError::NotFound) => {
+            Err(CloudError::NotFound) => {
                 forget(true).await?;
                 return Ok(None);
             }
             Err(error) => return Err(StepOutcome::Refused(decide_read_refusal(error))),
         };
-        let sent_hash = hash_content(file).await?;
-        if found.quick_xor_hash() == Some(sent_hash.as_str()) {
+        let sent_hash = hash_content(file, self.cloud.drive.content_hasher()).await?;
+        if found.content.as_ref().and_then(|content| content.hash.as_ref()) == Some(&sent_hash) {
             let bound = left.item.clone();
-            let is_bound = self.graph.store.read_items(move |items| Ok(items.find_bound_item(&bound)?.is_some())).await.map_err(fail_store)?;
+            let is_bound = self.cloud.store.read_items(move |items| Ok(items.find_bound_item(&bound)?.is_some())).await.map_err(fail_store)?;
             if !is_bound {
-                let adopted = to_confirmed_item(&found, &self.graph.drive_id).map_err(StepOutcome::Failed)?;
+                let adopted = to_confirmed_item(&found, &self.cloud.drive_id).map_err(StepOutcome::Failed)?;
                 forget(false).await?;
                 let new_file_place = Some(NewFilePlace { parent: adopted.parent.clone(), name: adopted.name.clone() });
                 return Ok(Some(SentContent { item: adopted, sent_hash, ended_session: None, new_file_place }));
             }
         }
-        if !left.is_unchanged_since_upload(found.c_tag.as_deref(), found.e_tag.as_deref()) {
-            tracing::info!("what OneDrive holds for item {} with other content was changed there since: it is left", item.local_item_id);
+        let found_content_tag = found.content.as_ref().and_then(|content| content.content_tag.as_ref());
+        if !left.is_unchanged_since_upload(found_content_tag, found.item_tag.as_ref()) {
+            tracing::info!("what the cloud holds for item {} with other content was changed there since: it is left", item.local_item_id);
             forget(false).await?;
             return Ok(None);
         }
         let removed = {
-            let _slot = self.graph.drive.pool().acquire(Class::Metadata).await;
-            self.graph.drive.delete_item(left_id, to_guard_of_answer(&found).as_str()).await
+            let _slot = self.cloud.pool.acquire(Class::Metadata).await;
+            self.cloud.drive.remove_item(left_id, &to_precondition_of_answer(&found)).await
         };
         match removed {
-            Ok(()) | Err(WriteError::NotFound) => {
+            Ok(()) | Err(CloudError::NotFound) => {
                 forget(true).await?;
                 Ok(None)
             }
-            // A 412: another changed it between the read and the removal, and it is left.
-            Err(WriteError::Changed) => {
+            // Another changed it between the read and the removal, and it is left.
+            Err(CloudError::ItemChanged) => {
                 forget(false).await?;
                 Ok(None)
             }
@@ -856,18 +851,18 @@ impl ContentUpload {
     }
 }
 
-/// How files are cut (provisional numbers; the tests make them small). How many
-/// run at once is the account's transfer pool's (`konedrive_cloud::transfer_pool`).
+/// How files are cut (the tests make them small). How many run at once is the account's
+/// transfer pool's (`konedrive_cloud::transfer_pool`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Limits {
-    /// The fragment a file goes up in, a multiple of 320 KiB: a file up to
-    /// this size is one fragment.
+    /// The fragment a file goes up in: a file up to this size is one fragment.
     pub(crate) chunk: u64,
 }
 
-impl Default for Limits {
-    fn default() -> Self {
-        Self { chunk: konedrive_onedrive::drive::CHUNK_SIZE }
+impl Limits {
+    /// The limits of a drive of `capabilities`: its service's part size.
+    pub(crate) fn of(capabilities: &CloudCapabilities) -> Self {
+        Self { chunk: capabilities.upload_part_size }
     }
 }
 

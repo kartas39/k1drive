@@ -59,7 +59,7 @@ fn a_taken_name_is_void_once_a_listing_says_the_holder_left_the_name() {
 }
 
 /// What a listing says of the holder that leaves it under the name — another content,
-/// another eTag — voids nothing: the name is taken as it was.
+/// another item tag — voids nothing: the name is taken as it was.
 #[test]
 fn a_taken_name_stays_while_the_listings_leave_the_holder_under_the_name() {
     let (mut store, docs) = store_with_docs();
@@ -98,7 +98,7 @@ fn a_taken_name_is_void_once_a_listing_ends_with_no_item_under_the_name() {
 }
 
 fn left(item_id: &str) -> MismatchedItem {
-    MismatchedItem::of_answer(reference(item_id), Some(&format!("c-h-{item_id}")), None)
+    MismatchedItem::of_answer(reference(item_id), Some(&format!("c-h-{item_id}").into()), None)
 }
 
 /// The item an upload left is an item of the cloud, and a listing names it: with the tag

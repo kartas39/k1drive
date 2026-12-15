@@ -13,7 +13,10 @@
 //! the lanes they belong to in the whole, and the pieces
 //! [`combine`](QuickXor::combine) into the whole file's hash.
 
+use std::any::Any;
+
 use base64::Engine;
+use konedrive_cloud::{ContentHash, ContentHasher};
 
 const WIDTH_BITS: usize = 160;
 const SHIFT: usize = 11;
@@ -89,8 +92,36 @@ impl QuickXor {
 
     /// As Graph spells it in `file.hashes.quickXorHash`.
     pub fn finish_base64(&self) -> String {
-        base64::engine::general_purpose::STANDARD.encode(self.finish())
+        encode_base64(&self.finish())
     }
+}
+
+/// OneDrive's kind of hash, as a hasher of `konedrive-cloud`: its text is the base64 Graph
+/// gives (`file.hashes.quickXorHash`).
+impl ContentHasher for QuickXor {
+    fn update(&mut self, bytes: &[u8]) {
+        QuickXor::update(self, bytes);
+    }
+
+    fn finish(&self) -> ContentHash {
+        ContentHash::new(self.finish_base64())
+    }
+
+    /// A part of another kind is taken as nothing: the caller asked one drive for each.
+    fn combine(&mut self, part: &dyn ContentHasher) {
+        if let Some(part) = part.as_any().downcast_ref::<QuickXor>() {
+            QuickXor::combine(self, part);
+        }
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// A hash's bytes as Graph writes them: base64, with its padding.
+pub fn encode_base64(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
 /// A `quickXorHash` as Graph spells it, or `None` if it is not one.

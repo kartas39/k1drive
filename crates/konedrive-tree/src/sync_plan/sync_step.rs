@@ -8,11 +8,12 @@
 //! pin. What it holds of another row (the binding of the directory the item is sent into) is
 //! what the plan read there.
 
+use crate::model::{ItemTag};
 use std::ffi::OsString;
 
 use crate::model::{ContentPresence, ContentVersion, Item, ItemPlace, ItemVersion, LocalItemId, CloudItemReference};
 
-/// The binding and the three versions of one item, with the eTag of the OneDrive one,
+/// The binding and the three versions of one item, with the item tag of the cloud one,
 /// whether its content is on disk, and the stamp of what is unsent of it, as its row had
 /// them when a step was planned from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,7 +23,7 @@ pub struct ItemVersions {
     pub local: Option<ItemVersion>,
     pub cloud: Option<ItemVersion>,
     /// What a request to the cloud about the item is guarded with.
-    pub cloud_item_tag: Option<String>,
+    pub cloud_item_tag: Option<ItemTag>,
     pub synced_place: Option<ItemPlace>,
     pub synced_content: Option<ContentVersion>,
     /// Whether the whole content of a file was on disk: a step planned from a copy on disk
@@ -52,14 +53,14 @@ impl ItemVersions {
     }
 
     /// Whether `item`, a row read now, is the same item with the same binding, the same
-    /// three versions and the same eTag, its content on disk or not as it was, and the same
+    /// three versions and the same item tag, its content on disk or not as it was, and the same
     /// unsent change or none: what a step asks at its commit.
     pub fn are_those_of(&self, item: &Item) -> bool {
         *self == Self::of(item)
     }
 
     /// Whether `item`, a row read now, has the same binding, the same cloud version and
-    /// eTag and the same place and content agreed on, whatever the folder shows of it now
+    /// item tag and the same place and content agreed on, whatever the folder shows of it now
     /// and whichever item of the folder it is: what a step that made, moved or filled the
     /// item in the cloud asks at its commit, of the row that has the binding then. A program
     /// is free to change the item here while the request runs, and to save another file
@@ -72,7 +73,7 @@ impl ItemVersions {
 /// One thing to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SyncStep {
-    /// Towards OneDrive: one request to Graph.
+    /// Towards the cloud: one request to the service.
     Cloud(CloudStep),
     /// Towards the folder: a change of the backing directory and of the local version.
     Folder(FolderStep),
@@ -128,17 +129,17 @@ pub enum CloudStep {
     /// A file made here is sent, with its content, into the directory `parent` under `name`;
     /// the name as for a directory.
     SendNewFile { item: ItemVersions, parent: CloudItemReference, name: OsString },
-    /// The content of a file the cloud has, changed here, is sent into that item where
-    /// OneDrive has it, guarded by the cTag of the content OneDrive has as the row knows it
+    /// The content of a file the cloud has, changed here, is sent into that item where The cloud
+    /// has it, guarded by the content tag of the content the cloud has as the row knows it
     /// (`docs/design/writes.md` §4.2). No name and no directory is sent.
     SendContent { item: ItemVersions },
-    /// A move or a rename made here is sent, guarded by the eTag: the item goes into the
+    /// A move or a rename made here is sent, guarded by the item tag: the item goes into the
     /// directory `parent` under `name`. The name is the local one, or a temporary name items
     /// exchange their names through: what the confirmation writes as the cloud's place and
     /// as the place agreed on is the place that was sent, so that an item sent to a
     /// temporary name is still moved here, and its move is sent again once its name is free.
     SendMove { item: ItemVersions, parent: CloudItemReference, name: OsString },
-    /// The removal of a file that was removed here is sent, guarded by the eTag.
+    /// The removal of a file that was removed here is sent, guarded by the item tag.
     SendFileRemoval { item: ItemVersions },
     /// The removal of a directory is sent, with no guard: it removes all the cloud has in
     /// the directory, and stands where the cloud renamed or moved that since. `below` is

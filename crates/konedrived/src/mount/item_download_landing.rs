@@ -7,7 +7,7 @@
 //! is synced, given its name, its directory synced, and then the row says `OnDisk`; and a
 //! landing is conditional (`docs/design/sync.md` §7.1) — it checks the versions it was
 //! downloaded as, and the plan's that a pin still holds for the file, and otherwise
-//! changes nothing. The marks: the item id, the whole-copy state and the cTag the copy
+//! changes nothing. The marks: the item id, the whole-copy state and the content tag the copy
 //! was downloaded as (the check at start reads an id-only mark as "holds nothing").
 //!
 //! **Who syncs what:** the downloader syncs the file's data BEFORE the job is queued,
@@ -40,7 +40,7 @@
 //! row has another by now — left there, it would be read as content the user put there.
 //!
 //! **Tested without the rest**, over the fixture (`item_fixture`):
-// test: a_landed_file_is_named_marked_with_id_state_and_ctag_and_then_on_disk_in_its_row
+// test: a_landed_file_is_named_marked_with_id_state_and_content_tag_and_then_on_disk_in_its_row
 // test: the_directory_of_a_landed_file_is_synced_before_the_row_is_written
 // test: a_landing_whose_row_has_another_content_by_now_removes_what_it_named
 // test: a_landing_at_a_place_the_disk_holds_though_the_row_says_not_on_disk_replaces_nothing

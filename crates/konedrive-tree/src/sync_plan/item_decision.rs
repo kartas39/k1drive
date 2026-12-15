@@ -507,7 +507,7 @@ fn decide_new_here(case: &ItemCase<'_>) -> ItemDecision {
 ///   folder cannot show. A content an upload of this folder left
 ///   ([`CloudContentOrigin::OwnUpload`]) is no change of the cloud's: the removal is
 ///   sent.
-/// - The removal of any other file is sent, guarded by the eTag, also when OneDrive moved
+/// - The removal of any other file is sent, guarded by the item tag, also when the cloud moved
 ///   it.
 /// - A directory's removal is unguarded and takes all the cloud has in the directory: it is
 ///   sent only when all of that was shown here and removed here by the user and none of
@@ -691,10 +691,10 @@ pub(crate) fn decide_place(case: &ItemCase<'_>, here: PlaceChange, in_cloud: Pla
 enum AgreedContentHere {
     /// Nothing of it is on disk (its space was freed up): there is nothing to hash.
     NotOnDisk,
-    /// The copy of what OneDrive had, with its cTag: hashed here, it is a content of this
+    /// The copy of what the cloud had, with its content tag: hashed here, it is a content of this
     /// folder's own, which is not the one agreed on any more.
     CleanCopy,
-    /// A content of this folder's own already, with no cTag: hashing it changes nothing.
+    /// A content of this folder's own already, with no content tag: hashing it changes nothing.
     HashedHere,
 }
 
@@ -702,15 +702,15 @@ enum AgreedContentHere {
 fn find_agreed_content_here(item: &Item) -> AgreedContentHere {
     match item.local.as_ref().and_then(|local| local.content.as_ref()) {
         _ if item.content_presence == ContentPresence::NotOnDisk => AgreedContentHere::NotOnDisk,
-        Some(crate::model::ContentVersion::Hashed { ctag: Some(_), .. }) => AgreedContentHere::CleanCopy,
-        Some(crate::model::ContentVersion::Hashed { ctag: None, .. } | crate::model::ContentVersion::ChangedHere { .. }) | None => AgreedContentHere::HashedHere,
+        Some(crate::model::ContentVersion::Hashed { content_tag: Some(_), .. }) => AgreedContentHere::CleanCopy,
+        Some(crate::model::ContentVersion::Hashed { content_tag: None, .. } | crate::model::ContentVersion::ChangedHere { .. }) | None => AgreedContentHere::HashedHere,
     }
 }
 
 /// The table "its content", for a file both sides have.
 ///
 /// - Same on both sides: nothing, unless the content versions are not one yet though the
-///   bytes are (a hash computed here, a cTag OneDrive changed): agree. A time alone makes
+///   bytes are (a hash computed here, a content tag the cloud changed): agree. A time alone makes
 ///   no two versions: where the local content is the one agreed on and the cloud's is that
 ///   one but for its time, nothing is to do. The time here stays local — it was set on a
 ///   clean copy here, or the cloud changed its own, which the rows cannot tell apart —
@@ -727,7 +727,7 @@ fn find_agreed_content_here(item: &Item) -> AgreedContentHere {
 ///   put it back after the upload) the row is not unsent, and a sending needs an unsent
 ///   row: the store keeps what a sending remembers — its failed tries, its upload session
 ///   — under the stamp of the unsent change. So the content is hashed first
-///   (`HashLocalContent`): written as a content of this folder's own, with no cTag, it is
+///   (`HashLocalContent`): written as a content of this folder's own, with no content tag, it is
 ///   not the one agreed on any more, the row is unsent, and the plan made after it sends
 ///   it ([`AgreedContentHere`]).
 pub(crate) fn decide_content(case: &ItemCase<'_>, here: ContentChange, in_cloud: ContentChange) -> ItemDecision {
@@ -741,7 +741,7 @@ pub(crate) fn decide_content(case: &ItemCase<'_>, here: ContentChange, in_cloud:
         // What an upload of this folder left in the cloud, and the content here is the one agreed on (the user put it back after the upload): the row is not unsent, so nothing of a sending can be kept for it.
         (ContentChange::Same, ContentChange::Changed | ContentChange::NotKnownWithoutHash, CloudContentOrigin::OwnUpload) if item.unsent_since.is_none() => match find_agreed_content_here(item) {
             AgreedContentHere::CleanCopy => row_step(RowStep::HashLocalContent { item: case.versions() }),
-            // TODO: two rows that a hash cannot make unsent are sent as they are, from a row with no stamp, for which the store keeps no upload session (`StepMemory::remember_upload_session` answers `Abandoned`): a content that is not empty is then never sent, and the step waits longer after every try. One whose content is not on disk (its space was freed up after the user put the agreed content back) has nothing to hash or to send: check whether such a file is to take what OneDrive has, which the rule "an own upload's content is no change of OneDrive's" forbids today, and fix if needed. One whose content here carries no cTag and is the one agreed on (two new files that were merged) stays as it is when hashed: check whether a merge can leave such a row with an own upload's content in OneDrive, and fix if needed.
+            // TODO: two rows that a hash cannot make unsent are sent as they are, from a row with no stamp, for which the store keeps no upload session (`StepMemory::remember_upload_session` answers `Abandoned`): a content that is not empty is then never sent, and the step waits longer after every try. One whose content is not on disk (its space was freed up after the user put the agreed content back) has nothing to hash or to send: check whether such a file is to take what the cloud has, which the rule "an own upload's content is no change of OneDrive's" forbids today, and fix if needed. One whose content here carries no content tag and is the one agreed on (two new files that were merged) stays as it is when hashed: check whether a merge can leave such a row with an own upload's content in the cloud, and fix if needed.
             AgreedContentHere::NotOnDisk | AgreedContentHere::HashedHere => find_decision_not_to_send(case, SentPart::Content).unwrap_or_else(|| cloud_step(CloudStep::SendContent { item: case.versions() })),
         },
         (ContentChange::Changed | ContentChange::NotKnownWithoutHash, ContentChange::Same, _) | (_, ContentChange::Changed | ContentChange::NotKnownWithoutHash, CloudContentOrigin::OwnUpload) => {

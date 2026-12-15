@@ -14,7 +14,7 @@ fn id(number: i64) -> LocalItemId {
 }
 
 fn content(size: u64) -> ContentVersion {
-    ContentVersion::Hashed { size, mtime: 1, mtime_nsec: 0, hash: Some(format!("hash-{size}")), ctag: None }
+    ContentVersion::Hashed { size, mtime: 1, mtime_nsec: 0, hash: Some(format!("hash-{size}").into()), content_tag: None }
 }
 
 fn place(name: &str) -> ItemPlace {

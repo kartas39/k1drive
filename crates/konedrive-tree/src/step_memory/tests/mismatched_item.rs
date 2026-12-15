@@ -8,7 +8,7 @@ use crate::model::{DriveId, CloudItemId, CloudItemReference};
 use crate::sync_plan::ItemVersions;
 
 fn left(item: CloudItemReference) -> MismatchedItem {
-    MismatchedItem::of_answer(item, Some("c-h-BAD"), None)
+    MismatchedItem::of_answer(item, Some(&"c-h-BAD".into()), None)
 }
 
 /// A plan asks of an item a listing brought whether an upload of this folder left it: it is

@@ -128,7 +128,7 @@ impl Files {
         Ok(account.sync.web_url(Path::new(path)).await?)
     }
 
-    /// The revisions OneDrive keeps of the file at `path`, newest first, and the file's eTag
+    /// The revisions the cloud keeps of the file at `path`, newest first, and the file's item tag
     /// now, which `RestoreRevision` names. Asks the cloud, and changes nothing.
     #[zbus(out_args("etag", "revisions"))]
     async fn revisions(&self, path: &str) -> Result<(String, Vec<FileRevision>), Fault> {
@@ -146,9 +146,9 @@ impl Files {
 }
 
 /// A revision as the bus carries it: a time the cloud did not say is 0, a name empty, a size -1.
-fn revision_row(revision: konedrive_onedrive::drive::FileRevision) -> FileRevision {
+fn revision_row(revision: konedrive_cloud::FileRevision) -> FileRevision {
     FileRevision {
-        id: revision.id,
+        id: revision.id.as_str().to_owned(),
         modified_at: revision.modified_at.unwrap_or(0),
         modified_by: revision.modified_by.unwrap_or_default(),
         size: revision.size.and_then(|size| i64::try_from(size).ok()).unwrap_or(-1),

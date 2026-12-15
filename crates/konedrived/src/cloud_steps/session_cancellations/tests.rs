@@ -114,7 +114,7 @@ async fn folder_with_a_leftover() -> StepsFolder {
     let file = fixture.make_own_file("report.txt", b"the report");
     let folder = StepsFolder::start(fixture).await;
     folder.graph.with(|cloud| cloud.add_file("BAD", "R", "report.txt", b"other content"));
-    let (item, left) = (file.local_item_id, MismatchedItem::of_answer(ItemFixture::cloud_reference_of("BAD"), Some("c-BAD"), Some("e-BAD")));
+    let (item, left) = (file.local_item_id, MismatchedItem::of_answer(ItemFixture::cloud_reference_of("BAD"), Some(&"c-BAD".into()), Some(&"e-BAD".into())));
     folder.fixture.write_rows(move |store| store.step_memory().remember_mismatched_item(item, &left).map(|_| ()));
     folder.fixture.remove_here(item);
     folder
@@ -131,7 +131,7 @@ async fn an_item_an_upload_left_is_removed_while_it_is_unchanged_since_that_uplo
     let round = folder.cancellations.remove_mismatched_items(5).await;
     assert_eq!((round.done_count, round.failed_count), (1, 0));
     assert_eq!((folder.cloud_paths(), listed_removals(&folder)), (Vec::<String>::new(), 0));
-    // Guarded by the eTag just read.
+    // Guarded by the item tag just read.
     assert_eq!(folder.graph.with(|cloud| cloud.guards.clone()), [("me/drive/items/BAD".to_owned(), "e-BAD".to_owned())]);
 }
 
@@ -164,7 +164,7 @@ async fn a_leftover_removed_by_the_daemon_takes_the_cloud_version_of_its_listed_
     let file = fixture.make_own_file("report.txt", b"the report");
     let listed = fixture.list_cloud_file("BAD", b"other content");
     let left = MismatchedItem::of_answer(ItemFixture::cloud_reference_of("BAD"), match listed.cloud.as_ref().and_then(|cloud| cloud.content.as_ref()) {
-        Some(ContentVersion::Hashed { ctag, .. }) => ctag.as_deref(),
+        Some(ContentVersion::Hashed { content_tag, .. }) => content_tag.as_ref(),
         _ => None,
     }, None);
     let item = file.local_item_id;

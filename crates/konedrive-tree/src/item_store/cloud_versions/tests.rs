@@ -1,47 +1,37 @@
 use std::collections::BTreeMap;
 
-use super::{ListedChangeOutcome, ListedChangeRefusal, ListedPageOutcome, ListingId, ListingKind, ListingLink, ListingUnderWay};
+use super::{ListedChangeOutcome, ListedChangeRefusal, ListedPageOutcome, ListingId, ListingKind, ListingUnderWay};
 use crate::item_store::item_row::write_item;
 use crate::item_store::tests::{is_refused, is_refused_by_schema, item, make_directory, make_file, place, reference, synced};
-use crate::model::{Change, ContentPresence, ContentVersion, FolderVisibility, Item, ItemKind, ItemVersion, Kind, LocalItemId, LocalVersionChange, CloudItemId, Placement, Row, SkipReason};
+use crate::item_store::tests::listed_drive::{listed_directory, listed_gone, listed_root, listed_state};
+use crate::model::{ChangeCursor, ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemState, ContentPresence, ContentVersion, FolderVisibility, Item, ItemKind, ItemVersion, LocalItemId, LocalVersionChange, Placement, SkipReason};
 use crate::{ConfirmedCloudVersion, TreeStore};
 
 const ROOT: LocalItemId = LocalItemId::ROOT;
 
 /// The root of the drive as a listing gives it.
-fn root() -> Change {
-    Change::Root(Row { id: "R".into(), parent_id: None, name: String::new(), kind: Kind::Folder, size: 0, mtime: 0, etag: Some("e-R".into()), ctag: None, quickxor: None, mime: None, placement: Placement::Placed })
+fn root() -> CloudChange {
+    listed_root()
 }
 
 /// The directory `id` as a listing gives it: in `parent` under `name`.
-fn directory(id: &str, parent: &str, name: &str) -> Change {
-    Change::Upsert(Row { id: id.into(), parent_id: Some(parent.into()), name: name.into(), kind: Kind::Folder, size: 0, mtime: 500, etag: Some(format!("e-{id}")), ctag: Some(format!("c-{id}")), quickxor: None, mime: None, placement: Placement::Placed })
+fn directory(id: &str, parent: &str, name: &str) -> CloudChange {
+    listed_directory(id, parent, name, &format!("e-{id}"))
 }
 
 /// The file `id` as a listing gives it: in `parent` under `name`, with the content `version`.
-fn file(id: &str, parent: &str, name: &str, version: &str) -> Change {
-    Change::Upsert(Row {
-        id: id.into(),
-        parent_id: Some(parent.into()),
-        name: name.into(),
-        kind: Kind::File,
-        size: version.len() as u64,
-        mtime: 1000,
-        etag: Some(format!("e-{id}-{version}")),
-        ctag: Some(format!("c-{version}")),
-        quickxor: Some(format!("h-{version}")),
-        mime: Some("text/plain".into()),
-        placement: Placement::Placed,
-    })
+fn file(id: &str, parent: &str, name: &str, version: &str) -> CloudChange {
+    let content = CloudContent { size: version.len() as u64, mtime: 1000, hash: Some(format!("h-{version}").into()), content_tag: Some(format!("c-{version}").into()), mime: Some("text/plain".into()) };
+    CloudChange::Present(listed_state(id, Some(parent), name, Some(content), &format!("e-{id}-{version}")))
 }
 
-fn gone(id: &str) -> Change {
-    Change::Delete(id.into())
+fn gone(id: &str) -> CloudChange {
+    listed_gone(id)
 }
 
 /// The content [`file`] gives as `version`, as the row has it.
 fn content(version: &str) -> ContentVersion {
-    ContentVersion::Hashed { size: version.len() as u64, mtime: 1000, mtime_nsec: 0, hash: Some(format!("h-{version}")), ctag: Some(format!("c-{version}")) }
+    ContentVersion::Hashed { size: version.len() as u64, mtime: 1000, mtime_nsec: 0, hash: Some(format!("h-{version}").into()), content_tag: Some(format!("c-{version}").into()) }
 }
 
 fn version(parent: LocalItemId, name: &str, content_version: Option<&str>) -> Option<ItemVersion> {
@@ -49,13 +39,13 @@ fn version(parent: LocalItemId, name: &str, content_version: Option<&str>) -> Op
 }
 
 /// What follows a page of a listing that goes on.
-fn next_link(link: &str) -> ListingLink {
-    ListingLink::NextLink(link.to_owned())
+fn next_link(link: &str) -> ChangePageEnd {
+    ChangePageEnd::NextPage(link.into())
 }
 
 /// What follows the last page of a listing.
-fn delta_link(link: &str) -> ListingLink {
-    ListingLink::DeltaLink(link.to_owned())
+fn up_to_date(link: &str) -> ChangePageEnd {
+    ChangePageEnd::UpToDate(link.into())
 }
 
 /// A store that knows its drive, `d1`, in which a full listing has begun.
@@ -67,10 +57,10 @@ fn store_of_drive() -> TreeStore {
 }
 
 /// A store that knows its drive, whose root, `R`, was listed by a full listing that ended
-/// with the delta link `link-0`.
+/// with the change cursor `link-0`.
 fn listed_store() -> TreeStore {
     let mut store = store_of_drive();
-    write_fetched_at(&mut store, &[root()], 0, &delta_link("link-0"));
+    write_fetched_at(&mut store, &[root()], 0, &up_to_date("link-0"));
     store
 }
 
@@ -90,7 +80,7 @@ fn begin_full_listing(store: &mut TreeStore) -> u64 {
 /// The listing under way but its id: its kind, the count it began at, the link to its
 /// next page.
 fn kind_count_and_link(store: &mut TreeStore) -> Option<(ListingKind, u64, Option<String>)> {
-    under_way(store).map(|listing| (listing.kind, listing.began_at_count, listing.next_link))
+    under_way(store).map(|listing| (listing.kind, listing.began_at_count, listing.next_page.map(ChangeCursor::into_string)))
 }
 
 /// A listing of changes begins: the count it begins at, which a fetch that begins now has.
@@ -109,19 +99,19 @@ fn listing(store: &mut TreeStore) -> ListingId {
 /// Writes a page of the listing under way, or of a listing of changes that begins with it,
 /// whose fetch began at the count `fetch_began_at_count`, followed by `link`: what became
 /// of it.
-fn write_page(store: &mut TreeStore, changes: &[Change], fetch_began_at_count: u64, link: &ListingLink) -> ListedPageOutcome {
+fn write_page(store: &mut TreeStore, changes: &[CloudChange], fetch_began_at_count: u64, link: &ChangePageEnd) -> ListedPageOutcome {
     let listing = listing(store);
     store.item_store().write_listed_changes(listing, changes, fetch_began_at_count, link).unwrap()
 }
 
 /// Writes a page fetched now, of a listing that goes on; what is to be read again.
-fn write(store: &mut TreeStore, changes: &[Change]) -> Vec<String> {
+fn write(store: &mut TreeStore, changes: &[CloudChange]) -> Vec<String> {
     let fetch_began_at_count = count(store);
     write_fetched_at(store, changes, fetch_began_at_count, &next_link("next"))
 }
 
 /// [`write_page`]; what is to be read again.
-fn write_fetched_at(store: &mut TreeStore, changes: &[Change], fetch_began_at_count: u64, link: &ListingLink) -> Vec<String> {
+fn write_fetched_at(store: &mut TreeStore, changes: &[CloudChange], fetch_began_at_count: u64, link: &ChangePageEnd) -> Vec<String> {
     ids(write_page(store, changes, fetch_began_at_count, link).outdated_items)
 }
 
@@ -147,8 +137,8 @@ fn every_row(store: &mut TreeStore) -> Vec<Item> {
     numbers.into_iter().map(|number| item(store, LocalItemId::new(number))).collect()
 }
 
-/// What the rows say OneDrive has, in OneDrive's own words: for each bound row, by its item
-/// id, its kind, its place there with the parent named by its item id, its content, eTag
+/// What the rows say the cloud has, in OneDrive's own words: for each bound row, by its item
+/// id, its kind, its place there with the parent named by its item id, its content, item tag
 /// and placement. Two stores that were given the same listing in another order say the
 /// same here, whatever local item ids they gave.
 fn cloud_side(store: &mut TreeStore) -> BTreeMap<String, String> {
@@ -163,13 +153,13 @@ fn cloud_side(store: &mut TreeStore) -> BTreeMap<String, String> {
 }
 
 /// A step of the client confirmed something of `item` with the cloud: the cloud has
-/// `cloud` of it now, under `etag`, or does not have it; the row is stamped, and the step
+/// `cloud` of it now, under `item_tag`, or does not have it; the row is stamped, and the step
 /// writes that the two sides agree on it. The count the row was stamped with.
-fn confirm(store: &mut TreeStore, item_id: LocalItemId, cloud: Option<ItemVersion>, etag: Option<&str>) -> u64 {
-    let confirmed = match (cloud, etag) {
-        (Some(version), Some(etag)) => ConfirmedCloudVersion::Present { version, etag: etag.to_owned() },
+fn confirm(store: &mut TreeStore, item_id: LocalItemId, cloud: Option<ItemVersion>, item_tag: Option<&str>) -> u64 {
+    let confirmed = match (cloud, item_tag) {
+        (Some(version), Some(item_tag)) => ConfirmedCloudVersion::Present { version, item_tag: item_tag.into() },
         (None, None) => ConfirmedCloudVersion::Removed,
-        said => panic!("a confirmation is a version with its eTag, or a removal: {said:?}"),
+        said => panic!("a confirmation is a version with its item tag, or a removal: {said:?}"),
     };
     let count = store.item_store().confirm_cloud_version(item_id, &confirmed).unwrap();
     let mut row = item(store, item_id);
@@ -182,7 +172,7 @@ fn confirm(store: &mut TreeStore, item_id: LocalItemId, cloud: Option<ItemVersio
 /// What one row says of the cloud side cannot contradict itself, whoever writes it: a
 /// place is a parent and a name; a file the cloud has, has a content there, and nothing else
 /// has one; a content the cloud gave is told by no change count; no row is its own parent;
-/// the root has no place; and there is no OneDrive version and no eTag without a binding.
+/// the root has no place; and there is no cloud version and no item tag without a binding.
 #[test]
 fn the_schema_refuses_an_cloud_version_that_contradicts_its_row() {
     let store = TreeStore::in_memory().unwrap();
@@ -203,7 +193,7 @@ fn the_schema_refuses_an_cloud_version_that_contradicts_its_row() {
         ("a file OneDrive does not have with a content", "UPDATE items SET cloud_size = 1 WHERE local_item_id = 8"),
         ("a content of OneDrive told by a change count", "UPDATE items SET cloud_change_count = 1 WHERE local_item_id = 6"),
         ("a place with no binding", "UPDATE items SET cloud_parent_id = 1, cloud_name = 'made-here', cloud_folded_name = 'made-here' WHERE local_item_id = 7"),
-        ("an eTag with no binding", "UPDATE items SET cloud_item_tag = 'e' WHERE local_item_id = 7"),
+        ("an item tag with no binding", "UPDATE items SET cloud_item_tag = 'e' WHERE local_item_id = 7"),
         ("a binding gone from a row with an OneDrive version", "UPDATE items SET cloud_drive_id = NULL, cloud_item_id = NULL WHERE local_item_id = 5"),
         ("the root with a place", "UPDATE items SET cloud_parent_id = 5, cloud_name = 'root', cloud_folded_name = 'root' WHERE local_item_id = 1"),
         ("no placement", "UPDATE items SET placement = NULL WHERE local_item_id = 5"),
@@ -238,7 +228,7 @@ fn the_schema_refuses_an_cloud_parent_that_has_no_row_or_is_a_file_and_keeps_one
 }
 
 /// The root's item is row 1: the root a listing gives is bound to it, has no place and has
-/// its eTag. A row that had the root's reference first, as the parent of a child listed
+/// its item tag. A row that had the root's reference first, as the parent of a child listed
 /// before it, goes, and what the cloud has in it is in row 1. The root is not written as an
 /// item with a place, and is not taken as gone.
 #[test]
@@ -253,7 +243,7 @@ fn the_roots_item_is_row_1() {
     let root_row = item(&mut store, ROOT);
     assert_eq!(root_row.cloud_item, Some(reference("R")));
     assert_eq!(root_row.cloud, Some(ItemVersion { place: None, content: None }));
-    assert_eq!(root_row.cloud_item_tag.as_deref(), Some("e-R"));
+    assert_eq!(root_row.cloud_item_tag.as_ref().map(|tag| tag.as_str()), Some("e-R"));
     assert_eq!(store.item_store().find_item(holder.local_item_id).unwrap(), None);
     assert_eq!(cloud_place(&mut store, "A"), Some(place(ROOT, "a")));
 
@@ -265,14 +255,14 @@ fn the_roots_item_is_row_1() {
 }
 
 /// An item the client did not know gets a row with its binding and its kind, and its
-/// OneDrive version is what the listing says: its place, for a file its content, the eTag
+/// cloud version is what the listing says: its place, for a file its content, the item tag
 /// and the placement. Nothing else is in the row: the folder does not show the item, and
 /// nothing is agreed on.
 #[test]
 fn an_item_the_client_did_not_know_gets_a_row_with_what_the_listing_says() {
     let mut store = listed_store();
-    let Change::Upsert(long) = file("L", "R", "long", "1") else { unreachable!() };
-    write(&mut store, &[directory("D", "R", "Docs"), file("A", "D", "a.txt", "1"), Change::Upsert(Row { placement: Placement::Skipped(SkipReason::NameTooLong), ..long })]);
+    let CloudChange::Present(long) = file("L", "R", "long", "1") else { unreachable!() };
+    write(&mut store, &[directory("D", "R", "Docs"), file("A", "D", "a.txt", "1"), CloudChange::Present(CloudItemState { placement: Placement::Skipped(SkipReason::NameTooLong), ..long })]);
     let docs = listed(&mut store, "D");
     assert_eq!(
         docs,
@@ -282,7 +272,7 @@ fn an_item_the_client_did_not_know_gets_a_row_with_what_the_listing_says() {
             kind: ItemKind::Directory,
             local: None,
             cloud: version(ROOT, "Docs", None),
-            cloud_item_tag: Some("e-D".to_owned()),
+            cloud_item_tag: Some("e-D".into()),
             cloud_mime: None,
             synced_place: None,
             synced_content: None,
@@ -298,22 +288,23 @@ fn an_item_the_client_did_not_know_gets_a_row_with_what_the_listing_says() {
     let a = listed(&mut store, "A");
     assert_eq!(
         a,
-        Item { local_item_id: a.local_item_id, cloud_item: Some(reference("A")), kind: ItemKind::File, cloud: version(docs.local_item_id, "a.txt", Some("1")), cloud_item_tag: Some("e-A-1".to_owned()), cloud_mime: Some("text/plain".to_owned()), ..docs.clone() }
+        Item { local_item_id: a.local_item_id, cloud_item: Some(reference("A")), kind: ItemKind::File, cloud: version(docs.local_item_id, "a.txt", Some("1")), cloud_item_tag: Some("e-A-1".into()), cloud_mime: Some("text/plain".into()), ..docs.clone() }
     );
     assert_eq!(listed(&mut store, "L").placement, Placement::Skipped(SkipReason::NameTooLong));
 }
 
-/// A file OneDrive gives no hash for has a content told by its cTag alone, and a time
+/// A file the cloud gives no hash for has a content told by its content tag alone, and a time
 /// the cloud gave is whole seconds: written to the synced content from the same value, the
 /// two are equal.
 #[test]
-fn a_file_with_no_hash_has_a_content_told_by_its_ctag() {
+fn a_file_with_no_hash_has_a_content_told_by_its_content_tag() {
     let mut store = listed_store();
-    let Change::Upsert(row) = file("A", "R", "a", "1") else { unreachable!() };
-    write(&mut store, &[Change::Upsert(Row { quickxor: None, ..row })]);
+    let CloudChange::Present(mut state) = file("A", "R", "a", "1") else { unreachable!() };
+    state.content.as_mut().unwrap().hash = None;
+    write(&mut store, &[CloudChange::Present(state)]);
     let mut a = listed(&mut store, "A");
     let listed_content = a.cloud.clone().unwrap().content;
-    assert_eq!(listed_content, Some(ContentVersion::Hashed { size: 1, mtime: 1000, mtime_nsec: 0, hash: None, ctag: Some("c-1".to_owned()) }));
+    assert_eq!(listed_content, Some(ContentVersion::Hashed { size: 1, mtime: 1000, mtime_nsec: 0, hash: None, content_tag: Some("c-1".into()) }));
     a.synced_place = a.cloud.clone().unwrap().place;
     a.synced_content = listed_content;
     write_item(&store.conn, &a).unwrap();
@@ -329,9 +320,13 @@ fn the_mime_type_of_a_files_content_is_written_with_its_version() {
     let mut store = listed_store();
     let kept = make_file(&mut store, ROOT, "kept");
     synced(&mut store, kept, "K");
-    let Change::Upsert(folder) = directory("D", "R", "D") else { unreachable!() };
-    let Change::Upsert(picture) = file("K", "R", "kept", "1") else { unreachable!() };
-    let with_mime = |row: &Row, mime: Option<&str>| Change::Upsert(Row { mime: mime.map(str::to_owned), ..row.clone() });
+    let CloudChange::Present(folder) = directory("D", "R", "D") else { unreachable!() };
+    let CloudChange::Present(picture) = file("K", "R", "kept", "1") else { unreachable!() };
+    // A directory's state has no content to say a MIME type in: one is given it all the same.
+    let with_mime = |state: &CloudItemState, mime: Option<&str>| {
+        let content = state.content.clone().unwrap_or(CloudContent { size: 0, mtime: 0, hash: None, content_tag: None, mime: None });
+        CloudChange::Present(CloudItemState { content: Some(CloudContent { mime: mime.map(str::to_owned), ..content }), ..state.clone() })
+    };
     write(&mut store, &[with_mime(&folder, Some("inode/directory")), with_mime(&picture, Some("image/jpeg")), file("A", "D", "a", "1")]);
     assert_eq!((item(&mut store, kept).cloud_mime.as_deref(), listed(&mut store, "A").cloud_mime.as_deref(), listed(&mut store, "D").cloud_mime), (Some("image/jpeg"), Some("text/plain"), None));
 
@@ -370,7 +365,7 @@ fn a_parent_named_before_it_arrives_gets_its_row_at_its_first_mention() {
     assert_eq!(store.item_store().find_folder_visibility(a.local_item_id).unwrap(), FolderVisibility::NotKnownYet, "its directory was never listed");
 
     write(&mut store, &[directory("D", "R", "Docs")]);
-    assert_eq!(listed(&mut store, "D"), Item { cloud: version(ROOT, "Docs", None), cloud_item_tag: Some("e-D".to_owned()), ..docs });
+    assert_eq!(listed(&mut store, "D"), Item { cloud: version(ROOT, "Docs", None), cloud_item_tag: Some("e-D".into()), ..docs });
     assert_eq!(store.item_store().find_folder_visibility(a.local_item_id).unwrap(), FolderVisibility::CanBeShown);
 
     write(&mut store, &[file("C", "N", "c", "1"), directory("N", "M", "N"), directory("M", "R", "M")]);
@@ -391,7 +386,7 @@ fn a_listing_writes_nothing_of_a_row_but_what_cloud_has() {
     assert!(before.content_before_write.is_some() && before.content_presence == ContentPresence::OnDisk && before.synced_content.is_some());
 
     write(&mut store, &[file("A", "R", "renamed", "22")]);
-    assert_eq!(item(&mut store, report), Item { cloud: version(ROOT, "renamed", Some("22")), cloud_item_tag: Some("e-A-22".to_owned()), cloud_mime: Some("text/plain".to_owned()), ..before.clone() });
+    assert_eq!(item(&mut store, report), Item { cloud: version(ROOT, "renamed", Some("22")), cloud_item_tag: Some("e-A-22".into()), cloud_mime: Some("text/plain".into()), ..before.clone() });
 
     write(&mut store, &[gone("A")]);
     assert_eq!(item(&mut store, report), before, "gone from OneDrive, and the row stays for the plan");
@@ -503,7 +498,7 @@ fn each_change_is_answered_written_or_refused_with_its_reason_and_a_refused_one_
     write(&mut store, &[directory("D", "R", "D"), file("A", "R", "a", "1")]);
     let mut expected = cloud_side(&mut store);
     let rows_made_so_far = every_row(&mut store).last().unwrap().local_item_id.as_i64();
-    let Change::Upsert(orphan) = file("N", "R", "no-parent", "1") else { unreachable!() };
+    let CloudChange::Present(orphan) = file("N", "R", "no-parent", "1") else { unreachable!() };
     let now = count(&mut store);
     let outcome = write_page(
         &mut store,
@@ -511,8 +506,8 @@ fn each_change_is_answered_written_or_refused_with_its_reason_and_a_refused_one_
             file("D", "R", "D", "1"),
             directory("A", "R", "a"),
             file("X", "A", "in-a-file", "1"),
-            Change::Upsert(Row { parent_id: None, ..orphan.clone() }),
-            Change::Upsert(Row { parent_id: Some(String::new()), ..orphan }),
+            CloudChange::Present(CloudItemState { parent: None, ..orphan.clone() }),
+            CloudChange::Present(CloudItemState { parent: Some(crate::item_store::tests::listed_drive::reference("")), ..orphan }),
             file("S", "S", "in-itself", "1"),
             file("", "NEVER-NAMED", "no-id", "1"),
             directory("R", "D", "root"),
@@ -544,7 +539,7 @@ fn each_change_is_answered_written_or_refused_with_its_reason_and_a_refused_one_
         ]
     );
     assert_eq!(outcome.outdated_items, Vec::new());
-    assert!(outcome.is_link_written());
+    assert!(outcome.is_cursor_written());
     assert_eq!(cloud_side(&mut store), expected, "the refused items left no row and changed none");
     assert_eq!(make_file(&mut store, ROOT, "made-next").as_i64(), rows_made_so_far + 1, "the page made no row: none for a refused item, and none for its parent");
 
@@ -560,8 +555,8 @@ fn each_change_is_answered_written_or_refused_with_its_reason_and_a_refused_one_
 fn a_root_no_row_can_be_is_refused_for_itself_and_the_rest_of_the_page_is_written() {
     use ListedChangeOutcome::{Refused, Written};
     let root_with_id = |id: &str| {
-        let Change::Root(row) = root() else { unreachable!() };
-        Change::Root(Row { id: id.to_owned(), ..row })
+        let CloudChange::Root(state) = root() else { unreachable!() };
+        CloudChange::Root(CloudItemState { item: crate::item_store::tests::listed_drive::reference(id), ..state })
     };
     let mut store = store_of_drive();
     assert_eq!(write_page(&mut store, &[root_with_id(""), file("A", "R", "a", "1")], 0, &next_link("next")).changes, [Refused(ListedChangeRefusal::NoItemId), Written]);
@@ -579,7 +574,7 @@ fn a_root_no_row_can_be_is_refused_for_itself_and_the_rest_of_the_page_is_writte
 }
 
 /// What a store holds before the pages of [`the_order_of_the_changes_in_a_page_does_not_matter`].
-fn listed_tree() -> Vec<Change> {
+fn listed_tree() -> Vec<CloudChange> {
     vec![
         root(),
         directory("D1", "R", "D1"),
@@ -617,7 +612,7 @@ fn the_order_of_the_changes_in_a_page_does_not_matter() {
     let written = |order: &[usize]| {
         let mut store = store_of_drive();
         write(&mut store, &listed_tree());
-        let changes: Vec<Change> = order.iter().map(|&at| page[at].clone()).collect();
+        let changes: Vec<CloudChange> = order.iter().map(|&at| page[at].clone()).collect();
         write(&mut store, &changes);
         cloud_side(&mut store)
     };
@@ -644,7 +639,7 @@ fn a_larger_page_shuffled_leaves_the_same_rows() {
     page.extend((0..5).map(|n| directory(&format!("N{n}"), &if n == 0 { "R".to_owned() } else { format!("N{}", n - 1) }, &format!("n{n}"))));
     page.extend((0..10).map(|n| file(&format!("G{n}"), &format!("N{}", n % 5), &format!("g{n}"), "1")));
     page.extend([directory("D9", "N4", "d9"), gone("D8"), directory("D3", "R", "d3")]);
-    let written = |page: &[Change]| {
+    let written = |page: &[CloudChange]| {
         let mut store = store_of_drive();
         write(&mut store, &tree);
         write(&mut store, page);
@@ -703,8 +698,8 @@ fn a_directory_moved_with_ten_thousand_items_below_it_is_one_row_written() {
     assert_eq!(store.item_store().find_folder_visibility(deep).unwrap(), FolderVisibility::CanBeShown);
 }
 
-fn present(parent: LocalItemId, name: &str, content_version: Option<&str>, etag: &str) -> ConfirmedCloudVersion {
-    ConfirmedCloudVersion::Present { version: version(parent, name, content_version).unwrap(), etag: etag.to_owned() }
+fn present(parent: LocalItemId, name: &str, content_version: Option<&str>, item_tag: &str) -> ConfirmedCloudVersion {
+    ConfirmedCloudVersion::Present { version: version(parent, name, content_version).unwrap(), item_tag: item_tag.into() }
 }
 
 /// The guard against an outdated listing: a page fetched before a confirmation and written
@@ -732,7 +727,7 @@ fn a_page_fetched_before_a_confirmation_does_not_overwrite_what_was_confirmed() 
     assert_eq!(item(&mut store, a), confirmed, "the page says what was confirmed, and gives the MIME type the confirmation did not");
 
     assert_eq!(write(&mut store, &[file("A", "R", "a", "4444")]), Vec::<String>::new());
-    assert_eq!(item(&mut store, a), Item { cloud: version(ROOT, "a", Some("4444")), cloud_item_tag: Some("e-A-4444".to_owned()), ..confirmed });
+    assert_eq!(item(&mut store, a), Item { cloud: version(ROOT, "a", Some("4444")), cloud_item_tag: Some("e-A-4444".into()), ..confirmed });
 }
 
 /// The guard for a confirmed removal: a page fetched before it does not bring the item
@@ -751,13 +746,13 @@ fn a_page_fetched_before_a_confirmed_removal_does_not_bring_the_item_back() {
 
     assert_eq!(write_fetched_at(&mut store, &[file("A", "R", "a", "1")], fetch_began_at_count, &next_link("next")), ["A"]);
     assert_eq!(write_fetched_at(&mut store, &[gone("A")], fetch_began_at_count, &next_link("next")), Vec::<String>::new());
-    assert_eq!(write_fetched_at(&mut store, &[], fetch_began_at_count, &delta_link("link-1")), Vec::<String>::new());
+    assert_eq!(write_fetched_at(&mut store, &[], fetch_began_at_count, &up_to_date("link-1")), Vec::<String>::new());
     assert_eq!(under_way(&mut store), None);
     assert_eq!(write(&mut store, &[gone("A")]), Vec::<String>::new(), "the item read again, and not found");
     assert_eq!(item(&mut store, a), removed);
 
     let later = count(&mut store);
-    write_fetched_at(&mut store, &[], later, &delta_link("link-2"));
+    write_fetched_at(&mut store, &[], later, &up_to_date("link-2"));
     assert_eq!(store.item_store().find_item(a).unwrap(), None);
 }
 
@@ -767,7 +762,7 @@ fn a_page_fetched_before_a_confirmed_removal_does_not_bring_the_item_back() {
 #[test]
 fn the_row_of_a_confirmed_removal_stays_until_a_listing_ends_that_began_after_it() {
     let mut store = listed_store();
-    write_fetched_at(&mut store, &[file("A", "R", "a", "1"), file("B", "R", "b", "1")], 0, &delta_link("link-1"));
+    write_fetched_at(&mut store, &[file("A", "R", "a", "1"), file("B", "R", "b", "1")], 0, &up_to_date("link-1"));
     let a = listed(&mut store, "A").local_item_id;
     let began_at_count = count(&mut store);
     write_fetched_at(&mut store, &[file("B", "R", "b", "22")], began_at_count, &next_link("next-1"));
@@ -775,11 +770,11 @@ fn the_row_of_a_confirmed_removal_stays_until_a_listing_ends_that_began_after_it
 
     let later = count(&mut store);
     assert!(later > began_at_count);
-    write_fetched_at(&mut store, &[], later, &delta_link("link-2"));
+    write_fetched_at(&mut store, &[], later, &up_to_date("link-2"));
     assert_eq!(under_way(&mut store), None);
     assert!(bound(&mut store, "A").is_some(), "the listing began before the removal was confirmed");
 
-    write_fetched_at(&mut store, &[], later, &delta_link("link-3"));
+    write_fetched_at(&mut store, &[], later, &up_to_date("link-3"));
     assert_eq!(bound(&mut store, "A"), None);
 }
 
@@ -814,7 +809,7 @@ fn a_full_listing_takes_what_it_did_not_see_at_its_end_and_nothing_before() {
     let mut store = listed_store();
     let kept = make_file(&mut store, ROOT, "kept");
     synced(&mut store, kept, "K");
-    write_fetched_at(&mut store, &[directory("D", "R", "D"), file("A", "D", "a", "1"), file("B", "R", "b", "1"), file("K", "R", "kept", "1"), file("U", "R", "u", "1")], 0, &delta_link("link-1"));
+    write_fetched_at(&mut store, &[directory("D", "R", "D"), file("A", "D", "a", "1"), file("B", "R", "b", "1"), file("K", "R", "kept", "1"), file("U", "R", "u", "1")], 0, &up_to_date("link-1"));
     let u = listed(&mut store, "U").local_item_id;
     let before = cloud_side(&mut store);
 
@@ -826,24 +821,24 @@ fn a_full_listing_takes_what_it_did_not_see_at_its_end_and_nothing_before() {
     assert_eq!(cloud_side(&mut store), confirmed, "nothing is taken before the listing's last page");
     assert_ne!(confirmed, before);
 
-    let last_page = write_page(&mut store, &[file("B", "R", "b", "22")], began_at_count, &delta_link("link-2"));
-    assert_eq!((last_page.changes.clone(), ids(last_page.outdated_items.clone()), last_page.is_link_written()), (vec![ListedChangeOutcome::Written], vec!["U".to_owned()], false));
+    let last_page = write_page(&mut store, &[file("B", "R", "b", "22")], began_at_count, &up_to_date("link-2"));
+    assert_eq!((last_page.changes.clone(), ids(last_page.outdated_items.clone()), last_page.is_cursor_written()), (vec![ListedChangeOutcome::Written], vec!["U".to_owned()], false));
     assert_eq!(cloud_side(&mut store).keys().map(String::as_str).collect::<Vec<_>>(), ["B", "D", "K", "R", "U"]);
     assert_eq!(bound(&mut store, "A"), None);
     assert_eq!(listed(&mut store, "K").cloud, None, "the folder shows it: its row stays");
     assert_eq!(listed(&mut store, "B").cloud, version(ROOT, "b", Some("22")));
     assert_eq!(listed(&mut store, "U").cloud, version(ROOT, "u", Some("22")));
-    assert_eq!(store.delta_link().unwrap(), None, "the listing has not ended: U is to be read again");
+    assert_eq!(store.change_cursor().unwrap(), None, "the listing has not ended: U is to be read again");
     assert_eq!(kind_count_and_link(&mut store), Some((ListingKind::Full, began_at_count, Some("next-1".to_owned()))));
 
     let later = count(&mut store);
-    assert!(write_page(&mut store, &[file("U", "R", "u", "22")], later, &delta_link("link-2")).is_link_written());
-    assert_eq!(store.delta_link().unwrap().as_deref(), Some("link-2"));
+    assert!(write_page(&mut store, &[file("U", "R", "u", "22")], later, &up_to_date("link-2")).is_cursor_written());
+    assert_eq!(store.change_cursor().unwrap(), Some("link-2".into()));
     assert_eq!(under_way(&mut store), None);
     assert_eq!(cloud_side(&mut store).keys().map(String::as_str).collect::<Vec<_>>(), ["B", "D", "K", "R", "U"]);
 
     let after = cloud_side(&mut store);
-    write_fetched_at(&mut store, &[], later, &delta_link("link-3"));
+    write_fetched_at(&mut store, &[], later, &up_to_date("link-3"));
     assert_eq!(cloud_side(&mut store), after, "the full listing ended: a listing of changes takes nothing it does not name");
 }
 
@@ -859,31 +854,31 @@ fn a_page_that_leaves_an_item_to_read_again_writes_no_link_so_that_a_failed_read
     let mut store = TreeStore::open(&path).unwrap();
     store.set_drive_id("d1").unwrap();
     store.item_store().begin_full_listing().unwrap();
-    write_fetched_at(&mut store, &[root(), file("X", "R", "x", "1"), file("B", "R", "b", "1")], 0, &delta_link("link-0"));
+    write_fetched_at(&mut store, &[root(), file("X", "R", "x", "1"), file("B", "R", "b", "1")], 0, &up_to_date("link-0"));
     let x = listed(&mut store, "X").local_item_id;
     let fetch_began_at_count = begin_delta_listing(&mut store);
     confirm(&mut store, x, version(ROOT, "x", Some("22")), Some("e-X-22"));
     let confirmed = item(&mut store, x);
 
     let page = [file("X", "R", "x", "333"), file("B", "R", "b", "22")];
-    let outcome = write_page(&mut store, &page, fetch_began_at_count, &delta_link("link-1"));
+    let outcome = write_page(&mut store, &page, fetch_began_at_count, &up_to_date("link-1"));
     assert_eq!(outcome.changes, [ListedChangeOutcome::Outdated, ListedChangeOutcome::Written]);
-    assert_eq!((ids(outcome.outdated_items.clone()), outcome.is_link_written()), (vec!["X".to_owned()], false));
+    assert_eq!((ids(outcome.outdated_items.clone()), outcome.is_cursor_written()), (vec!["X".to_owned()], false));
     assert_eq!(item(&mut store, x), confirmed);
     assert_eq!(listed(&mut store, "B").cloud, version(ROOT, "b", Some("22")), "the rest of the page is written");
-    assert_eq!(store.delta_link().unwrap().as_deref(), Some("link-0"), "the link of a page that left something to read again is not written");
+    assert_eq!(store.change_cursor().unwrap(), Some("link-0".into()), "the link of a page that left something to read again is not written");
     let not_ended = Some((ListingKind::Delta, fetch_began_at_count, None));
     assert_eq!(kind_count_and_link(&mut store), not_ended);
     drop(store);
 
     let mut store = TreeStore::open(&path).unwrap();
-    assert_eq!((store.delta_link().unwrap().as_deref(), kind_count_and_link(&mut store)), (Some("link-0"), not_ended));
+    assert_eq!((store.change_cursor().unwrap(), kind_count_and_link(&mut store)), (Some("link-0".into()), not_ended));
     let later = count(&mut store);
-    let outcome = write_page(&mut store, &page, later, &delta_link("link-1"));
-    assert_eq!((outcome.changes.clone(), outcome.is_link_written()), (vec![ListedChangeOutcome::Written; 2], true));
+    let outcome = write_page(&mut store, &page, later, &up_to_date("link-1"));
+    assert_eq!((outcome.changes.clone(), outcome.is_cursor_written()), (vec![ListedChangeOutcome::Written; 2], true));
     let row = listed(&mut store, "X");
-    assert_eq!((row.cloud, row.cloud_item_tag.as_deref()), (version(ROOT, "x", Some("333")), Some("e-X-333")));
-    assert_eq!((store.delta_link().unwrap().as_deref(), under_way(&mut store)), (Some("link-1"), None));
+    assert_eq!((row.cloud, row.cloud_item_tag.as_ref().map(|tag| tag.as_str())), (version(ROOT, "x", Some("333")), Some("e-X-333")));
+    assert_eq!((store.change_cursor().unwrap(), under_way(&mut store)), (Some("link-1".into()), None));
 }
 
 /// The other end of the same order: what the caller read again is given with the link of
@@ -892,27 +887,27 @@ fn a_page_that_leaves_an_item_to_read_again_writes_no_link_so_that_a_failed_read
 #[test]
 fn what_was_read_again_is_given_with_the_same_link_which_is_then_written() {
     let mut store = listed_store();
-    write_fetched_at(&mut store, &[file("X", "R", "x", "1")], 0, &delta_link("link-1"));
+    write_fetched_at(&mut store, &[file("X", "R", "x", "1")], 0, &up_to_date("link-1"));
     let x = listed(&mut store, "X").local_item_id;
     let fetch_began_at_count = begin_delta_listing(&mut store);
     confirm(&mut store, x, version(ROOT, "x", Some("22")), Some("e-X-22"));
 
-    let outcome = write_page(&mut store, &[gone("X")], fetch_began_at_count, &delta_link("link-2"));
+    let outcome = write_page(&mut store, &[gone("X")], fetch_began_at_count, &up_to_date("link-2"));
     assert_eq!((outcome.changes.clone(), ids(outcome.outdated_items.clone())), (vec![ListedChangeOutcome::Outdated], vec!["X".to_owned()]));
-    assert_eq!(store.delta_link().unwrap().as_deref(), Some("link-1"));
+    assert_eq!(store.change_cursor().unwrap(), Some("link-1".into()));
     let later = count(&mut store);
-    assert!(write_page(&mut store, &[file("X", "R", "x", "333")], later, &delta_link("link-2")).is_link_written());
-    assert_eq!((store.delta_link().unwrap().as_deref(), under_way(&mut store)), (Some("link-2"), None));
+    assert!(write_page(&mut store, &[file("X", "R", "x", "333")], later, &up_to_date("link-2")).is_cursor_written());
+    assert_eq!((store.change_cursor().unwrap(), under_way(&mut store)), (Some("link-2".into()), None));
     assert_eq!(listed(&mut store, "X").cloud, version(ROOT, "x", Some("333")));
 
     assert_eq!(begin_delta_listing(&mut store), later);
     confirm(&mut store, x, version(ROOT, "x", Some("4444")), Some("e-X-4444"));
-    assert!(!write_page(&mut store, &[file("X", "R", "x", "333")], later, &next_link("next-1")).is_link_written());
+    assert!(!write_page(&mut store, &[file("X", "R", "x", "333")], later, &next_link("next-1")).is_cursor_written());
     assert_eq!(kind_count_and_link(&mut store), Some((ListingKind::Delta, later, None)));
     let read_at = count(&mut store);
-    assert!(write_page(&mut store, &[file("X", "R", "x", "4444")], read_at, &next_link("next-1")).is_link_written());
+    assert!(write_page(&mut store, &[file("X", "R", "x", "4444")], read_at, &next_link("next-1")).is_cursor_written());
     assert_eq!(kind_count_and_link(&mut store), Some((ListingKind::Delta, later, Some("next-1".to_owned()))));
-    assert_eq!(store.delta_link().unwrap().as_deref(), Some("link-2"), "a link to the next page ends no listing");
+    assert_eq!(store.change_cursor().unwrap(), Some("link-2".into()), "a link to the next page ends no listing");
 }
 
 /// A full listing is resumed after a stop, and its remaining pages come
@@ -922,7 +917,7 @@ fn what_was_read_again_is_given_with_the_same_link_which_is_then_written() {
 #[test]
 fn a_full_listing_resumed_with_a_later_count_does_not_take_what_was_confirmed_since_it_began() {
     let mut store = listed_store();
-    write_fetched_at(&mut store, &[file("A", "R", "a", "1")], 0, &delta_link("link-1"));
+    write_fetched_at(&mut store, &[file("A", "R", "a", "1")], 0, &up_to_date("link-1"));
     let began_at_count = begin_full_listing(&mut store);
     write_fetched_at(&mut store, &[root(), file("A", "R", "a", "1")], began_at_count, &next_link("next-1"));
     let sent = make_file(&mut store, ROOT, "n");
@@ -932,20 +927,20 @@ fn a_full_listing_resumed_with_a_later_count_does_not_take_what_was_confirmed_si
 
     let later = count(&mut store);
     assert!(later > began_at_count);
-    let outcome = write_page(&mut store, &[], later, &delta_link("link-2"));
-    assert_eq!((ids(outcome.outdated_items.clone()), outcome.is_link_written()), (vec!["N".to_owned()], false));
+    let outcome = write_page(&mut store, &[], later, &up_to_date("link-2"));
+    assert_eq!((ids(outcome.outdated_items.clone()), outcome.is_cursor_written()), (vec!["N".to_owned()], false));
     assert_eq!(item(&mut store, sent).cloud, version(ROOT, "n", Some("1")));
-    assert_eq!(store.delta_link().unwrap(), None);
+    assert_eq!(store.change_cursor().unwrap(), None);
 
-    assert!(write_page(&mut store, &[file("N", "R", "n", "1")], later, &delta_link("link-2")).is_link_written());
+    assert!(write_page(&mut store, &[file("N", "R", "n", "1")], later, &up_to_date("link-2")).is_cursor_written());
     assert_eq!(item(&mut store, sent).cloud, version(ROOT, "n", Some("1")));
-    assert_eq!((store.delta_link().unwrap().as_deref(), under_way(&mut store)), (Some("link-2"), None));
+    assert_eq!((store.change_cursor().unwrap(), under_way(&mut store)), (Some("link-2".into()), None));
     assert_eq!(cloud_side(&mut store).keys().map(String::as_str).collect::<Vec<_>>(), ["A", "N", "R"]);
 }
 
 /// Whether a listing is under way, a case each: none in a new store; a full one from its
 /// beginning, with the count it began at; with the link to its next page once a page gave
-/// one; none after the page with the delta link; and a listing of changes between its
+/// one; none after the page with the change cursor; and a listing of changes between its
 /// pages.
 #[test]
 fn the_store_says_whether_a_listing_is_under_way_and_where_it_goes_on() {
@@ -956,14 +951,14 @@ fn the_store_says_whether_a_listing_is_under_way_and_where_it_goes_on() {
     assert_eq!(kind_count_and_link(&mut store), Some((ListingKind::Full, began_at_count, None)));
     write_fetched_at(&mut store, &[root()], 0, &next_link("next-1"));
     assert_eq!(kind_count_and_link(&mut store), Some((ListingKind::Full, began_at_count, Some("next-1".to_owned()))));
-    write_fetched_at(&mut store, &[], 0, &delta_link("link-0"));
+    write_fetched_at(&mut store, &[], 0, &up_to_date("link-0"));
     assert_eq!(under_way(&mut store), None);
 
     write_fetched_at(&mut store, &[file("A", "R", "a", "1")], 0, &next_link("next-2"));
     assert_eq!(kind_count_and_link(&mut store), Some((ListingKind::Delta, 0, Some("next-2".to_owned()))));
-    assert_eq!(store.delta_link().unwrap().as_deref(), Some("link-0"));
-    write_fetched_at(&mut store, &[], 0, &delta_link("link-1"));
-    assert_eq!((under_way(&mut store), store.delta_link().unwrap().as_deref()), (None, Some("link-1")));
+    assert_eq!(store.change_cursor().unwrap(), Some("link-0".into()));
+    write_fetched_at(&mut store, &[], 0, &up_to_date("link-1"));
+    assert_eq!((under_way(&mut store), store.change_cursor().unwrap()), (None, Some("link-1".into())));
 }
 
 /// A second full listing gives up the first: what only the first saw is not seen, its link
@@ -971,7 +966,7 @@ fn the_store_says_whether_a_listing_is_under_way_and_where_it_goes_on() {
 #[test]
 fn a_second_full_listing_gives_up_the_first() {
     let mut store = listed_store();
-    write_fetched_at(&mut store, &[file("A", "R", "a", "1"), file("B", "R", "b", "1")], 0, &delta_link("link-1"));
+    write_fetched_at(&mut store, &[file("A", "R", "a", "1"), file("B", "R", "b", "1")], 0, &up_to_date("link-1"));
     let a = listed(&mut store, "A").local_item_id;
     store.item_store().begin_full_listing().unwrap();
     write_fetched_at(&mut store, &[root(), file("A", "R", "a", "1")], 0, &next_link("next-1"));
@@ -980,28 +975,28 @@ fn a_second_full_listing_gives_up_the_first() {
     let began_at_count = begin_full_listing(&mut store);
     assert_eq!(kind_count_and_link(&mut store), Some((ListingKind::Full, began_at_count, None)));
     assert_eq!(began_at_count, 1);
-    write_fetched_at(&mut store, &[root(), file("B", "R", "b", "1")], began_at_count, &delta_link("link-2"));
+    write_fetched_at(&mut store, &[root(), file("B", "R", "b", "1")], began_at_count, &up_to_date("link-2"));
     assert_eq!(item(&mut store, a).cloud, None, "A was seen by the listing that was given up, and not by this one");
     assert_eq!(listed(&mut store, "B").cloud, version(ROOT, "b", Some("1")));
 }
 
 /// While a full listing is under way every page is its page, also one that brings what was
 /// read again, with a later count: what it says the cloud has is seen by the listing and is
-/// not taken at its end. The store has no delta link then, so that no listing of changes
+/// not taken at its end. The store has no change cursor then, so that no listing of changes
 /// can be asked beside it.
 #[test]
 fn what_is_read_again_while_a_full_listing_is_under_way_is_seen_by_it() {
     let mut store = listed_store();
-    write_fetched_at(&mut store, &[file("A", "R", "a", "1"), file("B", "R", "b", "1")], 0, &delta_link("link-1"));
+    write_fetched_at(&mut store, &[file("A", "R", "a", "1"), file("B", "R", "b", "1")], 0, &up_to_date("link-1"));
     let a = listed(&mut store, "A").local_item_id;
     let began_at_count = begin_full_listing(&mut store);
     confirm(&mut store, a, version(ROOT, "a", Some("22")), Some("e-A-22"));
     assert_eq!(write_fetched_at(&mut store, &[root(), file("A", "R", "a", "1"), file("B", "R", "b", "1")], began_at_count, &next_link("next-1")), ["A"]);
-    assert_eq!(store.delta_link().unwrap(), None);
+    assert_eq!(store.change_cursor().unwrap(), None);
 
     let later = count(&mut store);
     assert_eq!(write_fetched_at(&mut store, &[file("A", "R", "a", "22")], later, &next_link("next-1")), Vec::<String>::new());
-    assert_eq!(write_fetched_at(&mut store, &[], later, &delta_link("link-2")), Vec::<String>::new());
+    assert_eq!(write_fetched_at(&mut store, &[], later, &up_to_date("link-2")), Vec::<String>::new());
     assert_eq!(cloud_side(&mut store).keys().map(String::as_str).collect::<Vec<_>>(), ["A", "B", "R"]);
     assert_eq!(listed(&mut store, "A").cloud, version(ROOT, "a", Some("22")));
 }
@@ -1015,29 +1010,29 @@ fn a_child_moved_out_of_a_directory_listed_gone_has_its_version_again_on_a_later
     let mut store = listed_store();
     let kept = make_file(&mut store, ROOT, "kept");
     synced(&mut store, kept, "K");
-    write_fetched_at(&mut store, &[directory("D", "R", "D"), file("X", "D", "x", "1"), file("K", "D", "kept", "1")], 0, &delta_link("link-1"));
+    write_fetched_at(&mut store, &[directory("D", "R", "D"), file("X", "D", "x", "1"), file("K", "D", "kept", "1")], 0, &up_to_date("link-1"));
 
     assert_eq!(write_fetched_at(&mut store, &[gone("D")], 0, &next_link("next-1")), Vec::<String>::new());
     assert_eq!((bound(&mut store, "X"), item(&mut store, kept).cloud), (None, None));
     assert!(under_way(&mut store).is_some(), "what the rows say is gone may be on a page still to come");
 
-    write_fetched_at(&mut store, &[file("X", "R", "x", "1"), file("K", "R", "kept", "1")], 0, &delta_link("link-2"));
+    write_fetched_at(&mut store, &[file("X", "R", "x", "1"), file("K", "R", "kept", "1")], 0, &up_to_date("link-2"));
     assert_eq!(under_way(&mut store), None);
     assert_eq!(cloud_place(&mut store, "X"), Some(place(ROOT, "x")));
     assert_eq!(listed(&mut store, "K").local_item_id, kept);
     assert_eq!(item(&mut store, kept).cloud, version(ROOT, "kept", Some("1")));
 }
 
-/// A full listing that begins forgets the delta link: while one is under way the store has
+/// A full listing that begins forgets the change cursor: while one is under way the store has
 /// no link to ask a listing of changes from, so none can be asked whose end would take what
 /// the full listing has not seen yet.
 #[test]
-fn a_full_listing_that_begins_forgets_the_delta_link() {
+fn a_full_listing_that_begins_forgets_the_change_cursor() {
     let mut store = listed_store();
-    write_fetched_at(&mut store, &[file("A", "R", "a", "1")], 0, &delta_link("link-1"));
-    assert_eq!(store.delta_link().unwrap().as_deref(), Some("link-1"));
+    write_fetched_at(&mut store, &[file("A", "R", "a", "1")], 0, &up_to_date("link-1"));
+    assert_eq!(store.change_cursor().unwrap(), Some("link-1".into()));
     store.item_store().begin_full_listing().unwrap();
-    assert_eq!(store.delta_link().unwrap(), None);
+    assert_eq!(store.change_cursor().unwrap(), None);
 }
 
 /// A full listing that is stopped goes on in a store opened again, from the link to its
@@ -1049,31 +1044,31 @@ fn a_full_listing_goes_on_in_a_store_opened_again() {
     let mut store = TreeStore::open(&path).unwrap();
     store.set_drive_id("d1").unwrap();
     store.item_store().begin_full_listing().unwrap();
-    write_fetched_at(&mut store, &[root(), file("A", "R", "a", "1"), file("B", "R", "b", "1")], 0, &delta_link("link-0"));
+    write_fetched_at(&mut store, &[root(), file("A", "R", "a", "1"), file("B", "R", "b", "1")], 0, &up_to_date("link-0"));
     let began_at_count = begin_full_listing(&mut store);
     write_fetched_at(&mut store, &[root(), file("A", "R", "a", "1")], 0, &next_link("next-1"));
     drop(store);
 
     let mut store = TreeStore::open(&path).unwrap();
     assert_eq!(kind_count_and_link(&mut store), Some((ListingKind::Full, began_at_count, Some("next-1".to_owned()))));
-    write_fetched_at(&mut store, &[], 0, &delta_link("link-1"));
+    write_fetched_at(&mut store, &[], 0, &up_to_date("link-1"));
     assert_eq!(cloud_side(&mut store).keys().map(String::as_str).collect::<Vec<_>>(), ["A", "R"]);
 }
 
 /// The link the next listing is asked from is written with the answer that gave it; a link
 /// to a next page leaves it as it was.
 #[test]
-fn the_delta_link_is_written_with_the_answer_that_gave_it() {
+fn the_change_cursor_is_written_with_the_answer_that_gave_it() {
     let mut store = listed_store();
     write(&mut store, &[file("A", "R", "a", "1")]);
-    assert_eq!(store.delta_link().unwrap().as_deref(), Some("link-0"));
-    write_fetched_at(&mut store, &[file("B", "R", "b", "1")], 0, &delta_link("link-1"));
-    assert_eq!(store.delta_link().unwrap().as_deref(), Some("link-1"));
+    assert_eq!(store.change_cursor().unwrap(), Some("link-0".into()));
+    write_fetched_at(&mut store, &[file("B", "R", "b", "1")], 0, &up_to_date("link-1"));
+    assert_eq!(store.change_cursor().unwrap(), Some("link-1".into()));
 }
 
 /// A directory `D` with a hundred directories in it and 9 900 files in those, as a listing
 /// gives them.
-fn ten_thousand_below() -> Vec<Change> {
+fn ten_thousand_below() -> Vec<CloudChange> {
     let mut tree = vec![directory("D", "R", "D")];
     tree.extend((0..100).map(|n| directory(&format!("S{n}"), "D", &format!("s{n}"))));
     tree.extend((0..9900).map(|n| file(&format!("F{n}"), &format!("S{}", n % 100), &format!("f{n}"), "1")));
@@ -1114,13 +1109,13 @@ fn a_directory_with_ten_thousand_items_below_it_listed_gone_takes_all_or_nothing
 #[test]
 fn a_full_listing_that_did_not_see_ten_thousand_items_takes_all_but_what_was_confirmed_since() {
     let mut store = listed_store();
-    write_fetched_at(&mut store, &ten_thousand_below(), 0, &delta_link("link-0"));
+    write_fetched_at(&mut store, &ten_thousand_below(), 0, &up_to_date("link-0"));
     let (guarded, its_directory) = (listed(&mut store, "F5050").local_item_id, listed(&mut store, "S50").local_item_id);
     let fetch_began_at_count = begin_full_listing(&mut store);
     confirm(&mut store, guarded, version(its_directory, "f5050", Some("22")), Some("e-F5050-22"));
 
     let began = std::time::Instant::now();
-    let read_again = write_fetched_at(&mut store, &[root()], fetch_began_at_count, &delta_link("link-1"));
+    let read_again = write_fetched_at(&mut store, &[root()], fetch_began_at_count, &up_to_date("link-1"));
     println!("a full listing that did not see ten thousand items: its last page took {:?}", began.elapsed());
     assert_eq!(read_again, ["F5050"]);
     let left: Vec<String> = every_row(&mut store).into_iter().filter_map(|row| row.cloud_item).map(|reference| reference.item_id.as_str().to_owned()).collect();
@@ -1219,9 +1214,9 @@ fn what_cloud_has_in_a_directory_and_below_it_is_read_from_the_rows() {
 fn whether_the_folder_can_show_an_item_is_one_of_four_cases() {
     use FolderVisibility::{CanBeShown, CannotBeShown, NotInCloud, NotKnownYet};
     let mut store = listed_store();
-    let skipped = |change: Change, reason: SkipReason| {
-        let Change::Upsert(row) = change else { unreachable!() };
-        Change::Upsert(Row { placement: Placement::Skipped(reason), ..row })
+    let skipped = |change: CloudChange, reason: SkipReason| {
+        let CloudChange::Present(row) = change else { unreachable!() };
+        CloudChange::Present(CloudItemState { placement: Placement::Skipped(reason), ..row })
     };
     write(
         &mut store,
@@ -1278,10 +1273,10 @@ fn list_in_full(store: &mut TreeStore, count: usize) -> Vec<std::time::Duration>
         }
     }
     let listing = store.item_store().begin_full_listing().unwrap().id;
-    let pages: Vec<&[Change]> = items.chunks(200).collect();
+    let pages: Vec<&[CloudChange]> = items.chunks(200).collect();
     let mut took = Vec::new();
     for (at, page) in pages.iter().enumerate() {
-        let link = if at + 1 == pages.len() { delta_link("link") } else { next_link("next") };
+        let link = if at + 1 == pages.len() { up_to_date("link") } else { next_link("next") };
         let began = std::time::Instant::now();
         store.item_store().write_listed_changes(listing, page, 0, &link).unwrap();
         took.push(began.elapsed());
@@ -1291,7 +1286,7 @@ fn list_in_full(store: &mut TreeStore, count: usize) -> Vec<std::time::Duration>
 
 /// A page of 200 changes over what [`list_in_full`] listed: a hundred files moved to
 /// another directory with another content, fifty gone, fifty new in a new directory.
-fn page_of_changes() -> Vec<Change> {
+fn page_of_changes() -> Vec<CloudChange> {
     let mut page = vec![directory("NEW", "R", "new")];
     page.extend((0..100).map(|n| file(&format!("F{}", n * 7 + 1), "D3", &format!("f{}", n * 7 + 1), "22")));
     page.extend((0..50).map(|n| gone(&format!("F{}", n * 7 + 2))));
@@ -1319,7 +1314,7 @@ fn a_page_costs_the_same_whatever_the_store_holds() {
         for store in [small, large] {
             let listing = store.item_store().begin_delta_listing().unwrap();
             let began = std::time::Instant::now();
-            store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &delta_link("link-2")).unwrap();
+            store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &up_to_date("link-2")).unwrap();
             took.push(began.elapsed());
         }
         println!("{what}: a page of {} changes took {:?} over 1 000 rows and {:?} over 100 000", page.len(), took[0], took[1]);

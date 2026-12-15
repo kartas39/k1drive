@@ -1,6 +1,7 @@
-//! What a write of an item carries: what the item must still be ([`WritePrecondition`]), where
-//! a content goes ([`UploadTarget`]) and the session it goes through ([`UploadSession`],
-//! [`UploadPartAnswer`]), and a move ([`ItemMove`]).
+//! What a write of an item carries: what the item must still be ([`WritePrecondition`]) for a
+//! write of which kind ([`WriteKind`]), where a content goes ([`UploadTarget`]) and the session
+//! it goes through ([`UploadSession`], [`UploadProgress`], [`UploadPartAnswer`]), and a move
+//! ([`ItemMove`]).
 //!
 //! **State owned:** none; values a step makes of its row and the implementation of an answer.
 //!
@@ -8,11 +9,20 @@
 
 use crate::cloud_item::{CloudItemId, CloudItemState, ContentTag, ItemTag};
 
+/// What a write changes, which says what of a [`WritePrecondition`] guards it: a content
+/// (an upload into an existing file), or the item itself (a move, a removal, a revision
+/// restored).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteKind {
+    Content,
+    Item,
+}
+
 /// What the item must still be for a write to be made, as the step's row knows it. An
 /// implementation enforces it in the request where the service can, and by reading the item
 /// just before the write where it cannot (`docs/design/cloud-services.md` §4); a write it
 /// does not hold for is [`CloudError::ItemChanged`](crate::cloud_error::CloudError::ItemChanged).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WritePrecondition {
     /// The item's tag the step was planned from.
     pub item_tag: Option<ItemTag>,
@@ -46,11 +56,19 @@ impl std::fmt::Debug for UploadSession {
     }
 }
 
+/// Where a session stands: the offset it expects next, and when it ends, where the service
+/// said it (Unix seconds).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UploadProgress {
+    pub next_offset: u64,
+    pub expires_at: Option<i64>,
+}
+
 /// What the service answered a part of an upload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UploadPartAnswer {
-    /// The session wants more, from this offset.
-    More { next_offset: u64 },
+    /// The session wants more.
+    More(UploadProgress),
     /// The content is whole: the item as the service has it now.
     Done(Box<CloudItemState>),
 }

@@ -44,7 +44,7 @@ pub(super) struct RequestsInFlight {
     /// that began after them.
     lost: Vec<CloudStep>,
     /// The listing, its page, and the count of confirmations when the page was fetched.
-    held_page: Option<(ListingId, Vec<Change>, u64)>,
+    held_page: Option<(ListingId, Vec<CloudChange>, u64)>,
     /// The items of the cloud a refused request named: the caller reads each again, and
     /// gives what it read with the next listing.
     read_again: Vec<String>,
@@ -211,16 +211,16 @@ impl World {
 
     /// Writes `page` of `listing`, fetched at the count `fetched_at`, and reads again from
     /// the cloud what it leaves, until nothing is left: the listing has then ended.
-    fn write_page(&mut self, listing: ListingId, mut page: Vec<Change>, mut fetched_at: u64) -> Result<(), Failure> {
+    fn write_page(&mut self, listing: ListingId, mut page: Vec<CloudChange>, mut fetched_at: u64) -> Result<(), Failure> {
         for _ in 0..10 {
-            let outcome = self.store.item_store().write_listed_changes(listing, &page, fetched_at, &ListingLink::DeltaLink("link".into())).map_err(|error| format!("a page is refused: {error}"))?;
-            let named: Vec<String> = page.iter().map(|change| if let Change::Delete(id) = change { format!("-{id}") } else { change.id().to_owned() }).collect();
+            let outcome = self.store.item_store().write_listed_changes(listing, &page, fetched_at, &ChangePageEnd::UpToDate("link".into())).map_err(|error| format!("a page is refused: {error}"))?;
+            let named: Vec<String> = page.iter().map(|change| if let CloudChange::Removed(id) = change { format!("-{}", id.as_str()) } else { change.item_id().as_str().to_owned() }).collect();
             self.tell(format!("a page fetched at {fetched_at} is written: {}; to read again: {:?}", named.join(" "), outcome.outdated_items.iter().map(|item| item.as_str()).collect::<Vec<_>>()));
             self.check_rules_of_rows(&format!("the page {page:?}, which answered {outcome:?}"))?;
             if let Some(refused) = outcome.changes.iter().find(|change| matches!(change, ListedChangeOutcome::Refused(_))) {
                 return Err(format!("a change of the page {page:?} is refused: {refused:?}"));
             }
-            if outcome.is_link_written() {
+            if outcome.is_cursor_written() {
                 return Ok(());
             }
             fetched_at = self.store.item_store().confirmation_count().unwrap();
@@ -239,7 +239,7 @@ impl World {
     /// The page a listing fetched now says: what the cloud changed since the one before, and
     /// what the caller read again — the items a refused request named, and a new item whose
     /// answer was slow.
-    fn fetch_page(&mut self) -> Vec<Change> {
+    fn fetch_page(&mut self) -> Vec<CloudChange> {
         let mut page = self.drive().fetch_changes();
         for item in std::mem::take(&mut self.requests.read_again) {
             let read = self.drive().read(&item);
@@ -288,7 +288,7 @@ impl World {
             // moves an item into it.
             CloudStep::SendDirectoryRemoval { item, .. } => {
                 let Some(directory) = binding(item).filter(|id| self.drive().items.contains_key(id)) else { return };
-                let moved = self.drive().items.iter().find(|(id, moved)| moved.parent == drive::ROOT_ID && **id != directory && moved.kind == Kind::File).map(|(id, moved)| (id.clone(), moved.clone()));
+                let moved = self.drive().items.iter().find(|(id, moved)| moved.parent == drive::ROOT_ID && **id != directory && moved.kind == CloudItemKind::File).map(|(id, moved)| (id.clone(), moved.clone()));
                 match moved.filter(|_| self.what_facts_are_drawn_with.below(2) == 0) {
                     Some((id, moved)) => {
                         if self.drive().put(&id, drive::DriveItem { parent: directory.clone(), ..moved }) {
@@ -296,7 +296,7 @@ impl World {
                         }
                     }
                     None => {
-                        let made = drive::DriveItem::new(&directory, &format!("made{number}"), Kind::File, Some((700 + number as u64, 9700)));
+                        let made = drive::DriveItem::new(&directory, &format!("made{number}"), CloudItemKind::File, Some((700 + number as u64, 9700)));
                         if self.drive().put(&format!("Y{number}"), made) {
                             self.changes.said.push(format!("OneDrive: makes Y{number} in {directory}, whose removal is on its way"));
                         }

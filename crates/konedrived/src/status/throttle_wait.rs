@@ -1,4 +1,4 @@
-//! The wait OneDrive asked an account for with a throttle (`429` or `503` and a
+//! The wait the cloud asked an account for with a throttle (`429` or `503` and a
 //! `Retry-After`), as whoever asks the cloud for content on behalf of a program sees it.
 //!
 //! **State owned:** none of its own. The seconds left are the transfer pool's, as it last
@@ -121,7 +121,7 @@ impl ThrottleWait {
             }
         });
         if is_first {
-            tracing::warn!("OneDrive asked to wait {seconds_left} s: {path} is not read from OneDrive until then, nor is any other file that is not on this computer");
+            tracing::warn!("the cloud asked to wait {seconds_left} s: {path} is not read from the cloud until then, nor is any other file that is not on this computer");
         }
         seconds_left > 0
     }

@@ -72,21 +72,21 @@ fn content_changed_here_is_sent() {
     for content in [written_here(), hashed_here("mine")] {
         let given = input(vec![with_content_here(synced_file(2, ROOT, "a.txt"), content)]);
         assert_eq!(answer(&given, 2), cloud_step(CloudStep::SendContent { item: versions(&given, 2) }));
-        assert_eq!(versions(&given, 2).cloud_item_tag.as_deref(), Some("e2"));
+        assert_eq!(versions(&given, 2).cloud_item_tag.as_ref().map(|tag| tag.as_str()), Some("e2"));
     }
 }
 
-/// Changed here, renamed in OneDrive: OneDrive's eTag moved and its content is the one
+/// Changed here, renamed in the cloud: the cloud's item tag moved and its content is the one
 /// agreed on. The
-/// content is sent with the fresh eTag, which is the row's; where OneDrive renamed the
+/// content is sent with the fresh item tag, which is the row's; where the cloud renamed the
 /// item, the folder follows first.
 #[test]
-fn content_changed_here_is_sent_with_the_etag_cloud_has_now() {
-    let mut etag_moved = with_content_here(synced_file(2, ROOT, "a.txt"), written_here());
-    etag_moved.cloud_item_tag = Some("e-fresh".to_owned());
-    let given = input(vec![etag_moved, moved_in_cloud(with_content_here(synced_file(3, ROOT, "b.txt"), written_here()), ROOT, "c.txt")]);
+fn content_changed_here_is_sent_with_the_item_tag_cloud_has_now() {
+    let mut item_tag_moved = with_content_here(synced_file(2, ROOT, "a.txt"), written_here());
+    item_tag_moved.cloud_item_tag = Some("e-fresh".into());
+    let given = input(vec![item_tag_moved, moved_in_cloud(with_content_here(synced_file(3, ROOT, "b.txt"), written_here()), ROOT, "c.txt")]);
     assert_eq!(answer(&given, 2), cloud_step(CloudStep::SendContent { item: versions(&given, 2) }));
-    assert_eq!(versions(&given, 2).cloud_item_tag.as_deref(), Some("e-fresh"));
+    assert_eq!(versions(&given, 2).cloud_item_tag.as_ref().map(|tag| tag.as_str()), Some("e-fresh"));
     assert_eq!(answer(&given, 3), folder_step(FolderStep::MoveItem { item: versions(&given, 3) }));
 }
 
@@ -156,19 +156,19 @@ fn content_changed_on_both_sides_with_no_hash_known_here_is_hashed_first() {
 /// cannot tell then, so no hash is asked and both are kept.
 #[test]
 fn content_changed_on_both_sides_where_cloud_gives_no_hash_keeps_both() {
-    let no_hash = ContentVersion::Hashed { size: 3, mtime: 300, mtime_nsec: 0, hash: None, ctag: Some("c-theirs".to_owned()) };
+    let no_hash = ContentVersion::Hashed { size: 3, mtime: 300, mtime_nsec: 0, hash: None, content_tag: Some("c-theirs".into()) };
     let given = input(vec![with_content_in_cloud(with_content_here(synced_file(2, ROOT, "a.txt"), written_here()), no_hash)]);
     assert_eq!(answer(&given, 2), row_step(RowStep::GiveUpBinding { item: versions(&given, 2) }));
 }
 
 // -- same on both sides, by the bytes
 
-/// OneDrive changed the cTag or the time of a content whose
+/// The cloud changed the content tag or the time of a content whose
 /// hash is the one agreed on. The bytes are the same, so no copy goes; the content versions
 /// are made one, or the row would be read as changed in the cloud for good.
 #[test]
 fn content_whose_bytes_are_the_same_and_whose_versions_are_not_one_agrees() {
-    let retagged = ContentVersion::Hashed { size: 3, mtime: 500, mtime_nsec: 0, hash: Some("h2".to_owned()), ctag: Some("c-retagged".to_owned()) };
+    let retagged = ContentVersion::Hashed { size: 3, mtime: 500, mtime_nsec: 0, hash: Some("h2".into()), content_tag: Some("c-retagged".into()) };
     let given = input(vec![with_content_in_cloud(on_disk(synced_file(2, ROOT, "a.txt")), retagged)]);
     assert_eq!(answer(&given, 2), row_step(RowStep::AgreeOnContent { item: versions(&given, 2) }));
 
@@ -185,7 +185,7 @@ fn content_whose_bytes_are_the_same_and_whose_versions_are_not_one_agrees() {
 #[test]
 fn a_clean_copy_whose_time_alone_is_not_clouds_is_left_as_it_is() {
     let touched = |mut file: Item| {
-        let with_time = ContentVersion::Hashed { size: 3, mtime: 5000, mtime_nsec: 7, hash: Some("h2".to_owned()), ctag: Some("c-h2".to_owned()) };
+        let with_time = ContentVersion::Hashed { size: 3, mtime: 5000, mtime_nsec: 7, hash: Some("h2".into()), content_tag: Some("c-h2".into()) };
         file.local.as_mut().unwrap().content = Some(with_time.clone());
         file.synced_content = Some(with_time);
         file
@@ -199,7 +199,7 @@ fn a_clean_copy_whose_time_alone_is_not_clouds_is_left_as_it_is() {
     }
     // Where more than the time differs, the versions are made one as before.
     let mut retagged = touched(on_disk(synced_file(2, ROOT, "a.txt")));
-    retagged.cloud.as_mut().unwrap().content = Some(ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some("h2".to_owned()), ctag: Some("c-retagged".to_owned()) });
+    retagged.cloud.as_mut().unwrap().content = Some(ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some("h2".into()), content_tag: Some("c-retagged".into()) });
     let given = input(vec![retagged]);
     assert_eq!(answer(&given, 2), row_step(RowStep::AgreeOnContent { item: versions(&given, 2) }));
 }

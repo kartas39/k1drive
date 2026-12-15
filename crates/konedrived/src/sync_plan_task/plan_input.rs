@@ -23,6 +23,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 
+use konedrive_cloud::{CloudDrive, NameRefusal};
 use konedrive_tree::{find_wait_end, CallerFacts, ContentVersion, Item, ItemCounts, ItemFacts, ItemMemory, ItemReader, ItemVersions, LocalItemId, CloudItemReference, PinnedFilesReading, Reason, SyncPlan, SyncPlanInput, TreeError, WaitReason};
 
 use super::local_step_tries::LocalStepTries;
@@ -130,12 +131,12 @@ pub(crate) struct PlannedRound {
 /// read, close and plan the rows (`konedrive_tree::plan_next_steps`), told what the daemon
 /// knows ([`gather_caller_facts`], [`describe_item`]), and counts, of the same reading, the
 /// folder's items and what is unsent ([`count_unsent_not_to_send`]). It must not await and
-/// reads nothing but the store.
-pub(crate) fn plan_round(items: &ItemReader<'_>, facts: &DaemonFacts) -> Result<PlannedRound, TreeError> {
+/// reads nothing but the store; `drive` is asked only which names it refuses.
+pub(crate) fn plan_round(items: &ItemReader<'_>, facts: &DaemonFacts, drive: &dyn CloudDrive) -> Result<PlannedRound, TreeError> {
     let local_step_tries = void_local_step_tries(items, &facts.local_step_tries)?;
     let caller_facts = gather_caller_facts(items, facts, &local_step_tries)?;
     let quiet_time = facts.settings.quiet_time;
-    let reading = konedrive_tree::plan_next_steps(items, &caller_facts, &|row| describe_item(row, quiet_time, facts.now))?;
+    let reading = konedrive_tree::plan_next_steps(items, &caller_facts, &|row| describe_item(row, quiet_time, facts.now, drive))?;
     let item_counts = items.count_items()?;
     let unsent_count = items.count_unsent()?.count;
     let unsent_not_to_send_count = count_unsent_not_to_send(&reading.input, &reading.plan, &reading.memories);
@@ -175,14 +176,14 @@ fn gather_caller_facts(items: &ItemReader<'_>, facts: &DaemonFacts, local_step_t
     })
 }
 
-/// What the daemon knows of `row`, a row the plan's reading gives: a name the cloud cannot
+/// What the daemon knows of `row`, a row the plan's reading gives: a name `drive` cannot
 /// hold ([`find_name_refusal`]); for an unsent content, when its quiet time ends
 /// ([`decide_quiet_until`]); and whether a program holds it open for writing, which the
 /// row itself says: it keeps the content from before its first writer until the last
 /// writer closed (`content_before_write`). Pure.
-fn describe_item(row: &Item, quiet_time: i64, now: i64) -> ItemFacts {
+fn describe_item(row: &Item, quiet_time: i64, now: i64, drive: &dyn CloudDrive) -> ItemFacts {
     let local = row.local.as_ref();
-    let name_refusal = local.and_then(|local| local.place.as_ref()).and_then(|place| find_name_refusal(&place.name));
+    let name_refusal = local.and_then(|local| local.place.as_ref()).and_then(|place| find_name_refusal(drive, &place.name));
     let quiet_until = local.and_then(|local| local.content.as_ref()).filter(|_| row.unsent_since.is_some()).and_then(|content| decide_quiet_until(content, quiet_time, now));
     ItemFacts { name_refusal, quiet_until, is_open_for_writing: row.content_before_write.is_some() }
 }
@@ -233,10 +234,16 @@ pub(crate) fn decide_quiet_until(content: &ContentVersion, quiet_time: i64, now:
     (until > now).then_some(until)
 }
 
-/// Why the cloud cannot hold `name`, when it cannot: `local::names::refused`
-/// (`docs/design/sync.md` §6.5).
-pub(crate) fn find_name_refusal(name: &OsStr) -> Option<Reason> {
-    crate::local::names::refused(name).map(|refused| refused.reason())
+/// Why `drive` cannot hold `name`, when it cannot (`CloudDrive::refuse_name`,
+/// `docs/design/sync.md` §6.5): the reason a row blocked for it holds, which the window and
+/// the CLI word.
+pub(crate) fn find_name_refusal(drive: &dyn CloudDrive, name: &OsStr) -> Option<Reason> {
+    drive.refuse_name(name).map(|refusal| match refusal {
+        NameRefusal::Characters => Reason::NameCharacters,
+        NameRefusal::Spaces => Reason::NameSpaces,
+        NameRefusal::Reserved => Reason::NameReserved,
+        NameRefusal::NotUtf8 => Reason::NameNotUtf8,
+    })
 }
 
 #[cfg(test)]

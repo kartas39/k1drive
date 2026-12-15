@@ -27,16 +27,16 @@ fn a_file_whose_size_or_time_is_not_the_rows_has_its_content_changed_here() {
 }
 
 #[test]
-fn a_clean_copy_marked_with_another_ctag_than_its_rows_is_changed_and_one_with_no_ctag_mark_is_told_by_size_and_time() {
+fn a_clean_copy_marked_with_another_content_tag_than_its_rows_is_changed_and_one_with_no_content_tag_mark_is_told_by_size_and_time() {
     let mut f = folder_of_each();
     // An older copy of the same size and time, put back from a backup with its marks.
-    xattr::set(f.disk("docs/a.txt"), konedrive_fs::placeholder::XATTR_CTAG, b"c-older").unwrap();
+    xattr::set(f.disk("docs/a.txt"), konedrive_fs::placeholder::XATTR_CONTENT_TAG, b"c-older").unwrap();
     assert_eq!(found(&f.check()), [(DiskFinding::NothingChanged, 5), (DiskFinding::ContentChanged, 1)]);
     f.assert_settled();
 
-    // A copy that landed before copies carried a cTag.
+    // A copy that landed before copies carried a content tag.
     let mut f = folder_of_each();
-    xattr::remove(f.disk("docs/a.txt"), konedrive_fs::placeholder::XATTR_CTAG).unwrap();
+    xattr::remove(f.disk("docs/a.txt"), konedrive_fs::placeholder::XATTR_CONTENT_TAG).unwrap();
     assert_eq!(found(&f.check()), [(DiskFinding::NothingChanged, 6)]);
 }
 
@@ -275,7 +275,7 @@ fn an_entry_that_carries_the_mark_of_an_item_that_has_a_row_is_a_new_item_and_th
         assert_eq!(f.row(made).unwrap().cloud_item, None, "{made}");
         assert_eq!(f.mark_of(made), None, "{made}");
     }
-    assert_eq!(f.copy_marks_of("a-copy.txt"), (false, None), "the state and the cTag go with the id");
+    assert_eq!(f.copy_marks_of("a-copy.txt"), (false, None), "the state and the content tag go with the id");
     assert_eq!((f.mark_of("docs/a.txt").as_deref(), f.copy_marks_of("docs/a.txt")), (Some("A"), (true, Some("c-A".to_owned()))), "the item's own entry keeps its marks");
     assert_no_item_of_cloud_is_removed_or_moved(&before, &f.rows());
     f.assert_settled();

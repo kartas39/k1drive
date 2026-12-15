@@ -96,7 +96,7 @@ fn has_step_towards_cloud(steps: &[RunningStep]) -> bool {
 /// switch goes on with a warning and answers [`StepsTowardsCloud::StillRunning`].
 /// Sending is held by then, so a step that still runs starts nothing new — an upload
 /// stops after its fragment — but a request of it that hangs may still be sent again by
-/// the Graph client. Whether the account gives its token up all the same is the
+/// the drive's client. Whether the account gives its token up all the same is the
 /// caller's: a request sent under a token that cannot write is refused, and that
 /// refusal is kept.
 pub(crate) async fn switch_to_read_only(mount: &ItemMount, sending_holds: &SendingHolds, running_steps: &RunningSteps, restore_requests: &RestoreRequests) -> Result<StepsTowardsCloud, String> {
@@ -107,7 +107,7 @@ pub(crate) async fn switch_to_read_only(mount: &ItemMount, sending_holds: &Sendi
     let mut steps = StepsTowardsCloud::Ended;
     while has_step_towards_cloud(&running_steps.list_steps()) || restore_requests.has_request_in_flight() {
         if waited_since.elapsed() >= RUNNING_STEPS_WAITED_FOR {
-            tracing::warn!("a step towards OneDrive still runs {} s after the folder was switched to read-only; the switch goes on", RUNNING_STEPS_WAITED_FOR.as_secs());
+            tracing::warn!("a step towards the cloud still runs {} s after the folder was switched to read-only; the switch goes on", RUNNING_STEPS_WAITED_FOR.as_secs());
             steps = StepsTowardsCloud::StillRunning;
             break;
         }

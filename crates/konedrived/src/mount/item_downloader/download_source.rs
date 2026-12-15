@@ -45,7 +45,7 @@
 //! which ends the download at once (`guards::open`). A stream that was handed on is read
 //! to its end.
 //!
-//! **What is not proven here:** a content the row tells by neither hash nor cTag, and a
+//! **What is not proven here:** a content the row tells by neither hash nor content tag, and a
 //! source that says no version, are told by the size alone; and the bytes below the mark
 //! are not yet held against the hash — the download does that at its end.
 
@@ -182,7 +182,7 @@ impl ContentSource for DownloadSource<'_> {
             biased;
             left = wait_for_throttle_refusal(self.download_states, self.run, &self.throttle_wait) => {
                 crate::panic::lock(&self.refusals).insert(end, DownloadRefusal::Throttled { retry_after: Some(left) });
-                return Err(SourceError::Throttled { detail: format!("OneDrive asked to wait: {} s are left", left.as_secs()), retry_after: Some(left) });
+                return Err(SourceError::Throttled { detail: format!("the cloud asked to wait: {} s are left", left.as_secs()), retry_after: Some(left) });
             }
             answered = self.inner.fetch(item_id, from, end) => answered,
         };
@@ -197,7 +197,7 @@ impl ContentSource for DownloadSource<'_> {
         match decide_answer_use(&self.asked, fetched.size, fetched.version.as_ref(), fetched.served_from, from, end) {
             AnswerUse::AnotherContent => {
                 // The download ends at once.
-                let error = SourceError::AnotherContent(format!("{item_id} is of another content in OneDrive than the one that was asked for"));
+                let error = SourceError::AnotherContent(format!("{item_id} is of another content in the cloud than the one that was asked for"));
                 crate::panic::lock(&self.refusals).insert(end, decide_refusal(&error));
                 return Err(error);
             }
@@ -223,5 +223,13 @@ impl ContentSource for DownloadSource<'_> {
         // nothing of what the download does not trust.
         self.written_up_to.store(0, Ordering::SeqCst);
         self.inner.reject_written();
+    }
+
+    fn content_hasher(&self) -> Box<dyn konedrive_cloud::ContentHasher> {
+        self.inner.content_hasher()
+    }
+
+    fn content_hasher_at(&self, offset: u64) -> Option<Box<dyn konedrive_cloud::ContentHasher>> {
+        self.inner.content_hasher_at(offset)
     }
 }

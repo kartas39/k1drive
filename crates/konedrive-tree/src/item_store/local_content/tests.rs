@@ -67,7 +67,7 @@ fn a_time_set_on_a_clean_copy_leaves_the_file_synced() {
         store.item_store().set_local_modified_time(file, 5000, 7).unwrap();
 
         let after = row(&mut store, file);
-        let with_time = ContentVersion::Hashed { size: 3, mtime: 5000, mtime_nsec: 7, hash: Some("h1".into()), ctag: Some("c-h1".into()) };
+        let with_time = ContentVersion::Hashed { size: 3, mtime: 5000, mtime_nsec: 7, hash: Some("h1".into()), content_tag: Some("c-h1".into()) };
         assert_eq!(local_content(&after), Some(with_time.clone()), "the same content, told as before, with the time set");
         assert_eq!(after.synced_content, Some(with_time), "what was agreed on has the time too: the copy stays clean");
         assert_eq!(after.unsent_since, None, "nothing is unsent");

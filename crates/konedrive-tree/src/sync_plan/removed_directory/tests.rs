@@ -66,7 +66,7 @@ fn an_item_below_a_removed_directory_is_told_by_its_row_and_by_whether_it_is_hel
     let (shown, removed, never_shown) = (synced_file(3, id(2), "a"), removed_here(synced_file(3, id(2), "a")), listed(3, ItemKind::File, id(2), "a"));
     let content_alone = Item { synced_place: None, ..removed.clone() };
     let changed = with_content_in_cloud(removed.clone(), hashed("theirs"));
-    let retimed = with_content_in_cloud(removed.clone(), crate::model::ContentVersion::Hashed { size: 3, mtime: 900, mtime_nsec: 0, hash: Some("h3".to_owned()), ctag: Some("c-h3".to_owned()) });
+    let retimed = with_content_in_cloud(removed.clone(), crate::model::ContentVersion::Hashed { size: 3, mtime: 900, mtime_nsec: 0, hash: Some("h3".into()), content_tag: Some("c-h3".into()) });
     let moved_into_it = moved_in_cloud(removed_here(synced_file(3, id(1), "a")), id(2), "a");
     let removed_directory = removed_here(synced_directory(3, id(2), "e"));
     for (what, row, is_held_back, is) in [

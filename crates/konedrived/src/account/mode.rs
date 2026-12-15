@@ -7,7 +7,7 @@ impl AccountService {
     ///
     /// - **To read-write**: any account may be, whatever its drive: it is the user's choice.
     ///   Refused `NotSignedIn` unless the account is signed
-    ///   in, and `Failed` when it has no drive recorded and Graph does not say now which one
+    ///   in, and `Failed` when it has no drive recorded and the service does not say now which one
     ///   it is. Nothing is written yet: a sign-in asking for `Files.ReadWrite` begins, and only
     ///   when its token response grants that — for this account's own drive —
     ///   are the refresh token stored and `mode = "read-write"` written; the
@@ -149,7 +149,7 @@ impl AccountService {
         if !grants_writes(&granted) {
             return self.abort_read_write(generation, ReadWriteFailure::NotGranted { granted }, browser).await;
         }
-        let SignedIn { tokens, refresh_token, identity } = match attempt::confirm(tokens, self.graph()).await {
+        let SignedIn { tokens, refresh_token, identity } = match attempt::confirm(tokens, self.service, &self.endpoints, &self.http).await {
             Ok(signed_in) => signed_in,
             Err(failure) => {
                 let failure = match failure {
@@ -456,17 +456,17 @@ impl AccountService {
             Err(e) => return Err(ModeError::Failed(e.to_string())),
         };
         let live = self
-            .graph()
-            .drive(&token)
+            .drive_of_token(&token)
+            .read_drive_id()
             .await
-            .map_err(|e| ModeError::Failed(format!("cannot check which drive the token reaches: {e}")))?
-            .id;
-        self.record_live_drive(&live);
+            .map_err(|e| ModeError::Failed(format!("cannot check which drive the token reaches: {e}")))?;
+        self.record_live_drive(live.as_str());
         if drive != live {
             self.recompute_mode();
             return Err(ModeError::WritesNotAllowed(format!(
                 "the account's token reaches drive {live}, not drive {drive}, which config.toml records \
                  and write_test_drive_ids lists; it is not handed out, and the account runs read-only",
+                live = live.as_str(),
                 drive = drive.as_str()
             )));
         }

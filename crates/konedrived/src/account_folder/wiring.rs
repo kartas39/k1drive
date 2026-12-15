@@ -7,14 +7,15 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use konedrive_onedrive::drive::DriveClient;
+use konedrive_cloud::CloudDrive;
 
 use super::registry::Registry;
 use crate::account::FolderAccount;
 use crate::conditions::running::{Clock, SystemClock};
 use crate::config::ConfigStore;
 use crate::desktop::baloo::Baloo;
-use crate::content_source::graph_source::GraphSource;
+use crate::cloud_service::DriveConnection;
+use crate::content_source::cloud_source::CloudSource;
 use crate::content_source::source::ContentSource;
 use crate::listing::listing_poller::Schedule;
 
@@ -40,11 +41,11 @@ pub struct Persist {
     pub record: std::path::PathBuf,
 }
 
-/// The drive a folder registered while signed in shows, and where the daemon keeps what it
-/// knows of it.
+/// The drive a folder registered while signed in shows, as the folder opens it, and where
+/// the daemon keeps what it knows of it.
 #[derive(Clone)]
 pub struct Cloud {
-    pub(crate) drive: DriveClient,
+    pub(crate) connection: DriveConnection,
     pub(crate) paths: SyncPaths,
 }
 
@@ -69,15 +70,15 @@ impl Default for Transfers {
 /// Where a folder's files are filled from.
 pub(crate) trait Sources: Send + Sync {
     /// The source of a folder that shows `drive`.
-    fn cloud(&self, drive: &DriveClient) -> Arc<dyn ContentSource>;
+    fn cloud(&self, drive: &Arc<dyn CloudDrive>) -> Arc<dyn ContentSource>;
 }
 
-/// The daemon's source: Graph.
+/// The daemon's source: the drive itself.
 pub(crate) struct RealSources;
 
 impl Sources for RealSources {
-    fn cloud(&self, drive: &DriveClient) -> Arc<dyn ContentSource> {
-        Arc::new(GraphSource::new(drive.clone()))
+    fn cloud(&self, drive: &Arc<dyn CloudDrive>) -> Arc<dyn ContentSource> {
+        Arc::new(CloudSource::new(Arc::clone(drive)))
     }
 }
 
@@ -109,7 +110,7 @@ pub struct Wiring {
 }
 
 impl Wiring {
-    /// The wiring of the daemon for what has only one real answer: Graph as the source,
+    /// The wiring of the daemon for what has only one real answer: the drive as the source,
     /// the system's clock, the default schedule
     /// and transfer limits, and no Baloo. The caller sets what its account has.
     pub fn new(registry: Arc<Registry>, account: Arc<dyn FolderAccount>, persist: Persist) -> Self {

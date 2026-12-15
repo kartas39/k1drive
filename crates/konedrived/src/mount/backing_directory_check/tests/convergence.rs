@@ -27,7 +27,7 @@
 //! move (also over a file), remove, copy with the marks (`cp -a`, of a file and of a
 //! directory), a second name of a file (`ln`), a copy of a file of the cloud put back with
 //! its marks — the content agreed on, or an older one of the same size and time, which
-//! only its cTag mark tells —, a file or a directory at the name of a file that is not
+//! only its content tag mark tells —, a file or a directory at the name of a file that is not
 //! downloaded. One round in four begins with a check that cannot read a directory chosen
 //! at random: the rows in it and below it are as they were. Between the rounds the rows are
 //! changed as a daemon would: an item of the user's own is sent and agreed on, and a file
@@ -226,7 +226,7 @@ impl World {
                 self.f.write(&at, &bytes);
                 self.f.mark_copy(&at, &id);
                 if is_older {
-                    xattr::set(self.f.disk(&at), konedrive_fs::placeholder::XATTR_CTAG, b"c-older").unwrap();
+                    xattr::set(self.f.disk(&at), konedrive_fs::placeholder::XATTR_CONTENT_TAG, b"c-older").unwrap();
                 }
                 // The time of the copy it was: a row that knows a content knows this time.
                 let mtime = content(&row).map(|content| content.mtime().0);

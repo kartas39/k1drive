@@ -106,7 +106,7 @@ impl SyncTasks {
 /// in their order, no hold set from an older snapshot outlives a newer one.
 pub(crate) async fn release_after_sign_in(store: &Store, sending_holds: &SendingHolds, poll: &ListingPollHandle) {
     if let Err(error) = store.call(|store| store.step_memory().forget_refusals_for(&Reason::Forbidden)).await {
-        tracing::warn!("cannot forget what OneDrive refused as not allowed: {error}");
+        tracing::warn!("cannot forget what the cloud refused as not allowed: {error}");
     }
     if let Err(error) = store.call(|store| store.step_memory().clear_next_tries()).await {
         tracing::warn!("cannot make the next tries due: {error}");

@@ -24,6 +24,7 @@ testing = []
 [dependencies]
 anyhow.workspace = true
 async-trait.workspace = true
+bytes.workspace = true
 dirs.workspace = true
 futures-util.workspace = true
 # The folder as a FUSE mount (`src/mount/`); `vendor/fuser` through the workspace's patch.

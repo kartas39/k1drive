@@ -26,9 +26,9 @@
 //! keeps both busy until then.
 //!
 //! **What is on record.** Every request of one answer: a directory made, a move, a
-//! removal, and an empty file sent (`upload_empty`). An upload through a session writes
+//! removal, and an empty file sent (`send_empty_file`). An upload through a session writes
 //! none: its record is the opening and the session the step memory keeps, and an answer
-//! lost to the opening or to a fragment, the last too, is `Transient` at once
+//! lost to the opening or to a part, the last too, is `Transient` at once
 //! (`content_upload`); the file and the directory it is sent into are then not busy, and
 //! nothing is lost by that: a file removed here meanwhile may come back once from
 //! the cloud, and a removal of the directory takes only the upload's own file.
@@ -47,36 +47,35 @@
 // test: a_file_of_the_name_is_the_steps_own_only_with_the_hash_sent_unbound_and_no_sessions_empty_file
 // test: a_request_about_an_item_is_told_by_what_the_item_is_now
 // test: an_item_that_went_through_and_cannot_be_read_as_one_is_the_failure
-// test: a_failed_read_is_certain_by_its_status
+// test: a_failed_read_is_certain_when_the_cloud_answered_so
 // test: the_request_of_a_record_is_the_request_that_was_sent
 
 use std::ffi::{OsStr, OsString};
 use std::sync::Arc;
 
-use konedrive_onedrive::drive::{DriveError, DriveItem};
 use konedrive_cloud::transfer_pool::Class;
-use konedrive_onedrive::quickxor::QuickXor;
-use konedrive_tree::{ConfirmedItem, DriveId, ItemKind, ItemPlace, ItemVersions, CloudItemId, CloudItemReference, RecordedRequest, RequestRecord, StepCommitOutcome, TreeError, TreeStore};
+use konedrive_cloud::{CloudDrive, CloudError, CloudItemKind, CloudItemState, WriteKind};
+use konedrive_tree::{ConfirmedItem, ContentHash, DriveId, ItemKind, ItemPlace, ItemVersions, CloudItemReference, RecordedRequest, RequestRecord, StepCommitOutcome, TreeError, TreeStore};
 
-use super::confirmed_item::{decide_content_guard, decide_guard, to_confirmed_item, to_graph_name, RequestGuard};
-use super::graph_refusal::decide_read_refusal;
-use super::GraphAccess;
+use super::confirmed_item::{decide_precondition, holds_content, to_confirmed_item, to_sent_name};
+use super::cloud_refusal::decide_read_refusal;
+use super::CloudAccess;
 use crate::sync_parts::step_outcome::{StepFailure, StepOutcome, StepRefusal};
 
 /// A request that changes the cloud, by what it asked: what is compared with the cloud to
 /// tell whether it went through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SentRequest<'a> {
-    /// A directory made in `parent` under `name`. Read: `child` of that place.
+    /// A directory made in `parent` under `name`. Read: `read_child` of that place.
     MakeDirectory { parent: &'a CloudItemReference, name: &'a OsStr },
     /// A file with the content of `sent_hash` made in `parent` under `name`. Read:
-    /// `child` of that place.
-    SendNewFile { parent: &'a CloudItemReference, name: &'a OsStr, sent_hash: &'a str },
-    /// The content of `sent_hash` sent into the item. Read: `item`.
-    SendContent { sent_hash: &'a str },
-    /// The item sent into `parent` under `name`. Read: `item`.
+    /// `read_child` of that place.
+    SendNewFile { parent: &'a CloudItemReference, name: &'a OsStr, sent_hash: &'a ContentHash },
+    /// The content of `sent_hash` sent into the item. Read: `read_item`.
+    SendContent { sent_hash: &'a ContentHash },
+    /// The item sent into `parent` under `name`. Read: `read_item`.
     SendMove { parent: &'a CloudItemReference, name: &'a OsStr },
-    /// The removal of the item, a file or a directory. Read: `item`.
+    /// The removal of the item, a file or a directory. Read: `read_item`.
     SendRemoval,
 }
 
@@ -99,12 +98,10 @@ pub(crate) enum LostAnswerFate {
     /// The cloud has what the request asked: the item as it is now, for the step's commit;
     /// none for a removal, whose item is gone.
     WentThrough(Option<ConfirmedItem>),
-    /// The cloud has the item as the step was planned from it — what the request was
-    /// guarded with: the cTag of the content for a content sent
-    /// (`confirmed_item::decide_content_guard`), else the eTag planned from, or, for an
-    /// item guarded by the cTag of its synced content, that cTag
-    /// (`confirmed_item::decide_guard`) —, or
-    /// nothing at the place a new item was sent to: the request changed nothing.
+    /// The cloud has the item as the step was planned from it — it meets the precondition
+    /// the request was guarded with (`confirmed_item::decide_precondition`,
+    /// `CloudDrive::meets_precondition`) —, or nothing at the place a new item was sent to:
+    /// the request changed nothing.
     DidNotGoThrough,
     /// The cloud has the item neither as planned nor as asked, or does not have an item
     /// that was to be moved or filled: another change, which a listing brings.
@@ -117,7 +114,7 @@ pub(crate) enum LostAnswerFate {
 /// What the cloud has where a request names, with what the store says of it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct FoundItem {
-    pub(crate) item: DriveItem,
+    pub(crate) item: CloudItemState,
     /// Whether a row is bound to it: a listing told of it already.
     pub(crate) is_bound: bool,
     /// Whether it is an empty file at a place where the step memory names an upload
@@ -130,12 +127,13 @@ pub(crate) struct FoundItem {
 /// What a read of the cloud that gave no fate leaves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum FailedRead {
-    /// Nothing certain was answered — the network, a 408, a throttle, a 5xx, a sign-out,
-    /// a token Graph rejects (a 401), the store —: asked again later, the read may say what became of the request.
+    /// Nothing certain was answered — the network, a timeout, a throttle, a fault of the
+    /// service, a sign-out, a token the service rejects, the store —: asked again later,
+    /// the read may say what became of the request.
     NothingCertain(StepOutcome),
-    /// The cloud answered for certain, and not with the item nor with "nothing is there":
-    /// any other 4xx (a 403, a 400), an item that cannot be read as
-    /// one, a request that names nothing to read. Asked again it answers the same: what
+    /// The cloud answered for certain, and not with the item nor with "nothing is there"
+    /// (`CloudError::Failed`), an item that cannot be read as one, a request that names
+    /// nothing to read. Asked again it answers the same: what
     /// became of the request is not learnt by reading, and a listing is what is left.
     RefusedForCertain(StepOutcome),
 }
@@ -149,12 +147,11 @@ impl FailedRead {
     }
 }
 
-/// What a read that failed with `error` leaves: certain when OneDrive answered with a 4xx
-/// other than a 401, a 408 or a 429 (`DriveError::status`). A 401 is trouble of the
-/// sign-in — a token Graph rejects again after a renewal —, which passes, and says nothing
-/// of the item. Pure.
-fn decide_failed_read(error: DriveError) -> FailedRead {
-    let is_certain = error.status().is_some_and(|status| status.is_client_error() && !matches!(status.code(), 401 | 408 | 429));
+/// What a read that failed with `error` leaves: certain when the cloud answered so
+/// (`CloudError::Failed`). Trouble of the sign-in passes, and says nothing of the item.
+/// Pure.
+fn decide_failed_read(error: CloudError) -> FailedRead {
+    let is_certain = matches!(error, CloudError::Failed(_));
     let outcome = StepOutcome::Refused(decide_read_refusal(error));
     match is_certain {
         true => FailedRead::RefusedForCertain(outcome),
@@ -162,33 +159,26 @@ fn decide_failed_read(error: DriveError) -> FailedRead {
     }
 }
 
-/// Whether `found` is the item as the step was planned from it: it has what the request
-/// was guarded with (`guard`). Never for an item with no guard.
-fn is_as_planned(guard: Option<RequestGuard>, found: &DriveItem) -> bool {
-    guard.is_some_and(|guard| guard.matches(found))
-}
-
-/// Whether `found` holds the content of `sent_hash`; an empty file with no hash holds the
-/// empty content.
-fn has_sent_content(found: &DriveItem, sent_hash: &str) -> bool {
-    found.file.is_some() && (found.quick_xor_hash() == Some(sent_hash) || (found.quick_xor_hash().is_none() && found.size == Some(0) && sent_hash == QuickXor::new().finish_base64()))
-}
-
 /// What became of `request` about `item`, from what the cloud has now at the place the
 /// request names (`found`: the item read, none when the cloud has none there) and what the
 /// store says of what was found. Pure. A new item is the step's own only when no row
 /// is bound to it, a file only when it is not the empty file of an upload session of this
-/// folder besides, and a directory only when it is empty besides (`DriveItem::folder`'s
-/// `childCount` is 0; a count that is not given counts as not empty): the step's own
+/// folder besides, and a directory only when it is empty besides (`child_count` is 0; a
+/// count that is not given counts as not empty): the step's own
 /// request made an empty directory, and one with something in it is another client's of
 /// the same name that no listing brought yet, whose content no row knows — adopted, an
 /// unguarded removal would take it. Such a directory is `NameHeld`, and the plan merges
 /// the two rows once a listing brought it with what is in it. A move went through when the item is in `parent` under `name` as
-/// Graph spells both; a content when the item's hash is `sent_hash`. An answer that
+/// the cloud spells both; a content when the item holds `sent_hash`
+/// (`confirmed_item::holds_content`). Whether the item is as planned, and the hash of an
+/// empty content, are the drive's to say (`CloudDrive::meets_precondition`,
+/// `CloudDrive::content_hasher`), which is not asked over the network. An answer that
 /// cannot be read as an item (`confirmed_item::to_confirmed_item`) is the failure.
-pub fn decide_lost_answer_fate(request: &SentRequest<'_>, item: &ItemVersions, found: Option<&FoundItem>, drive_id: &DriveId) -> Result<LostAnswerFate, StepFailure> {
-    let went_through = |found: &DriveItem| Ok(LostAnswerFate::WentThrough(Some(to_confirmed_item(found, drive_id)?)));
-    let name_held = |found: &DriveItem, sent_name: &OsStr| LostAnswerFate::NameHeld { holder_name: found.name.clone().map_or_else(|| sent_name.to_owned(), OsString::from) };
+pub(crate) fn decide_lost_answer_fate(request: &SentRequest<'_>, item: &ItemVersions, found: Option<&FoundItem>, drive_id: &DriveId, drive: &dyn CloudDrive) -> Result<LostAnswerFate, StepFailure> {
+    let empty_hash = drive.content_hasher().finish();
+    let went_through = |found: &CloudItemState| Ok(LostAnswerFate::WentThrough(Some(to_confirmed_item(found, drive_id)?)));
+    let name_held = |found: &CloudItemState, sent_name: &OsStr| LostAnswerFate::NameHeld { holder_name: if found.name.is_empty() { sent_name.to_owned() } else { OsString::from(&found.name) } };
+    let has_sent_content = |found: &CloudItemState, sent_hash: &ContentHash| holds_content(found, sent_hash, &empty_hash);
     let Some(FoundItem { item: found, is_bound, is_held_by_upload_session }) = found else {
         return Ok(match request {
             SentRequest::MakeDirectory { .. } | SentRequest::SendNewFile { .. } => LostAnswerFate::DidNotGoThrough,
@@ -198,7 +188,7 @@ pub fn decide_lost_answer_fate(request: &SentRequest<'_>, item: &ItemVersions, f
     };
     match request {
         SentRequest::MakeDirectory { name, .. } => {
-            let is_empty_directory = found.folder.as_ref().and_then(|folder| folder.get("childCount")).and_then(serde_json::Value::as_u64) == Some(0);
+            let is_empty_directory = found.kind == CloudItemKind::Directory && found.child_count == Some(0);
             match is_empty_directory && !is_bound {
                 true => went_through(found),
                 false => Ok(name_held(found, name)),
@@ -209,15 +199,17 @@ pub fn decide_lost_answer_fate(request: &SentRequest<'_>, item: &ItemVersions, f
             false => Ok(name_held(found, name)),
         },
         SentRequest::SendContent { sent_hash } if has_sent_content(found, sent_hash) => went_through(found),
-        SentRequest::SendMove { parent, name } if found.parent_reference.as_ref().and_then(|at| at.id.as_deref()).is_some_and(|id| id.eq_ignore_ascii_case(parent.item_id.as_str())) && found.name.as_deref().map(OsStr::new) == Some(*name) => {
+        SentRequest::SendMove { parent, name } if found.parent.as_ref().is_some_and(|at| at.item_id.as_str().eq_ignore_ascii_case(parent.item_id.as_str())) && OsStr::new(&found.name) == *name => {
             went_through(found)
         }
         SentRequest::SendContent { .. } | SentRequest::SendMove { .. } | SentRequest::SendRemoval => {
-            let guard = match request {
-                SentRequest::SendContent { .. } => decide_content_guard(item),
-                _ => decide_guard(item),
+            let kind = match request {
+                SentRequest::SendContent { .. } => WriteKind::Content,
+                _ => WriteKind::Item,
             };
-            match is_as_planned(guard, found) {
+            // Never as planned for an item with nothing to be guarded by.
+            let is_as_planned = decide_precondition(item, kind).is_some_and(|precondition| drive.meets_precondition(found, &precondition, kind));
+            match is_as_planned {
                 true => Ok(LostAnswerFate::DidNotGoThrough),
                 false => Ok(LostAnswerFate::ItemChanged),
             }
@@ -252,53 +244,53 @@ fn commit_settled_request(store: &mut TreeStore, record: &RequestRecord, version
 /// What reads the cloud for what became of a step's request.
 #[derive(Clone)]
 pub(crate) struct LostAnswers {
-    graph: GraphAccess,
+    cloud: CloudAccess,
     /// Held across the commit of a record whose request went through, and nothing else.
     tree_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl LostAnswers {
     /// Made by the folder's start, with the folder's tree lock.
-    pub fn new(graph: GraphAccess, tree_lock: Arc<tokio::sync::Mutex<()>>) -> Self {
-        Self { graph, tree_lock }
+    pub fn new(cloud: CloudAccess, tree_lock: Arc<tokio::sync::Mutex<()>>) -> Self {
+        Self { cloud, tree_lock }
     }
 
     /// What the cloud has now where `request` names: one read, with a `Class::Metadata`
     /// slot of the pool for itself. `Ok(None)` when nothing is there.
-    async fn read_requested_item(&self, item: &ItemVersions, request: &SentRequest<'_>) -> Result<Option<DriveItem>, FailedRead> {
-        let drive = &self.graph.drive;
-        let _slot = drive.pool().acquire(Class::Metadata).await;
+    async fn read_requested_item(&self, item: &ItemVersions, request: &SentRequest<'_>) -> Result<Option<CloudItemState>, FailedRead> {
+        let drive = &self.cloud.drive;
+        let _slot = self.cloud.pool.acquire(Class::Metadata).await;
         let read = match request {
             SentRequest::MakeDirectory { parent, name } | SentRequest::SendNewFile { parent, name, .. } => {
-                let name = to_graph_name(name).map_err(|refusal| FailedRead::RefusedForCertain(StepOutcome::Refused(refusal)))?;
-                drive.child(parent.item_id.as_str(), name).await
+                let name = to_sent_name(name).map_err(|refusal| FailedRead::RefusedForCertain(StepOutcome::Refused(refusal)))?;
+                drive.read_child(&parent.item_id, name).await
             }
             SentRequest::SendContent { .. } | SentRequest::SendMove { .. } | SentRequest::SendRemoval => {
                 let Some(cloud_item) = &item.cloud_item else {
-                    return Err(FailedRead::RefusedForCertain(StepOutcome::Failed(StepFailure::AnswerUnreadable { detail: format!("item {} has no item of OneDrive to read", item.local_item_id) })));
+                    return Err(FailedRead::RefusedForCertain(StepOutcome::Failed(StepFailure::AnswerUnreadable { detail: format!("item {} has no item of the cloud to read", item.local_item_id) })));
                 };
-                drive.item(cloud_item.item_id.as_str()).await
+                match drive.read_item(&cloud_item.item_id).await {
+                    Ok(found) => Ok(Some(found)),
+                    Err(CloudError::NotFound) => Ok(None),
+                    Err(error) => Err(error),
+                }
             }
         };
-        match read {
-            Ok(found) => Ok(Some(found)),
-            Err(DriveError::NotFound) => Ok(None),
-            Err(error) => Err(decide_failed_read(error)),
-        }
+        read.map_err(decide_failed_read)
     }
 
     /// What the store says of `found`, read for `request` about `item`: whether a row is
     /// bound to it, and, for an empty file found where a new file was sent, whether the
     /// step memory names an upload session or an opening at that place.
-    async fn describe_found_item(&self, item: &ItemVersions, request: &SentRequest<'_>, found: DriveItem) -> Result<FoundItem, TreeError> {
-        let reference = CloudItemReference { drive_id: self.graph.drive_id.clone(), item_id: CloudItemId::new(found.id.clone()) };
+    async fn describe_found_item(&self, item: &ItemVersions, request: &SentRequest<'_>, found: CloudItemState) -> Result<FoundItem, TreeError> {
+        let reference = CloudItemReference { drive_id: self.cloud.drive_id.clone(), item_id: found.item.item_id.clone() };
         let local_directory = item.local.as_ref().and_then(|local| local.place.as_ref()).map(|place| place.parent_local_item_id);
         let empty_file_place = match (request, local_directory) {
-            (SentRequest::SendNewFile { name, .. }, Some(parent_local_item_id)) if found.size == Some(0) => Some(ItemPlace { parent_local_item_id, name: (*name).to_owned() }),
+            (SentRequest::SendNewFile { name, .. }, Some(parent_local_item_id)) if found.content.as_ref().is_some_and(|content| content.size == 0) => Some(ItemPlace { parent_local_item_id, name: (*name).to_owned() }),
             _ => None,
         };
         let (is_bound, is_held_by_upload_session) = self
-            .graph
+            .cloud
             .store
             .read_items(move |items| {
                 let is_held = match &empty_file_place {
@@ -311,26 +303,26 @@ impl LostAnswers {
         Ok(FoundItem { item: found, is_bound, is_held_by_upload_session })
     }
 
-    /// What became of `request`, by ONE read of the cloud (`item`, or `child`, as the case
-    /// of [`SentRequest`] says), what the store says
+    /// What became of `request`, by ONE read of the cloud (`read_item`, or `read_child`, as
+    /// the case of [`SentRequest`] says), what the store says
     /// of what was found (`ItemReader::find_bound_item`; the sessions and openings at the
     /// place of an empty file), and
-    /// [`decide_lost_answer_fate`]. `DriveError::NotFound` is no failed read: it is
-    /// `found: None`. Any other `DriveError` is a [`FailedRead`], its outcome read through
-    /// `WriteError::from` (`graph_refusal::decide_read_refusal`: a lost answer of a read
-    /// is `StepRefusal::Transient`), and certain or not by its status. Each read takes a
+    /// [`decide_lost_answer_fate`]. Nothing there is no failed read: it is
+    /// `found: None`. Any other `CloudError` is a [`FailedRead`], its outcome read by
+    /// `cloud_refusal::decide_read_refusal` (a lost answer of a read is
+    /// `StepRefusal::Transient`), and certain or not as the cloud answered. Each read takes a
     /// `Class::Metadata` slot of the pool for itself and lets it go with its answer.
     ///
     /// Called for a request that was certainly refused and whose refusal an earlier try
-    /// of the same step may explain — a 409 of `MakeDirectory`, a 412 of `SendMove` and of
-    /// `SendContent`, an upload session found gone —, and
+    /// of the same step may explain — a taken name of `MakeDirectory`, a changed item of
+    /// `SendMove` and of `SendContent`, an upload session found gone —, and
     /// for a request whose answer said nothing certain.
     pub(crate) async fn read_request_outcome(&self, item: &ItemVersions, request: SentRequest<'_>) -> Result<LostAnswerFate, FailedRead> {
         let found = match self.read_requested_item(item, &request).await? {
             Some(found) => Some(self.describe_found_item(item, &request, found).await.map_err(|error| FailedRead::NothingCertain(StepOutcome::Failed(StepFailure::Store { detail: error.to_string() })))?),
             None => None,
         };
-        decide_lost_answer_fate(&request, item, found.as_ref(), &self.graph.drive_id).map_err(|failure| FailedRead::RefusedForCertain(StepOutcome::Failed(failure)))
+        decide_lost_answer_fate(&request, item, found.as_ref(), &self.cloud.drive_id, self.cloud.drive.as_ref()).map_err(|failure| FailedRead::RefusedForCertain(StepOutcome::Failed(failure)))
     }
 
     /// Settles `record`, a request that left and whose answer was never committed: reads
@@ -357,12 +349,12 @@ impl LostAnswers {
     /// stay busy; the refusal says why, and when the cloud named a time. Nothing is
     /// marked on disk and no event is answered for a record committed here. A directory
     /// made in the cloud so has no item id on disk: after a lost store it is sent as new,
-    /// its 409 finds a directory that is not empty, and the plan merges the two rows.
+    /// its taken name finds a directory that is not empty, and the plan merges the two rows.
     pub(crate) async fn settle_lost_answer(&self, record: &RequestRecord) -> Result<SettledRecord, StepRefusal> {
         let store_failure = |error: TreeError| StepRefusal::Transient { detail: format!("the store: {error}") };
         let (item, cloud_item) = (record.item, record.cloud_item.clone());
         let row = self
-            .graph
+            .cloud
             .store
             .read_items(move |items| match &cloud_item {
                 Some(cloud_item) => items.find_bound_item(cloud_item),
@@ -372,14 +364,14 @@ impl LostAnswers {
             .map_err(store_failure)?;
         let forget = |settled: SettledRecord| {
             let read = record.clone();
-            async move { self.graph.store.call(move |store| store.step_memory().forget_request_record_as_read(&read)).await.map(|_| settled).map_err(store_failure) }
+            async move { self.cloud.store.call(move |store| store.step_memory().forget_request_record_as_read(&read)).await.map(|_| settled).map_err(store_failure) }
         };
         let Some(row) = row else { return forget(SettledRecord::Settled).await };
         let versions = ItemVersions::of(&row);
         let fate = match self.read_request_outcome(&versions, SentRequest::of_record(&record.request)).await {
             Ok(fate) => fate,
             Err(FailedRead::RefusedForCertain(outcome)) => {
-                tracing::warn!("what became of the request of item {} cannot be read from OneDrive ({outcome:?}): a listing is what is left", record.item);
+                tracing::warn!("what became of the request of item {} cannot be read from the cloud ({outcome:?}): a listing is what is left", record.item);
                 return forget(SettledRecord::LeftToListing).await;
             }
             Err(FailedRead::NothingCertain(StepOutcome::Refused(refusal))) => return Err(refusal),
@@ -394,7 +386,7 @@ impl LostAnswers {
         };
         let record = record.clone();
         let _tree = self.tree_lock.lock().await;
-        self.graph
+        self.cloud
             .store
             .call(move |store| {
                 // A step of the item ran since the record was read: the record is gone, or is that step's.

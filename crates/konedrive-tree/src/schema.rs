@@ -61,7 +61,7 @@ pub const SCHEMA_VERSION: &str = "34";
 ///   and none before a write; neither has an item the folder does not show; a content is
 ///   on disk or not on disk; nothing is agreed on, a place or a content, for an item with
 ///   no binding, so that a row is bound before, or in the statement in which, a synced
-///   place or content is written to it; and no OneDrive version and no eTag either. The same
+///   place or content is written to it; and no cloud version and no item tag either. The same
 ///   checks of a place, of a parent and of a file's content hold of the cloud side.
 ///   `confirmed_at_count` is the count of confirmations at which the cloud last confirmed
 ///   something of the row (0: never), the stamp of the guard against an outdated listing;

@@ -21,7 +21,7 @@ fn the_stored_words_are_spelled_as_they_always_were() {
 }
 
 fn file_item(cloud_item: bool, presence: ContentPresence, local: &str, synced: Option<&str>) -> Item {
-    let content = |hash: &str| ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some(hash.to_owned()), ctag: None };
+    let content = |hash: &str| ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some(hash.into()), content_tag: None };
     let place = ItemPlace { parent_local_item_id: LocalItemId::ROOT, name: "file".into() };
     Item {
         local_item_id: LocalItemId::new(2),

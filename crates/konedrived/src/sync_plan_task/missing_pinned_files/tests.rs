@@ -7,14 +7,14 @@ use crate::sync_parts::step_outcome::{RowsChangedFollowUp, StepFailure, StepObst
 
 fn item() -> ItemVersions {
     let place = ItemPlace { parent_local_item_id: LocalItemId::ROOT, name: OsString::from("report") };
-    let content = ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some("h".to_owned()), ctag: Some("c".to_owned()) };
+    let content = ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some("h".into()), content_tag: Some("c".into()) };
     let version = ItemVersion { place: Some(place.clone()), content: Some(content.clone()) };
     ItemVersions {
         local_item_id: LocalItemId::new(2),
         cloud_item: Some(CloudItemReference { drive_id: DriveId::new("d1").unwrap(), item_id: CloudItemId::new("I2".to_owned()) }),
         local: Some(version.clone()),
         cloud: Some(version),
-        cloud_item_tag: Some("e1".to_owned()),
+        cloud_item_tag: Some("e1".into()),
         synced_place: Some(place),
         synced_content: Some(content),
         content_presence: ContentPresence::NotOnDisk,

@@ -4,6 +4,7 @@
 
 use std::sync::Mutex;
 
+use konedrive_cloud::QuotaState;
 use konedrive_tree::{ActivityKind, ActivityRow, ConflictRow, PinnedDownloadTotal};
 
 use super::*;
@@ -44,7 +45,8 @@ impl TaskFixture {
     fn new() -> Self {
         let fixture = ItemFixture::new();
         let fake_onedrive = fixture.runtime().block_on(fixture.start_fake_onedrive());
-        let graph = fixture.graph_access(&fake_onedrive);
+        let graph = fixture.cloud_access(&fake_onedrive);
+        let drive = Arc::clone(&graph.drive);
         let mut snapshot = SyncSnapshot::default();
         snapshot.folder.root_path = fixture.folder().display().to_string();
         let state = SyncStateHandle::new(snapshot);
@@ -91,6 +93,7 @@ impl TaskFixture {
                     Box::pin(async { None })
                 })
             },
+            drive: Arc::clone(&drive),
             activity: Arc::new(Activity::new(state.clone())),
             transfer_ends: transfer_ends.clone(),
             marks_announcer,
@@ -258,7 +261,7 @@ fn the_queues_status_is_published_from_the_rows_the_answers_and_the_running_uplo
 
     // Whether the cloud is full is published with them.
     assert!(!task_fixture.upload_queue().quota_full);
-    fixture.cloud_space.apply_quota(&DriveQuota { total: 10, used: 10, remaining: Some(0), state: "exceeded".into() }, (task.parts.clock)());
+    fixture.cloud_space.apply_quota(&CloudQuota { total: 10, used: 10, remaining: Some(0), state: QuotaState::Exceeded }, (task.parts.clock)());
     run.block_on(task.publish_queue_status(false));
     assert!(task_fixture.upload_queue().quota_full);
 }
@@ -393,7 +396,7 @@ fn a_refresh_reads_the_quota_once_and_a_quota_read_by_another_is_not_read_again(
     });
 }
 
-/// A change OneDrive refused as not allowed (`403`) is kept back through every wake but a
+/// A change the cloud refused as not allowed (`403`) is kept back through every wake but a
 /// refresh: the refresh forgets the refusal, and the next plan sends the change again.
 #[test]
 fn a_refresh_forgets_what_was_not_allowed_and_another_wake_keeps_it() {
@@ -439,7 +442,7 @@ fn a_refresh_forgets_what_was_not_allowed_and_another_wake_keeps_it() {
 fn download_step(number: i64, size: u64) -> SyncStep {
     use konedrive_tree::{ContentPresence, ContentVersion, DriveId, ItemPlace, ItemVersion, ItemVersions, CloudItemId, CloudItemReference};
     let place = ItemPlace { parent_local_item_id: LocalItemId::new(1), name: format!("file{number}").into() };
-    let content = ContentVersion::Hashed { size, mtime: 0, mtime_nsec: 0, hash: Some("h".into()), ctag: None };
+    let content = ContentVersion::Hashed { size, mtime: 0, mtime_nsec: 0, hash: Some("h".into()), content_tag: None };
     let version = ItemVersion { place: Some(place.clone()), content: Some(content.clone()) };
     SyncStep::Folder(FolderStep::DownloadContent {
         item: ItemVersions {
@@ -447,7 +450,7 @@ fn download_step(number: i64, size: u64) -> SyncStep {
             cloud_item: Some(CloudItemReference { drive_id: DriveId::new("d1").unwrap(), item_id: CloudItemId::new(format!("I{number}")) }),
             local: Some(version.clone()),
             cloud: Some(version),
-            cloud_item_tag: Some("e1".to_owned()),
+            cloud_item_tag: Some("e1".into()),
             synced_place: Some(place),
             synced_content: Some(content),
             content_presence: ContentPresence::NotOnDisk,

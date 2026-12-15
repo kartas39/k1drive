@@ -1,7 +1,7 @@
 //! Which version of a file's content a thumbnail was last made for, kept by local item id.
 //!
 //! **State owned:** what tells that a thumbnail in the cache is of the content the row has
-//! now: its cTag, its path and its time, and whether a thumbnail was written at all
+//! now: its content tag, its path and its time, and whether a thumbnail was written at all
 //! (`is_written`, 0 where the cloud has none, refuses one or gives bytes that are no image).
 //! Written by [`ItemStore::set_thumbnail_made`] and taken by
 //! [`ItemStore::forget_thumbnail_marks`] alone.
