@@ -90,11 +90,11 @@
 //! ends no listing: the caller reads those items again and gives what it read with the same cursor,
 //! and only a call that leaves nothing writes the cursor. A stop in between loses nothing: the
 //! store has the cursor it had, and what is asked from it again names the items again. With an
-//! [`UpToDate`](ChangePageEnd::UpToDate) the listing then ends: a full listing takes what it did
-//! not see, as if listed gone, and the rows of removals confirmed before the listing began go. Both
-//! are bounded by the count the listing began at, not by the count of the call that ends it: a
-//! listing that was resumed, or whose last call brings what was read again, has pages older than
-//! that call.
+//! [`UpToDate`](crate::model::ChangePageEnd::UpToDate) the listing then ends: a full listing takes
+//! what it did not see, as if listed gone, and the rows of removals confirmed before the listing
+//! began go. Both are bounded by the count the listing began at, not by the count of the call that
+//! ends it: a listing that was resumed, or whose last call brings what was read again, has pages
+//! older than that call.
 
 use crate::step_memory::{
     forget_mismatched_item, forget_mismatched_item_listed_changed, forget_taken_names_cloud_lacks, forget_temporary_name_unless_at, forget_temporary_names_of_items_cloud_lacks,

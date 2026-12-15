@@ -9,9 +9,9 @@
 //! [`DriveClient::upload_chunk`] does the rest: it waits, asks the session where it stands,
 //! and sends the fragment again only if the session still expects it.
 //!
-//! Each try tells the account's [`Reachability`](konedrive_cloud::reachability::Reachability) how it
-//! ended: an answer of any status, or none — the request could not be sent, nothing came
-//! back, or the token endpoint did not answer.
+//! Each try tells the account's [`Reachability`](konedrive_cloud::reachability::Reachability) how
+//! it ended: an answer of any status, or none — the request could not be sent, nothing came back,
+//! or the token endpoint did not answer.
 //!
 //! Each try is sent with the client of the way its URL's host goes now
 //! ([`konedrive_proxy::http_client::HttpClient::client_for`]): a change of the proxy takes the

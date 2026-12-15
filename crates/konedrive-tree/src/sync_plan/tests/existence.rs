@@ -21,7 +21,7 @@ fn a_file_with_a_clean_copy_that_cloud_removed_goes_here_its_copy_with_it() {
 }
 
 /// Read as "content changed here" once the file is closed (the scenario
-/// `file_removed_in_cloud_while_changed_here_is_uploaded_again`,
+/// `file_removed_in_onedrive_while_changed_here_is_uploaded_again`,
 /// `tests/fuse-probe/file_writes.sh`); one rule, whatever the folder's state of sending.
 #[test]
 fn a_file_held_open_for_writing_that_cloud_removed_is_not_planned_until_it_is_closed() {
@@ -83,12 +83,12 @@ fn a_directory_moved_here_that_cloud_removed_goes_here_once_the_folder_shows_not
     assert_eq!(answer(&given, 3), Answer::Wait(WaitReason::AnotherItem(id(2))));
 }
 
-/// A new item, or a move, into a directory that has a binding and that the cloud does not
-/// have (it removed it; or no listing told of it yet) is not sent into that binding: the
-/// item waits for the directory, as for one that has no binding. A directory the cloud removed gives up
-/// its binding when all the folder shows in it waits for it so (between items:
-/// `a_directory_cloud_removed_that_holds_something_of_the_users_own_stays_and_is_sent_again`),
-/// and is then made again.
+/// A new item, or a move, into a directory that has a binding and that the cloud does not have (it
+/// removed it; or no listing told of it yet) is not sent into that binding: the item waits for the
+/// directory, as for one that has no binding. A directory the cloud removed gives up its binding
+/// when all the folder shows in it waits for it so (between items:
+/// `a_directory_cloud_removed_that_holds_something_of_the_users_own_stays_and_is_sent_again`), and
+/// is then made again.
 #[test]
 fn nothing_is_sent_into_a_directory_cloud_does_not_have() {
     let mut never_listed = made_directory(6, ROOT, "marked");
@@ -144,8 +144,9 @@ fn a_directory_made_here_is_made_in_cloud() {
     assert_eq!(answer(&given, 2), cloud_step(CloudStep::MakeDirectory { item: versions(&given, 2), parent: reference("root"), name: "d".into() }));
 }
 
-/// A parent not in the cloud yet: the directory is made first. The step carries the binding of the directory, so it waits
-/// for the directory to have one; and for a listing while the root itself has none.
+/// A parent not in the cloud yet: the directory is made first. The step carries the binding of the
+/// directory, so it waits for the directory to have one; and for a listing while the root itself
+/// has none.
 #[test]
 fn an_item_made_here_waits_for_its_directory_to_be_in_cloud() {
     let given = input(vec![made_directory(2, ROOT, "d"), made_file(3, id(2), "new.txt"), made_directory(4, id(2), "e")]);
@@ -192,7 +193,7 @@ fn the_removal_of_a_file_is_sent_guarded_by_its_item_tag() {
     assert_eq!(versions(&given, 2).cloud_item_tag.as_ref().map(|tag| tag.as_str()), Some("e2"));
 }
 
-/// The scenario `file_changed_in_cloud_while_removed_here_comes_back`: the rows say it
+/// The scenario `file_changed_in_onedrive_while_removed_here_comes_back`: the rows say it
 /// beforehand and nothing is sent.
 #[test]
 fn a_file_removed_here_whose_content_cloud_changed_comes_back() {

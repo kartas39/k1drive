@@ -369,9 +369,10 @@ impl AccountService {
         if let Some(uploads) = &uploads {
             let held = uploads.hold_unsent_changes().await;
             if held.is_request_in_flight {
-                // A request that changes the cloud is still in flight: sent again under a token that cannot write it
-                // would be refused, and the refusal kept on the file. The token stays until the folder says none is.
-                // Nothing is shown of it: the account is read-only already, and no wish waits.
+                // A request that changes the cloud is still in flight: sent again under a token
+                // that cannot write it would be refused, and the refusal kept on the file. The
+                // token stays until the folder says none is. Nothing is shown of it: the account is
+                // read-only already, and no wish waits.
                 if let Some(service) = self.me.upgrade() {
                     // In a task of its own: the call that asked for the switch does not wait for a request that hangs.
                     // The folder by a weak reference: the wait keeps no folder alive.

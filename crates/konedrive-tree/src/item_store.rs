@@ -48,9 +48,9 @@
 //! operation could trip is asked by the code before, so that an operation fails as SQLite's
 //! only when SQLite or the disk failed.
 //!
-//! A row is read and written in [`item_row`], whose writers ask no rule but the one of names
-//! and the one of an item id of the cloud, and are reachable from this module and [`bindings`] alone: what is outside changes a row
-//! through an operation.
+//! A row is read and written in [`item_row`], whose writers ask no rule but the one of names and
+//! the one of an item id of the cloud, and are reachable from this module and [`bindings`] alone:
+//! what is outside changes a row through an operation.
 //!
 //! The cloud version of a row is written by a listing and by a confirmation of the cloud
 //! to a step ([`cloud_versions`]), moved with the binding ([`bindings`]), and written by

@@ -656,11 +656,11 @@ fn find_step_the_rows_refuse(given: &SyncPlanInput, plan: &SyncPlan) -> Option<S
 /// - A step of an item a step is running for, that a program holds open for writing or
 ///   that the check at start left; a merge with an item that is held back so. A step
 ///   towards the cloud of an item whose next try is later or that the cloud refused.
-/// - A removal sent to the cloud while anything it would take with it has a step running,
-///   is shown by the folder, where it waits to be moved out or is unsent, or was never shown
-///   by the folder and is not what an upload of this folder left: every row the rows say the cloud has below the removed directory, at any
-///   depth. And the removal of an item that the cloud has in a directory that was removed
-///   here and whose removal is still to be sent: one removal, of the outermost.
+/// - A removal sent to the cloud while anything it would take with it has a step running, is shown
+///   by the folder, where it waits to be moved out or is unsent, or was never shown by the folder
+///   and is not what an upload of this folder left: every row the rows say the cloud has below the
+///   removed directory, at any depth. And the removal of an item that the cloud has in a directory
+///   that was removed here and whose removal is still to be sent: one removal, of the outermost.
 /// - The move of a directory the folder cannot show.
 /// - The removal of a directory while a listing is under way.
 /// - While the cloud is full, or within a file's quiet time, a sending of content;

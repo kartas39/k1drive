@@ -1,13 +1,11 @@
-//! A fake OneDrive for the daemon's tests (`listing/`, `mount/`, `cloud_steps/`, `account_folder/`) and the VM
-//! suite (built with `fault-injection`): an in-memory drive behind a
-//! wiremock server, answering the requests `DriveClient` makes as Graph
-//! documents them — `If-Match` on eTag or cTag, `409` on a name taken
-//! (without case), a folder's cTag changing with anything below it, deletes
-//! to a recycle bin, upload sessions with `Content-Range` — a new file's
-//! session holding its name with an empty file until it completes or
-//! is cancelled, as OneDrive's does. It serves the drive's notification
-//! endpoint and a local Engine.IO / Socket.IO websocket that sends a `notification` event
-//! whenever the drive changes. Never a real network.
+//! A fake OneDrive for the daemon's tests (`listing/`, `mount/`, `cloud_steps/`, `account_folder/`)
+//! and the VM suite (built with `fault-injection`): an in-memory drive behind a wiremock server,
+//! answering the requests `DriveClient` makes as Graph documents them — `If-Match` on eTag or cTag,
+//! `409` on a name taken (without case), a folder's cTag changing with anything below it, deletes
+//! to a recycle bin, upload sessions with `Content-Range` — a new file's session holding its name
+//! with an empty file until it completes or is cancelled, as OneDrive's does. It serves the drive's
+//! notification endpoint and a local Engine.IO / Socket.IO websocket that sends a `notification`
+//! event whenever the drive changes. Never a real network.
 
 mod sockets;
 

@@ -106,11 +106,12 @@ pub struct DriveClient {
     base: Url,
     tokens: Arc<dyn TokenSource>,
     retry: RetryPolicy,
-    /// The account's transfer pool (`konedrive_cloud::transfer_pool`): told of every `429`/`503` and of the bytes
-    /// that move. A pool of its own until the account's is set ([`with_pool`](Self::with_pool)).
+    /// The account's transfer pool (`konedrive_cloud::transfer_pool`): told of every `429`/`503`
+    /// and of the bytes that move. A pool of its own until the account's is set
+    /// ([`with_pool`](Self::with_pool)).
     pool: Arc<TransferPool>,
-    /// Whether Microsoft answers the account's requests (`konedrive_cloud::reachability`): told of how
-    /// each try of a request ended. One of its own until the account's is set
+    /// Whether Microsoft answers the account's requests (`konedrive_cloud::reachability`): told of
+    /// how each try of a request ended. One of its own until the account's is set
     /// ([`with_reachability`](Self::with_reachability)).
     reachability: Arc<Reachability>,
 }

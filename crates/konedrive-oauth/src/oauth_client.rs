@@ -84,8 +84,9 @@ pub struct OAuthClient {
 }
 
 impl OAuthClient {
-    /// A client of the app registration `client_id`, signing in at `endpoints` and asking
-    /// for `scope`: the account's mode's ([`AccessScopes::for_mode`](crate::access_scopes::AccessScopes::for_mode)).
+    /// A client of the app registration `client_id`, signing in at `endpoints` and asking for
+    /// `scope`: the account's mode's
+    /// ([`AccessScopes::for_mode`](crate::access_scopes::AccessScopes::for_mode)).
     pub fn new(http: HttpClient, endpoints: OAuthEndpoints, client_id: String, scope: &'static str) -> Self {
         Self { http, endpoints, client_id, scope }
     }

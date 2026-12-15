@@ -21,9 +21,10 @@ pub(crate) struct Transfer {
     pub(crate) open: bool,
 }
 
-/// `Transfers.LargeFiles`: the large files ([`LARGE_FROM`](konedrive_cloud::transfer_pool::LARGE_FROM)
-/// and up) the sync moves now, each once however many streams it runs — the downloads of that
-/// size but the files being opened, and the uploads of that size.
+/// `Transfers.LargeFiles`: the large files
+/// ([`LARGE_FROM`](konedrive_cloud::transfer_pool::LARGE_FROM) and up) the sync moves now, each
+/// once however many streams it runs — the downloads of that size but the files being opened, and
+/// the uploads of that size.
 pub(crate) fn large_files(downloads: &BTreeMap<u64, Transfer>, uploads: &[rows::Transfer]) -> u32 {
     let large = |total: u64| total >= konedrive_cloud::transfer_pool::LARGE_FROM;
     let down = downloads.values().filter(|t| !t.open && large(t.total)).count();

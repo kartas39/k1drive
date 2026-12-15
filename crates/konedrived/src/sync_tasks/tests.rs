@@ -39,7 +39,7 @@ pub(crate) fn make_start_input(fixture: &ItemFixture, client: DriveClient) -> Fo
     FolderStartInput {
         root: SyncRoot { path: fixture.folder(), root_id: ROOT_CLOUD_ID.into() },
         tree_db: fixture.store_path.clone(),
-        limits: Limits::of(&drive.capabilities()),
+        limits: Limits::of(drive.capabilities()),
         drive,
         reachability,
         proxy: connection.proxy_changes(),

@@ -1,20 +1,18 @@
 //! A directory one side removed, and what the other side has in it.
 //!
-//! Removed here: its removal is sent on a positive condition — all the rows say the cloud
-//! has below it, at any depth, was shown here and removed here by the user, and none of it
-//! is a file whose content the cloud changed since ([`decide_directory_removal`]). It is
-//! then one removal in the cloud for all of that, and stands where the cloud renamed or
-//! moved those items since. An item an upload of this folder left below it with other
-//! content than was sent is the folder's own, not what the user never saw: it goes with
-//! the directory, and keeps no removal from being sent. Where the cloud has anything below it that the folder never
-//! showed — it cannot be shown, it was not shown yet, another client put it there — or a
-//! content the folder never showed — that of a file that was removed here and that
-//! the cloud changed, which by itself comes back —, the removal is of the folder alone:
-//! what was agreed on of the directory is forgotten, it is an item the cloud has that the
-//! folder does not show, and each item the user did remove below it is decided by itself.
-//! A removal thus takes with a directory only what its own removal would take. The same
-//! function is asked by the plan, by the step before its request leaves and by the step's
-//! commit
+//! Removed here: its removal is sent on a positive condition — all the rows say the cloud has below
+//! it, at any depth, was shown here and removed here by the user, and none of it is a file whose
+//! content the cloud changed since ([`decide_directory_removal`]). It is then one removal in the
+//! cloud for all of that, and stands where the cloud renamed or moved those items since. An item an
+//! upload of this folder left below it with other content than was sent is the folder's own, not
+//! what the user never saw: it goes with the directory, and keeps no removal from being sent. Where
+//! the cloud has anything below it that the folder never showed — it cannot be shown, it was not
+//! shown yet, another client put it there — or a content the folder never showed — that of a file
+//! that was removed here and that the cloud changed, which by itself comes back —, the removal is
+//! of the folder alone: what was agreed on of the directory is forgotten, it is an item the cloud
+//! has that the folder does not show, and each item the user did remove below it is decided by
+//! itself. A removal thus takes with a directory only what its own removal would take. The same
+//! function is asked by the plan, by the step before its request leaves and by the step's commit
 //! ([`ItemStore::can_directory_removal_be_sent`](crate::ItemStore::can_directory_removal_be_sent)).
 //!
 //! While the removal of a directory is still to be sent, nothing the cloud has below it,
@@ -65,10 +63,10 @@ pub(crate) enum ItemBelowRemovedDirectory {
     /// It is held back: a request of this client about it, or one that sends an item into
     /// it, is not settled, or the check at start could not decide it.
     IsHeldBack(LocalItemId),
-    /// A file the folder showed, which the user removed here, and whose content the cloud
-    /// changed since — not this folder's own upload, which is no change of the cloud's: by itself it comes back
-    /// ([`decide_existence`](super::item_decision::decide_existence)), and the content
-    /// the cloud alone has is not removed with a directory either.
+    /// A file the folder showed, which the user removed here, and whose content the cloud changed
+    /// since — not this folder's own upload, which is no change of the cloud's: by itself it comes
+    /// back ([`decide_existence`](super::item_decision::decide_existence)), and the content the
+    /// cloud alone has is not removed with a directory either.
     ContentChangedInCloud(LocalItemId),
     /// The folder showed it, and the user removed it here: its versions. Something is
     /// agreed on of it still, and its own removal would be sent — the cloud did nothing to

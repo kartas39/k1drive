@@ -62,11 +62,10 @@ impl SyncService {
         }
     }
 
-    /// `Files.WebUrl`: the address of the page the cloud's web interface has for
-    /// the file or folder at `path`. The folder's mount says which
-    /// item the path is — nothing is opened, so nothing is downloaded — and
-    /// the cloud is asked for that item: one GET, with the drive client's own retries. Nothing is changed, here or
-    /// in the cloud, and nothing is remembered.
+    /// `Files.WebUrl`: the address of the page the cloud's web interface has for the file or folder
+    /// at `path`. The folder's mount says which item the path is — nothing is opened, so nothing is
+    /// downloaded — and the cloud is asked for that item: one GET, with the drive client's own
+    /// retries. Nothing is changed, here or in the cloud, and nothing is remembered.
     ///
     /// Refused `NotInCloud` for an item with no id (not uploaded yet),
     /// `NotSignedIn` with no drive or no token, `Unreachable` when the cloud

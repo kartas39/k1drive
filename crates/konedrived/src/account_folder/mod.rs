@@ -199,8 +199,8 @@ pub struct SyncService {
     ignore: local::SharedIgnore,
     /// The pause as it is shown, and the timer that ends a timed one (`pause`).
     clock: pause::PauseClock,
-    /// The account's transfer pool (`konedrive_cloud::transfer_pool`): every download, upload and change of
-    /// an item takes a slot of it. The folder's drive reports into it.
+    /// The account's transfer pool (`konedrive_cloud::transfer_pool`): every download, upload and
+    /// change of an item takes a slot of it. The folder's drive reports into it.
     pool: Arc<konedrive_cloud::transfer_pool::TransferPool>,
     /// The folder's drive, opened once from the wiring's connection; `None` when the
     /// account has none.

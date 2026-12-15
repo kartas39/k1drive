@@ -413,8 +413,8 @@ struct One {
 impl One {
     /// Asks the cloud for the thumbnail of `wanted`, caches it and records what settled.
     async fn make(self, wanted: Wanted) -> CandidateOutcome {
-        // A candidate is a file the cloud has: its binding is what the cloud is asked by, and the content the
-        // cloud has is what the thumbnail is of.
+        // A candidate is a file the cloud has: its binding is what the cloud is asked by, and the
+        // content the cloud has is what the thumbnail is of.
         let (Some(reference), Some(content)) = (wanted.item.cloud_item.clone(), wanted.item.cloud.as_ref().and_then(|version| version.content.clone())) else {
             return CandidateOutcome::NotSettled;
         };

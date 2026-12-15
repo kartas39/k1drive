@@ -71,8 +71,8 @@ fn nothing_is_decided_against_a_holder_that_stays_while_a_listing_is_under_way()
     assert_eq!(decide_name_contest(&NameClaim { is_listing_under_way: true, ..claim(&new, Some(NameHolder::Stays(&cloud_directory))) }), NameContestOutcome::WaitsForListing);
 }
 
-/// The cloud is the judge (`docs/design/sync.md` §6.5): the plan's rule finds nothing under the name, and
-/// the cloud answered that the name is taken.
+/// The cloud is the judge (`docs/design/sync.md` §6.5): the plan's rule finds nothing under the
+/// name, and the cloud answered that the name is taken.
 #[test]
 fn an_item_steps_aside_from_a_name_cloud_answered_is_taken() {
     let new = made_file(2, ROOT, "a.txt");

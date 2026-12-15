@@ -115,11 +115,11 @@ pub(super) enum RenameDecision {
 /// directory the folder shows something in. Pure.
 ///
 /// - `RENAME_EXCHANGE` is refused (`EINVAL`), though the store could exchange.
-/// - An item the cloud has, moved into a directory that is left here, is TAKEN, not
-///   refused `EXDEV`, which would make `mv` copy and remove. The plan
-///   then plans it as any item the cloud has (`docs/design/sync.md` §6); its move cannot be sent into a
-///   directory the cloud does not have, so it waits for the user (`Reason::Parent`, by the plan's `wait_chain`) and
-///   stays in the cloud where it was until the directory is sent or the item moved out.
+/// - An item the cloud has, moved into a directory that is left here, is TAKEN, not refused
+///   `EXDEV`, which would make `mv` copy and remove. The plan then plans it as any item the cloud
+///   has (`docs/design/sync.md` §6); its move cannot be sent into a directory the cloud does not
+///   have, so it waits for the user (`Reason::Parent`, by the plan's `wait_chain`) and stays in the
+///   cloud where it was until the directory is sent or the item moved out.
 pub(super) fn decide_rename(case: &RenameCase) -> Result<RenameDecision, Errno> {
     if case.mode == RenameMode::Exchange {
         return Err(Errno::EINVAL);

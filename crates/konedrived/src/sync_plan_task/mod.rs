@@ -45,12 +45,12 @@
 //! left the pinned files out would drop the downloads the last one planned — and not at
 //! all once a reading found none ([`MissingPinnedFiles`]).
 //!
-//! **How many steps run at once** (one per item): of the rows, all at once, in the plan's
-//! order; towards the folder, as they come — each is one job of the write-operation
-//! thread, which runs one at a time; downloads of pinned files, as many as the pool has
-//! slots and a few more, which wait at the pool (`step_choice::STEPS_BEYOND_SLOTS`);
-//! towards the cloud, content likewise and the rest one at a time. What holds all sending holds the last two, and a pause and a sign-out
-//! the downloads; while the cloud is full no content is started.
+//! **How many steps run at once** (one per item): of the rows, all at once, in the plan's order;
+//! towards the folder, as they come — each is one job of the write-operation thread, which runs one
+//! at a time; downloads of pinned files, as many as the pool has slots and a few more, which wait
+//! at the pool (`step_choice::STEPS_BEYOND_SLOTS`); towards the cloud, content likewise and the
+//! rest one at a time. What holds all sending holds the last two, and a pause and a sign-out the
+//! downloads; while the cloud is full no content is started.
 //!
 //! **What wakes it** (`WakeCause`): a local version written by the mount; a listing's
 //! page written, a listing ended; a step finished; the user's answer; a refresh asked

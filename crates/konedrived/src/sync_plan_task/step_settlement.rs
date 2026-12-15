@@ -5,34 +5,36 @@
 //! its outcome; `write_step_settlements` writes the answers of the steps that ended
 //! together in one job of the store.
 //!
-//! **Answers for:** a step that the cloud refuses decides nothing (`docs/design/sync.md` §7.3) — it is
-//! remembered and waits; a taken name and a changed item ask for a cycle. The table:
+//! **Answers for:** a step that the cloud refuses decides nothing (`docs/design/sync.md` §7.3) — it
+//! is remembered and waits; a taken name and a changed item ask for a cycle. The table:
 //!
-//! | Outcome | Step memory | Else |
-//! |---|---|---|
-//! | `Written`, towards the cloud | — (its commit forgot the tries, the session it was told ended, the temporary name) | the events; a throttle's chosen wait reset |
-//! | `Written`, towards the folder or of the rows | — | the task's tries of the step forgotten; the events |
-//! | `RowsChanged(Nothing)` | — | — (the next plan decides) |
-//! | `RowsChanged(CycleWanted \| MadeItemLeft)` | — | a cycle asked for |
-//! | `RowsChanged(MadeItemRemoved)` | — | — |
-//! | `Refused(NameTaken)` | `remember_taken_name` | a cycle asked for |
-//! | `Refused(NameHeldByUploadSession)` | `remember_failed_try(NameHeld, next)` | — |
-//! | `Refused(ItemChanged \| ItemGone \| DirectoryGone)` | `remember_failed_try(reason, next)` | a cycle asked for |
-//! | `Refused(ContentMismatch)` | `remember_failed_try(Hash, next)` | a cycle asked for |
-//! | `Refused(NoSpace { free_space: Some })`, of content | `remember_space_refusal` | — |
-//! | `Refused(NoSpace { free_space: None })`, of content | — | the cloud is full (`CloudSpace` said so already) |
-//! | `Refused(NoSpace)`, of a step that sends no content | `remember_failed_try(Quota, next)` | — (no refusal for lack of space is kept: it is a content's) |
-//! | `Refused(Throttled)` | — (no try counted) | all sending held until the time |
-//! | `Refused(SignedOut)` | — (no try counted) | all sending held until the sign-in |
-//! | `Refused(Forbidden \| RefusedForGood \| TooLarge)` | `remember_refusal`, with `RefusedVersion::Shown` of the local version sent, or `Removal` for a removal | the event, once per reason |
-//! | `Refused(Locked \| UploadSessionGone \| Transient)` | `remember_failed_try(reason, next)` | — |
-//! | `NotRun(OpenForWriting \| SendingStopped)` | — | — (the close, or the end of the hold, wakes the plan) |
-//! | `NotRun(ContentChanged \| BackingFileMissing \| PlaceHeldOnDisk)` | `remember_failed_try(reason, next)` | the journal: none of them ends by itself |
-//! | `Failed(UndoFailed)` | — | the mount's take-down was asked for by the runner |
-//! | `Failed(Store)` | `remember_failed_try(Store, next)` | the journal |
-//! | `Failed(Disk)` | `remember_failed_try(LocalIo, next)` | the journal |
-//! | `Failed(AnswerUnreadable)` | `remember_failed_try(Failed, next)` | the journal |
-//! | `Failed(RunnerPanicked)` | `remember_failed_try(Failed, next)` | the journal; towards the cloud a cycle asked for |
+//! | Outcome | Step memory | Else | |---|---|---| | `Written`, towards the cloud | — (its commit
+//! forgot the tries, the session it was told ended, the temporary name) | the events; a throttle's
+//! chosen wait reset | | `Written`, towards the folder or of the rows | — | the task's tries of the
+//! step forgotten; the events | | `RowsChanged(Nothing)` | — | — (the next plan decides) | |
+//! `RowsChanged(CycleWanted \| MadeItemLeft)` | — | a cycle asked for | |
+//! `RowsChanged(MadeItemRemoved)` | — | — | | `Refused(NameTaken)` | `remember_taken_name` | a
+//! cycle asked for | | `Refused(NameHeldByUploadSession)` | `remember_failed_try(NameHeld, next)` |
+//! — | | `Refused(ItemChanged \| ItemGone \| DirectoryGone)` | `remember_failed_try(reason, next)`
+//! | a cycle asked for | | `Refused(ContentMismatch)` | `remember_failed_try(Hash, next)` | a cycle
+//! asked for | | `Refused(NoSpace { free_space: Some })`, of content | `remember_space_refusal` | —
+//! | | `Refused(NoSpace { free_space: None })`, of content | — | the cloud is full (`CloudSpace`
+//! said so already) | | `Refused(NoSpace)`, of a step that sends no content |
+//! `remember_failed_try(Quota, next)` | — (no refusal for lack of space is kept: it is a content's)
+//! | | `Refused(Throttled)` | — (no try counted) | all sending held until the time | |
+//! `Refused(SignedOut)` | — (no try counted) | all sending held until the sign-in | |
+//! `Refused(Forbidden \| RefusedForGood \| TooLarge)` | `remember_refusal`, with
+//! `RefusedVersion::Shown` of the local version sent, or `Removal` for a removal | the event, once
+//! per reason | | `Refused(Locked \| UploadSessionGone \| Transient)` |
+//! `remember_failed_try(reason, next)` | — | | `NotRun(OpenForWriting \| SendingStopped)` | — | —
+//! (the close, or the end of the hold, wakes the plan) | |
+//! `NotRun(ContentChanged \| BackingFileMissing \| PlaceHeldOnDisk)` |
+//! `remember_failed_try(reason, next)` | the journal: none of them ends by itself | |
+//! `Failed(UndoFailed)` | — | the mount's take-down was asked for by the runner | | `Failed(Store)`
+//! | `remember_failed_try(Store, next)` | the journal | | `Failed(Disk)` |
+//! `remember_failed_try(LocalIo, next)` | the journal | | `Failed(AnswerUnreadable)` |
+//! `remember_failed_try(Failed, next)` | the journal | | `Failed(RunnerPanicked)` |
+//! `remember_failed_try(Failed, next)` | the journal; towards the cloud a cycle asked for |
 //!
 //! **Whose the failed tries are.** `remember_failed_try` in the table is two things, by
 //! whether the step has a stamp of an unsent change (`LocalStep::of`). A step towards

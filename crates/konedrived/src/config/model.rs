@@ -72,15 +72,15 @@ pub struct Config {
 /// `[transfers]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TransfersConfig {
-    /// The most requests one account's transfer pool has in flight (`konedrive_cloud::transfer_pool`), each
-    /// account's separately; [`konedrive_cloud::transfer_pool::DEFAULT_CEILING`] when missing. Clamped into
-    /// 1–256.
+    /// The most requests one account's transfer pool has in flight
+    /// (`konedrive_cloud::transfer_pool`), each account's separately;
+    /// [`konedrive_cloud::transfer_pool::DEFAULT_CEILING`] when missing. Clamped into 1–256.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) max: Option<i64>,
-    /// The streams of large sync transfers (files of [`konedrive_cloud::transfer_pool::LARGE_FROM`] and up; a
-    /// download in parts runs several) one account runs at once; a file being opened is outside
-    /// the limit and its count. [`konedrive_cloud::transfer_pool::DEFAULT_LARGE`] when missing.
-    /// Clamped into 1…`max`.
+    /// The streams of large sync transfers (files of [`konedrive_cloud::transfer_pool::LARGE_FROM`]
+    /// and up; a download in parts runs several) one account runs at once; a file being opened is
+    /// outside the limit and its count. [`konedrive_cloud::transfer_pool::DEFAULT_LARGE`] when
+    /// missing. Clamped into 1…`max`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) large: Option<i64>,
     /// A folder served through FUSE: how many bytes of a file that is not downloaded may be read
@@ -101,8 +101,8 @@ pub const DEFAULT_FREE_SPACE_RESERVE_GB: u64 = 10;
 
 impl Config {
     /// Each account's transfer pool ceiling: `[transfers] max`, clamped into
-    /// [`konedrive_cloud::transfer_pool::CEILING_MIN`]–[`konedrive_cloud::transfer_pool::CEILING_MAX`] with a warning when it is
-    /// outside, or [`konedrive_cloud::transfer_pool::DEFAULT_CEILING`].
+    /// [`konedrive_cloud::transfer_pool::CEILING_MIN`]–[`konedrive_cloud::transfer_pool::CEILING_MAX`]
+    /// with a warning when it is outside, or [`konedrive_cloud::transfer_pool::DEFAULT_CEILING`].
     pub(crate) fn transfer_ceiling(&self) -> usize {
         use konedrive_cloud::transfer_pool::{CEILING_MAX, CEILING_MIN, DEFAULT_CEILING};
         let Some(max) = self.transfers.as_ref().and_then(|t| t.max) else { return DEFAULT_CEILING };

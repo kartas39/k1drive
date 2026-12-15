@@ -1,5 +1,5 @@
-//! The cloud services built into the program ([`CloudService`]), and what an account's
-//! folder opens its drive with ([`DriveConnection`]) (`docs/design/cloud-services.md` §7).
+//! The cloud services built into the program (`CloudService`), and what an account's
+//! folder opens its drive with (`DriveConnection`) (`docs/design/cloud-services.md` §7).
 //!
 //! **State owned:** none: an enum, and the parts of a connection that is not opened yet.
 //!

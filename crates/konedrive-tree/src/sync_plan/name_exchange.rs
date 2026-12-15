@@ -177,9 +177,10 @@ pub(crate) enum ListedTemporaryNameOutcome {
     IsAnotherItem,
 }
 
-/// What becomes of the item of `listed`. The item and a new row of the cloud of its kind under its temporary name are one item, once no listing is under way: the
-/// name holds the item's id, and nothing but a request of this folder gave it. Sent again,
-/// the item would be made in the cloud a second time, under the next temporary name.
+/// What becomes of the item of `listed`. The item and a new row of the cloud of its kind under its
+/// temporary name are one item, once no listing is under way: the name holds the item's id, and
+/// nothing but a request of this folder gave it. Sent again, the item would be made in the cloud a
+/// second time, under the next temporary name.
 pub(crate) fn decide_listed_temporary_name(listed: &ListedTemporaryName) -> ListedTemporaryNameOutcome {
     if !listed.is_one_kind || !listed.is_row_new_in_cloud {
         ListedTemporaryNameOutcome::IsAnotherItem

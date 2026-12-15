@@ -62,7 +62,7 @@ impl SyncService {
         let input = FolderStartInput {
             root: root.clone(),
             tree_db: paths.tree_db,
-            limits: Limits::of(&drive.capabilities()),
+            limits: Limits::of(drive.capabilities()),
             drive,
             reachability: Arc::clone(&self.reachability),
             proxy: connection.proxy_changes(),

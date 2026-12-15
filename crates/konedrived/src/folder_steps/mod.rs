@@ -36,16 +36,18 @@
 //!    states and the range fetcher keep of an item that left or changed content
 //!    forgotten; what happened answered for the activity log.
 //!
-//! | Case | Record | Disk | Commit | Order |
-//! |---|---|---|---|---|
-//! | `ShowItem` | none | nothing | `commit_show_items` | the commit alone, several in one job |
-//! | `MoveItem` | `MoveEntry` | move to the cloud's place | `commit_move_item` | record, disk, commit |
-//! | `TakeMoveBack` | `MoveEntry` | move to the cloud's place | `commit_take_move_back` | record, disk, commit |
-//! | `MoveToTemporaryName` | `MoveEntry` | move to the temporary name | `commit_move_to_temporary_name` | record, disk, commit |
-//! | `RenameToConflictCopy` | `MoveEntry` | move to the copy's name | `commit_rename_to_conflict_copy_on_record` | record, disk, commit |
-//! | `RemoveItem` | `SetAside` | the entry set aside, then removed | `commit_remove_item` | record, set aside, commit, remove |
-//! | `TakeCloudContent` | `SetAside` | the copy set aside, then removed | `commit_take_cloud_content` | record, set aside, commit, remove |
-//! | `DownloadContent` | `LinkFile` | the file landed | `commit_download_content` | synced, record, named, directory synced, commit |
+//! | Case | Record | Disk | Commit | Order | |---|---|---|---|---| | `ShowItem` | none | nothing |
+//! `commit_show_items` | the commit alone, several in one job | | `MoveItem` | `MoveEntry` | move
+//! to the cloud's place | `commit_move_item` | record, disk, commit | | `TakeMoveBack` |
+//! `MoveEntry` | move to the cloud's place | `commit_take_move_back` | record, disk, commit | |
+//! `MoveToTemporaryName` | `MoveEntry` | move to the temporary name |
+//! `commit_move_to_temporary_name` | record, disk, commit | | `RenameToConflictCopy` | `MoveEntry`
+//! | move to the copy's name | `commit_rename_to_conflict_copy_on_record` | record, disk, commit |
+//! | `RemoveItem` | `SetAside` | the entry set aside, then removed | `commit_remove_item` | record,
+//! set aside, commit, remove | | `TakeCloudContent` | `SetAside` | the copy set aside, then removed
+//! | `commit_take_cloud_content` | record, set aside, commit, remove | | `DownloadContent` |
+//! `LinkFile` | the file landed | `commit_download_content` | synced, record, named, directory
+//! synced, commit |
 //!
 //! The record is the same for a step and for a program's operation, and does not say whose
 //! it is. So the check at start never writes a step's row from it: a move or a set-aside
@@ -62,9 +64,9 @@
 //! on disk, and no record: the copy that was set aside is not put back
 //! (`AsideRow::Otherwise`) and goes with the cleaning of what was set aside.
 //!
-//! **Tested without the rest**, over the fixture (`item_fixture`), with no mount and no
-//! the cloud; and by the races' test (`docs/design/sync.md` §10), which puts a failure and a death at
-//! every point between a disk change and its commit:
+//! **Tested without the rest**, over the fixture (`item_fixture`), with no mount and no the cloud;
+//! and by the races' test (`docs/design/sync.md` §10), which puts a failure and a death at every
+//! point between a disk change and its commit:
 // test: each_case_changes_the_disk_and_the_rows_as_its_line_of_the_table_says
 // test: a_step_planned_from_other_versions_than_the_rows_touches_nothing
 // test: a_step_for_a_file_a_program_opened_for_writing_since_touches_nothing

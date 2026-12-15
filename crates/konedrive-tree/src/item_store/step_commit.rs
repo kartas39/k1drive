@@ -9,14 +9,14 @@
 //! that was computed, what the upload rules say of a name the item gets here. It reads
 //! everything else off the rows.
 //!
-//! **What a commit answers** ([`StepCommitOutcome`]). *Written*: the rows say what the step
-//! did. *The rows changed*: nothing was written, and the plan made next decides. That is
-//! no error. It is answered when the versions of the step's item are not the row's any
-//! more, and when another row the step was planned against is not as it was: the directory
-//! the item was sent into has no binding any more or the cloud does not have it, the place the item was to take in the
-//! folder is another item's, the folder shows something in a directory that was to leave
-//! it. An error ([`TreeError::Refused`]) is left for what no plan asks for: a step of a
-//! kind of item it is not for, an answer of the cloud that is of another item.
+//! **What a commit answers** ([`StepCommitOutcome`]). *Written*: the rows say what the step did.
+//! *The rows changed*: nothing was written, and the plan made next decides. That is no error. It is
+//! answered when the versions of the step's item are not the row's any more, and when another row
+//! the step was planned against is not as it was: the directory the item was sent into has no
+//! binding any more or the cloud does not have it, the place the item was to take in the folder is
+//! another item's, the folder shows something in a directory that was to leave it. An error
+//! ([`TreeError::Refused`]) is left for what no plan asks for: a step of a kind of item it is not
+//! for, an answer of the cloud that is of another item.
 //!
 //! **Which versions are asked.** A step towards the folder and a step of the rows alone ask all of
 //! them, and whether the content is on disk as it was (`ItemVersions::are_those_of`). A step that
@@ -35,15 +35,13 @@
 //! (`take_over_binding`): the client's own upload is then confirmed of
 //! the replacing file, and is never read as a change the cloud made.
 //!
-//! **A directory's removal** is sent on a positive condition, which the plan decides, the
-//! step asks again before its request leaves
-//! ([`ItemStore::can_directory_removal_be_sent`]) and the commit asks once more, in its
-//! transaction, each time by the one function
-//! (`sync_plan::removed_directory::decide_directory_removal`): all the rows say the cloud
-//! has below the directory was shown here and removed here, and the cloud changed the
-//! content of none of it since; but an item an upload of this folder left there
-//! (`step_memory::find_mismatched_item`), which goes with the directory. Every row it takes the cloud version from is stamped
-//! with it.
+//! **A directory's removal** is sent on a positive condition, which the plan decides, the step asks
+//! again before its request leaves ([`ItemStore::can_directory_removal_be_sent`]) and the commit
+//! asks once more, in its transaction, each time by the one function
+//! (`sync_plan::removed_directory::decide_directory_removal`): all the rows say the cloud has below
+//! the directory was shown here and removed here, and the cloud changed the content of none of it
+//! since; but an item an upload of this folder left there (`step_memory::find_mismatched_item`),
+//! which goes with the directory. Every row it takes the cloud version from is stamped with it.
 //!
 //! **What a commit of a step towards the cloud writes of the cloud** goes through the one
 //! confirmation (`confirm_cloud_version`): the version, the item tag and the stamp of the

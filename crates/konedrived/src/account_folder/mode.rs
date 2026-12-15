@@ -198,9 +198,10 @@ impl AccountFolder for SyncService {
         parts.sync_plan_wake.wake(WakeCause::QuotaRead);
     }
 
-    /// Whether a step towards the cloud runs now (`RunningSteps::list_steps` of the view's parts: one that sends
-    /// content or metadata), or a restore's request is in flight (the service's `RestoreRequests`, which a
-    /// take-down of the folder's mount leaves as it is). It takes no lock of the folder and waits for nothing.
+    /// Whether a step towards the cloud runs now (`RunningSteps::list_steps` of the view's parts:
+    /// one that sends content or metadata), or a restore's request is in flight (the service's
+    /// `RestoreRequests`, which a take-down of the folder's mount leaves as it is). It takes no
+    /// lock of the folder and waits for nothing.
     fn has_request_in_flight(&self) -> bool {
         self.restore_requests.has_request_in_flight()
             || self.view().parts.is_some_and(|parts| parts.running_steps.list_steps().iter().any(|step| matches!(step.class, StepClass::Content | StepClass::Metadata)))

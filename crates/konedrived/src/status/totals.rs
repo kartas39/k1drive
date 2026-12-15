@@ -23,7 +23,8 @@
 //!   The cloud's `Retry-After` runs, and — for uploads — while syncing is paused or held back.
 //!
 //! [`run`] counts them into the published state at most once a
-//! [`PUBLISH_EVERY`](konedrive_cloud::transfer_pool::PUBLISH_EVERY), as the pool publishes its speeds.
+//! [`PUBLISH_EVERY`](konedrive_cloud::transfer_pool::PUBLISH_EVERY), as the pool publishes its
+//! speeds.
 
 use std::collections::BTreeMap;
 
@@ -105,9 +106,9 @@ pub(crate) fn count_downloads_left(pinned: PinnedDownloadTotal, transfers: &BTre
     (u32::try_from(count).unwrap_or(u32::MAX), pinned.bytes.saturating_sub(received_of_pins).saturating_add(left_of_opened))
 }
 
-/// Counts the totals into `state`: at once, then whenever the state or the downloads under
-/// way change — at most once a [`PUBLISH_EVERY`](konedrive_cloud::transfer_pool::PUBLISH_EVERY). Never returns
-/// while `state` is held here: the account's folder, which starts it, aborts it as it goes
+/// Counts the totals into `state`: at once, then whenever the state or the downloads under way
+/// change — at most once a [`PUBLISH_EVERY`](konedrive_cloud::transfer_pool::PUBLISH_EVERY). Never
+/// returns while `state` is held here: the account's folder, which starts it, aborts it as it goes
 /// (`account_folder::SyncService`).
 pub async fn run(state: SyncStateHandle, transfers: Transfers) {
     let mut changes = state.subscribe();

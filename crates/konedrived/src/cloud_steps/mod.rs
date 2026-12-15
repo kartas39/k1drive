@@ -32,22 +32,20 @@
 //!    (`CloudAccess::pool`): `Class::Metadata` taken here for a step that sends no
 //!    content, held for its requests and let go before any wait; the upload's by
 //!    `ContentUpload`. The plan's task takes none;
-//! 4. a refusal is read (`cloud_refusal::decide_refusal`); a taken name, a changed item
-//!    and a missing item are looked at once more only for the two causes no listing will
-//!    ever show — the empty file of an upload session, and its own earlier request whose
-//!    answer was lost (`name_holders`, `lost_answers`) — and otherwise decide nothing. A
-//!    `CloudError::NoSpace` of a step that sends no content is
-//!    `CloudSpace::refuse_for_space` with a size of 0; its settlement counts a failed try
-//!    (`Reason::Quota`) and keeps no refusal for lack of space, which is a content's: the
-//!    step waits and is tried again. An answer that says nothing certain
-//!    (`RefusedRequest::AnswerLost`, and an answer of success that cannot be read) is read ONCE for what became of the
-//!    request (`LostAnswers::read_request_outcome`), and the step goes on as the fate
-//!    says — `WentThrough`: the commit; `DidNotGoThrough`:
-//!    `StepRefusal::Transient`; `ItemChanged`: `StepRefusal::ItemChanged`; `NameHeld`:
-//!    `StepRefusal::NameTaken`. When that read says nothing certain either, the step
-//!    ends `StepRefusal::Transient` with its record standing (point 2), and the record
-//!    keeps the item and the directory it was sent into busy to the plan until it is
-//!    settled (`lost_answers`);
+//! 4. a refusal is read (`cloud_refusal::decide_refusal`); a taken name, a changed item and a
+//!    missing item are looked at once more only for the two causes no listing will ever show — the
+//!    empty file of an upload session, and its own earlier request whose answer was lost
+//!    (`name_holders`, `lost_answers`) — and otherwise decide nothing. A `CloudError::NoSpace` of a
+//!    step that sends no content is `CloudSpace::refuse_for_space` with a size of 0; its settlement
+//!    counts a failed try (`Reason::Quota`) and keeps no refusal for lack of space, which is a
+//!    content's: the step waits and is tried again. An answer that says nothing certain
+//!    (`RefusedRequest::AnswerLost`, and an answer of success that cannot be read) is read ONCE for
+//!    what became of the request (`LostAnswers::read_request_outcome`), and the step goes on as the
+//!    fate says — `WentThrough`: the commit; `DidNotGoThrough`: `StepRefusal::Transient`;
+//!    `ItemChanged`: `StepRefusal::ItemChanged`; `NameHeld`: `StepRefusal::NameTaken`. When that
+//!    read says nothing certain either, the step ends `StepRefusal::Transient` with its record
+//!    standing (point 2), and the record keeps the item and the directory it was sent into busy to
+//!    the plan until it is settled (`lost_answers`);
 //! 5. turns the item state the cloud answered into a `ConfirmedItem` (`confirmed_item`):
 //!    the id, the parent's reference, the name the cloud stored, the item's tag, a file's
 //!    content;

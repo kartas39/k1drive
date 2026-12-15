@@ -267,8 +267,8 @@ pub struct CloudItemState {
     /// How many items a directory holds, where the answer said it: a directory made by a
     /// request whose answer was lost is the request's own only while it is empty.
     pub child_count: Option<u64>,
-    /// When the service made the item, Unix seconds, where the answer said it: the empty file
-    /// an unfinished upload holds its name with is told by it
+    /// When the service made the item, Unix seconds, where the answer said it: the empty file an
+    /// unfinished upload holds its name with is told by it
     /// ([`UnfinishedUpload::HoldsItsName`](crate::cloud_capabilities::UnfinishedUpload::HoldsItsName)).
     pub created_at: Option<i64>,
 }

@@ -172,7 +172,7 @@ impl CloudStep {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FolderStep {
     /// An item of the cloud the folder does not show appears at the cloud's place
-    /// (`item.onedrive`), its content not on disk: one that is new in the cloud, and a file
+    /// (`item.cloud`), its content not on disk: one that is new in the cloud, and a file
     /// removed here that comes back because the cloud changed its content.
     ShowItem { item: ItemVersions },
     /// The item is moved here to the cloud's place, the copy of a file and what is in a
@@ -191,7 +191,7 @@ pub enum FolderStep {
     /// have it there. Whether the new name is ignored is asked at the commit. Nothing agreed
     /// on changes: the plan made after it sends the item under its new name.
     RenameToConflictCopy { item: ItemVersions, name: OsString },
-    /// A move made here is taken back: the item is at the cloud's place (`item.onedrive`)
+    /// A move made here is taken back: the item is at the cloud's place (`item.cloud`)
     /// again, because sending the move would put a directory into what the cloud has in it.
     TakeMoveBack { item: ItemVersions },
     /// The item is moved here to `place`, a temporary name in the directory the cloud has it

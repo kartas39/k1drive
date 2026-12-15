@@ -127,8 +127,8 @@ fn content_changed_to_the_same_on_both_sides_agrees() {
     assert_eq!(answer(&given, 2), row_step(RowStep::AgreeOnContent { item: versions(&given, 2) }));
 }
 
-/// The scenarios `file_changed_in_cloud_before_the_upload_keeps_both` and
-/// `file_changed_in_cloud_while_a_change_waits_keeps_both`. The step gives up the
+/// The scenarios `file_changed_in_onedrive_before_the_upload_keeps_both` and
+/// `file_changed_in_onedrive_while_a_change_waits_keeps_both`. The step gives up the
 /// binding; the conflict copy's name is given between items, where the item that took the
 /// binding comes to the name. Another size is another content with no hash asked.
 #[test]

@@ -298,14 +298,13 @@ pub enum RefusedVersion {
 
 /// An item the cloud refuses for good, until it changes.
 ///
-/// *Voided by:* the row not being what was refused — the unsent change, the version at
-/// that place, the removal ([`ItemMemory::split_by_standing`]); an operation on the
-/// item's binding, or the directory it was sent into giving its binding up
-/// ([`ItemMemory::drop_facts_of_binding`], [`ItemMemory::drop_answers_of_directory`]);
-/// and, for what was not allowed, a new sign-in or a refresh (`forget_refusals_for`).
-/// Nothing asks the cloud again while the item is as it was refused, and no listing says that the cloud
-/// would take it now: that is "until the item changes" (`docs/design/sync.md` §7.5), and the one fact here
-/// that an answer of the cloud does not void.
+/// *Voided by:* the row not being what was refused — the unsent change, the version at that place,
+/// the removal ([`ItemMemory::split_by_standing`]); an operation on the item's binding, or the
+/// directory it was sent into giving its binding up ([`ItemMemory::drop_facts_of_binding`],
+/// [`ItemMemory::drop_answers_of_directory`]); and, for what was not allowed, a new sign-in or a
+/// refresh (`forget_refusals_for`). Nothing asks the cloud again while the item is as it was
+/// refused, and no listing says that the cloud would take it now: that is "until the item changes"
+/// (`docs/design/sync.md` §7.5), and the one fact here that an answer of the cloud does not void.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
     /// Why, as the cloud answered: not allowed, or refused with its message.

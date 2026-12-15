@@ -790,7 +790,8 @@ async fn a_token_reaching_another_drive_than_the_recorded_one_is_never_read_writ
     let refused = s.export.read_write().await.unwrap_err();
     assert_eq!(error_name(&refused), Some("org.konedrive.Error.WritesNotAllowed"), "{refused:?}");
     assert_eq!(s.account.mode().await.unwrap(), "read-only");
-    assert!(s.account.last_error().await.unwrap().contains("reaches the OneDrive drive D1"));
+    // The drive the token reaches is named as the drive read gives it: a drive id, in lower case.
+    assert!(s.account.last_error().await.unwrap().contains("reaches the OneDrive drive d1"));
     assert_eq!(s.service.tokens().access_token().await.unwrap(), "AT-RO", "the token that could write is not used");
     assert_eq!(refreshes(&s.server).await.last().unwrap(), "Files.Read User.Read offline_access");
     s.account.refresh_info().await.unwrap();

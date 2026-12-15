@@ -561,7 +561,7 @@ of the user guide and of `developing.md` follows.
 
 ## 11. The order of the work, and its size
 
-One branch, one pull request, in commits that each build and pass:
+One branch, one pull request, in this order:
 
 1. This document.
 2. The word and the store: "OneDrive" for the cloud side became "cloud" in the names of
@@ -575,7 +575,7 @@ One branch, one pull request, in commits that each build and pass:
    over `Arc<dyn CloudDrive>` and `CloudService`, with `service` in `config.toml`; the two
    capability cases of §12; and the rest of the word, in comments and the journal's lines. The
    plan had these as three steps; none of them builds without the others.
-6. `docs/design/` (§13), then the checks and the VM suite.
+6. `docs/design/` (§13), then what the whole checks and the VM suite found.
 
 The plan set the size at 15,000 to 18,000 changed lines, two thirds of them renamed or moved. The
 piece changed about 25,000: 14,200 lines added and 10,900 removed, in about 490 files, 60 of them

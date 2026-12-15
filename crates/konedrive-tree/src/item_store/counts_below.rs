@@ -15,12 +15,12 @@
 //! count turned to or from 0, until the store's thread hands the notes to the watcher after
 //! the job ([`TreeStore::report_counts_below_turned`]).
 //!
-//! **What is counted.** A file: a file the folder shows that the cloud has, on disk or not;
-//! a directory with none below it is empty to its emblem. An online-only file: a file the
-//! folder shows whose content the cloud has and that is not on disk, which the mount answers `online-only` or `hydrating` for. An
-//! unsent item: an item the folder shows whose local version is not the one the two sides
-//! agreed on (`unsent_since`) and that is not left here ([`left_here`]), which the mount
-//! answers a sync mark for. What the folder does not show counts nowhere.
+//! **What is counted.** A file: a file the folder shows that the cloud has, on disk or not; a
+//! directory with none below it is empty to its emblem. An online-only file: a file the folder
+//! shows whose content the cloud has and that is not on disk, which the mount answers `online-only`
+//! or `hydrating` for. An unsent item: an item the folder shows whose local version is not the one
+//! the two sides agreed on (`unsent_since`) and that is not left here ([`left_here`]), which the
+//! mount answers a sync mark for. What the folder does not show counts nowhere.
 //!
 //! **Answers for:** the emblem of a folder in a file manager, read with one row
 //! ([`ItemReader::find_counts_below`]) and told when it may have changed: a count that

@@ -3,11 +3,10 @@
 //! that is lost is rebuilt from the cloud and the disk, which costs one listing and every
 //! unsent change that left nothing on disk.
 //!
-//! `items` has one row per item the folder shows or the cloud has, keyed by a local item id
-//! that is never given twice: the item's binding to the cloud, what the folder shows of it,
-//! what the cloud has of it, and what the two sides last agreed on ([`ItemStore`]). What makes the two
-//! sides of the rows agree again is the sync plan ([`make_sync_plan`]), a function of rows
-//! given as values.
+//! `items` has one row per item the folder shows or the cloud has, keyed by a local item id that is
+//! never given twice: the item's binding to the cloud, what the folder shows of it, what the cloud
+//! has of it, and what the two sides last agreed on ([`ItemStore`]). What makes the two sides of
+//! the rows agree again is the sync plan ([`make_sync_plan`]), a function of rows given as values.
 
 use std::path::PathBuf;
 

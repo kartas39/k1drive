@@ -1,13 +1,13 @@
 //! What the check writes rows through ([`RowWriter`]): the handle of the store and the
 //! upload rules.
 //!
-//! What a finding writes is here, each write one operation of [`ItemStore`] in a
-//! transaction of its own: a new item, a binding, a content, a row that leaves the folder.
-//! There is no write that moves a row, and none that removes an item the cloud has: an item
-//! of the cloud leaves the folder by [`ItemStore::clear_local_and_synced_version`] alone,
-//! which keeps its binding and sends nothing. What is written is what the decision found;
-//! a finding that would remove an item the cloud has is refused here. Nothing here asks which write comes first:
-//! the order is [`PlaceWalk`](super::place_walk::PlaceWalk)'s.
+//! What a finding writes is here, each write one operation of [`ItemStore`] in a transaction of its
+//! own: a new item, a binding, a content, a row that leaves the folder. There is no write that
+//! moves a row, and none that removes an item the cloud has: an item of the cloud leaves the folder
+//! by [`ItemStore::clear_local_and_synced_version`] alone, which keeps its binding and sends
+//! nothing. What is written is what the decision found; a finding that would remove an item the
+//! cloud has is refused here. Nothing here asks which write comes first: the order is
+//! [`PlaceWalk`](super::place_walk::PlaceWalk)'s.
 
 use konedrive_tree::{ContentPresence, ContentVersion, DriveId, ItemKind, ItemPlace, ItemStore, LocalItemId, LocalVersionChange, CloudItemId, CloudItemReference, TreeError};
 

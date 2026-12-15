@@ -1,14 +1,13 @@
 //! What holds all sending to the cloud: the state of the sending as a whole, and its ONE
 //! owner.
 //!
-//! **State owned:** the causes that hold now: the folder's sync stopping, the sign-out,
-//! the account not being allowed to write, the folder being read-only, the pause, the cloud's throttle with its end,
-//! Microsoft not answering the account's requests, the first listing of this run not
-//! having ended. Each is set and cleared by its own
-//! cause, through the functions here, and every change wakes the plan
-//! (`WakeCause::SendingHoldChanged`); none is stored. It is here, below the plan's task, because an upload
-//! reads it between two fragments and must not know the task. Whether the cloud is full
-//! is NOT here: that is `CloudSpace`'s, and holds content alone.
+//! **State owned:** the causes that hold now: the folder's sync stopping, the sign-out, the account
+//! not being allowed to write, the folder being read-only, the pause, the cloud's throttle with its
+//! end, Microsoft not answering the account's requests, the first listing of this run not having
+//! ended. Each is set and cleared by its own cause, through the functions here, and every change
+//! wakes the plan (`WakeCause::SendingHoldChanged`); none is stored. It is here, below the plan's
+//! task, because an upload reads it between two fragments and must not know the task. Whether the
+//! cloud is full is NOT here: that is `CloudSpace`'s, and holds content alone.
 //!
 //! **Answers for:** the third source of what the bus shows of what waits — paused, signed
 //! out, held back by the cloud (`docs/design/writes.md` §6.1, §7) — and that no step

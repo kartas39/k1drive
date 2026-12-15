@@ -251,10 +251,10 @@ One item alone; each cell has a test (`sync_plan/tests/existence.rs`, `place.rs`
 
 | here \ in OneDrive | same | changed |
 |---|---|---|
-| **same** | — | `TakeOneDriveContent` |
+| **same** | — | `TakeCloudContent` |
 | **changed** | `SendContent` | `AgreeOnContent` or a conflict (d) |
 
-- `TakeOneDriveContent` drops the copy on disk; a pinned file is then downloaded again.
+- `TakeCloudContent` drops the copy on disk; a pinned file is then downloaded again.
 - (d) Same hash: agreed. Another hash: `GiveUpBinding`, and the local file becomes a conflict copy
   (§6.5). No hash here: `HashLocalContent` first.
 

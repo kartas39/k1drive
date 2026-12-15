@@ -33,78 +33,73 @@ pub const SCHEMA_VERSION: &str = "34";
 ///
 
 /// - `items`: one row per item, keyed by its local item id ([`crate::item_store`]).
-///   `AUTOINCREMENT`: an id is never handed out twice, so the kernel's node id of an item
-///   that is gone never names another. The root of the folder is row 1, made here. The
-///   binding is `cloud_drive_id` and `cloud_item_id`, both or neither, neither ever
-///   the empty text, and no two rows have the same (`items_cloud_item`). `kind` is the
-///   item's, a file or a directory, on every row, also one the folder does not show. The local version is the `local_`
-///   columns: the folder shows the item when its local place is set, and the root always.
-///   The cloud version is the `cloud_` columns: the cloud has the item when its place
-///   there is set, and the root when the root is bound; `cloud_item_tag` is what a request to
-///   the cloud is guarded with, and `placement` whether the folder can show the item at all,
-///   as the listing said of the item itself; `cloud_mime` the MIME type the cloud gives
-///   for a file's content, of a file the cloud has and of nothing else (a check). A parent on that side is named by its local
-///   item id like every other. Several rows may have one place there
-///   (`items_cloud_place` is no unique index): a listing that has not ended says so of an
-///   exchange of names.
-///   Beside a local and a cloud name the row has the name folded as the cloud compares
-///   names (`local_folded_name`, `cloud_folded_name`: [`crate::FoldedName`]), written
-///   in the statement that writes the name and there exactly when the name is (a check);
-///   `items_local_folded_place` and `items_cloud_folded_place` find the rows of one
-///   folded name in a directory on each side, and neither is unique.
-///   The synced place and content are the `synced_` ones, the content before the first
-///   writer the `before_write_` ones; a content is six columns, `change_count` null for a
-///   hashed one, and always for one cloud gave. No two rows have one local place (`items_local_place`). The checks hold
-///   what one row can say by itself: a place is a parent and a name; the root is a
-///   directory with no place; no row is its own parent; a file the folder shows has a local
-///   content and nothing else has one; a directory has no content on any side, none on disk
-///   and none before a write; neither has an item the folder does not show; a content is
-///   on disk or not on disk; nothing is agreed on, a place or a content, for an item with
-///   no binding, so that a row is bound before, or in the statement in which, a synced
-///   place or content is written to it; and no cloud version and no item tag either. The same
-///   checks of a place, of a parent and of a file's content hold of the cloud side.
-///   `confirmed_at_count` is the count of confirmations at which the cloud last confirmed
-///   something of the row (0: never), the stamp of the guard against an outdated listing;
-///   `seen_in_full_listing` the id of the full listing that last listed the item
-///   ([`crate::item_store`]'s `cloud_versions`). `items_changed_in_cloud` holds the
-///   rows whose cloud place or content is not the synced one, a content's time left out, `items_binding_alone` those
-///   that are a binding and nothing else, by their stamp, and `items_seen_in_full_listing`
-///   what the cloud has, by the full listing that saw it: none of the three is found by
-///   reading every row. `items_shown_against_placement` holds the rows the folder shows
-///   whose own placement says it cannot: a listing changed the placement of an item both
-///   sides agree on, which is in neither index of what differs. `items_not_placed` holds
-///   every row whose own placement says so, shown or not: what the folder cannot show is
-///   counted and listed from it. `items_thumbnail_type` holds the rows whose MIME type is
-///   one a thumbnail is made for: an image's, a video's, or a document's that the cloud draws
-///   a thumbnail of ([`crate::item_store`]'s `thumbnail_marks`, which lists the types).
-///   `unsent_since` is a stamp of one counter of the store (`meta` `last_unsent_since`, whose
-///   row is made here), set while the row's local place or content is not the synced one
-///   and null while they are the same: three triggers keep it (`items_unsent_since_insert`,
-///   `items_unsent_since_given`, `items_unsent_since_cleared`), run after a row is made and
-///   after any statement that writes a local or a synced column, so that no writer of
-///   either can leave it out; they give the next stamp when the two first differ, leave a
-///   stamp that is there, and take it when they agree. `items_unsent` holds the unsent rows
-///   by their stamp, but those of items left here, which are never sent: a bounded read
-///   of what is unsent reads none of them.
-///   `is_name_ignored` is what the upload rules say of the item's own name, and of nothing
-///   below it. `is_below_ignored_directory` says that a directory above the item in the
-///   folder has an ignored name and no binding: it is derived from the rows above, and kept
-///   by the writers of a local place, of `is_name_ignored` and of a binding
-///   ([`crate::item_store`]'s `item_row`), so that the index of what is unsent can leave out
-///   what is left here without a walk up from each row. `is_executable` is the owner's
-///   executable bit of a file, this computer's alone. `files_below`, `online_only_below`
-///   and `unsent_below` say, on a directory's row, how many files the cloud has, how many
-///   online-only files and how many unsent items that are not left here the folder shows
-///   below it at any depth (0 on a file's): three triggers keep them (`items_counts_below_insert`,
-///   `items_counts_below_update`, `items_counts_below_delete`), run after a row is made,
-///   after a statement writes what it counts for or its local place, and after it goes, so
-///   that a folder's emblem is read from one row ([`crate::item_store`]'s `counts_below`). A row is made with, and moved to, only a local, a cloud and a synced parent that is
-///   the row of a directory (the triggers `items_parent_directory_insert` and
-///   `items_parent_directory_update`, asked per row, at one read by the key for each side:
-///   a directory's row is written before what is in it). A row is not deleted while another
-///   names it as its local, its cloud or its synced parent, and row 1 never (the trigger
-///   `items_parent_kept`, asked per row: what is in a directory is deleted before the
-///   directory).
+///   `AUTOINCREMENT`: an id is never handed out twice, so the kernel's node id of an item that is
+///   gone never names another. The root of the folder is row 1, made here. The binding is
+///   `cloud_drive_id` and `cloud_item_id`, both or neither, neither ever the empty text, and no two
+///   rows have the same (`items_cloud_item`). `kind` is the item's, a file or a directory, on every
+///   row, also one the folder does not show. The local version is the `local_` columns: the folder
+///   shows the item when its local place is set, and the root always. The cloud version is the
+///   `cloud_` columns: the cloud has the item when its place there is set, and the root when the
+///   root is bound; `cloud_item_tag` is what a request to the cloud is guarded with, and
+///   `placement` whether the folder can show the item at all, as the listing said of the item
+///   itself; `cloud_mime` the MIME type the cloud gives for a file's content, of a file the cloud
+///   has and of nothing else (a check). A parent on that side is named by its local item id like
+///   every other. Several rows may have one place there (`items_cloud_place` is no unique index): a
+///   listing that has not ended says so of an exchange of names. Beside a local and a cloud name
+///   the row has the name folded as the cloud compares names (`local_folded_name`,
+///   `cloud_folded_name`: [`crate::FoldedName`]), written in the statement that writes the name and
+///   there exactly when the name is (a check); `items_local_folded_place` and
+///   `items_cloud_folded_place` find the rows of one folded name in a directory on each side, and
+///   neither is unique. The synced place and content are the `synced_` ones, the content before the
+///   first writer the `before_write_` ones; a content is six columns, `change_count` null for a
+///   hashed one, and always for one cloud gave. No two rows have one local place
+///   (`items_local_place`). The checks hold what one row can say by itself: a place is a parent and
+///   a name; the root is a directory with no place; no row is its own parent; a file the folder
+///   shows has a local content and nothing else has one; a directory has no content on any side,
+///   none on disk and none before a write; neither has an item the folder does not show; a content
+///   is on disk or not on disk; nothing is agreed on, a place or a content, for an item with no
+///   binding, so that a row is bound before, or in the statement in which, a synced place or
+///   content is written to it; and no cloud version and no item tag either. The same checks of a
+///   place, of a parent and of a file's content hold of the cloud side. `confirmed_at_count` is the
+///   count of confirmations at which the cloud last confirmed something of the row (0: never), the
+///   stamp of the guard against an outdated listing; `seen_in_full_listing` the id of the full
+///   listing that last listed the item ([`crate::item_store`]'s `cloud_versions`).
+///   `items_changed_in_cloud` holds the rows whose cloud place or content is not the synced one, a
+///   content's time left out, `items_binding_alone` those that are a binding and nothing else, by
+///   their stamp, and `items_seen_in_full_listing` what the cloud has, by the full listing that saw
+///   it: none of the three is found by reading every row. `items_shown_against_placement` holds the
+///   rows the folder shows whose own placement says it cannot: a listing changed the placement of
+///   an item both sides agree on, which is in neither index of what differs. `items_not_placed`
+///   holds every row whose own placement says so, shown or not: what the folder cannot show is
+///   counted and listed from it. `items_thumbnail_type` holds the rows whose MIME type is one a
+///   thumbnail is made for: an image's, a video's, or a document's that the cloud draws a thumbnail
+///   of ([`crate::item_store`]'s `thumbnail_marks`, which lists the types). `unsent_since` is a
+///   stamp of one counter of the store (`meta` `last_unsent_since`, whose row is made here), set
+///   while the row's local place or content is not the synced one and null while they are the same:
+///   three triggers keep it (`items_unsent_since_insert`, `items_unsent_since_given`,
+///   `items_unsent_since_cleared`), run after a row is made and after any statement that writes a
+///   local or a synced column, so that no writer of either can leave it out; they give the next
+///   stamp when the two first differ, leave a stamp that is there, and take it when they agree.
+///   `items_unsent` holds the unsent rows by their stamp, but those of items left here, which are
+///   never sent: a bounded read of what is unsent reads none of them. `is_name_ignored` is what the
+///   upload rules say of the item's own name, and of nothing below it. `is_below_ignored_directory`
+///   says that a directory above the item in the folder has an ignored name and no binding: it is
+///   derived from the rows above, and kept by the writers of a local place, of `is_name_ignored`
+///   and of a binding ([`crate::item_store`]'s `item_row`), so that the index of what is unsent can
+///   leave out what is left here without a walk up from each row. `is_executable` is the owner's
+///   executable bit of a file, this computer's alone. `files_below`, `online_only_below` and
+///   `unsent_below` say, on a directory's row, how many files the cloud has, how many online-only
+///   files and how many unsent items that are not left here the folder shows below it at any depth
+///   (0 on a file's): three triggers keep them (`items_counts_below_insert`,
+///   `items_counts_below_update`, `items_counts_below_delete`), run after a row is made, after a
+///   statement writes what it counts for or its local place, and after it goes, so that a folder's
+///   emblem is read from one row ([`crate::item_store`]'s `counts_below`). A row is made with, and
+///   moved to, only a local, a cloud and a synced parent that is the row of a directory (the
+///   triggers `items_parent_directory_insert` and `items_parent_directory_update`, asked per row,
+///   at one read by the key for each side: a directory's row is written before what is in it). A
+///   row is not deleted while another names it as its local, its cloud or its synced parent, and
+///   row 1 never (the trigger `items_parent_kept`, asked per row: what is in a directory is deleted
+///   before the directory).
 /// - `step_memory`, `upload_session_openings`, `upload_session_cancellations`,
 ///   `mismatched_item_removals`, `request_records`: what the steps remember beyond the versions, and the
 ///   trigger `step_memory_item_gone` that takes it with an item's row
