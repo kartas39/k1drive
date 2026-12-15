@@ -298,8 +298,11 @@ check failed, and 2 when a guard refused: `REFUSED` before anything was written,
    folder for good at the end, so nothing stays in the trash.
 4. The same caps.
 
-The run signs in by itself, with the test account's own OAuth client: `--google-client` is the
-JSON Google Cloud's console downloads for a client of type "Desktop app", made private
+The run signs in by itself, with the test account's own OAuth client, made as
+[google-app-registration.md](google-app-registration.md) says, signed in to Google Cloud as the
+test account: a project, the Google Drive API, Personal mode and a client of type "Desktop app";
+no consent screen and no publishing. `--google-client` is the client's JSON, which the console
+offers to download when the client is made, the only time it shows the secret; keep it private
 (`chmod 600`). The first run prints an address to open in a browser on this machine, where you
 sign in as the test account; the refresh token is kept in the `0600` file `--google-token` names,
 and the next runs use it. Delete it when the measurements are done.

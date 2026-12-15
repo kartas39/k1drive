@@ -260,7 +260,7 @@ hold uploads for a full Google Drive, nor lift the hold `NoSpace` set.
 
 | | OneDrive | Google Drive |
 |---|---|---|
-| `registration` | `BuiltInOrOwn` | `OwnOnly`: the person's own app registration, an OAuth client of type "Desktop app", published |
+| `registration` | `BuiltInOrOwn` | `OwnOnly`: the person's own app registration, an OAuth client of type "Desktop app"; the docs make it in Personal mode, and the code takes any client |
 | `client_secret` | `NotUsed` | `Used` |
 | `tenant` | `Used` | `NotUsed` |
 | `device_code` | `Offered` | `NotOffered`: Google's device flow takes only `drive.file` and `drive.appdata` |
@@ -310,13 +310,19 @@ is the code, the hold `FolderReadOnly` and the read-only mount, not Google. A re
 `drive.readonly` is measured; if Google narrows the token, the switch asks for it as OneDrive's
 does, otherwise the limit is an entry (§11).
 
-**The person's steps** are a page of the docs, `docs/google-app-registration.md`, made like
-[app-registration.md](../app-registration.md): a Google Cloud project; the Google Drive API
-enabled; the consent screen, external, with the two scopes; **Publish app** (an app left in
-"Testing" gets refresh tokens that expire in 7 days); a client of type "Desktop app"; its ID and
-secret into KOneDrive; at sign-in, Google's "Google hasn't verified this app", passed by
-**Advanced** and **Go to … (unsafe)**. And a table of the errors Google shows, with the step that
-mends each, as the page for Microsoft has.
+**The person's steps** are a page of the docs,
+[google-app-registration.md](../google-app-registration.md), made like
+[app-registration.md](../app-registration.md), for Google Cloud's Personal mode alone (§14,
+decision 8): under the Google account that is synced, a project, the Google Drive API enabled,
+Personal mode, and a client of type "Desktop app", whose secret is copied at once, as Google shows
+it only then; its ID and secret into KOneDrive. Each step links the console's screen. In Personal
+mode only the account that made the project signs in with its clients, and Google asks for no
+consent screen, no verification and no publishing, so its refresh tokens do not expire after 7
+days as a "Testing" app's do. Another account makes its own client the same way. The page names
+in plain words the errors Google shows, with the step that mends each: `client_user_mismatch`
+(another account than the client's), `admin_policy_enforced` (a Workspace administrator's block),
+`deleted_client`. External clients and **Publish app** are not in the docs; a client of
+KOneDrive's own, verified by Google, is #396.
 
 ## 5. Documents as web links
 
@@ -436,7 +442,8 @@ cloud-services.md §6.2 is built so:
 - **`items.duplicate_number`** keeps it with the cloud version. Every writer of a cloud version,
   the listing and a step's confirmation, keeps it while the directory and the name from Drive stay
   and drops it when either changes, by one function (`shown_cloud_version`): a rename or a move in
-  Drive decides the name again. It stays when the other item goes, so a path does not change under the person.
+  Drive decides the name again. It stays when the other item goes, so a path does not change
+  under the person.
 - **A local rename is sent as typed**, number and all; a move that keeps the name sends no name,
   and the number stays.
 
@@ -603,8 +610,8 @@ makes of the answer.
 items in memory, as `FakeGraph` is for OneDrive. The daemon's tests of the second service use it,
 and the VM suite gets a group `google_drive`, run by `fake-google-drive` as `fake-onedrive` runs:
 two items of one name and their numbers; a web link opened, refused a write and a rename onto it,
-renamed, deleted; an empty file and a new folder with their requested ids; a download checked by MD5;
-a change in Drive during an upload. The rest of the suite is the common code, and runs over the
+renamed, deleted; an empty file and a new folder with their requested ids; a download checked by
+MD5; a change in Drive during an upload. The rest of the suite is the common code, and runs over the
 fake OneDrive as now: the groups are not run twice.
 
 ### 9.4 The guarded harness for the test account
@@ -622,7 +629,9 @@ Google's terms:
    its folder for good (`files.delete`), so nothing stays in the account's trash.
 4. At most 64 MiB a file, 200 MiB and 500 requests a run.
 5. The token: the harness signs in by itself with the test account's app registration, since the
-   measurements come before the daemon can add the account. It prints the address; the user
+   measurements come before the daemon can add the account. The test account needs only a
+   project, the Drive API and a client of type "Desktop app" in Personal mode, made under it
+   (§4); no consent screen and no publishing. It prints the address; the user
    opens it and signs in as the test account. The refresh token stays in a `0600` file outside
    the repository, which the harness names, and is deleted when the measurements are done.
 
@@ -643,6 +652,7 @@ Its checks are the table of what is assumed of Google (§10), as writes.md §9 i
 | Whether a sign-in and a refresh work without the client secret | `client_secret` |
 | Whether a second sign-in of one account gives a refresh token without `access_type=offline` and `prompt=consent` | the authorization parameters (§4) |
 | Whether a Desktop app client takes `127.0.0.1` with any port, none registered | the redirect (§4) |
+| That a client in Personal mode, of type "Desktop app", is granted the `drive` scope through the loopback redirect | the docs' one way (§4); if not, that way is decided again before anything else |
 | Whether a refresh with `scope=…drive.readonly` gives a narrower token | the access mode (§4) |
 | What `restrictToMyDrive` gives for an item that leaves My Drive | §3.1 |
 | Whether `sha256Checksum` is on every binary file | `HashKind` (§3.4) |
@@ -743,3 +753,7 @@ Decided on 2026-12-15; the design above follows them.
    Restore does nothing.
 7. **What the tests run against** (§9): the fake Google Drive over HTTP, for the daemon's tests and
    a VM group of Google's cases, and no `CloudDrive` in memory beside it.
+8. **The person's client is made in Personal mode** (§4): the docs page covers that way alone,
+   under the account that is synced, one client per account; the code takes any client. External
+   clients and publishing are left out of the docs. A client of KOneDrive's own, verified by
+   Google, is #396.
