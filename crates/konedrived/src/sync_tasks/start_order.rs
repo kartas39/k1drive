@@ -60,6 +60,7 @@
 //! **Tested without the rest:**
 // test: the_drive_for_the_check_is_the_stores_else_the_recorded_else_the_accounts
 // test: a_folder_whose_drive_is_not_known_is_not_mounted
+// test: the_store_takes_the_drives_rule_of_names_at_the_start_before_the_drive_is_checked
 // test: a_folder_that_keeps_its_parts_opens_no_store_runs_no_check_builds_no_mount_and_asks_for_no_full_listing
 // test: the_holds_that_stand_at_the_start_are_set_before_the_first_plan
 // test: a_start_that_microsoft_does_not_answer_holds_what_can_wait_from_the_first_plan

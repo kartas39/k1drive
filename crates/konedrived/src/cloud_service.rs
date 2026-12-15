@@ -10,12 +10,15 @@
 //! **Tested without the rest:** by the tests of `config` (the word in `config.toml`), by
 //! every test that opens a drive, and:
 // test: a_drive_opened_alone_answers_a_throttled_request_at_once
+// test: a_google_drive_opened_alone_answers_a_throttled_request_at_once
 
 use std::sync::Arc;
 
 use konedrive_cloud::reachability::Reachability;
 use konedrive_cloud::transfer_pool::TransferPool;
 use konedrive_cloud::CloudDrive;
+use konedrive_google_drive::drive_api::{DriveApiClient, RetryPolicy as DriveApiRetryPolicy};
+use konedrive_google_drive::GoogleDrive;
 use konedrive_oauth::token::TokenSource;
 use konedrive_onedrive::drive::{DriveClient, RetryPolicy};
 use konedrive_onedrive::sign_in::Endpoints;
@@ -50,6 +53,7 @@ impl CloudService {
 #[derive(Clone)]
 pub enum DriveConnection {
     OneDrive(DriveClient),
+    GoogleDrive(DriveApiClient),
 }
 
 impl DriveConnection {
@@ -57,6 +61,7 @@ impl DriveConnection {
     pub fn open(&self, pool: Arc<TransferPool>, reachability: Arc<Reachability>) -> Arc<dyn CloudDrive> {
         match self {
             DriveConnection::OneDrive(client) => Arc::new(OneDrive::new(client.clone().with_pool(pool).with_reachability(reachability))),
+            DriveConnection::GoogleDrive(client) => Arc::new(GoogleDrive::new(client.clone().with_pool(pool).with_reachability(reachability))),
         }
     }
 
@@ -67,6 +72,7 @@ impl DriveConnection {
     pub fn open_alone(&self) -> Arc<dyn CloudDrive> {
         match self {
             DriveConnection::OneDrive(client) => Arc::new(OneDrive::new(client.clone().with_retry(RetryPolicy { attempts: 1, ..RetryPolicy::default() }))),
+            DriveConnection::GoogleDrive(client) => Arc::new(GoogleDrive::new(client.clone().with_retry(DriveApiRetryPolicy { attempts: 1, ..DriveApiRetryPolicy::default() }))),
         }
     }
 
@@ -74,6 +80,7 @@ impl DriveConnection {
     pub fn proxy_changes(&self) -> watch::Receiver<ProxySetting> {
         match self {
             DriveConnection::OneDrive(client) => client.http().resolver().changes(),
+            DriveConnection::GoogleDrive(client) => client.http().resolver().changes(),
         }
     }
 }
