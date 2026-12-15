@@ -17,6 +17,7 @@
 //! - [`name_refusal`], [`cloud_error`], [`cloud_capabilities`].
 //! - [`transfer_pool`]: how many requests an account has in flight.
 //! - [`reachability`]: whether the service answers the account's requests.
+//! - [`timestamps`]: the times an answer carries, as text.
 //!
 //! What only tests need (a pool that starts at a given size) is built with the feature
 //! `testing`, and in this crate's own tests.
@@ -32,6 +33,7 @@ pub mod item_extras;
 pub mod item_write;
 pub mod name_refusal;
 pub mod reachability;
+pub mod timestamps;
 pub mod transfer_pool;
 
 pub use change_feed::{ChangeCursor, ChangeFeedFrom, ChangePage, ChangePageEnd, CloudChange};
