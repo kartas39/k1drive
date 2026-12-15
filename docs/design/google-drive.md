@@ -1,0 +1,618 @@
+# Google Drive
+
+KOneDrive syncs a Google Drive account as it syncs OneDrive: a folder whose files are downloaded
+when they are opened, pins, and two-way sync (#393). Google Drive is the second implementation of
+the interface of [cloud-services.md](cloud-services.md): `CloudDrive` and `CloudService`. This
+document is the design of that piece: the implementation, the cases of the interface it adds, and
+what changes in the store, the sign-in, the bus, the window and `konedrivectl`.
+
+Google's own pages are the source (read 2026-12-15): the Drive API v3 reference (`files`,
+`changes`, `generateIds`), its guides to uploads, changes and errors, and the OAuth 2.0 pages for
+installed apps and devices. What they do not state is measured on a test account (§10), never
+assumed.
+
+## 1. What a person sees
+
+- **Add Google Drive…** in the window, `konedrivectl account add --service google-drive`: with
+  the person's own OAuth client (its client ID and secret, [google-oauth-client.md]), and the mode,
+  read-only or read-write, as for OneDrive.
+- A folder of **My Drive**: online-only files, pins, two-way sync, conflicts, thumbnails, Issues,
+  as for OneDrive. Shared drives and "Shared with me" are not in it (§8).
+- **Google Docs, Sheets, Slides** and every other Google item that has no bytes are shown as a
+  small read-only file, `Budget.gsheet.html`, which opens the item's page in the browser (§5).
+- **Two items of one name in one Drive folder** are both shown; the second as `Report (2).docx`
+  (§6).
+- A change made elsewhere comes within a minute: Google offers no push channel to a computer
+  without a public HTTPS address.
+- Every sentence that names the service names the account's: "Google Drive could not be reached",
+  "Open in Google Drive" (§7.7).
+- Dolphin's "Version History…" is not offered for a Google Drive file yet (§14, question 6).
+
+[google-oauth-client.md]: ../google-oauth-client.md
+
+## 2. The components
+
+```mermaid
+flowchart TB
+    daemon["konedrived<br/>CloudService::GoogleDrive"]
+    google["konedrive-google-drive<br/>GoogleDrive: CloudDrive<br/>Drive API v3, web links, MD5"]
+    onedrive["konedrive-onedrive"]
+    cloud["konedrive-cloud<br/>interface, capabilities"]
+    oauth["konedrive-oauth<br/>sign-in, client secret"]
+    tree["konedrive-tree<br/>store v35, plan"]
+    proxy["konedrive-proxy"]
+    daemon --> google
+    daemon --> onedrive
+    daemon --> tree
+    google --> cloud
+    google --> oauth
+    google --> proxy
+    tree --> cloud
+```
+
+| Crate | Change |
+|---|---|
+| `konedrive-google-drive` | new: the implementation (§2.1) |
+| `konedrive-cloud` | the new cases of §3.4; `CloudItemState::web_link_extension` (§5); `CloudDrive::request_item_id` and the id a new item is made with (§3.2) |
+| `konedrive-oauth` | a client secret in the code exchange and the refresh; the service's own parameters of the authorization address (§4) |
+| `konedrive-tree` | store v35 (§7.1); names compared by the store's `NameRule` (§6.1); the duplicate number (§6.2); the shown name of a web link (§5.2) |
+| `konedrived` | `CloudService::GoogleDrive`; the sign-in by `SignInRule` (§4); the client secret in the wallet; the mount's refusals for a web link (§5.3); the steps' requested ids; the bus members of §7.4 |
+| `konedrive-window`, `konedrivectl`, `dolphin/` | adding a Google Drive account; the service's name in their sentences (§7.5–§7.7) |
+| `tests/write-account` | the guarded harness for a Google test account (§9.4) |
+
+### 2.1 `konedrive-google-drive`
+
+The crate's name says the service, as `konedrive-onedrive` does. Its parts, each a type and its
+module:
+
+| Part | Owns | Answers for |
+|---|---|---|
+| `GoogleDrive` (`cloud_drive`) | nothing of the folder; the `MyDriveWalk` under way (§3.1) | `CloudDrive` over Drive v3 |
+| `DriveApiClient` (`drive_api`) | the account's tokens, `HttpClient`, pool and reachability | a request and its answer: addresses, fields, paging, retries |
+| `answer_error` | none | the `CloudError` of each answer (§3.3), a table |
+| `item_state` | none | the `CloudItemState` of a `files` resource: kind, content, tags, placement, web link |
+| `precondition_read` | none | whether an item read just before a write still is the precondition (§3.2) |
+| `MyDriveWalk` (`my_drive_walk`) | the folders of My Drive found so far, the place in the walk | a full listing of My Drive (§3.1) |
+| `WebLink` (`web_link`) | none | a web link's extension and bytes (§5) |
+| `sign_in` | none | Google's addresses, scopes, redirect host and authorization parameters (§4) |
+
+MD5 comes from the RustCrypto crate `md-5` (MIT or Apache-2.0).
+
+## 3. `CloudDrive` on Drive v3
+
+| Operation | Request | Notes |
+|---|---|---|
+| `read_identity` | `GET about?fields=user` | display name and email |
+| `read_drive_id` | `GET files/root?fields=id` | the id of My Drive's root folder: the account's identity |
+| `read_quota` | `GET about?fields=storageQuota` | `limit` absent: no limit; Google gives no state, so `QuotaState` is not said |
+| `read_changes` | `changes.list` from the cursor; a full listing is §3.1 | §3.1 |
+| `read_item` | `GET files/{id}` | a trashed item is `NotFound` |
+| `read_child` | `files.list`, `q` by parent and name | several: the one made first; read by no step of this service (§3.2) |
+| `read_content` | `GET files/{id}` (metadata), then `alt=media` with `Range` | a web link: its bytes, made here (§5) |
+| `read_content_range` | `alt=media` with `Range` | a web link's range: from its bytes, after the refusal of a download |
+| `make_directory` | `files.create`, folder MIME type, the requested id | |
+| `send_empty_file` | new: `files.create` with metadata only; existing: `PATCH upload/…?uploadType=media`, no body | precondition read first |
+| `open_upload` | `POST` or `PATCH upload/drive/v3/files[/{id}]?uploadType=resumable` | the session's address is a credential, never logged |
+| `send_upload_part` | `PUT` to the session, `Content-Range` | `308` with `Range`: `More`; `200`/`201`: `Done` |
+| `read_upload_progress` | empty `PUT`, `Content-Range: bytes */<size>` | `308` with or without `Range` |
+| `cancel_upload` | no request | Google documents no cancel; a session holds nothing (§3.4) and ends after a week |
+| `move_item` | `PATCH files/{id}`, `addParents`, `removeParents`, `name`, `modifiedTime` | precondition read first |
+| `remove_item` | `PATCH files/{id}` `{"trashed": true}` | precondition read first; into Drive's trash, as OneDrive's recycle bin |
+| `remove_directory` | the same, unguarded | the folder and all below it go to the trash |
+| `read_thumbnail` | `thumbnailLink` of `files/{id}`, fetched with the token | its size parameter is measured (§10) |
+| `list_revisions`, `restore_revision` | `Unsupported` | Drive v3 has no restore; Version History waits for an issue of its own (§14, question 6) |
+| `read_web_page`, `read_root_web_page` | `webViewLink` of the item, of `root` | |
+| `open_push_channel` | `Unsupported` | `changes.watch` needs a public HTTPS address |
+| `request_item_id` | `files.generateIds` | ids asked for in tens, handed out one at a time |
+
+Every write is one item's own: no write names a path.
+
+### 3.1 The change feed and the full listing
+
+**Changes.** `changes.list` with `restrictToMyDrive=true`, `includeRemoved=true`, `spaces=drive`,
+1000 a page. A change with `removed` is `Removed`; one whose file is trashed is `Removed` too, and
+coming back from the trash is `Present` again. `nextPageToken` is `NextPage`, `newStartPageToken`
+is `UpToDate`. Google says entries are "in chronological order" and the page token "doesn't
+expire". A child may come before its parent; the store writes a page in any order already
+(`cloud_versions`: a parent's row is made at its first mention).
+
+**A full listing** (`ChangeFeedFrom::Beginning`) is a walk of My Drive, `MyDriveWalk`:
+
+1. `changes.getStartPageToken`: where the changes after the walk start.
+2. `files/root`: the root, `CloudChange::Root`.
+3. Every folder the account sees (`files.list`, folder MIME type, not trashed): those whose chain
+   of parents reaches the root are My Drive's, and are given as `Present`; the others are shared
+   with the account and not shown (§8).
+4. The children of My Drive's folders, several folders a request (`'a' in parents or 'b' in
+   parents …`), 1000 a page.
+5. `UpToDate` with the token of step 1, so what changed during the walk is read next.
+
+A walk is not one query of every file: such a query also lists what others share with the account,
+which can be many times My Drive. It costs a request per 1000 folders, and per about 50 folders or
+1000 items after. The cursor of a page under way names the step, the token of step 1, the last
+folder finished and the page token. After a restart the walk lists the folders again (step 3,
+without giving them twice), then goes on from that folder.
+
+### 3.2 Writes, and what the item must still be
+
+Google documents no conditional write (cloud-services.md §6.3). `precondition_read` reads `version`,
+`headRevisionId`, `trashed` and the parent just before each write that has a precondition, and
+answers `ItemChanged` when the item is not what the precondition says. `meets_precondition` is that
+same comparison, which a lost answer reads too:
+
+- **`WriteKind::Item`** (a move, a removal): the `ItemTag`, which is `version`.
+- **`WriteKind::Content`**: the `ContentTag`, which is `headRevisionId`, of the cloud version, else
+  of the synced version, else the `ItemTag`. A rename in Drive does not hold such an upload back,
+  as OneDrive's content tag does not.
+
+An upload into an existing file reads the item when its session opens, and again before its last
+part: Google takes the content only at the last part, so the moment the precondition is not held
+is from that read to that part, not the whole upload. A change made by another client in that
+moment is overwritten; Google keeps it as a revision of the file (limitation, §11).
+
+**A new item is made with an id asked for first.** `CloudDrive::request_item_id` answers an id
+where the service takes one (Google), and `None` without a request where it does not (OneDrive).
+The step records the id with its request (`request_records`) or with its upload (`step_memory`),
+then makes the item with it (`make_directory`, and `UploadTarget::NewFile` both carry it). A lost
+answer is then read by that id: there, as asked, it went through; not there, it did not. So a
+lost answer never takes another item of the same name for the step's own, which under
+`NameRule::NotUnique` it could. What a second create with an id that is taken answers is measured.
+
+### 3.3 Answers
+
+`answer_error` maps an answer by its status and Google's `reason`:
+
+| Google's answer | `CloudError` |
+|---|---|
+| `401` after the token's renewal | `SignedOut` (the token layer's) |
+| `403 userRateLimitExceeded`, `403 rateLimitExceeded`, `429` | `Throttled`, with `Retry-After` where given |
+| `403 storageQuotaExceeded` | `NoSpace` |
+| `403 insufficientFilePermissions`, another `403` | `Forbidden` |
+| `404` from an item | `NotFound` |
+| `404` from a session's address | `UploadSessionEnded` ("the upload session has expired") |
+| `400` from `changes.list` with a kept token | `ChangeFeedExpired` (measured, §10) |
+| another `400` | `Refused`, with Google's message |
+| another `4xx` | `Failed` |
+| `5xx`, the network, a timeout, an answer that cannot be read | `Transient` |
+
+### 3.4 The capabilities
+
+| Capability | Google Drive | New case | Read by | Test |
+|---|---|---|---|---|
+| `NameRule` | `NotUnique` | yes | §6 | the plan's cases of §6.3; the store's fold |
+| `HashKind` | `Md5`: `md5Checksum`, documented for every file with binary content | yes | `HashLocalContent`, the download's check | the hasher against known digests; no hash at offsets, so no download in parts |
+| `UnfinishedUpload` | `HoldsNothing` | built in #388 | `name_holders` | #388's |
+| `PushChannelOffer` | `NotOffered` | built in #388 | the poller: a cycle every minute | #388's |
+| `ByteRanges` | `Served` | no | | |
+| `CaseOnlyRename` | `Direct` | no | | |
+| `upload_part_size` | 10 MiB: a multiple of 256 KiB, as Google asks | no | | |
+
+`sha256Checksum` is "if available", so it is not relied on; whether it is there on every file is
+measured, and `HashKind` could move to it with a schema version. `UnfinishedUpload::HoldsNothing`
+is measured too: whether an open session holds a name or an id.
+
+`refuse_name` refuses only a name that is not UTF-8: Google documents no name it refuses. A Drive
+name with `/` cannot be a directory entry, and the listing's own rule does not place it
+(`SkipReason::Unsupported`, §11).
+
+## 4. Sign-in
+
+`SignInRule` (cloud-services.md §3.3), now built:
+
+| | OneDrive | Google Drive |
+|---|---|---|
+| `registration` | `BuiltInOrOwn` | `OwnOnly`: the person's own OAuth client, of type "Desktop app", published |
+| `client_secret` | `NotUsed` | `Used` |
+| `tenant` | `Used` | `NotUsed` |
+| `device_code` | `Offered` | `NotOffered`: Google's device flow takes only `drive.file` and `drive.appdata` |
+
+Google's values (`konedrive-google-drive`'s `sign_in`):
+
+- **Addresses**: `https://accounts.google.com/o/oauth2/v2/auth`,
+  `https://oauth2.googleapis.com/token`.
+- **Redirect**: `http://127.0.0.1:<port>`, the form Google gives first for a desktop app; the
+  listener is `konedrive-oauth`'s, as for OneDrive. A desktop client needs no redirect registered.
+- **Scopes**: read-only `https://www.googleapis.com/auth/drive.readonly`, read-write
+  `https://www.googleapis.com/auth/drive`. A granted scope writes when it holds `…/auth/drive`; it
+  is read-only when each scope it holds ends in `.readonly`.
+- **Authorization parameters**: `access_type=offline`, so Google gives a refresh token; and
+  `prompt=consent select_account` for a new account, `prompt=consent` with `login_hint` for an
+  account's own sign-in, so Google gives a refresh token at every sign-in, not only the first.
+  `konedrive-oauth` takes these from the service, as it takes Microsoft's `prompt` values now.
+- **The client secret** goes with the code exchange and every refresh. Google lists it as optional
+  for a desktop client; whether a sign-in works without it is measured, and until then it is
+  `Used`.
+
+**Where the secret is kept.** In the Secret Service, an item of its own beside the refresh token:
+`application=konedrive`, `kind=account-client-secret`, `account=<id>`. Never in `config.toml`, a
+property, a signal, the journal or a refusal: it comes in as an argument of a method (§7.4) and
+goes to the wallet. `config.toml` keeps the client ID (`client_id`). Removing the account deletes
+both items; an account gone from `config.toml` has both deleted at the next start, as its token
+is now (accounts.md §4.4); a sign-in that fails after storing them takes both back.
+
+**Signing in again** (`BeginSignIn`) and the switch to read-write take the client ID from
+`config.toml` and the secret from the wallet. **Who signed in** (accounts.md §6.2) is asked as for
+OneDrive: `read_drive_id` (the root folder's id) and `read_identity` (the email) on a drive opened
+alone on the new token. The refusals say "Google account" where they say "Microsoft account".
+
+**The access mode.** Read-write needs a grant of `…/auth/drive` for the account's own drive, by a
+sign-in pinned with `login_hint`, as `SetMode` does now. Google documents no `scope` in a refresh,
+so a read-write account switched to read-only keeps a token that can write: what holds its writes
+is the code, the hold `FolderReadOnly` and the read-only mount, not Google. A refresh that asks for
+`drive.readonly` is measured; if Google narrows the token, the switch asks for it as OneDrive's
+does, otherwise the limit is an entry (§11).
+
+**The person's steps** are a page of the docs, `docs/google-oauth-client.md`, made like
+[app-registration.md](../app-registration.md): a Google Cloud project; the Google Drive API
+enabled; the consent screen, external, with the two scopes; **Publish app** (an app left in
+"Testing" gets refresh tokens that expire in 7 days); a client of type "Desktop app"; its ID and
+secret into KOneDrive; at sign-in, Google's "Google hasn't verified this app", passed by
+**Advanced** and **Go to … (unsafe)**. And a table of the errors Google shows, with the step that
+mends each, as the page for Microsoft has.
+
+## 5. Documents as web links
+
+Decided: each Google Doc, Sheet and Slide is shown as a file that opens its page (`webViewLink`).
+This piece applies the same to every Google item without bytes but a folder: Forms, Drawings, My
+Maps, Sites, Apps Script, and shortcuts, whose page is their target's (§14, question 3).
+
+### 5.1 The file
+
+**An HTML file.** Dolphin and Nautilus both open `text/html` with the default browser, with no
+setting and nothing installed. A `.desktop` file of `Type=Link` opens in Dolphin, but GLib, which
+Nautilus opens files through, launches only `Type=Application` entries; a `.url` file needs a
+handler of its own. Both are checked by hand with the HTML file (§10). The file holds a redirect
+and the address, and nothing that changes with the item's name, so a rename downloads nothing
+again:
+
+```html
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="0; url=https://docs.google.com/spreadsheets/d/…/edit">
+<a href="https://docs.google.com/spreadsheets/d/…/edit">https://docs.google.com/spreadsheets/d/…/edit</a>
+```
+
+Its content as the listing gives it: the size and the MD5 of those bytes, which `GoogleDrive` makes
+of `webViewLink`; the time of the item; no content tag; the MIME type `text/html`, so no thumbnail
+is asked. A download is the same bytes, made again of `webViewLink` read afresh; another address
+is another content, which the download already answers (mount.md §5.5).
+
+**Its name** is the item's name and an extension of its kind, in the form Google's Drive for
+desktop gives Docs, Sheets and Slides (`.gdoc`, `.gsheet`, `.gslides`), then `.html`:
+`.gdoc.html`, `.gsheet.html`, `.gslides.html`, `.gform.html`, `.gdraw.html`, `.gmap.html`,
+`.gsite.html`, `.gscript.html`, and `.glink.html` for a shortcut and a kind not in this list. So
+`Budget` in Drive is `Budget.gsheet.html` here.
+
+### 5.2 The web link in the interface and the store
+
+- `CloudItemState::web_link_extension`, `Option<String>`: the extension the folder shows the item
+  under, given by the implementation; `None` for an item shown as itself. The name stays the name
+  the service stores.
+- `items.cloud_web_link_extension` keeps it with the cloud version, written by the listing and by
+  a step's confirmation.
+- **The shown name** of a cloud item is its cloud name, then its duplicate number (§6.2), then its
+  web link extension: `Untitled document (2).gdoc.html`. The plan's reading gives the cloud place
+  under the shown name, so the plan's tables compare it as they compare every name.
+- **A rename sent** takes the extension off a local name that ends with it, and sends the rest as
+  typed: `Budget 2026.gsheet.html` here renames the sheet `Budget 2026`. A local name without the
+  extension is sent whole; Drive's answer then shows it with the extension, and the folder follows,
+  as for any name the cloud stores otherwise than it was sent (sync.md §6.5).
+
+### 5.3 What a local action does
+
+| Here | Result |
+|---|---|
+| open, read | the page opens in the browser; the file downloads like any other, a few hundred bytes |
+| rename, move | the item is renamed or moved in Drive (§5.2) |
+| delete | the item goes to Drive's trash, as any removal does |
+| write, truncate, open for writing | refused, `EACCES`: the file has no write bits |
+| a rename onto it | refused, `EPERM`: its content cannot be replaced |
+| a copy of it | a new HTML file, uploaded as a file |
+
+The mount reads `cloud_web_link_extension` for this: a web link is shown as `0444` and refused the
+two changes of content. That is a fourth exception to "the mount reads the local version alone"
+(sync.md §3). Why: an editor's save of a link would otherwise send an HTML file into a Google
+document, which Google refuses for good, and the person would be left with a file that can neither
+be sent nor freed up. The content is guarded at the mount; `GoogleDrive` also answers `Refused` to
+a content written into a Google document, for a change no mount saw (a store rebuilt over an
+edited copy).
+
+## 6. Two items under one name
+
+### 6.1 Names compare by the store's rule
+
+A store compares names by its service's `NameRule`: `Unique(LowerCaseComposed)` folds them as
+now; `NotUnique` folds nothing, and two names are one only byte for byte. The store is opened with
+the rule, writes its folded columns by it, and gives it to the plan's input; `FoldedName::of` takes
+it, in every place that folds now. Why: under OneDrive's fold, `Makefile` and `makefile` made here
+would clash, and one would be renamed to a conflict copy for a clash Google never has.
+
+### 6.2 The duplicate number
+
+cloud-services.md §6.2 is built so:
+
+- **`DuplicateNumber`** (`konedrive-tree`'s `duplicate_number`): the number a second item of one
+  cloud name is shown with, 2 or more, before the name's last dot as a conflict copy's mark is
+  (`Report (2).docx`, `.bashrc (2)`), and before a web link's extension. It is the first number
+  whose shown name is free among the local names and the shown cloud names of the directory.
+- **`items.duplicate_number`** keeps it with the cloud version. Every writer of a cloud name keeps
+  it while the name stays and drops it when the name changes, by one function: a rename in Drive
+  decides the name again. It stays when the other item goes, so a path does not change under the
+  person.
+- **A local rename is sent as typed**, number and all; a move that keeps the name sends no name,
+  and the number stays.
+
+### 6.3 The plan's cases
+
+- **The second holder** (`cloud_name_holders`). Under `NotUnique`, an item that comes to a cloud
+  name another row shows already, or that a row of a lower id comes to as well, is shown under its
+  number: `ShowItem`,
+  `MoveItem` and `TakeMoveBack` carry it, and their commit writes it with the local place. Under
+  `Unique`, the second holder waits for the listing as now.
+- **The name contest, a swap of names, a merge of two new items, stepping aside** keep their rules
+  under both. So this folder never makes a second item of one name in Drive: a new item here whose
+  name a new item in Drive has merges with it or steps aside, as for OneDrive. A duplicate comes
+  only from Drive.
+- Each case has a test in `sync_plan/tests/item_relations.rs`, and the enumeration test runs every
+  row against every relation under both rules.
+
+A store rebuilt (D36) has lost its numbers: an entry `Report (2).docx` bound by its mark then reads
+as a rename here, and is sent. Nothing is lost; the rare case gets no code of its own.
+
+## 7. The data model
+
+### 7.1 The store, version 35
+
+Version 34 becomes 35 in place, one transaction, as 33 became 34 (`schema/old_store.rs`). Only
+columns are added; nothing is lost.
+
+| Table | Column | Holds |
+|---|---|---|
+| `items` | `duplicate_number INTEGER` | §6.2; only beside a cloud name |
+| `items` | `cloud_web_link_extension TEXT` | §5.2; only beside a file's cloud version |
+| `request_records` | `requested_item_id TEXT` | the id a new item is made with (§3.2) |
+| `step_memory` | `session_requested_item_id TEXT` | the same, for a new file's upload |
+
+A store of version 34 has OneDrive's rows only, so its folded names are right as they are.
+
+### 7.2 `config.toml`
+
+```toml
+[[accounts]]
+id = "5b1c9e0a2f4d"
+label = "ann@gmail.com"
+service = "google-drive"
+mode = "read-write"
+drive_id = "0AFk…Uk9PVA"          # My Drive's root folder id
+login_hint = "ann@gmail.com"
+client_id = "1234…apps.googleusercontent.com"
+
+[accounts.root]
+path = "/home/ann/Google Drive"
+source = "google-drive"
+```
+
+`service` takes `google-drive`; `tenant` is refused with it. `[accounts.root]`'s `source` is the
+service's word, and a folder whose source is not its account's service is never brought up
+(cloud-services.md §8.1). A client ID of Google ends in `.apps.googleusercontent.com`.
+
+### 7.3 The wallet
+
+The refresh token, as for every account; and for Google the client secret (§4).
+
+### 7.4 The bus
+
+| Member | Change |
+|---|---|
+| `Account.Service` (s) | new: `onedrive` or `google-drive` |
+| `Accounts.SignInToService(service, client_id, client_secret, mode) → (sign_in, url)` | new: adds an account of a service whose registration is `OwnOnly`; ends with `SignInFinished`, as `SignIn` |
+| `Account.SetOAuthClient(client_id, client_secret) → sign_in_url` | new: a Google account's client changed, by a sign-in that must reach its own drive, as `SetAppRegistration` for Microsoft |
+| `Account.ClientId` | the OAuth client's ID for a Google account |
+| `Folder.Source` | `google-drive` for a Google account's folder |
+| `SignIn`, `SetAppRegistration…`, every `…WithDeviceCode` | refused for a Google account, `InvalidArgs` and `Failed`, saying what to call instead |
+| `Files.Menu` | says the service of the paths, for "Open in …" (§7.7); offers no "Version History…" for a Google Drive file |
+
+`InvalidArgs` for a client ID that is not Google's, an empty secret, a service not built. The
+secret is in no property and in no answer.
+
+### 7.5 The window
+
+- **Add Account** (sidebar's drop-down) and the first page: "Add Account…" becomes "Add
+  OneDrive…", "Add Account with Own Application…" becomes "Add OneDrive with Own Application…", and
+  "Add Google Drive…" is new; on the first page, "Sign In…" becomes "Add OneDrive…", "Sign In with
+  Own Application…" becomes "Add OneDrive with Own Application…", and "Add Google Drive…" is new.
+- **Add Google Drive…** opens a form: Client ID, Client secret (hidden as typed), a line "Make
+  your own Google app first: How?" that opens the docs page, then the mode, as for OneDrive. It
+  calls `SignInToService` and waits for `SignInFinished`.
+- **Account Settings** of a Google account shows "OAuth client" with its client ID and Change…,
+  where a OneDrive account shows "App registration".
+- The sidebar, the pages, the tray's tooltips and Places name the account's service (`Google
+  Drive — <label>`).
+
+### 7.6 `konedrivectl`
+
+- `account add --service google-drive --client-id <ID> --mode <MODE>` asks for the secret in the
+  terminal without echo, or reads one line from standard input when that is no terminal, as
+  `settings proxy` asks for a password. `--tenant` and `--device-code` are refused with it.
+- `account app-registration --client-id <ID>` changes a Google account's client the same way.
+- `account list` and `status` show the service.
+
+### 7.7 What names the service
+
+Every sentence a person reads that names the service takes the account's: the catalogue
+`konedrive-text`, the window, the tray, `konedrivectl`, Dolphin's "Open in …" and the daemon's
+`LastError` (§14, question 1). The product, its programs, the bus names and the bus words of
+cloud-services.md §9 stay as they are.
+
+## 8. Shared drives and "Shared with me": later
+
+Recommended for an issue of its own, after this piece:
+
+- **Shared drives** are drives of one account (cloud-services.md §8.2): one sign-in, a
+  `CloudDrive`, store and folder per drive. That machinery comes with SharePoint's libraries
+  (#70); shared drives then take it, and need `driveId`, `supportsAllDrives` and `corpora=drive`
+  on the same implementation.
+- **"Shared with me"** is no folder tree: its items have no parent in the account's drive, many
+  are view-only, and Google lists them flat. Showing them needs a place for them in the folder
+  (a directory of its own) and read-only files beyond web links: a design of its own.
+
+In this piece, a shortcut in My Drive to a shared item is a web link (§5); what is shared and not
+added is not shown.
+
+## 9. Tests
+
+### 9.1 No `FakeCloudDrive`
+
+cloud-services.md §10 left a `CloudDrive` in memory for the first case a pure test cannot cover.
+None comes in this piece: the plan's cases of §6 are pure (`SyncPlanInput`); the duplicate number
+and the web link extension are the store's, tested on a store; the mount's refusals of §5.3 are
+the mount fixture's, with rows; and every flow through a step, a listing and a download runs
+against the fake Google Drive (§9.3) through the real `GoogleDrive`, as OneDrive's run through the
+real `OneDrive`. A drive in memory would test a path no person runs (§14, question 7).
+
+### 9.2 The implementation against wiremock
+
+As `konedrive-onedrive`'s: the `CloudError` of each answer (a table), `precondition_read` for each
+kind and tag, the state of each kind of `files` resource (a file, a folder, each web link kind, a
+shortcut, a trashed item), `MyDriveWalk` over folders shared from outside and a stop in the walk,
+the web link's bytes, and each operation over a mock server: the request it sends and what it
+makes of the answer.
+
+### 9.3 The fake Google Drive and the VM suite
+
+`FakeGoogleDrive` (`konedrived`'s `tests/fake_google_drive`): a wiremock server with the drive's
+items in memory, as `FakeGraph` is for OneDrive. The daemon's tests of the second service use it,
+and the VM suite gets a group `google_drive`, run by `fake-google-drive` as `fake-onedrive` runs:
+two items of one name and their numbers; a web link opened, refused a write and a rename onto it,
+renamed, deleted; a new file and a new folder with their requested ids; a download checked by MD5;
+a change in Drive during an upload. The rest of the suite is the common code, and runs over the
+fake OneDrive as now: the groups are not run twice.
+
+### 9.4 The guarded harness for the test account
+
+`konedrive-write-test --service google-drive` (`tests/write-account`), with OneDrive's guards in
+Google's terms:
+
+1. The drive the token reaches is the test drive named on the command line, and is in
+   `write_test_drive_ids`.
+2. It looks like a test account: less than 1 GiB in Drive and fewer than 1000 items.
+3. Every write stays in the folder `konedrive-write-test/<run id>` it makes in My Drive's root. A
+   proxy on `127.0.0.1` checks each request by id, since no request names a path: a create's parent
+   is that folder or an item the run made; a change names such an item; an upload goes to a
+   session the run opened. A refused request never leaves the machine. At the end the run deletes
+   its folder for good (`files.delete`), so nothing stays in the account's trash.
+4. At most 64 MiB a file, 200 MiB and 500 requests a run.
+5. The token: the harness signs in by itself with the test account's OAuth client, since the
+   measurements come before the daemon can add the account. It prints the address; the user
+   opens it and signs in as the test account. The refresh token stays in a `0600` file outside
+   the repository, which the harness names, and is deleted when the measurements are done.
+
+Its checks are the table of what is assumed of Google (§10), as writes.md §9 is for OneDrive.
+
+## 10. What is measured on the test account
+
+| Point | Why the design leans on it |
+|---|---|
+| Whether names differ by case, and whether one name twice is taken | `NameRule::NotUnique`, the fold (§6.1) |
+| By how much `version` rises for one change, and for one write of ours | whether a write's answer can say another change came between (§3.2, §11) |
+| Whether an open resumable session holds a name or an id; whether a `DELETE` ends it | `HoldsNothing`, `cancel_upload` |
+| What a page token answers when old, and when not a token | `ChangeFeedExpired` |
+| What a second `files.create` with a taken id answers | lost answers (§3.2) |
+| Whether a sign-in and a refresh work without the client secret | `client_secret` |
+| Whether a refresh with `scope=…drive.readonly` gives a narrower token | the access mode (§4) |
+| What `restrictToMyDrive` gives for an item that leaves My Drive | §3.1 |
+| Whether `sha256Checksum` is on every binary file | `HashKind` (§3.4) |
+| An empty file made with metadata alone: its size and MD5 | `send_empty_file` |
+| `modifiedTime` kept as sent, in whole seconds | times (writes.md §4.1) |
+| The refusal of `alt=media` for a Google document | a web link's range (§3) |
+| `thumbnailLink`'s size parameter | thumbnails |
+| `webViewLink` of each Google kind and of a shortcut | §5.1 |
+| A move and a rename in one `PATCH`; a trashed folder's children in the feed | `move_item`, `remove_directory` |
+
+Checked by hand by the user, not on the account: a `.gsheet.html` link opens the page from Dolphin,
+and from Nautilus where he has it; a `.desktop` link of `Type=Link` does not from Nautilus (§5.1).
+
+## 11. New limitation entries
+
+Under a new heading, "What Google decides":
+
+- **F306** — A write to Google Drive can overwrite a change made just before it: Google has no
+  conditional write; the item is read just before, and a change in the moment between is kept by
+  Google as a revision of the file.
+- **F307** — Google Docs, Sheets and Slides are links to their page: they have no bytes to keep
+  on this computer, and cannot be read offline or edited here.
+- **F308** — Two items of one name in a Google Drive folder are shown under two names: a directory
+  holds one entry per name.
+- **F309** — A change made in Google Drive comes here within a minute: Google tells changes only to
+  a public HTTPS address.
+- **F310** — Some Google Drive items are never shown: names with `/`, which no directory entry can
+  hold.
+- **F311**, if measured so — A Google account switched to read-only keeps a token that can write:
+  Google narrows no token at a refresh (§14, question 5).
+
+Version History of a Google Drive file is no entry: our code would add it (a version's download
+and an upload), so it is an issue.
+
+## 12. The order of the work, and its size
+
+One branch, one pull request, in this order:
+
+1. This document.
+2. `konedrive-cloud`'s new cases and fields; `konedrive-oauth`'s client secret and authorization
+   parameters; `konedrive-google-drive` with its wiremock tests.
+3. The guarded harness; then the measurements, which need the user: the test account, its OAuth
+   client, its drive in `write_test_drive_ids`, and his sign-in in the browser. Their results go
+   into this document; one that changes what a person sees goes to the coordinator first.
+4. The store at version 35 and its migration; names by the store's rule; the duplicate number and
+   the plan's cases; the web link's shown name and the mount's refusals; the requested ids in the
+   steps and lost answers.
+5. The daemon: `CloudService::GoogleDrive`, `SignInRule`, `config.toml`, the wallet item, the bus
+   members.
+6. The window, `konedrivectl`, Dolphin, and the service's name in every sentence.
+7. `FakeGoogleDrive` and the VM group; the documents: `docs/design/` (§13), the user guide, the
+   command line, `google-oauth-client.md`, the limitations, the release notes of 0.4.0.
+8. The whole checks, the VM suite once.
+
+About 15,000 changed lines: the crate and its tests 4,000; the store and the plan 2,000; the
+daemon 2,500; the window, `konedrivectl` and Dolphin 1,500; the sentences 1,000; the fake Google
+Drive and the VM group 1,800; the harness 1,200; the documents 1,000. Measuring takes the user's
+time in step 3.
+
+## 13. What changes in the other documents
+
+- `cloud-services.md`: §1's Google column and its "not documented" list by what was measured;
+  §6.2 to §6.4 and §12 point here; §8.1 says `Account.Service` and `SignInToService` are built.
+- `README.md`: this document in "Read next"; the glossary's duplicate number and web link; the
+  store's table.
+- `accounts.md`: the service of an account, the second way in, the client secret's item.
+- `sync.md` §3 and §6.5, `mount.md` §4: the web link's exception and refusals; names by the rule.
+- `writes.md`: §4 for Google's requests and their precondition read; §9's table for Google.
+- `desktop.md`: the new bus members, the window's Add menu.
+
+## 14. Questions for the user
+
+Each with the recommendation the design above follows.
+
+1. **The service's name in what a person reads.** Every sentence that says "OneDrive" says the
+   account's service: "Google Drive could not be reached", "Open in Google Drive". Recommended,
+   over neutral words ("the cloud could not be reached"), which every OneDrive user would then
+   read instead of the name they know.
+2. **Shared drives and "Shared with me"**: not in this piece (§8). Shared drives come after #70
+   brings accounts of several drives; "Shared with me" needs a design of its own.
+3. **The web link's form**: an HTML file named `<name>.<kind>.html` (`Budget.gsheet.html`), for
+   every Google item without bytes, shortcuts included (§5.1). Over a plain `.html`, which hides
+   the kind and looks like a page saved from the web; and over a `.desktop` link, which Nautilus
+   does not open.
+4. **What a local action does to a web link** (§5.3): a rename or a move renames or moves the item
+   in Drive; a delete sends it to Drive's trash, as any removal; a write is refused, the file being
+   read-only.
+5. **A Google account switched to read-only**: if Google narrows no token at a refresh (measured),
+   the account keeps its token, and the code holds its writes (F311). Over a new sign-in for the
+   read-only scope at every switch, which costs the person a sign-in for a limit only a defect in
+   the code would reach.
+6. **Version History for Google Drive files**: not in this piece. Drive v3 lists versions but has no
+   restore; a restore is a download of the version and an upload, worth an issue of its own. The
+   menu does not offer the entry for a Google Drive file meanwhile, rather than a dialog whose
+   Restore does nothing.
+7. **What the tests run against** (§9): the fake Google Drive over HTTP, for the daemon's tests and
+   a VM group of Google's cases, and no `CloudDrive` in memory beside it.
