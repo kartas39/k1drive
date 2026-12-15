@@ -197,7 +197,8 @@ release and SHA-256: appimagetool would otherwise download the runtime of the "c
    cheap and change nothing that is current, and a reload an earlier run could not do is done.
    Then, when the running daemon's program (`/proc/<MainPID>/exe`) is not the installed
    `konedrived`, as after an install, this run's or one whose restart failed,
-   `systemctl --user try-restart konedrived.service`.
+   `systemctl --user try-restart konedrived.service`; not after an install that failed, whose
+   `konedrived` may not start.
 4. It releases the lock, and starts `~/.local/bin/konedrive` without the files it holds open, and
    in a session of its own.
    The runtime keeps the AppImage mounted while a process holds one of them, and a terminal closed
@@ -234,13 +235,13 @@ told, and the exit status is 1.
 container of Debian 12 (the oldest glibc, without Dolphin), of Debian 13 (the oldest KDE Frameworks,
 with Dolphin) and of Arch Linux (x86_64), it runs with `--appimage-extract-and-run`. It installs,
 also into a home whose path the `Exec=` line has to quote, and after a run that holds the lock; the
-programs start; a second run installs nothing and reloads the session's files; a daemon that runs
-a replaced program is restarted;
-`--uninstall` refuses with an account, with a daemon that does not answer or does not stop, and
-says what it could not remove; with the packages there it removes all the same; a run after an
-`--uninstall` that left the programs installs the rest again, and one after a lost plugin the
-plugin; and it leaves no file of the program. A container has no systemd user manager: a `systemctl` of the check stands for
-it, and runs and stops the installed `konedrived` as the unit does. The user manager itself and the
+programs start; a second run installs nothing and reloads the session's files; a daemon that runs a
+replaced program is restarted, but not after a failed install; `--uninstall` refuses with an
+account, with a daemon that does not answer or does not stop, and says what it could not remove;
+with the packages there it removes all the same; a run after an `--uninstall` that left the
+programs installs the rest again, and one after a lost plugin the plugin; and it leaves no file of
+the program. A container has no systemd user manager: a `systemctl` of the check stands for it, and
+runs and stops the installed `konedrived` as the unit does. The user manager itself and the
 AppImage's own FUSE mount are not checked there.
 
 **What the host needs:** `fuse3`, whose `fusermount3` is setuid and cannot be in the AppImage, and

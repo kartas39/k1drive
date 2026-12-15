@@ -265,8 +265,9 @@ if ! installed_whole; then
     fi
 fi
 reload_service
-# One that runs a program an install replaced, this run's or an earlier one's.
-if ! service_is_current; then
+# One that runs a program an install replaced, this run's or an earlier one's whose restart failed.
+# Not after an install that failed: its konedrived may not start.
+if [ "$status" = 0 ] && ! service_is_current; then
     restart_service
 fi
 exec {lock}>&-

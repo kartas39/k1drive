@@ -23,7 +23,8 @@
 #   5. every program and plugin finds its libraries and their symbols (`ldd -r`);
 #   6. run again, it installs nothing, reloads the session's files, and leaves the running service
 #      alone;
-#   7. a service that runs a program an install replaced is restarted;
+#   7. a service that runs a program an install replaced is restarted, and not after an install
+#      that failed;
 #   8. --uninstall refuses while the service has an account;
 #   9. --uninstall refuses when the service does not answer;
 #  10. --uninstall refuses when the service does not stop, and keeps its activation file;
@@ -248,10 +249,25 @@ if ! grep -qx 'systemctl --user daemon-reload' "$runtime/calls" ||
     exit 1
 fi
 
-step "7. a service that runs a program an install replaced is restarted"
+step "7. a service that runs a program an install replaced is restarted, not after a failed install"
 # As after an install whose restart failed: a new file of the same version.
 cp -p "$home/.local/bin/konedrived" "$home/.local/bin/konedrived.new"
 mv "$home/.local/bin/konedrived.new" "$home/.local/bin/konedrived"
+# An install that fails, with a file where the launcher's folder goes: the service is left running.
+applications=$home/.local/share/applications
+mv "$applications/org.konedrive.KOneDrive.desktop" "$runtime/launcher"
+rmdir "$applications"
+touch "$applications"
+if run --background; then
+    cat "$log"
+    echo "the install did not fail" >&2
+    exit 1
+fi
+window_comes_up
+[ "$(service_pid)" = "$service" ] || { echo "it restarted the service after a failed install" >&2; exit 1; }
+rm "$applications"
+mkdir "$applications"
+mv "$runtime/launcher" "$applications/org.konedrive.KOneDrive.desktop"
 run --background
 window_comes_up
 new=$(service_pid)
