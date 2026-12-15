@@ -82,3 +82,16 @@ async fn an_error_answer_is_read_for_its_reason_and_message() {
     let unreadable = client.get_file("G").await.unwrap_err();
     assert_eq!(unreadable.refusal(), Some(&ApiRefusal { status: 500, reason: String::new(), message: "status 500".into(), retry_after: None }));
 }
+
+/// Google answers `411` to a `PUT` with no body that does not say its length is 0: a session's
+/// status, and an empty content's only part.
+#[tokio::test]
+async fn a_request_to_a_session_with_no_bytes_says_its_length_is_zero() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT")).and(path("/upload/session")).and(header("content-length", "0")).respond_with(ResponseTemplate::new(308)).mount(&server).await;
+    Mock::given(method("PUT")).and(path("/upload/session")).respond_with(ResponseTemplate::new(411)).with_priority(10).mount(&server).await;
+    let client = client(&server, Arc::new(RenewedToken::default()));
+    let address = format!("{}/upload/session", server.uri());
+    assert_eq!(client.session_status(&address, Some(5)).await.unwrap(), uploads::SessionAnswer::More { next_offset: 0 });
+    assert_eq!(client.send_session_part(&address, 0, 0, &[]).await.unwrap(), uploads::SessionAnswer::More { next_offset: 0 });
+}

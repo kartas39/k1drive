@@ -140,8 +140,11 @@ pub async fn run(options: Options) -> Ended {
 async fn preflight(options: &Options, api: &Api) -> Result<Preflight, String> {
     let (status, root) = api.send(Method::GET, &["drive", "v3", "files", "root"], &[("fields", "id")], None).await?;
     let id = root.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
-    if status != 200 || options.test_drive != id.as_str() {
-        return Err(format!("the token reaches My Drive {id:?} (GET files/root answered {status}), not --google-test-drive {}", options.test_drive.as_str()));
+    if status != 200 {
+        return Err(format!("My Drive's root could not be read: GET files/root answered {status}: {root}"));
+    }
+    if options.test_drive != id.as_str() {
+        return Err(format!("the token reaches My Drive {id:?}, not --google-test-drive {}", options.test_drive.as_str()));
     }
     if !options.config.read_write_export_allowed(&options.test_drive) {
         return Err(format!("My Drive {id} is not in write_test_drive_ids in the daemon's config.toml"));

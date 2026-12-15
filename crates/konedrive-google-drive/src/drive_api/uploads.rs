@@ -2,11 +2,14 @@
 //! ([`DriveApiClient::open_session`]), a part of the content sent to it
 //! ([`DriveApiClient::send_session_part`]), and where it stands
 //! ([`DriveApiClient::session_status`]). Google takes the content only at its last part; a
-//! session's address is a credential, sent no token and never logged; it is kept a week.
+//! session's address is a credential, sent no token and never logged; it is kept a week. Each
+//! request to a session says its length, also when it is 0: hyper says none for no bytes, and
+//! Google answers that `411`.
 //!
 //! **State owned:** none.
 //!
-//! **Tested without the rest:** through `GoogleDrive`'s tests.
+//! **Tested without the rest:** through `GoogleDrive`'s tests, and
+// test: a_request_to_a_session_with_no_bytes_says_its_length_is_zero
 
 use konedrive_cloud::transfer_pool::Direction;
 use reqwest::header;
@@ -60,7 +63,7 @@ impl DriveApiClient {
             length => format!("bytes {offset}-{}/{size}", offset + length - 1),
         };
         let response = self
-            .send(&url, Auth::Session, Throttle::Return, Bound::Whole(UPLOAD_REQUEST_TIMEOUT), |client| client.put(url.clone()).header(header::CONTENT_RANGE, range.as_str()).body(part.to_vec()))
+            .send(&url, Auth::Session, Throttle::Return, Bound::Whole(UPLOAD_REQUEST_TIMEOUT), |client| client.put(url.clone()).header(header::CONTENT_RANGE, range.as_str()).header(header::CONTENT_LENGTH, part.len()).body(part.to_vec()))
             .await?;
         self.pool.moved(Direction::Up, part.len() as u64);
         Self::session_answer(response).await
@@ -70,7 +73,7 @@ impl DriveApiClient {
     pub async fn session_status(&self, address: &str, size: Option<u64>) -> Result<SessionAnswer, ApiError> {
         let url = session_url(address)?;
         let range = format!("bytes */{}", size.map_or_else(|| "*".to_owned(), |size| size.to_string()));
-        let response = self.send(&url, Auth::Session, Throttle::Wait, Bound::Whole(API_TIMEOUT), |client| client.put(url.clone()).header(header::CONTENT_RANGE, range.as_str()).body(Vec::new())).await?;
+        let response = self.send(&url, Auth::Session, Throttle::Wait, Bound::Whole(API_TIMEOUT), |client| client.put(url.clone()).header(header::CONTENT_RANGE, range.as_str()).header(header::CONTENT_LENGTH, 0).body(Vec::new())).await?;
         Self::session_answer(response).await
     }
 
