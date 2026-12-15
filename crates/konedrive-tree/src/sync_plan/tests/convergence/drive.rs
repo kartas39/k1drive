@@ -186,6 +186,7 @@ impl CloudChanges {
             item_tag: Some(item.item_tag.as_str().into()),
             placement: if item.is_placed { Placement::Placed } else { Placement::Skipped(crate::model::SkipReason::Unsupported) },
             child_count: None, created_at: None,
+            web_link_extension: None,
         })
     }
 

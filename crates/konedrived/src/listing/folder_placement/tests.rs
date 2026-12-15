@@ -8,7 +8,7 @@ fn reference(id: &str) -> CloudItemReference {
 
 /// The file `id` in the root under `name`, as its service placed it.
 fn state(id: &str, name: &str, placement: Placement) -> CloudItemState {
-    CloudItemState { item: reference(id), parent: Some(reference("R")), name: name.into(), kind: CloudItemKind::File, content: None, item_tag: None, placement, child_count: None, created_at: None }
+    CloudItemState { item: reference(id), parent: Some(reference("R")), name: name.into(), kind: CloudItemKind::File, content: None, item_tag: None, placement, child_count: None, created_at: None, web_link_extension: None }
 }
 
 fn placement_of(change: CloudChange) -> Placement {

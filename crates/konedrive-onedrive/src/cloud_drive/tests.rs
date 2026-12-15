@@ -165,7 +165,7 @@ async fn each_write_is_guarded_as_its_kind_says_and_answers_the_items_state() {
     drive.remove_item(&id("F"), &planned).await.unwrap();
     let emptied = drive.send_empty_file(&UploadTarget::Existing { item: id("F"), precondition: planned }, 0).await.unwrap();
     assert_eq!(emptied.item_tag, Some(ItemTag::new("e4")), "the content by the cloud's cTag, then its time by the new eTag");
-    let made = drive.make_directory(&id("R"), "d").await.unwrap();
+    let made = drive.make_directory(&id("R"), "d", None).await.unwrap();
     assert_eq!((made.kind, made.child_count, made.item.drive_id.as_str()), (CloudItemKind::Directory, Some(0), "d0"));
 }
 
@@ -175,7 +175,7 @@ async fn a_write_whose_drive_cannot_be_read_after_it_is_uncertain() {
     Mock::given(method("GET")).and(path("/me/drive")).respond_with(ResponseTemplate::new(403).set_body_json(json!({ "error": { "code": "accessDenied" } }))).mount(&server).await;
     Mock::given(method("POST")).and(path("/me/drive/items/R/children"))
         .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": "D", "name": "d", "folder": {}, "parentReference": { "id": "R" } }))).mount(&server).await;
-    let made = drive(&server).make_directory(&id("R"), "d").await;
+    let made = drive(&server).make_directory(&id("R"), "d", None).await;
     assert!(matches!(made, Err(CloudError::Transient(_))), "the directory is made; only its drive is not known: {made:?}");
 }
 
@@ -194,7 +194,7 @@ async fn an_upload_goes_by_parts_and_says_where_the_session_stands() {
     Mock::given(method("PUT")).and(path("/up/s1")).and(header("content-range", format!("bytes {unit}-{unit}/{size}").as_str()))
         .respond_with(ResponseTemplate::new(201).set_body_json(file("A", "e", "c"))).mount(&server).await;
     let drive = drive(&server);
-    let opened = drive.open_upload(&UploadTarget::NewFile { parent: id("R"), name: "a.bin".into() }, size, 0).await.unwrap();
+    let opened = drive.open_upload(&UploadTarget::NewFile { parent: id("R"), name: "a.bin".into(), requested_id: None }, size, 0).await.unwrap();
     assert_eq!(opened.address, session);
     let first = drive.send_upload_part(&opened, 0, size, Bytes::from(vec![7; unit as usize])).await.unwrap();
     assert_eq!(first, UploadPartAnswer::More(UploadProgress { next_offset: unit, expires_at: Some(4_070_995_200) }));
@@ -214,7 +214,7 @@ async fn a_refused_write_is_its_cloud_error() {
     let drive = drive(&server);
     let planned = precondition("e", "c", "c");
     assert_eq!(drive.move_item(&id("F"), &ItemMove::default(), &planned).await, Err(CloudError::ItemChanged));
-    assert_eq!(drive.make_directory(&id("R"), "d").await, Err(CloudError::NameTaken));
+    assert_eq!(drive.make_directory(&id("R"), "d", None).await, Err(CloudError::NameTaken));
     assert_eq!(drive.remove_item(&id("F"), &planned).await, Err(CloudError::Locked));
     assert_eq!(drive.remove_directory(&id("D")).await, Err(CloudError::NoSpace));
 }

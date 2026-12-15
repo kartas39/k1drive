@@ -35,8 +35,11 @@ pub struct WritePrecondition {
 /// Where an uploaded content goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UploadTarget {
-    /// A new file of the name in the directory: refused where the name is taken.
-    NewFile { parent: CloudItemId, name: String },
+    /// A new file of the name in the directory: refused where the name is taken and the
+    /// service tells names apart ([`NameRule::Unique`](crate::cloud_capabilities::NameRule::Unique)).
+    /// Made with `requested_id` where the step asked for one
+    /// ([`CloudDrive::request_item_id`](crate::cloud_drive::CloudDrive::request_item_id)).
+    NewFile { parent: CloudItemId, name: String, requested_id: Option<CloudItemId> },
     /// The content of a file the service has, while it is what `precondition` says.
     Existing { item: CloudItemId, precondition: WritePrecondition },
 }

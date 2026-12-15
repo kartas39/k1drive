@@ -400,7 +400,7 @@ impl ContentUpload {
     /// Where the cloud is told the content goes.
     fn to_upload_target(&self, item: &ItemVersions, target: &ContentTarget) -> Result<UploadTarget, StepOutcome> {
         match target {
-            ContentTarget::NewFile(place) => Ok(UploadTarget::NewFile { parent: place.parent.item_id.clone(), name: to_sent_name(&place.name).map_err(StepOutcome::Refused)?.to_owned() }),
+            ContentTarget::NewFile(place) => Ok(UploadTarget::NewFile { parent: place.parent.item_id.clone(), name: to_sent_name(&place.name).map_err(StepOutcome::Refused)?.to_owned(), requested_id: None }),
             ContentTarget::ExistingItem { precondition } => Ok(UploadTarget::Existing { item: self.find_existing_item_id(item)?, precondition: precondition.clone() }),
         }
     }

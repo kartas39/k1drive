@@ -65,7 +65,14 @@ pub trait CloudDrive: Send + Sync {
     fn forget_content_range(&self, item: &CloudItemId);
 
     // Writes.
-    async fn make_directory(&self, parent: &CloudItemId, name: &str) -> Result<CloudItemState, CloudError>;
+    /// An id the service makes a new item with, asked for before the item is made: the step
+    /// keeps it with its request, makes the item with it, and reads a lost answer by it
+    /// (`docs/design/google-drive.md` §3.2). `None`, with no request, where the service takes
+    /// none (OneDrive).
+    async fn request_item_id(&self) -> Result<Option<CloudItemId>, CloudError>;
+    /// A new directory of `name` in `parent`, made with `requested_id` where the step asked for
+    /// one ([`request_item_id`](Self::request_item_id)).
+    async fn make_directory(&self, parent: &CloudItemId, name: &str, requested_id: Option<&CloudItemId>) -> Result<CloudItemState, CloudError>;
     /// An empty content sent whole: a new empty file, or an existing file emptied.
     async fn send_empty_file(&self, target: &UploadTarget, mtime: i64) -> Result<CloudItemState, CloudError>;
     async fn open_upload(&self, target: &UploadTarget, size: u64, mtime: i64) -> Result<UploadSession, CloudError>;

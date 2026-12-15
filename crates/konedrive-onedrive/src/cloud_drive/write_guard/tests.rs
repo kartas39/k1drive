@@ -16,6 +16,7 @@ fn found(etag: Option<&str>, ctag: Option<&str>) -> CloudItemState {
         item_tag: etag.map(ItemTag::new),
         placement: Placement::Placed,
         child_count: None, created_at: None,
+        web_link_extension: None,
     }
 }
 

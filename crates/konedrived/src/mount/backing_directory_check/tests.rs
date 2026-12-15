@@ -68,6 +68,7 @@ fn listed_state(id: &str, parent: Option<&str>, name: &str, content: Option<Clou
         placement: Placement::Placed,
         child_count: None,
         created_at: None,
+        web_link_extension: None,
     }
 }
 

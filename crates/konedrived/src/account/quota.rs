@@ -39,9 +39,10 @@ pub struct QuotaFigures {
 
 impl QuotaFigures {
     /// `quota`, read at `at`: `used` and `total` when the cloud gave them (a total of 0 is
-    /// none given), `remaining` and `state` likewise.
+    /// none given, but for a drive with no limit, whose `used` is taken), `remaining` and
+    /// `state` likewise.
     pub(crate) fn read(&mut self, quota: &CloudQuota, at: i64) {
-        if quota.total > 0 {
+        if quota.total > 0 || quota.state == QuotaState::Unlimited {
             self.total = quota.total;
             self.used = quota.used;
         }

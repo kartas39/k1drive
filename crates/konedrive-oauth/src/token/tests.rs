@@ -9,7 +9,7 @@ use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::oauth_client::OAuthEndpoints;
+use crate::oauth_client::{AuthorizationParameters, OAuthEndpoints};
 use crate::secret::MemoryStore;
 
 /// A service's scopes as OneDrive's are: `Files.Read` for a read-only account, and a scope that
@@ -27,7 +27,8 @@ fn endpoints_under(base: Url) -> OAuthEndpoints {
         issuer: "Microsoft",
         authorization: base.join("authorize").unwrap(),
         token: base.join("token").unwrap(),
-        device_authorization: base.join("devicecode").unwrap(),
+        device_authorization: Some(base.join("devicecode").unwrap()),
+        parameters: AuthorizationParameters { every: &[], picker: &[], pinned: &[] },
     }
 }
 

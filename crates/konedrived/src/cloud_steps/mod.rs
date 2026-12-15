@@ -432,7 +432,7 @@ impl CloudSteps {
         let request = SentRequest::MakeDirectory { parent, name };
         let answered = {
             let _slot = self.cloud.pool.acquire(Class::Metadata).await;
-            self.cloud.drive.make_directory(&parent.item_id, cloud_name).await
+            self.cloud.drive.make_directory(&parent.item_id, cloud_name, None).await
         };
         let made = match answered {
             Ok(answer) => match to_confirmed_item(&answer, &self.cloud.drive_id) {

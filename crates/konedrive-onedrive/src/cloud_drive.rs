@@ -245,7 +245,13 @@ impl CloudDrive for OneDrive {
         crate::lock(&self.addresses).remove(item.as_str());
     }
 
-    async fn make_directory(&self, parent: &CloudItemId, name: &str) -> Result<CloudItemState, CloudError> {
+    /// Graph makes every id itself.
+    async fn request_item_id(&self) -> Result<Option<CloudItemId>, CloudError> {
+        Ok(None)
+    }
+
+    /// `requested_id` is never one: [`request_item_id`](Self::request_item_id) gives none.
+    async fn make_directory(&self, parent: &CloudItemId, name: &str, _requested_id: Option<&CloudItemId>) -> Result<CloudItemState, CloudError> {
         let made = self.client.create_folder(parent.as_str(), name).await.map_err(write_error)?;
         self.written_state(&made).await
     }
@@ -353,7 +359,7 @@ fn guard_of(target: &UploadTarget) -> String {
 /// `target` as Graph's client names it, `guard` its `If-Match`.
 fn to_graph_target<'a>(target: &'a UploadTarget, guard: &'a str) -> drive::UploadTarget<'a> {
     match target {
-        UploadTarget::NewFile { parent, name } => drive::UploadTarget::New { parent_id: parent.as_str(), name },
+        UploadTarget::NewFile { parent, name, .. } => drive::UploadTarget::New { parent_id: parent.as_str(), name },
         UploadTarget::Existing { item, .. } => drive::UploadTarget::Existing { id: item.as_str(), if_match: guard },
     }
 }

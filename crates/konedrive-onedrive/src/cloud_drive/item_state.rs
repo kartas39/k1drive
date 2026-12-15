@@ -74,6 +74,7 @@ pub(crate) fn to_item_state(item: &DriveItem, own: Option<&DriveId>) -> Result<C
         },
         child_count,
         created_at: item.created_date_time.as_deref().and_then(crate::drive::item::parse_graph_time),
+        web_link_extension: None,
     })
 }
 
