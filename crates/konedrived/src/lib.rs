@@ -35,3 +35,9 @@ pub mod panic;
 #[cfg(any(test, feature = "fault-injection"))]
 #[path = "tests/fake_onedrive/mod.rs"]
 pub mod fake_onedrive;
+
+/// A fake Google Drive on wiremock: the tests of Google Drive's cases, and the VM suite
+/// (`fault-injection`).
+#[cfg(any(test, feature = "fault-injection"))]
+#[path = "tests/fake_google_drive/mod.rs"]
+pub mod fake_google_drive;

@@ -3079,6 +3079,7 @@ dependencies = [
  "konedrive-cloud",
  "konedrive-dbus",
  "konedrive-fs",
+ "konedrive-google-drive",
  "konedrive-oauth",
  "konedrive-onedrive",
  "konedrive-proxy",
