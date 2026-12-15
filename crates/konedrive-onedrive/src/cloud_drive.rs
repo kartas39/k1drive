@@ -24,6 +24,7 @@
 // test: a_refused_write_is_its_cloud_error
 // test: a_thumbnail_refused_at_512_pixels_is_asked_at_graphs_large_size
 // test: a_files_revisions_are_listed_and_one_is_restored_guarded
+// test: an_items_page_and_the_roots_are_each_one_request
 
 mod answer_error;
 mod item_state;
@@ -183,11 +184,6 @@ impl CloudDrive for OneDrive {
         self.read_state(found).await
     }
 
-    async fn read_root(&self) -> Result<CloudItemState, CloudError> {
-        let found = self.client.root_item().await.map_err(read_error)?;
-        self.read_state(found).await
-    }
-
     async fn read_child(&self, parent: &CloudItemId, name: &str) -> Result<Option<CloudItemState>, CloudError> {
         match self.client.child(parent.as_str(), name).await {
             Ok(found) => match self.read_state(found).await {
@@ -320,13 +316,23 @@ impl CloudDrive for OneDrive {
 
     async fn read_web_page(&self, item: &CloudItemId) -> Result<Option<Url>, CloudError> {
         let found = self.client.item(item.as_str()).await.map_err(read_error)?;
-        Ok(found.web_url.filter(|address| !address.is_empty()).and_then(|address| Url::parse(&address).ok()))
+        Ok(web_page_of(found))
+    }
+
+    async fn read_root_web_page(&self) -> Result<Option<Url>, CloudError> {
+        let root = self.client.root_item().await.map_err(read_error)?;
+        Ok(web_page_of(root))
     }
 
     async fn open_push_channel(&self) -> Result<Box<dyn PushChannel>, CloudError> {
         let channel = NotificationChannel::open(&self.client).await.map_err(CloudError::Transient)?;
         Ok(Box::new(channel))
     }
+}
+
+/// The page `item`'s answer gives, `None` for none or one that is no address.
+fn web_page_of(item: DriveItem) -> Option<Url> {
+    item.web_url.filter(|address| !address.is_empty()).and_then(|address| Url::parse(&address).ok())
 }
 
 /// Whether `item`'s answer names no drive it is in: the root's, and an answer of a write.

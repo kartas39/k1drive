@@ -51,8 +51,6 @@ pub trait CloudDrive: Send + Sync {
     // The change feed, and single items.
     async fn read_changes(&self, from: &ChangeFeedFrom) -> Result<ChangePage, CloudError>;
     async fn read_item(&self, item: &CloudItemId) -> Result<CloudItemState, CloudError>;
-    /// The drive's root folder: what the account's folder itself shows.
-    async fn read_root(&self) -> Result<CloudItemState, CloudError>;
     /// The item under `name` in `parent`, `None` where there is none.
     async fn read_child(&self, parent: &CloudItemId, name: &str) -> Result<Option<CloudItemState>, CloudError>;
 
@@ -86,5 +84,8 @@ pub trait CloudDrive: Send + Sync {
     async fn restore_revision(&self, item: &CloudItemId, revision: &RevisionId, precondition: &WritePrecondition) -> Result<(), CloudError>;
     /// The item's page at the service, `None` where it gives none.
     async fn read_web_page(&self, item: &CloudItemId) -> Result<Option<Url>, CloudError>;
+    /// The page of the drive's root folder, what the account's folder itself shows: one
+    /// request, by the address the service gives its root. `None` where it gives none.
+    async fn read_root_web_page(&self) -> Result<Option<Url>, CloudError>;
     async fn open_push_channel(&self) -> Result<Box<dyn PushChannel>, CloudError>;
 }

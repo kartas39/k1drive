@@ -146,7 +146,6 @@ pub trait CloudDrive: Send + Sync {
     // The change feed, and single items.
     async fn read_changes(&self, from: &ChangeFeedFrom) -> Result<ChangePage, CloudError>;
     async fn read_item(&self, item: &CloudItemId) -> Result<CloudItemState, CloudError>;
-    async fn read_root(&self) -> Result<CloudItemState, CloudError>;
     async fn read_child(&self, parent: &CloudItemId, name: &str) -> Result<Option<CloudItemState>, CloudError>;
 
     // Bytes: a download, and a program's read of a piece, as cheaply as the service serves it.
@@ -170,6 +169,7 @@ pub trait CloudDrive: Send + Sync {
     async fn list_revisions(&self, item: &CloudItemId) -> Result<Vec<FileRevision>, CloudError>;
     async fn restore_revision(&self, item: &CloudItemId, revision: &RevisionId, precondition: &WritePrecondition) -> Result<(), CloudError>;
     async fn read_web_page(&self, item: &CloudItemId) -> Result<Option<Url>, CloudError>;
+    async fn read_root_web_page(&self) -> Result<Option<Url>, CloudError>;
     async fn open_push_channel(&self) -> Result<Box<dyn PushChannel>, CloudError>;
 }
 ```
@@ -180,7 +180,7 @@ pub trait CloudDrive: Send + Sync {
 | `read_drive_id` | `GET /me/drive` | sign-in's drive checks, a switch of the access mode, each listing cycle's drive check |
 | `read_quota` | `GET /me/drive` quota | the account, `CloudSpace` |
 | `read_changes` | `GET …/delta` | the listing cycle |
-| `read_item`, `read_child`, `read_root` | `GET /items/{id}`, `GET /items/{parent}:/{name}`, `GET /me/drive/root` | lost answers, name holders, the listing's re-read; the folder's own web page |
+| `read_item`, `read_child` | `GET /items/{id}`, `GET /items/{parent}:/{name}` | lost answers, name holders, the listing's re-read |
 | `read_content` | item metadata, then the download URL with `Range` | downloads |
 | `read_content_range`, `forget_content_range` | the download URL, kept for 30 minutes, with `Range` | the mount's read of a file not on disk |
 | `make_directory` | `POST …/children` | `MakeDirectory` |
@@ -188,7 +188,7 @@ pub trait CloudDrive: Send + Sync {
 | `open_upload`, `send_upload_part`, `read_upload_progress`, `cancel_upload` | `createUploadSession`, fragments, the session's status, `DELETE` of the session | `SendNewFile`, `SendContent`, session cancellations |
 | `move_item` | `PATCH /items/{id}` | `SendMove` |
 | `remove_item`, `remove_directory` | `DELETE /items/{id}` with and without `If-Match` | `SendFileRemoval`, `SendDirectoryRemoval` |
-| optional ones | thumbnails, `versions`, `restoreVersion`, `webUrl`, the socket's endpoint | thumbnail filler, `Files`, the listing poller |
+| optional ones | thumbnails, `versions`, `restoreVersion`, `webUrl` of `GET /items/{id}` and of `GET /me/drive/root`, the socket's endpoint | thumbnail filler, `Files`, the listing poller |
 
 The drive's id is a read of its own, apart from who signed in: each listing cycle asks it alone,
 and a service whose drive is not the person (a shared drive, §8.2) answers the two apart.
@@ -578,8 +578,8 @@ One branch, one pull request, in this order:
 6. `docs/design/` (§13), then what the whole checks and the VM suite found.
 
 The plan set the size at 15,000 to 18,000 changed lines, two thirds of them renamed or moved. The
-piece changed about 25,000: 14,200 lines added and 10,900 removed, in about 490 files, 60 of them
-moved or renamed.
+piece changed about 25,500: 14,400 lines added and 11,100 removed, in 490 files, 60 of them moved
+or renamed.
 
 ## 12. Which capability cases this piece builds
 

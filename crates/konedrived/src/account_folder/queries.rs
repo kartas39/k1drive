@@ -81,14 +81,12 @@ impl SyncService {
         page_of(drive.read_web_page(&status.cloud_item.item_id).await, &path.display().to_string())
     }
 
-    /// `Files.WebUrl` of the account's folder itself: the address of the page
-    /// of the drive's root, read first (`CloudDrive::read_root`), as [`web_url`](Self::web_url).
+    /// `Files.WebUrl` of the account's folder itself: the address of the page of the drive's
+    /// root (`CloudDrive::read_root_web_page`), as [`web_url`](Self::web_url).
     pub(crate) async fn root_web_url(&self) -> Result<String, SyncError> {
         let reg = self.require_record()?;
         let drive = self.drive().ok_or(SyncError::NotSignedIn)?;
-        let shown = reg.root.path.display().to_string();
-        let root = drive.read_root().await.map_err(|error| refuse_page(error, &shown))?;
-        page_of(drive.read_web_page(&root.item.item_id).await, &shown)
+        page_of(drive.read_root_web_page().await, &reg.root.path.display().to_string())
     }
 
     /// The item's state, as the mount answers `user.konedrive.state` — a

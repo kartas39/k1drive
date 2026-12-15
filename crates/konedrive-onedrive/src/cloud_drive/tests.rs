@@ -232,3 +232,20 @@ async fn a_files_revisions_are_listed_and_one_is_restored_guarded() {
     assert_eq!(revisions, vec![FileRevision { id: RevisionId::new("2.0"), modified_at: Some(1_714_557_600), modified_by: Some("Ann".into()), size: Some(3) }]);
     drive.restore_revision(&id("F"), &RevisionId::new("1.0"), &precondition("e1", "c", "c")).await.unwrap();
 }
+
+#[tokio::test]
+async fn an_items_page_and_the_roots_are_each_one_request() {
+    let server = MockServer::start().await;
+    for (route, answer) in [
+        ("/me/drive/items/F", json!({ "id": "F", "webUrl": "https://onedrive.example/f" })),
+        ("/me/drive/root", json!({ "id": "R", "webUrl": "https://onedrive.example/root" })),
+        ("/me/drive/items/E", json!({ "id": "E", "webUrl": "" })),
+    ] {
+        Mock::given(method("GET")).and(path(route)).respond_with(ResponseTemplate::new(200).set_body_json(answer)).mount(&server).await;
+    }
+    let drive = drive(&server);
+    assert_eq!(drive.read_web_page(&id("F")).await.unwrap().map(String::from).as_deref(), Some("https://onedrive.example/f"));
+    assert_eq!(drive.read_root_web_page().await.unwrap().map(String::from).as_deref(), Some("https://onedrive.example/root"));
+    assert_eq!(drive.read_web_page(&id("E")).await, Ok(None), "an empty address is none");
+    assert_eq!(server.received_requests().await.unwrap().len(), 3, "the root's page is asked of the root itself, not by its id");
+}
