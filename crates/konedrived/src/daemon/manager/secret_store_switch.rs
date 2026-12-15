@@ -67,14 +67,19 @@ impl AccountManager {
     ///    the reply says, and the next start tries again ([`clear_store_not_in_use`](Self::clear_store_not_in_use)).
     ///
     /// From a value this version does not know, no store was in use and no secret was read:
-    /// the store is written, none is cleared and no account signed out, and the accounts and
-    /// the proxy's password are read from the store named, as at a start.
+    /// the store it goes to is asked whether it answers, and refuses the switch as in step 1;
+    /// then it is written, none is cleared and no account signed out, and the accounts and the
+    /// proxy's password are read from the store named, as at a start.
     pub(crate) async fn set_secret_store(&self, asked: &str) -> Result<SecretStoreSwitch, ManagerError> {
         let kind = SecretStoreKind::parse(asked)
             .ok_or_else(|| ManagerError::InvalidArgs(format!("{asked:?} is neither secret-service nor files")))?;
         let changing = self.changing.lock().await;
         let setting = self.config.secret_store();
         let mut switch = SecretStoreSwitch { left: setting.clone(), kind, signed_out: 0, proxy_user: None, left_behind: None };
+        if setting == SecretStoreSetting::Known(kind) {
+            return Ok(switch);
+        }
+        answered(kind.open(&self.options.secret_stores).answers()).await.map_err(|e| not_switched(kind, e))?;
         let Some(left) = setting.kind() else {
             self.config.set_secret_store(kind)?;
             self.secret_store_switches.fetch_add(1, Ordering::SeqCst);
@@ -86,26 +91,8 @@ impl AccountManager {
             tracing::info!("{switch}");
             return Ok(switch);
         };
-        if kind == left {
-            return Ok(switch);
-        }
         let secrets = self.own_secrets();
-        let cleared = match answered(kind.open(&self.options.secret_stores).answers()).await {
-            Ok(()) => self.delete_secrets(kind, &secrets).await,
-            Err(e) => Err(e),
-        };
-        match cleared {
-            Ok(()) => {}
-            Err(SecretError::Unavailable(_)) => {
-                return Err(ManagerError::Failed("no Secret Service answers on the session bus; nothing changed".to_owned()))
-            }
-            Err(e) => {
-                return Err(ManagerError::Failed(format!(
-                    "cannot clear {} of KOneDrive's secrets from before: {e}; nothing changed",
-                    store_name(kind)
-                )))
-            }
-        }
+        self.delete_secrets(kind, &secrets).await.map_err(|e| not_switched(kind, e))?;
         let accounts = self.accounts();
         let mut held = Vec::with_capacity(accounts.len());
         for account in &accounts {
@@ -205,6 +192,15 @@ impl AccountManager {
             answered(store.delete_every_proxy_password()).await?;
         }
         Ok(())
+    }
+}
+
+/// The refusal of a switch to the store of `kind`, which does not answer or is not cleared
+/// first (`e`): nothing changed.
+fn not_switched(kind: SecretStoreKind, e: SecretError) -> ManagerError {
+    match e {
+        SecretError::Unavailable(_) => ManagerError::Failed("no Secret Service answers on the session bus; nothing changed".to_owned()),
+        e => ManagerError::Failed(format!("cannot clear {} of KOneDrive's secrets from before: {e}; nothing changed", store_name(kind))),
     }
 }
 

@@ -175,17 +175,18 @@ async fn a_switch_clears_the_store_it_goes_to_first() {
 
 /// A switch to a Secret Service that does not answer is refused, whatever there is to delete:
 /// an earlier switch may have left secrets in it, which would be taken once it answers again.
+/// So is one from a value this version does not know: the accounts could not sign in with it.
 /// Nothing changes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_switch_to_a_secret_service_that_does_not_answer_is_refused() {
-    for config in ["config_version = 2\nsecret_store = \"files\"\n", WITH_ACCOUNT] {
+    for (config, store) in [("config_version = 2\nsecret_store = \"files\"\n", "files"), (WITH_ACCOUNT, "files"), ("config_version = 2\nsecret_store = \"file\"\n", "file")] {
         let d = Daemon::start(Some(config), Arc::new(Unavailable), Arc::new(SecretMemoryStore::default())).await;
 
         let refused = d.manager.set_secret_store("secret-service").await.unwrap_err();
 
         assert!(refused.to_string().contains("no Secret Service answers on the session bus; nothing changed"), "{refused}");
-        assert_eq!(d.manager.secret_store().await.unwrap(), "files");
-        assert!(d.config().contains("secret_store = \"files\""), "{}", d.config());
+        assert_eq!(d.manager.secret_store().await.unwrap(), store);
+        assert_eq!(d.config(), config);
     }
 }
 
@@ -267,9 +268,10 @@ async fn a_secret_store_this_version_does_not_know_touches_neither_store() {
     assert_eq!(d.daemon.manager.proxy().setting(), through_proxy(""));
     assert_eq!(d.manager.secret_store().await.unwrap(), "file");
     let said = d.manager.last_error().await.unwrap();
-    assert!(said.contains("secret_store = \"file\" in config.toml is not known: run konedrivectl settings secret-store files"), "{said}");
+    assert!(said.contains("secret_store = \"file\" in config.toml is not known: choose the store your sign-ins are in"), "{said}");
+    // Before its folder is forgotten: refused with LastError's sentence, not the sign-in's.
     let refused = d.manager.remove(&path.as_ref()).await.unwrap_err();
-    assert!(refused.to_string().contains("not known") && d.config().contains(ACCOUNT), "{refused}");
+    assert!(refused.to_string().contains("choose the store your sign-ins are in") && d.config().contains(ACCOUNT), "{refused}");
 
     let said = d.manager.set_secret_store("files").await.unwrap();
 

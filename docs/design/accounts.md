@@ -445,11 +445,13 @@ named at the moment it is needed.
 (`SecretStoreSetting::Unknown`, `account::secret::NoStore`). The file is not poisoned: the accounts
 load and are shown, signed out, but no secret is read from either store, none is stored, and
 nothing is deleted from either: no clean-up of the store not in use, none of the tokens no account
-owns, and `Accounts.Remove` is refused. `Accounts.SecretStore` is the value as it is, and
-`Accounts.LastError` and `konedrivectl status` say what to do:
-`secret_store = "file" in config.toml is not known: run konedrivectl settings secret-store files
-(or secret-service)`. A switch from there writes the store named and nothing else: no store was in
-use, so none is cleared and no account signed out. The accounts and the proxy's password are then
+owns, and `Accounts.Remove` is refused before its first step. `Accounts.SecretStore` is the value
+as it is, and `Accounts.LastError` and `konedrivectl status` say what to do:
+`secret_store = "file" in config.toml is not known: choose the store your sign-ins are in:
+konedrivectl settings secret-store files on a machine without a desktop, or secret-service on a
+desktop`. A switch from there asks the store it goes to whether it answers, as every
+switch does (step 1 below), then writes it and nothing else: no store was in use, so none is
+cleared and no account signed out. The accounts and the proxy's password are then
 read from the store named, as at a start, and the next start clears the other.
 
 `Accounts.SetSecretStore` takes `secret-service` or `files`, through

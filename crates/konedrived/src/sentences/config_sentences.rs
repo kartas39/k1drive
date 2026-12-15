@@ -86,7 +86,8 @@ impl fmt::Display for ConfigTrouble {
             ConfigTrouble::ClientIdNotMoved { detail } => write!(f, "moving the client_id of config.toml to its accounts failed: {detail}"),
             ConfigTrouble::UnknownSecretStore { value } => write!(
                 f,
-                "secret_store = {value:?} in config.toml is not known: run konedrivectl settings secret-store files (or secret-service)"
+                "secret_store = {value:?} in config.toml is not known: choose the store your sign-ins are in: konedrivectl settings \
+                 secret-store files on a machine without a desktop, or secret-service on a desktop"
             ),
         }
     }

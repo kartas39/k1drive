@@ -444,11 +444,13 @@ impl AccountManager {
     /// account: listed, taking a folder, a sign-in and a mode again, and removable again.
     /// What the steps before did is not taken back (a folder forgotten is unmounted, and
     /// its tree store is gone), and the refusal, under the name
-    /// the failure always had, says what was done.
+    /// the failure always had, says what was done. Refused before any step, with
+    /// `Accounts.LastError`'s sentence, while `config.toml` is poisoned or names a secret store
+    /// this version does not know, whose sign-in could not be deleted (§9).
     pub(crate) async fn remove(&self, path: &ObjectPath<'_>, connection: &Connection) -> Result<(), ManagerError> {
         let _changing = self.changing.lock().await;
         let account = self.account(path).ok_or_else(|| ManagerError::NoAccount(path.to_string()))?;
-        if self.config.is_poisoned() {
+        if self.config.is_poisoned() || self.config.secret_store().kind().is_none() {
             return Err(ManagerError::Failed(self.config.last_error()));
         }
         // Retired first, each under its own lock, so that no call on the account's own

@@ -46,7 +46,8 @@ fn each_trouble_of_the_file_says_what_happened_and_to_which_account() {
         ),
         (
             ConfigTrouble::UnknownSecretStore { value: "file".into() },
-            "secret_store = \"file\" in config.toml is not known: run konedrivectl settings secret-store files (or secret-service)",
+            "secret_store = \"file\" in config.toml is not known: choose the store your sign-ins are in: konedrivectl settings \
+             secret-store files on a machine without a desktop, or secret-service on a desktop",
         ),
     ];
     for (trouble, sentence) in said {
