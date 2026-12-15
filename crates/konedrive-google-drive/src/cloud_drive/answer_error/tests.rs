@@ -18,6 +18,7 @@ fn each_answer_of_google_is_its_cloud_error() {
     assert_eq!(to_cloud_error(waited), CloudError::Throttled { retry_after: Some(Duration::from_secs(5)) });
     assert_eq!(to_cloud_error(answered(403, "storageQuotaExceeded")), CloudError::NoSpace);
     assert_eq!(to_cloud_error(answered(403, "insufficientFilePermissions")), CloudError::Forbidden);
+    assert_eq!(to_cloud_error(answered(403, "accessNotConfigured")), CloudError::Failed(API_NOT_ENABLED.into()), "the person's step, said");
     assert_eq!(to_cloud_error(answered(404, "notFound")), CloudError::NotFound);
     assert_eq!(to_cloud_error(answered(400, "invalid")), CloudError::Refused("m".into()));
     assert!(matches!(to_cloud_error(answered(401, "authError")), CloudError::Transient(_)));

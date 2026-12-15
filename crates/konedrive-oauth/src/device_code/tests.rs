@@ -101,7 +101,7 @@ fn client(server: &MockServer) -> OAuthClient {
         authorization: base.join("authorize").unwrap(),
         token: base.join("token").unwrap(),
         device_authorization: Some(base.join("devicecode").unwrap()),
-        parameters: AuthorizationParameters { every: &[], picker: &[], pinned: &[] },
+        parameters: AuthorizationParameters { every: &[], picker: &[], pinned: &[] }, refresh_names_scope: true,
     };
     OAuthClient::new(HttpClient::direct(), endpoints, "cid".into(), "Files.Read User.Read offline_access")
 }

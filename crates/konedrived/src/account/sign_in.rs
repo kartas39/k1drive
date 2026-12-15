@@ -195,7 +195,7 @@ impl AccountService {
             Ok(started) => started,
             Err(failure) => {
                 let trouble = AccountTrouble::SignIn(Refused::Failed(failure));
-                let message = trouble.to_string();
+                let message = trouble.said(self.service).to_string();
                 self.state.update(|s| {
                     s.state = SignInState::SignedOut;
                     s.set_error(trouble);
@@ -535,7 +535,7 @@ impl AccountService {
         self.config.update(|config| -> Result<bool, Refused> {
             let mine = config.account(&self.id).ok_or(Refused::Removed)?;
             if mine.drive_id.as_ref().is_some_and(|recorded| recorded != drive) {
-                return Err(Refused::OtherMicrosoftAccount { who: who.clone() });
+                return Err(Refused::OtherAccount { who: who.clone() });
             }
             drive_is_free(config, Some(&self.id), drive, unsettled)?;
             let mine = config.account_mut(&self.id).expect("found above");
@@ -672,7 +672,7 @@ impl AccountService {
             return;
         }
         let trouble = AccountTrouble::SignIn(refused);
-        let message = trouble.to_string();
+        let message = trouble.said(self.service).to_string();
         self.state.update(|s| {
             s.state = SignInState::SignedOut;
             s.set_error(trouble);

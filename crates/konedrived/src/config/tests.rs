@@ -399,7 +399,7 @@ async fn a_drive_another_account_has_is_not_recorded_again() {
     let store = open(&Paths::in_dir(dir.path()));
     let (a, b) = (store.add_account("A").unwrap().id, store.add_account("B").unwrap().id);
     assert_eq!(store.record_drive(&a, &drive("DA")).unwrap(), "DA");
-    assert_eq!(store.record_drive(&b, &drive("DA")), Err(ConfigError::DriveTaken("A".into())));
+    assert_eq!(store.record_drive(&b, &drive("DA")), Err(ConfigError::DriveTaken { label: "A".into(), service: CloudService::OneDrive }));
     assert_eq!(store.account(&b).unwrap().drive_id, None, "nothing recorded");
     assert_eq!(store.record_drive(&a, &drive("DB")).unwrap(), "DA", "the drive recorded first stays");
 }

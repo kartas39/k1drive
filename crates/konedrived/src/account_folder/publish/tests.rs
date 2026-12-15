@@ -1,3 +1,4 @@
+use crate::sentences::ForService;
 use super::*;
 use crate::cloud_service::CloudService;
 use crate::account_folder::folder::{Down, Up};
@@ -64,7 +65,7 @@ fn a_folder_that_is_absent_or_down_says_so() {
     let moved = FolderTrouble::Moved { path: "/home/u/OneDrive".into() };
     let failed = publish(&folder_that(Is::Down(record(), Down::Failed { why: moved.clone() })), CloudService::OneDrive);
     assert_eq!((failed.state, failed.error.as_ref()), (RootState::Error, Some(&moved)));
-    assert_eq!(failed.view.down, Some(moved.to_string()));
+    assert_eq!(failed.view.down, Some(moved.said(CloudService::OneDrive).to_string()));
     assert!(failed.view.record.is_some(), "a folder that is down is still acted on");
 
     let unread = publish(&folder_that(Is::Down(record(), Down::UnreadSource { written: "nextcloud".into() })), CloudService::OneDrive);

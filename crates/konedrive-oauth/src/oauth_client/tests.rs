@@ -15,7 +15,7 @@ fn endpoints_under(base: &str) -> OAuthEndpoints {
         authorization: base.join("authorize").unwrap(),
         token: base.join("token").unwrap(),
         device_authorization: Some(base.join("devicecode").unwrap()),
-        parameters: AuthorizationParameters { every: &[("response_mode", "query")], picker: &[("prompt", "select_account")], pinned: &[("prompt", "login")] },
+        parameters: AuthorizationParameters { every: &[("response_mode", "query")], picker: &[("prompt", "select_account")], pinned: &[("prompt", "login")] }, refresh_names_scope: true,
     }
 }
 
@@ -160,6 +160,26 @@ async fn a_client_secret_goes_with_the_exchange_and_the_refresh() {
     mock_client(&without).refresh("RT").await.unwrap();
     let sent = without.received_requests().await.unwrap();
     assert!(!String::from_utf8_lossy(&sent[0].body).contains("client_secret"), "no secret is sent without one");
+}
+
+/// A refresh names the client's scope where the service takes one, and none where it does
+/// not (Google's).
+#[tokio::test]
+async fn a_refresh_names_the_scope_only_where_the_service_takes_one() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/common/oauth2/v2.0/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"access_token": "AT", "expires_in": 3600})))
+        .expect(2)
+        .mount(&server)
+        .await;
+    mock_client(&server).refresh("RT").await.unwrap();
+    let mut endpoints = endpoints_under(&format!("{}/common/oauth2/v2.0/", server.uri()));
+    endpoints.refresh_names_scope = false;
+    OAuthClient::new(HttpClient::direct(), endpoints, "cid".into(), READ_ONLY).refresh("RT").await.unwrap();
+    let sent = server.received_requests().await.unwrap();
+    let bodies: Vec<bool> = sent.iter().map(|request| String::from_utf8_lossy(&request.body).contains("scope=")).collect();
+    assert_eq!(bodies, [true, false]);
 }
 
 /// A service that offers no device code refuses one with no request.

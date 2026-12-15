@@ -1,5 +1,6 @@
 //! The observable account state; the D-Bus layer turns changes into PropertiesChanged.
 
+use crate::sentences::ForService;
 use std::sync::Arc;
 
 use tokio::sync::watch;
@@ -50,6 +51,8 @@ pub struct AccountSnapshot {
     pub registration: AppRegistration,
     /// `Account.Label`: what the account is called here, as `config.toml` keeps it.
     pub label: String,
+    /// The account's service, which never changes: whose words `LastError` says.
+    pub service: crate::cloud_service::CloudService,
     pub display_name: String,
     pub email: String,
     /// The account's one quota (`crate::account::quota`); 0 and empty until read.
@@ -82,6 +85,7 @@ impl Default for AccountSnapshot {
             read_only_wish: None,
             registration: AppRegistration::KOneDrive,
             label: String::new(),
+            service: crate::cloud_service::CloudService::OneDrive,
             display_name: String::new(),
             email: String::new(),
             quota: QuotaFigures::default(),
@@ -97,8 +101,8 @@ impl AccountSnapshot {
     /// `LastError` as published: what went wrong, or with nothing wrong the mode's note.
     pub fn published_error(&self) -> String {
         match (&self.trouble, &self.mode_note) {
-            (Some(trouble), _) => trouble.to_string(),
-            (None, Some(note)) => note.to_string(),
+            (Some(trouble), _) => trouble.said(self.service).to_string(),
+            (None, Some(note)) => note.said(self.service).to_string(),
             (None, None) => String::new(),
         }
     }

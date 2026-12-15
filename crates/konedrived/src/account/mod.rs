@@ -73,6 +73,7 @@ use konedrive_oauth::loopback::Answer;
 use konedrive_oauth::oauth_client::{OAuthClient, TokenResponse};
 use crate::account::secret::RefreshTokenStore;
 use crate::account::state::{AccountSnapshot, ModeNote, SignInState, StateHandle, WritesRefusal};
+use crate::sentences::ForService;
 use konedrive_oauth::token::{AuthError, TokenManager};
 use konedrive_proxy::http_client::HttpClient;
 
@@ -125,12 +126,6 @@ pub(crate) const EXPORT_NOT_ALLOWED: &str = "a read-write access token is handed
      accounts listed in write_test_drive_ids in config.toml, and this account's drive is not one of \
      them";
 
-/// What a switch to read-write says of an account with no drive recorded, when the service does not
-/// say which one it is either (`Account.SetMode`, refused before any sign-in), or when the
-/// record was lost by the time the sign-in ended (`LastError`): the sign-in is taken only for
-/// the account's own drive, and there is none to compare with.
-pub const DRIVE_NOT_KNOWN: &str = "This account's OneDrive drive is not known yet, so it cannot be \
-     switched to read-write now; try again once konedrive has reached OneDrive";
 
 /// What a folder answers that was told to hold what is unsent
 /// ([`AccountFolder::hold_unsent_changes`]).
@@ -336,13 +331,14 @@ impl AccountService {
     ) -> Arc<Self> {
         let label = config.account(id).map(|a| a.label).unwrap_or_default();
         let registration = config.app_registration(id);
+        let service = config.account(id).map(|a| a.service).unwrap_or_default();
         // Read-only until startup has read what the last token was valid for.
         let state = StateHandle::new(AccountSnapshot {
             registration: registration.clone(),
             label,
+            service,
             ..AccountSnapshot::default()
         });
-        let service = config.account(id).map(|a| a.service).unwrap_or_default();
         let tokens = Arc::new(TokenManager::new(secrets.clone(), state.clone(), access_scopes(service)));
         let connection = connect(service, &endpoints, Arc::clone(&tokens) as Arc<dyn konedrive_oauth::token::TokenSource>, http);
         let drive = connection.open_alone();

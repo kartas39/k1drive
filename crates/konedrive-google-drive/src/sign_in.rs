@@ -70,9 +70,18 @@ impl Endpoints {
         }
     }
 
-    /// The sign-in's endpoints: no device code is offered.
+    /// The sign-in's endpoints: no device code is offered, and a refresh names no scope:
+    /// Google refuses one narrower than the grant (`invalid_scope`, measured), so a token
+    /// granted `drive` stays one after a switch to read-only (limitations log F311).
     pub fn oauth_endpoints(&self) -> OAuthEndpoints {
-        OAuthEndpoints { issuer: "Google", authorization: self.authorization.clone(), token: self.token.clone(), device_authorization: None, parameters: AUTHORIZATION_PARAMETERS }
+        OAuthEndpoints {
+            issuer: "Google",
+            authorization: self.authorization.clone(),
+            token: self.token.clone(),
+            device_authorization: None,
+            parameters: AUTHORIZATION_PARAMETERS,
+            refresh_names_scope: false,
+        }
     }
 }
 

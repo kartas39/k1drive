@@ -28,6 +28,10 @@ pub struct OAuthEndpoints {
     pub device_authorization: Option<Url>,
     /// The service's own parameters of the authorization address.
     pub parameters: AuthorizationParameters,
+    /// Whether a refresh names the scope it asks for. Microsoft narrows the new token to it,
+    /// which a switch to read-only takes; Google refuses a scope narrower than the grant
+    /// (`invalid_scope`), so a refresh of Google's names none and gets the grant whole.
+    pub refresh_names_scope: bool,
 }
 
 /// A service's own parameters of its authorization address, beyond OAuth's, as name and value.
@@ -190,8 +194,14 @@ impl OAuthClient {
         .await
     }
 
+    /// A refresh with `refresh_token`, asking for the client's scope where the service takes
+    /// one ([`OAuthEndpoints::refresh_names_scope`]).
     pub async fn refresh(&self, refresh_token: &str) -> Result<TokenResponse, OAuthError> {
-        self.token_request(&[("grant_type", "refresh_token"), ("refresh_token", refresh_token), ("scope", self.scope)]).await
+        let mut form = vec![("grant_type", "refresh_token"), ("refresh_token", refresh_token)];
+        if self.endpoints.refresh_names_scope {
+            form.push(("scope", self.scope));
+        }
+        self.token_request(&form).await
     }
 
     /// `form` posted to the token endpoint, after the client's ID and, where it has one, its

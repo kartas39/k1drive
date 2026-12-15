@@ -6,6 +6,7 @@
 //! this, in the snapshot, written by the parts that run; `status::snapshot` puts the two
 //! together (`published_state`, `published_error`).
 
+use crate::sentences::ForService;
 use std::sync::Arc;
 
 use super::folder::{Folder, Is, Record, Standing, Sync, SyncView, View, Why};
@@ -84,7 +85,7 @@ pub(super) fn publish(folder: &Folder, service: crate::cloud_service::CloudServi
             // Nothing is known to be wrong with a folder that only waits: it is brought up
             // in a moment.
             let state = if down.waits_for().is_some() { RootState::Waiting } else { RootState::Error };
-            let why = down.waits_for().map(str::to_owned).or_else(|| error.as_ref().map(ToString::to_string)).unwrap_or_default();
+            let why = down.waits_for().map(str::to_owned).or_else(|| error.as_ref().map(|t| t.said(service).to_string())).unwrap_or_default();
             (state, error, Some(why))
         }
         Is::Up(_) => (RootState::Ready, None, None),

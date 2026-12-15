@@ -4,11 +4,6 @@
 
 use super::*;
 
-/// What a change of registration is refused with, before any sign-in, for an account with no
-/// drive recorded whose drive cannot be learned now: the sign-in is taken only for the
-/// account's own drive, and there would be none to compare with.
-const DRIVE_NOT_KNOWN_FOR_CHANGE: &str = "This account's OneDrive drive is not known yet, so its app registration \
-     cannot be changed now; try again once konedrive has reached OneDrive";
 
 /// What the browser reads when a change of registration went through.
 const CHANGED: &str = "Signed in with the new app registration.";
@@ -99,7 +94,13 @@ impl AccountService {
         // could only fail, after the trip through the browser. So the drive is asked for now.
         if self.config.account(&self.id).is_some_and(|mine| mine.drive_id.is_none()) {
             if let Err(e) = self.learn_drive().await {
-                return Err(AccountError::Failed(format!("{DRIVE_NOT_KNOWN_FOR_CHANGE} ({e})")));
+                // The sign-in is taken only for the account's own drive, and there would be none
+                // to compare with.
+                let (drive, name) = (crate::sentences::drive_of(self.service), self.service.name());
+                return Err(AccountError::Failed(format!(
+                    "This account's {drive} is not known yet, so its app registration cannot be changed now; try again \
+                     once konedrive has reached {name} ({e})"
+                )));
             }
         }
         let (cancel_tx, cancel_rx) = oneshot::channel();
@@ -113,7 +114,7 @@ impl AccountService {
             // for the start, and then ends what it started.
             let (attempt, told) = start(self.oauth_client(&registration, self.sign_in_mode(), client_secret))
                 .await
-                .map_err(|failure| AccountError::Failed(failure.to_string()))?;
+                .map_err(|failure| AccountError::Failed(failure.said(self.service).to_string()))?;
             // One sign-in at a time: the one waiting for its tokens gives way to this one,
             // and a sign-in of a signed-out account leaves it signed out, as a cancel does.
             session.generation += 1;
@@ -248,7 +249,7 @@ impl AccountService {
         }
         let trouble = AccountTrouble::AppRegistration(failure);
         if let Some(browser) = browser {
-            browser.say(&trouble.to_string());
+            browser.say(&trouble.said(self.service).to_string());
         }
         self.state.update(|s| s.set_error(trouble));
     }

@@ -28,7 +28,7 @@ fn endpoints_under(base: Url) -> OAuthEndpoints {
         authorization: base.join("authorize").unwrap(),
         token: base.join("token").unwrap(),
         device_authorization: Some(base.join("devicecode").unwrap()),
-        parameters: AuthorizationParameters { every: &[], picker: &[], pinned: &[] },
+        parameters: AuthorizationParameters { every: &[], picker: &[], pinned: &[] }, refresh_names_scope: true,
     }
 }
 

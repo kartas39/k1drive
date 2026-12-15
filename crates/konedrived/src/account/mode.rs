@@ -89,7 +89,7 @@ impl AccountService {
         // and the switch refused before any URL when it cannot be recorded.
         if self.config.account(&self.id).is_some_and(|mine| mine.drive_id.is_none()) {
             if let Err(e) = self.learn_drive().await {
-                return Err(ModeError::Failed(format!("{DRIVE_NOT_KNOWN} ({e})")));
+                return Err(ModeError::Failed(format!("{} ({e})", crate::sentences::drive_not_known(self.service))));
             }
         }
         // Read before the lock: the secret store may prompt the user to unlock it.
@@ -116,7 +116,7 @@ impl AccountService {
             // ends what it started.
             let (attempt, told) = start(self.oauth_client(&snapshot.registration, Mode::ReadWrite, client_secret))
                 .await
-                .map_err(|failure| ModeError::Failed(failure.to_string()))?;
+                .map_err(|failure| ModeError::Failed(failure.said(self.service).to_string()))?;
             // A switch still waiting for its tokens gives way to this one.
             session.generation += 1;
             if let Some(previous) = session.cancel.replace(cancel_tx) {
@@ -220,7 +220,7 @@ impl AccountService {
             return self.abort_read_write(generation, why, browser).await;
         }
         if let Some(browser) = browser {
-            browser.say(&format!("{who} can change files in OneDrive now."));
+            browser.say(&format!("{who} can change files in {} now.", self.service.name()));
         }
         tracing::info!("the account {:?} is read-write now", self.id);
     }
@@ -236,7 +236,7 @@ impl AccountService {
         }
         let trouble = AccountTrouble::ReadWrite(failure);
         if let Some(browser) = browser {
-            browser.say(&trouble.to_string());
+            browser.say(&trouble.said(self.service).to_string());
         }
         self.state.update(|s| s.set_error(trouble));
     }
@@ -488,7 +488,7 @@ fn read_write_refusal(config: &Config, id: &AccountId, drive: &DriveId, who: &st
         return Some(ReadWriteFailure::DriveNotKnown);
     };
     if recorded != drive {
-        return Some(ReadWriteFailure::OtherMicrosoftAccount { who: who.to_owned() });
+        return Some(ReadWriteFailure::OtherAccount { who: who.to_owned() });
     }
     None
 }

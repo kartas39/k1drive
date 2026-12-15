@@ -114,6 +114,7 @@ impl Endpoints {
             token: under("token"),
             device_authorization: Some(under("devicecode")),
             parameters: AUTHORIZATION_PARAMETERS,
+            refresh_names_scope: true,
         }
     }
 }
