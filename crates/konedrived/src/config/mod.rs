@@ -31,6 +31,7 @@ pub use config_trouble::{AccountHold, ConfigTrouble};
 pub use ids::{AccountId, DriveId};
 pub use model::{DOWNLOAD_AFTER, 
     check_label, signed_in_label, AccountConfig, Config, HoldSettings, Mode, OnBattery, RootConfig, SecretStoreKind,
+    SecretStoreSetting,
     TransfersConfig, CONFIG_VERSION, DEFAULT_FREE_SPACE_RESERVE_GB, FALLBACK_LABEL,
 };
 pub use paths::{AccountPaths, Paths};

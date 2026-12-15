@@ -235,6 +235,52 @@ async fn a_start_clears_the_files_not_in_use_of_everything() {
     eventually("the start's clean-up", || async move { cleared.count() == 0 }).await;
 }
 
+/// A `secret_store` this version does not know, as a hand edit leaves it, reads no secret and
+/// deletes none, in either store: the account stays signed out and the proxy goes without its
+/// password though both stores keep them, the start's clean-ups pass both stores by,
+/// `Accounts.Remove` is refused, and `Accounts.LastError` says what to do. A switch then names
+/// a store as a start would: nothing is cleared, the account signs in with the token kept
+/// there, and the proxy takes its password.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_secret_store_this_version_does_not_know_touches_neither_store() {
+    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
+    let config = format!("{WITH_PROXY}secret_store = \"file\"\n[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\n");
+    let unowned = SecretId::AccountToken(AccountId::new("c0ffee000000"));
+    for store in [&service, &files] {
+        for secret in [SecretId::AccountToken(AccountId::new(ACCOUNT)), proxy_password(), unowned.clone()] {
+            store.store(&secret, "label", "kept").await.unwrap();
+        }
+    }
+    let d = Daemon::start(Some(&config), service.clone(), files.clone()).await;
+    let gone = d.dir.path().join("accounts").join("c0ffee000000");
+    std::fs::create_dir_all(&gone).unwrap();
+    let path = d.manager.list().await.unwrap().remove(0);
+    let account = d.daemon.manager.account(&path.as_ref()).unwrap();
+
+    d.daemon.manager.clear_store_not_in_use().await;
+    d.daemon.manager.remove_unowned_tokens().await;
+
+    assert_eq!((service.count(), files.count()), (3, 3), "nothing deleted");
+    assert!(gone.is_dir());
+    let state = account.account.state().get();
+    assert_eq!((state.state, state.trouble), (SignInState::SignedOut, None), "Accounts.LastError says why");
+    assert_eq!(d.daemon.manager.proxy().setting(), through_proxy(""));
+    assert_eq!(d.manager.secret_store().await.unwrap(), "file");
+    let said = d.manager.last_error().await.unwrap();
+    assert!(said.contains("secret_store = \"file\" in config.toml is not known: run konedrivectl settings secret-store files"), "{said}");
+    let refused = d.manager.remove(&path.as_ref()).await.unwrap_err();
+    assert!(refused.to_string().contains("not known") && d.config().contains(ACCOUNT), "{refused}");
+
+    let said = d.manager.set_secret_store("files").await.unwrap();
+
+    assert_eq!(said, "KOneDrive's secrets are kept in files only you can read from now on.");
+    assert!(d.config().contains("secret_store = \"files\""), "{}", d.config());
+    assert_eq!((service.count(), files.count()), (3, 3), "nothing cleared");
+    assert_eq!(account.account.state().get().state, SignInState::SignedIn);
+    assert_eq!(d.daemon.manager.proxy().setting(), through_proxy("kept"));
+    assert_eq!(d.manager.last_error().await.unwrap(), "");
+}
+
 /// The proxy's password read at the start from the store that was in use is dropped when a
 /// switch came first, even when another switch came back to that store: the switches deleted
 /// it there, and it is given again. The read is the test's own, awaited to its end.

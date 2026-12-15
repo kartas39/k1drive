@@ -154,7 +154,9 @@ refused, and `Accounts.LastError` names the file and the reason.
 - an account whose label, drive, root id or folder collides with an earlier account's is *held
   back*: loaded, but its folder is not brought up, and `LastError` names the collision. Folders
   collide when one is, is inside, or contains the other;
-- an unknown `mode` loads as `read-only`, and is written back so at the next change.
+- an unknown `mode` loads as `read-only`, and is written back so at the next change;
+- an unknown `secret_store` loads as it is, and is written back so: no secret is read and none is
+  deleted, in either store, until a switch names a store (§9).
 
 ### 4.3 Where each account's files are
 
@@ -438,6 +440,17 @@ The daemon never chooses by itself: a machine without a desktop, which as a rule
 Service, is switched to files once, before its first sign-in
 ([the user guide](../user-guide.md#without-a-desktop)). Each secret is looked for in the store
 named at the moment it is needed.
+
+**A value this version does not know**, such as `file` typed by hand, names neither store
+(`SecretStoreSetting::Unknown`, `account::secret::NoStore`). The file is not poisoned: the accounts
+load and are shown, signed out, but no secret is read from either store, none is stored, and
+nothing is deleted from either: no clean-up of the store not in use, none of the tokens no account
+owns, and `Accounts.Remove` is refused. `Accounts.SecretStore` is the value as it is, and
+`Accounts.LastError` and `konedrivectl status` say what to do:
+`secret_store = "file" in config.toml is not known: run konedrivectl settings secret-store files
+(or secret-service)`. A switch from there writes the store named and nothing else: no store was in
+use, so none is cleared and no account signed out. The accounts and the proxy's password are then
+read from the store named, as at a start, and the next start clears the other.
 
 `Accounts.SetSecretStore` takes `secret-service` or `files`, through
 `konedrivectl settings secret-store`; `Accounts.SecretStore` says which is set. The same store

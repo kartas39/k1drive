@@ -38,4 +38,7 @@ pub enum ConfigTrouble {
     HoldSettingsNotMoved { detail: String },
     /// The top-level `client_id` could not be moved to the accounts.
     ClientIdNotMoved { detail: String },
+    /// `secret_store` is a value this version does not know: no secret is read, nothing is
+    /// deleted, until `Accounts.SetSecretStore` names a store (`docs/design/accounts.md` §9).
+    UnknownSecretStore { value: String },
 }

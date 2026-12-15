@@ -103,7 +103,8 @@ pub trait Accounts {
     /// on the bus.
     #[zbus(property)]
     fn proxy_user_name(&self) -> zbus::Result<String>;
-    /// Where the secrets are kept: `secret-service` or `files`.
+    /// Where the secrets are kept: `secret-service` or `files`; while `config.toml` has a value
+    /// the service does not know, that value, and `LastError` says what to do.
     #[zbus(property)]
     fn secret_store(&self) -> zbus::Result<String>;
     /// A release newer than the running service, which it asks GitHub for once a day: its

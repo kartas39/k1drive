@@ -4,7 +4,8 @@
 //! manual proxy's password is asked for again. The store not in use holds none of them: a
 //! switch clears the store it goes to first, and every start clears the store not in use —
 //! the files of everything, the Secret Service, which other configurations share, of the
-//! accounts' tokens.
+//! accounts' tokens. While `config.toml` names a store this version does not know, neither
+//! store is read or cleared, until a switch names one.
 
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
@@ -14,14 +15,15 @@ use super::manual_proxy::password_slot;
 use super::unowned_tokens::STORE_ANSWER;
 use super::{AccountManager, ManagerError, ProxyConfiguration};
 use crate::account::secret::{SecretError, SecretId, SecretStore};
-use crate::config::{AccountId, SecretStoreKind};
+use crate::config::{AccountId, SecretStoreKind, SecretStoreSetting};
 
 /// What a switch of the secret store did; its sentence is `Accounts.SetSecretStore`'s reply
 /// and the journal's (`crate::sentences`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecretStoreSwitch {
-    /// The store the secrets were kept in.
-    pub left: SecretStoreKind,
+    /// The store the secrets were kept in, or a value of `config.toml` this version does not
+    /// know.
+    pub left: SecretStoreSetting,
     /// The store they are kept in from now on; the same as `left` when nothing changed.
     pub kind: SecretStoreKind,
     /// How many accounts were signed out: each signs in again.
@@ -34,7 +36,7 @@ pub struct SecretStoreSwitch {
 
 impl AccountManager {
     /// Where the secrets are kept now (`Accounts.SecretStore`).
-    pub fn secret_store_kind(&self) -> SecretStoreKind {
+    pub fn secret_store_setting(&self) -> SecretStoreSetting {
         self.config.secret_store()
     }
 
@@ -63,12 +65,27 @@ impl AccountManager {
     ///    password is taken;
     /// 5. the secrets of this configuration deleted from the store left; what is not deleted,
     ///    the reply says, and the next start tries again ([`clear_store_not_in_use`](Self::clear_store_not_in_use)).
+    ///
+    /// From a value this version does not know, no store was in use and no secret was read:
+    /// the store is written, none is cleared and no account signed out, and the accounts and
+    /// the proxy's password are read from the store named, as at a start.
     pub(crate) async fn set_secret_store(&self, asked: &str) -> Result<SecretStoreSwitch, ManagerError> {
         let kind = SecretStoreKind::parse(asked)
             .ok_or_else(|| ManagerError::InvalidArgs(format!("{asked:?} is neither secret-service nor files")))?;
-        let _changing = self.changing.lock().await;
-        let left = self.config.secret_store();
-        let mut switch = SecretStoreSwitch { left, kind, signed_out: 0, proxy_user: None, left_behind: None };
+        let changing = self.changing.lock().await;
+        let setting = self.config.secret_store();
+        let mut switch = SecretStoreSwitch { left: setting.clone(), kind, signed_out: 0, proxy_user: None, left_behind: None };
+        let Some(left) = setting.kind() else {
+            self.config.set_secret_store(kind)?;
+            self.secret_store_switches.fetch_add(1, Ordering::SeqCst);
+            for account in self.accounts() {
+                account.account.startup().await;
+            }
+            drop(changing);
+            self.take_proxy_password().await;
+            tracing::info!("{switch}");
+            return Ok(switch);
+        };
         if kind == left {
             return Ok(switch);
         }
@@ -120,13 +137,14 @@ impl AccountManager {
     /// login, and only a switch, which knows it was this one's, deletes it. A store that is
     /// not there, as the Secret Service on a machine without a desktop, is passed by quietly;
     /// a locked one waits for a start that finds it open. Nothing is touched while
-    /// `config.toml` is missing, cannot be read or is poisoned.
+    /// `config.toml` is missing, cannot be read or is poisoned, or names a store this version
+    /// does not know.
     pub async fn clear_store_not_in_use(&self) {
         let _changing = self.changing.lock().await;
         if self.config.current().is_none() {
             return;
         }
-        let unused = self.config.secret_store().other();
+        let Some(unused) = self.config.secret_store().kind().map(SecretStoreKind::other) else { return };
         let secrets = match unused {
             SecretStoreKind::Files => self.own_secrets(),
             SecretStoreKind::SecretService => self.own_tokens().collect(),
@@ -147,7 +165,9 @@ impl AccountManager {
     /// has none. No unlock is asked and no prompt shown, and the delete waits at most
     /// [`STORE_ANSWER`]. `Err` says which store keeps it, and why.
     pub(super) async fn delete_token_from_store_not_in_use(&self, id: &AccountId) -> Result<(), String> {
-        let unused = self.config.secret_store().other();
+        let Some(unused) = self.config.secret_store().kind().map(SecretStoreKind::other) else {
+            return Err("config.toml names no store this version knows".to_owned());
+        };
         let store = unused.open(&self.options.secret_stores);
         match answered(store.delete_while_open(&SecretId::AccountToken(id.clone()))).await {
             Ok(()) | Err(SecretError::Unavailable(_)) => Ok(()),

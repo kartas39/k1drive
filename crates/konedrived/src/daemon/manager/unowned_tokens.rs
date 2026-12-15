@@ -28,7 +28,8 @@ impl AccountManager {
     /// Deletes every refresh token no account owns any more ([`unowned_tokens`]), then gives
     /// its account's folder back and removes its directory, as `Accounts.Remove` would have:
     /// under `changing`, so that no account is added or removed meanwhile. Nothing is touched
-    /// while `config.toml` is missing, cannot be read or is poisoned. Each token is deleted
+    /// while `config.toml` is missing, cannot be read or is poisoned, or names a store this
+    /// version does not know. Each token is deleted
     /// from both stores: from the store not in use first, where a switch may have left it
     /// (§9), then looked for in the store `config.toml` names now. Its directory stays until
     /// it is gone from both.
@@ -38,7 +39,7 @@ impl AccountManager {
     /// the record by which the next start finds it; so does a folder not all given back.
     pub async fn remove_unowned_tokens(&self) {
         let _changing = self.changing.lock().await;
-        let Some(config) = self.config.current() else { return };
+        let Some(config) = self.config.current().filter(|_| self.config.secret_store().kind().is_some()) else { return };
         let mut accounts: BTreeSet<AccountId> = config.accounts.iter().map(|account| account.id.clone()).collect();
         accounts.extend(self.accounts().iter().map(|account| account.id.clone()));
         // The folders `config.toml` records, which a gone account's folder may be now.

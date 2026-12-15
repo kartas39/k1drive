@@ -8,7 +8,7 @@ use konedrive_proxy::proxy_setting::ProxySetting;
 use crate::config::atomic::write_atomic;
 use crate::config::{
     check_label, AccountConfig, AccountId, AppRegistration, Config, ConfigTrouble, DriveId, Mode, OnBattery, Paths, RootConfig,
-    SecretStoreKind, CONFIG_VERSION,
+    SecretStoreKind, SecretStoreSetting, CONFIG_VERSION,
 };
 
 /// Why a [`ConfigStore`] call changed nothing.
@@ -131,6 +131,9 @@ impl ConfigStore {
                 tracing::warn!("{}: account {:?} is held: {why}", file.display(), account.label);
             }
         }
+        if let SecretStoreSetting::Unknown(value) = &config.secret_store {
+            tracing::error!("{}", ConfigTrouble::UnknownSecretStore { value: value.clone() });
+        }
         let troubles = poisoned.iter().map(|detail| ConfigTrouble::Unreadable { detail: detail.clone() }).collect();
         Self { file, inner: Mutex::new(Inner { config, poisoned, troubles }) }
     }
@@ -155,8 +158,8 @@ impl ConfigStore {
     }
 
     /// Where the secrets are kept now ([`Config::secret_store`]).
-    pub(crate) fn secret_store(&self) -> SecretStoreKind {
-        self.lock().config.secret_store
+    pub(crate) fn secret_store(&self) -> SecretStoreSetting {
+        self.lock().config.secret_store.clone()
     }
 
     /// The app registration account `id` signs in with ([`Config::app_registration`]).
@@ -169,9 +172,15 @@ impl ConfigStore {
     }
 
     /// `Accounts.LastError`: why the file could not be loaded, or which move of keys
-    /// failed. Empty when there is nothing.
+    /// failed, and a `secret_store` this version does not know while the file has it. Empty
+    /// when there is nothing.
     pub(crate) fn last_error(&self) -> String {
-        self.lock().troubles.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")
+        let inner = self.lock();
+        let unknown_store = match &inner.config.secret_store {
+            SecretStoreSetting::Unknown(value) => Some(ConfigTrouble::UnknownSecretStore { value: value.clone() }),
+            SecretStoreSetting::Known(_) => None,
+        };
+        inner.troubles.iter().chain(&unknown_store).map(ToString::to_string).collect::<Vec<_>>().join("; ")
     }
 
     /// Adds `trouble` to what `Accounts.LastError` says, and logs it.
@@ -196,7 +205,7 @@ impl ConfigStore {
             return Err(ConfigError::Unreadable(format!("{why}; it is not written until konedrived starts with it readable")).into());
         }
         let mut config = read(&self.file).map_err(ConfigError::Unreadable)?.unwrap_or_default();
-        config.secret_store = inner.config.secret_store;
+        config.secret_store = inner.config.secret_store.clone();
         let before = config.clone();
         let result = change(&mut config)?;
         if config != before {
@@ -249,7 +258,7 @@ impl ConfigStore {
     /// ([`update`](Self::update)).
     pub fn set_secret_store(&self, kind: SecretStoreKind) -> Result<(), ConfigError> {
         self.update(|config| {
-            config.secret_store = kind;
+            config.secret_store = SecretStoreSetting::Known(kind);
             Ok(())
         })
     }

@@ -581,24 +581,29 @@ fn a_file_without_a_version_is_read_as_version_2() {
 }
 
 /// `secret_store`: absent, the Secret Service, which is never written; `files`, kept; a value
-/// this version does not know, the Secret Service.
+/// this version does not know, kept as it is, written back so and said by
+/// `Accounts.LastError` until a switch names a store.
 #[test]
-fn the_secret_store_is_the_secret_service_unless_it_says_files() {
-    for (text, kind) in [
-        ("config_version = 2\n", SecretStoreKind::SecretService),
-        ("config_version = 2\nsecret_store = \"files\"\n", SecretStoreKind::Files),
-        ("config_version = 2\nsecret_store = \"secret-service\"\n", SecretStoreKind::SecretService),
-        ("config_version = 2\nsecret_store = \"keyring\"\n", SecretStoreKind::SecretService),
+fn the_secret_store_is_a_store_this_version_knows_or_the_value_as_it_is() {
+    let unknown = SecretStoreSetting::Unknown("keyring".to_owned());
+    for (text, setting, written_as) in [
+        ("config_version = 2\n", SecretStoreSetting::Known(SecretStoreKind::SecretService), None),
+        ("config_version = 2\nsecret_store = \"files\"\n", SecretStoreSetting::Known(SecretStoreKind::Files), Some("secret_store = \"files\"")),
+        ("config_version = 2\nsecret_store = \"secret-service\"\n", SecretStoreSetting::Known(SecretStoreKind::SecretService), None),
+        ("config_version = 2\nsecret_store = \"keyring\"\n", unknown.clone(), Some("secret_store = \"keyring\"")),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::in_dir(dir.path());
         std::fs::write(&paths.config_file, text).unwrap();
         let store = open(&paths);
-        assert_eq!(store.secret_store(), kind, "{text:?}");
+        assert_eq!(store.secret_store(), setting, "{text:?}");
+        let said = store.last_error();
+        assert_eq!(said.contains("secret_store = \"keyring\" in config.toml is not known"), setting == unknown, "{said}");
         store.set_pause_on_metered(false).unwrap();
         let written = std::fs::read_to_string(&paths.config_file).unwrap();
-        assert_eq!(written.contains("secret_store = \"files\""), kind == SecretStoreKind::Files, "{written}");
-        assert!(!written.contains("secret-service") && !written.contains("keyring"), "{written}");
+        assert_eq!(written.lines().find(|line| line.starts_with("secret_store")), written_as, "{written}");
+        store.set_secret_store(SecretStoreKind::Files).unwrap();
+        assert!(store.last_error().is_empty(), "{text:?}: {}", store.last_error());
     }
 }
 
@@ -615,11 +620,11 @@ fn another_write_keeps_the_secret_store_in_use() {
 
     store.set_pause_on_metered(false).unwrap();
 
-    assert_eq!(store.secret_store(), SecretStoreKind::SecretService);
+    assert_eq!(store.secret_store(), SecretStoreSetting::Known(SecretStoreKind::SecretService));
     let written = std::fs::read_to_string(&paths.config_file).unwrap();
     assert!(!written.contains("secret_store") && written.contains("pause_on_metered = false"), "{written}");
     store.set_secret_store(SecretStoreKind::Files).unwrap();
-    assert_eq!(store.secret_store(), SecretStoreKind::Files);
+    assert_eq!(store.secret_store(), SecretStoreSetting::Known(SecretStoreKind::Files));
 }
 
 /// An account's keys this version no longer has, `origin`, `legacy_token` and `migrate_files`,

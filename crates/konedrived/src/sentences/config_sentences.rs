@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use crate::config::{AccountHold, ConfigTrouble, SecretStoreKind};
+use crate::config::{AccountHold, ConfigTrouble, SecretStoreKind, SecretStoreSetting};
 use crate::daemon::manager::SecretStoreSwitch;
 
 /// `text` as one word of a shell command: as it is when it needs no quoting, in single quotes
@@ -26,7 +26,7 @@ fn store_name(kind: SecretStoreKind) -> &'static str {
 
 impl fmt::Display for SecretStoreSwitch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.kind == self.left {
+        if self.left == SecretStoreSetting::Known(self.kind) {
             return write!(f, "KOneDrive's secrets are kept in {} already.", store_name(self.kind));
         }
         write!(f, "KOneDrive's secrets are kept in {} from now on.", store_name(self.kind))?;
@@ -42,8 +42,9 @@ impl fmt::Display for SecretStoreSwitch {
                 shell_word(user)
             )?;
         }
-        if let Some(why) = &self.left_behind {
-            write!(f, " The secrets in {} are not all deleted: {why}.", match self.left {
+        // Only a store that was in use has secrets left behind.
+        if let (Some(why), Some(left)) = (&self.left_behind, self.left.kind()) {
+            write!(f, " The secrets in {} are not all deleted: {why}.", match left {
                 SecretStoreKind::SecretService => "the Secret Service",
                 SecretStoreKind::Files => "the files",
             })?;
@@ -83,6 +84,10 @@ impl fmt::Display for ConfigTrouble {
                 write!(f, "moving the accounts' pause_on_metered and on_battery failed: {detail}")
             }
             ConfigTrouble::ClientIdNotMoved { detail } => write!(f, "moving the client_id of config.toml to its accounts failed: {detail}"),
+            ConfigTrouble::UnknownSecretStore { value } => write!(
+                f,
+                "secret_store = {value:?} in config.toml is not known: run konedrivectl settings secret-store files (or secret-service)"
+            ),
         }
     }
 }

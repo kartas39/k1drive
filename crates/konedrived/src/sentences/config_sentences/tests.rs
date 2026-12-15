@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::config::{AccountHold, AccountId, ConfigTrouble, SecretStoreKind};
+use crate::config::{AccountHold, AccountId, ConfigTrouble, SecretStoreKind, SecretStoreSetting};
 use crate::daemon::manager::SecretStoreSwitch;
 
 /// Each reason an account is held back, as `Accounts.LastError` and the folder say it.
@@ -44,6 +44,10 @@ fn each_trouble_of_the_file_says_what_happened_and_to_which_account() {
             ConfigTrouble::ClientIdNotMoved { detail: "disk full".into() },
             "moving the client_id of config.toml to its accounts failed: disk full",
         ),
+        (
+            ConfigTrouble::UnknownSecretStore { value: "file".into() },
+            "secret_store = \"file\" in config.toml is not known: run konedrivectl settings secret-store files (or secret-service)",
+        ),
     ];
     for (trouble, sentence) in said {
         assert_eq!(trouble.to_string(), sentence);
@@ -51,7 +55,8 @@ fn each_trouble_of_the_file_says_what_happened_and_to_which_account() {
 }
 
 /// A switch of the secret store says where the secrets are kept, who signs in again, the
-/// proxy's password, and what the store left kept; the same store, that nothing changed.
+/// proxy's password, and what the store left kept; the same store, that nothing changed; one
+/// from a value of `config.toml` this version does not know, only where they are kept.
 #[test]
 fn a_switch_of_the_secret_store_says_what_to_do_now() {
     let switch = |left, kind, signed_out, proxy_user: Option<&str>, left_behind: Option<&str>| SecretStoreSwitch {
@@ -62,15 +67,20 @@ fn a_switch_of_the_secret_store_says_what_to_do_now() {
         left_behind: left_behind.map(str::to_owned),
     };
     let (service, files) = (SecretStoreKind::SecretService, SecretStoreKind::Files);
+    let known = SecretStoreSetting::Known;
     let said = [
-        (switch(files, files, 0, None, None), "KOneDrive's secrets are kept in files only you can read already."),
-        (switch(service, files, 0, None, None), "KOneDrive's secrets are kept in files only you can read from now on."),
+        (switch(known(files), files, 0, None, None), "KOneDrive's secrets are kept in files only you can read already."),
+        (switch(known(service), files, 0, None, None), "KOneDrive's secrets are kept in files only you can read from now on."),
         (
-            switch(service, files, 1, None, None),
+            switch(SecretStoreSetting::Unknown("file".to_owned()), files, 0, None, None),
+            "KOneDrive's secrets are kept in files only you can read from now on.",
+        ),
+        (
+            switch(known(service), files, 1, None, None),
             "KOneDrive's secrets are kept in files only you can read from now on. The account is signed out: sign it in again with `konedrivectl login`.",
         ),
         (
-            switch(files, service, 2, Some("ann"), Some("cannot remove /s/proxy-passwords: denied")),
+            switch(known(files), service, 2, Some("ann"), Some("cannot remove /s/proxy-passwords: denied")),
             "KOneDrive's secrets are kept in the Secret Service from now on. Every account is signed out: sign each in again with \
              `konedrivectl --account <account> login`. The manual proxy's password is given again with `konedrivectl settings proxy \
              manual --user=ann`; until then, connections go through it without one. The secrets in the files are not all deleted: \
@@ -89,7 +99,7 @@ fn a_switch_of_the_secret_store_says_what_to_do_now() {
 fn the_proxy_user_in_the_command_is_quoted_for_the_shell() {
     let said = |user: &str| {
         let switch = SecretStoreSwitch {
-            left: SecretStoreKind::SecretService,
+            left: SecretStoreSetting::Known(SecretStoreKind::SecretService),
             kind: SecretStoreKind::Files,
             signed_out: 0,
             proxy_user: Some(user.to_owned()),

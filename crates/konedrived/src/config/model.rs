@@ -62,8 +62,8 @@ pub struct Config {
     pub proxy_user_name: Option<String>,
     /// Where the secrets are kept (`docs/design/accounts.md` §9); absent for the Secret
     /// Service. Changed only by `Accounts.SetSecretStore`.
-    #[serde(default, skip_serializing_if = "SecretStoreKind::is_secret_service")]
-    pub secret_store: SecretStoreKind,
+    #[serde(default, skip_serializing_if = "SecretStoreSetting::is_secret_service")]
+    pub secret_store: SecretStoreSetting,
     /// Every account, in the order it was added.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub accounts: Vec<AccountConfig>,
@@ -186,7 +186,7 @@ impl Default for Config {
             proxy: None,
             proxy_address: None,
             proxy_user_name: None,
-            secret_store: SecretStoreKind::SecretService,
+            secret_store: SecretStoreSetting::default(),
             accounts: Vec::new(),
             transfers: None,
         }
@@ -405,12 +405,10 @@ fn local_source() -> String {
 }
 
 /// Where the daemon keeps its secrets, the refresh tokens and the manual proxy's password
-/// (`docs/design/accounts.md` §9): `config.toml`'s `secret_store`. A value this version does
-/// not know loads as the Secret Service, and is logged.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// (`docs/design/accounts.md` §9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecretStoreKind {
     /// The desktop's, over the session bus: KWallet, GNOME Keyring.
-    #[default]
     SecretService,
     /// Files only the user reads, in the state directory: for a machine without a desktop.
     Files,
@@ -437,25 +435,58 @@ impl SecretStoreKind {
             SecretStoreKind::Files => SecretStoreKind::SecretService,
         }
     }
+}
 
-    fn is_secret_service(&self) -> bool {
-        *self == SecretStoreKind::SecretService
+/// `config.toml`'s `secret_store` (`docs/design/accounts.md` §9): a store this version knows —
+/// the Secret Service when the key is absent — or a value it does not know, kept as it is and
+/// written back so. While it is one it does not know, no secret is read from either store and
+/// nothing is deleted from either, and `Accounts.LastError` says what to do, until
+/// `Accounts.SetSecretStore` names a store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SecretStoreSetting {
+    Known(SecretStoreKind),
+    Unknown(String),
+}
+
+impl Default for SecretStoreSetting {
+    fn default() -> Self {
+        SecretStoreSetting::Known(SecretStoreKind::SecretService)
     }
 }
 
-impl Serialize for SecretStoreKind {
+impl SecretStoreSetting {
+    /// The store it names, if this version knows it.
+    pub fn kind(&self) -> Option<SecretStoreKind> {
+        match self {
+            SecretStoreSetting::Known(kind) => Some(*kind),
+            SecretStoreSetting::Unknown(_) => None,
+        }
+    }
+
+    /// As `config.toml` and `Accounts.SecretStore` spell it: a value this version does not know
+    /// as it is.
+    pub fn as_str(&self) -> &str {
+        match self {
+            SecretStoreSetting::Known(kind) => kind.as_str(),
+            SecretStoreSetting::Unknown(value) => value,
+        }
+    }
+
+    fn is_secret_service(&self) -> bool {
+        *self == SecretStoreSetting::Known(SecretStoreKind::SecretService)
+    }
+}
+
+impl Serialize for SecretStoreSetting {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
     }
 }
 
-impl<'de> Deserialize<'de> for SecretStoreKind {
+impl<'de> Deserialize<'de> for SecretStoreSetting {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
-        Ok(SecretStoreKind::parse(&text).unwrap_or_else(|| {
-            tracing::warn!("config.toml: secret_store {text:?} is not one this version knows; the secrets are the Secret Service's");
-            SecretStoreKind::SecretService
-        }))
+        Ok(SecretStoreKind::parse(&text).map_or(SecretStoreSetting::Unknown(text), SecretStoreSetting::Known))
     }
 }
 

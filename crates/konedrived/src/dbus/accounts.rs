@@ -5,7 +5,7 @@ use zbus::zvariant::{ObjectPath, OwnedObjectPath};
 use zbus::{interface, Connection};
 
 use crate::conditions::running::HoldSettings;
-use crate::config::{AppRegistration, Mode, SecretStoreKind};
+use crate::config::{AppRegistration, Mode, SecretStoreSetting};
 use crate::daemon::manager::{AccountManager, ProxyConfiguration};
 use crate::daemon::release_check::NewerRelease;
 use crate::dbus::fault::Fault;
@@ -33,8 +33,9 @@ pub(crate) struct AccountsSnapshot {
     list: Vec<OwnedObjectPath>,
     hold: HoldSettings,
     proxy: ProxyConfiguration,
-    secret_store: SecretStoreKind,
+    secret_store: SecretStoreSetting,
     newer_release: Option<NewerRelease>,
+    last_error: String,
 }
 
 impl AccountsSnapshot {
@@ -43,8 +44,9 @@ impl AccountsSnapshot {
             list: manager.paths(),
             hold: manager.hold_settings(),
             proxy: manager.proxy_configuration(),
-            secret_store: manager.secret_store_kind(),
+            secret_store: manager.secret_store_setting(),
             newer_release: manager.newer_release(),
+            last_error: manager.config.last_error(),
         }
     }
 }
@@ -53,7 +55,7 @@ const ACCOUNTS: &str = konedrive_dbus::ACCOUNTS_INTERFACE_NAME;
 
 crate::dbus::properties::properties! {
     /// What `Accounts` emits by itself, read as its getters read it: every property but
-    /// `LastError`, `Version` and `Commit`, which do not change while it is on the bus. All
+    /// `Version` and `Commit`, which do not change while it is on the bus. All
     /// one change changed goes out in one `PropertiesChanged`: a new manual proxy's `Proxy`
     /// never without its `ProxyAddress`.
     PROPERTIES<AccountsSnapshot>:
@@ -68,11 +70,15 @@ crate::dbus::properties::properties! {
     /// The user name the manual proxy is logged in with; empty for none. Its password is
     /// in no property.
     PROXY_USER_NAME: String = ACCOUNTS, "ProxyUserName", |s| s.proxy.manual.as_ref().map_or_else(String::new, |server| server.user().to_owned());
-    /// `secret-service` or `files`.
+    /// `secret-service` or `files`; while `config.toml` has a value this version does not
+    /// know, that value.
     SECRET_STORE: String = ACCOUNTS, "SecretStore", |s| s.secret_store.as_str().to_owned();
     /// A release newer than the running service: its version and its page; both empty when
     /// there is none.
     NEWER_RELEASE: (String, String) = ACCOUNTS, "NewerRelease", |s| s.newer_release.clone().map(|newer| (newer.version, newer.page)).unwrap_or_default();
+    /// Trouble that belongs to no account; it changes once the daemon is on the bus only when
+    /// `Accounts.SetSecretStore` names a store in place of a value this version does not know.
+    LAST_ERROR: String = ACCOUNTS, "LastError", |s| s.last_error.clone();
 }
 
 /// What a sign-in for a new account is asked for: the app registration `client_id` at
@@ -227,7 +233,7 @@ impl Accounts {
 
     #[zbus(property)]
     async fn last_error(&self) -> String {
-        self.manager.config.last_error()
+        LAST_ERROR.read_from(&AccountsSnapshot::of(&self.manager))
     }
 
     /// This build's version (`konedrive_dbus::version`).

@@ -1,7 +1,8 @@
 //! The secrets: each account's refresh token, and the manual proxy's password
 //! (`docs/design/accounts.md` §4.4, §12). They are kept in the store `config.toml`'s
-//! `secret_store` names (§9, [`SecretStoreKind::open`]): the Secret Service
-//! ([`SecretServiceStore`]), or files ([`SecretFileStore`]). The tests' store, in memory, is
+//! `secret_store` names (§9, [`SecretStoreSetting::open`]): the Secret Service
+//! ([`SecretServiceStore`]), or files ([`SecretFileStore`]); a value this version does not
+//! know opens neither ([`NoStore`]). The tests' store, in memory, is
 //! `crate::account::testing::SecretMemoryStore`.
 //!
 //! Each account keeps its token as a secret of its own ([`SecretId::AccountToken`], through
@@ -14,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 
 use crate::account::secret_file_store::SecretFileStore;
-use crate::config::{AccountId, ConfigStore, Paths, SecretStoreKind};
+use crate::config::{AccountId, ConfigStore, Paths, SecretStoreKind, SecretStoreSetting};
 
 pub use konedrive_oauth::secret::{RefreshTokenStore, SecretError};
 
@@ -81,6 +82,61 @@ impl SecretStoreKind {
             SecretStoreKind::SecretService => Arc::clone(&stores.secret_service),
             SecretStoreKind::Files => Arc::clone(&stores.files),
         }
+    }
+}
+
+impl SecretStoreSetting {
+    /// The store it names among `stores`; a value this version does not know names none.
+    pub fn open(&self, stores: &SecretStores) -> Arc<dyn SecretStore> {
+        match self {
+            SecretStoreSetting::Known(kind) => kind.open(stores),
+            SecretStoreSetting::Unknown(value) => Arc::new(NoStore { value: value.clone() }),
+        }
+    }
+}
+
+/// The store a `secret_store` this version does not know opens: every call is refused
+/// [`SecretError::Other`], so that no secret is read, written or deleted in either store
+/// until `Accounts.SetSecretStore` names one (`docs/design/accounts.md` §9).
+pub struct NoStore {
+    /// `secret_store`, as `config.toml` has it.
+    value: String,
+}
+
+impl NoStore {
+    fn refused<T>(&self) -> Result<T, SecretError> {
+        Err(SecretError::Other(format!("secret_store = {:?} in config.toml is not known", self.value)))
+    }
+}
+
+#[async_trait]
+impl SecretStore for NoStore {
+    async fn exists(&self, _slot: &SecretId) -> Result<bool, SecretError> {
+        self.refused()
+    }
+
+    async fn load(&self, _slot: &SecretId) -> Result<Option<String>, SecretError> {
+        self.refused()
+    }
+
+    async fn store(&self, _slot: &SecretId, _label: &str, _secret: &str) -> Result<(), SecretError> {
+        self.refused()
+    }
+
+    async fn delete(&self, _slot: &SecretId) -> Result<(), SecretError> {
+        self.refused()
+    }
+
+    async fn delete_while_open(&self, _slot: &SecretId) -> Result<(), SecretError> {
+        self.refused()
+    }
+
+    async fn answers(&self) -> Result<(), SecretError> {
+        self.refused()
+    }
+
+    async fn delete_every_proxy_password(&self) -> Result<(), SecretError> {
+        self.refused()
     }
 }
 

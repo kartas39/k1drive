@@ -183,7 +183,9 @@ After `konedrivectl settings secret-store files`, the service keeps each account
 manual proxy's password, in files only you can read, under `~/.local/state/konedrive/`. Root, and
 anyone who can read your files, can use them to reach your OneDrive: on a machine you share, keep
 that in mind. A switch moves nothing: each account signs in again, and the manual proxy's password
-is given again ([the command line](command-line.md#where-the-sign-in-is-kept)).
+is given again ([the command line](command-line.md#where-the-sign-in-is-kept)). If you edit
+`secret_store` in `~/.config/konedrive/config.toml` by hand and the service does not know the
+value, it reads and deletes no sign-in until you run `konedrivectl settings secret-store files`.
 
 ## Everyday use
 

@@ -578,7 +578,13 @@ impl AccountService {
     }
 
     /// Restores the session from the secret store (existence check only) and the account cache.
+    /// Nothing is asked while `config.toml` names a store this version does not know: the
+    /// account stays signed out, and `Accounts.LastError` says why (`docs/design/accounts.md`
+    /// §9).
     pub async fn startup(self: &Arc<Self>) {
+        if self.config.secret_store().kind().is_none() {
+            return;
+        }
         match self.secrets.exists().await {
             Ok(true) => {
                 let cached = crate::account::cache::load(&self.cache);
