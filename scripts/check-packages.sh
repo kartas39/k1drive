@@ -25,9 +25,10 @@
 #      adds it ("Install"), with that address in place of the published one. The package manager
 #      takes the key from the site and checks the signatures: of apt's InRelease, of rpm-md's
 #      repomd.xml and of every RPM;
-#   2. konedrived alone, as a machine without a desktop has it: nothing the window needs comes with
-#      it, neither the desktop portal nor a library of the window's (GTK, Mesa, X11, Wayland), and
-#      no Qt;
+#   2. konedrived alone, as a machine without a desktop has it, with systemd: nothing the window
+#      needs comes with it, neither the desktop portal nor a library of the window's (GTK, Mesa,
+#      X11, Wayland), and no Qt. What systemd brings is the machine's (on Tumbleweed, kbd's
+#      libxkbcommon), and is not counted;
 #   3. konedrived and konedrivectl start (`--version`);
 #   4. konedrive, the window, which brings in no Qt; it comes up hidden on a display and a bus of
 #      its own (Xvfb, dbus-run-session), which needs every library it loads with dlopen; "ready"
@@ -137,14 +138,14 @@ if [ "$upgrade" = yes ]; then
     echo "systemd: $state"
 fi
 
-step "the tools: a session bus and an HTTP server"
+step "the tools: systemd, a session bus and an HTTP server"
 case $family in
     deb)
         apt-get update -q
-        install_packages dbus-daemon dbus-bin python3 wget
+        install_packages systemd dbus-daemon dbus-bin python3 wget
         ;;
-    suse) install_packages dbus-1-daemon dbus-1-tools python3 ;;
-    fedora) install_packages dbus-daemon python3 dnf5-plugins ;;
+    suse) install_packages systemd dbus-1-daemon dbus-1-tools python3 ;;
+    fedora) install_packages systemd dbus-daemon python3 dnf5-plugins ;;
 esac
 
 step "1. the repository is added ($PRETTY_NAME)"
@@ -257,10 +258,15 @@ if [ "$upgrade" = yes ]; then
 fi
 
 step "2. konedrived alone"
+# What a machine without a desktop must not get from it: the window's libraries, Qt, the desktop
+# portal. Those the machine had before are not konedrived's.
+window_parts() {
+    ldconfig -p | grep -o -E 'lib(gtk-3|EGL|X11|wayland-client|xkbcommon|Qt6Core)\.so' | sort -u
+    [ ! -e /usr/share/dbus-1/services/org.freedesktop.portal.Desktop.service ] || echo "the desktop portal"
+}
+had=$(window_parts)
 install_packages "$(built konedrived)"
-# What a machine without a desktop must not get: the window's libraries, Qt, the desktop portal.
-window=$(ldconfig -p | grep -o -E 'lib(gtk-3|EGL|X11|wayland-client|xkbcommon|Qt6Core)\.so' | sort -u | tr '\n' ' ')
-[ ! -e /usr/share/dbus-1/services/org.freedesktop.portal.Desktop.service ] || window="${window}the desktop portal"
+window=$(window_parts | grep -v -x -F -e "$had" -e '' | tr '\n' ' ')
 if [ -n "$window" ]; then
     echo "konedrived brought in what only the window needs: $window" >&2
     exit 1

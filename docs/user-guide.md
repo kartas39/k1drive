@@ -164,11 +164,12 @@ nothing of a desktop. [`konedrivectl`](command-line.md) does what the window doe
    ```
    konedrivectl settings secret-store files
    ```
-3. Add the account with a code, which you enter on any device, such as a phone, then choose the
-   folder:
+3. Add the account with a code, which you enter on any device, such as a phone, then make an
+   empty folder for it and choose it:
 
    ```
    konedrivectl account add --mode read-only --device-code
+   mkdir ~/OneDrive
    konedrivectl sync register ~/OneDrive
    ```
 

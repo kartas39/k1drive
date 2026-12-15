@@ -1,0 +1,298 @@
+//! Where the secrets are kept (`docs/design/accounts.md` §9), over a private test bus: the
+//! switch of `Accounts.SetSecretStore`, the start's clean-up of the store not in use, and the
+//! manual proxy's password across a switch. Both stores are in memory.
+
+mod common;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use common::*;
+use konedrive_dbus::accounts::AccountsProxy;
+use konedrive_dbus::error_name;
+use konedrive_dbus::testing::TestBus;
+use konedrive_onedrive::sign_in::Endpoints;
+use konedrive_proxy::proxy_setting::{ProxyAddress, ProxyLogin, ProxyServer, ProxySetting};
+use konedrived::account::secret::{SecretError, SecretId, SecretStore, SecretStores};
+use konedrived::account::state::SignInState;
+use konedrived::account::testing::SecretMemoryStore;
+use konedrived::config::AccountId;
+
+const PROXY: &str = "http://proxy.example:3128";
+
+/// The id of the account in [`WITH_ACCOUNT`].
+const ACCOUNT: &str = "3f9a1c0e5b7d";
+
+/// `config.toml` with a manual proxy that asks for a login.
+const WITH_PROXY: &str =
+    "config_version = 2\nproxy = \"manual\"\nproxy_address = \"http://proxy.example:3128\"\nproxy_user_name = \"ann\"\n";
+
+/// `config.toml` with one account, its secrets in files.
+const WITH_ACCOUNT: &str = "config_version = 2\nsecret_store = \"files\"\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\n";
+
+/// The manual proxy's password, as the stores keep it.
+fn proxy_password() -> SecretId {
+    SecretId::ProxyPassword { address: PROXY.into(), user: "ann".into() }
+}
+
+/// The manual proxy with the login `ann` and `password`.
+fn through_proxy(password: &str) -> ProxySetting {
+    ProxySetting::Manual(ProxyServer { address: ProxyAddress::parse(PROXY).unwrap(), login: Some(ProxyLogin::new("ann", password)) })
+}
+
+/// The daemon on `config` (the text of its `config.toml`, if any), its Secret Service
+/// `secret_service` and its files `files`, and a client of it.
+struct Daemon {
+    daemon: konedrived::daemon::startup::Daemon,
+    manager: AccountsProxy<'static>,
+    _client: zbus::Connection,
+    dir: tempfile::TempDir,
+    _bus: TestBus,
+}
+
+impl Daemon {
+    async fn start(config: Option<&str>, secret_service: Arc<dyn SecretStore>, files: Arc<dyn SecretStore>) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        if let Some(config) = config {
+            std::fs::write(dir.path().join("config.toml"), config).unwrap();
+        }
+        let bus = TestBus::start();
+        let options = konedrived::daemon::manager::Options {
+            endpoints: Endpoints::microsoft(),
+            secret_stores: SecretStores { secret_service, files },
+            sign_in_timeout: Duration::from_secs(5),
+            baloo: konedrived::desktop::baloo::Baloo::disabled,
+            thumbnails: None,
+            drive: konedrived::daemon::manager::no_drive(),
+            bus: Arc::new(konedrived::dbus::export::OnBus),
+            proxy_environment: Default::default(),
+            latest_release: None,
+        };
+        let daemon = start_daemon_with(&bus, dir.path(), options).await;
+        let client = bus.connect().await;
+        let manager = AccountsProxy::builder(&client).cache_properties(zbus::proxy::CacheProperties::No).build().await.unwrap();
+        Self { daemon, manager, _client: client, dir, _bus: bus }
+    }
+
+    fn config(&self) -> String {
+        std::fs::read_to_string(self.dir.path().join("config.toml")).unwrap()
+    }
+}
+
+/// A switch of the secret store moves no secret. This configuration's go from the store left,
+/// its account's token and its proxy's password; another configuration's token stays. Every
+/// account is signed out, though the new store is locked: the sign-out asks no store. The
+/// manual proxy is gone through without its password. `SecretStore` and `config.toml` say the
+/// new store, and the reply what to do now. The same store again changes nothing; another word
+/// is refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_switch_of_the_secret_store_moves_no_secret() {
+    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
+    service.store(&proxy_password(), "label", "secret").await.unwrap();
+    let elsewhere = SecretId::AccountToken(AccountId::new("c0ffee000000"));
+    service.store(&elsewhere, "label", "RT-ELSEWHERE").await.unwrap();
+    let d = Daemon::start(Some(WITH_PROXY), service.clone(), files.clone()).await;
+    let resolver = d.daemon.manager.proxy();
+    let taken = through_proxy("secret");
+    tokio::time::timeout(Duration::from_secs(5), resolver.changes().wait_for(|setting| *setting == taken)).await.unwrap().unwrap();
+    let path = d.daemon.manager.add("Personal", &d.daemon.connection).await.unwrap().path.clone();
+    let account = d.daemon.manager.account(&path.as_ref()).unwrap();
+    service.store(&SecretId::AccountToken(account.id.clone()), "label", "RT1").await.unwrap();
+    account.account.state().update(|s| s.state = SignInState::SignedIn);
+    assert_eq!(d.manager.secret_store().await.unwrap(), "secret-service");
+    files.set_locked(true);
+    // The store it goes to is cleared first, and a locked one refuses the switch: unlocked once
+    // that is seen.
+    let refused = d.manager.set_secret_store("files").await.unwrap_err();
+    assert!(refused.to_string().contains("nothing changed"), "{refused}");
+    assert_eq!(account.account.state().get().state, SignInState::SignedIn, "{refused}");
+    files.set_locked(false);
+
+    let said = d.manager.set_secret_store("files").await.unwrap();
+
+    assert!(said.starts_with("KOneDrive's secrets are kept in files only you can read from now on. The account is signed out"), "{said}");
+    assert!(said.contains("--user ann") && !said.contains("not all deleted"), "{said}");
+    assert_eq!(d.manager.secret_store().await.unwrap(), "files");
+    assert!(d.config().contains("secret_store = \"files\""), "{}", d.config());
+    assert_eq!((service.count(), files.count()), (1, 0), "nothing moved");
+    assert_eq!(service.current(&elsewhere).as_deref(), Some("RT-ELSEWHERE"), "another configuration's");
+    assert_eq!(account.account.state().get().state, SignInState::SignedOut);
+    assert_eq!(resolver.setting(), through_proxy(""), "the proxy without its password");
+
+    let said = d.manager.set_secret_store("files").await.unwrap();
+    assert_eq!(said, "KOneDrive's secrets are kept in files only you can read already.");
+    let refused = d.manager.set_secret_store("keyring").await.unwrap_err();
+    assert_eq!(error_name(&refused), Some("org.freedesktop.DBus.Error.InvalidArgs"), "{refused}");
+}
+
+/// A sign-out that asks no store signs an account out though the new store cannot delete: the
+/// switch goes on, and the account signs in again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_account_is_signed_out_whatever_the_new_store_answers() {
+    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(Unavailable));
+    let d = Daemon::start(None, service.clone(), files).await;
+    let path = d.daemon.manager.add("Personal", &d.daemon.connection).await.unwrap().path.clone();
+    let account = d.daemon.manager.account(&path.as_ref()).unwrap();
+    service.store(&SecretId::AccountToken(account.id.clone()), "label", "RT1").await.unwrap();
+    account.account.state().update(|s| s.state = SignInState::SignedIn);
+
+    let said = d.manager.set_secret_store("files").await.unwrap();
+
+    assert!(said.contains("The account is signed out"), "{said}");
+    assert_eq!(account.account.state().get().state, SignInState::SignedOut);
+    assert_eq!(service.count(), 0, "its token deleted from the store left");
+}
+
+/// A switch with nothing to delete asks the store left nothing: on a machine with no Secret
+/// Service, the first step, to files, says no more than that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_switch_with_nothing_to_delete_asks_the_store_left_nothing() {
+    let d = Daemon::start(None, Arc::new(Unavailable), Arc::new(SecretMemoryStore::default())).await;
+    let said = d.manager.set_secret_store("files").await.unwrap();
+    assert_eq!(said, "KOneDrive's secrets are kept in files only you can read from now on.");
+}
+
+/// The store a switch goes to is cleared of this configuration's secrets first: a proxy
+/// password an earlier switch left there is not taken for the one to give again. A store
+/// there is not, as the Secret Service on a machine without a desktop, holds none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_switch_clears_the_store_it_goes_to_first() {
+    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
+    // The start clears the Secret Service, not in use, of the account's token: then it is done.
+    service.store(&SecretId::AccountToken(AccountId::new(ACCOUNT)), "label", "RT-OLD").await.unwrap();
+    let d = Daemon::start(Some(WITH_ACCOUNT), service.clone(), files.clone()).await;
+    let cleared = &service;
+    eventually("the start's clean-up", || async move { cleared.count() == 0 }).await;
+    d.manager.set_manual_proxy(PROXY, "ann", "n3w").await.unwrap();
+    // Left by an earlier switch, which could not delete it.
+    service.store(&proxy_password(), "label", "0ld").await.unwrap();
+
+    let said = d.manager.set_secret_store("secret-service").await.unwrap();
+
+    assert!(!said.contains("not all deleted"), "{said}");
+    assert_eq!((service.count(), files.count()), (0, 0), "neither store keeps a password");
+    assert_eq!(d.daemon.manager.proxy().setting(), through_proxy(""), "the proxy without its password");
+
+    let d = Daemon::start(Some(WITH_ACCOUNT), Arc::new(Unavailable), Arc::new(SecretMemoryStore::default())).await;
+    let said = d.manager.set_secret_store("secret-service").await.unwrap();
+    assert!(said.starts_with("KOneDrive's secrets are kept in the Secret Service from now on."), "{said}");
+}
+
+/// Every start deletes this configuration's secrets from the store not in use: the account's
+/// token and the proxy's password a switch left there, by name. Another configuration's token
+/// stays; the store in use keeps its own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_clears_the_store_not_in_use() {
+    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
+    let config = format!("{WITH_PROXY}secret_store = \"files\"\n[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\n");
+    let own = SecretId::AccountToken(AccountId::new(ACCOUNT));
+    let elsewhere = SecretId::AccountToken(AccountId::new("c0ffee000000"));
+    for (secret, value) in [(&own, "RT-OLD"), (&proxy_password(), "0ld"), (&elsewhere, "RT-ELSEWHERE")] {
+        service.store(secret, "label", value).await.unwrap();
+    }
+    files.store(&proxy_password(), "label", "n3w").await.unwrap();
+
+    let d = Daemon::start(Some(&config), service.clone(), files.clone()).await;
+
+    let cleared = &service;
+    eventually("the start's clean-up", || async move { cleared.count() == 1 }).await;
+    assert_eq!(service.current(&elsewhere).as_deref(), Some("RT-ELSEWHERE"));
+    let resolver = d.daemon.manager.proxy();
+    let taken = through_proxy("n3w");
+    tokio::time::timeout(Duration::from_secs(5), resolver.changes().wait_for(|setting| *setting == taken)).await.unwrap().unwrap();
+    assert_eq!(files.current(&proxy_password()).as_deref(), Some("n3w"));
+}
+
+/// The proxy's password read at the start from the store that was in use is dropped when a
+/// switch came first: it is given again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_password_read_before_a_switch_is_not_taken() {
+    let service = Arc::new(HeldReads::default());
+    service.inner.store(&proxy_password(), "label", "secret").await.unwrap();
+    let d = Daemon::start(Some(WITH_PROXY), service.clone(), Arc::new(SecretMemoryStore::default())).await;
+    tokio::time::timeout(Duration::from_secs(5), service.reading.notified()).await.unwrap();
+
+    d.manager.set_secret_store("files").await.unwrap();
+    service.open.notify_one();
+    tokio::time::timeout(Duration::from_secs(5), service.read.notified()).await.unwrap();
+    // The read's answer goes through `changing`, which this call waits for too.
+    d.manager.set_secret_store("files").await.unwrap();
+
+    assert_eq!(d.daemon.manager.proxy().setting(), through_proxy(""));
+}
+
+/// An account a switch signs out stays held until the switch drops it, past the write of
+/// `config.toml`: no sign-in of it begins and no refresh of its token starts meanwhile, so
+/// neither stores a token in the store being left, nor reads one there and stores the next in
+/// the other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_signed_out_for_a_switch_is_held_until_it_is_let_go() {
+    let d = Daemon::start(None, Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default())).await;
+    let path = d.daemon.manager.add("Personal", &d.daemon.connection).await.unwrap().path.clone();
+    let account = d.daemon.manager.account(&path.as_ref()).unwrap().account.clone();
+
+    let held = account.sign_out_here().await;
+
+    let short = Duration::from_millis(50);
+    assert!(tokio::time::timeout(short, account.begin_sign_in()).await.is_err(), "no sign-in begins");
+    assert!(tokio::time::timeout(short, account.tokens().access_token()).await.is_err(), "no refresh starts");
+    assert_eq!(account.state().get().state, SignInState::SignedOut);
+    drop(held);
+    assert!(account.tokens().access_token().await.is_err(), "signed out: no token to refresh");
+}
+
+/// A Secret Service that is not there: every call is refused `Unavailable`.
+struct Unavailable;
+
+#[async_trait::async_trait]
+impl SecretStore for Unavailable {
+    async fn exists(&self, _: &SecretId) -> Result<bool, SecretError> {
+        Err(SecretError::Unavailable("no Secret Service on the session bus".into()))
+    }
+    async fn load(&self, _: &SecretId) -> Result<Option<String>, SecretError> {
+        Err(SecretError::Unavailable("no Secret Service on the session bus".into()))
+    }
+    async fn store(&self, _: &SecretId, _: &str, _: &str) -> Result<(), SecretError> {
+        Err(SecretError::Unavailable("no Secret Service on the session bus".into()))
+    }
+    async fn delete(&self, _: &SecretId) -> Result<(), SecretError> {
+        Err(SecretError::Unavailable("no Secret Service on the session bus".into()))
+    }
+    async fn delete_while_open(&self, _: &SecretId) -> Result<(), SecretError> {
+        Err(SecretError::Unavailable("no Secret Service on the session bus".into()))
+    }
+}
+
+/// A store whose reads are answered only when let through, as those of a locked wallet are
+/// while it asks to be unlocked: the answer is what it held as the read began. `reading` is
+/// told as a read starts, `read` as it ends.
+#[derive(Default)]
+struct HeldReads {
+    inner: SecretMemoryStore,
+    reading: tokio::sync::Notify,
+    open: tokio::sync::Notify,
+    read: tokio::sync::Notify,
+}
+
+#[async_trait::async_trait]
+impl SecretStore for HeldReads {
+    async fn exists(&self, secret: &SecretId) -> Result<bool, SecretError> {
+        self.inner.exists(secret).await
+    }
+    async fn load(&self, secret: &SecretId) -> Result<Option<String>, SecretError> {
+        let read = self.inner.load(secret).await;
+        self.reading.notify_one();
+        self.open.notified().await;
+        self.read.notify_one();
+        read
+    }
+    async fn store(&self, secret: &SecretId, label: &str, value: &str) -> Result<(), SecretError> {
+        self.inner.store(secret, label, value).await
+    }
+    async fn delete(&self, secret: &SecretId) -> Result<(), SecretError> {
+        self.inner.delete(secret).await
+    }
+    async fn delete_while_open(&self, secret: &SecretId) -> Result<(), SecretError> {
+        self.inner.delete_while_open(secret).await
+    }
+}

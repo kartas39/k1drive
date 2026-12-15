@@ -12,15 +12,19 @@
 //!
 //! A file is written through a temporary file beside it and a rename (`config::write_atomic`):
 //! a crash leaves the secret before the write or the one after, never part of one. A temporary
-//! file a crash left goes with the next write or delete of its secret.
+//! file a crash left goes with the next write or delete of its secret. One write at a time in
+//! the process ([`WRITING`]): two writes of one secret, a sign-in's and a refresh's, would
+//! share its temporary file.
 //!
 //! test: a_secret_is_a_file_only_its_user_reads
 //! test: an_accounts_token_is_in_its_directory
 //! test: each_proxy_login_has_a_file_of_its_own
 //! test: a_delete_takes_a_temporary_file_a_crash_left
+//! test: writes_of_one_secret_at_once_leave_one_of_them_whole
 
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
@@ -33,6 +37,10 @@ const REFRESH_TOKEN: &str = "refresh-token";
 
 /// The directory of the manual proxy's passwords, in the state directory.
 const PROXY_PASSWORDS: &str = "proxy-passwords";
+
+/// Held across each write, so that no two writes share a secret's temporary file. Never
+/// across an `.await`: the write is synchronous.
+static WRITING: Mutex<()> = Mutex::new(());
 
 /// The secrets as files under the state directory.
 pub struct SecretFileStore {
@@ -111,6 +119,7 @@ impl SecretStore for SecretFileStore {
                 .create(directory)
                 .map_err(|e| other(format!("cannot create {}: {e}", directory.display())))?;
         }
+        let _writing = crate::panic::lock(&WRITING);
         write_atomic(&file, secret.as_bytes()).map_err(|e| other(format!("cannot write {}: {e}", file.display())))
     }
 

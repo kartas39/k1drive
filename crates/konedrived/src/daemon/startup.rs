@@ -43,9 +43,10 @@ fn lock_config(config_file: &Path) -> anyhow::Result<nix::fcntl::Flock<std::fs::
 ///    records for it taken up;
 /// 3. `/org/konedrive/Accounts` and every account's object exported, and only then
 ///    `org.konedrive.Daemon` claimed; then the check for a newer release started (§13);
-/// 4. every folder brought up: mounted, and its sync started; beside it, the refresh tokens
-///    no account owns any more deleted from the secret store
-///    ([`AccountManager::remove_unowned_tokens`]).
+/// 4. every folder brought up: mounted, and its sync started; beside it, this
+///    configuration's secrets deleted from the store not in use
+///    ([`AccountManager::clear_store_not_in_use`]), then the refresh tokens no account owns
+///    any more from the store in use ([`AccountManager::remove_unowned_tokens`]).
 ///
 /// The connection answers calls from the moment it is there: see `connect`.
 ///
@@ -84,6 +85,8 @@ pub async fn start_on(
     let cleaning = Arc::downgrade(&manager);
     tokio::spawn(async move {
         if let Some(manager) = cleaning.upgrade() {
+            // First: the directories of the accounts no one owns name what to delete there too.
+            manager.clear_store_not_in_use().await;
             manager.remove_unowned_tokens().await;
         }
     });

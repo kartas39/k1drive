@@ -75,7 +75,8 @@ Every object a client may call is on the bus before the bus name is claimed
 4. Every object is exported. Only then is `org.konedrive.Daemon` claimed.
 5. Every folder is brought up, one after another: mounted, and its sync started. A panic in one
    leaves that folder down, saying so, and the next is brought up all the same.
-   Beside it, what accounts no longer in `config.toml` left is undone (§4.4).
+   Beside it, this configuration's secrets are deleted from the store not in use (§9), then what
+   accounts no longer in `config.toml` left is undone (§4.4).
 6. The watchers of the network, power and metering start. When a task the daemon needs ends, it
    exits with a failure, and systemd starts it again ([packaging.md](packaging.md) §3).
 
@@ -437,19 +438,34 @@ named at the moment it is needed.
 `konedrivectl settings secret-store`; `Accounts.SecretStore` says which is set. The same store
 changes nothing. Another, under `changing` (`daemon/manager/secret_store_switch.rs`):
 
-1. every account is signed out, and signs in again. The sign-out asks no store, so it cannot
-   fail: the token stays where it is until step 4, and a token being refreshed meanwhile is
-   stored first;
-2. `config.toml` takes it: every secret goes to the new store from now on;
-3. the manual proxy is gone through without its password, as at a start before the password is
-   read, until it is given again;
-4. this configuration's secrets are deleted from the store left: the token of every account it
-   runs or keeps a directory of, and the manual proxy's password. They are deleted by name, never
-   searched for, like the tokens no account owns (§4.4). No unlock is asked and no prompt shown;
-   a store that is locked or does not answer in 10 s keeps them.
+1. this configuration's secrets are deleted from the store it goes to, where an earlier switch
+   may have left them, so that it starts clean: no stale password is taken for one to give again.
+   A store that is not there has none, and is passed by; one that is locked, or does not delete
+   them, refuses the switch, and nothing changes;
+2. every account is signed out, and signs in again. The sign-out asks no store, so it cannot
+   fail: the token stays where it is until step 5, and a token being refreshed meanwhile is
+   stored first. Each account stays held until step 3 is done: no sign-in stores its token and
+   no refresh starts, so none puts a token in the store being left, or reads one there and
+   stores the next in the other;
+3. `config.toml` takes it: every secret goes to the new store from now on;
+4. the manual proxy is gone through without its password, as at a start before the password is
+   read, until it is given again. A password the start was still reading from the store left is
+   dropped when it comes;
+5. this configuration's secrets are deleted from the store left.
 
 Nothing moves from one store to the other. The reply says what to do now: sign in again, give the
 proxy's password again, and what was not deleted, and why. The journal says the same.
+
+*This configuration's secrets* are the token of every account it runs, `config.toml` has or keeps
+a directory of, and the manual proxy's password. They are deleted by name, never searched for,
+like the tokens no account owns (§4.4). No unlock is asked and no prompt shown, and a store that
+does not answer in 10 s keeps them.
+
+**The store not in use holds none of them.** What a switch could not delete from the store it
+left, or a stop in the middle of one left there, every start deletes, beside the clean-up of the
+tokens no account owns and before it (`AccountManager::clear_store_not_in_use`). A store that is
+not there, as the Secret Service on a machine without a desktop, is passed by quietly; a locked
+one waits for a start that finds it open.
 
 ## 10. The mode
 

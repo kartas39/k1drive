@@ -165,7 +165,8 @@ password. `secret-service`, the default, is the desktop's wallet, such as KWalle
 without a desktop, which has no wallet ([user-guide.md](user-guide.md#without-a-desktop)). A
 switch moves nothing: it deletes the secrets from where they were, every account is signed out and
 signs in again with `login`, and the manual proxy's password is given again with
-`settings proxy manual --user <name>`. What it could not delete, it says.
+`settings proxy manual --user <name>`. What it could not delete, it says, and the service tries
+again at its next start.
 
 ## New versions
 

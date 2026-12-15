@@ -6,6 +6,16 @@ use std::fmt;
 use crate::config::{AccountHold, ConfigTrouble, SecretStoreKind};
 use crate::daemon::manager::SecretStoreSwitch;
 
+/// `text` as one word of a shell command: as it is when it needs no quoting, in single quotes
+/// otherwise; as `konedrivectl`'s own `shell_word` quotes, with an email's `@` as it is.
+fn shell_word(text: &str) -> String {
+    if !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || "._-+,:@".contains(c)) {
+        text.to_owned()
+    } else {
+        format!("'{}'", text.replace('\'', r"'\''"))
+    }
+}
+
 /// What the store is called in a sentence.
 fn store_name(kind: SecretStoreKind) -> &'static str {
     match kind {
@@ -28,7 +38,8 @@ impl fmt::Display for SecretStoreSwitch {
         if let Some(user) = &self.proxy_user {
             write!(
                 f,
-                " The manual proxy's password is given again with `konedrivectl settings proxy manual --user {user}`; until then, connections go through it without one."
+                " The manual proxy's password is given again with `konedrivectl settings proxy manual --user {}`; until then, connections go through it without one.",
+                shell_word(user)
             )?;
         }
         if let Some(why) = &self.left_behind {

@@ -336,8 +336,11 @@ async fn forget_cached_keeps_the_secret_and_drops_the_cache() {
     let store = Arc::new(RefreshTokenMemoryStore::with_token("RT0"));
     let (tokens, _) = manager(&server, store.clone());
     tokens.seed(&response("AT0", 3600)).await;
-    tokens.forget_cached().await;
+    let held = tokens.forget_cached().await;
     assert_eq!(store.current().as_deref(), Some("RT0"), "the stored token stays");
+    let waiting = tokio::time::timeout(Duration::from_millis(50), tokens.access_token()).await;
+    assert!(waiting.is_err(), "no refresh while the lock is held: {waiting:?}");
+    drop(held);
     assert_eq!(tokens.access_token().await.unwrap(), "AT1", "the cached one is gone: a refresh is asked");
 }
 

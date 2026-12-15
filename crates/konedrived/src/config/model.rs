@@ -430,6 +430,14 @@ impl SecretStoreKind {
         [SecretStoreKind::SecretService, SecretStoreKind::Files].into_iter().find(|kind| kind.as_str() == text)
     }
 
+    /// The store this one is not.
+    pub fn other(self) -> SecretStoreKind {
+        match self {
+            SecretStoreKind::SecretService => SecretStoreKind::Files,
+            SecretStoreKind::Files => SecretStoreKind::SecretService,
+        }
+    }
+
     fn is_secret_service(&self) -> bool {
         *self == SecretStoreKind::SecretService
     }

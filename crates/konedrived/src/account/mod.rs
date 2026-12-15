@@ -265,6 +265,14 @@ struct Session {
     cancel: Option<oneshot::Sender<()>>,
 }
 
+/// An account signed out by [`AccountService::sign_out_here`], held: its session's lock and its
+/// token's refresh lock, until this is dropped.
+#[must_use = "the account is held only until this is dropped"]
+pub struct SignedOutHere<'a> {
+    _session: tokio::sync::MutexGuard<'a, Session>,
+    _refreshing: tokio::sync::MutexGuard<'a, ()>,
+}
+
 /// One account: its sign-in, its tokens, its mode and its cached name and quota. Its entry in
 /// `config.toml` (label, mode, drive) is read and written through the daemon's one
 /// [`ConfigStore`].

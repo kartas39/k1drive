@@ -246,10 +246,13 @@ impl TokenManager {
 
     /// Clears the cached access tokens and leaves the stored refresh token where it is, for
     /// the caller to delete: once an in-flight refresh has stored its rotated token, as
-    /// [`forget`](Self::forget) waits for it.
-    pub async fn forget_cached(&self) {
-        let _refreshing = self.refreshing.lock().await;
+    /// [`forget`](Self::forget) waits for it. The refresh lock is returned: until the caller
+    /// drops it, no refresh starts, so none reads the token from one secret store and stores
+    /// its rotated one in another while the caller changes which one is in use.
+    pub async fn forget_cached(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        let refreshing = self.refreshing.lock().await;
         self.clear();
+        refreshing
     }
 
     pub async fn access_token(&self) -> Result<String, AuthError> {

@@ -1,7 +1,8 @@
 //! Where the secrets are kept, and the switch to the other store (`Accounts.SetSecretStore`,
 //! `docs/design/accounts.md` §9). Nothing moves from one store to the other: the secrets of
 //! this configuration are deleted from the store left, every account is signed out, and the
-//! manual proxy's password is asked for again.
+//! manual proxy's password is asked for again. The store not in use holds none of them: a
+//! switch clears the store it goes to first, and every start clears the store not in use.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -42,16 +43,21 @@ impl AccountManager {
     /// `Accounts.SetSecretStore`: `secret-service` or `files`; refused `InvalidArgs`
     /// otherwise. The same store changes nothing. Another, in this order, under `changing`:
     ///
-    /// 1. every account signed out here, its token left in the store
+    /// 1. the secrets of this configuration deleted from the store it goes to, which an
+    ///    earlier switch may have left there ([`delete_secrets`](Self::delete_secrets)), so
+    ///    that it starts clean. A store that is not there has none; one that does not delete
+    ///    them refuses the switch `Failed`, and nothing changes;
+    /// 2. every account signed out here, its token left in the store
     ///    ([`sign_out_here`](crate::account::AccountService::sign_out_here)): a sign-out
     ///    that asks no store cannot fail, and a token being refreshed meanwhile is stored
-    ///    first, in the store left;
-    /// 2. written to `config.toml`: every secret goes to the new store from now on. A write
+    ///    first, in the store left. Each stays held, no sign-in stored and no refresh started,
+    ///    until step 3 is done;
+    /// 3. written to `config.toml`: every secret goes to the new store from now on. A write
     ///    that fails leaves the accounts signed out, their tokens where they were;
-    /// 3. the manual proxy gone through without its password, as at a start before the
+    /// 4. the manual proxy gone through without its password, as at a start before the
     ///    password is taken;
-    /// 4. the secrets of this configuration deleted from the store left
-    ///    ([`delete_secrets`](Self::delete_secrets)); what is not deleted, the reply says.
+    /// 5. the secrets of this configuration deleted from the store left; what is not deleted,
+    ///    the reply says, and the next start tries again ([`clear_store_not_in_use`](Self::clear_store_not_in_use)).
     pub(crate) async fn set_secret_store(&self, asked: &str) -> Result<SecretStoreSwitch, ManagerError> {
         let kind = SecretStoreKind::parse(asked)
             .ok_or_else(|| ManagerError::InvalidArgs(format!("{asked:?} is neither secret-service nor files")))?;
@@ -61,18 +67,30 @@ impl AccountManager {
         if kind == left {
             return Ok(switch);
         }
-        for account in self.accounts() {
-            account.account.sign_out_here().await;
-            switch.signed_out += 1;
+        let secrets = self.own_secrets();
+        match self.delete_secrets(kind, &secrets).await {
+            Ok(()) | Err(SecretError::Unavailable(_)) => {}
+            Err(e) => {
+                return Err(ManagerError::Failed(format!(
+                    "cannot clear {} of KOneDrive's secrets from before: {}; nothing changed",
+                    store_name(kind),
+                    why_not_deleted(&e)
+                )))
+            }
         }
+        let accounts = self.accounts();
+        let mut held = Vec::with_capacity(accounts.len());
+        for account in &accounts {
+            held.push(account.account.sign_out_here().await);
+        }
+        switch.signed_out = held.len();
         self.config.set_secret_store(kind)?;
+        drop(held);
         let snapshot = self.config.snapshot();
         let manual = snapshot.kept_manual_proxy();
         switch.proxy_user = manual.as_ref().and_then(|server| server.login.as_ref()).map(|login| login.user().to_owned());
-        let proxy_password = manual.as_ref().and_then(password_slot);
         self.apply_proxy_configuration(ProxyConfiguration { setting: snapshot.proxy(), manual });
-        let store = left.open(&self.options.secret_stores);
-        switch.left_behind = self.delete_secrets(store.as_ref(), proxy_password).await.err();
+        switch.left_behind = self.delete_secrets(left, &secrets).await.err().map(|e| why_not_deleted(&e));
         if switch.left_behind.is_some() {
             tracing::warn!("{switch}");
         } else {
@@ -81,22 +99,67 @@ impl AccountManager {
         Ok(switch)
     }
 
-    /// Deletes from `store` the secrets this configuration keeps: the token of every account it
-    /// runs or keeps a directory of, and `proxy_password`. They are deleted by name, never
-    /// searched for: another configuration's daemon may keep its own in the same Secret
-    /// Service. No unlock is asked and no prompt shown, and each delete waits at most
-    /// [`STORE_ANSWER`]; the first not deleted ends it, and is why the rest stay.
-    async fn delete_secrets(&self, store: &dyn SecretStore, proxy_password: Option<SecretId>) -> Result<(), String> {
+    /// The start's clean-up of the store not in use: this configuration's secrets that a
+    /// switch could not delete from the store it left, or that a stop in the middle of one
+    /// left there, are deleted now ([`delete_secrets`](Self::delete_secrets)), under
+    /// `changing`. A store that is not there, as the Secret Service on a machine without a
+    /// desktop, is passed by quietly; a locked one waits for a start that finds it open.
+    /// Nothing is touched while `config.toml` is missing, cannot be read or is poisoned.
+    pub async fn clear_store_not_in_use(&self) {
+        let _changing = self.changing.lock().await;
+        if self.config.current().is_none() {
+            return;
+        }
+        let unused = self.config.secret_store().other();
+        match self.delete_secrets(unused, &self.own_secrets()).await {
+            Ok(()) | Err(SecretError::Unavailable(_)) => {}
+            Err(SecretError::Locked) => {
+                tracing::info!("{} is locked: what it keeps of KOneDrive's is deleted at a start that finds it open", store_name(unused))
+            }
+            Err(e) => tracing::warn!("cannot delete what {} keeps of KOneDrive's: {e}; it is tried again at the next start", store_name(unused)),
+        }
+    }
+
+    /// The secrets this configuration keeps, by name: the token of every account it runs,
+    /// `config.toml` has or a directory is kept of, and the manual proxy's password.
+    fn own_secrets(&self) -> Vec<SecretId> {
+        let config = self.config.snapshot();
         let mut accounts: BTreeSet<AccountId> = self.paths.account_directories().into_iter().collect();
         accounts.extend(self.accounts().iter().map(|account| account.id.clone()));
-        for secret in accounts.into_iter().map(SecretId::AccountToken).chain(proxy_password) {
-            match tokio::time::timeout(STORE_ANSWER, store.delete_while_open(&secret)).await {
+        accounts.extend(config.accounts.iter().map(|account| account.id.clone()));
+        let proxy_password = config.kept_manual_proxy().as_ref().and_then(password_slot);
+        accounts.into_iter().map(SecretId::AccountToken).chain(proxy_password).collect()
+    }
+
+    /// Deletes `secrets` from the store of `kind`. They are deleted by name, never searched
+    /// for: another configuration's daemon may keep its own in the same Secret Service. No
+    /// unlock is asked and no prompt shown, and each delete waits at most [`STORE_ANSWER`]; the
+    /// first not deleted ends it, and is why the rest stay.
+    async fn delete_secrets(&self, kind: SecretStoreKind, secrets: &[SecretId]) -> Result<(), SecretError> {
+        let store = kind.open(&self.options.secret_stores);
+        for secret in secrets {
+            match tokio::time::timeout(STORE_ANSWER, store.delete_while_open(secret)).await {
                 Ok(Ok(())) => {}
-                Ok(Err(SecretError::Unavailable(_))) => return Err("no Secret Service answers on the session bus".to_owned()),
-                Ok(Err(e)) => return Err(e.to_string()),
-                Err(_) => return Err(format!("it did not answer in {} s", STORE_ANSWER.as_secs())),
+                Ok(Err(e)) => return Err(e),
+                Err(_) => return Err(SecretError::Other(format!("it did not answer in {} s", STORE_ANSWER.as_secs()))),
             }
         }
         Ok(())
+    }
+}
+
+/// The store, as the journal and a refusal name it.
+fn store_name(kind: SecretStoreKind) -> &'static str {
+    match kind {
+        SecretStoreKind::SecretService => "the Secret Service",
+        SecretStoreKind::Files => "the files of the secrets",
+    }
+}
+
+/// Why a store did not delete what it was asked to, as the reply says it.
+fn why_not_deleted(error: &SecretError) -> String {
+    match error {
+        SecretError::Unavailable(_) => "no Secret Service answers on the session bus".to_owned(),
+        other => other.to_string(),
     }
 }

@@ -272,10 +272,15 @@ impl AccountService {
     /// store, which deletes it by name from the store it leaves (`docs/design/accounts.md` §9).
     /// Asks no secret store, so it cannot fail; a refresh in flight has stored its rotated
     /// token when this returns.
-    pub async fn sign_out_here(&self) {
-        let _session = self.give_up_sign_in().await;
-        self.tokens.forget_cached().await;
+    ///
+    /// The account stays held until the caller drops what this returns: no sign-in stores its
+    /// token and no refresh starts meanwhile, so neither puts one in the store being left
+    /// after the caller has chosen the other, nor reads one there and stores the next in the other.
+    pub async fn sign_out_here(&self) -> SignedOutHere<'_> {
+        let session = self.give_up_sign_in().await;
+        let refreshing = self.tokens.forget_cached().await;
         self.forget_session();
+        SignedOutHere { _session: session, _refreshing: refreshing }
     }
 
     /// The first half of a sign-out: the session's lock, taken and returned for the whole

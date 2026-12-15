@@ -91,3 +91,32 @@ async fn a_delete_takes_a_temporary_file_a_crash_left() {
 
     assert!(!file.exists() && !temporary(&file).exists());
 }
+
+/// Writes of one secret at the same time, as a sign-in's and a refresh's can be, each go
+/// through: the file holds one of them whole, and no temporary file is left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn writes_of_one_secret_at_once_leave_one_of_them_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = std::sync::Arc::new(SecretFileStore::new(&Paths::in_dir(dir.path())));
+    let slot = proxy("http://proxy.example:3128", "ann");
+    let (short, long) = ("RT-short".to_owned(), "RT-long-".repeat(4096));
+    let writers: Vec<_> = (0..8)
+        .map(|n| {
+            let (store, slot) = (std::sync::Arc::clone(&store), slot.clone());
+            let secret = if n % 2 == 0 { short.clone() } else { long.clone() };
+            tokio::spawn(async move {
+                for _ in 0..50 {
+                    store.store(&slot, "label", &secret).await.unwrap();
+                }
+            })
+        })
+        .collect();
+    for writer in writers {
+        writer.await.unwrap();
+    }
+
+    let file = store.file(&slot).unwrap();
+    let kept = store.load(&slot).await.unwrap().unwrap();
+    assert!(kept == short || kept == long, "{} bytes, neither secret whole", kept.len());
+    assert!(!temporary(&file).exists());
+}
