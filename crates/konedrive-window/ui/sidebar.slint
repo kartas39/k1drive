@@ -226,8 +226,8 @@ component MenuRow inherits Rectangle {
     }
 }
 
-// Add Account: a menu of the two ways to add an account, with KOneDrive's app registration or
-// with the user's own.
+// Add Account: a menu of the ways to add an account: a OneDrive with KOneDrive's app
+// registration or with the user's own, and a Google Drive, always with the user's own.
 component AddAccountEntry inherits Rectangle {
     in property <bool> selected;
     callback add-requested();

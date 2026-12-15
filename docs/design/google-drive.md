@@ -133,8 +133,15 @@ expire". A child may come before its parent; the store writes a page in any orde
 3. Every folder the account sees (`files.list`, folder MIME type, not trashed): those whose chain
    of parents reaches the root are My Drive's, and are given as `Present`; the others are shared
    with the account and not shown (§8).
-4. The children of My Drive's folders, several folders a request (`'a' in parents or 'b' in
-   parents …`), 1000 a page.
+4. The children of My Drive's folders, 50 folders a request (`'a' in parents or 'b' in
+   parents …`), 1000 a page. Google answers such a query with nothing at times, though the
+   folders hold files ([issue 149522397](https://issuetracker.google.com/issues/149522397);
+   rclone works around it the same way, its `fast_list_bug_fix`). Believed, the sweep would take
+   those files for gone: the plan would remove their copies here and their pins, and send a file
+   changed here again as a new item beside the old one. So a first page of a batch of more than
+   one folder with no file and no next page is not believed, and that batch's folders are read
+   one by one, up to its last; a batch of folders that hold only folders pays the same, a request
+   a folder.
 5. `NextPage` with the token of step 1. The full listing then reads the changes made during the
    walk before it takes what it did not see (`FullListingSweeps` comes at an `UpToDate` of a full
    listing), so an item moved during the walk into a folder already walked is not taken for gone.
@@ -142,9 +149,11 @@ expire". A child may come before its parent; the store writes a page in any orde
 
 A walk is not one query of every file: such a query also lists what others share with the account,
 which can be many times My Drive. It costs a request per 1000 folders, and per batch of folders or
-1000 items after; how many folders one `q` may name is measured (§10). The cursor says whether it
-is the walk's or the feed's. The walk's names the step, the token of step 1 and the last batch of
-folders finished, and keeps no `files.list` page token: Google says such a token "is typically
+1000 items after. Google takes 200 folders in one `q` (measured, §10); 50 is rclone's number, and
+the larger the batch, the more a batch answered with nothing costs. The cursor says whether it is
+the walk's or the feed's. The walk's names the step, the token of step 1, the last batch of
+folders finished, and, while a batch is read one by one, its last folder; it keeps no
+`files.list` page token: Google says such a token "is typically
 valid for several hours", and a stopped walk may resume the next day. After a restart the walk
 lists the folders again (step 3), then goes on from the start of the unfinished batch; what it
 gives again is the same version, written again.
@@ -270,22 +279,20 @@ Google's values (`konedrive-google-drive`'s `sign_in`):
 - **Addresses**: `https://accounts.google.com/o/oauth2/v2/auth`,
   `https://oauth2.googleapis.com/token`.
 - **Redirect**: `http://127.0.0.1:<port>`, the form Google recommends for Linux desktop apps; the
-  listener is `konedrive-oauth`'s, as for OneDrive. Whether a Desktop app client takes a loopback
-  address with any port, none registered, is measured (§10).
+  listener is `konedrive-oauth`'s, as for OneDrive. A Desktop app client takes a loopback address
+  with any port, none registered (measured, §10).
 - **Scopes**: read-only `https://www.googleapis.com/auth/drive.readonly`, read-write
   `https://www.googleapis.com/auth/drive`. A granted scope writes when it holds `…/auth/drive`; it
   is read-only when each scope it holds ends in `.readonly`.
 - **Authorization parameters**: `prompt=select_account` for a new account, and `login_hint` for
   an account's own sign-in. Google's page for desktop apps lists `login_hint` and says "refresh
   tokens are always returned for installed applications"; `prompt` and `access_type=offline` are
-  from its page for web-server apps, the same endpoint. Whether a second sign-in of one account
-  still gives a refresh token without `access_type=offline` and `prompt=consent` is measured
-  (§10); they are sent only if it does not. The `prompt` values are fixed in `konedrive-oauth`
-  today (`select_account`, and Microsoft's `login`); this piece moves them into each service's
-  `sign_in`.
+  from its page for web-server apps, the same endpoint. The sign-in measured gave a refresh token
+  without `access_type=offline` and `prompt=consent` (§10), so neither is sent. The `prompt`
+  values are each service's own, in its `sign_in` (`select_account`, and Microsoft's `login`).
 - **The client secret** goes with the code exchange and every refresh. Google lists it as optional
-  for a desktop client; whether a sign-in works without it is measured, and until then it is
-  `Used`.
+  for a desktop client, but a refresh without it is refused ("client_secret is missing", §10): it
+  is `Used`.
 
 **Where the secret is kept.** In the secret store, beside the refresh token, under the names #390
 gives the secrets layer: `SecretId::AccountClientSecret(id)`, kept by `AccountSecrets` in either
@@ -296,7 +303,9 @@ journal or a refusal: it comes in as an argument of a method (§7.4) and goes to
 `config.toml` keeps the client ID (`client_id`). Removing the account deletes both secrets; an
 account gone from `config.toml` has both deleted at the next start, as its token is now
 (accounts.md §4.4); a sign-in that fails after storing them takes both back. A change of
-`secret_store` (`Accounts.SetSecretStore`) moves it with the token.
+`secret_store` (`Accounts.SetSecretStore`) moves no secret (accounts.md §9): it deletes both with
+the token and signs the account out, and the person gives the secret again, with the app
+registration, at the sign-in that follows; a sign-in that finds no secret says so.
 
 **Signing in again** (`BeginSignIn`) and the switch to read-write take the client ID from
 `config.toml` and the secret from the secret store. **Who signed in** (accounts.md §6.2) is asked
@@ -307,21 +316,23 @@ opened alone on the new token. The refusals say "Google account" where they say 
 sign-in pinned with `login_hint`, as `SetMode` does now. Google documents no `scope` in a refresh,
 so a read-write account switched to read-only keeps a token that can write: what holds its writes
 is the code, the hold `FolderReadOnly` and the read-only mount, not Google. A refresh that asks for
-`drive.readonly` is measured; if Google narrows the token, the switch asks for it as OneDrive's
-does, otherwise the limit is an entry (§11).
+`drive.readonly` is refused (`invalid_scope`, §10), so a refresh names no scope, and the limit is
+an entry (F311, §11).
 
 **The person's steps** are a page of the docs,
 [google-app-registration.md](../google-app-registration.md), made like
 [app-registration.md](../app-registration.md), for Google Cloud's Personal mode alone (§14,
-decision 8): under the Google account that is synced, a project, the Google Drive API enabled,
-Personal mode, and a client of type "Desktop app", whose secret is copied at once, as Google shows
-it only then; its ID and secret into KOneDrive. Each step links the console's screen. In Personal
+decision 8): under the Google account that is synced, Personal mode, which makes its own project
+(`Personal Mode app`) and a client of type "Desktop app", whose secret is kept at once, as Google
+shows it only then; the Google Drive API enabled in that project, which Personal mode does not do
+(measured: a project made beforehand is not the one Personal mode makes its client in); its ID and secret into
+KOneDrive. Each step links the console's screen. In Personal
 mode only the account that made the project signs in with its clients, and Google asks for no
 consent screen, no verification and no publishing, so its refresh tokens do not expire after 7
 days as a "Testing" app's do. Another account makes its own client the same way. The page names
 in plain words the errors Google shows, with the step that mends each: `client_user_mismatch`
 (another account than the client's), `admin_policy_enforced` (a Workspace administrator's block),
-`deleted_client`. External clients and **Publish app** are not in the docs; a client of
+`deleted_client`, and the Drive API not enabled (`accessNotConfigured`). External clients and **Publish app** are not in the docs; a client of
 KOneDrive's own, verified by Google, is #396.
 
 ## 5. Documents as web links
@@ -629,9 +640,9 @@ Google's terms:
    its folder for good (`files.delete`), so nothing stays in the account's trash.
 4. At most 64 MiB a file, 200 MiB and 500 requests a run.
 5. The token: the harness signs in by itself with the test account's app registration, since the
-   measurements come before the daemon can add the account. The test account needs only a
-   project, the Drive API and a client of type "Desktop app" in Personal mode, made under it
-   (§4); no consent screen and no publishing. It prints the address; the user
+   measurements come before the daemon can add the account. The test account needs only
+   Personal mode's project and client of type "Desktop app", and the Drive API enabled in it,
+   made under it (§4); no consent screen and no publishing. It prints the address; the user
    opens it and signs in as the test account. The refresh token stays in a `0600` file outside
    the repository, which the harness names, and is deleted when the measurements are done.
 
@@ -639,31 +650,31 @@ Its checks are the table of what is assumed of Google (§10), as writes.md §9 i
 
 ## 10. What is measured on the test account
 
-| Point | Why the design leans on it |
-|---|---|
-| Whether names differ by case, and whether one name twice is taken | `NameRule::NotUnique`, the fold (§6.1) |
-| Whether Drive keeps a name's Unicode as sent, or normalises it | names compared byte for byte (§6.1) |
-| Whether an open resumable session holds a name or an id; whether a `DELETE` ends it | `HoldsNothing`, `cancel_upload` |
-| What a page token answers when old, and when not a token | `ChangeFeedExpired` |
-| That a second `files.create` with a taken id answers `409`, as documented | lost answers (§3.2) |
-| Whether a generated id expires, and when | an id kept across a restart (§3.2) |
-| How many folders one `q` of the walk may name | the walk's batch (§3.1) |
-| Whether the feed names the children of a folder brought back from the trash, or moved into My Drive; whether a folder is in the feed at a change of a child | §3.1 |
-| Whether a sign-in and a refresh work without the client secret | `client_secret` |
-| Whether a second sign-in of one account gives a refresh token without `access_type=offline` and `prompt=consent` | the authorization parameters (§4) |
-| Whether a Desktop app client takes `127.0.0.1` with any port, none registered | the redirect (§4) |
-| That a client in Personal mode, of type "Desktop app", is granted the `drive` scope through the loopback redirect | the docs' one way (§4); if not, that way is decided again before anything else |
-| Whether a refresh with `scope=…drive.readonly` gives a narrower token | the access mode (§4) |
-| What `restrictToMyDrive` gives for an item that leaves My Drive | §3.1 |
-| Whether `sha256Checksum` is on every binary file | `HashKind` (§3.4) |
-| That `md5Checksum` is on every file with bytes, an empty one included, and on no Google type | `HashKind`; what is a web link (§5) |
-| An empty file sent with `uploadType=multipart` and no bytes, and one made with metadata alone: its size and MD5 | `send_empty_file` |
-| `modifiedTime` kept as sent, in whole seconds | times (writes.md §4.1) |
-| The refusal of `alt=media` for a Google document | a web link's range (§3) |
-| `thumbnailLink`'s size parameter | thumbnails |
-| `webViewLink` of each Google kind and of a shortcut | §5.1 |
-| A move and a rename in one `PATCH`; a trashed folder's children in the feed | `move_item`, `remove_directory` |
-| `storageQuota` of the test account, and its `403` when full | §3.5 |
+| Point | Why the design leans on it | Measured on 2026-12-15 |
+|---|---|---|
+| Whether names differ by case, and whether one name twice is taken | `NameRule::NotUnique`, the fold (§6.1) | Both taken: `Name.txt` twice and `name.txt` are three items; no fold |
+| Whether Drive keeps a name's Unicode as sent, or normalises it | names compared byte for byte (§6.1) | Kept as sent, a decomposed name too |
+| Whether an open resumable session holds a name or an id; whether a `DELETE` ends it | `HoldsNothing`, `cancel_upload` | Holds no name; its `DELETE` answers `499`, and the session is gone after it |
+| What a page token answers when old, and when not a token | `ChangeFeedExpired` | An old one still lists its changes; a value that is no token answers `400` (`invalid`) |
+| That a second `files.create` with a taken id answers `409`, as documented | lost answers (§3.2) | `409`; `GoogleDrive` reads the first as made |
+| Whether a generated id expires, and when | an id kept across a restart (§3.2) | Still taken after 50 s; longer not measured |
+| How many folders one `q` of the walk may name | the walk's batch (§3.1) | 50, 100 and 200 are answered; 400 is refused with `400` |
+| Whether the feed names the children of a folder brought back from the trash, or moved into My Drive; whether a folder is in the feed at a change of a child | §3.1 | The children of a folder back from the trash are named with it, so nothing below a folder is listed. A folder is in the feed at a change of a child; moved into My Drive not measured |
+| Whether a sign-in and a refresh work without the client secret | `client_secret` | No: `invalid_request`, "client_secret is missing": the secret is `Used` |
+| Whether a second sign-in of one account gives a refresh token without `access_type=offline` and `prompt=consent` | the authorization parameters (§4) | The sign-in gave one without them; a second of one client not measured |
+| Whether a Desktop app client takes `127.0.0.1` with any port, none registered | the redirect (§4) | Yes |
+| That a client in Personal mode, of type "Desktop app", is granted the `drive` scope through the loopback redirect | the docs' one way (§4); if not, that way is decided again before anything else | Yes. Personal mode makes its own project, `Personal Mode app`, and its client; the Drive API is enabled apart |
+| Whether a refresh with `scope=…drive.readonly` gives a narrower token | the access mode (§4) | No: `invalid_scope`. A refresh names no scope (F311) |
+| What `restrictToMyDrive` gives for an item that leaves My Drive | §3.1 | Not measured: it needs a second account |
+| Whether `sha256Checksum` is on every binary file | `HashKind` (§3.4) | On the binary file sent |
+| That `md5Checksum` is on every file with bytes, an empty one included, and on no Google type | `HashKind`; what is a web link (§5) | Yes, the MD5 of no bytes for an empty file; none on a document, a sheet, a slide deck, a drawing, a form or a shortcut |
+| An empty file sent with `uploadType=multipart` and no bytes, and one made with metadata alone: its size and MD5 | `send_empty_file` | Both: size `0`, the MD5 of no bytes |
+| `modifiedTime` kept as sent, in whole seconds | times (writes.md §4.1) | Kept as sent |
+| The refusal of `alt=media` for a Google document | a web link's range (§3) | `403` `fileNotDownloadable` |
+| `thumbnailLink`'s size parameter | thumbnails | `=s220` at its end |
+| `webViewLink` of each Google kind and of a shortcut | §5.1 | `docs.google.com/<kind>/d/<id>/edit`; a shortcut's is `drive.google.com/file/d/<id>/view` |
+| A move and a rename in one `PATCH`; a trashed folder's children in the feed | `move_item`, `remove_directory` | One `PATCH`; the feed names none of the children |
+| `storageQuota` of the test account, and its `403` when full | §3.5 | `limit`, `usage`, `usageInDrive`, `usageInDriveTrash`; the `403` not measured, the account not being full |
 
 Checked by hand by the user, not on the account: a `.gsheet.html` link opens the page from Dolphin,
 and from Nautilus where he has it; a `.desktop` link of `Type=Link` does not from Nautilus (§5.1).
@@ -684,8 +695,8 @@ Under a new heading, "What Google decides":
   a public HTTPS address.
 - **F310** — Some Google Drive items are never shown: names with `/`, which no directory entry can
   hold.
-- **F311**, if measured so — A Google account switched to read-only keeps a token that can write:
-  Google narrows no token at a refresh (§14, decision 5).
+- **F311** — A Google account switched to read-only keeps a token that can write: Google narrows
+  no token at a refresh (measured, §10; §14, decision 5).
 
 Version History of a Google Drive file is no entry: our code would add it (a version's download
 and an upload), so it is an issue.
@@ -743,8 +754,8 @@ Decided on 2026-12-15; the design above follows them.
 4. **What a local action does to a web link** (§5.3): a rename or a move renames or moves the item
    in Drive; a delete sends it to Drive's trash, as any removal; a write is refused, the file being
    read-only.
-5. **A Google account switched to read-only**: if Google narrows no token at a refresh (measured),
-   the account keeps its token, and the code holds its writes (F311). Over a new sign-in for the
+5. **A Google account switched to read-only**: Google narrows no token at a refresh (measured,
+   §10), so the account keeps its token, and the code holds its writes (F311). Over a new sign-in for the
    read-only scope at every switch, which costs the person a sign-in for a limit only a defect in
    the code would reach.
 6. **Version History for Google Drive files**: not in this piece. Drive v3 lists versions but has no

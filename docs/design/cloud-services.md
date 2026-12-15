@@ -16,22 +16,22 @@ says "not documented"; it is measured with that service's piece, never assumed.
 
 | | OneDrive (Graph) | Google Drive (v3) | Dropbox | Box |
 |---|---|---|---|---|
-| Sign-in | OAuth 2.0; the program's app or the person's own (#329); a tenant | OAuth 2.0; only an app the person makes and publishes, with a client secret (§3.3) | OAuth 2.0, not read further here | OAuth 2.0, not read further here |
+| Sign-in | OAuth 2.0; the program's app or the person's own (#329); a tenant | OAuth 2.0; only an app the person makes, in Personal mode, with a client secret (§3.3) | OAuth 2.0, not read further here | OAuth 2.0, not read further here |
 | An item is named by | drive id and item id | file id | path, or `id:` for most calls | file or folder id |
 | Change feed | delta: item states, a link to continue | `changes.list`: item states with `removed`, a page token | `list_folder` and `continue`: entries in order, a cursor | events, with `stream_position` |
-| The feed starts over | `410` (resync) | not documented; "the page token doesn't expire" | `409 reset`: list again | not documented; events kept "up to a year" |
+| The feed starts over | `410` (resync) | "the page token doesn't expire"; an old one lists its changes, a value that is no token answers `400` (measured) | `409 reset`: list again | not documented; events kept "up to a year" |
 | First listing | delta from the start | `getStartPageToken`, then a walk of the files | `list_folder` recursive | `stream_position=now`, then a walk of `/folders/{id}/items` |
 | Content written only if unchanged | `If-Match` eTag or cTag | not documented; v3 has no eTag | `update(rev)`; with `autorename` false a conflict, `strict_conflict` also when deleted | `If-Match` etag, `412` |
 | Move written only if unchanged | `If-Match` eTag | not documented | none (`move_v2` has no revision) | `If-Match` etag |
 | Removal only if unchanged | `If-Match` eTag | not documented | `parent_rev`, files only | `If-Match` etag |
-| A new item at a taken name | `409` (`conflictBehavior: fail`) | made: names are not unique | conflict (`mode: add`, no `autorename`) | `409 item_name_in_use` |
+| A new item at a taken name | `409` (`conflictBehavior: fail`) | made: names are not unique, the same name twice and names that differ by case alike (measured) | conflict (`mode: add`, no `autorename`) | `409 item_name_in_use` |
 | Names in a folder | one item per name, case ignored, rule not published | "not necessarily unique"; one parent per file | `path_lower`; a case-only rename is not supported | unique, "the name check is case-insensitive" |
 | Content hash | QuickXorHash | `md5Checksum`, `sha1Checksum`, `sha256Checksum` | `content_hash`: SHA-256 of 4 MiB blocks | `sha1` |
 | Tag of the content | cTag | `headRevisionId` (binary files) | `rev` | the file version's id |
 | Tag of the whole item | eTag | `version`, rising with every change | none | etag |
 | Items with no content | OneNote notebooks (`package`) | Docs, Sheets, Slides: exported, at most 10 MB | Paper (`is_downloadable` false): exported | none documented; Box Notes are not excepted from download |
 | Byte ranges | yes | yes (`alt=media`) | not in the reference | yes |
-| Resumable upload | upload session; a new file's session holds its name ([F172](../limitations/F172.md)) | resumable session, one week; holding not documented | upload session, 48 hours; holding not documented | chunked, from 20 MB, 7 days; `409 name_temporarily_reserved` exists |
+| Resumable upload | upload session; a new file's session holds its name ([F172](../limitations/F172.md)) | resumable session, one week; holds no name (measured) | upload session, 48 hours; holding not documented | chunked, from 20 MB, 7 days; `409 name_temporarily_reserved` exists |
 | Told of changes | notification socket | `changes.watch`: only to an HTTPS address with a valid certificate | `list_folder/longpoll` | long poll at `OPTIONS /events`' server |
 | A removal | recycle bin | `files.delete` is final; trash is `trashed: true` | not read here | trash or final, by the enterprise's setting |
 | Throttling | `429`, `503`, `Retry-After` | not read here | `429`, `Retry-After` | `429`, `retry-after` |
@@ -39,7 +39,8 @@ says "not documented"; it is measured with that service's piece, never assumed.
 Not documented, and measured with that service's piece:
 
 - Google Drive: whether names differ by case, by how much `version` rises for one change, whether
-  a resumable session holds anything, and what a page token too old answers.
+  a resumable session holds anything, and what a page token too old answers. Measured with its
+  piece, but for `version`, which nothing leans on ([google-drive.md](google-drive.md) §10).
 - Dropbox: the error a stale `rev` gets (the types say `path/conflict/file`; no text ties them),
   byte ranges (a Dropbox moderator says `files/download` takes `Range`: a lead), whether a session
   holds its path.
@@ -481,12 +482,14 @@ cloud places, finds the id at that path, and drops a removal whose id the same p
   `[accounts.root]`'s `source` stays what the folder shows (`onedrive`); a folder whose source is
   not its account's service is never brought up, as a folder of a source the program does not
   know is not.
-- **The bus**: `Account.Service` comes with the second service. Until then every account is
-  OneDrive and no client has anything to do with it; `Folder.Source` keeps saying `onedrive`.
+- **The bus**: `Account.Service` says the account's service (`onedrive`, `google-drive`), and
+  `Folder.Source` its folder's; every client names an account by it ([google-drive.md](google-drive.md)
+  §7.4, §7.5).
 - **Adding an account**: `Accounts.SignIn(client_id, tenant, mode)` and `Account.SetAppRegistration`
   have Microsoft's shape: no service, no client secret. A second service adds its own way in beside
-  them, from its `SignInRule` (§3.3); with `device_code: NotOffered` the `…WithDeviceCode` methods
-  answer that the service has none.
+  them, from its `SignInRule` (§3.3): `Accounts.SignInToService(service, client_id, client_secret,
+  mode)` and `Account.SetAppRegistrationWithSecret`, built with Google Drive; with `device_code:
+  NotOffered` the `…WithDeviceCode` methods answer that the service has none.
 
 ### 8.2 An account with more than one drive
 
@@ -524,6 +527,10 @@ listed, not changed.
 One thing changes for whoever reads the journal: the log target `konedrive_graph` becomes
 `konedrive_onedrive`, with `konedrive_cloud` and `konedrive_oauth` beside it; the `RUST_LOG` line
 of the user guide and of `developing.md` follows.
+
+Google Drive's piece changed the sentences, the window, `konedrivectl` and the Dolphin plugin: each
+says the account's service and its company ([google-drive.md](google-drive.md) §7.7). The bus
+words, the product's names and `Folder.Source`'s `onedrive` stay.
 
 ## 10. Tests
 

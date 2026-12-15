@@ -46,6 +46,7 @@ its text. An id is never given twice: a new entry takes the next number its lett
 - [F308](F308.md) — Two items of one name in a Google Drive folder are shown under two names
 - [F309](F309.md) — A change made in Google Drive comes here within a minute
 - [F310](F310.md) — Some Google Drive items are never shown in the folder
+- [F311](F311.md) — A Google Drive account switched to read-only keeps a token that can write
 
 ## What the desktop and the package decide
 
