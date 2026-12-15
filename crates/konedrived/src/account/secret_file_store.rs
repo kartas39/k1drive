@@ -21,6 +21,7 @@
 //! test: each_proxy_login_has_a_file_of_its_own
 //! test: a_delete_takes_a_temporary_file_a_crash_left
 //! test: writes_of_one_secret_at_once_leave_one_of_them_whole
+//! test: every_proxy_password_goes_and_the_tokens_stay
 
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -134,6 +135,20 @@ impl SecretStore for SecretFileStore {
         self.delete(slot).await
     }
 
+    /// Every file in the directory of the proxy's passwords, a temporary one a crash left
+    /// too: the state directory is this configuration's alone.
+    async fn delete_every_proxy_password(&self) -> Result<(), SecretError> {
+        let directory = self.proxy_passwords();
+        let unreadable = |e: std::io::Error| other(format!("cannot read {}: {e}", directory.display()));
+        let entries = match std::fs::read_dir(&directory) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            entries => entries.map_err(unreadable)?,
+        };
+        for entry in entries {
+            remove(&entry.map_err(unreadable)?.path())?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

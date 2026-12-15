@@ -602,6 +602,26 @@ fn the_secret_store_is_the_secret_service_unless_it_says_files() {
     }
 }
 
+/// `secret_store` changes only by `set_secret_store`: a file that says otherwise while the
+/// daemon runs, as a switch whose write failed after the rename leaves it, is not taken up by
+/// another write, which writes the store in use back.
+#[test]
+fn another_write_keeps_the_secret_store_in_use() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::in_dir(dir.path());
+    std::fs::write(&paths.config_file, "config_version = 2\n").unwrap();
+    let store = open(&paths);
+    std::fs::write(&paths.config_file, "config_version = 2\nsecret_store = \"files\"\n").unwrap();
+
+    store.set_pause_on_metered(false).unwrap();
+
+    assert_eq!(store.secret_store(), SecretStoreKind::SecretService);
+    let written = std::fs::read_to_string(&paths.config_file).unwrap();
+    assert!(!written.contains("secret_store") && written.contains("pause_on_metered = false"), "{written}");
+    store.set_secret_store(SecretStoreKind::Files).unwrap();
+    assert_eq!(store.secret_store(), SecretStoreKind::Files);
+}
+
 /// An account's keys this version no longer has, `origin`, `legacy_token` and `migrate_files`,
 /// are read without an error and go at the next write.
 #[test]

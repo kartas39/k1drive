@@ -186,7 +186,9 @@ after storing it, with a secret store that then refuses the delete (§8.2), or a
 `config.toml` by hand. At every start, once the bus name is claimed, the daemon undoes what such an
 account left, in the order `Remove` does (`daemon/manager/unowned_tokens.rs`):
 
-1. its token is deleted from the secret store;
+1. its token is deleted from both secret stores: from the one not in use first, where a switch may
+   have left it (§9), then from the one `config.toml` names. The directory stays until it is gone
+   from both; a store that is not there has none;
 2. its folder is given back as Forget leaves it (§7.2), by `accounts/<id>/folder.toml`: the
    account's own copy of its `[accounts.root]`, which every start keeps equal to `config.toml`'s.
    Only a folder whose directory still carries the recorded root id is given back, and only one
@@ -382,7 +384,10 @@ email it is `Personal`, `Personal 2`, …. Only the drive decides whether an acc
 2. the account is signed out: a running sign-in is given up, and the refresh token and the cached
    profile are deleted;
 3. the account is taken out of `config.toml`;
-4. `accounts/<id>/` is deleted;
+4. its token is deleted from the secret store not in use too, where a switch may have left it
+   (§9), then `accounts/<id>/` is deleted. While that store does not delete the token, the
+   directory stays, as the record by which a start deletes it (§4.4); the account is removed all
+   the same;
 5. the account's objects leave the bus.
 
 Remove is never refused for unsent changes: the caller warns first, with
@@ -436,7 +441,9 @@ named at the moment it is needed.
 
 `Accounts.SetSecretStore` takes `secret-service` or `files`, through
 `konedrivectl settings secret-store`; `Accounts.SecretStore` says which is set. The same store
-changes nothing. Another, under `changing` (`daemon/manager/secret_store_switch.rs`):
+changes nothing. The running daemon's store changes only so: a `config.toml` that says another
+meanwhile, edited by hand or written by a switch whose write failed after the rename, is written
+back with the store in use at the next write of the file. Another, under `changing` (`daemon/manager/secret_store_switch.rs`):
 
 1. this configuration's secrets are deleted from the store it goes to, where an earlier switch
    may have left them, so that it starts clean: no stale password is taken for one to give again.
@@ -458,14 +465,32 @@ proxy's password again, and what was not deleted, and why. The journal says the 
 
 *This configuration's secrets* are the token of every account it runs, `config.toml` has or keeps
 a directory of, and the manual proxy's password. They are deleted by name, never searched for,
-like the tokens no account owns (§4.4). No unlock is asked and no prompt shown, and a store that
-does not answer in 10 s keeps them.
+like the tokens no account owns (§4.4); from the files, which are this configuration's alone,
+every proxy password goes as well, of whatever login. No unlock is asked and no prompt shown, and
+a store that does not answer in 10 s keeps them.
 
 **The store not in use holds none of them.** What a switch could not delete from the store it
 left, or a stop in the middle of one left there, every start deletes, beside the clean-up of the
-tokens no account owns and before it (`AccountManager::clear_store_not_in_use`). A store that is
-not there, as the Secret Service on a machine without a desktop, is passed by quietly; a locked
-one waits for a start that finds it open.
+tokens no account owns and before it (`AccountManager::clear_store_not_in_use`):
+
+- from the files, everything: every account's token, and every proxy password, of whatever login.
+  They are in this configuration's own state directory, so they are no one else's, and no secret
+  in plain text outlives a start;
+- from the Secret Service, the accounts' tokens alone: their ids are this configuration's. A
+  proxy password there may be another configuration's with the same login, so only a switch,
+  which knows it was this one's, deletes it from there. What may be left is in the wallet, never
+  in a file.
+
+A store that is not there, as the Secret Service on a machine without a desktop, is passed by
+quietly; a locked one waits for a start that finds it open.
+
+Every switch the daemon makes is counted: a proxy password the start was reading when one came is
+dropped, though another switch came back to the store it was read from.
+
+`Accounts.Remove` and the clean-up of the tokens no account owns delete an account's token from
+both stores, and keep `accounts/<id>/`, the record of it, until it is gone from both (§4.4, §8.3).
+A proxy password of a login no longer kept that a failed clean-up left in the Secret Service
+stays there: the person's own password, in their own wallet, after two failures in a row.
 
 ## 10. The mode
 

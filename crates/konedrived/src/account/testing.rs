@@ -102,4 +102,13 @@ impl SecretStore for SecretMemoryStore {
     async fn delete_while_open(&self, slot: &SecretId) -> Result<(), SecretError> {
         self.delete(slot).await
     }
+
+    /// As the files do: a store in memory is the test's alone.
+    async fn delete_every_proxy_password(&self) -> Result<(), SecretError> {
+        if *self.locked.lock().unwrap() {
+            return Err(SecretError::Locked);
+        }
+        self.items.lock().unwrap().retain(|slot, _| !matches!(slot, SecretId::ProxyPassword { .. }));
+        Ok(())
+    }
 }

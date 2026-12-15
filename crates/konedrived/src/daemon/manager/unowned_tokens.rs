@@ -28,8 +28,10 @@ impl AccountManager {
     /// Deletes every refresh token no account owns any more ([`unowned_tokens`]), then gives
     /// its account's folder back and removes its directory, as `Accounts.Remove` would have:
     /// under `changing`, so that no account is added or removed meanwhile. Nothing is touched
-    /// while `config.toml` is missing, cannot be read or is poisoned. The tokens are looked for
-    /// in the store `config.toml` names now.
+    /// while `config.toml` is missing, cannot be read or is poisoned. Each token is deleted
+    /// from both stores: from the store not in use first, where a switch may have left it
+    /// (§9), then looked for in the store `config.toml` names now. Its directory stays until
+    /// it is gone from both.
     ///
     /// The store is never unlocked for it, and shows no prompt: whether a token is there is
     /// asked without an unlock, and a token a locked store keeps keeps its directory too, as
@@ -45,6 +47,11 @@ impl AccountManager {
         for id in unowned_tokens(&self.paths.account_directories(), &accounts) {
             let slot = SecretId::AccountToken(id.clone());
             let token = format!("the refresh token of the account {id}");
+            if let Err(why) = self.delete_token_from_store_not_in_use(&id).await {
+                // Neither would that store delete the next one.
+                tracing::info!("{token}, which no account owns, may be left: {why}; it is deleted at a start that can");
+                return;
+            }
             let item = match tokio::time::timeout(STORE_ANSWER, store.exists(&slot)).await {
                 Ok(Ok(true)) => ItemPresence::Present,
                 Ok(Ok(false)) => ItemPresence::Absent,

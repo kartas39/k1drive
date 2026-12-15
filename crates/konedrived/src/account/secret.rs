@@ -44,6 +44,14 @@ pub trait SecretStore: Send + Sync {
     /// whose delete the store would ask the user for is refused [`SecretError::Other`] and
     /// stays.
     async fn delete_while_open(&self, slot: &SecretId) -> Result<(), SecretError>;
+    /// Deletes every proxy password it keeps, of whatever login, with no prompt shown: only a
+    /// store that is this configuration's alone does, the files in its state directory
+    /// (`docs/design/accounts.md` §9). One that other configurations share, the Secret
+    /// Service, refuses [`SecretError::Other`]: from it, a proxy password is deleted by name,
+    /// when it is known to be this configuration's.
+    async fn delete_every_proxy_password(&self) -> Result<(), SecretError> {
+        Err(SecretError::Other("other configurations share this store: a proxy password is deleted from it by name only".into()))
+    }
 }
 
 /// The daemon's two stores; `config.toml`'s `secret_store` says which one holds the secrets.

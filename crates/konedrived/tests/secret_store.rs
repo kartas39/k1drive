@@ -178,33 +178,55 @@ async fn a_switch_clears_the_store_it_goes_to_first() {
     assert!(said.starts_with("KOneDrive's secrets are kept in the Secret Service from now on."), "{said}");
 }
 
-/// Every start deletes this configuration's secrets from the store not in use: the account's
-/// token and the proxy's password a switch left there, by name. Another configuration's token
-/// stays; the store in use keeps its own.
+/// Every start deletes this configuration's account tokens from the Secret Service when it is
+/// not in use, by name. A proxy password there stays, though its login is this
+/// configuration's: another configuration may keep the same one there, and only a switch, which
+/// knows it was this one's, deletes it. Another configuration's token stays; the store in use
+/// keeps its own.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_start_clears_the_store_not_in_use() {
+async fn a_start_clears_the_secret_service_not_in_use_of_the_tokens() {
     let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
     let config = format!("{WITH_PROXY}secret_store = \"files\"\n[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\n");
     let own = SecretId::AccountToken(AccountId::new(ACCOUNT));
     let elsewhere = SecretId::AccountToken(AccountId::new("c0ffee000000"));
-    for (secret, value) in [(&own, "RT-OLD"), (&proxy_password(), "0ld"), (&elsewhere, "RT-ELSEWHERE")] {
+    for (secret, value) in [(&own, "RT-OLD"), (&proxy_password(), "theirs"), (&elsewhere, "RT-ELSEWHERE")] {
         service.store(secret, "label", value).await.unwrap();
     }
     files.store(&proxy_password(), "label", "n3w").await.unwrap();
 
     let d = Daemon::start(Some(&config), service.clone(), files.clone()).await;
 
-    let cleared = &service;
-    eventually("the start's clean-up", || async move { cleared.count() == 1 }).await;
+    let (cleared, own) = (&service, &own);
+    eventually("the start's clean-up", || async move { cleared.current(own).is_none() }).await;
     assert_eq!(service.current(&elsewhere).as_deref(), Some("RT-ELSEWHERE"));
+    assert_eq!(service.current(&proxy_password()).as_deref(), Some("theirs"));
     let resolver = d.daemon.manager.proxy();
     let taken = through_proxy("n3w");
     tokio::time::timeout(Duration::from_secs(5), resolver.changes().wait_for(|setting| *setting == taken)).await.unwrap().unwrap();
     assert_eq!(files.current(&proxy_password()).as_deref(), Some("n3w"));
 }
 
+/// Every start deletes everything from the files when they are not in use: they are this
+/// configuration's alone. The account's token goes, and every proxy password, of the login
+/// kept and of one before it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_clears_the_files_not_in_use_of_everything() {
+    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
+    let config = format!("{WITH_PROXY}[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\n");
+    let before = SecretId::ProxyPassword { address: PROXY.into(), user: "bob".into() };
+    for (secret, value) in [(&SecretId::AccountToken(AccountId::new(ACCOUNT)), "RT-OLD"), (&proxy_password(), "0ld"), (&before, "bob's")] {
+        files.store(secret, "label", value).await.unwrap();
+    }
+
+    let _d = Daemon::start(Some(&config), service, files.clone()).await;
+
+    let cleared = &files;
+    eventually("the start's clean-up", || async move { cleared.count() == 0 }).await;
+}
+
 /// The proxy's password read at the start from the store that was in use is dropped when a
-/// switch came first: it is given again.
+/// switch came first, even when another switch came back to that store: the switches deleted
+/// it there, and it is given again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_password_read_before_a_switch_is_not_taken() {
     let service = Arc::new(HeldReads::default());
@@ -213,12 +235,43 @@ async fn a_password_read_before_a_switch_is_not_taken() {
     tokio::time::timeout(Duration::from_secs(5), service.reading.notified()).await.unwrap();
 
     d.manager.set_secret_store("files").await.unwrap();
+    d.manager.set_secret_store("secret-service").await.unwrap();
     service.open.notify_one();
     tokio::time::timeout(Duration::from_secs(5), service.read.notified()).await.unwrap();
     // The read's answer goes through `changing`, which this call waits for too.
-    d.manager.set_secret_store("files").await.unwrap();
+    d.manager.set_secret_store("secret-service").await.unwrap();
 
     assert_eq!(d.daemon.manager.proxy().setting(), through_proxy(""));
+}
+
+/// `Accounts.Remove` deletes the account's token from both stores: from the store not in use
+/// too, where a switch may have left it. While that store does not delete it, the account's
+/// directory stays, the record by which the clean-up of the tokens no account owns finds it;
+/// that clean-up deletes it from both stores too, and then the directory.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_removed_accounts_token_goes_from_both_stores() {
+    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
+    let token = SecretId::AccountToken(AccountId::new(ACCOUNT));
+    // Left by a switch to the files, in a Secret Service locked from the start on.
+    service.store(&token, "label", "RT-LEFT").await.unwrap();
+    service.set_locked(true);
+    let d = Daemon::start(Some(WITH_ACCOUNT), service.clone(), files.clone()).await;
+    let dir = d.dir.path().join("accounts").join(ACCOUNT);
+    let path = d.manager.list().await.unwrap().remove(0);
+
+    d.manager.remove(&path.as_ref()).await.unwrap();
+
+    assert!(!d.config().contains(ACCOUNT), "removed");
+    assert_eq!(service.current(&token).as_deref(), Some("RT-LEFT"));
+    assert!(dir.is_dir(), "the record stays");
+    d.daemon.manager.remove_unowned_tokens().await;
+    assert!(dir.is_dir(), "the record stays while the Secret Service is locked");
+
+    service.set_locked(false);
+    d.daemon.manager.remove_unowned_tokens().await;
+
+    assert_eq!(service.count(), 0);
+    assert!(!dir.exists());
 }
 
 /// An account a switch signs out stays held until the switch drops it, past the write of

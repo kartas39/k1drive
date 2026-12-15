@@ -194,6 +194,9 @@ pub struct AccountManager {
     /// and the taking of
     /// the manual proxy's password from the secret store, one at a time.
     changing: tokio::sync::Mutex<()>,
+    /// How many switches of the secret store this daemon made: a password read before one is
+    /// not taken, though the switches came back to the store it was read from.
+    secret_store_switches: std::sync::atomic::AtomicU64,
     /// `Accounts.NewerRelease`: what the check for a newer release found.
     newer_release: watch::Sender<Option<NewerRelease>>,
     /// Cancelled when the manager goes, and the check for a newer release with it.
@@ -226,6 +229,7 @@ impl AccountManager {
             accounts: watch::Sender::new(Vec::new()),
             sign_ins: Mutex::new(SignIns::default()),
             changing: tokio::sync::Mutex::new(()),
+            secret_store_switches: std::sync::atomic::AtomicU64::new(0),
             newer_release: watch::Sender::new(None),
             release_check: CancellationToken::new(),
         })
@@ -428,9 +432,12 @@ impl AccountManager {
     /// `Folder.Unregister` forgets it — never refused for what is unsent: the caller warns
     /// first, by `UploadQueue.UnsentCount()` —, its tree
     /// store with it — then a sign-in under way cancelled, the refresh token and the cached
-    /// name and quota deleted, the account taken out of `config.toml`, its directory deleted
+    /// name and quota deleted, the account taken out of `config.toml`, its token deleted from
+    /// the store not in use too, where a switch may have left it, its directory deleted
     /// with what is left in it, and its object off the bus. The folder's files and the
-    /// kept copies are kept.
+    /// kept copies are kept. A store not in use that does not delete the token keeps the
+    /// directory, the record by which a start deletes it (§4.4); the account is removed all
+    /// the same.
     ///
     /// A removal that fails after the account was retired — the sign-in cannot be deleted,
     /// or the account cannot be taken out of `config.toml` — leaves the account as an
@@ -464,7 +471,15 @@ impl AccountManager {
             tracing::error!("{error}");
             return Err(error);
         }
-        remove_account_dir(&account.paths.dir);
+        match self.delete_token_from_store_not_in_use(&account.id).await {
+            Ok(()) => {
+                remove_account_dir(&account.paths.dir);
+            }
+            Err(why) => tracing::warn!(
+                "the refresh token of the account {} may be left: {why}; its directory stays until a start deletes it",
+                account.id
+            ),
+        }
         self.unexport(connection, &account, false).await;
         self.unlist(&account);
         self.siblings.remove(&account.id);

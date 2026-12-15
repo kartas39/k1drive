@@ -15,6 +15,8 @@
 //! leaves `config.toml`, the secret store and what connections go through as they were: a new
 //! password for the same proxy and user has the one it replaced put back.
 
+use std::sync::atomic::Ordering;
+
 use konedrive_proxy::proxy_setting::{ProxyLogin, ProxyServer, ProxySetting};
 use tokio::sync::watch;
 
@@ -140,12 +142,13 @@ impl AccountManager {
     /// Takes the manual proxy's password from the secret store: run once at the start, beside the
     /// rest, so that a secret store that asks to be unlocked holds nothing up. Until it comes, the
     /// proxy is gone through without one. A change of the manual proxy meanwhile wins, and so
-    /// does a switch of the secret store, after which the password is given again.
+    /// does any switch of the secret store, even one back to the store it was read from: the
+    /// switch deleted it there, and it is given again.
     pub async fn take_proxy_password(&self) {
         let Some(waiting) = self.proxy_configuration().manual.filter(|kept| kept.login.as_ref().is_some_and(|login| !login.has_password())) else { return };
         let Some(slot) = password_slot(&waiting) else { return };
-        let kind = self.secret_store_kind();
-        let password = match kind.open(&self.options.secret_stores).load(&slot).await {
+        let switches = self.secret_store_switches.load(Ordering::SeqCst);
+        let password = match self.secret_store().load(&slot).await {
             Ok(Some(password)) if !password.is_empty() => password,
             Ok(_) => {
                 tracing::warn!("the secret store keeps no password for the proxy {waiting}: connections go through it without one");
@@ -158,7 +161,7 @@ impl AccountManager {
         };
         let _changing = self.changing.lock().await;
         let configuration = self.proxy_configuration();
-        if configuration.manual.as_ref() != Some(&waiting) || self.secret_store_kind() != kind {
+        if configuration.manual.as_ref() != Some(&waiting) || self.secret_store_switches.load(Ordering::SeqCst) != switches {
             return;
         }
         let user = waiting.user().to_owned();

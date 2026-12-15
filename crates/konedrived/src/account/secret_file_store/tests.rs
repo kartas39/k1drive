@@ -92,6 +92,26 @@ async fn a_delete_takes_a_temporary_file_a_crash_left() {
     assert!(!file.exists() && !temporary(&file).exists());
 }
 
+/// Every proxy password goes, of whatever login, a temporary file a crash left too; the
+/// accounts' tokens stay. With none kept, there is nothing to do.
+#[tokio::test]
+async fn every_proxy_password_goes_and_the_tokens_stay() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = SecretFileStore::new(&Paths::in_dir(dir.path()));
+    store.delete_every_proxy_password().await.unwrap();
+    let token = SecretId::AccountToken(AccountId::new("0123456789ab"));
+    store.store(&token, "label", "RT").await.unwrap();
+    let (ann, bob) = (proxy("http://proxy.example:3128", "ann"), proxy("socks5://other.example:1080", "bob"));
+    store.store(&ann, "label", "ann's").await.unwrap();
+    store.store(&bob, "label", "bob's").await.unwrap();
+    std::fs::write(temporary(&store.file(&ann).unwrap()), "half").unwrap();
+
+    store.delete_every_proxy_password().await.unwrap();
+
+    assert_eq!(std::fs::read_dir(store.proxy_passwords()).unwrap().count(), 0);
+    assert_eq!(store.load(&token).await.unwrap().as_deref(), Some("RT"));
+}
+
 /// Writes of one secret at the same time, as a sign-in's and a refresh's can be, each go
 /// through: the file holds one of them whole, and no temporary file is left.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

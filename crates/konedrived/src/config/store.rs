@@ -185,12 +185,18 @@ impl ConfigStore {
     /// returns `Err` or changes nothing. Refused while poisoned, and when the file can no
     /// longer be read: what cannot be read is never overwritten. A missing file is an empty configuration. `change` runs under the lock,
     /// so a check and the write it allows are one step (the identity guard of §6.2).
+    ///
+    /// `secret_store` is not taken from the file: the running daemon's stays, and changes only
+    /// through [`set_secret_store`](Self::set_secret_store), within the switch of
+    /// `docs/design/accounts.md` §9. A file that says otherwise — edited meanwhile, or written
+    /// by a switch whose write failed after the rename — is written back with the store in use.
     pub fn update<R, E: From<ConfigError>>(&self, change: impl FnOnce(&mut Config) -> Result<R, E>) -> Result<R, E> {
         let mut inner = self.lock();
         if let Some(why) = &inner.poisoned {
             return Err(ConfigError::Unreadable(format!("{why}; it is not written until konedrived starts with it readable")).into());
         }
         let mut config = read(&self.file).map_err(ConfigError::Unreadable)?.unwrap_or_default();
+        config.secret_store = inner.config.secret_store;
         let before = config.clone();
         let result = change(&mut config)?;
         if config != before {
@@ -238,11 +244,9 @@ impl ConfigStore {
         })
     }
 
-    /// `Accounts.SetProxy`'s and `Accounts.SetManualProxy`'s write: `proxy`, and for a manual
-    /// proxy its address and its user name. `system` keeps both; `none` keeps the address and
-    /// drops the user name. Never the password.
-    /// `secret_store`: where the secrets are kept from now on; the Secret Service is the key's
-    /// absence.
+    /// `Accounts.SetSecretStore`'s write: `secret_store`, where the secrets are kept from now
+    /// on; the Secret Service is the key's absence. The one change of it
+    /// ([`update`](Self::update)).
     pub fn set_secret_store(&self, kind: SecretStoreKind) -> Result<(), ConfigError> {
         self.update(|config| {
             config.secret_store = kind;
@@ -250,6 +254,9 @@ impl ConfigStore {
         })
     }
 
+    /// `Accounts.SetProxy`'s and `Accounts.SetManualProxy`'s write: `proxy`, and for a manual
+    /// proxy its address and its user name. `system` keeps both; `none` keeps the address and
+    /// drops the user name. Never the password.
     pub fn set_proxy(&self, setting: &ProxySetting) -> Result<(), ConfigError> {
         self.update(|config| {
             config.proxy = Some(setting.choice().to_owned());
