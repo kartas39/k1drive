@@ -47,7 +47,7 @@ pub enum WriteError {
     QuotaExceeded,
     /// `429` or `503`: wait, for the whole account, at least `retry_after`
     /// when the answer said how long (seconds or an HTTP date, bounded by
-    /// [`MAX_RETRY_AFTER`]), else by the plan's task's own backoff.
+    /// [`MAX_RETRY_AFTER`](konedrive_cloud::MAX_RETRY_AFTER)), else by the plan's task's own backoff.
     #[error("OneDrive asked to wait before the next request")]
     Throttled { retry_after: Option<Duration> },
     /// `423`: locked, most likely open for co-authoring. Retry later.

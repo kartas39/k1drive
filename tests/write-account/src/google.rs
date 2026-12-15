@@ -1,6 +1,6 @@
 //! One run against Google Drive's test account (`docs/design/google-drive.md` §9.4): the guards
 //! that must hold before anything is written (1, 2 and 5), the checks of what is assumed of
-//! Google (§10), and the cleanup. Every request goes through the [`proxy`](crate::proxy), decided
+//! Google (§10), and the cleanup. Every request goes through the [`proxy`], decided
 //! by the [`GoogleGuard`]; the run's writes go through konedrive's own `GoogleDrive` where it has
 //! the operation, so the requests are the ones the steps towards Google send.
 
