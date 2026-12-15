@@ -14,13 +14,13 @@
 //!   download runs. A download is under way from its slot of the pool to its landing
 //!   (`Transfers`): one whose bytes are all here and whose file is not in place yet is
 //!   still a file left, with no byte left.
-//!   What is kept back — blocked, waiting for space while OneDrive is full, too big for
+//!   What is kept back — blocked, waiting for space while the cloud is full, too big for
 //!   the space left — is not left: the Not Uploaded page counts it.
 //! - **Done.** The bytes moved that way (the transfer pool's count) since nothing was last
 //!   left that way, or since the daemon started; 0 while nothing is left.
 //! - **Time left.** The bytes left over the pool's average speed (`pool::AVERAGE_SPAN`); none
 //!   while nothing has moved that way for `pool::STILL_AFTER` (the average is 0 then), while
-//!   OneDrive's `Retry-After` runs, and — for uploads — while syncing is paused or held back.
+//!   The cloud's `Retry-After` runs, and — for uploads — while syncing is paused or held back.
 //!
 //! [`run`] counts them into the published state at most once a
 //! [`PUBLISH_EVERY`](konedrive_graph::pool::PUBLISH_EVERY), as the pool publishes its speeds.

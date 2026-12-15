@@ -66,7 +66,7 @@ pub(super) fn publish_running_view(service: &SyncService, fixture: &ItemFixture,
         parts: Some(parts),
         poll: Some(poll),
         sending_holds: Some(Arc::clone(&fixture.sending_holds)),
-        onedrive_space: Some(Arc::clone(&fixture.onedrive_space)),
+        cloud_space: Some(Arc::clone(&fixture.cloud_space)),
         sync: super::folder::SyncView::Running(tokio_util::sync::CancellationToken::new()),
         ..View::default()
     });
@@ -98,7 +98,7 @@ pub(super) async fn wait_for_folder(service: &SyncService, mut is_reached: impl 
 pub(super) fn make_service_with_drive(fixture: &ItemFixture, drive: konedrive_graph::drive::DriveClient) -> (Arc<SyncService>, Arc<ManualClock>) {
     let clock = ManualClock::at(START);
     let paths = super::SyncPaths { tree_db: fixture.store_path.clone(), thumbnails: None };
-    let service = wiring().clock(&clock).onedrive(drive, paths).build();
+    let service = wiring().clock(&clock).cloud(drive, paths).build();
     // The list the kept mount was built with, by its content: the service's own is another value.
     *crate::panic::write(&service.ignore) = crate::panic::read(&fixture.ignore).clone();
     (service, clock)

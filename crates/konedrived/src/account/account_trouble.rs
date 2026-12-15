@@ -107,8 +107,8 @@ pub enum AppRegistrationFailure {
     Removed,
     /// `config.toml` records no drive for the account.
     DriveNotKnown,
-    /// The browser signed in to another OneDrive than the account's, `who`'s.
-    OtherOneDrive { who: String },
+    /// The browser signed in to another cloud than the account's, `who`'s.
+    OtherCloud { who: String },
     /// `config.toml` cannot be read now.
     ConfigUnreadable,
     /// The wallet did not take the refresh token.

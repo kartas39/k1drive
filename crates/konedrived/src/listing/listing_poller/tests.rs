@@ -13,7 +13,7 @@ use crate::listing::listing_cycle::tests::ListedFolder;
 
 const LONG: Duration = Duration::from_secs(3600);
 
-/// How many cycles asked OneDrive for a page so far.
+/// How many cycles asked the cloud for a page so far.
 fn count_page_requests(folder: &ListedFolder) -> usize {
     folder.graph.with(|cloud| cloud.count("GET", "root/delta"))
 }

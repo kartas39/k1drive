@@ -26,7 +26,7 @@ use crate::account_folder::registry::Registry;
 use crate::conditions::running::HoldSettings;
 use crate::daemon::build_version::BuildVersion;
 use crate::daemon::release_check::{self, NewerRelease};
-use crate::account_folder::{OneDrive, Persist, SyncError, SyncPaths, SyncService, Transfers, Wiring};
+use crate::account_folder::{Cloud, Persist, SyncError, SyncPaths, SyncService, Transfers, Wiring};
 
 /// How every request of the service names it: to Microsoft, and to GitHub for a new version.
 const USER_AGENT: &str = concat!("konedrive/", env!("CARGO_PKG_VERSION"));
@@ -342,9 +342,9 @@ impl AccountManager {
         // The folder asks its account for the sign-in, the one quota, the mode
         // worked out again when the folder finds that the account may not write, and tells it
         // of a drive that is not the folder's. A folder registered while signed in shows
-        // OneDrive only with a drive to show, and a restored one starts syncing as it is
+        // the cloud only with a drive to show, and a restored one starts syncing as it is
         // brought up.
-        let onedrive = (self.options.drive)(&account)?.map(|drive| OneDrive {
+        let cloud = (self.options.drive)(&account)?.map(|drive| Cloud {
             drive,
             paths: SyncPaths {
                 tree_db: paths.tree_db.clone(),
@@ -352,7 +352,7 @@ impl AccountManager {
             },
         });
         let sync = SyncService::new(Wiring {
-            onedrive,
+            cloud,
             baloo: (self.options.baloo)(),
             desktop_bus: self.desktop_bus.clone(),
             transfers: Transfers { ceiling: config.transfer_ceiling(), large: config.transfer_large(), download_after: config.download_after() },

@@ -136,7 +136,7 @@ pub const DRIVE_NOT_KNOWN: &str = "This account's OneDrive drive is not known ye
 pub struct HeldUnsentChanges {
     /// How many changes stay here unsent.
     pub unsent: u64,
-    /// Whether a request that changes OneDrive was still in flight when the folder
+    /// Whether a request that changes the cloud was still in flight when the folder
     /// answered: the account keeps its token that can write until none is.
     pub is_request_in_flight: bool,
 }
@@ -149,14 +149,14 @@ pub struct HeldUnsentChanges {
 pub trait AccountFolder: Send + Sync {
     /// How many changes made here are unsent now and will be sent without the user doing
     /// anything: the count the folder's plan reports
-    /// ([`FolderAccount::tell_unsent_count`]) — every unsent change but those OneDrive
+    /// ([`FolderAccount::tell_unsent_count`]) — every unsent change but those the cloud
     /// refuses for good and those the check at start left. What a switch to read-only
     /// waits for. 0 for an account with no folder.
     async fn count_unsent_to_send(&self) -> u64;
     /// The account switches to read-only now: from this call on the folder sends nothing
     /// (`SendingHolds::set_folder_read_only(true)`, the hold `SendingHold::FolderReadOnly`)
     /// and takes no change (the mount's switch). Returns when both hold, and says whether
-    /// a request that changes OneDrive is still in flight then (the folder's wait for it
+    /// a request that changes the cloud is still in flight then (the folder's wait for it
     /// is bounded). Called at EVERY switch to read-only,
     /// forced or not (nothing is unsent then), in the one order of a switch
     /// (`AccountService::set_mode`): `config.toml` written and the mode worked out again
@@ -168,14 +168,14 @@ pub trait AccountFolder: Send + Sync {
     /// under a token that cannot write and none is refused for it. What is unsent stays
     /// here, not sent and not lost, and is sent when the folder is read-write again.
     async fn hold_unsent_changes(&self) -> HeldUnsentChanges;
-    /// Whether a request that changes OneDrive is in flight now: what the account asks
+    /// Whether a request that changes the cloud is in flight now: what the account asks
     /// again, after [`hold_unsent_changes`](Self::hold_unsent_changes) answered that one
     /// was, until none is. It must hold no door of the folder and wait for nothing: the
     /// folder was switched once, and the account's own wait is the only one.
     fn has_request_in_flight(&self) -> bool {
         false
     }
-    /// The account's quota was just read (`RefreshInfo`): a full OneDrive, or a file
+    /// The account's quota was just read (`RefreshInfo`): a full cloud, or a file
     /// too big for what was left, is decided again by it.
     fn quota_read(&self, _quota: &konedrive_graph::drive::DriveQuota) {}
 }
@@ -186,7 +186,7 @@ pub trait FolderAccount: Send + Sync {
     /// The account's state as published: whether somebody is signed in, the mode it runs
     /// in, what its sign-in grants, and the drive its token was last seen to reach.
     fn snapshot(&self) -> state::AccountSnapshot;
-    /// The state as it changes: the folder asks OneDrive again at a sign-in.
+    /// The state as it changes: the folder asks the cloud again at a sign-in.
     fn changes(&self) -> tokio::sync::watch::Receiver<state::AccountSnapshot>;
     /// The account's one quota, which the uploads' space check reads and adjusts.
     fn quota(&self) -> Quota;

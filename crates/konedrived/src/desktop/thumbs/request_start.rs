@@ -4,7 +4,7 @@
 //! store (the listing) and the account's transfer pool (the throttle, the files being
 //! opened, what waits for a slot), with the filler's own count of requests under way.
 //!
-//! **Answers for:** that thumbnails stay far below what OneDrive throttles an account at,
+//! **Answers for:** that thumbnails stay far below what the cloud throttles an account at,
 //! and give way to everything else. A thumbnail is a request to the Graph API, like a
 //! page of the listing, not a download from the content host: it takes no slot of the
 //! pool and does not make the pool grow. It has a limit of its own
@@ -49,7 +49,7 @@ pub(crate) enum ListingProgress {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RequestFacts {
     pub(crate) listing: ListingProgress,
-    /// What is left of OneDrive's `Retry-After`; zero when the account is not throttled.
+    /// What is left of the cloud's `Retry-After`; zero when the account is not throttled.
     pub(crate) throttle_left: Duration,
     /// A file being opened holds a slot of the pool.
     pub(crate) is_file_being_opened: bool,
@@ -73,7 +73,7 @@ pub(crate) enum RequestWait {
     /// Microsoft does not answer the account's requests: every request would be given up.
     /// Ends with the first answer; the listing that ends after it nudges the filler.
     Unreachable,
-    /// OneDrive asked to wait, this much longer.
+    /// The cloud asked to wait, this much longer.
     Throttled { left: Duration },
     /// A file is being opened.
     FileBeingOpened,

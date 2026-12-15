@@ -1,4 +1,4 @@
-//! A OneDrive folder's sync started ([`SyncService::start_sync`]) and asked for a cycle
+//! An account's folder's sync started ([`SyncService::start_sync`]) and asked for a cycle
 //! (`Refresh()`, the network back). How it starts and stops is `crate::sync_tasks`'.
 
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use crate::account_folder::{SyncError, SyncService};
 use crate::config::DriveId;
 use crate::status::folder_trouble::FolderTrouble;
 use crate::listing::listing_cycle::DriveRecord;
-use crate::onedrive_steps::content_upload::Limits;
+use crate::cloud_steps::content_upload::Limits;
 use crate::sync_parts::lease::Lease;
 use crate::sync_parts::sync_plan_wake::WakeCause;
 use crate::sync_plan_task::plan_input::PlanSettings;
@@ -37,7 +37,7 @@ impl SyncService {
         let Some(up) = stopped.folder().up() else { return };
         let (root, source, tree_lock) = (up.record.root.clone(), up.record.kept.source.clone(), Arc::clone(&up.record.kept.tree_lock));
         let wanted = stopped.folder().wanted;
-        let (Some(me), Some(crate::account_folder::OneDrive { drive, paths }), Some(source)) = (self.me.upgrade(), self.wiring.onedrive.clone(), source) else {
+        let (Some(me), Some(crate::account_folder::Cloud { drive, paths }), Some(source)) = (self.me.upgrade(), self.wiring.cloud.clone(), source) else {
             let why = format!("{} shows OneDrive, but no drive is configured; it is not synced", root.path.display());
             return self.refuse_start(stopped, StartRefusal::Mount(why), &root);
         };
@@ -281,7 +281,7 @@ impl SyncService {
         Ok(())
     }
 
-    /// A cycle now, if a OneDrive folder is syncing (the network came back); the plan's
+    /// A cycle now, if a cloud folder is syncing (the network came back); the plan's
     /// task is woken too.
     pub(crate) fn refresh_now(&self) {
         if self.nudge() {

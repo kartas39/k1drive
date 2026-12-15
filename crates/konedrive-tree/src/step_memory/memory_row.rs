@@ -10,12 +10,12 @@ use rusqlite::types::{FromSql, Value};
 use rusqlite::{Connection, OptionalExtension};
 
 use super::item_memory::{FailedTries, ItemMemory, MismatchedItem, Refusal, RefusedVersion, SpaceRefusal, TakenName, TemporaryName, UploadSession, UploadSessionAddress, UploadTag};
-use crate::model::{ContentVersion, DriveId, ItemPlace, ItemVersion, LocalItemId, OneDriveItemId, OneDriveItemReference};
+use crate::model::{ContentVersion, DriveId, ItemPlace, ItemVersion, LocalItemId, CloudItemId, CloudItemReference};
 use crate::path_column::{path_from, path_value};
 use crate::{FoldedName, TreeError};
 
 /// The columns of a content, after the word that says whose it is, as `items` has them.
-const CONTENT_COLUMNS: [&str; 6] = ["size", "mtime", "mtime_nsec", "hash", "ctag", "change_count"];
+const CONTENT_COLUMNS: [&str; 6] = ["size", "mtime", "mtime_nsec", "hash", "content_tag", "change_count"];
 
 /// The columns of `step_memory` after its key, in the order [`memory_from`] reads them and
 /// [`values_of`] gives them, each with its type in the schema.
@@ -24,7 +24,7 @@ fn columns() -> Vec<(String, &'static str)> {
         names.iter().map(|name| ((*name).to_owned(), kind)).collect()
     }
     fn content(of: &str) -> Vec<(String, &'static str)> {
-        CONTENT_COLUMNS.iter().map(|column| (format!("{of}_{column}"), if matches!(*column, "hash" | "ctag") { "TEXT" } else { "INTEGER" })).collect()
+        CONTENT_COLUMNS.iter().map(|column| (format!("{of}_{column}"), if matches!(*column, "hash" | "content_tag") { "TEXT" } else { "INTEGER" })).collect()
     }
     [
         named(&["unsent_since"], "INTEGER"),
@@ -33,7 +33,7 @@ fn columns() -> Vec<(String, &'static str)> {
         content("session"),
         named(&["session_empty_file_parent_id"], "INTEGER"),
         named(&["session_empty_file_name", "session_empty_file_folded_name"], ""),
-        named(&["mismatched_drive_id", "mismatched_item_id", "mismatched_ctag", "mismatched_etag"], "TEXT"),
+        named(&["mismatched_drive_id", "mismatched_item_id", "mismatched_content_tag", "mismatched_item_tag"], "TEXT"),
         named(&["temporary_name"], ""),
         named(&["temporary_toward_parent_id"], "INTEGER"),
         named(&["temporary_toward_name"], ""),
@@ -56,9 +56,9 @@ fn columns() -> Vec<(String, &'static str)> {
 /// unsent change were learnt under, and none of them is kept without it. A refusal with a
 /// place is of the version shown there, and one without is of a removal. The item an
 /// upload left is kept with its drive. Each reader that is not by the item has an index:
-/// the items that wait until a time, those OneDrive refused for good and those it refused
+/// the items that wait until a time, those the cloud refused for good and those it refused
 /// for lack of space, and by directory the names that are
-/// taken in it (with the holder's name folded as OneDrive compares names, which is what a
+/// taken in it (with the holder's name folded as the cloud compares names, which is what a
 /// row that leaves or takes that name is matched by), the versions that were refused in it and the empty files of upload
 /// sessions in it; a session is found by its address, and the item an upload left by its
 /// id.
@@ -75,7 +75,7 @@ pub(super) fn schema() -> String {
              CHECK ((session_empty_file_parent_id IS NULL) = (session_empty_file_name IS NULL)
                 AND (session_empty_file_parent_id IS NULL) = (session_empty_file_folded_name IS NULL)),
              CHECK ((mismatched_item_id IS NULL) = (mismatched_drive_id IS NULL)),
-             CHECK (mismatched_item_id IS NOT NULL OR (mismatched_ctag IS NULL AND mismatched_etag IS NULL)),
+             CHECK (mismatched_item_id IS NOT NULL OR (mismatched_content_tag IS NULL AND mismatched_item_tag IS NULL)),
              CHECK ((temporary_name IS NULL) = (temporary_toward_parent_id IS NULL) AND (temporary_name IS NULL) = (temporary_toward_name IS NULL)),
              CHECK ((tries_count IS NULL) = (last_failure IS NULL) AND (next_try_at IS NULL OR tries_count IS NOT NULL)),
              CHECK ((space_refusal_size IS NULL) = (space_refusal_free_space IS NULL)),
@@ -109,7 +109,7 @@ pub(super) fn item_gone_statements() -> String {
      WHERE session_empty_file_parent_id = OLD.local_item_id;
     UPDATE step_memory SET {TAKEN_NAME_CLEARED} WHERE taken_parent_id = OLD.local_item_id;
     UPDATE step_memory SET refusal_reason = NULL, refused_parent_id = NULL, refused_name = NULL, refused_size = NULL, refused_mtime = NULL,
-           refused_mtime_nsec = NULL, refused_hash = NULL, refused_ctag = NULL, refused_change_count = NULL
+           refused_mtime_nsec = NULL, refused_hash = NULL, refused_content_tag = NULL, refused_change_count = NULL
      WHERE refused_parent_id = OLD.local_item_id;"
     )
 }
@@ -124,7 +124,7 @@ pub(super) fn name_value(name: &OsStr) -> Value {
     path_value(Path::new(name))
 }
 
-/// A name folded as OneDrive compares names, as the tables keep it.
+/// A name folded as the cloud compares names, as the tables keep it.
 pub(super) fn folded_name_value(name: &OsStr) -> Value {
     name_value(FoldedName::of(name).as_os_str())
 }
@@ -202,7 +202,7 @@ fn memory_from(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<ItemMe
 /// The item an upload left, as two tables keep it: its drive, its id, and the tag of the
 /// upload's answer. `None` where no id is kept, and for a drive id that is no drive's.
 pub(super) fn mismatched_item_from(drive_id: Option<String>, item_id: Option<String>, ctag: Option<&str>, etag: Option<&str>) -> Option<MismatchedItem> {
-    let item = OneDriveItemReference { drive_id: drive_id.and_then(DriveId::new)?, item_id: OneDriveItemId::new(item_id?) };
+    let item = CloudItemReference { drive_id: drive_id.and_then(DriveId::new)?, item_id: CloudItemId::new(item_id?) };
     Some(MismatchedItem::of_answer(item, ctag, etag))
 }
 

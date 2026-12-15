@@ -135,7 +135,7 @@ pub(super) async fn open(
         match source.fetch(item_id, from, end).await {
             Ok(fetched) => return Ok(fetched),
             Err(SourceError::NotFound(_) | SourceError::AnotherContent(_) | SourceError::SignedOut(_)) => return Err(End::Fail(libc::EIO)),
-            // OneDrive asked the account to wait: asking again before the wait is over
+            // The cloud asked the account to wait: asking again before the wait is over
             // is refused again. Whoever asked for the download hears the throttle, and
             // asks again after it.
             Err(SourceError::Throttled { detail, .. }) => {
@@ -156,7 +156,7 @@ pub(super) async fn open(
 ///   reported as a success.
 /// - A declared size of 0 against a content that has bytes (`original_size`) is refused,
 ///   not obeyed: obeying it truncates live content on the strength of one unconfirmed
-///   answer. A file emptied in OneDrive is a change a listing brings, not one a download
+///   answer. A file emptied in the cloud is a change a listing brings, not one a download
 ///   takes (`docs/design/mount.md` §5.3). Every other resize, in either
 ///   direction, goes through.
 /// - An answer that tells no size is refused, whatever the size asked for: a download

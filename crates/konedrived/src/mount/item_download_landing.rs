@@ -57,7 +57,7 @@ use std::fs::File;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use konedrive_tree::{ContentPresence, ContentVersion, Item, ItemKind, ItemPlace, ItemVersions, LocalItemId, OneDriveItemId, PlaceChangeRecord, PlaceChangeRecordId, Store, TreeError};
+use konedrive_tree::{ContentPresence, ContentVersion, Item, ItemKind, ItemPlace, ItemVersions, LocalItemId, CloudItemId, PlaceChangeRecord, PlaceChangeRecordId, Store, TreeError};
 
 use super::directories_with_downloads::DirectoryAbove;
 use super::item_content_files::{to_content_time, write_whole_copy_marks};
@@ -112,8 +112,8 @@ pub(crate) enum ItemLandingOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum LandingDecision {
     /// The row is the one the download was for and says not on disk: the file is linked
-    /// at `place` as the whole copy of `downloaded`, marked with `onedrive_item_id`.
-    Link { place: ItemPlace, onedrive_item_id: OneDriveItemId, downloaded: ContentVersion },
+    /// at `place` as the whole copy of `downloaded`, marked with `cloud_item_id`.
+    Link { place: ItemPlace, cloud_item_id: CloudItemId, downloaded: ContentVersion },
     /// The row says that very content is on disk already: nothing is to do, and whoever
     /// waited has what it asked for.
     AlreadyOnDisk { place: ItemPlace },
@@ -127,7 +127,7 @@ pub(super) enum LandingDecision {
 /// after it; anyone else's the local content alone.
 pub(super) fn decide_landing(condition: &LandingCondition, row: Option<&Item>) -> LandingDecision {
     let Some(row) = row.filter(|row| row.kind == ItemKind::File) else { return LandingDecision::RowsChanged };
-    let (Some(local), Some(onedrive_item)) = (&row.local, &row.onedrive_item) else { return LandingDecision::RowsChanged };
+    let (Some(local), Some(cloud_item)) = (&row.local, &row.cloud_item) else { return LandingDecision::RowsChanged };
     let (Some(place), Some(content)) = (&local.place, &local.content) else { return LandingDecision::RowsChanged };
     let is_asked_row = match condition {
         LandingCondition::ContentUnchanged { downloaded, .. } => content == downloaded,
@@ -135,7 +135,7 @@ pub(super) fn decide_landing(condition: &LandingCondition, row: Option<&Item>) -
     };
     match (is_asked_row, row.content_presence, condition) {
         (false, _, _) => LandingDecision::RowsChanged,
-        (true, ContentPresence::NotOnDisk, _) => LandingDecision::Link { place: place.clone(), onedrive_item_id: onedrive_item.item_id.clone(), downloaded: content.clone() },
+        (true, ContentPresence::NotOnDisk, _) => LandingDecision::Link { place: place.clone(), cloud_item_id: cloud_item.item_id.clone(), downloaded: content.clone() },
         (true, ContentPresence::OnDisk, LandingCondition::ContentUnchanged { .. }) => LandingDecision::AlreadyOnDisk { place: place.clone() },
         // A step planned from a copy on disk is no download: its commit refuses it.
         (true, ContentPresence::OnDisk, LandingCondition::VersionsUnchanged { .. }) => LandingDecision::RowsChanged,
@@ -239,14 +239,14 @@ impl ItemDownloadLanding {
             }
             let Some((path, marks)) = store.item_store().reader().find_path_with_marks(item)? else { return Ok(Err(ItemLandingOutcome::RowsChanged)) };
             Ok(match decision {
-                LandingDecision::Link { place, onedrive_item_id, downloaded } => Ok((PlaceChangeRecord::LinkFile { item, place: place.clone(), content: downloaded.clone() }, (place, onedrive_item_id, downloaded, path, marks))),
+                LandingDecision::Link { place, cloud_item_id, downloaded } => Ok((PlaceChangeRecord::LinkFile { item, place: place.clone(), content: downloaded.clone() }, (place, cloud_item_id, downloaded, path, marks))),
                 LandingDecision::AlreadyOnDisk { place } => Err(ItemLandingOutcome::Landed { place, path }),
                 LandingDecision::RowsChanged => Err(ItemLandingOutcome::RowsChanged),
             })
         });
-        let (recorded, (place, onedrive_item_id, downloaded, path, marks)) = read.map_err(fail)??;
+        let (recorded, (place, cloud_item_id, downloaded, path, marks)) = read.map_err(fail)??;
         let linked = recorded.change_disk(|change| {
-            let marked = konedrive_fs::placeholder::set_mtime(file, to_content_time(&downloaded)).and_then(|()| write_whole_copy_marks(file, onedrive_item_id.as_str(), &downloaded));
+            let marked = konedrive_fs::placeholder::set_mtime(file, to_content_time(&downloaded)).and_then(|()| write_whole_copy_marks(file, cloud_item_id.as_str(), &downloaded));
             match marked {
                 Ok(()) => change.link_file(file, &path, &marks).map(|undo| ((), undo)),
                 Err(error) => Err(PlaceRefusal::Disk { errno: to_errno(&error), path: path.clone() }),

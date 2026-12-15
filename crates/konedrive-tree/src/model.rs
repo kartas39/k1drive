@@ -1,5 +1,5 @@
 //! What the tree holds: an item as `items` holds it — its ids, its versions, and the sync
-//! state they give —, an entry of OneDrive's delta, and the words the store keeps for a
+//! state they give —, an entry of the cloud's delta, and the words the store keeps for a
 //! kind, a placement and whether a content is on disk.
 
 use std::ffi::OsString;
@@ -159,15 +159,15 @@ impl Change {
     }
 }
 
-/// Whether OneDrive's item id is one the folder takes: an id that is empty, `.`, `..`,
+/// Whether the cloud's item id is one the folder takes: an id that is empty, `.`, `..`,
 /// or holds a `/` or a NUL could name something else, and the listing does not show its
 /// item (`SkipReason::Unsupported`).
 pub fn usable_id(id: &str) -> bool {
     !id.is_empty() && id != "." && id != ".." && !id.contains('/') && !id.contains('\0')
 }
 
-/// The id of a drive in OneDrive: an account's identity, and half of what names an item of
-/// OneDrive ([`OneDriveItemReference`]). Never empty: an account that has no drive yet has
+/// The id of a drive in the cloud: an account's identity, and half of what names an item of
+/// the cloud ([`CloudItemReference`]). Never empty: an account that has no drive yet has
 /// none (`Option<DriveId>`).
 ///
 /// Graph can vary the case of personal drives' hexadecimal ids. Only those are normalized
@@ -264,9 +264,9 @@ impl std::fmt::Display for LocalItemId {
 
 /// The id OneDrive has for an item within its drive, as Graph gave it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct OneDriveItemId(String);
+pub struct CloudItemId(String);
 
-impl OneDriveItemId {
+impl CloudItemId {
     pub fn new(text: impl Into<String>) -> Self {
         Self(text.into())
     }
@@ -279,9 +279,9 @@ impl OneDriveItemId {
 /// What names one item of OneDrive, as Graph's `itemReference` does: a drive and the item's
 /// id within it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct OneDriveItemReference {
+pub struct CloudItemReference {
     pub drive_id: DriveId,
-    pub item_id: OneDriveItemId,
+    pub item_id: CloudItemId,
 }
 
 /// The kind of an item, in the filesystem's words.
@@ -319,7 +319,7 @@ pub struct ItemPlace {
 }
 
 /// What tells one content of a file from another, with its size and its modification time
-/// (`mtime` in whole Unix seconds, `mtime_nsec` the rest of it: 0 for a time OneDrive gave).
+/// (`mtime` in whole Unix seconds, `mtime_nsec` the rest of it: 0 for a time the cloud gave).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ContentVersion {
     /// Told by what OneDrive gave or the client computed from the bytes: the QuickXorHash
@@ -392,27 +392,27 @@ impl ContentPresence {
     }
 }
 
-/// One item: a file or directory the folder shows or OneDrive has. A row of `items`.
+/// One item: a file or directory the folder shows or the cloud has. A row of `items`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     pub local_item_id: LocalItemId,
-    /// The binding: which item of OneDrive this is. No other item has the same.
-    pub onedrive_item: Option<OneDriveItemReference>,
+    /// The binding: which item of the cloud this is. No other item has the same.
+    pub cloud_item: Option<CloudItemReference>,
     /// A file or a directory: known when the row is made, and never changed. A file replaced
     /// by a directory is another item.
     pub kind: ItemKind,
     /// What the folder shows of the item; `None` when it does not show it.
     pub local: Option<ItemVersion>,
-    /// What OneDrive had of the item when it was last asked; `None` when OneDrive does not
+    /// What the cloud had of the item when it was last asked; `None` when the cloud does not
     /// have it, or the client was never told what it has. The root's has no place, and is
     /// there once the root is bound.
-    pub onedrive: Option<ItemVersion>,
+    pub cloud: Option<ItemVersion>,
     /// The eTag OneDrive gave with that version: what a request to OneDrive is guarded with.
-    pub onedrive_etag: Option<String>,
-    /// The MIME type OneDrive gives for the content of a file it has (`file.mimeType`), as a
+    pub cloud_item_tag: Option<String>,
+    /// The MIME type the cloud gives for the content of a file it has (`file.mimeType`), as a
     /// listing said it: what tells an image or a video, for a thumbnail. `None` for a
-    /// directory, for an item OneDrive does not have, and until a listing said it.
-    pub onedrive_mime: Option<String>,
+    /// directory, for an item the cloud does not have, and until a listing said it.
+    pub cloud_mime: Option<String>,
     /// The place the two sides last agreed on.
     pub synced_place: Option<ItemPlace>,
     /// The content the two sides last agreed on.
@@ -421,21 +421,21 @@ pub struct Item {
     /// The content a file had before its first writer opened it; held until the last writer
     /// closes.
     pub content_before_write: Option<ContentVersion>,
-    /// Whether the folder can show the item at all, as OneDrive's listing said of the item
+    /// Whether the folder can show the item at all, as the cloud's listing said of the item
     /// itself: an item below a directory that cannot be shown cannot be shown either, which
     /// [`ItemStore::find_folder_visibility`](crate::ItemStore::find_folder_visibility) asks. `Placed` for an
-    /// item OneDrive does not have.
+    /// item the cloud does not have.
     pub placement: Placement,
     /// The upload rules ignore the item's own name. Whether the item is left here is not
     /// stored: [`ItemStore::is_ignored`](crate::ItemStore::is_ignored) derives it.
     pub is_name_ignored: bool,
-    /// The count of confirmations at which OneDrive last confirmed something of the item to
+    /// The count of confirmations at which the cloud last confirmed something of the item to
     /// a step of the client; 0 when it never did. The stamp of the guard against an outdated
     /// listing: what a listing fetched before that count says of the item may be older than
     /// what was confirmed.
     pub confirmed_at_count: u64,
     /// The owner's executable bit of a file, as a program set it through the mount (chmod,
-    /// or the mode a file was made with): the folder shows the file with it. OneDrive
+    /// or the mode a file was made with): the folder shows the file with it. The cloud
     /// keeps no modes, so it is this computer's alone and no part of any version: it stays
     /// with the item through a rename and a move, and no step sends it. Never set for a
     /// directory. Read with the row; written by
@@ -452,33 +452,33 @@ pub struct Item {
     pub unsent_since: Option<u64>,
 }
 
-/// Whether the folder can show an item as OneDrive has it
+/// Whether the folder can show an item as the cloud has it
 /// ([`ItemStore::find_folder_visibility`](crate::ItemStore::find_folder_visibility)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FolderVisibility {
-    /// Its own placement says so, and that of every directory above it in OneDrive, up to
+    /// Its own placement says so, and that of every directory above it in the cloud, up to
     /// the root.
     CanBeShown,
     /// Its own placement, or that of a directory above it, says no: so it stays until
-    /// OneDrive says otherwise of that item or directory.
+    /// the cloud says otherwise of that item or directory.
     CannotBeShown,
     /// A directory above it was never listed, or the rows above it do not end at the root:
     /// a listing that has not ended, or has not said it yet, will say.
     NotKnownYet,
-    /// OneDrive does not have the item, by its row.
-    NotInOneDrive,
+    /// The cloud does not have the item, by its row.
+    NotInCloud,
 }
 
-/// How a file the folder shows stands between OneDrive and this computer.
+/// How a file the folder shows stands between the cloud and this computer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FileSyncState {
-    /// Made here; OneDrive has no item for it.
+    /// Made here; the cloud has no item for it.
     LocalOnly,
-    /// In OneDrive, and its content is not on disk.
+    /// In the cloud, and its content is not on disk.
     RemoteOnly,
-    /// In OneDrive, and its content here is not the one the two sides last agreed on.
+    /// In the cloud, and its content here is not the one the two sides last agreed on.
     ModifiedHere,
-    /// In OneDrive, on disk, and the same on both sides.
+    /// In the cloud, on disk, and the same on both sides.
     Synced,
 }
 
@@ -488,7 +488,7 @@ impl Item {
     /// `None` for an item the folder does not show as a file.
     pub fn file_sync_state(&self) -> Option<FileSyncState> {
         let local = self.local.as_ref().filter(|_| self.kind == ItemKind::File)?;
-        Some(if self.onedrive_item.is_none() {
+        Some(if self.cloud_item.is_none() {
             FileSyncState::LocalOnly
         } else if self.content_presence == ContentPresence::NotOnDisk {
             FileSyncState::RemoteOnly
@@ -508,7 +508,7 @@ pub enum LocalVersionChange {
     /// `is_name_ignored` is what the upload rules say of its name.
     /// `replaced` is the write operation's statement that the file is made where that file
     /// was removed here, whose removal is not sent yet: the made file takes over its
-    /// binding, and OneDrive sees one item whose content changed. The store checks the
+    /// binding, and the cloud sees one item whose content changed. The store checks the
     /// statement and finds no such item by itself.
     Made { kind: ItemKind, place: ItemPlace, content: Option<ContentVersion>, is_name_ignored: bool, replaced: Option<LocalItemId> },
     /// `item` was renamed or moved to `place`, where nothing is. `is_name_ignored` is what

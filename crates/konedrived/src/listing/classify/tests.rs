@@ -75,13 +75,13 @@ mod listed_into_items {
     //! with the delta link; nothing is staged in between.
 
     use konedrive_graph::drive::{DeltaFrom, DeltaNext};
-    use konedrive_tree::{Change, ContentVersion, DriveId, FolderVisibility, ItemKind, ListedChangeOutcome, ListingLink, ListingUnderWay, OneDriveItemId, OneDriveItemReference, TreeStore};
+    use konedrive_tree::{Change, ContentVersion, DriveId, FolderVisibility, ItemKind, ListedChangeOutcome, ListingLink, ListingUnderWay, CloudItemId, CloudItemReference, TreeStore};
 
     use super::classify;
     use crate::fake_onedrive::{FakeGraph, FakeItem, ROOT};
 
-    fn reference(id: &str) -> OneDriveItemReference {
-        OneDriveItemReference { drive_id: DriveId::new("D").unwrap(), item_id: OneDriveItemId::new(id) }
+    fn reference(id: &str) -> CloudItemReference {
+        CloudItemReference { drive_id: DriveId::new("D").unwrap(), item_id: CloudItemId::new(id) }
     }
 
     fn folder(id: &str, parent: &str, name: &str) -> FakeItem {
@@ -117,20 +117,20 @@ mod listed_into_items {
         for id in ids {
             let fake = graph.with(|cloud| cloud.item(id).cloned()).unwrap_or_else(|| panic!("the fake has no item {id}"));
             let row = store.item_store().find_bound_item(&reference(id)).unwrap().unwrap_or_else(|| panic!("the item {id} has no row"));
-            let onedrive = row.onedrive.clone().unwrap_or_else(|| panic!("the row of {id} has no OneDrive version"));
-            let place = onedrive.place.unwrap();
+            let cloud = row.cloud.clone().unwrap_or_else(|| panic!("the row of {id} has no OneDrive version"));
+            let place = cloud.place.unwrap();
             let directory = store.item_store().find_item(place.parent_local_item_id).unwrap().unwrap();
-            assert_eq!(directory.onedrive_item, Some(reference(fake.parent.as_deref().unwrap())), "the directory of {id}");
+            assert_eq!(directory.cloud_item, Some(reference(fake.parent.as_deref().unwrap())), "the directory of {id}");
             assert_eq!(place.name.to_str(), Some(fake.name.as_str()), "the name of {id}");
             assert_eq!(row.kind, if fake.folder { ItemKind::Directory } else { ItemKind::File }, "the kind of {id}");
             let content = (!fake.folder).then(|| ContentVersion::Hashed { size: fake.size, mtime: fake.mtime, mtime_nsec: 0, hash: fake.hash.clone(), ctag: Some(fake.ctag.clone()) });
-            assert_eq!(onedrive.content, content, "the content of {id}");
-            assert_eq!(row.onedrive_etag.as_deref(), Some(fake.etag.as_str()), "the eTag of {id}");
+            assert_eq!(cloud.content, content, "the content of {id}");
+            assert_eq!(row.cloud_item_tag.as_deref(), Some(fake.etag.as_str()), "the eTag of {id}");
             assert_eq!(store.item_store().find_folder_visibility(row.local_item_id).unwrap(), FolderVisibility::CanBeShown, "{id}");
         }
         // Nothing is agreed on yet, so every item OneDrive has is one that it changed.
-        let listed = store.item_store().list_changed_in_onedrive(None, 1000).unwrap();
-        let mut listed: Vec<String> = listed.into_iter().filter(|item| item.onedrive.is_some()).map(|item| item.onedrive_item.unwrap().item_id.as_str().to_owned()).collect();
+        let listed = store.item_store().list_changed_in_cloud(None, 1000).unwrap();
+        let mut listed: Vec<String> = listed.into_iter().filter(|item| item.cloud.is_some()).map(|item| item.cloud_item.unwrap().item_id.as_str().to_owned()).collect();
         listed.sort();
         let mut expected: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
         expected.sort();

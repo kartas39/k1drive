@@ -1,6 +1,6 @@
 //! A large pinned download in parallel parts (`docs/design/mount.md` §5.3).
 //!
-//! One stream from OneDrive does not fill a fast link, so a large pinned file is cut into
+//! One stream from the cloud does not fill a fast link, so a large pinned file is cut into
 //! pieces of [`PIECE`] bytes (the last one shorter). Each stream downloads one piece at a time
 //! with a bounded range, writes it at its offset, and takes the next piece not yet taken, in
 //! file order.

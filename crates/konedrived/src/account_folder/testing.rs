@@ -24,7 +24,7 @@ use konedrive_graph::drive::DriveClient;
 use tokio::sync::watch;
 
 use super::registry::Registry;
-use super::wiring::{self, OneDrive, Persist, SyncPaths, Wiring};
+use super::wiring::{self, Cloud, Persist, SyncPaths, Wiring};
 use super::SyncService;
 use crate::account::quota::Quota;
 use crate::account::state::{AccountSnapshot, SignInState, StateHandle};
@@ -175,7 +175,7 @@ impl Sources {
 }
 
 impl wiring::Sources for Sources {
-    fn onedrive(&self, drive: &DriveClient) -> Arc<dyn ContentSource> {
+    fn cloud(&self, drive: &DriveClient) -> Arc<dyn ContentSource> {
         assert!(!self.broken.load(Ordering::SeqCst), "broken on purpose");
         Arc::new(Replaceable { real: Arc::new(GraphSource::new(drive.clone())), instead: Arc::clone(&self.instead) })
     }
@@ -245,7 +245,7 @@ pub struct Builder {
     registry: Option<Arc<Registry>>,
     account: Option<StateHandle>,
     persist: Option<Persist>,
-    onedrive: Option<OneDrive>,
+    cloud: Option<Cloud>,
     baloo: Option<Baloo>,
     schedule: Option<Schedule>,
     clock: Option<Arc<ManualClock>>,
@@ -272,8 +272,8 @@ impl Builder {
     }
 
     /// A folder registered while signed in shows `drive`.
-    pub fn onedrive(mut self, drive: DriveClient, paths: SyncPaths) -> Self {
-        self.onedrive = Some(OneDrive { drive, paths });
+    pub fn cloud(mut self, drive: DriveClient, paths: SyncPaths) -> Self {
+        self.cloud = Some(Cloud { drive, paths });
         self
     }
 
@@ -309,7 +309,7 @@ impl Builder {
         };
         let sources = Arc::new(Sources::default());
         let mut wiring = Wiring {
-            onedrive: self.onedrive,
+            cloud: self.cloud,
             sources: Arc::clone(&sources) as Arc<dyn wiring::Sources>,
             ..Wiring::new(Arc::clone(&registry), Arc::clone(&account) as Arc<dyn FolderAccount>, persist.clone())
         };

@@ -121,11 +121,11 @@ fn entries_bound_by_their_marks_ask_the_store_for_a_full_listing_and_nothing_els
 }
 
 #[test]
-fn a_quota_read_at_the_start_says_whether_onedrive_is_full_before_the_first_plan() {
+fn a_quota_read_at_the_start_says_whether_cloud_is_full_before_the_first_plan() {
     let fixture = ItemFixture::new();
     fixture.runtime().block_on(async {
         let graph = fixture.start_fake_onedrive().await;
-        let space = OneDriveSpace::new(Quota::detached());
+        let space = CloudSpace::new(Quota::detached());
 
         graph.with(|cloud| cloud.free = Some(64 << 20));
         read_quota_before_first_plan(&graph.client(), &space, &fixture.store, 100).await;
@@ -182,7 +182,7 @@ fn the_sessions_of_a_store_of_todays_version_and_of_no_store_are_not_cancelled()
 }
 
 #[test]
-fn a_onedrive_that_does_not_answer_holds_the_start_for_the_one_bound_and_no_longer() {
+fn a_cloud_that_does_not_answer_holds_the_start_for_the_one_bound_and_no_longer() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("tree.db");
     block_on_paused_clock(async {

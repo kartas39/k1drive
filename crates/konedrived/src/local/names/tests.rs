@@ -3,7 +3,7 @@ use std::os::unix::ffi::OsStrExt;
 use super::*;
 
 #[test]
-fn names_onedrive_refuses_are_found_and_others_pass() {
+fn names_cloud_refuses_are_found_and_others_pass() {
     let cases = [
         ("a:b.txt", Some(Refused::Characters)),
         ("what?", Some(Refused::Characters)),

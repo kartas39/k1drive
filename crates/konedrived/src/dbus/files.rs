@@ -116,8 +116,8 @@ impl Files {
         ])
     }
 
-    /// The address of the page OneDrive's web interface has for the file or folder at
-    /// `path`; of the drive's root for an account's folder itself. Asks OneDrive, and
+    /// The address of the page the cloud's web interface has for the file or folder at
+    /// `path`; of the drive's root for an account's folder itself. Asks the cloud, and
     /// changes nothing.
     #[zbus(out_args("url"))]
     async fn web_url(&self, path: &str) -> Result<String, Fault> {
@@ -129,7 +129,7 @@ impl Files {
     }
 
     /// The revisions OneDrive keeps of the file at `path`, newest first, and the file's eTag
-    /// now, which `RestoreRevision` names. Asks OneDrive, and changes nothing.
+    /// now, which `RestoreRevision` names. Asks the cloud, and changes nothing.
     #[zbus(out_args("etag", "revisions"))]
     async fn revisions(&self, path: &str) -> Result<(String, Vec<FileRevision>), Fault> {
         let account = self.manager.route(Path::new(path)).await.ok_or_else(|| outside(path))?;
@@ -137,7 +137,7 @@ impl Files {
         Ok((etag, revisions.into_iter().map(revision_row).collect()))
     }
 
-    /// Makes revision `revision_id` the current content of the file at `path` in OneDrive,
+    /// Makes revision `revision_id` the current content of the file at `path` in the cloud,
     /// while the file there is still what `etag` says.
     async fn restore_revision(&self, path: &str, etag: &str, revision_id: &str) -> Result<(), Fault> {
         let account = self.manager.route(Path::new(path)).await.ok_or_else(|| outside(path))?;
@@ -145,7 +145,7 @@ impl Files {
     }
 }
 
-/// A revision as the bus carries it: a time OneDrive did not say is 0, a name empty, a size -1.
+/// A revision as the bus carries it: a time the cloud did not say is 0, a name empty, a size -1.
 fn revision_row(revision: konedrive_graph::drive::FileRevision) -> FileRevision {
     FileRevision {
         id: revision.id,

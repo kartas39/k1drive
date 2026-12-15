@@ -170,7 +170,7 @@ async fn run_cycles(cycle: Arc<ListingCycle>, schedule: Schedule, running: Arc<R
     // False once the sender is gone: `changed` would then answer at once, for good.
     let mut is_up_open = true;
     loop {
-        // Paused, or held: OneDrive is not asked until that ends or a refresh nudges.
+        // Paused, or held: the cloud is not asked until that ends or a refresh nudges.
         if let Some(stop) = running.stop() {
             let clock = running.clock();
             let pause_wait = decide_pause_wait(stop, clock.now());
@@ -224,7 +224,7 @@ pub(crate) struct Schedule {
     /// the ordinary interval.
     pub(crate) retry: Vec<Duration>,
     /// The interval while the notification socket is up (`live`): the poll is only the safety
-    /// net for an event OneDrive never sent.
+    /// net for an event the cloud never sent.
     pub(crate) live_interval: Duration,
     /// The live task's waits; `None` runs none, and the poll alone brings changes (the tests
     /// that do not ask for it).

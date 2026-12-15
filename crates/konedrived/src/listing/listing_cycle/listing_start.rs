@@ -1,4 +1,4 @@
-//! How a listing cycle begins, and what a page OneDrive refuses leads to: the two
+//! How a listing cycle begins, and what a page the cloud refuses leads to: the two
 //! decisions of a cycle, as functions of what the store and Graph said.
 //!
 //! **State owned:** none.
@@ -39,7 +39,7 @@ pub(crate) enum ListingStart {
 /// (`ItemReader::find_listing_under_way`), the delta link and whether a full listing was
 /// asked for (`ItemReader::is_full_listing_requested`). Pure.
 ///
-/// **One listing id names one enumeration of OneDrive.** A full listing marks the rows
+/// **One listing id names one enumeration of the cloud.** A full listing marks the rows
 /// its pages name with its id, and its end takes every row that does not carry it: a mark
 /// must come from the enumeration whose end sweeps. So a request from the start
 /// (`DeltaFrom::Start`), which is a new enumeration, is always a new listing
@@ -50,7 +50,7 @@ pub(crate) enum ListingStart {
 /// no delta link while one is. One with **no** next link is given up for a new one. "No
 /// link written" is not "no page written": a first page that left an item to be read again
 /// wrote its other rows, marked, and no link; asked again from the start under the same
-/// id, the end would spare an item that page named and OneDrive removed since.
+/// id, the end would spare an item that page named and the cloud removed since.
 ///
 /// **What going on from a kept next link relies on.** The same may be so of a later page:
 /// some of its rows written and marked, its link not, and the page asked a second time
@@ -84,7 +84,7 @@ pub(crate) enum PageLinkOrigin {
     GivenInThisCycle,
 }
 
-/// Whether this cycle may still begin a full listing because OneDrive refused a link: it
+/// Whether this cycle may still begin a full listing because the cloud refused a link: it
 /// does so once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FullListingAllowance {
@@ -106,7 +106,7 @@ pub(crate) enum AfterPageRefusal {
 
 /// What `error` leads to. Pure: 410 (`ResyncRequired`, `ResyncUpload`) begins a full
 /// listing, whatever link it answers; so does the next link the store kept of a stopped
-/// full listing that OneDrive will not go on with. A delta
+/// full listing that the cloud will not go on with. A delta
 /// link refused otherwise fails the cycle: the link is
 /// kept, and a whole drive is not listed again for one refused request. A link this
 /// cycle was given and anything else fail the cycle too. And a full listing is begun for

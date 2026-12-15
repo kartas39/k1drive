@@ -1,4 +1,4 @@
-//! A store with items of OneDrive that the folder shows, built as the daemon builds one: a
+//! A store with items of the cloud that the folder shows, built as the daemon builds one: a
 //! listing names the item, the step that shows it commits. What the tests of the readers
 //! and of the mount's own writers start from.
 
@@ -28,7 +28,7 @@ pub(crate) fn store_in_file_with_listed_root(path: &Path) -> TreeStore {
     store
 }
 
-/// The row of the item of OneDrive `item_id`.
+/// The row of the item of the cloud `item_id`.
 pub(crate) fn bound(store: &mut TreeStore, item_id: &str) -> Item {
     store.item_store().find_bound_item(&reference(item_id)).unwrap().unwrap_or_else(|| panic!("the item of OneDrive {item_id} has no row"))
 }
@@ -37,7 +37,7 @@ pub(crate) fn row(store: &mut TreeStore, id: LocalItemId) -> Item {
     store.item_store().find_item(id).unwrap().unwrap_or_else(|| panic!("item {id} has no row"))
 }
 
-/// The folder shows the item of OneDrive `item_id`, which a listing named: the commit of
+/// The folder shows the item of the cloud `item_id`, which a listing named: the commit of
 /// the step that shows it.
 pub(crate) fn show(store: &mut TreeStore, item_id: &str) -> LocalItemId {
     let listed = bound(store, item_id);

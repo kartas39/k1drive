@@ -29,7 +29,7 @@ async fn read_whole(fetched: Fetched) -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn the_size_of_an_answer_is_the_one_onedrive_said_and_none_when_it_said_none() {
+async fn the_size_of_an_answer_is_the_one_cloud_said_and_none_when_it_said_none() {
     // The metadata says a size: that one.
     let (_server, source) = serve(json!({"file": {}, "size": 5, "cTag": "c1"}), b"bytes").await;
     let fetched = source.fetch("A1", 0, None).await.ok().expect("the item is answered");

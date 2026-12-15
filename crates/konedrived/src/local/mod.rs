@@ -1,4 +1,4 @@
-//! The names of a folder that stay local ([`ignore`]) and the ones OneDrive refuses
+//! The names of a folder that stay local ([`ignore`]) and the ones the cloud refuses
 //! ([`names`]).
 
 mod ignore;

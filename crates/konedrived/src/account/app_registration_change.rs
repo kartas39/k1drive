@@ -226,12 +226,12 @@ impl AccountService {
 
 /// Why a change of registration whose sign-in reached `drive` is refused, if it is: the
 /// drive must be the one recorded for the account. Another organization or another Microsoft
-/// account is another OneDrive, which a change never makes of an account.
+/// account is another cloud, which a change never makes of an account.
 fn registration_change_refusal(config: &Config, id: &AccountId, drive: &DriveId, who: &str) -> Option<AppRegistrationFailure> {
     let Some(mine) = config.account(id) else { return Some(AppRegistrationFailure::Removed) };
     match &mine.drive_id {
         None => Some(AppRegistrationFailure::DriveNotKnown),
-        Some(recorded) if recorded != drive => Some(AppRegistrationFailure::OtherOneDrive { who: who.to_owned() }),
+        Some(recorded) if recorded != drive => Some(AppRegistrationFailure::OtherCloud { who: who.to_owned() }),
         Some(_) => None,
     }
 }

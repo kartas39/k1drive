@@ -1,16 +1,16 @@
-//! OneDrive in these tests: the items it has, by their ids, and what changes them — another
+//! The cloud in these tests: the items it has, by their ids, and what changes them — another
 //! client, and the requests of this client.
 
 use std::collections::BTreeMap;
 
 use crate::item_store::tests::listed_drive::reference;
 use crate::model::{Change, ContentVersion, Item, ItemKind, Kind, LocalItemId, Placement, Row};
-use crate::{ConfirmedItem, FoldedName, ItemVersions, OneDriveStep};
+use crate::{ConfirmedItem, FoldedName, ItemVersions, CloudStep};
 
 /// The id of the drive's root in these tests.
 pub(crate) const ROOT_ID: &str = "R";
 
-/// An item as OneDrive has it: where, and a file's content as `(size, mtime)`.
+/// An item as the cloud has it: where, and a file's content as `(size, mtime)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DriveItem {
     pub(crate) parent: String,
@@ -32,7 +32,7 @@ impl DriveItem {
     }
 }
 
-/// What OneDrive answered a request of this client.
+/// What the cloud answered a request of this client.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RequestOutcome {
     /// It did what was asked: the item as it has it now, or nothing for a removal.
@@ -44,30 +44,30 @@ pub(crate) enum RequestOutcome {
     Refused,
 }
 
-/// What OneDrive has, and the changes made there: by another client, each keeping
+/// What the cloud has, and the changes made there: by another client, each keeping
 /// OneDrive's own rules (one item per name in a directory, as OneDrive compares names; no
 /// directory in itself), and by the requests of this client ([`request`](Self::request)).
 /// Each is said by the listing that follows. Read off the rows before every listing, it is
-/// what the rows say OneDrive has; kept from one listing to the next, it is a state of its
+/// what the rows say the cloud has; kept from one listing to the next, it is a state of its
 /// own, which the rows follow only by a commit or a listing.
-pub(crate) struct OneDriveChanges {
+pub(crate) struct CloudChanges {
     pub(crate) items: BTreeMap<String, DriveItem>,
     pub(crate) listed: Vec<Change>,
     etag_count: u64,
 }
 
-impl OneDriveChanges {
+impl CloudChanges {
     /// What the rows say OneDrive has. `etag_count`: a number no eTag was made of yet.
     pub(crate) fn of(rows: &[Item], etag_count: u64) -> Self {
-        let item_id = |row: &Item| row.onedrive_item.as_ref().map(|reference| reference.item_id.as_str().to_owned());
+        let item_id = |row: &Item| row.cloud_item.as_ref().map(|reference| reference.item_id.as_str().to_owned());
         let id_of: BTreeMap<LocalItemId, String> = rows.iter().filter_map(|row| Some((row.local_item_id, item_id(row)?))).collect();
         let mut items = BTreeMap::new();
         for row in rows {
-            let (Some(id), Some(onedrive)) = (item_id(row), &row.onedrive) else { continue };
-            let Some(place) = &onedrive.place else { continue };
-            let content = onedrive.content.as_ref().map(|content| (content.size(), content.mtime().0));
+            let (Some(id), Some(cloud)) = (item_id(row), &row.cloud) else { continue };
+            let Some(place) = &cloud.place else { continue };
+            let content = cloud.content.as_ref().map(|content| (content.size(), content.mtime().0));
             let kind = if row.kind == ItemKind::File { Kind::File } else { Kind::Folder };
-            let etag = row.onedrive_etag.clone().unwrap_or_default();
+            let etag = row.cloud_item_tag.clone().unwrap_or_default();
             items.insert(id, DriveItem { parent: id_of[&place.parent_local_item_id].clone(), name: place.name.to_string_lossy().into_owned(), kind, content, is_placed: row.placement == Placement::Placed, etag, sent_content: None });
         }
         Self { items, listed: Vec::new(), etag_count }
@@ -92,7 +92,7 @@ impl OneDriveChanges {
         !self.items.iter().any(|(other, item)| other != id && item.parent == parent && FoldedName::of(item.name.as_ref()) == folded)
     }
 
-    /// `id` is `item` from now on, where OneDrive's rules let it be; whether it is.
+    /// `id` is `item` from now on, where the cloud's rules let it be; whether it is.
     pub(crate) fn put(&mut self, id: &str, item: DriveItem) -> bool {
         let is_in_directory = item.parent == ROOT_ID || self.items.get(&item.parent).is_some_and(|parent| parent.kind == Kind::Folder);
         if !is_in_directory || !self.is_name_free(id, &item.parent, &item.name) || self.is_in(&item.parent, id) {
@@ -107,7 +107,7 @@ impl OneDriveChanges {
 
     /// The content of the item a request was answered with is not told as the one this
     /// client sent any more: the client may come to know it by a listing, before the
-    /// answer or without it, and then reads it as any content OneDrive has.
+    /// answer or without it, and then reads it as any content the cloud has.
     pub(crate) fn forget_what_was_sent(&mut self, answer: &RequestOutcome) {
         if let RequestOutcome::Confirmed(Some(confirmed)) = answer {
             if let Some(item) = self.items.get_mut(confirmed.item.item_id.as_str()) {
@@ -129,7 +129,7 @@ impl OneDriveChanges {
         true
     }
 
-    /// `id` goes, with all OneDrive has in it; the listing names the item alone.
+    /// `id` goes, with all the cloud has in it; the listing names the item alone.
     pub(crate) fn remove(&mut self, id: &str) {
         let below: Vec<String> = self.items.keys().filter(|other| self.is_in(other, id)).cloned().collect();
         for gone in below {
@@ -138,15 +138,15 @@ impl OneDriveChanges {
         self.listed.push(Change::Delete(id.to_owned()));
     }
 
-    /// The other client makes `change`, which it was to make before, in OneDrive as it is
-    /// now, where OneDrive's rules still let it: what a later page of a listing says after
+    /// The other client makes `change`, which it was to make before, in the cloud as it is
+    /// now, where the cloud's rules still let it: what a later page of a listing says after
     /// the steps of this client ran in between.
     pub(crate) fn make_again(&mut self, change: &Change) {
         match change {
             Change::Upsert(row) => {
                 let content = (row.kind == Kind::File).then_some((row.size, row.mtime));
                 let item = DriveItem { is_placed: row.placement == Placement::Placed, ..DriveItem::new(&row.parent_id.clone().unwrap_or_default(), &row.name, row.kind, content) };
-                // Where OneDrive's rules do not let it be so any more, the other client
+                // Where the cloud's rules do not let it be so any more, the other client
                 // gives it a name nothing has, in the root: it does not stay where an
                 // earlier page left it, which may be under another item's name.
                 self.etag_count += 1;
@@ -167,7 +167,7 @@ impl OneDriveChanges {
         self.listed.push(listed);
     }
 
-    /// `id` as OneDrive has it now, as a listing or a reading of the one item says it: gone,
+    /// `id` as the cloud has it now, as a listing or a reading of the one item says it: gone,
     /// when it has no such item.
     pub(crate) fn read(&self, id: &str) -> Change {
         let Some(item) = self.items.get(id) else { return Change::Delete(id.to_owned()) };
@@ -190,7 +190,7 @@ impl OneDriveChanges {
 
     /// What was changed since the listing before, as the page of a listing fetched now
     /// says it: each item that changed once, as it is now — one that changed and then went
-    /// with a directory above it is named gone, as a delta of OneDrive names it; one that
+    /// with a directory above it is named gone, as a delta of the cloud names it; one that
     /// went with a directory and did not change before is not named.
     pub(crate) fn fetch_changes(&mut self) -> Vec<Change> {
         let mut changed: Vec<String> = Vec::new();
@@ -202,7 +202,7 @@ impl OneDriveChanges {
         changed.iter().rev().map(|id| self.read(id)).collect()
     }
 
-    /// The item `id` as OneDrive answers a request about it.
+    /// The item `id` as the cloud answers a request about it.
     fn confirm(&self, id: &str) -> Option<ConfirmedItem> {
         let item = self.items.get(id)?;
         let content = item.content.map(|(size, mtime)| ContentVersion::Hashed { size, mtime, mtime_nsec: 0, hash: Some(format!("h{size}-{mtime}")), ctag: Some(format!("c-h{size}-{mtime}")) });
@@ -210,14 +210,14 @@ impl OneDriveChanges {
     }
 
     /// One request of this client, as OneDrive takes it: guarded by the eTag the step
-    /// carries where the step says so, refused where OneDrive's rules refuse it, and done
+    /// carries where the step says so, refused where the cloud's rules refuse it, and done
     /// otherwise, whatever becomes of its answer. The removal of a directory is unguarded
     /// and takes all that is in it; an item that is gone already is a removal confirmed.
-    pub(crate) fn request(&mut self, step: &OneDriveStep) -> RequestOutcome {
+    pub(crate) fn request(&mut self, step: &CloudStep) -> RequestOutcome {
         let versions = step.item();
         let content_of = |versions: &ItemVersions| versions.local.as_ref().and_then(|local| local.content.as_ref()).map(|content| (content.size(), content.mtime().0));
         let is_directory = |drive: &Self, id: &str| id == ROOT_ID || drive.items.get(id).is_some_and(|item| item.kind == Kind::Folder);
-        if let OneDriveStep::MakeDirectory { parent, name, .. } | OneDriveStep::SendNewFile { parent, name, .. } = step {
+        if let CloudStep::MakeDirectory { parent, name, .. } | CloudStep::SendNewFile { parent, name, .. } = step {
             let (parent, name) = (parent.item_id.as_str(), name.to_string_lossy().into_owned());
             if !is_directory(self, parent) {
                 return RequestOutcome::Refused;
@@ -232,22 +232,22 @@ impl OneDriveChanges {
             self.change(&id);
             return RequestOutcome::Confirmed(self.confirm(&id));
         }
-        let Some(id) = versions.onedrive_item.as_ref().map(|item| item.item_id.as_str().to_owned()) else { return RequestOutcome::Refused };
+        let Some(id) = versions.cloud_item.as_ref().map(|item| item.item_id.as_str().to_owned()) else { return RequestOutcome::Refused };
         let Some(item) = self.items.get(&id).cloned() else {
-            let is_removal = matches!(step, OneDriveStep::SendFileRemoval { .. } | OneDriveStep::SendDirectoryRemoval { .. });
+            let is_removal = matches!(step, CloudStep::SendFileRemoval { .. } | CloudStep::SendDirectoryRemoval { .. });
             return if is_removal { RequestOutcome::Confirmed(None) } else { RequestOutcome::Refused };
         };
-        let is_changed = versions.onedrive_etag.as_deref() != Some(item.etag.as_str());
+        let is_changed = versions.cloud_item_tag.as_deref() != Some(item.etag.as_str());
         match step {
-            OneDriveStep::SendDirectoryRemoval { .. } => self.remove(&id),
+            CloudStep::SendDirectoryRemoval { .. } => self.remove(&id),
             _ if is_changed => return RequestOutcome::Refused,
-            OneDriveStep::SendFileRemoval { .. } => self.remove(&id),
-            OneDriveStep::SendContent { .. } => {
+            CloudStep::SendFileRemoval { .. } => self.remove(&id),
+            CloudStep::SendContent { .. } => {
                 let content = content_of(versions);
                 self.items.insert(id.clone(), DriveItem { content, sent_content: content, ..item });
                 self.change(&id);
             }
-            OneDriveStep::SendMove { parent, name, .. } => {
+            CloudStep::SendMove { parent, name, .. } => {
                 let (parent, name) = (parent.item_id.as_str(), name.to_string_lossy().into_owned());
                 if !is_directory(self, parent) || self.is_in(parent, &id) {
                     return RequestOutcome::Refused;
@@ -258,7 +258,7 @@ impl OneDriveChanges {
                 self.items.insert(id.clone(), DriveItem { parent: parent.to_owned(), name, ..item });
                 self.change(&id);
             }
-            OneDriveStep::MakeDirectory { .. } | OneDriveStep::SendNewFile { .. } => unreachable!("answered above"),
+            CloudStep::MakeDirectory { .. } | CloudStep::SendNewFile { .. } => unreachable!("answered above"),
         }
         RequestOutcome::Confirmed(self.confirm(&id))
     }

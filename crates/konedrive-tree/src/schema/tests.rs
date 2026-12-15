@@ -9,12 +9,12 @@ fn a_store_of_a_version_with_no_step_is_rebuilt_once() {
     for version in ["1", "99"] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("tree.sqlite");
-        TreeStore::open(&path).unwrap().set_meta("delta_link", Some("link-1")).unwrap();
+        TreeStore::open(&path).unwrap().set_meta("change_cursor", Some("link-1")).unwrap();
         Connection::open(&path).unwrap().execute("UPDATE meta SET value = ?1 WHERE key = 'schema_version'", [version]).unwrap();
         let store = TreeStore::open(&path).unwrap();
         assert_eq!(store.delta_link().unwrap(), None, "version {version}: the next cycle lists in full");
         assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
-        store.set_meta("delta_link", Some("link-2")).unwrap();
+        store.set_meta("change_cursor", Some("link-2")).unwrap();
         drop(store);
         assert_eq!(TreeStore::open(&path).unwrap().delta_link().unwrap().as_deref(), Some("link-2"), "version {version}: rebuilt once, then kept");
     }

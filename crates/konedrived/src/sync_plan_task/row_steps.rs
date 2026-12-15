@@ -31,7 +31,7 @@ pub(crate) struct RowSteps {
     tree_lock: Arc<tokio::sync::Mutex<()>>,
     content_files: Arc<ItemContentFiles>,
     /// The account's list of ignored names: `GiveUpBinding`'s commit asks whether the
-    /// item's name is ignored, now that nothing of OneDrive's keeps it from being left
+    /// item's name is ignored, now that nothing of the cloud's keeps it from being left
     /// here.
     ignore: SharedIgnore,
     /// Told when a step's commit begins: from then on a stop does not abort the step.
@@ -96,7 +96,7 @@ impl RowSteps {
     pub(crate) async fn run(&self, step: RowStep) -> StepOutcome {
         match step {
             RowStep::GiveUpBinding { item } => self.run_give_up_binding(&item).await,
-            RowStep::MergeItems { local, onedrive } => self.run_merge_items(&local, &onedrive).await,
+            RowStep::MergeItems { local, cloud } => self.run_merge_items(&local, &cloud).await,
             RowStep::AgreeOnRemoval { item } => self.run_agree_on_removal(&item).await,
             RowStep::ForgetSyncedVersion { item } => self.run_forget_synced_version(&item).await,
             RowStep::HashLocalContent { item } => self.run_hash_local_content(&item).await,
@@ -106,8 +106,8 @@ impl RowSteps {
     }
 
     /// `GiveUpBinding`: `commit_give_up_binding(item, is_name_ignored)` under the tree
-    /// lock; then the OneDrive marks taken off what the item has on disk
-    /// (`ItemContentFiles::remove_onedrive_marks`). The upload session the item had
+    /// lock; then the cloud marks taken off what the item has on disk
+    /// (`ItemContentFiles::remove_cloud_marks`). The upload session the item had
     /// is abandoned by the store, with the binding.
     async fn run_give_up_binding(&self, item: &ItemVersions) -> StepOutcome {
         let name = item.local.as_ref().and_then(|local| local.place.as_ref()).map(|place| place.name.clone());
@@ -117,16 +117,16 @@ impl RowSteps {
             return outcome;
         }
         let content_files = Arc::clone(&self.content_files);
-        self.change_marks(item.local_item_id, move |item| content_files.remove_onedrive_marks(item)).await;
+        self.change_marks(item.local_item_id, move |item| content_files.remove_cloud_marks(item)).await;
         StepOutcome::Written { events: Vec::new() }
     }
 
     /// `MergeItems`: `commit_merge_items(local, onedrive)`; then what the item has on disk
     /// marked as the whole copy of what the two sides agree on
     /// (`ItemContentFiles::mark_agreed_content`; `docs/design/sync.md` §4).
-    async fn run_merge_items(&self, local: &ItemVersions, onedrive: &ItemVersions) -> StepOutcome {
-        let (local_versions, onedrive_versions) = (local.clone(), onedrive.clone());
-        if let Err(outcome) = self.commit(local.local_item_id, move |items| items.commit_merge_items(&local_versions, &onedrive_versions)).await {
+    async fn run_merge_items(&self, local: &ItemVersions, cloud: &ItemVersions) -> StepOutcome {
+        let (local_versions, cloud_versions) = (local.clone(), cloud.clone());
+        if let Err(outcome) = self.commit(local.local_item_id, move |items| items.commit_merge_items(&local_versions, &cloud_versions)).await {
             return outcome;
         }
         self.mark_agreed_content(local.local_item_id).await;

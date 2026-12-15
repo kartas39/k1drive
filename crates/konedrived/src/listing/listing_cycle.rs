@@ -1,13 +1,13 @@
-//! One cycle of OneDrive's delta listing written into the rows: the pages fetched from
+//! One cycle of the cloud's delta listing written into the rows: the pages fetched from
 //! Graph and given to the store page by page (`docs/design/sync.md` §5.1).
 //!
 //! **State owned:** the turn (one cycle at a time). Which listing is under way, the link
 //! to its next page, the delta link and the count the guard against an outdated listing
-//! compares with are the store's (`item_store::onedrive_versions`); a full listing asked
+//! compares with are the store's (`item_store::cloud_versions`); a full listing asked
 //! for is the store's too (`full_listing_request`). Nothing of a cycle is kept in memory
 //! between two cycles: a stop loses nothing.
 //!
-//! **Answers for:** the cycle writes OneDrive versions only, and takes no tree lock and
+//! **Answers for:** the cycle writes the cloud versions only, and takes no tree lock and
 //! no lease of the folder: a `mkdir` does not wait behind a listing
 //! (`docs/design/sync.md` §3) — and the guard against an outdated listing
 //! (`docs/design/sync.md` §5.3): a page is given with the count read when its fetch began; what the
@@ -21,7 +21,7 @@
 //!    [`decide_drive_check`] decides for);
 //! 2. how to begin is decided ([`decide_listing_start`]) and said to the store
 //!    (`begin_full_listing`, `begin_delta_listing`, or the full listing found under way
-//!    with the next link it kept). One listing id names one enumeration of OneDrive:
+//!    with the next link it kept). One listing id names one enumeration of the cloud:
 //!    what is asked from the start is always a listing begun anew;
 //! 3. per page: the count read (`ItemStore::confirmation_count`), the page fetched
 //!    (`DriveClient::delta`), classified (`folder::classify`), written
@@ -51,12 +51,12 @@
 // test: a_full_listing_asked_for_is_begun_though_the_store_has_a_delta_link
 // test: each_page_is_written_with_the_count_read_before_its_fetch
 // test: an_item_the_store_answers_is_outdated_is_read_again_and_given_with_the_same_link
-// test: an_outdated_item_that_is_gone_in_onedrive_is_given_back_as_gone
+// test: an_outdated_item_that_is_gone_in_cloud_is_given_back_as_gone
 // test: no_next_page_is_asked_before_the_link_was_written
 // test: a_410_begins_a_full_listing_in_the_same_cycle
-// test: a_resume_link_onedrive_refuses_begins_a_full_listing
-// test: a_delta_link_onedrive_refuses_fails_the_cycle_and_is_kept
-// test: a_next_link_of_this_cycle_that_onedrive_refuses_fails_the_cycle_and_is_resumed_from
+// test: a_resume_link_cloud_refuses_begins_a_full_listing
+// test: a_delta_link_cloud_refuses_fails_the_cycle_and_is_kept
+// test: a_next_link_of_this_cycle_that_cloud_refuses_fails_the_cycle_and_is_resumed_from
 // test: a_cycle_cancelled_between_two_pages_leaves_the_link_of_the_last_page_written
 // test: the_plan_is_woken_after_every_page_and_when_the_listing_ends
 // test: the_cycle_takes_no_tree_lock
@@ -75,7 +75,7 @@
 use std::sync::Arc;
 
 use konedrive_graph::drive::{DeltaFrom, DeltaNext, DriveClient, DriveError};
-use konedrive_tree::{Change, ListedChangeOutcome, ListedPageOutcome, ListingId, ListingKind, ListingLink, ListingUnderWay, OneDriveItemId, Store, TreeError};
+use konedrive_tree::{Change, ListedChangeOutcome, ListedPageOutcome, ListingId, ListingKind, ListingLink, ListingUnderWay, CloudItemId, Store, TreeError};
 use tokio_util::sync::CancellationToken;
 
 use crate::listing::classify::classify;
@@ -134,12 +134,12 @@ fn is_listing_given_up(listing: ListingId, under_way: Option<ListingId>) -> bool
     under_way != Some(listing)
 }
 
-/// `read`, what OneDrive answered the reading of the item `asked`, as a change of that
+/// `read`, what the cloud answered the reading of the item `asked`, as a change of that
 /// item: under the id that was asked, however the answer spells it. The store finds a
 /// row by its item id letter for letter, and answers again an item it was not given back:
 /// under another spelling the row asked for would stay unanswered, and a full listing
 /// that waits for it would not end. Pure.
-fn name_by_asked_id(read: Change, asked: &OneDriveItemId) -> Change {
+fn name_by_asked_id(read: Change, asked: &CloudItemId) -> Change {
     let name = |mut row: konedrive_tree::Row| {
         row.id = asked.as_str().to_owned();
         row
@@ -350,7 +350,7 @@ impl ListingCycle {
     /// says the beginning to the store: `begin_full_listing`, `begin_delta_listing`, or
     /// nothing for a full listing that goes on from its next link. Answers the listing
     /// and where its first request goes: from the start only for a listing begun here,
-    /// under an id no page was written with. `start_over`: OneDrive refused the link the
+    /// under an id no page was written with. `start_over`: the cloud refused the link the
     /// cycle began with, and a full listing begins whatever the store says.
     async fn begin(&self, start_over: bool) -> Result<(ListingUnderWay, DeltaFrom, PageLinkOrigin), CycleError> {
         let begun = self
@@ -433,12 +433,12 @@ impl ListingCycle {
         Err(CycleError::Apply(format!("what OneDrive has of some items changed {READ_AGAIN_ROUNDS} times while they were read again")))
     }
 
-    /// Each of `items` as OneDrive has it now: an upsert, or a removal for one that is
+    /// Each of `items` as the cloud has it now: an upsert, or a removal for one that is
     /// gone (`DriveClient::item`), and the count read before the first request,
     /// which the next call of `write_listed_changes` is given with them and the page's
     /// own link. Every item asked is answered, as there or as gone, and under the id
     /// that was asked ([`name_by_asked_id`]): the store answers again one that is not.
-    async fn read_items_again(&self, items: &[OneDriveItemId], cancel: &CancellationToken) -> Result<(Vec<Change>, u64), CycleError> {
+    async fn read_items_again(&self, items: &[CloudItemId], cancel: &CancellationToken) -> Result<(Vec<Change>, u64), CycleError> {
         let read_began_at_count = self.read_confirmation_count().await?;
         let mut changes = Vec::with_capacity(items.len());
         for item in items {

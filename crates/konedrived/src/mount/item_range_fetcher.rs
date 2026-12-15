@@ -1,14 +1,14 @@
-//! The bytes of a file that is not on disk, asked of OneDrive as a range, by the item's
+//! The bytes of a file that is not on disk, asked of the cloud as a range, by the item's
 //! binding and the content the reader opened.
 //!
 //! **State owned:** none of its own: the files being read as ranges are `range_readers`',
-//! keyed by the binding's item id (`RangeSource::onedrive_item`), which is what the
+//! keyed by the binding's item id (`RangeSource::cloud_item`), which is what the
 //! content source is asked by; what the content source remembers between two reads is
 //! the source's.
 //!
-//! **Answers for:** a read of a file not on disk: the ranges come from OneDrive
+//! **Answers for:** a read of a file not on disk: the ranges come from the cloud
 //! (`docs/design/mount.md` §5.1); the
-//! range is of the content the handle was opened as, never of whatever OneDrive has by
+//! range is of the content the handle was opened as, never of whatever the cloud has by
 //! then at the size the mount shows.
 //!
 //! **Tested without the rest**, with a content source the test holds:
@@ -34,11 +34,11 @@ use crate::status::throttle_wait::{ContentAsker, ThrottleWait};
 /// Why a range did not come.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RangeRefusal {
-    /// OneDrive has another content of the item than the one the reader opened: `ESTALE`.
+    /// The cloud has another content of the item than the one the reader opened: `ESTALE`.
     AnotherContent,
     /// The source failed: the errno.
     Failed { errno: i32 },
-    /// OneDrive asked the account to wait, and OneDrive is not asked for the range until
+    /// The cloud asked the account to wait, and the cloud is not asked for the range until
     /// the wait is over: `errno::THROTTLE_WAIT_ERRNO`.
     ThrottleWait,
 }
@@ -96,15 +96,15 @@ impl ItemRangeFetcher {
     /// binding's item id (`ContentSource::read_range`; the drive is the account's until
     /// the source can ask by drive), and tells another content by what the answer says of
     /// the item's size and version against `source.content`
-    /// ([`decide_is_another_content`]). A source that says OneDrive has no such file any
+    /// ([`decide_is_another_content`]). A source that says the cloud has no such file any
     /// more (`SourceError::NotFound`), or another content (`SourceError::AnotherContent`),
     /// is another content too: the one the reader opened is not there. While the range is fetched the item counts as being read
     /// (`RangeReaders`), which holds the background downloads back. `item` is named in
     /// the journal.
     ///
-    /// **While OneDrive asks the account to wait** (`status::throttle_wait`) the range is
+    /// **While the cloud asks the account to wait** (`status::throttle_wait`) the range is
     /// refused at once ([`RangeRefusal::ThrottleWait`]), and one whose asking is under way
-    /// when the wait starts — it waits for the reader's slot of the pool, or OneDrive has
+    /// when the wait starts — it waits for the reader's slot of the pool, or the cloud has
     /// not answered it — is given up then: a program is never kept for the wait. An
     /// answer whose bytes come is read to its end, wait or no wait. A source that says the
     /// throttle itself (`SourceError::Throttled`: the drive waited out as much as it
@@ -112,7 +112,7 @@ impl ItemRangeFetcher {
     ///
     /// **The limit:** the source over Graph answers a range with no size, no time and no
     /// cTag, so that through it another content is told only by OneDrive not having the
-    /// file; a content OneDrive replaced is read as the one opened until the listing's
+    /// file; a content the cloud replaced is read as the one opened until the listing's
     /// step changes the row (`decide_not_on_disk_read_origin` then says `ESTALE`). And
     /// where a source says a size and a time and no cTag, a content of the same size and
     /// time reads as the same content.
@@ -120,11 +120,11 @@ impl ItemRangeFetcher {
     // answer, not by a refused request (`docs/limitations/F297.md`).
     pub(super) async fn fetch_range(&self, item: LocalItemId, source: &RangeSource, from: u64, end: u64) -> Result<Vec<u8>, RangeRefusal> {
         use tokio::io::AsyncReadExt;
-        let onedrive_item_id = source.onedrive_item.item_id.as_str();
+        let cloud_item_id = source.cloud_item.item_id.as_str();
         let asked = std::time::Instant::now();
         let asking = async {
-            let active_read = self.range_readers.begin_read(onedrive_item_id).await;
-            (self.source.read_range(onedrive_item_id, from, end).await, active_read)
+            let active_read = self.range_readers.begin_read(cloud_item_id).await;
+            (self.source.read_range(cloud_item_id, from, end).await, active_read)
         };
         let (fetched, _active_read) = match self.throttle_wait.ask_unless_refused(ContentAsker::Program, asking).await {
             Ok(answered) => answered,
@@ -173,9 +173,9 @@ impl ItemRangeFetcher {
 
     /// `item` shows another content, or is gone: what the source remembered of its
     /// binding between range reads is dropped. Called by the steps towards the folder
-    /// that take OneDrive's content or remove an item.
+    /// that take the cloud's content or remove an item.
     pub(crate) fn forget_ranges(&self, source: &RangeSource) {
-        self.source.forget(source.onedrive_item.item_id.as_str());
+        self.source.forget(source.cloud_item.item_id.as_str());
     }
 }
 

@@ -15,7 +15,7 @@ use crate::content_source::source::{Fetched, SourceError};
 use crate::status::transfer_ends::{Direction, TransferEnd};
 use crate::status::transfers::Transfer;
 
-/// The wait of an account OneDrive asked nothing of.
+/// The wait of an account the cloud asked nothing of.
 fn no_throttle_wait() -> crate::status::throttle_wait::ThrottleWait {
     crate::status::throttle_wait::ThrottleWait::new(crate::status::snapshot::SyncStateHandle::new(Default::default()))
 }
@@ -102,7 +102,7 @@ fn make_downloader_reporting_to(fixture: &ItemFixture, source: Arc<dyn ContentSo
 }
 
 fn to_download(row: &Item) -> ItemToDownload {
-    ItemToDownload { item: row.local_item_id, onedrive_item: row.onedrive_item.clone().expect("an item of OneDrive"), content: row.local.as_ref().and_then(|local| local.content.clone()).expect("a file the folder shows") }
+    ItemToDownload { item: row.local_item_id, cloud_item: row.cloud_item.clone().expect("an item of OneDrive"), content: row.local.as_ref().and_then(|local| local.content.clone()).expect("a file the folder shows") }
 }
 
 fn key_of(row: &Item) -> DownloadKey {
@@ -148,7 +148,7 @@ impl QueuedSource {
         self.answers.lock().unwrap().push_back(answer);
     }
 
-    /// The whole of `content` from `served_from` on, as the content OneDrive would tell
+    /// The whole of `content` from `served_from` on, as the content the cloud would tell
     /// for these bytes.
     fn queue_content(&self, content: &[u8], served_from: u64) {
         self.queue(Ok(QueuedAnswer { size: Some(content.len() as u64), version: Some(version_of(content)), served_from, bytes: content[served_from as usize..].to_vec() }));
@@ -174,7 +174,7 @@ fn start_download_alone(asked: &ContentVersion) -> (ItemDownloadStates, Download
     }
 }
 
-/// The version OneDrive tells for `content`, as the fixture's source says it.
+/// The version the cloud tells for `content`, as the fixture's source says it.
 fn version_of(content: &[u8]) -> Version {
     Version { ctag: format!("c-{}", crate::fake_onedrive::qx(content)), quick_xor: decode_base64(&crate::fake_onedrive::qx(content)) }
 }
@@ -226,7 +226,7 @@ fn plan_pin(row: &Item) -> DownloadAsker {
 #[test]
 fn the_pools_class_is_open_for_every_asker_but_the_plans_pin() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("a.txt", b"a");
+    let shown = fixture.show_cloud_file("a.txt", b"a");
     assert_eq!(decide_pool_class(&DownloadAsker::Read), Class::Open);
     assert_eq!(decide_pool_class(&DownloadAsker::OpenForWriting), Class::Open);
     assert_eq!(decide_pool_class(&DownloadAsker::FilesInterface), Class::Open);
@@ -300,7 +300,7 @@ fn a_download_ends_by_what_came_of_it_and_who_asked_case_by_case() {
 
 #[test]
 fn content_of_another_size_or_version_than_was_asked_for_is_not_the_asked_content() {
-    let asked = ItemFixture::onedrive_content_of(b"the content");
+    let asked = ItemFixture::cloud_content_of(b"the content");
     let (hash, other_hash) = (decode_base64(&crate::fake_onedrive::qx(b"the content")).unwrap(), decode_base64(&crate::fake_onedrive::qx(b"THE CONTENT")).unwrap());
     let ctag = format!("c-{}", crate::fake_onedrive::qx(b"the content"));
     let version = |ctag: &str, quick_xor| Version { ctag: ctag.to_owned(), quick_xor };
@@ -322,7 +322,7 @@ fn content_of_another_size_or_version_than_was_asked_for_is_not_the_asked_conten
     // A size of 0 that was told is a size like any other.
     assert!(!decide_is_asked_content(&asked, Some(0), None), "emptied in OneDrive, and no version said");
     assert!(!decide_is_asked_content(&asked, Some(0), Some(&version(&ctag, Some(hash)))));
-    let empty = ItemFixture::onedrive_content_of(b"");
+    let empty = ItemFixture::cloud_content_of(b"");
     assert!(decide_is_asked_content(&empty, Some(0), None), "an empty file is 0 bytes long");
     assert!(!decide_is_asked_content(&empty, Some(5), None));
 }
@@ -330,8 +330,8 @@ fn content_of_another_size_or_version_than_was_asked_for_is_not_the_asked_conten
 #[test]
 fn a_download_lands_at_the_place_the_row_has_when_it_ends() {
     let fixture = ItemFixture::new();
-    fixture.show_onedrive_directory("docs");
-    let shown = fixture.show_onedrive_file("report.txt", b"the report");
+    fixture.show_cloud_directory("docs");
+    let shown = fixture.show_cloud_file("report.txt", b"the report");
     let source = HeldSource::held(&fixture);
     let downloader = make_downloader(&fixture, &source);
 
@@ -352,7 +352,7 @@ fn a_download_lands_at_the_place_the_row_has_when_it_ends() {
 #[test]
 fn a_download_whose_content_the_row_no_longer_has_lands_nothing_and_answers_stale() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("report.txt", b"the report");
+    let shown = fixture.show_cloud_file("report.txt", b"the report");
     let source = HeldSource::held(&fixture);
     let downloader = make_downloader(&fixture, &source);
 
@@ -369,10 +369,10 @@ fn a_download_whose_content_the_row_no_longer_has_lands_nothing_and_answers_stal
 }
 
 #[test]
-fn a_download_of_content_onedrive_no_longer_has_lands_nothing() {
+fn a_download_of_content_cloud_no_longer_has_lands_nothing() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("report.txt", b"the report");
-    // OneDrive has another content by now, which no listing has told the rows yet.
+    let shown = fixture.show_cloud_file("report.txt", b"the report");
+    // The cloud has another content by now, which no listing has told the rows yet.
     fixture.serve_content(shown.local_item_id, b"THE REPORT");
     let source = HeldSource::open(&fixture);
     let downloader = make_downloader(&fixture, &source);
@@ -390,7 +390,7 @@ fn a_download_of_content_onedrive_no_longer_has_lands_nothing() {
 #[test]
 fn a_download_asked_twice_runs_once_and_answers_both() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("report.txt", b"the report");
+    let shown = fixture.show_cloud_file("report.txt", b"the report");
     let source = HeldSource::held(&fixture);
     let downloader = make_downloader(&fixture, &source);
 
@@ -406,7 +406,7 @@ fn a_download_asked_twice_runs_once_and_answers_both() {
 #[test]
 fn a_download_that_fails_keeps_its_unfinished_file_and_goes_on_from_it() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("report.txt", b"the report");
+    let shown = fixture.show_cloud_file("report.txt", b"the report");
     let source = HeldSource::held(&fixture);
     let downloader = make_downloader(&fixture, &source);
 
@@ -432,7 +432,7 @@ fn the_file_is_synced_before_the_landing_job_is_queued() {
     // gets as far as its landing's job — the whole content is in its file, nothing of it
     // waited for the thread — and the row says nothing yet.
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("report.txt", b"the report");
+    let shown = fixture.show_cloud_file("report.txt", b"the report");
     let source = HeldSource::open(&fixture);
     let downloader = make_downloader(&fixture, &source);
     let (let_thread_go, thread_held) = mpsc::channel::<()>();
@@ -457,7 +457,7 @@ fn the_file_is_synced_before_the_landing_job_is_queued() {
     assert_eq!(mark_of(konedrive_fs::placeholder::XATTR_ITEM_ID).as_deref(), Some("report.txt"), "marked before the landing's job runs");
     assert_eq!(mark_of(konedrive_fs::placeholder::XATTR_CTAG), Some(format!("c-{}", crate::fake_onedrive::qx(b"the report"))));
     assert!(mark_of(konedrive_fs::placeholder::XATTR_STATE).is_some(), "the whole-copy state");
-    assert_eq!(running.file.metadata().expect("its file").mtime(), crate::mount::item_fixture::ONEDRIVE_MTIME, "the content's time");
+    assert_eq!(running.file.metadata().expect("its file").mtime(), crate::mount::item_fixture::CLOUD_MTIME, "the content's time");
     assert_eq!(fixture.read_disk_file("report.txt"), None, "the file has no name yet");
     assert_eq!(presence_of(&fixture, &shown), ContentPresence::NotOnDisk);
 
@@ -469,7 +469,7 @@ fn the_file_is_synced_before_the_landing_job_is_queued() {
 #[test]
 fn a_download_for_the_plan_commits_as_the_plans_step() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("pinned.txt", b"pinned");
+    let shown = fixture.show_cloud_file("pinned.txt", b"pinned");
     let source = HeldSource::open(&fixture);
     let downloader = make_downloader(&fixture, &source);
     begin_download_step(&fixture, &shown);
@@ -480,10 +480,10 @@ fn a_download_for_the_plan_commits_as_the_plans_step() {
     assert_eq!(presence_of(&fixture, &shown), ContentPresence::OnDisk);
 
     // Planned from versions the row has not any more: the step's commit refuses.
-    let other = fixture.show_onedrive_file("other.txt", b"other");
+    let other = fixture.show_cloud_file("other.txt", b"other");
     let planned_from = ItemVersions::of(&other);
     begin_download_step(&fixture, &other);
-    fixture.list_onedrive_file("other.txt", b"another content");
+    fixture.list_cloud_file("other.txt", b"another content");
     // The source still gives the content that was asked for: the row is what changed.
     fixture.serve_content(other.local_item_id, b"other");
     let landed = fixture.runtime().block_on(downloader.download_and_land(to_download(&other), planned_from));
@@ -494,7 +494,7 @@ fn a_download_for_the_plan_commits_as_the_plans_step() {
 #[test]
 fn a_sign_out_a_throttle_and_a_missing_item_of_the_source_are_answered_as_such() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("pinned.txt", b"pinned");
+    let shown = fixture.show_cloud_file("pinned.txt", b"pinned");
     let source = HeldSource::open(&fixture);
     let downloader = make_downloader(&fixture, &source);
     let download = |refusal: fn() -> SourceError| {
@@ -527,7 +527,7 @@ fn withdraw(fixture: &ItemFixture, row: &Item, cause: WithdrawalCause) {
 #[test]
 fn the_plans_download_is_aborted_when_the_plan_alone_asked_for_it_and_withdraws() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("pinned.txt", b"pinned");
+    let shown = fixture.show_cloud_file("pinned.txt", b"pinned");
     let (source, report) = (HeldSource::held(&fixture), make_report(&fixture));
     let (downloader, _) = make_downloader_reporting_to(&fixture, Arc::clone(&source) as Arc<dyn ContentSource>, report.clone());
     let mut ends = report.transfer_ends.subscribe();
@@ -553,7 +553,7 @@ fn the_plans_download_is_aborted_when_the_plan_alone_asked_for_it_and_withdraws(
 #[test]
 fn a_download_a_read_joined_goes_on_when_the_plan_withdraws_and_lands_for_the_read() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("pinned.txt", b"pinned");
+    let shown = fixture.show_cloud_file("pinned.txt", b"pinned");
     let (source, report) = (HeldSource::held(&fixture), make_report(&fixture));
     let (downloader, _) = make_downloader_reporting_to(&fixture, Arc::clone(&source) as Arc<dyn ContentSource>, report.clone());
     let step = spawn_download_step(&fixture, &downloader, &shown);
@@ -580,7 +580,7 @@ fn a_download_a_read_joined_goes_on_when_the_plan_withdraws_and_lands_for_the_re
 #[test]
 fn a_landing_for_the_plan_that_finds_no_pin_lands_for_a_program_that_asked_too_and_nothing_otherwise() {
     let fixture = ItemFixture::new();
-    let (alone, asked) = (fixture.show_onedrive_file("alone.bin", b"alone"), fixture.show_onedrive_file("asked.bin", b"asked"));
+    let (alone, asked) = (fixture.show_cloud_file("alone.bin", b"alone"), fixture.show_cloud_file("asked.bin", b"asked"));
     let source = HeldSource::held(&fixture);
     let downloader = make_downloader(&fixture, &source);
     let alone_step = spawn_download_step(&fixture, &downloader, &alone);
@@ -610,7 +610,7 @@ fn a_landing_for_the_plan_that_finds_no_pin_lands_for_a_program_that_asked_too_a
 #[test]
 fn a_withdrawal_waits_for_a_landing_that_has_begun() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("pinned.txt", b"pinned");
+    let shown = fixture.show_cloud_file("pinned.txt", b"pinned");
     let source = HeldSource::open(&fixture);
     let (downloader, landing) = make_downloader_and_landing(&fixture, &source);
     let (running_steps, item) = (Arc::clone(&fixture.running_steps), shown.local_item_id);
@@ -628,7 +628,7 @@ fn a_withdrawal_waits_for_a_landing_that_has_begun() {
 #[test]
 fn a_plan_that_joins_a_reads_download_is_answered_that_the_rows_changed() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("pinned.txt", b"pinned");
+    let shown = fixture.show_cloud_file("pinned.txt", b"pinned");
     let source = HeldSource::held(&fixture);
     let downloader = make_downloader(&fixture, &source);
     let read = ask(&downloader, &shown, DownloadAsker::Read);
@@ -651,7 +651,7 @@ fn a_plan_that_joins_a_reads_download_is_answered_that_the_rows_changed() {
 #[test]
 fn a_download_aborted_and_asked_again_is_not_ended_by_the_aborted_tasks_guard() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("pinned.txt", b"pinned");
+    let shown = fixture.show_cloud_file("pinned.txt", b"pinned");
     let source = HeldSource::held(&fixture);
     let downloader = make_downloader(&fixture, &source);
     let plans = ask(&downloader, &shown, plan_pin(&shown));
@@ -675,7 +675,7 @@ fn a_download_aborted_and_asked_again_is_not_ended_by_the_aborted_tasks_guard() 
 #[test]
 fn a_download_the_plan_withdraws_keeps_its_unfinished_file_for_a_stop_and_not_for_a_pin_taken_off_and_is_announced() {
     let fixture = ItemFixture::new();
-    let (paused, unpinned) = (fixture.show_onedrive_file("paused.bin", b"paused"), fixture.show_onedrive_file("unpinned.bin", b"unpinned"));
+    let (paused, unpinned) = (fixture.show_cloud_file("paused.bin", b"paused"), fixture.show_cloud_file("unpinned.bin", b"unpinned"));
     let source = HeldSource::held(&fixture);
     let downloader = make_downloader(&fixture, &source);
     let count_announcements = |row: &Item| fixture.inotify_bridge.list_queued().iter().flatten().filter(|announcement| matches!(announcement, ItemAnnouncement::ContentChanged { item, .. } if *item == row.local_item_id)).count();
@@ -704,7 +704,7 @@ fn a_download_the_plan_withdraws_keeps_its_unfinished_file_for_a_stop_and_not_fo
 #[test]
 fn a_stop_aborts_every_download() {
     let fixture = ItemFixture::new();
-    let (first, second) = (fixture.show_onedrive_file("a.txt", b"a"), fixture.show_onedrive_file("b.txt", b"b"));
+    let (first, second) = (fixture.show_cloud_file("a.txt", b"a"), fixture.show_cloud_file("b.txt", b"b"));
     let source = HeldSource::held(&fixture);
     let downloader = make_downloader(&fixture, &source);
     let (heard_first, heard_second) = (ask(&downloader, &first, DownloadAsker::Read), ask(&downloader, &second, plan_pin(&second)));
@@ -721,7 +721,7 @@ fn a_stop_aborts_every_download() {
 
 #[test]
 fn an_answer_of_the_source_is_used_by_its_content_and_its_place_case_by_case() {
-    let asked = ItemFixture::onedrive_content_of(b"the content");
+    let asked = ItemFixture::cloud_content_of(b"the content");
     let (same, other) = (version_of(b"the content"), version_of(b"THE CONTENT"));
     // The one stream of the file: what is on disk counts from where it starts.
     assert_eq!(decide_answer_use(&asked, Some(11), Some(&same), 0, 0, None), AnswerUse::WrittenInOrder { from: 0 });
@@ -748,7 +748,7 @@ fn an_answer_of_the_source_is_used_by_its_content_and_its_place_case_by_case() {
 
 #[test]
 fn an_answer_of_another_content_ends_the_download_before_the_mark_is_raised_or_a_byte_read() {
-    let asked = ItemFixture::onedrive_content_of(b"the content");
+    let asked = ItemFixture::cloud_content_of(b"the content");
     let alone = start_download_alone(&asked);
     // The first answer is of another content of the same size.
     let (inner, written_up_to) = (QueuedSource::default(), Arc::new(AtomicU64::new(0)));
@@ -793,7 +793,7 @@ fn a_refusal_is_kept_until_the_same_range_is_answered_and_the_gravest_is_told() 
     assert_eq!(find_gravest_refusal([DownloadRefusal::SignedOut, DownloadRefusal::ItemGone]), Some(DownloadRefusal::ItemGone));
     assert_eq!(find_gravest_refusal([DownloadRefusal::ItemGone, DownloadRefusal::AnotherContent, DownloadRefusal::SignedOut]), Some(DownloadRefusal::AnotherContent), "what was stated of the content before a part that was not found");
 
-    let asked = ItemFixture::onedrive_content_of(b"the content");
+    let asked = ItemFixture::cloud_content_of(b"the content");
     let part = |served_from: u64, bytes: &[u8]| Ok(QueuedAnswer { size: Some(11), version: Some(version_of(b"the content")), served_from, bytes: bytes.to_vec() });
     let inner = QueuedSource::default();
     let alone = start_download_alone(&asked);
@@ -821,7 +821,7 @@ fn a_refusal_is_kept_until_the_same_range_is_answered_and_the_gravest_is_told() 
 #[test]
 fn a_download_asked_for_after_the_stop_answers_eio_and_fetches_nothing() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("a.txt", b"a");
+    let shown = fixture.show_cloud_file("a.txt", b"a");
     let source = HeldSource::open(&fixture);
     let downloader = make_downloader(&fixture, &source);
 
@@ -840,7 +840,7 @@ fn a_download_asked_for_after_the_stop_answers_eio_and_fetches_nothing() {
 #[test]
 fn an_open_for_writing_that_joins_the_plans_download_does_not_wait_for_the_pause() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("a.txt", b"the content");
+    let shown = fixture.show_cloud_file("a.txt", b"the content");
     let source = HeldSource::open(&fixture);
     let downloader = make_downloader(&fixture, &source);
     // "Pause syncing": the pool hands out no slot of the plan's class.
@@ -864,14 +864,14 @@ fn an_open_for_writing_that_joins_the_plans_download_does_not_wait_for_the_pause
 #[test]
 fn a_download_whose_landing_removed_what_it_named_starts_the_next_with_a_new_file() {
     let fixture = Arc::new(ItemFixture::new());
-    let shown = fixture.show_onedrive_file("report.txt", b"the report");
+    let shown = fixture.show_cloud_file("report.txt", b"the report");
     let source = HeldSource::open(&fixture);
     let (downloader, landing) = make_downloader_and_landing(&fixture, &source);
     // A listing's page comes between the link and the commit of the plan's landing:
     // another eTag, the same content. The step's versions are the row's no more.
     let listing = Arc::clone(&fixture);
     landing.run_before_commit(move || {
-        listing.list_onedrive_file("report.txt", b"the report");
+        listing.list_cloud_file("report.txt", b"the report");
     });
     begin_download_step(&fixture, &shown);
     let planned = fixture.runtime().block_on(downloader.download_and_land(to_download(&shown), ItemVersions::of(&shown)));
@@ -891,9 +891,9 @@ fn a_download_whose_landing_removed_what_it_named_starts_the_next_with_a_new_fil
 /// A "no such item" after a part of the file is down
 /// throws nothing away, and is not remembered as another content.
 #[test]
-fn a_download_of_an_item_onedrive_does_not_have_fails_and_keeps_its_unfinished_file() {
+fn a_download_of_an_item_cloud_does_not_have_fails_and_keeps_its_unfinished_file() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("report.txt", b"the report");
+    let shown = fixture.show_cloud_file("report.txt", b"the report");
     let source = HeldSource::held(&fixture);
     let downloader = make_downloader(&fixture, &source);
 
@@ -904,7 +904,7 @@ fn a_download_of_an_item_onedrive_does_not_have_fails_and_keeps_its_unfinished_f
     assert_eq!(hear(heard), Err(libc::ESTALE), "the errno of an item that is gone");
     assert!(!fixture.download_states.is_another_content(&key_of(&shown)), "no other content was stated");
 
-    // OneDrive has the item again: the next download goes on from the file that was kept.
+    // The cloud has the item again: the next download goes on from the file that was kept.
     source.refuse(None);
     let heard = ask(&downloader, &shown, DownloadAsker::Read);
     assert_eq!(wait_until_it_writes(&fixture, &shown), file_of_first, "the unfinished file is kept, as after any failure");
@@ -915,8 +915,8 @@ fn a_download_of_an_item_onedrive_does_not_have_fails_and_keeps_its_unfinished_f
 
 #[test]
 fn a_size_the_source_does_not_tell_is_no_other_content() {
-    let asked = ItemFixture::onedrive_content_of(b"the content");
-    let empty = ItemFixture::onedrive_content_of(b"");
+    let asked = ItemFixture::cloud_content_of(b"the content");
+    let empty = ItemFixture::cloud_content_of(b"");
 
     // Through the download's source: no size and the asked version is let through, and
     // nothing is kept as a refusal; no size and another version is another content.
@@ -945,7 +945,7 @@ fn a_size_the_source_does_not_tell_is_no_other_content() {
     // A whole download: the answer that tells no size fails that one asking, and nothing
     // is remembered of it.
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("report.txt", b"the content");
+    let shown = fixture.show_cloud_file("report.txt", b"the content");
     let inner = Arc::new(QueuedSource::default());
     inner.queue(Ok(QueuedAnswer { size: None, version: Some(version_of(b"the content")), served_from: 0, bytes: b"the content".to_vec() }));
     let (downloader, _) = make_downloader_from(&fixture, Arc::clone(&inner) as Arc<dyn ContentSource>);
@@ -956,7 +956,7 @@ fn a_size_the_source_does_not_tell_is_no_other_content() {
 
 #[test]
 fn the_mark_is_taken_back_the_moment_the_download_does_not_trust_what_is_on_disk() {
-    let asked = ItemFixture::onedrive_content_of(b"the content");
+    let asked = ItemFixture::cloud_content_of(b"the content");
     let alone = start_download_alone(&asked);
     let (inner, written_up_to) = (QueuedSource::default(), Arc::new(AtomicU64::new(0)));
     inner.queue_content(b"the content", 0);
@@ -976,7 +976,7 @@ fn the_mark_is_taken_back_the_moment_the_download_does_not_trust_what_is_on_disk
 
 #[test]
 fn what_was_remembered_of_a_key_is_void_at_the_first_answer_its_next_download_accepts() {
-    let asked = ItemFixture::onedrive_content_of(b"the content");
+    let asked = ItemFixture::cloud_content_of(b"the content");
     let (download_states, first) = start_download_alone(&asked);
     let key = first.key().clone();
     let start = || match download_states.start_or_join(&key, &DownloadAsker::Read, None) {
@@ -1010,10 +1010,10 @@ fn what_was_remembered_of_a_key_is_void_at_the_first_answer_its_next_download_ac
     assert!(!download_states.is_another_content(&key));
 }
 
-/// What the states remember of a key OneDrive stated another content for, after its
+/// What the states remember of a key the cloud stated another content for, after its
 /// downloads since failed with `failures`, in turn.
 fn remember_after(failures: &[i32]) -> Option<AnotherContentFact> {
-    let (download_states, first) = start_download_alone(&ItemFixture::onedrive_content_of(b"the content"));
+    let (download_states, first) = start_download_alone(&ItemFixture::cloud_content_of(b"the content"));
     let key = first.key().clone();
     download_states.finish_as_another_content(&first).answer();
     for errno in failures {
@@ -1044,7 +1044,7 @@ fn the_end_of_a_download_is_news_per_case() {
     for (end, errno) in failures {
         // Nothing is remembered of the key: a failure is told each time.
         assert_eq!(decide_end_news(&end, None), DownloadEndNews::Changed, "{end:?}");
-        // Remembered, and OneDrive answered the download before this one: the first such failure.
+        // Remembered, and the cloud answered the download before this one: the first such failure.
         assert_eq!(decide_end_news(&end, remembered), DownloadEndNews::Changed, "{end:?}");
         // Remembered, and the download before this one failed: news unless by the same errno.
         for (stands, stood_as) in [(failed_with_eio, libc::EIO), (failed_with_estale, libc::ESTALE)] {
@@ -1061,12 +1061,12 @@ fn the_end_of_a_download_is_news_per_case() {
     }
 }
 
-/// The same noise as a content OneDrive keeps stating another one for: while that is
+/// The same noise as a content the cloud keeps stating another one for: while that is
 /// remembered and the asking fails otherwise, each read asks, and one failure is told.
 #[test]
-fn a_failure_that_stands_for_a_content_onedrive_stated_another_one_for_is_told_once() {
+fn a_failure_that_stands_for_a_content_cloud_stated_another_one_for_is_told_once() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("report.txt", b"the report");
+    let shown = fixture.show_cloud_file("report.txt", b"the report");
     let item = shown.local_item_id;
     fixture.serve_content(item, b"THE REPORT");
     let (source, report) = (HeldSource::open(&fixture), make_report(&fixture));
@@ -1077,7 +1077,7 @@ fn a_failure_that_stands_for_a_content_onedrive_stated_another_one_for_is_told_o
     let told = || (count_events(EventKind::Failed), count_announcements() - announced_before);
     let read = || hear(ask(&downloader, &shown, DownloadAsker::Read));
 
-    // OneDrive states another content: told, and remembered.
+    // The cloud states another content: told, and remembered.
     assert_eq!(read(), Err(libc::ESTALE));
     assert_eq!(told(), (1, 2));
 
@@ -1096,7 +1096,7 @@ fn a_failure_that_stands_for_a_content_onedrive_stated_another_one_for_is_told_o
     assert_eq!((read(), read()), (Err(libc::ESTALE), Err(libc::ESTALE)));
     assert_eq!(told(), (3, 4));
 
-    // OneDrive answers, with another content again: no news. The failure that comes
+    // The cloud answers, with another content again: no news. The failure that comes
     // after that answer is told again.
     source.refuse(None);
     assert_eq!(read(), Err(libc::ESTALE));
@@ -1106,7 +1106,7 @@ fn a_failure_that_stands_for_a_content_onedrive_stated_another_one_for_is_told_o
     assert_eq!(told(), (4, 5));
     assert_eq!(report.transfers.list(), [], "none of these downloads left an entry of `Transfers`");
 
-    // OneDrive states the asked content again: told as any download.
+    // The cloud states the asked content again: told as any download.
     source.refuse(None);
     fixture.serve_content(item, b"the report");
     assert_eq!(read(), Ok(()));
@@ -1119,7 +1119,7 @@ fn a_failure_that_stands_for_a_content_onedrive_stated_another_one_for_is_told_o
 #[test]
 fn the_end_of_a_download_is_announced_once_its_states_say_it_runs_no_more() {
     let fixture = ItemFixture::new();
-    let row = fixture.show_onedrive_file("report.txt", b"the report");
+    let row = fixture.show_cloud_file("report.txt", b"the report");
     let (states, item) = (&fixture.download_states, row.local_item_id);
     let place = ItemPlace { parent_local_item_id: item, name: "report.txt".into() };
     let landed = ItemLandingOutcome::Landed { place: place.clone(), path: "report.txt".into() };
@@ -1159,12 +1159,12 @@ impl ContentSource for CountedSource {
     }
 }
 
-/// The whole download of an empty file asks OneDrive nothing: its content is 0 bytes,
+/// The whole download of an empty file asks the cloud nothing: its content is 0 bytes,
 /// whole as it is. It lands as any download does, offline and signed out too: told as
 /// downloaded and never as failed, announced at its start and at its end, with no slot of
 /// the pool and no entry of `Transfers`.
 #[test]
-fn an_empty_file_lands_with_nothing_asked_of_onedrive_offline_and_signed_out_too() {
+fn an_empty_file_lands_with_nothing_asked_of_cloud_offline_and_signed_out_too() {
     let cases: [(&str, Refusal); 3] = [
         ("OneDrive answers", None),
         ("offline", Some(|| SourceError::Transient("connection refused".into()))),
@@ -1172,7 +1172,7 @@ fn an_empty_file_lands_with_nothing_asked_of_onedrive_offline_and_signed_out_too
     ];
     for (case, refusal) in cases {
         let fixture = ItemFixture::new();
-        let empty = fixture.show_onedrive_file("empty.txt", b"");
+        let empty = fixture.show_cloud_file("empty.txt", b"");
         let source = Arc::new(CountedSource { inner: fixture.content_source(), refusal, fetches: AtomicUsize::new(0) });
         let report = make_report(&fixture);
         let (downloader, _) = make_downloader_reporting_to(&fixture, Arc::clone(&source) as Arc<dyn ContentSource>, report.clone());
@@ -1193,7 +1193,7 @@ fn an_empty_file_lands_with_nothing_asked_of_onedrive_offline_and_signed_out_too
 #[test]
 fn a_download_is_shown_from_its_slot_to_its_landing() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("report.txt", b"the report");
+    let shown = fixture.show_cloud_file("report.txt", b"the report");
     let (source, report) = (HeldSource::held(&fixture), make_report(&fixture));
     let (downloader, _) = make_downloader_reporting_to(&fixture, Arc::clone(&source) as Arc<dyn ContentSource>, report.clone());
     let path = fixture.folder().join("report.txt").display().to_string();
@@ -1201,7 +1201,7 @@ fn a_download_is_shown_from_its_slot_to_its_landing() {
     let held = || fixture.pool.held(Class::Open) + fixture.pool.held(Class::Download);
     let mut ends = report.transfer_ends.subscribe();
 
-    // The slot is held and OneDrive has answered nothing yet: shown, by the row's size.
+    // The slot is held and the cloud has answered nothing yet: shown, by the row's size.
     let heard = ask(&downloader, &shown, DownloadAsker::Read);
     wait_until_it_writes(&fixture, &shown);
     assert_eq!((held(), report.transfers.list()), (1, entry(0, true)), "shown before the first answer");
@@ -1231,7 +1231,7 @@ fn a_download_is_shown_from_its_slot_to_its_landing() {
 #[test]
 fn a_download_that_fails_is_shown_while_it_is_tried_and_leaves_no_entry() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("report.txt", b"the report");
+    let shown = fixture.show_cloud_file("report.txt", b"the report");
     let (source, report) = (HeldSource::held(&fixture), make_report(&fixture));
     let (downloader, _) = make_downloader_reporting_to(&fixture, Arc::clone(&source) as Arc<dyn ContentSource>, report.clone());
     source.refuse(Some(|| SourceError::SignedOut("401".into())));
@@ -1251,7 +1251,7 @@ fn a_download_that_fails_is_shown_while_it_is_tried_and_leaves_no_entry() {
 #[test]
 fn a_download_that_waits_for_its_slot_is_not_shown() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("pinned.txt", b"pinned");
+    let shown = fixture.show_cloud_file("pinned.txt", b"pinned");
     let (source, report) = (HeldSource::open(&fixture), make_report(&fixture));
     let (downloader, _) = make_downloader_reporting_to(&fixture, Arc::clone(&source) as Arc<dyn ContentSource>, report.clone());
     let transfers = report.transfers.subscribe();
@@ -1283,7 +1283,7 @@ fn refused_file(fixture: &ItemFixture) -> String {
 
 #[test]
 fn a_program_is_the_asker_of_every_download_but_the_plans_pin() {
-    let shown = ItemFixture::new().show_onedrive_file("a.txt", b"a");
+    let shown = ItemFixture::new().show_cloud_file("a.txt", b"a");
     for asker in [DownloadAsker::Read, DownloadAsker::OpenForWriting, DownloadAsker::FilesInterface] {
         assert_eq!(decide_content_asker(&asker), ContentAsker::Program, "{asker:?}");
     }
@@ -1293,7 +1293,7 @@ fn a_program_is_the_asker_of_every_download_but_the_plans_pin() {
 #[test]
 fn a_download_a_program_asks_for_during_the_wait_is_refused_at_once_and_fetches_nothing() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("a.txt", b"the content");
+    let shown = fixture.show_cloud_file("a.txt", b"the content");
     let source = HeldSource::open(&fixture);
     let (downloader, _) = make_downloader_reporting_to(&fixture, Arc::clone(&source) as Arc<dyn ContentSource>, fixture.report());
     fixture.start_throttle_wait(300);
@@ -1314,7 +1314,7 @@ fn a_download_a_program_asks_for_during_the_wait_is_refused_at_once_and_fetches_
 #[test]
 fn a_download_that_waits_for_its_slot_is_given_up_when_the_wait_starts() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("a.txt", b"the content");
+    let shown = fixture.show_cloud_file("a.txt", b"the content");
     let source = HeldSource::open(&fixture);
     let (downloader, _) = make_downloader_reporting_to(&fixture, Arc::clone(&source) as Arc<dyn ContentSource>, fixture.report());
     // Every slot a file being opened may take is held: the pool's size and its reserve.
@@ -1331,9 +1331,9 @@ fn a_download_that_waits_for_its_slot_is_given_up_when_the_wait_starts() {
 }
 
 #[test]
-fn a_download_onedrive_has_not_answered_is_given_up_when_the_wait_starts() {
+fn a_download_cloud_has_not_answered_is_given_up_when_the_wait_starts() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("a.txt", b"the content");
+    let shown = fixture.show_cloud_file("a.txt", b"the content");
     let source = HeldSource::held(&fixture);
     let (downloader, _) = make_downloader_reporting_to(&fixture, Arc::clone(&source) as Arc<dyn ContentSource>, fixture.report());
 
@@ -1355,7 +1355,7 @@ fn a_download_onedrive_has_not_answered_is_given_up_when_the_wait_starts() {
 #[test]
 fn the_plans_download_waits_the_wait_out() {
     let fixture = ItemFixture::new();
-    let shown = fixture.show_onedrive_file("pinned.txt", b"pinned");
+    let shown = fixture.show_cloud_file("pinned.txt", b"pinned");
     let source = HeldSource::held(&fixture);
     let (downloader, _) = make_downloader_reporting_to(&fixture, Arc::clone(&source) as Arc<dyn ContentSource>, fixture.report());
     fixture.start_throttle_wait(300);
@@ -1363,7 +1363,7 @@ fn the_plans_download_waits_the_wait_out() {
     let (plans, file) = (Arc::clone(&downloader), to_download(&shown));
     let planned_from = ItemVersions::of(&shown);
     let step = fixture.runtime().spawn(async move { plans.download_and_land(file, planned_from).await });
-    // Started in the wait, and it waits for OneDrive's answer: nobody waits for it.
+    // Started in the wait, and it waits for the cloud's answer: nobody waits for it.
     wait_until_it_writes(&fixture, &shown);
 
     // A program that asks for the same file meanwhile is refused, and joins nothing.
@@ -1378,7 +1378,7 @@ fn the_plans_download_waits_the_wait_out() {
 #[test]
 fn the_first_file_refused_during_a_wait_is_told_and_no_failure_is_recorded() {
     let fixture = ItemFixture::new();
-    let (first, second) = (fixture.show_onedrive_file("first.xlsx", b"first"), fixture.show_onedrive_file("second.docx", b"second"));
+    let (first, second) = (fixture.show_cloud_file("first.xlsx", b"first"), fixture.show_cloud_file("second.docx", b"second"));
     let (source, report) = (HeldSource::held(&fixture), make_report_with_wait(&fixture));
     let (downloader, _) = make_downloader_reporting_to(&fixture, Arc::clone(&source) as Arc<dyn ContentSource>, report.clone());
     let count_failures = || report.activity.recent(100).expect("the activity kept in memory").iter().filter(|event| event.kind == EventKind::Failed).count();

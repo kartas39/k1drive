@@ -41,7 +41,7 @@ impl Folder {
         Ok((freed.files, freed.bytes))
     }
 
-    /// Nothing is uploaded, and OneDrive is not asked for changes, for
+    /// Nothing is uploaded, and the cloud is not asked for changes, for
     /// `seconds` — or until `Resume()` when 0.
     async fn pause(&self, seconds: u32, #[zbus(signal_emitter)] emitter: SignalEmitter<'_>) -> Result<()> {
         self.service.pause_syncing(seconds).await?;

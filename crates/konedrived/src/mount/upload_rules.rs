@@ -1,7 +1,7 @@
-//! What of the folder is uploaded to OneDrive at all.
+//! What of the folder is uploaded to the cloud at all.
 //!
 //! [`UploadRules`] owns the account's ignore list, as its settings share it. It touches
-//! nothing: not the disk, not the store, not the mount. The names OneDrive itself refuses are
+//! nothing: not the disk, not the store, not the mount. The names the cloud itself refuses are
 //! not here: they are a reason on a row ([`crate::local::names::refused`]), said where the
 //! row is decided.
 //!

@@ -35,7 +35,7 @@ pub(crate) fn large_files(downloads: &BTreeMap<u64, Transfer>, uploads: &[rows::
 /// `Hydrate`, and pinned files — not thumbnails.
 ///
 /// A download is under way for as long as it holds its slot of the account's pool: from
-/// the slot, before OneDrive has answered anything, through its bytes, the check of the
+/// the slot, before the cloud has answered anything, through its bytes, the check of the
 /// content and the landing of its file, to the row written or the failure
 /// (`mount::item_downloader`). One that waits for a slot is not under way.
 ///

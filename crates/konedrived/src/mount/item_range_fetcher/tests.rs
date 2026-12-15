@@ -1,18 +1,18 @@
 
-use konedrive_tree::{ContentVersion, DriveId, OneDriveItemId, OneDriveItemReference};
+use konedrive_tree::{ContentVersion, DriveId, CloudItemId, CloudItemReference};
 
 use super::*;
 use crate::mount::range_readers::tests::range_readers;
 use crate::content_source::source::{Fetched, SourceError};
 
-/// The wait of an account OneDrive asked nothing of.
+/// The wait of an account the cloud asked nothing of.
 fn no_throttle_wait() -> ThrottleWait {
     ThrottleWait::new(crate::status::snapshot::SyncStateHandle::new(Default::default()))
 }
 
 fn range_source(item_id: &str) -> RangeSource {
     RangeSource {
-        onedrive_item: OneDriveItemReference { drive_id: DriveId::new("drive").unwrap(), item_id: OneDriveItemId::new(item_id) },
+        cloud_item: CloudItemReference { drive_id: DriveId::new("drive").unwrap(), item_id: CloudItemId::new(item_id) },
         content: ContentVersion::Hashed { size: 10, mtime: 1_700_000_000, mtime_nsec: 0, hash: None, ctag: Some("c1".into()) },
     }
 }
@@ -112,7 +112,7 @@ fn an_answer_tells_another_content_by_its_ctag_else_by_its_size_and_time_and_one
     assert!(!decide_is_another_content(&answer(None, MTIME, None), &opened), "no size said: the time alone");
     assert!(decide_is_another_content(&answer(None, MTIME + 1, None), &opened));
     assert!(!decide_is_another_content(&answer(Some(10), 0, None), &opened), "no time said: the size alone");
-    // A size of 0 that was said is a size: the file was emptied in OneDrive.
+    // A size of 0 that was said is a size: the file was emptied in the cloud.
     assert!(decide_is_another_content(&answer(Some(0), 0, None), &opened), "0 said against a content that has bytes");
     let empty = ContentVersion::Hashed { size: 0, mtime: MTIME, mtime_nsec: 0, hash: None, ctag: None };
     assert!(!decide_is_another_content(&answer(Some(0), MTIME, None), &empty), "an empty file is 0 bytes long");

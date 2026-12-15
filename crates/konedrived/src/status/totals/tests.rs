@@ -33,7 +33,7 @@ async fn uploads_left_done_and_time_left_follow_the_pool() {
     let up = counter.count(&s, &BTreeMap::new()).up;
     assert_eq!(up, Totals { left_count: 6, left_bytes: 16 * MIB, done_bytes: 4 * MIB, time_left: 16 });
 
-    // Paused, or during OneDrive's `Retry-After`: no time left, the rest as it was.
+    // Paused, or during the cloud's `Retry-After`: no time left, the rest as it was.
     let paused = SyncSnapshot { pause: PauseStatus { paused_until: Some(0), ..PauseStatus::default() }, ..s.clone() };
     assert_eq!(counter.count(&paused, &BTreeMap::new()).up, Totals { time_left: 0, ..up });
     let mut throttled = s.clone();

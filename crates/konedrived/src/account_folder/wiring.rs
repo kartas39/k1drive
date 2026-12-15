@@ -18,7 +18,7 @@ use crate::content_source::graph_source::GraphSource;
 use crate::content_source::source::ContentSource;
 use crate::listing::listing_poller::Schedule;
 
-/// Where a OneDrive folder's own files live.
+/// Where a cloud folder's own files live.
 #[derive(Debug, Clone)]
 pub struct SyncPaths {
     pub tree_db: PathBuf,
@@ -43,7 +43,7 @@ pub struct Persist {
 /// The drive a folder registered while signed in shows, and where the daemon keeps what it
 /// knows of it.
 #[derive(Clone)]
-pub struct OneDrive {
+pub struct Cloud {
     pub(crate) drive: DriveClient,
     pub(crate) paths: SyncPaths,
 }
@@ -69,14 +69,14 @@ impl Default for Transfers {
 /// Where a folder's files are filled from.
 pub(crate) trait Sources: Send + Sync {
     /// The source of a folder that shows `drive`.
-    fn onedrive(&self, drive: &DriveClient) -> Arc<dyn ContentSource>;
+    fn cloud(&self, drive: &DriveClient) -> Arc<dyn ContentSource>;
 }
 
 /// The daemon's source: Graph.
 pub(crate) struct RealSources;
 
 impl Sources for RealSources {
-    fn onedrive(&self, drive: &DriveClient) -> Arc<dyn ContentSource> {
+    fn cloud(&self, drive: &DriveClient) -> Arc<dyn ContentSource> {
         Arc::new(GraphSource::new(drive.clone()))
     }
 }
@@ -92,11 +92,11 @@ pub struct Wiring {
     /// The account's entry in `config.toml`.
     pub(crate) persist: Persist,
     /// `None`: the account has no drive, and no folder can be registered for it.
-    pub(crate) onedrive: Option<OneDrive>,
-    /// Keeps KDE's Baloo indexer out of a fresh OneDrive folder, and lets a forgotten one
+    pub(crate) cloud: Option<Cloud>,
+    /// Keeps KDE's Baloo indexer out of a fresh account's folder, and lets a forgotten one
     /// back in (`desktop::baloo`). Only `main` gives the real `balooctl6`.
     pub(crate) baloo: Baloo,
-    /// How often a OneDrive folder is synced.
+    /// How often a cloud folder is synced.
     pub(crate) schedule: Schedule,
     pub(crate) transfers: Transfers,
     pub(crate) sources: Arc<dyn Sources>,
@@ -117,7 +117,7 @@ impl Wiring {
             registry,
             account,
             persist,
-            onedrive: None,
+            cloud: None,
             baloo: Baloo::disabled(),
             schedule: Schedule::default(),
             transfers: Transfers::default(),

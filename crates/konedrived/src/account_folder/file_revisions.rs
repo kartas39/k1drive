@@ -1,35 +1,35 @@
-//! A file's revisions: the earlier contents OneDrive keeps of a file (`Files.Revisions`), and
+//! A file's revisions: the earlier contents the cloud keeps of a file (`Files.Revisions`), and
 //! the restore of one as its current content (`Files.RestoreRevision`). A revision is what
-//! OneDrive, and every text a person reads, calls a version: `version` names a version of an
+//! the cloud, and every text a person reads, calls a version: `version` names a version of an
 //! item in the store.
 //!
-//! **State owned:** none. A restore is a change in OneDrive, as one made in its web interface
+//! **State owned:** none. A restore is a change in the cloud, as one made in its web interface
 //! is: nothing of it is recorded here. The next sync brings the restored content as an
-//! ordinary change from OneDrive, through the guards and the plan's tables every such change
+//! ordinary change from the cloud, through the guards and the plan's tables every such change
 //! takes (`docs/design/writes.md` §4.2, `docs/design/sync.md` §6.3): an edit made here
 //! meanwhile is kept as a conflict copy, and a file removed here meanwhile comes back.
 //!
 //! **Answers for:** whether a restore may be sent now ([`decide_restore`], pure), and the thin
 //! steps around it: the folder's mount says which item a path is — nothing is opened, so
-//! nothing is downloaded —, OneDrive is asked, and its answer becomes a refusal by name
-//! (`docs/design/desktop.md` §2.4). No lock of the folder is taken: an answer OneDrive is slow
+//! nothing is downloaded —, the cloud is asked, and its answer becomes a refusal by name
+//! (`docs/design/desktop.md` §2.4). No lock of the folder is taken: an answer the cloud is slow
 //! to give keeps nobody else waiting, and nothing of the folder's parts is held while it is
 //! awaited. The request is counted in the service's `RestoreRequests` while it is in flight,
 //! so that a switch to read-only waits for it before the account gives its token up, whatever
 //! became of the folder's mount meanwhile.
 //!
 //! **Tested without the rest:** [`decide_restore`], a test per case; the steps over the
-//! mount's fixture, with OneDrive in wiremock.
+//! mount's fixture, with the cloud in wiremock.
 // test: nothing_holds_a_restore_of_a_file_the_two_sides_agree_on_or_that_is_not_downloaded
 // test: what_holds_all_sending_holds_a_restore_too
 // test: a_restore_is_not_held_by_an_unanswering_microsoft_or_the_first_listing
 // test: a_read_only_folder_refuses_a_restore
 // test: a_file_open_for_writing_refuses_a_restore
 // test: a_file_changed_here_refuses_a_restore
-// test: a_file_only_in_onedrive_lists_its_revisions_without_being_downloaded
-// test: a_folder_and_a_file_onedrive_does_not_have_have_no_revisions
+// test: a_file_only_in_cloud_lists_its_revisions_without_being_downloaded
+// test: a_folder_and_a_file_cloud_does_not_have_have_no_revisions
 // test: a_restore_is_refused_before_anything_is_sent_when_the_case_says_so
-// test: a_restore_of_a_file_changed_in_onedrive_since_its_revisions_were_read_is_never_sent
+// test: a_restore_of_a_file_changed_in_cloud_since_its_revisions_were_read_is_never_sent
 // test: a_restore_is_sent_guarded_by_the_etag_read_and_asks_for_a_sync
 // test: a_throttled_restore_holds_the_folders_sending_and_is_refused_by_name
 // test: a_throttle_answered_after_the_sync_was_replaced_holds_the_sync_that_runs_then
@@ -53,7 +53,7 @@ use super::{SyncError, SyncService};
 pub(crate) struct RestoreCase {
     /// Whether the folder takes changes now (`AccessModeSwitch`).
     pub(crate) access_mode: AccessMode,
-    /// The first of what holds all sending to OneDrive now (`SendingHolds::find`).
+    /// The first of what holds all sending to the cloud now (`SendingHolds::find`).
     pub(crate) sending_hold: Option<SendingHold>,
     /// The file, as the folder shows it.
     pub(crate) sync_state: FileSyncState,
@@ -87,9 +87,9 @@ pub enum RestoreRefusal {
 
 /// Whether a restore may be sent in `case`. Pure.
 ///
-/// Whatever holds all sending to OneDrive holds a restore too, but for an unanswering
+/// Whatever holds all sending to the cloud holds a restore too, but for an unanswering
 /// Microsoft and a first listing that has not ended: the restore is guarded by the eTag read
-/// just before it, not by the rows, and OneDrive answers it or not right then. Then the
+/// just before it, not by the rows, and the cloud answers it or not right then. Then the
 /// folder must take changes, and the file must be closed for writing and hold nothing of its
 /// own that is not uploaded.
 pub(crate) fn decide_restore(case: &RestoreCase) -> Result<(), RestoreRefusal> {
@@ -121,23 +121,23 @@ impl SyncService {
     /// ([`restore_revision`](Self::restore_revision)). Two reads, with the drive client's own
     /// waits; nothing is opened, and nothing changed.
     pub(crate) async fn list_revisions(&self, path: &Path) -> Result<(String, Vec<FileRevision>), SyncError> {
-        let (file, _) = self.find_onedrive_file(path).await?;
+        let (file, _) = self.find_cloud_file(path).await?;
         let drive = self.drive().ok_or(SyncError::NotSignedIn)?;
         let shown = path.display().to_string();
-        let id = file.onedrive_item.item_id.as_str();
+        let id = file.cloud_item.item_id.as_str();
         let etag = read_etag(drive.item(id).await, &shown)?;
         let revisions = drive.list_revisions(id).await.map_err(|error| read_refusal(error, &shown))?;
         Ok((etag, revisions))
     }
 
     /// `Files.RestoreRevision`: makes revision `revision_id` the current content of the file
-    /// at `path` in OneDrive, while the file is what `etag` says was read of it
+    /// at `path` in the cloud, while the file is what `etag` says was read of it
     /// ([`list_revisions`](Self::list_revisions)). [`decide_restore`] is asked before
-    /// OneDrive is, and again after: a program may have saved the file meanwhile. The
+    /// the cloud is, and again after: a program may have saved the file meanwhile. The
     /// restore is sent once, guarded by the eTag. A throttle holds all of the folder's
     /// sending, as a step's does (`docs/design/writes.md` §6.2). Any other answer asks for a
     /// sync, which brings the restored content here. Both go to the sync of this folder
-    /// that runs when OneDrive answers: the one read before may have been replaced
+    /// that runs when the cloud answers: the one read before may have been replaced
     /// meanwhile, and a folder registered since is told nothing.
     pub(crate) async fn restore_revision(&self, path: &Path, etag: &str, revision_id: &str) -> Result<(), SyncError> {
         if etag.is_empty() || matches!(revision_id, "" | "." | "..") {
@@ -145,18 +145,18 @@ impl SyncService {
         }
         let shown = path.display().to_string();
         let changed = || SyncError::ItemChanged(format!("{shown} changed in OneDrive after its versions were read"));
-        let (file, sync_state) = self.find_onedrive_file(path).await?;
-        // Nothing of the folder's parts is held across the waits for OneDrive: a store or a
+        let (file, sync_state) = self.find_cloud_file(path).await?;
+        // Nothing of the folder's parts is held across the waits for the cloud: a store or a
         // mount held there would keep a take-down from ending. The folder is known by its
         // registration, which a take-down and a mount made again leave as it is.
         let folder = self.check_restore(None, &file, sync_state, &shown)?;
         let drive = self.drive().ok_or(SyncError::NotSignedIn)?;
-        let id = file.onedrive_item.item_id.as_str();
+        let id = file.cloud_item.item_id.as_str();
         if read_etag(drive.item(id).await, &shown)? != etag {
             return Err(changed());
         }
-        let (checked, sync_state) = self.find_onedrive_file(path).await?;
-        if (checked.item, &checked.onedrive_item) != (file.item, &file.onedrive_item) {
+        let (checked, sync_state) = self.find_cloud_file(path).await?;
+        if (checked.item, &checked.cloud_item) != (file.item, &file.cloud_item) {
             return Err(changed());
         }
         // Counted from before the last check: a switch to read-only either waits for it, or
@@ -202,11 +202,11 @@ impl SyncService {
     }
 
     /// The file at `path`, as the folder's mount shows it, and its sync state: refused for
-    /// what OneDrive does not have, and for a folder, of which OneDrive keeps no revisions.
-    async fn find_onedrive_file(&self, path: &Path) -> Result<(ItemPathStatus, FileSyncState), SyncError> {
+    /// what the cloud does not have, and for a folder, of which the cloud keeps no revisions.
+    async fn find_cloud_file(&self, path: &Path) -> Result<(ItemPathStatus, FileSyncState), SyncError> {
         let status = match self.require_mount()?.files_interface().find_path_status(path).await {
             Ok(status) => status,
-            Err(FilesRefusal::NotInOneDrive) => return Err(SyncError::NotInOneDrive(path.display().to_string())),
+            Err(FilesRefusal::NotInCloud) => return Err(SyncError::NotInCloud(path.display().to_string())),
             Err(refused) => return Err(refused.into()),
         };
         match status.sync_state {
@@ -241,7 +241,7 @@ impl SyncService {
 }
 
 /// Whether `a` and `b` are one registration of the folder: the same place here, over the
-/// same root in OneDrive. A take-down and a mount made again keep it; registering another
+/// same root in the cloud. A take-down and a mount made again keep it; registering another
 /// folder does not.
 fn is_same_folder(a: &SyncRoot, b: &SyncRoot) -> bool {
     a.path == b.path && a.root_id == b.root_id

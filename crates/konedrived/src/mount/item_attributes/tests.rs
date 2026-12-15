@@ -14,12 +14,12 @@ fn content(size: u64, mtime: i64, mtime_nsec: u32) -> ContentVersion {
 pub(in crate::mount) fn shown_item(number: i64, kind: ItemKind, content: Option<ContentVersion>) -> Item {
     Item {
         local_item_id: LocalItemId::new(number),
-        onedrive_item: None,
+        cloud_item: None,
         kind,
         local: Some(ItemVersion { place: Some(ItemPlace { parent_local_item_id: LocalItemId::ROOT, name: format!("item-{number}").into() }), content }),
-        onedrive: None,
-        onedrive_etag: None,
-        onedrive_mime: None,
+        cloud: None,
+        cloud_item_tag: None,
+        cloud_mime: None,
         synced_place: None,
         synced_content: None,
         content_presence: ContentPresence::OnDisk,

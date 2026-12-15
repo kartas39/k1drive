@@ -44,7 +44,7 @@ use crate::local;
 use crate::listing::listing_cycle;
 
 use folder::{Folder, View};
-pub use wiring::{OneDrive, Persist, SyncPaths, Transfers, Wiring};
+pub use wiring::{Cloud, Persist, SyncPaths, Transfers, Wiring};
 
 // --- the folder's interfaces' own half of the work ------------------------
 //
@@ -94,12 +94,12 @@ pub enum SyncError {
     /// §4.1): the message names it.
     #[error("{0} is not uploaded yet, so freeing it up would lose the changes made here")]
     NotUploaded(String),
-    /// `WebUrl` or `Revisions` of a file or folder that carries no item id: OneDrive does
+    /// `WebUrl` or `Revisions` of a file or folder that carries no item id: the cloud does
     /// not have it yet, so it has no page and no revisions there. `Files` answers it
     /// `NotUploaded`.
     #[error("{0} is not uploaded yet, so OneDrive does not have it")]
-    NotInOneDrive(String),
-    /// `RestoreRevision` of a file that is not what was read of it: it changed in OneDrive,
+    NotInCloud(String),
+    /// `RestoreRevision` of a file that is not what was read of it: it changed in the cloud,
     /// or is gone from there, since. The sentence says which.
     #[error("{0}")]
     ItemChanged(String),
@@ -161,11 +161,11 @@ impl From<RegisterError> for SyncError {
     }
 }
 
-/// One account's folder: its registration, its sync with OneDrive, and what is asked of a
+/// One account's folder: its registration, its sync with the cloud, and what is asked of a
 /// file in it — what that account's `org.konedrive.Folder` and its sibling interfaces
 /// expose, and what `org.konedrive.Files` routes to it.
 ///
-/// A folder that is up shows OneDrive through its mount (`crate::mount`), which answers every
+/// A folder that is up shows the cloud through its mount (`crate::mount`), which answers every
 /// read, download, free-up and pin; the service asks the mount, and keeps what the bus
 /// shows of the answers.
 pub struct SyncService {
@@ -243,9 +243,9 @@ impl SyncService {
         pool.set_limits(wiring.transfers.ceiling, wiring.transfers.large);
         // The drive reports into the account's pool, and into one reachability for the account's life: every sync
         // of its folder follows it (`SendingHolds::follow_reachability`).
-        if let Some(onedrive) = wiring.onedrive.take() {
-            let drive = onedrive.drive.with_pool(Arc::clone(&pool)).with_reachability(konedrive_graph::reachability::Reachability::new());
-            wiring.onedrive = Some(OneDrive { drive, paths: onedrive.paths });
+        if let Some(cloud) = wiring.cloud.take() {
+            let drive = cloud.drive.with_pool(Arc::clone(&pool)).with_reachability(konedrive_graph::reachability::Reachability::new());
+            wiring.cloud = Some(Cloud { drive, paths: cloud.paths });
         }
         let report = Report::new(state.clone());
         // The pins' downloads go through this very service, which they must
@@ -309,12 +309,12 @@ impl SyncService {
 
     /// The drive a folder shows; without one, none can be registered.
     fn drive(&self) -> Option<&konedrive_graph::drive::DriveClient> {
-        self.wiring.onedrive.as_ref().map(|onedrive| &onedrive.drive)
+        self.wiring.cloud.as_ref().map(|cloud| &cloud.drive)
     }
 
-    /// Where a OneDrive folder's tree store and thumbnails go.
+    /// Where a cloud folder's tree store and thumbnails go.
     fn sync_paths(&self) -> Option<&SyncPaths> {
-        self.wiring.onedrive.as_ref().map(|onedrive| &onedrive.paths)
+        self.wiring.cloud.as_ref().map(|cloud| &cloud.paths)
     }
 
     pub fn state(&self) -> &SyncStateHandle {
@@ -396,7 +396,7 @@ impl SyncService {
         self.state.get().folder.writable
     }
 
-    /// Why a call that needs the folder's sync cannot have it, for a OneDrive folder
+    /// Why a call that needs the folder's sync cannot have it, for a cloud folder
     /// whose sync does not run: the folder is not up, or its sync could not start, or has
     /// not started.
     fn sync_not_running(&self) -> SyncError {

@@ -1,12 +1,12 @@
 //! A listing of OneDrive as a test gives it to the store: the changes of a page in Graph's
 //! words, and a store whose drive, `d1`, and root, `R`, a full listing told of.
 
-use crate::model::{Change, DriveId, Kind, OneDriveItemId, OneDriveItemReference, Placement, Row};
+use crate::model::{Change, DriveId, Kind, CloudItemId, CloudItemReference, Placement, Row};
 use crate::{ListingLink, TreeStore};
 
 /// The item `item_id` of the tests' drive.
-pub(crate) fn reference(item_id: &str) -> OneDriveItemReference {
-    OneDriveItemReference { drive_id: DriveId::new("d1").unwrap(), item_id: OneDriveItemId::new(item_id) }
+pub(crate) fn reference(item_id: &str) -> CloudItemReference {
+    CloudItemReference { drive_id: DriveId::new("d1").unwrap(), item_id: CloudItemId::new(item_id) }
 }
 
 /// The root of the drive as a listing gives it.

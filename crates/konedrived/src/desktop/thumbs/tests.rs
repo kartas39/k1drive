@@ -8,7 +8,7 @@ use wiremock::matchers::{method, path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::mount::item_fixture::{onedrive_id_of, ItemFixture, ONEDRIVE_MTIME};
+use crate::mount::item_fixture::{cloud_id_of, ItemFixture, CLOUD_MTIME};
 use konedrive_graph::token::StaticToken;
 
 fn jpeg(width: u32, height: u32) -> Vec<u8> {
@@ -18,7 +18,7 @@ fn jpeg(width: u32, height: u32) -> Vec<u8> {
     out.into_inner()
 }
 
-/// A folder's rows with the files `names` shown, each a file OneDrive has with the MIME type
+/// A folder's rows with the files `names` shown, each a file the cloud has with the MIME type
 /// given, a fake Graph and an empty thumbnail cache.
 struct World {
     server: MockServer,
@@ -30,16 +30,16 @@ struct World {
 async fn world(files: &[(&str, &str)]) -> World {
     let fixture = ItemFixture::new();
     for (name, mime) in files {
-        let shown = fixture.show_onedrive_file(name, name.as_bytes());
+        let shown = fixture.show_cloud_file(name, name.as_bytes());
         let (item, mime) = (shown.local_item_id.as_i64(), (*mime).to_owned());
         // The listing's row carries no MIME type in the fixture: it is written as a listing would have.
-        fixture.write_rows(move |store| store.bench_sql(&format!("UPDATE items SET onedrive_mime = '{mime}' WHERE local_item_id = {item}")));
+        fixture.write_rows(move |store| store.bench_sql(&format!("UPDATE items SET cloud_mime = '{mime}' WHERE local_item_id = {item}")));
     }
     World { server: MockServer::start().await, fixture, cache: tempfile::tempdir().unwrap(), state: SyncStateHandle::new(Default::default()) }
 }
 
 fn thumb_path(name: &str, size: &str) -> String {
-    format!("/me/drive/items/{}/thumbnails/0/{size}/content", onedrive_id_of(name))
+    format!("/me/drive/items/{}/thumbnails/0/{size}/content", cloud_id_of(name))
 }
 
 impl World {
@@ -74,7 +74,7 @@ fn a_file_uri_escapes_what_a_path_segment_cannot_hold() {
 }
 
 /// An image the folder shows gets the thumbnails KIO looks for, named by the path the folder
-/// shows it at and stamped with the time of the content OneDrive has; made once, it is not
+/// shows it at and stamped with the time of the content the cloud has; made once, it is not
 /// asked for again.
 #[tokio::test]
 async fn an_image_gets_the_thumbnails_kio_looks_for_and_is_asked_for_once() {
@@ -93,7 +93,7 @@ async fn an_image_gets_the_thumbnails_kio_looks_for_and_is_asked_for_once() {
         assert!(info.width.max(info.height) <= *edge, "{dir}: {}x{}", info.width, info.height);
         let text = |key: &str| info.uncompressed_latin1_text.iter().find(|t| t.keyword == key).map(|t| t.text.clone());
         assert_eq!(text("Thumb::URI"), Some(file_uri(&w.root().join("p.jpg"))));
-        assert_eq!(text("Thumb::MTime"), Some(ONEDRIVE_MTIME.to_string()));
+        assert_eq!(text("Thumb::MTime"), Some(CLOUD_MTIME.to_string()));
     }
     let again = filler.run_once(&CancellationToken::new(), 100).await;
     assert_eq!((again.taken, again.written), (0, 0), "no candidate the second time");
@@ -279,7 +279,7 @@ async fn nothing_is_asked_before_the_first_listing_ended() {
 /// Thumbnails give way: none is asked while a file is being opened, while a transfer
 /// waits for a slot of the pool, or during a throttle's wait.
 #[tokio::test]
-async fn nothing_is_asked_while_a_file_is_opened_a_transfer_waits_or_onedrive_throttles() {
+async fn nothing_is_asked_while_a_file_is_opened_a_transfer_waits_or_cloud_throttles() {
     let w = world(&[("p.jpg", "image/jpeg")]).await;
     let filler = w.filler();
     let pool = Arc::clone(filler.drive.pool());
@@ -343,7 +343,7 @@ async fn a_cache_that_cannot_be_written_records_nothing_and_stops_the_drain() {
 }
 
 /// A thumbnail the cache lacks one size of is made again at the drain that looks into the
-/// cache — the timer's, and the first after a start — and not at a cycle's. A file OneDrive
+/// cache — the timer's, and the first after a start — and not at a cycle's. A file the cloud
 /// has no thumbnail of has nothing in the cache to look for, and is asked once.
 #[tokio::test]
 async fn a_thumbnail_missing_from_the_cache_is_made_again_at_the_timer_and_after_a_start_and_not_after_a_cycle() {

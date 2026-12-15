@@ -1,4 +1,4 @@
-//! The listing of OneDrive into the rows: a cycle of the delta listing ([`listing_cycle`]),
+//! The listing of the cloud into the rows: a cycle of the delta listing ([`listing_cycle`]),
 //! the poller that runs it on its schedule ([`listing_poller`]) with the notification socket
 //! beside it ([`live`]), and what a listed item is in the store ([`classify`]).
 

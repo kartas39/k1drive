@@ -36,9 +36,9 @@ fn the_disk_is_read_with_each_entrys_marks_and_links_and_without_the_daemons_own
 
     let entry = |directory, name: &str| contents.entry(contents.find_inside(directory, name.as_ref()).unwrap()).clone();
     let copy = entry(Some(docs), "copy.txt");
-    assert_eq!((copy.onedrive_id.as_deref(), copy.wholeness, copy.links, copy.file.size, copy.file.ctag.as_deref()), (Some("A"), CopyWholeness::Whole, EntryLinks::One, 4, Some("c-A")));
+    assert_eq!((copy.cloud_id.as_deref(), copy.wholeness, copy.links, copy.file.size, copy.file.ctag.as_deref()), (Some("A"), CopyWholeness::Whole, EntryLinks::One, 4, Some("c-A")));
     let id_alone = entry(None, "id-alone.txt");
-    assert_eq!((id_alone.onedrive_id.as_deref(), id_alone.wholeness), (Some("B"), CopyWholeness::NotWhole));
+    assert_eq!((id_alone.cloud_id.as_deref(), id_alone.wholeness), (Some("B"), CopyWholeness::NotWhole));
     assert_eq!((entry(None, "own.txt").links, entry(Some(docs), "link.txt").links), (EntryLinks::Several, EntryLinks::Several));
-    assert_eq!((entry(None, "own.txt").onedrive_id, entry(None, "docs").links), (None, EntryLinks::One));
+    assert_eq!((entry(None, "own.txt").cloud_id, entry(None, "docs").links), (None, EntryLinks::One));
 }

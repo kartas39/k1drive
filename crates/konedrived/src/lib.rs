@@ -10,7 +10,7 @@ pub(crate) mod local;
 pub(crate) mod sync_parts;
 pub mod mount;
 pub(crate) mod folder_steps;
-pub(crate) mod onedrive_steps;
+pub(crate) mod cloud_steps;
 pub(crate) mod listing;
 pub mod desktop;
 pub(crate) mod sync_plan_task;

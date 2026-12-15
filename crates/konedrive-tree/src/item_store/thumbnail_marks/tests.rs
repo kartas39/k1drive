@@ -70,7 +70,7 @@ fn a_file_whose_content_or_path_changed_since_its_thumbnail_is_a_candidate_again
     mark(&mut store, other, "h1", "d/j.jpg");
     assert_eq!(candidates(&mut store, None, 10), []);
 
-    // OneDrive has another content of the one.
+    // The cloud has another content of the one.
     list_file_of_type(&mut store, "I", "D", "i.jpg", "h2", Some("image/jpeg"));
     assert_eq!(candidates(&mut store, None, 10), [(image, PathBuf::from("d/i.jpg"))]);
     mark(&mut store, image, "h2", "d/i.jpg");
@@ -90,7 +90,7 @@ fn a_file_the_folder_does_not_show_is_no_candidate() {
     let removed = show_file_of_type(&mut store, "G", "R", "removed.jpg", Some("image/jpeg"));
     store.item_store().set_thumbnail_made(removed, &listed_content("h1"), Path::new("removed.jpg"), true).unwrap();
     store.item_store().apply(&LocalVersionChange::Removed { item: removed }).unwrap();
-    // A file made here, which OneDrive does not have: nothing tells its type.
+    // A file made here, which the cloud does not have: nothing tells its type.
     make_file(&mut store, LocalItemId::ROOT, "made.jpg");
     assert_eq!(candidates(&mut store, None, 10), []);
 
@@ -138,9 +138,9 @@ fn the_marks_that_stand_are_listed_in_batches_after_an_id() {
     for (item, path) in [(first, "a.jpg"), (second, "c.pdf"), (changed, "e.jpg"), (moved, "d/g.jpg"), (third, "h.mp4")] {
         mark_written(&mut store, item, path);
     }
-    // OneDrive has no thumbnail of the one: nothing of it is in the cache to look for.
+    // The cloud has no thumbnail of the one: nothing of it is in the cache to look for.
     store.item_store().set_thumbnail_made(none_given, &listed_content("h1"), Path::new("b.pdf"), false).unwrap();
-    // Since their marks, OneDrive has another content of the one, and the other is at another path.
+    // Since their marks, the cloud has another content of the one, and the other is at another path.
     list_file_of_type(&mut store, "E", "R", "e.jpg", "h2", Some("image/jpeg"));
     store.item_store().apply(&LocalVersionChange::Moved { item: directory, place: place(LocalItemId::ROOT, "renamed"), is_name_ignored: false }).unwrap();
 

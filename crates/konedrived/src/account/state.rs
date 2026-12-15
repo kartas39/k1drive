@@ -154,11 +154,11 @@ pub enum ModeNote {
     /// A read-only request was answered with a token that can change files; what it was
     /// granted. No refusal: the account is read-only already, and says why it holds more.
     WiderGrant(String),
-    /// The account may not write to OneDrive: why.
+    /// The account may not write to the cloud: why.
     WritesRefused(WritesRefusal),
 }
 
-/// Why an account `config.toml` says is read-write may not write to OneDrive now
+/// Why an account `config.toml` says is read-write may not write to the cloud now
 /// (`crate::account::mode::decide_writes_refusal`), and `config.toml` that cannot be read,
 /// which refuses for any account.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -49,17 +49,17 @@ fn opaque_drive_ids_keep_their_case_in_storage_and_comparisons() {
     assert_eq!(id.clone().into_string(), text);
 }
 
-fn file_item(onedrive_item: bool, presence: ContentPresence, local: &str, synced: Option<&str>) -> Item {
+fn file_item(cloud_item: bool, presence: ContentPresence, local: &str, synced: Option<&str>) -> Item {
     let content = |hash: &str| ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some(hash.to_owned()), ctag: None };
     let place = ItemPlace { parent_local_item_id: LocalItemId::ROOT, name: "file".into() };
     Item {
         local_item_id: LocalItemId::new(2),
-        onedrive_item: onedrive_item.then(|| OneDriveItemReference { drive_id: DriveId::new("d1").unwrap(), item_id: OneDriveItemId::new("A") }),
+        cloud_item: cloud_item.then(|| CloudItemReference { drive_id: DriveId::new("d1").unwrap(), item_id: CloudItemId::new("A") }),
         kind: ItemKind::File,
         local: Some(ItemVersion { place: Some(place.clone()), content: Some(content(local)) }),
-        onedrive: None,
-        onedrive_etag: None,
-        onedrive_mime: None,
+        cloud: None,
+        cloud_item_tag: None,
+        cloud_mime: None,
         synced_place: synced.map(|_| place),
         synced_content: synced.map(content),
         content_presence: presence,

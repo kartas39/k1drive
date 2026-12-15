@@ -18,7 +18,7 @@ pub(crate) use parts::{Share, Split};
 pub(crate) enum SourceError {
     #[error("{0}")]
     NotFound(String),
-    /// OneDrive answered with another content than the one that was asked for: nothing of
+    /// The cloud answered with another content than the one that was asked for: nothing of
     /// it may be written, and no try again helps.
     #[error("{0}")]
     AnotherContent(String),
@@ -47,7 +47,7 @@ pub(crate) struct Fetched {
     /// asked for.
     pub(crate) served_from: u64,
     /// The item's size by now, when the source said one. `None` is "not said", never an
-    /// empty file: OneDrive's metadata may leave the size out, and the answer to a range a
+    /// empty file: the cloud's metadata may leave the size out, and the answer to a range a
     /// program reads tells nothing of the item (`read_range`). Whoever reads it decides
     /// what an answer without a size is to them; a download refuses it
     /// (`guards::check_answer`).
@@ -104,7 +104,7 @@ pub(crate) trait ContentSource: Send + Sync {
     fn progress(&self, _done: u64, _size: u64) {}
 
     /// The download does not trust what is on disk of the file any more — the hash of
-    /// the bytes it wrote does not match, the file changed in OneDrive between two
+    /// the bytes it wrote does not match, the file changed in the cloud between two
     /// answers, or the checkpoint it was to go on from cannot be continued: nothing of
     /// it counts from this moment. Said before the download starts over or gives up
     /// (`guards::StartOver`); a source that tells readers how far the file is written

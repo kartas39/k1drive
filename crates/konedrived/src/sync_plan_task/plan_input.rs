@@ -12,7 +12,7 @@
 //! directories they send into, what the task itself remembers of the steps towards the
 //! folder and of the rows that failed (`next_tries`, voided by the rows of the reading),
 //! what the check at start left (`items_left_by_start_up_check`), which the plan is TOLD
-//! and answers as its own waits, and of each row given a name OneDrive cannot hold, its
+//! and answers as its own waits, and of each row given a name the cloud cannot hold, its
 //! quiet time and whether it is open for writing — and the counts the task reports of the
 //! same reading.
 //!
@@ -23,7 +23,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 
-use konedrive_tree::{find_wait_end, CallerFacts, ContentVersion, Item, ItemCounts, ItemFacts, ItemMemory, ItemReader, ItemVersions, LocalItemId, OneDriveItemReference, PinnedFilesReading, Reason, SyncPlan, SyncPlanInput, TreeError, WaitReason};
+use konedrive_tree::{find_wait_end, CallerFacts, ContentVersion, Item, ItemCounts, ItemFacts, ItemMemory, ItemReader, ItemVersions, LocalItemId, CloudItemReference, PinnedFilesReading, Reason, SyncPlan, SyncPlanInput, TreeError, WaitReason};
 
 use super::local_step_tries::LocalStepTries;
 
@@ -34,7 +34,7 @@ pub(crate) struct PlanSettings {
     pub(crate) computer_name: String,
     /// How long after its last change a file's content is not sent, in seconds.
     pub(crate) quiet_time: i64,
-    /// How many unsent items, and how many OneDrive changed, are read at first.
+    /// How many unsent items, and how many the cloud changed, are read at first.
     pub(crate) items_read_at_once: usize,
 }
 
@@ -42,7 +42,7 @@ pub(crate) struct PlanSettings {
 /// that saves in several writes is not sent half-way (`docs/design/writes.md` §3).
 pub(crate) const QUIET_TIME: i64 = 2;
 
-/// How many unsent items, and how many OneDrive changed, a plan reads at first.
+/// How many unsent items, and how many the cloud changed, a plan reads at first.
 /// The number is not tuned and need not be: a plan reads rows of the store, which takes far less
 /// time than sending what it plans, so the window never holds the sync back.
 pub(crate) const ITEMS_READ_AT_ONCE: usize = 1000;
@@ -62,18 +62,18 @@ pub(crate) struct DaemonFacts {
     /// Every item a step runs for (`RunningSteps::list_items`). The plan's
     /// `items_with_running_step` are these AND the items of the request records that
     /// stand, which the plan's reading reads (`CallerFacts::items_with_running_step`): a
-    /// request to OneDrive whose answer was lost, or that a stop or a kill of the daemon
+    /// request to the cloud whose answer was lost, or that a stop or a kill of the daemon
     /// left between its request and its commit, is on record until what became of it was
-    /// read from OneDrive (`onedrive_steps::lost_answers`).
+    /// read from the cloud (`cloud_steps::lost_answers`).
     pub(crate) items_with_running_step: BTreeSet<LocalItemId>,
-    /// The directories of OneDrive the `MakeDirectory`, `SendNewFile` and `SendMove`
+    /// The directories of the cloud the `MakeDirectory`, `SendNewFile` and `SendMove`
     /// running steps send into (`RunningSteps::list_destinations`:
     /// `RunningStep::destination` of each running step). Their rows, turned so in the
     /// plan's reading ([`gather_caller_facts`]), and the rows of the directories the
     /// request records that stand send into (`RecordedRequest::destination`), are the
     /// plan's `destinations_of_running_steps`.
-    pub(crate) destinations_of_running_steps: Vec<OneDriveItemReference>,
-    pub(crate) is_onedrive_full: bool,
+    pub(crate) destinations_of_running_steps: Vec<CloudItemReference>,
+    pub(crate) is_cloud_full: bool,
     /// Unix seconds: the plan's `now`.
     pub(crate) now: i64,
     /// The rows the check at start left (`StartCheckFindings::held_items`): the plan's
@@ -154,7 +154,7 @@ pub(crate) fn plan_round(items: &ItemReader<'_>, facts: &DaemonFacts) -> Result<
 }
 
 /// What the plan's reading is told of the folder: `facts`, with each destination of a
-/// running step turned into its row (`find_bound_item`: one OneDrive no row is bound to
+/// running step turned into its row (`find_bound_item`: one cloud no row is bound to
 /// any more is none), and the task's tries of `local_step_tries`, already voided by the
 /// rows of this reading (`LocalStepTries::list_next_tries`).
 fn gather_caller_facts(items: &ItemReader<'_>, facts: &DaemonFacts, local_step_tries: &LocalStepTries) -> Result<CallerFacts, TreeError> {
@@ -165,7 +165,7 @@ fn gather_caller_facts(items: &ItemReader<'_>, facts: &DaemonFacts, local_step_t
     Ok(CallerFacts {
         items_with_running_step: facts.items_with_running_step.clone(),
         destinations_of_running_steps,
-        is_onedrive_full: facts.is_onedrive_full,
+        is_cloud_full: facts.is_cloud_full,
         now: facts.now,
         computer_name: facts.settings.computer_name.clone(),
         items_left_by_start_up_check: facts.left_by_start_up_check.clone(),
@@ -175,7 +175,7 @@ fn gather_caller_facts(items: &ItemReader<'_>, facts: &DaemonFacts, local_step_t
     })
 }
 
-/// What the daemon knows of `row`, a row the plan's reading gives: a name OneDrive cannot
+/// What the daemon knows of `row`, a row the plan's reading gives: a name the cloud cannot
 /// hold ([`find_name_refusal`]); for an unsent content, when its quiet time ends
 /// ([`decide_quiet_until`]); and whether a program holds it open for writing, which the
 /// row itself says: it keeps the content from before its first writer until the last
@@ -188,11 +188,11 @@ fn describe_item(row: &Item, quiet_time: i64, now: i64) -> ItemFacts {
 }
 
 /// How many of the unsent items `plan` was given will not be sent by themselves: those the
-/// check at start left (`WaitReason::StartUpCheck`), those OneDrive refuses for good as
+/// check at start left (`WaitReason::StartUpCheck`), those the cloud refuses for good as
 /// they are (a wait for the user, with a refusal kept in `memories`), and those that wait
-/// for such an item (a file made in a directory OneDrive refuses), however long the chain.
+/// for such an item (a file made in a directory the cloud refuses), however long the chain.
 /// A refusal for lack of space is not among them: a read of the quota ends it. Nor is any
-/// other wait for the user — a file held open, a name OneDrive cannot hold, OneDrive full.
+/// other wait for the user — a file held open, a name the cloud cannot hold, the cloud full.
 /// Pure.
 pub(crate) fn count_unsent_not_to_send(input: &SyncPlanInput, plan: &SyncPlan, memories: &BTreeMap<LocalItemId, ItemMemory>) -> u64 {
     let waits: BTreeMap<LocalItemId, &WaitReason> = plan.waits.iter().map(|wait| (wait.item, &wait.reason)).collect();
@@ -233,7 +233,7 @@ pub(crate) fn decide_quiet_until(content: &ContentVersion, quiet_time: i64, now:
     (until > now).then_some(until)
 }
 
-/// Why OneDrive cannot hold `name`, when it cannot: `local::names::refused`
+/// Why the cloud cannot hold `name`, when it cannot: `local::names::refused`
 /// (`docs/design/sync.md` §6.5).
 pub(crate) fn find_name_refusal(name: &OsStr) -> Option<Reason> {
     crate::local::names::refused(name).map(|refused| refused.reason())

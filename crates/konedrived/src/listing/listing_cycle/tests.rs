@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use konedrive_tree::{ConfirmedOneDriveVersion, FullListingCause, Item, ItemPlace, ItemVersion, Store, TreeStore};
+use konedrive_tree::{ConfirmedCloudVersion, FullListingCause, Item, ItemPlace, ItemVersion, Store, TreeStore};
 use serde_json::{json, Value};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
@@ -54,13 +54,13 @@ impl ListedFolder {
     }
 
     /// The same four items, listed into the rows before the fake OneDrive began: the rows
-    /// and OneDrive agree, and the store's delta link says nothing changed.
+    /// and the cloud agree, and the store's delta link says nothing changed.
     async fn start_listed() -> Self {
         let fixture = ItemFixture::new();
-        fixture.list_onedrive_file("a.txt", b"a");
-        fixture.list_onedrive_file("b.txt", b"b");
-        fixture.list_onedrive_directory("docs");
-        fixture.list_onedrive_file("docs/c.txt", b"c");
+        fixture.list_cloud_file("a.txt", b"a");
+        fixture.list_cloud_file("b.txt", b"b");
+        fixture.list_cloud_directory("docs");
+        fixture.list_cloud_file("docs/c.txt", b"c");
         let graph = fixture.start_fake_onedrive().await;
         Self::over(fixture, graph)
     }
@@ -113,9 +113,9 @@ impl ListedFolder {
         self.page_items(items).into_iter().map(|item| classify(&serde_json::from_value(item).expect("an item"))).collect()
     }
 
-    /// The rows say OneDrive has `ghost.txt`, which it does not have.
+    /// The rows say the cloud has `ghost.txt`, which it does not have.
     fn list_ghost(&self) {
-        self.fixture.list_onedrive_file("ghost.txt", b"ghost");
+        self.fixture.list_cloud_file("ghost.txt", b"ghost");
         assert_eq!(self.listed_name("ghost.txt").as_deref(), Some("ghost.txt"));
     }
 
@@ -149,15 +149,15 @@ impl ListedFolder {
         self.forgotten_request_count.store(self.every_request().await.len(), std::sync::atomic::Ordering::SeqCst);
     }
 
-    fn item(&self, onedrive_id: &str) -> Option<Item> {
-        let onedrive_id = onedrive_id.to_owned();
-        self.fixture.list_items().into_iter().find(|item| item.onedrive_item.as_ref().is_some_and(|reference| reference.item_id.as_str() == onedrive_id))
+    fn item(&self, cloud_id: &str) -> Option<Item> {
+        let cloud_id = cloud_id.to_owned();
+        self.fixture.list_items().into_iter().find(|item| item.cloud_item.as_ref().is_some_and(|reference| reference.item_id.as_str() == cloud_id))
     }
 
-    /// The name OneDrive has the item under, as the rows say; `None` when the rows say
-    /// OneDrive does not have it.
-    fn listed_name(&self, onedrive_id: &str) -> Option<String> {
-        self.item(onedrive_id)?.onedrive?.place.map(|place| place.name.to_string_lossy().into_owned())
+    /// The name the cloud has the item under, as the rows say; `None` when the rows say
+    /// the cloud does not have it.
+    fn listed_name(&self, cloud_id: &str) -> Option<String> {
+        self.item(cloud_id)?.cloud?.place.map(|place| place.name.to_string_lossy().into_owned())
     }
 
     fn listing_under_way(&self) -> Option<ListingUnderWay> {
@@ -173,11 +173,11 @@ impl ListedFolder {
     }
 
     /// A step's rename of the item to `name` is confirmed, under an eTag no listing gives.
-    fn confirm_rename(&self, onedrive_id: &str, name: &str) -> u64 {
-        let item = self.item(onedrive_id).expect("the item");
-        let place = item.onedrive.as_ref().and_then(|onedrive| onedrive.place.clone()).expect("its place in OneDrive");
-        let confirmed = ConfirmedOneDriveVersion::Present { version: ItemVersion { place: Some(ItemPlace { parent_local_item_id: place.parent_local_item_id, name: name.into() }), content: item.onedrive.and_then(|onedrive| onedrive.content) }, etag: format!("e-ours-{name}") };
-        self.fixture.write_rows(move |store| store.item_store().confirm_onedrive_version(item.local_item_id, &confirmed))
+    fn confirm_rename(&self, cloud_id: &str, name: &str) -> u64 {
+        let item = self.item(cloud_id).expect("the item");
+        let place = item.cloud.as_ref().and_then(|cloud| cloud.place.clone()).expect("its place in OneDrive");
+        let confirmed = ConfirmedCloudVersion::Present { version: ItemVersion { place: Some(ItemPlace { parent_local_item_id: place.parent_local_item_id, name: name.into() }), content: item.cloud.and_then(|cloud| cloud.content) }, etag: format!("e-ours-{name}") };
+        self.fixture.write_rows(move |store| store.item_store().confirm_cloud_version(item.local_item_id, &confirmed))
     }
 
     fn count(&self) -> u64 {
@@ -233,7 +233,7 @@ async fn a_store_with_no_delta_link_begins_a_full_listing() {
     assert_eq!(folder.requests().await, ["root/delta", "root/delta/page-2", "root/delta/page-3"]);
     let (under_way, delta_link, counts, last_checked) = store.call(|store| Ok((store.item_store().find_listing_under_way()?, store.delta_link()?, store.read_items(|reader| reader.count_items())?, store.last_checked()?))).await.expect("the store");
     assert_eq!((under_way, delta_link), (None, Some(folder.fake_delta_link())));
-    assert_eq!(counts.in_onedrive, 4);
+    assert_eq!(counts.in_cloud, 4);
     let published = state.get().cycle;
     assert_eq!((published.listing, published.sync_trouble), (false, None));
     assert!(last_checked.is_some_and(|at| at > 0) && published.last_checked > 0);
@@ -305,7 +305,7 @@ async fn a_listing_of_changes_that_was_stopped_is_asked_again_from_the_delta_lin
 #[tokio::test]
 async fn a_full_listing_asked_for_is_begun_though_the_store_has_a_delta_link() {
     let folder = ListedFolder::start_listed().await;
-    // The rows say OneDrive has an item it does not have: only a full listing says so.
+    // The rows say the cloud has an item it does not have: only a full listing says so.
     folder.list_ghost();
     assert_eq!(folder.run().await.expect("a listing of changes").kind, ListingKind::Delta);
     assert_eq!(folder.listed_name("ghost.txt").as_deref(), Some("ghost.txt"));
@@ -326,14 +326,14 @@ async fn a_full_listing_asked_for_is_begun_though_the_store_has_a_delta_link() {
 struct ConfirmedWhileFetched {
     store: Store,
     item: konedrive_tree::LocalItemId,
-    confirmed: ConfirmedOneDriveVersion,
+    confirmed: ConfirmedCloudVersion,
     stale_page: ResponseTemplate,
 }
 
 impl wiremock::Respond for ConfirmedWhileFetched {
     fn respond(&self, _request: &wiremock::Request) -> ResponseTemplate {
         let (store, item, confirmed) = (self.store.clone(), self.item, self.confirmed.clone());
-        std::thread::scope(|scope| scope.spawn(move || store.call_blocking(move |store| store.item_store().confirm_onedrive_version(item, &confirmed))).join()).expect("the thread").expect("the confirmation");
+        std::thread::scope(|scope| scope.spawn(move || store.call_blocking(move |store| store.item_store().confirm_cloud_version(item, &confirmed))).join()).expect("the thread").expect("the confirmation");
         self.stale_page.clone()
     }
 }
@@ -343,12 +343,12 @@ async fn each_page_is_written_with_the_count_read_before_its_fetch() {
     let folder = ListedFolder::start_listed().await;
     let item = folder.item("a.txt").expect("a.txt");
     // Another client renamed the file; the page says so. Then this folder's own rename
-    // went through, which the page does not say and OneDrive has.
+    // went through, which the page does not say and the cloud has.
     folder.graph.with(|cloud| cloud.rename("a.txt", "R", "theirs.txt"));
     let stale_page = folder.page_answer(&["a.txt"], None);
     folder.graph.with(|cloud| cloud.rename("a.txt", "R", "ours.txt"));
-    let place = item.onedrive.as_ref().and_then(|onedrive| onedrive.place.clone()).expect("its place");
-    let confirmed = ConfirmedOneDriveVersion::Present { version: ItemVersion { place: Some(ItemPlace { parent_local_item_id: place.parent_local_item_id, name: "ours.txt".into() }), content: item.onedrive.and_then(|onedrive| onedrive.content) }, etag: "e-ours".into() };
+    let place = item.cloud.as_ref().and_then(|cloud| cloud.place.clone()).expect("its place");
+    let confirmed = ConfirmedCloudVersion::Present { version: ItemVersion { place: Some(ItemPlace { parent_local_item_id: place.parent_local_item_id, name: "ours.txt".into() }), content: item.cloud.and_then(|cloud| cloud.content) }, etag: "e-ours".into() };
     Mock::given(method("GET")).and(path("/me/drive/root/delta")).respond_with(ConfirmedWhileFetched { store: folder.fixture.store.clone(), item: item.local_item_id, confirmed, stale_page }).up_to_n_times(1).mount(&folder.graph.server).await;
 
     let report = folder.run().await.expect("the cycle");
@@ -381,7 +381,7 @@ async fn an_item_the_store_answers_is_outdated_is_read_again_and_given_with_the_
 }
 
 #[tokio::test]
-async fn an_outdated_item_that_is_gone_in_onedrive_is_given_back_as_gone() {
+async fn an_outdated_item_that_is_gone_in_cloud_is_given_back_as_gone() {
     let folder = ListedFolder::start_listed().await;
     let listing = folder.fixture.write_rows(|store| store.item_store().begin_delta_listing());
     let changes = folder.page_changes(&["a.txt"]);
@@ -403,8 +403,8 @@ async fn no_next_page_is_asked_before_the_link_was_written() {
     folder.fixture.write_rows(|store| store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart));
     let first_page = folder.page_answer(&["R", "a.txt"], Some(2));
     folder.graph.with(|cloud| cloud.rename("a.txt", "R", "ours.txt"));
-    let place = item.onedrive.as_ref().and_then(|onedrive| onedrive.place.clone()).expect("its place");
-    let confirmed = ConfirmedOneDriveVersion::Present { version: ItemVersion { place: Some(ItemPlace { parent_local_item_id: place.parent_local_item_id, name: "ours.txt".into() }), content: item.onedrive.and_then(|onedrive| onedrive.content) }, etag: "e-ours".into() };
+    let place = item.cloud.as_ref().and_then(|cloud| cloud.place.clone()).expect("its place");
+    let confirmed = ConfirmedCloudVersion::Present { version: ItemVersion { place: Some(ItemPlace { parent_local_item_id: place.parent_local_item_id, name: "ours.txt".into() }), content: item.cloud.and_then(|cloud| cloud.content) }, etag: "e-ours".into() };
     Mock::given(method("GET")).and(path("/me/drive/root/delta")).respond_with(ConfirmedWhileFetched { store: folder.fixture.store.clone(), item: item.local_item_id, confirmed, stale_page: first_page }).up_to_n_times(1).mount(&folder.graph.server).await;
     folder.script_pages(&[&["b.txt", "docs", "docs!c.txt"]]);
 
@@ -431,7 +431,7 @@ async fn a_410_begins_a_full_listing_in_the_same_cycle() {
 }
 
 #[tokio::test]
-async fn a_resume_link_onedrive_refuses_begins_a_full_listing() {
+async fn a_resume_link_cloud_refuses_begins_a_full_listing() {
     let folder = ListedFolder::start_stopped_after_first_page().await;
     let stopped = folder.listing_under_way().expect("the listing is under way");
     folder.graph.with(|cloud| cloud.script("GET", "delta/page-2", gone(404, "itemNotFound"), 1));
@@ -447,7 +447,7 @@ async fn a_resume_link_onedrive_refuses_begins_a_full_listing() {
 }
 
 #[tokio::test]
-async fn a_delta_link_onedrive_refuses_fails_the_cycle_and_is_kept() {
+async fn a_delta_link_cloud_refuses_fails_the_cycle_and_is_kept() {
     let folder = ListedFolder::start_listed().await;
     let link = folder.delta_link().expect("a delta link");
     folder.graph.with(|cloud| cloud.rename("a.txt", "R", "a2.txt"));
@@ -465,7 +465,7 @@ async fn a_delta_link_onedrive_refuses_fails_the_cycle_and_is_kept() {
 }
 
 #[tokio::test]
-async fn a_next_link_of_this_cycle_that_onedrive_refuses_fails_the_cycle_and_is_resumed_from() {
+async fn a_next_link_of_this_cycle_that_cloud_refuses_fails_the_cycle_and_is_resumed_from() {
     let folder = ListedFolder::start().await;
     folder.fixture.write_rows(|store| store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart));
     folder.script_page(&["R", "a.txt"], Some(2));
@@ -663,8 +663,8 @@ async fn a_full_listing_stopped_before_its_first_link_was_written_is_begun_anew(
     // read again, and no link is written.
     let first_page = folder.page_answer(&["R", "a.txt", "b.txt"], Some(2));
     folder.graph.with(|cloud| cloud.rename("a.txt", "R", "ours.txt"));
-    let place = item.onedrive.as_ref().and_then(|onedrive| onedrive.place.clone()).expect("its place");
-    let confirmed = ConfirmedOneDriveVersion::Present { version: ItemVersion { place: Some(ItemPlace { parent_local_item_id: place.parent_local_item_id, name: "ours.txt".into() }), content: item.onedrive.and_then(|onedrive| onedrive.content) }, etag: "e-ours".into() };
+    let place = item.cloud.as_ref().and_then(|cloud| cloud.place.clone()).expect("its place");
+    let confirmed = ConfirmedCloudVersion::Present { version: ItemVersion { place: Some(ItemPlace { parent_local_item_id: place.parent_local_item_id, name: "ours.txt".into() }), content: item.cloud.and_then(|cloud| cloud.content) }, etag: "e-ours".into() };
     Mock::given(method("GET")).and(path("/me/drive/root/delta")).respond_with(ConfirmedWhileFetched { store: folder.fixture.store.clone(), item: item.local_item_id, confirmed, stale_page: first_page }).up_to_n_times(1).mount(&folder.graph.server).await;
     // The reading again fails: the cycle ends there.
     folder.graph.with(|cloud| cloud.script("GET", "items/a.txt", ResponseTemplate::new(400), 1));
@@ -677,7 +677,7 @@ async fn a_full_listing_stopped_before_its_first_link_was_written_is_begun_anew(
     assert_eq!((stopped.kind, stopped.next_link.as_ref()), (ListingKind::Full, None));
     assert_eq!(folder.listed_name("b.txt").as_deref(), Some("b.txt"));
 
-    // b.txt is removed in OneDrive. What is asked from the start now is another
+    // b.txt is removed in the cloud. What is asked from the start now is another
     // enumeration, which does not name it.
     folder.graph.with(|cloud| cloud.trash("b.txt"));
     folder.forget_requests().await;
@@ -688,7 +688,7 @@ async fn a_full_listing_stopped_before_its_first_link_was_written_is_begun_anew(
     assert_eq!((report.kind, report.pages), (ListingKind::Full, 1));
     assert_eq!(folder.requests().await, ["root/delta"]);
     assert_eq!((folder.listing_under_way(), folder.delta_link()), (None, Some(folder.fake_delta_link())));
-    // The rows do not say OneDrive has what the listing that ended did not name.
+    // The rows do not say the cloud has what the listing that ended did not name.
     assert_eq!(folder.listed_name("b.txt"), None);
     assert_eq!(folder.listed_name("a.txt").as_deref(), Some("ours.txt"));
     // The listing that ended is another than the one that was stopped.
@@ -715,7 +715,7 @@ async fn a_second_410_in_one_cycle_fails_the_cycle_and_the_next_begins_a_full_li
     assert!(folder.fixture.write_rows(|store| store.item_store().begin_delta_listing()).id > begun.id);
 }
 
-/// Answers every reading of `a.txt` with what OneDrive had before, after one more rename
+/// Answers every reading of `a.txt` with what the cloud had before, after one more rename
 /// of it by a step was confirmed in the store: each reading again is outdated in its turn.
 struct ConfirmedAtEachRead {
     store: Store,
@@ -727,11 +727,11 @@ struct ConfirmedAtEachRead {
 impl wiremock::Respond for ConfirmedAtEachRead {
     fn respond(&self, _request: &wiremock::Request) -> ResponseTemplate {
         let read = self.read_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let onedrive = self.item.onedrive.clone().expect("what OneDrive has of it");
-        let place = onedrive.place.expect("its place");
-        let confirmed = ConfirmedOneDriveVersion::Present { version: ItemVersion { place: Some(ItemPlace { parent_local_item_id: place.parent_local_item_id, name: format!("ours-{read}.txt").into() }), content: onedrive.content }, etag: format!("e-ours-{read}") };
+        let cloud = self.item.cloud.clone().expect("what OneDrive has of it");
+        let place = cloud.place.expect("its place");
+        let confirmed = ConfirmedCloudVersion::Present { version: ItemVersion { place: Some(ItemPlace { parent_local_item_id: place.parent_local_item_id, name: format!("ours-{read}.txt").into() }), content: cloud.content }, etag: format!("e-ours-{read}") };
         let (store, item) = (self.store.clone(), self.item.local_item_id);
-        std::thread::scope(|scope| scope.spawn(move || store.call_blocking(move |store| store.item_store().confirm_onedrive_version(item, &confirmed))).join()).expect("the thread").expect("the confirmation");
+        std::thread::scope(|scope| scope.spawn(move || store.call_blocking(move |store| store.item_store().confirm_cloud_version(item, &confirmed))).join()).expect("the thread").expect("the confirmation");
         ResponseTemplate::new(200).set_body_json(self.stale_item.clone())
     }
 }
@@ -763,7 +763,7 @@ async fn an_item_read_again_is_given_back_under_the_id_that_was_asked() {
     let changes = folder.page_changes(&["a.txt"]);
     folder.confirm_rename("a.txt", "ours.txt");
     folder.graph.with(|cloud| cloud.rename("a.txt", "R", "theirs.txt"));
-    // OneDrive answers the reading with the id spelled another way than it was asked.
+    // The cloud answers the reading with the id spelled another way than it was asked.
     let mut read = folder.page_items(&["a.txt"]).remove(0);
     read["id"] = json!("A.TXT");
     Mock::given(method("GET")).and(path("/me/drive/items/a.txt")).respond_with(ResponseTemplate::new(200).set_body_json(read)).with_priority(1).mount(&folder.graph.server).await;

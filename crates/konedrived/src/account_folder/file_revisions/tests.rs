@@ -67,7 +67,7 @@ fn client(server: &MockServer) -> DriveClient {
     DriveClient::new(url::Url::parse(&format!("{}/", server.uri())).unwrap(), Arc::new(StaticToken::new("T")), &konedrive_proxy::http_client::HttpClient::direct())
 }
 
-/// A service over `fixture` whose sync runs, as published, with OneDrive at `drive`: its
+/// A service over `fixture` whose sync runs, as published, with the cloud at `drive`: its
 /// folder takes changes when `read_write`. The count of the cycles the listing was asked for.
 fn stage(fixture: &ItemFixture, drive: DriveClient, read_write: bool) -> (Arc<SyncService>, Arc<AtomicUsize>) {
     let (service, _) = make_service_with_drive(fixture, drive);
@@ -85,13 +85,13 @@ async fn end(service: &SyncService) {
 }
 
 fn item_route(fixture_item: &konedrive_tree::Item) -> String {
-    format!("/me/drive/items/{}", fixture_item.onedrive_item.as_ref().unwrap().item_id.as_str())
+    format!("/me/drive/items/{}", fixture_item.cloud_item.as_ref().unwrap().item_id.as_str())
 }
 
 #[test]
-fn a_file_only_in_onedrive_lists_its_revisions_without_being_downloaded() {
+fn a_file_only_in_cloud_lists_its_revisions_without_being_downloaded() {
     let fixture = ItemFixture::new();
-    let file = fixture.show_onedrive_file("notes.txt", b"cloud");
+    let file = fixture.show_cloud_file("notes.txt", b"cloud");
     let route = item_route(&file);
     fixture.runtime().block_on(async {
         let graph = MockServer::start().await;
@@ -115,16 +115,16 @@ fn a_file_only_in_onedrive_lists_its_revisions_without_being_downloaded() {
 }
 
 #[test]
-fn a_folder_and_a_file_onedrive_does_not_have_have_no_revisions() {
+fn a_folder_and_a_file_cloud_does_not_have_have_no_revisions() {
     let fixture = ItemFixture::new();
-    fixture.show_onedrive_directory("Photos");
+    fixture.show_cloud_directory("Photos");
     fixture.runtime().block_on(async {
         let graph = MockServer::start().await;
         let (service, _) = stage(&fixture, client(&graph), true);
         let folder = service.list_revisions(&fixture.disk_path("Photos")).await.unwrap_err();
         assert!(matches!(folder, SyncError::Unsupported { .. }), "{folder:?}");
         let unknown = service.list_revisions(&fixture.disk_path("never-there.txt")).await.unwrap_err();
-        assert!(matches!(unknown, SyncError::NotInOneDrive(_)), "{unknown:?}");
+        assert!(matches!(unknown, SyncError::NotInCloud(_)), "{unknown:?}");
         assert!(graph.received_requests().await.unwrap().is_empty());
         end(&service).await;
     });
@@ -133,8 +133,8 @@ fn a_folder_and_a_file_onedrive_does_not_have_have_no_revisions() {
 #[test]
 fn a_restore_is_refused_before_anything_is_sent_when_the_case_says_so() {
     let fixture = ItemFixture::new();
-    fixture.show_onedrive_file("notes.txt", b"cloud");
-    let changed = fixture.show_onedrive_file("draft.txt", b"cloud");
+    fixture.show_cloud_file("notes.txt", b"cloud");
+    let changed = fixture.show_cloud_file("draft.txt", b"cloud");
     fixture.land_copy(changed.local_item_id, b"cloud");
     fixture.change_file_here(changed.local_item_id, b"unsent");
     fixture.runtime().block_on(async {
@@ -154,9 +154,9 @@ fn a_restore_is_refused_before_anything_is_sent_when_the_case_says_so() {
 }
 
 #[test]
-fn a_restore_of_a_file_changed_in_onedrive_since_its_revisions_were_read_is_never_sent() {
+fn a_restore_of_a_file_changed_in_cloud_since_its_revisions_were_read_is_never_sent() {
     let fixture = ItemFixture::new();
-    let file = fixture.show_onedrive_file("notes.txt", b"cloud");
+    let file = fixture.show_cloud_file("notes.txt", b"cloud");
     let route = item_route(&file);
     fixture.runtime().block_on(async {
         let graph = MockServer::start().await;
@@ -175,7 +175,7 @@ fn a_restore_of_a_file_changed_in_onedrive_since_its_revisions_were_read_is_neve
 #[test]
 fn a_restore_is_sent_guarded_by_the_etag_read_and_asks_for_a_sync() {
     let fixture = ItemFixture::new();
-    let file = fixture.show_onedrive_file("notes.txt", b"cloud");
+    let file = fixture.show_cloud_file("notes.txt", b"cloud");
     let route = item_route(&file);
     fixture.runtime().block_on(async {
         let graph = MockServer::start().await;
@@ -183,7 +183,7 @@ fn a_restore_is_sent_guarded_by_the_etag_read_and_asks_for_a_sync() {
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "x", "eTag": "current"})))
             .expect(1).mount(&graph).await;
         let (service, cycles) = stage(&fixture, client(&graph), true);
-        // The request is counted while OneDrive has it, for a switch to read-only to wait for;
+        // The request is counted while the cloud has it, for a switch to read-only to wait for;
         // the folder's mount (and its store with it) is not held meanwhile, for a take-down.
         let restore_requests = Arc::clone(&service.restore_requests);
         let mount = Arc::clone(&service.view().parts.unwrap().mount);
@@ -210,7 +210,7 @@ fn a_restore_is_sent_guarded_by_the_etag_read_and_asks_for_a_sync() {
 #[test]
 fn a_throttled_restore_holds_the_folders_sending_and_is_refused_by_name() {
     let fixture = ItemFixture::new();
-    let file = fixture.show_onedrive_file("notes.txt", b"cloud");
+    let file = fixture.show_cloud_file("notes.txt", b"cloud");
     let route = item_route(&file);
     fixture.runtime().block_on(async {
         let graph = MockServer::start().await;
@@ -239,7 +239,7 @@ fn a_throttled_restore_holds_the_folders_sending_and_is_refused_by_name() {
 #[test]
 fn a_throttle_answered_after_the_sync_was_replaced_holds_the_sync_that_runs_then() {
     let fixture = ItemFixture::new();
-    let file = fixture.show_onedrive_file("notes.txt", b"cloud");
+    let file = fixture.show_cloud_file("notes.txt", b"cloud");
     let route = item_route(&file);
     fixture.runtime().block_on(async {
         let graph = MockServer::start().await;
@@ -264,13 +264,13 @@ fn a_throttle_answered_after_the_sync_was_replaced_holds_the_sync_that_runs_then
     });
 }
 
-/// The mount made again while the restore waited for OneDrive is the same registration of
+/// The mount made again while the restore waited for the cloud is the same registration of
 /// the folder: the sync that runs on it then is asked for the cycle that brings the restored
 /// content, and the one the restore began under is not.
 #[test]
 fn an_answer_after_the_mount_was_made_again_asks_the_sync_that_runs_then_for_a_cycle() {
     let fixture = ItemFixture::new();
-    let file = fixture.show_onedrive_file("notes.txt", b"cloud");
+    let file = fixture.show_cloud_file("notes.txt", b"cloud");
     let route = item_route(&file);
     fixture.runtime().block_on(async {
         let graph = MockServer::start().await;
@@ -300,12 +300,12 @@ fn an_answer_after_the_mount_was_made_again_asks_the_sync_that_runs_then_for_a_c
     });
 }
 
-/// A folder registered while the restore waited for OneDrive is another folder: its sync
+/// A folder registered while the restore waited for the cloud is another folder: its sync
 /// is neither held by the restore's `429` nor asked for anything by its answer.
 #[test]
 fn an_answer_after_another_folder_was_registered_tells_it_nothing() {
     let fixture = ItemFixture::new();
-    let file = fixture.show_onedrive_file("notes.txt", b"cloud");
+    let file = fixture.show_cloud_file("notes.txt", b"cloud");
     let route = item_route(&file);
     fixture.runtime().block_on(async {
         let graph = MockServer::start().await;
@@ -338,10 +338,10 @@ fn an_answer_after_another_folder_was_registered_tells_it_nothing() {
 #[test]
 fn a_restored_revision_reaches_the_folder_through_the_next_sync() {
     let fixture = ItemFixture::new();
-    let file = fixture.show_onedrive_file("notes.txt", b"before");
+    let file = fixture.show_cloud_file("notes.txt", b"before");
     let local_id = file.local_item_id;
     fixture.land_copy(local_id, b"before");
-    let item_id = file.onedrive_item.unwrap().item_id.as_str().to_owned();
+    let item_id = file.cloud_item.unwrap().item_id.as_str().to_owned();
     fixture.runtime().block_on(async {
         let graph = fixture.start_fake_onedrive().await;
         let etag = graph.with(|cloud| cloud.item(&item_id).unwrap().etag.clone());
@@ -368,7 +368,7 @@ fn a_restored_revision_reaches_the_folder_through_the_next_sync() {
         let new_etag = graph.with(|cloud| cloud.item(&item_id).unwrap().etag.clone());
         crate::sync_tasks::tests::wait_until("the folder has the restored version and lets go of the old copy", || {
             fixture.find_item(local_id).is_some_and(|item| {
-                item.onedrive_etag.as_deref() == Some(new_etag.as_str()) && item.file_sync_state() == Some(FileSyncState::RemoteOnly)
+                item.cloud_item_tag.as_deref() == Some(new_etag.as_str()) && item.file_sync_state() == Some(FileSyncState::RemoteOnly)
             })
         })
         .await;

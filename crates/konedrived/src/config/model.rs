@@ -85,7 +85,7 @@ pub struct TransfersConfig {
     pub(crate) large: Option<i64>,
     /// A folder served through FUSE: how many bytes of a file that is not downloaded may be read
     /// before the whole file is downloaded. Up to there each read fetches its own bytes from
-    /// OneDrive, so a program that only looks at the start of a file (a file manager finding
+    /// the cloud, so a program that only looks at the start of a file (a file manager finding
     /// its type) downloads nothing more. 0 downloads the file at its first read.
     /// [`DOWNLOAD_AFTER`] when missing.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -1,35 +1,35 @@
 use super::*;
 use crate::model::ItemKind;
-use crate::sync_plan::tests::{blank, hashed, hashed_here, listed, made_directory, made_file, moved_here, moved_in_onedrive, removed_here, removed_in_onedrive, synced_directory, synced_file, with_content_here, with_content_in_onedrive, written_here, ROOT};
+use crate::sync_plan::tests::{blank, hashed, hashed_here, listed, made_directory, made_file, moved_here, moved_in_cloud, removed_here, removed_in_cloud, synced_directory, synced_file, with_content_here, with_content_in_cloud, written_here, ROOT};
 
 const UNCHANGED: SideChange = SideChange::IsThere { place: PlaceChange::Same, content: ContentChange::Same };
 
 #[test]
 fn a_side_that_has_the_item_as_was_agreed_on_did_nothing() {
     for item in [synced_file(2, ROOT, "a.txt"), synced_directory(3, ROOT, "d")] {
-        assert_eq!((SideChange::of_local(&item), SideChange::of_onedrive(&item)), (UNCHANGED, UNCHANGED));
+        assert_eq!((SideChange::of_local(&item), SideChange::of_cloud(&item)), (UNCHANGED, UNCHANGED));
     }
 }
 
 #[test]
 fn a_side_that_does_not_have_what_was_agreed_on_removed_it() {
     let item = removed_here(synced_file(2, ROOT, "a.txt"));
-    assert_eq!((SideChange::of_local(&item), SideChange::of_onedrive(&item)), (SideChange::Removed, UNCHANGED));
-    let item = removed_in_onedrive(synced_directory(2, ROOT, "d"));
-    assert_eq!((SideChange::of_local(&item), SideChange::of_onedrive(&item)), (UNCHANGED, SideChange::Removed));
-    let item = removed_in_onedrive(removed_here(synced_file(2, ROOT, "a.txt")));
-    assert_eq!((SideChange::of_local(&item), SideChange::of_onedrive(&item)), (SideChange::Removed, SideChange::Removed));
+    assert_eq!((SideChange::of_local(&item), SideChange::of_cloud(&item)), (SideChange::Removed, UNCHANGED));
+    let item = removed_in_cloud(synced_directory(2, ROOT, "d"));
+    assert_eq!((SideChange::of_local(&item), SideChange::of_cloud(&item)), (UNCHANGED, SideChange::Removed));
+    let item = removed_in_cloud(removed_here(synced_file(2, ROOT, "a.txt")));
+    assert_eq!((SideChange::of_local(&item), SideChange::of_cloud(&item)), (SideChange::Removed, SideChange::Removed));
 }
 
 #[test]
 fn a_side_that_does_not_have_an_item_nothing_was_agreed_on_for_never_had_it() {
     let new = SideChange::IsThere { place: PlaceChange::Moved, content: ContentChange::Changed };
     let item = made_file(2, ROOT, "a.txt");
-    assert_eq!((SideChange::of_local(&item), SideChange::of_onedrive(&item)), (new, SideChange::NeverWas));
+    assert_eq!((SideChange::of_local(&item), SideChange::of_cloud(&item)), (new, SideChange::NeverWas));
     let item = listed(2, ItemKind::File, ROOT, "a.txt");
-    assert_eq!((SideChange::of_local(&item), SideChange::of_onedrive(&item)), (SideChange::NeverWas, new));
+    assert_eq!((SideChange::of_local(&item), SideChange::of_cloud(&item)), (SideChange::NeverWas, new));
     let item = blank(2, ItemKind::File);
-    assert_eq!((SideChange::of_local(&item), SideChange::of_onedrive(&item)), (SideChange::NeverWas, SideChange::NeverWas));
+    assert_eq!((SideChange::of_local(&item), SideChange::of_cloud(&item)), (SideChange::NeverWas, SideChange::NeverWas));
     // A new directory has no content to change.
     let item = made_directory(2, ROOT, "d");
     assert_eq!(SideChange::of_local(&item), SideChange::IsThere { place: PlaceChange::Moved, content: ContentChange::Same });
@@ -40,9 +40,9 @@ fn a_side_that_has_the_item_in_another_directory_or_under_another_name_moved_it(
     let moved = SideChange::IsThere { place: PlaceChange::Moved, content: ContentChange::Same };
     let directory = synced_directory(3, ROOT, "d").local_item_id;
     let item = moved_here(synced_file(2, ROOT, "a.txt"), directory, "a.txt");
-    assert_eq!((SideChange::of_local(&item), SideChange::of_onedrive(&item)), (moved, UNCHANGED));
-    let item = moved_in_onedrive(synced_file(2, ROOT, "a.txt"), ROOT, "b.txt");
-    assert_eq!((SideChange::of_local(&item), SideChange::of_onedrive(&item)), (UNCHANGED, moved));
+    assert_eq!((SideChange::of_local(&item), SideChange::of_cloud(&item)), (moved, UNCHANGED));
+    let item = moved_in_cloud(synced_file(2, ROOT, "a.txt"), ROOT, "b.txt");
+    assert_eq!((SideChange::of_local(&item), SideChange::of_cloud(&item)), (UNCHANGED, moved));
     // A name is compared as it was given: another case of a letter is another name.
     let item = moved_here(synced_file(2, ROOT, "a.txt"), ROOT, "A.txt");
     assert_eq!(SideChange::of_local(&item), moved);
@@ -74,24 +74,24 @@ fn the_content_here_against_a_content_with_no_hash_is_changed_unless_it_is_that_
 }
 
 #[test]
-fn the_content_in_onedrive_is_the_same_or_changed_and_never_not_known() {
-    let content_in_onedrive = |content| match SideChange::of_onedrive(&with_content_in_onedrive(synced_file(2, ROOT, "a.txt"), content)) {
+fn the_content_in_cloud_is_the_same_or_changed_and_never_not_known() {
+    let content_in_cloud = |content| match SideChange::of_cloud(&with_content_in_cloud(synced_file(2, ROOT, "a.txt"), content)) {
         SideChange::IsThere { place: PlaceChange::Same, content } => content,
         other => panic!("{other:?}"),
     };
-    assert_eq!(content_in_onedrive(hashed("h2")), ContentChange::Same);
-    assert_eq!(content_in_onedrive(hashed("theirs")), ContentChange::Changed);
+    assert_eq!(content_in_cloud(hashed("h2")), ContentChange::Same);
+    assert_eq!(content_in_cloud(hashed("theirs")), ContentChange::Changed);
     let retagged = ContentVersion::Hashed { size: 3, mtime: 500, mtime_nsec: 0, hash: Some("h2".to_owned()), ctag: Some("c-retagged".to_owned()) };
-    assert_eq!(content_in_onedrive(retagged), ContentChange::Same, "the same hash under another cTag and time");
+    assert_eq!(content_in_cloud(retagged), ContentChange::Same, "the same hash under another cTag and time");
     let no_hash = |ctag: &str, size| ContentVersion::Hashed { size, mtime: 500, mtime_nsec: 0, hash: None, ctag: Some(ctag.to_owned()) };
-    assert_eq!(content_in_onedrive(no_hash("c-h2", 3)), ContentChange::Same, "no hash, and the cTag agreed on");
-    assert_eq!(content_in_onedrive(no_hash("c-other", 3)), ContentChange::Changed);
-    assert_eq!(content_in_onedrive(no_hash("c-h2", 4)), ContentChange::Changed, "another size");
-    assert_eq!(compare_onedrive_content(Some(&hashed("h2")), Some(&written_here())), ContentChange::Changed, "what OneDrive has is not hashed here");
+    assert_eq!(content_in_cloud(no_hash("c-h2", 3)), ContentChange::Same, "no hash, and the cTag agreed on");
+    assert_eq!(content_in_cloud(no_hash("c-other", 3)), ContentChange::Changed);
+    assert_eq!(content_in_cloud(no_hash("c-h2", 4)), ContentChange::Changed, "another size");
+    assert_eq!(compare_cloud_content(Some(&hashed("h2")), Some(&written_here())), ContentChange::Changed, "what OneDrive has is not hashed here");
     // A time alone is no change of a content, whatever tells the content.
     let at = |mtime, hash: Option<&str>, ctag: Option<&str>| ContentVersion::Hashed { size: 3, mtime, mtime_nsec: 0, hash: hash.map(str::to_owned), ctag: ctag.map(str::to_owned) };
     for (hash, ctag) in [(Some("h"), Some("c")), (None, Some("c")), (Some("h"), None), (None, None)] {
-        assert_eq!(compare_onedrive_content(Some(&at(500, hash, ctag)), Some(&at(100, hash, ctag))), ContentChange::Same, "{hash:?} {ctag:?}");
+        assert_eq!(compare_cloud_content(Some(&at(500, hash, ctag)), Some(&at(100, hash, ctag))), ContentChange::Same, "{hash:?} {ctag:?}");
     }
 }
 

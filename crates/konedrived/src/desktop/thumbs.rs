@@ -3,7 +3,7 @@
 //! into the freedesktop thumbnail cache under the name KIO looks for
 //! (`docs/design/desktop.md` §8), so that Dolphin draws it without opening — and so
 //! downloading — the file. In the background, a few requests at once and none while
-//! anything else has work for OneDrive ([`request_start`]): a thumbnail is a request to the
+//! anything else has work for the cloud ([`request_start`]): a thumbnail is a request to the
 //! Graph API, and takes no slot of the account's transfer pool.
 //!
 //! Only `normal`, `large` and `x-large` (up to 512 px) are filled: one Graph
@@ -121,7 +121,7 @@ enum DrainCause {
 enum CandidateOutcome {
     /// The thumbnail was written into the cache, and recorded so.
     Written,
-    /// OneDrive has no usable thumbnail of the content: none, a refusal, or bytes that are
+    /// The cloud has no usable thumbnail of the content: none, a refusal, or bytes that are
     /// no image. Recorded, so that it is not asked again until the content or the path
     /// changes.
     NoThumbnail,
@@ -412,7 +412,7 @@ impl One {
     async fn make(self, wanted: Wanted) -> CandidateOutcome {
         // A candidate is a file OneDrive has: its binding is what Graph is asked by, and the content OneDrive has
         // is what the thumbnail is of.
-        let (Some(reference), Some(content)) = (wanted.item.onedrive_item.clone(), wanted.item.onedrive.as_ref().and_then(|version| version.content.clone())) else {
+        let (Some(reference), Some(content)) = (wanted.item.cloud_item.clone(), wanted.item.cloud.as_ref().and_then(|version| version.content.clone())) else {
             return CandidateOutcome::NotSettled;
         };
         let (id, rel) = (reference.item_id.as_str(), &wanted.path);
