@@ -285,8 +285,8 @@ caller compares `ContentRead`'s content with the one it asked for, as the downlo
 
 ## 4. The capabilities
 
-`CloudCapabilities` is what a service declares, as typed cases. Which cases this piece builds is
-§12's question.
+`CloudCapabilities` is what a service declares, as typed cases. §12 says which cases this piece
+builds.
 
 | Capability | Cases | OneDrive | Read by |
 |---|---|---|---|
@@ -541,18 +541,17 @@ lines moved between crates and 4,000 to 5,000 written or changed: the interface 
 implementation, the daemon's 80 files, the migration, the fake and the tests. In all, 15,000 to
 18,000 changed lines, two thirds of them renamed or moved.
 
-## 12. Open questions
+## 12. Which capability cases this piece builds
 
-1. **Which capability cases are built now.** Each case built has its test (§10). Recommended: the
-   types with OneDrive's cases, and the cases that are one branch of a decision that exists, each
-   with its test: `UnfinishedUpload::HoldsNothing`, `PushChannel::NotOffered`. The others come
-   with their service, where something produces them: `NameRule::NotUnique` (§6.2: a column and new
-   plan cases), the hash kinds but QuickXorHash (a hasher and a dependency each),
-   `CaseOnlyRename::ThroughTemporaryName` (a new case of the plan's move), `ByteRanges::NotServed`
-   (Dropbox's ranges are to be measured first), and the sign-in's `OwnOnly`, client secret and
-   `device_code: NotOffered` (a new way to add an account on the bus, in the window and in
-   `konedrivectl`). This document fixes what they do, and the compiler names every decision they
-   reach. Building them now adds about 2,000 lines nobody runs before that service.
+Decided 2026-12-15: the types with OneDrive's cases, and the two cases that are one branch of a
+decision that exists, each with its test: `UnfinishedUpload::HoldsNothing` and
+`PushChannel::NotOffered`. The others come with their service, where something produces them and
+its behaviour is measured: `NameRule::NotUnique` (§6.2: a column and new plan cases), the hash
+kinds but QuickXorHash (a hasher and a dependency each), `CaseOnlyRename::ThroughTemporaryName` (a
+new case of the plan's move), `ByteRanges::NotServed` (Dropbox's ranges are to be measured first),
+and the sign-in's `OwnOnly`, client secret and `device_code: NotOffered` (a new way to add an
+account on the bus, in the window and in `konedrivectl`). This document fixes what they do, and
+the compiler names every decision they reach.
 
 ## 13. What changes in the other documents
 
