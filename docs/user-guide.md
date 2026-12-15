@@ -348,6 +348,19 @@ open for writing goes up once the program closes it.
 - **An edit made on another device, or saved here, just as you restore a version is not the file's
   content.** When OneDrive keeps a version of each save, the edit is among the file's versions:
   restore it from there. [F305](limitations/F305.md)
+- **A Google Docs, Sheets or Slides file opens in the browser, and refuses changes.** It is a link
+  to its page: the content stays in Google Drive. Edit it there; rename, move or delete it here as
+  any file. [F307](limitations/F307.md)
+- **A file shows as `Report (2).docx` though Google Drive names it `Report.docx`.** Google Drive
+  holds two items of that name in that folder. Rename one, here or in Google Drive.
+  [F308](limitations/F308.md)
+- **A change made in Google Drive takes up to a minute to come here.** Google tells changes only to
+  a server on the internet. **Sync Now** on Status brings it at once. [F309](limitations/F309.md)
+- **An edit made in Google Drive just as you save the file here is overwritten.** Find it among
+  the file's versions in Google Drive on the web. [F306](limitations/F306.md)
+- **Something in Google Drive is not in the folder**: shared drives, "Shared with me", names with a
+  `/`, very long names. Issues lists what it found. Use Google Drive on the web.
+  [F310](limitations/F310.md)
 
 ## Troubleshooting
 
