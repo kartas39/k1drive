@@ -15,6 +15,8 @@
 //! **Tested without the rest**, against wiremock, an operation each:
 // test: the_drive_who_signed_in_and_how_full_it_is_are_read_from_google
 // test: a_full_listing_walks_my_drive_then_reads_the_changes_made_meanwhile
+// test: a_batch_google_answers_with_nothing_is_read_again_folder_by_folder
+// test: a_batch_of_folders_with_no_files_is_read_folder_by_folder_and_the_walk_goes_on
 // test: a_walk_stopped_mid_batch_begins_the_batch_again
 // test: a_page_of_the_feed_is_its_changes_and_an_unknown_cursor_is_expired
 // test: an_item_is_read_by_its_id_and_by_its_name_and_a_trashed_one_is_not_there
@@ -163,7 +165,7 @@ impl GoogleDrive {
         let mut changes = vec![CloudChange::Root(to_item_state(&root_file, &root, root.as_str()))];
         changes.extend(folders.iter().filter(|folder| mine.binary_search(&folder.id).is_ok()).map(|folder| CloudChange::Present(to_item_state(folder, &root, root.as_str()))));
         *crate::lock(&self.walk) = WalkMemory { start: start.clone(), folders: mine, next_page: None };
-        Ok(ChangePage { changes, end: ChangePageEnd::NextPage(ChangeCursor::new(FeedCursor::Walk { start, after: None, page: 0 }.write())) })
+        Ok(ChangePage { changes, end: ChangePageEnd::NextPage(ChangeCursor::new(FeedCursor::Walk { start, after: None, page: 0, one_by_one_until: None }.write())) })
     }
 
     /// Every folder the account sees, not in the trash.
@@ -179,8 +181,9 @@ impl GoogleDrive {
         }
     }
 
-    /// A page of the files of the batch after the folder `after`, of the walk begun at `start`.
-    async fn go_on_walk(&self, start: String, after: Option<String>, page: u32) -> Result<ChangePage, CloudError> {
+    /// A page of the files of the batch after the folder `after`, of the walk begun at `start`;
+    /// of the next folder alone while `one_by_one_until` bounds it (`my_drive_walk`).
+    async fn go_on_walk(&self, start: String, after: Option<String>, page: u32, one_by_one_until: Option<String>) -> Result<ChangePage, CloudError> {
         let root = self.root().await?;
         if crate::lock(&self.walk).start != start {
             // A walk this drive did not begin, or one before a restart: its folders afresh.
@@ -190,9 +193,9 @@ impl GoogleDrive {
         }
         let (batch, token, has_more) = {
             let walk = crate::lock(&self.walk);
-            let batch = walk.batch_after(after.as_deref()).to_vec();
+            let batch = walk.batch_after(after.as_deref(), one_by_one_until.as_deref()).to_vec();
             let token = walk.next_page.as_ref().filter(|(at, at_page, _)| *at == after && *at_page == page).map(|(_, _, token)| token.clone());
-            let has_more = batch.last().is_some_and(|last| !walk.batch_after(Some(last)).is_empty());
+            let has_more = batch.last().is_some_and(|last| !walk.batch_after(Some(last), None).is_empty());
             (batch, token, has_more)
         };
         let changes_from_start = || ChangePage { changes: Vec::new(), end: ChangePageEnd::NextPage(ChangeCursor::new(FeedCursor::Changes { token: start.clone() }.write())) };
@@ -202,13 +205,23 @@ impl GoogleDrive {
         // A page past the first with no token kept: the batch again, from its first page.
         let page = if token.is_none() { 0 } else { page };
         let listed = self.client.list_files(&files_of_query(&batch), None, PAGE_SIZE, token.as_deref()).await.map_err(to_cloud_error)?;
+        if token.is_none() && batch.len() > 1 && listed.files.is_empty() && listed.next_page_token.is_none() {
+            // Google's answer of nothing to a query of several parents, not believed
+            // (https://issuetracker.google.com/issues/149522397): the batch, folder by folder.
+            let next = FeedCursor::Walk { start, after, page: 0, one_by_one_until: batch.last().cloned() };
+            return Ok(ChangePage { changes: Vec::new(), end: ChangePageEnd::NextPage(ChangeCursor::new(next.write())) });
+        }
         let changes = listed.files.iter().map(|file| CloudChange::Present(to_item_state(file, &root, root.as_str()))).collect();
         let next = match listed.next_page_token {
             Some(token) => {
                 crate::lock(&self.walk).next_page = Some((after.clone(), page + 1, token));
-                FeedCursor::Walk { start, after, page: page + 1 }
+                FeedCursor::Walk { start, after, page: page + 1, one_by_one_until }
             }
-            None if has_more => FeedCursor::Walk { start, after: batch.last().cloned(), page: 0 },
+            None if has_more => {
+                let last = batch.last().cloned();
+                let one_by_one_until = one_by_one_until.filter(|until| last.as_ref().is_some_and(|last| last < until));
+                FeedCursor::Walk { start, after: last, page: 0, one_by_one_until }
+            }
             None => return Ok(ChangePage { changes, ..changes_from_start() }),
         };
         Ok(ChangePage { changes, end: ChangePageEnd::NextPage(ChangeCursor::new(next.write())) })
@@ -315,7 +328,7 @@ impl CloudDrive for GoogleDrive {
         match from {
             ChangeFeedFrom::Beginning => self.begin_walk().await,
             ChangeFeedFrom::Cursor(cursor) => match FeedCursor::read(cursor.as_str()) {
-                Some(FeedCursor::Walk { start, after, page }) => self.go_on_walk(start, after, page).await,
+                Some(FeedCursor::Walk { start, after, page, one_by_one_until }) => self.go_on_walk(start, after, page, one_by_one_until).await,
                 Some(FeedCursor::Changes { token }) => self.read_feed(&token).await,
                 // A cursor of no listing of this service: the drive is listed again.
                 None => Err(CloudError::ChangeFeedExpired),

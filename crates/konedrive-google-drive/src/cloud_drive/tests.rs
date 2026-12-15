@@ -154,6 +154,62 @@ async fn a_full_listing_walks_my_drive_then_reads_the_changes_made_meanwhile() {
     ]);
 }
 
+/// My Drive with the folders A and B, whose batch with the root Google answers with nothing,
+/// and each of the three alone with its files in `files_of`.
+async fn mount_batch_answered_with_nothing(server: &MockServer, files_of: [(&str, Vec<Value>); 3]) {
+    mount_root(server).await;
+    Mock::given(method("GET")).and(path("/drive/v3/changes/startPageToken")).respond_with(ok(json!({ "startPageToken": "100" }))).mount(server).await;
+    Mock::given(method("GET")).and(path("/drive/v3/files")).and(query_param("q", folders_query()))
+        .respond_with(ok(json!({ "files": [folder("A", "ROOT"), folder("B", "ROOT")] })))
+        .mount(server).await;
+    let batch = files_of_query(&["A".into(), "B".into(), "ROOT".into()]);
+    Mock::given(method("GET")).and(path("/drive/v3/files")).and(query_param("q", batch.as_str())).respond_with(ok(json!({ "files": [] }))).mount(server).await;
+    for (folder, files) in files_of {
+        Mock::given(method("GET")).and(path("/drive/v3/files")).and(query_param("q", files_of_query(&[folder.into()]).as_str()))
+            .respond_with(ok(json!({ "files": files })))
+            .mount(server).await;
+    }
+    Mock::given(method("GET")).and(path("/drive/v3/changes")).and(query_param("pageToken", "100"))
+        .respond_with(ok(json!({ "changes": [], "newStartPageToken": "101" })))
+        .mount(server).await;
+}
+
+/// The pages of a full listing of `drive` after its first, each with its cursor.
+async fn walk_pages(drive: &GoogleDrive) -> Vec<(Vec<String>, (&'static str, String))> {
+    let mut cursor = drive.read_changes(&ChangeFeedFrom::Beginning).await.unwrap().end;
+    let mut pages = Vec::new();
+    while let ChangePageEnd::NextPage(next) = cursor {
+        let page = drive.read_changes(&ChangeFeedFrom::Cursor(next)).await.unwrap();
+        pages.push((names(&page), cursor_of(&page)));
+        cursor = page.end;
+    }
+    pages
+}
+
+#[tokio::test]
+async fn a_batch_google_answers_with_nothing_is_read_again_folder_by_folder() {
+    let server = MockServer::start().await;
+    mount_batch_answered_with_nothing(&server, [("A", vec![file("f1", "A", "R1")]), ("B", Vec::new()), ("ROOT", vec![file("f2", "ROOT", "R1")])]).await;
+    let page = |names: &[&str], end: &'static str, cursor: &str| (names.iter().map(|name| name.to_string()).collect::<Vec<_>>(), (end, cursor.to_owned()));
+    assert_eq!(walk_pages(&drive(&server)).await, [
+        page(&[], "next", "walk:0:100::ROOT"),
+        page(&["f1.txt"], "next", "walk:0:100:A:ROOT"),
+        page(&[], "next", "walk:0:100:B:ROOT"),
+        page(&["f2.txt"], "next", "changes:100"),
+        page(&[], "up to date", "changes:101"),
+    ]);
+}
+
+#[tokio::test]
+async fn a_batch_of_folders_with_no_files_is_read_folder_by_folder_and_the_walk_goes_on() {
+    let server = MockServer::start().await;
+    mount_batch_answered_with_nothing(&server, [("A", Vec::new()), ("B", Vec::new()), ("ROOT", Vec::new())]).await;
+    let pages = walk_pages(&drive(&server)).await;
+    assert!(pages.iter().all(|(names, _)| names.is_empty()), "{pages:?}");
+    assert_eq!(pages.last().map(|(_, cursor)| cursor.clone()), Some(("up to date", "changes:101".to_owned())));
+    assert_eq!(requests(&server, "GET", "/drive/v3/files").await.len(), 5, "the folders, the batch, and its three folders alone");
+}
+
 #[tokio::test]
 async fn a_walk_stopped_mid_batch_begins_the_batch_again() {
     let server = MockServer::start().await;
