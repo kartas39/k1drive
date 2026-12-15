@@ -1,5 +1,6 @@
 use konedrive_dbus::overall::Reason;
 use konedrive_dbus::rows::{Event, KeptBackReason};
+use konedrive_text::CloudService;
 use zbus::zvariant::{OwnedObjectPath, Value};
 
 use super::*;
@@ -196,8 +197,8 @@ fn history_is_searched_by_path_and_says_what_happened() {
 #[test]
 fn a_failed_download_says_why_in_words() {
     let failed = |detail: &str| Event { at: NOW, kind: "failed".into(), path: "/home/u/OneDrive/big.iso".into(), detail: detail.into() };
-    assert_eq!(detail_text(&failed("no-disk-space")), "This computer's disk is full.");
-    assert_eq!(detail_text(&failed("not enough disk space")), "not enough disk space");
+    assert_eq!(detail_text(&failed("no-disk-space"), CloudService::OneDrive), "This computer's disk is full.");
+    assert_eq!(detail_text(&failed("not enough disk space"), CloudService::OneDrive), "not enough disk space");
 }
 
 /// Every kind of event the daemon sends (`ActivityKind`) has its words in History: a kind
@@ -205,6 +206,6 @@ fn a_failed_download_says_why_in_words() {
 #[test]
 fn every_kind_of_event_the_daemon_sends_has_its_words() {
     for kind in konedrive_tree::ActivityKind::ALL {
-        assert_ne!(what(kind.as_str()), kind.as_str(), "History has no words for {kind:?}");
+        assert_ne!(what(kind.as_str(), CloudService::OneDrive), kind.as_str(), "History has no words for {kind:?}");
     }
 }

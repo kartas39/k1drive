@@ -56,6 +56,8 @@ pub enum AccountCall {
     SetMode { mode: String, force: bool, call: u64 },
     /// `SetAppRegistration`, as the change numbered `call`.
     SetAppRegistration { client_id: String, tenant: String, call: u64 },
+    /// `SetAppRegistrationWithSecret`, as the change numbered `call`.
+    SetAppRegistrationWithSecret { client_id: String, secret: String, call: u64 },
     Register(String),
     /// `Unregister`; then `Register` of `register`, the folder in its place.
     Unregister { register: String },
@@ -198,6 +200,10 @@ impl AccountCall {
             Self::SetAppRegistration { client_id, tenant, call } => AccountEvent::AppRegistrationSet {
                 call,
                 answer: text(async { account(limited, path).await?.set_app_registration(&client_id, &tenant).await }.await),
+            },
+            Self::SetAppRegistrationWithSecret { client_id, secret, call } => AccountEvent::AppRegistrationSet {
+                call,
+                answer: text(async { account(limited, path).await?.set_app_registration_with_secret(&client_id, &secret).await }.await),
             },
             Self::Register(folder_path) => {
                 AccountEvent::SyncCallDone(text(async { folder(unlimited, path).await?.register(&folder_path).await }.await))

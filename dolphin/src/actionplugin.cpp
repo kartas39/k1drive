@@ -45,7 +45,7 @@ public:
             // answered on the bus: never a local file or another scheme.
             const QUrl url(address, QUrl::StrictMode);
             if (!url.isValid() || url.scheme() != QLatin1String("https") || !QDesktopServices::openUrl(url)) {
-                Q_EMIT error(i18nc("@info", "The page of “%1” in OneDrive could not be opened.", konedrive::fileName(path)));
+                Q_EMIT error(i18nc("@info", "The page of “%1” could not be opened.", konedrive::fileName(path)));
             }
         });
     }
@@ -79,13 +79,15 @@ public:
 
         auto *menu = new Menu(this);
         m_menu = menu;
+        menu->service = m_service;
 
         // A section of the menu itself, not a submenu: a separator that
         // carries the heading (drawn where the widget style draws a
         // separator's text), the entries, and a closing separator.
         menu->heading = new QAction(parentWidget);
         menu->heading->setSeparator(true);
-        menu->heading->setText(i18nc("@title:menu the heading of KOneDrive's entries", "OneDrive"));
+        // The service's name, as the last answer said it; this menu's answer says it again.
+        menu->heading->setText(menu->service);
         menu->heading->setObjectName(QStringLiteral("konedrive_section"));
         menu->end = new QAction(parentWidget);
         menu->end->setSeparator(true);
@@ -122,22 +124,22 @@ public:
         connect(menu->alwaysKeep, &QAction::triggered, menu, [this, menu](bool checked) {
             // Windows-like (D-A): unchecking it only unpins -- it never
             // frees space on its own, "Free up space" does that.
-            m_client->start(checked ? konedrive::Operation::AlwaysKeep : konedrive::Operation::Unpin, menu->paths);
+            m_client->start(checked ? konedrive::Operation::AlwaysKeep : konedrive::Operation::Unpin, menu->paths, menu->service);
         });
 
         menu->freeUp = new QAction(QIcon::fromTheme(QString::fromLatin1(konedrive::FreeUpSpaceIcon)), i18nc("@action:inmenu", "Free Up Space"), parentWidget);
         menu->freeUp->setObjectName(QStringLiteral("konedrive_free_up_space"));
         menu->freeUp->setEnabled(false);
         connect(menu->freeUp, &QAction::triggered, menu, [this, menu]() {
-            m_client->start(konedrive::Operation::FreeUpSpace, menu->paths);
+            m_client->start(konedrive::Operation::FreeUpSpace, menu->paths, menu->service);
         });
 
-        menu->openOnline = new QAction(QIcon::fromTheme(QString::fromLatin1(konedrive::OpenOnlineIcon)), i18nc("@action:inmenu", "Open in OneDrive"), parentWidget);
+        menu->openOnline = new QAction(QIcon::fromTheme(QString::fromLatin1(konedrive::OpenOnlineIcon)), konedrive::openOnlineText(menu->service), parentWidget);
         menu->openOnline->setObjectName(QStringLiteral("konedrive_open_online"));
         menu->openOnline->setEnabled(false);
         connect(menu->openOnline, &QAction::triggered, menu, [this, menu]() {
             if (!menu->openOnlinePath.isEmpty()) {
-                m_client->start(konedrive::Operation::OpenOnline, {menu->openOnlinePath});
+                m_client->start(konedrive::Operation::OpenOnline, {menu->openOnlinePath}, menu->service);
             }
         });
 
@@ -151,7 +153,10 @@ public:
         });
 
         // The answer is the menu's too: it is dropped with it.
-        m_client->askMenu(paths, menu, [menu](const std::optional<konedrive::MenuAnswer> &answer) {
+        m_client->askMenu(paths, menu, [this, menu](const std::optional<konedrive::MenuAnswer> &answer) {
+            if (answer && !answer->service.isEmpty()) {
+                m_service = answer->service;
+            }
             // No answer -- no daemon, an error, none in time -- is an answer
             // that offers nothing.
             menu->show(answer.value_or(konedrive::MenuAnswer()));
@@ -205,6 +210,9 @@ private:
         QString openOnlinePath;
         /// What Revisions() is called with; empty until then, too.
         QString revisionHistoryPath;
+        /// The name of the service the entries and the refusals name: the
+        /// answer's, once it has named one.
+        QString service;
 
         /// Sets every entry that is still there from `answer`.
         void show(const konedrive::MenuAnswer &answer)
@@ -214,6 +222,15 @@ private:
             using Why = konedrive::MenuAnswer::FreeUpWhy;
             paths = answer.paths;
             openOnlinePath = answer.openOnlinePath;
+            if (!answer.service.isEmpty()) {
+                service = answer.service;
+            }
+            if (heading) {
+                heading->setText(service);
+            }
+            if (openOnline) {
+                openOnline->setText(konedrive::openOnlineText(service));
+            }
             revisionHistoryPath = answer.revisionHistory == Offer::Enabled ? answer.paths.first() : QString();
 
             if (alwaysKeep) {
@@ -236,14 +253,14 @@ private:
                 openOnline->setVisible(answer.openOnline != Offer::Hidden);
                 openOnline->setEnabled(answer.openOnline == Offer::Enabled);
                 if (answer.openOnline == Offer::Disabled) {
-                    openOnline->setToolTip(konedrive::notInOneDriveToolTip());
+                    openOnline->setToolTip(konedrive::notInServiceToolTip(service));
                 }
             }
             if (revisionHistory) {
                 revisionHistory->setVisible(answer.revisionHistory != Offer::Hidden);
                 revisionHistory->setEnabled(answer.revisionHistory == Offer::Enabled);
                 if (answer.revisionHistory == Offer::Disabled) {
-                    revisionHistory->setToolTip(konedrive::notInOneDriveToolTip());
+                    revisionHistory->setToolTip(konedrive::notInServiceToolTip(service));
                 }
             }
             // With nothing offered the section goes too.
@@ -276,6 +293,10 @@ private:
     konedrive::ServiceUnit *m_unit;
     QPointer<Menu> m_menu;
     QPointer<konedrive::RevisionDialog> m_revisions;
+    /// The name of the service the last answer of Menu named: a menu waiting
+    /// for its answer names it, so that the entries of a person whose
+    /// accounts are of one service never change their words as it comes.
+    QString m_service = konedrive::serviceName(QStringLiteral("onedrive"));
 };
 
 K_PLUGIN_CLASS_WITH_JSON(KonedriveActionPlugin, "konedriveactions.json")

@@ -8,10 +8,11 @@ use std::time::{Duration, Instant};
 use konedrive_dbus::overall::{Reason, State};
 use konedrive_dbus::rows::{Conflict, Event, KeptBackFiles, KeptBackReason, Transfer};
 use konedrive_reason::Group;
+use konedrive_text::CloudService;
 use zbus::zvariant::OwnedObjectPath;
 
 use crate::account_connection::{AccountCall, AccountEvent, CallError, UnsentPurpose, ACTIVITY_ROWS, SYNC_INTERFACES};
-use crate::app_registration::AppRegistration;
+use crate::app_registration::{self, AppRegistration};
 use crate::data_size;
 use crate::properties::{get, has, take, Properties};
 use crate::skip_reason;
@@ -51,6 +52,9 @@ impl Effects {
 /// `org.konedrive.Account`'s properties.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccountProperties {
+    /// `Service`: OneDrive from a daemon that does not say, or says a service this build does
+    /// not know.
+    pub service: CloudService,
     pub label: String,
     /// The app registration it signs in with.
     pub registration: AppRegistration,
@@ -70,6 +74,7 @@ pub struct AccountProperties {
 impl Default for AccountProperties {
     fn default() -> Self {
         Self {
+            service: CloudService::default(),
             label: String::new(),
             registration: AppRegistration::default(),
             mode: READ_ONLY.to_owned(),
@@ -337,6 +342,12 @@ impl AccountRecord {
         }
     }
 
+    /// The account's name with its service's: "Google Drive — label", as the sidebar, the
+    /// pages, the tray and the places name it.
+    pub fn title(&self) -> String {
+        format!("{} — {}", self.account.service.name(), self.label())
+    }
+
     /// Both the account and its folder answered.
     pub fn available(&self) -> bool {
         self.account_available && self.sync_available
@@ -531,7 +542,7 @@ impl AccountRecord {
                 match answer {
                     Err(error) => {
                         self.end_mode_switch();
-                        self.account_error = mode_refusal_text(&mode, &error);
+                        self.account_error = mode_refusal_text(&mode, &error, self.account.service);
                         Effects::none()
                     }
                     Ok(url) => {
@@ -672,6 +683,9 @@ impl AccountRecord {
     fn apply_account(&mut self, properties: &Properties) {
         let previous_state = self.account.state.clone();
         let account = &mut self.account;
+        if let Some(word) = get::<String>(properties, "Service") {
+            account.service = CloudService::from_word(&word).unwrap_or_default();
+        }
         take(properties, "Label", &mut account.label);
         take(properties, "ClientId", &mut account.registration.client_id);
         take(properties, "Tenant", &mut account.registration.tenant);
@@ -897,8 +911,9 @@ impl AccountRecord {
         self.account_call(AccountCall::CancelSignIn)
     }
 
-    /// Changes the app registration to `to`, KOneDrive's own when its client ID is empty: the
-    /// page of the sign-in it answers is opened, and the change waits for it.
+    /// Changes the app registration to `to`, KOneDrive's own when its client ID is empty, with
+    /// its secret where the account's service has one: the page of the sign-in it answers is
+    /// opened, and the change waits for it.
     pub fn set_app_registration(&mut self, to: &AppRegistration) -> Effects {
         self.registration_call += 1;
         self.end_registration_change();
@@ -909,11 +924,17 @@ impl AccountRecord {
             self.mode_call += 1;
             self.end_mode_switch();
         }
-        let to = AppRegistration { client_id: to.client_id.trim().to_owned(), tenant: to.tenant.trim().to_owned() };
+        let to = to.trimmed();
         self.changing_registration = true;
         self.registration_before = self.account.registration.clone();
-        self.tried_registration = Some(to.clone());
-        self.account_call(AccountCall::SetAppRegistration { client_id: to.client_id, tenant: to.tenant, call: self.registration_call })
+        // Kept to open the dialog with once more: without the secret, which is typed again.
+        self.tried_registration = Some(AppRegistration { secret: String::new(), ..to.clone() });
+        let call = self.registration_call;
+        if app_registration::has_secret(self.account.service) {
+            self.account_call(AccountCall::SetAppRegistrationWithSecret { client_id: to.client_id, secret: to.secret, call })
+        } else {
+            self.account_call(AccountCall::SetAppRegistration { client_id: to.client_id, tenant: to.tenant, call })
+        }
     }
 
     /// Cancel of a change of app registration that waits in the browser.
@@ -1096,13 +1117,15 @@ pub fn in_seen_order(shown: &mut Vec<Transfer>, rows: Vec<Transfer>) {
     }
 }
 
-/// Why a switch of mode was refused, in words.
-pub fn mode_refusal_text(mode: &str, error: &CallError) -> String {
+/// Why a switch of mode of an account of `service` was refused, in words.
+pub fn mode_refusal_text(mode: &str, error: &CallError, service: CloudService) -> String {
     match error.name.strip_prefix("org.konedrive.Error.") {
         Some("NotSignedIn") => "This account is not signed in. Sign in first, then turn on two-way sync.".to_owned(),
-        Some("ModeNotGranted") => "This account's sign-in does not allow KOneDrive to change your files. Sign in again: turn on \
-                                   two-way sync once more, and allow it when Microsoft asks."
-            .to_owned(),
+        Some("ModeNotGranted") => format!(
+            "This account's sign-in does not allow KOneDrive to change your files. Sign in again: turn on two-way sync once more, \
+             and allow it when {} asks.",
+            service.company()
+        ),
         _ => {
             let detail = if error.message.is_empty() { &error.name } else { &error.message };
             if mode == READ_WRITE {

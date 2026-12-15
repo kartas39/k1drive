@@ -75,6 +75,7 @@ pub fn summary(record: &AccountRecord, now: i64) -> AccountSummary {
     AccountSummary {
         id: record.id.as_str().into(),
         label: record.label().into(),
+        service: record.account.service.name().into(),
         email: record.account.email.as_str().into(),
         initial: initial.into(),
         color,

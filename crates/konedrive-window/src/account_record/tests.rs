@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use konedrive_dbus::overall::{Overall, Reason, State};
 use konedrive_dbus::rows::{Conflict, Event, FreedSpace, KeptBackFiles, KeptBackReason, Transfer};
+use konedrive_text::CloudService;
 use zbus::zvariant::{OwnedObjectPath, Value};
 
 use super::*;
@@ -278,10 +279,10 @@ fn the_service_gone_ends_a_switch() {
 #[test]
 fn modes_refused_otherwise_name_the_mode_and_the_message() {
     let error = CallError { name: "org.konedrive.Error.Failed".into(), message: "no drive".into() };
-    assert_eq!(mode_refusal_text(READ_WRITE, &error), "Two-way sync was not turned on: no drive");
-    assert_eq!(mode_refusal_text(READ_ONLY, &error), "Read-only was not turned on: no drive");
+    assert_eq!(mode_refusal_text(READ_WRITE, &error, CloudService::OneDrive), "Two-way sync was not turned on: no drive");
+    assert_eq!(mode_refusal_text(READ_ONLY, &error, CloudService::OneDrive), "Read-only was not turned on: no drive");
     let error = CallError { name: "org.konedrive.Error.ModeNotGranted".into(), message: String::new() };
-    assert!(mode_refusal_text(READ_WRITE, &error).starts_with("This account's sign-in does not allow"));
+    assert!(mode_refusal_text(READ_WRITE, &error, CloudService::OneDrive).starts_with("This account's sign-in does not allow"));
 }
 
 #[test]
@@ -479,7 +480,7 @@ fn files_moving_keep_the_order_they_were_first_seen_in() {
 const OWN: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
 
 fn own() -> AppRegistration {
-    AppRegistration { client_id: OWN.into(), tenant: "contoso.onmicrosoft.com".into() }
+    AppRegistration { client_id: OWN.into(), tenant: "contoso.onmicrosoft.com".into(), secret: String::new() }
 }
 
 /// Asks for a change of app registration to `to`, and answers it with `url`.
@@ -511,7 +512,7 @@ fn a_change_of_app_registration_waits_for_its_sign_in() {
 
     // Refused in the browser: LastError says why, and the registration stays. Asked for, it is
     // under way before its answer comes; trimmed, as the daemon trims it.
-    let typed = AppRegistration { client_id: format!(" {OWN}"), tenant: "contoso.onmicrosoft.com ".into() };
+    let typed = AppRegistration { client_id: format!(" {OWN}"), tenant: "contoso.onmicrosoft.com ".into(), secret: String::new() };
     let effects = record.set_app_registration(&typed);
     assert_eq!(
         effects.calls,
@@ -560,7 +561,7 @@ fn a_change_of_app_registration_waits_for_its_sign_in() {
     // The registration it has already: no sign-in. A refused call says so.
     assert_eq!(change(&mut record, &own(), Ok("")), Effects::default());
     assert!(!record.changing_registration());
-    change(&mut record, &AppRegistration { client_id: "bad".into(), tenant: String::new() }, Err("invalid client ID"));
+    change(&mut record, &AppRegistration { client_id: "bad".into(), tenant: String::new(), secret: String::new() }, Err("invalid client ID"));
     assert!(!record.changing_registration());
     assert_eq!(record.account_error, "The app registration was not changed: invalid client ID");
 }

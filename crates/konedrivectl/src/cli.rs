@@ -74,11 +74,11 @@ pub(crate) enum Cmd {
 pub(crate) enum AccountCmd {
     /// List every account: id, label, email, sign-in state, mode, and folder with its state
     List,
-    /// Add an account by signing in to OneDrive; it is named by its email
+    /// Add an account by signing in to OneDrive or Google Drive; it is named by its email
     ///
     /// --mode says how the account syncs: read-only, or read-write, which uploads what is
-    /// changed in its folder. The sign-in asks Microsoft for that permission alone; `account
-    /// mode` changes it later.
+    /// changed in its folder. The sign-in asks Microsoft or Google for that permission alone;
+    /// `account mode` changes it later.
     ///
     /// The sign-in page's address is printed; it is also opened in the browser with xdg-open,
     /// but only when stdout is a terminal and KONEDRIVE_NO_BROWSER is not set. With
@@ -89,13 +89,23 @@ pub(crate) enum AccountCmd {
     /// With --client-id the account signs in with your own app registration until `account
     /// app-registration` changes it; making one: docs/user-guide.md, "Your own app
     /// registration".
+    ///
+    /// --service google-drive adds a Google Drive account, which signs in with your own app
+    /// registration alone, an OAuth client of type Desktop app made in Google Cloud's console
+    /// (docs/google-app-registration.md): --client-id is its client ID, and its client secret
+    /// is asked for in the terminal without being shown, or read as the first line of
+    /// standard input when that is no terminal. --tenant and --device-code are Microsoft's.
     Add {
         /// How the account syncs: read-only, or read-write
         #[arg(long, value_parser = ["read-only", "read-write"])]
         mode: String,
-        /// Add the account with your own app registration in Microsoft Entra: its Application
-        /// (client) ID. The account keeps it until `account app-registration` changes it;
-        /// without it, KOneDrive's own
+        /// The account's cloud drive service
+        #[arg(long, value_parser = ["onedrive", "google-drive"], default_value = "onedrive")]
+        service: String,
+        /// Add the account with your own app registration: for OneDrive, its Application
+        /// (client) ID in Microsoft Entra, and the account keeps it until `account
+        /// app-registration` changes it, KOneDrive's own without it; for Google Drive, the client
+        /// ID of its OAuth client
         #[arg(long, value_name = "ID")]
         client_id: Option<String>,
         #[arg(long, value_name = "TENANT", requires = "client_id", help = TENANT_HELP)]
@@ -149,11 +159,14 @@ pub(crate) enum AccountCmd {
     /// Show the app registration the account signs in with, or change it
     ///
     /// A change signs in again, in the browser as `login` does or with --device-code on any
-    /// device, with the new registration, and waits. Nothing changes unless that sign-in reaches this account's own OneDrive; its
-    /// folder, its files and the changes not yet sent stay as they are.
+    /// device, with the new registration, and waits. Nothing changes unless that sign-in
+    /// reaches this account's own drive; its folder, its files and the changes not yet sent
+    /// stay as they are. A Google Drive account changes to another OAuth client of its own
+    /// alone: --client-id, and its client secret, asked for as `account add` asks.
     #[command(group = clap::ArgGroup::new("change").args(["client_id", "konedrive"]))]
     AppRegistration {
-        /// Change to your own app registration in Microsoft Entra: its Application (client) ID
+        /// Change to your own app registration: its Application (client) ID in Microsoft Entra,
+        /// or the client ID of a Google Drive account's OAuth client
         #[arg(long, value_name = "ID", conflicts_with = "konedrive")]
         client_id: Option<String>,
         #[arg(long, value_name = "TENANT", requires = "client_id", help = TENANT_HELP)]

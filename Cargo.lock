@@ -2966,6 +2966,7 @@ version = "0.3.99"
 name = "konedrive-text"
 version = "0.3.99"
 dependencies = [
+ "konedrive-cloud",
  "konedrive-dbus",
  "konedrive-reason",
 ]
