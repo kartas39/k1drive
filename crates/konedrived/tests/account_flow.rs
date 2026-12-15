@@ -356,6 +356,40 @@ async fn refresh_whose_token_is_rejected_with_the_wallet_item_lost_signs_out() {
     assert_eq!(s.published_error(), "The stored sign-in was lost. Sign in again.");
 }
 
+/// A cached token the cloud rejects, whose renewal is refused for good: the token manager
+/// signs out with `SESSION_EXPIRED`, and the refresh asks no token again, which would find
+/// the wallet locked by then and say that instead.
+#[tokio::test]
+async fn refresh_whose_rejected_token_cannot_be_renewed_keeps_the_session_expired_message() {
+    let server = MockServer::start().await;
+    let store = Arc::new(MemoryStore::with_token("RT0"));
+    let locking = store.clone();
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .and(body_string_contains("grant_type=refresh_token"))
+        .respond_with(move |_: &wiremock::Request| {
+            locking.set_locked(true);
+            ResponseTemplate::new(400).set_body_json(serde_json::json!({ "error": "invalid_grant", "error_description": "expired" }))
+        })
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(401)).mount(&server).await;
+    let dir = tempfile::tempdir().unwrap();
+    let svc = single_account(dir.path(), endpoints(&server), store.clone(), Duration::from_secs(10)).await
+        .unwrap();
+    svc.state().update(|s| s.state = SignInState::SignedIn);
+    svc.tokens()
+        .seed(&TokenResponse { access_token: "AT-STALE".into(), expires_in: 3600, refresh_token: None, scope: None })
+        .await;
+
+    svc.refresh_account_info().await;
+
+    let s = svc.state().get();
+    assert_eq!(s.state, SignInState::SignedOut);
+    assert_eq!(s.published_error(), SESSION_EXPIRED);
+}
+
 /// `refresh_account_info` must not overwrite the token manager's own `SESSION_EXPIRED`
 /// message with its generic "lost sign-in" text: the invalid_grant path already moved the
 /// state to `SignedOut` itself, so the "still signed-in" guard must see nothing to do.
