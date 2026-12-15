@@ -621,7 +621,7 @@ Its checks are the table of what is assumed of Google (§10), as writes.md §9 i
 | What `restrictToMyDrive` gives for an item that leaves My Drive | §3.1 |
 | Whether `sha256Checksum` is on every binary file | `HashKind` (§3.4) |
 | That `md5Checksum` is on every file with bytes, an empty one included, and on no Google type | `HashKind`; what is a web link (§5) |
-| An empty file made with metadata alone: its size and MD5 | `send_empty_file` |
+| An empty file sent with `uploadType=multipart` and no bytes, and one made with metadata alone: its size and MD5 | `send_empty_file` |
 | `modifiedTime` kept as sent, in whole seconds | times (writes.md §4.1) |
 | The refusal of `alt=media` for a Google document | a web link's range (§3) |
 | `thumbnailLink`'s size parameter | thumbnails |

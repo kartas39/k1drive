@@ -3021,6 +3021,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "konedrive-cloud",
+ "konedrive-google-drive",
  "konedrive-oauth",
  "konedrive-onedrive",
  "konedrive-proxy",

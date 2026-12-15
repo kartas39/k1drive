@@ -283,3 +283,33 @@ rm /tmp/kd-rw.token /tmp/kd-ro.token
 earlier revision) need the read-write token only. Each check prints
 `PASS`, `FAIL` or `LOOK` (check it by hand). The exit status is 0 when nothing failed, 1 when a
 check failed, and 2 when a guard refused: `REFUSED` before anything was written, `STOPPED` mid-run.
+
+### Google Drive's test account
+
+`--service google-drive` checks what is assumed of Google Drive
+([design/google-drive.md](design/google-drive.md) §10) by the same guards in Google's terms:
+
+1. `--google-test-drive` is the id of the test account's My Drive root, which the token reaches,
+   and `write_test_drive_ids` lists it.
+2. The drive has less than 1 GiB in use and fewer than 1000 items, unless `--large-test-drive`.
+3. Every write stays in the folder `<run id>` the run makes in `konedrive-write-test` in My
+   Drive's root. No request names a path: the proxy checks each by id, and the run deletes its
+   folder for good at the end, so nothing stays in the trash.
+4. The same caps.
+
+The run signs in by itself, with the test account's own OAuth client: `--google-client` is the
+JSON Google Cloud's console downloads for a client of type "Desktop app", made private
+(`chmod 600`). The first run prints an address to open in a browser on this machine, where you
+sign in as the test account; the refresh token is kept in the `0600` file `--google-token` names,
+and the next runs use it. Delete it when the measurements are done.
+
+```
+cargo run -p konedrive-write-test -- --service google-drive --google-test-drive <root id> \
+    --google-client ~/kd-google-client.json --google-token ~/kd-google.token \
+    --daemon-config ~/.config/konedrive/config.toml
+rm ~/kd-google.token
+```
+
+Most of its checks are measurements, printed as `LOOK` lines for the design. Whether a second
+sign-in of the account gives a refresh token again is seen by a run with a new `--google-token`
+file: the sign-in says so, or refuses for want of one.
