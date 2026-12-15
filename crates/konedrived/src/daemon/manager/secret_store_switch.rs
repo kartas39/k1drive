@@ -46,10 +46,11 @@ impl AccountManager {
     /// `Accounts.SetSecretStore`: `secret-service` or `files`; refused `InvalidArgs`
     /// otherwise. The same store changes nothing. Another, in this order, under `changing`:
     ///
-    /// 1. the secrets of this configuration deleted from the store it goes to, which an
-    ///    earlier switch may have left there ([`delete_secrets`](Self::delete_secrets)), so
-    ///    that it starts clean. A store that is not there has none; one that does not delete
-    ///    them refuses the switch `Failed`, and nothing changes;
+    /// 1. the store it goes to asked whether it answers, then the secrets of this configuration
+    ///    deleted from it, which an earlier switch may have left there
+    ///    ([`delete_secrets`](Self::delete_secrets)), so that it starts clean. A store that
+    ///    does not answer — a Secret Service that is not there, whatever there is to delete —
+    ///    or does not delete them refuses the switch `Failed`, and nothing changes;
     /// 2. every account signed out here, its token left in the store
     ///    ([`sign_out_here`](crate::account::AccountService::sign_out_here)): a sign-out
     ///    that asks no store cannot fail, and a token being refreshed meanwhile is stored
@@ -72,13 +73,19 @@ impl AccountManager {
             return Ok(switch);
         }
         let secrets = self.own_secrets();
-        match self.delete_secrets(kind, &secrets).await {
-            Ok(()) | Err(SecretError::Unavailable(_)) => {}
+        let cleared = match answered(kind.open(&self.options.secret_stores).answers()).await {
+            Ok(()) => self.delete_secrets(kind, &secrets).await,
+            Err(e) => Err(e),
+        };
+        match cleared {
+            Ok(()) => {}
+            Err(SecretError::Unavailable(_)) => {
+                return Err(ManagerError::Failed("no Secret Service answers on the session bus; nothing changed".to_owned()))
+            }
             Err(e) => {
                 return Err(ManagerError::Failed(format!(
-                    "cannot clear {} of KOneDrive's secrets from before: {}; nothing changed",
-                    store_name(kind),
-                    why_not_deleted(&e)
+                    "cannot clear {} of KOneDrive's secrets from before: {e}; nothing changed",
+                    store_name(kind)
                 )))
             }
         }
@@ -181,9 +188,10 @@ impl AccountManager {
     }
 }
 
-/// `delete`'s answer, or [`SecretError::Other`] when none comes within [`STORE_ANSWER`].
-async fn answered(delete: impl std::future::Future<Output = Result<(), SecretError>>) -> Result<(), SecretError> {
-    tokio::time::timeout(STORE_ANSWER, delete)
+/// The store's answer to `call`, or [`SecretError::Other`] when none comes within
+/// [`STORE_ANSWER`].
+async fn answered(call: impl std::future::Future<Output = Result<(), SecretError>>) -> Result<(), SecretError> {
+    tokio::time::timeout(STORE_ANSWER, call)
         .await
         .unwrap_or_else(|_| Err(SecretError::Other(format!("it did not answer in {} s", STORE_ANSWER.as_secs()))))
 }

@@ -447,8 +447,9 @@ back with the store in use at the next write of the file. Another, under `changi
 
 1. this configuration's secrets are deleted from the store it goes to, where an earlier switch
    may have left them, so that it starts clean: no stale password is taken for one to give again.
-   A store that is not there has none, and is passed by; one that is locked, or does not delete
-   them, refuses the switch, and nothing changes;
+   A store that does not answer refuses the switch, whatever there is to delete: a Secret Service
+   that is not there may still keep them, to give them when it answers again. So does one that is
+   locked, or does not delete them. Nothing changes then;
 2. every account is signed out, and signs in again. The sign-out asks no store, so it cannot
    fail: the token stays where it is until step 5, and a token being refreshed meanwhile is
    stored first. Each account stays held until step 3 is done: no sign-in stores its token and

@@ -79,10 +79,10 @@ impl Daemon {
     }
 }
 
-/// A switch of the secret store moves no secret. This configuration's go from the store left,
-/// its account's token and its proxy's password; another configuration's token stays. Every
-/// account is signed out, though the new store is locked: the sign-out asks no store. The
-/// manual proxy is gone through without its password. `SecretStore` and `config.toml` say the
+/// A switch of the secret store moves no secret. The store it goes to is cleared first: a locked
+/// one refuses the switch, and nothing changes. This configuration's secrets go from the store
+/// left, its account's token and its proxy's password; another configuration's token stays.
+/// Every account is signed out. The manual proxy is gone through without its password. `SecretStore` and `config.toml` say the
 /// new store, and the reply what to do now. The same store again changes nothing; another word
 /// is refused.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -111,7 +111,7 @@ async fn a_switch_of_the_secret_store_moves_no_secret() {
     let said = d.manager.set_secret_store("files").await.unwrap();
 
     assert!(said.starts_with("KOneDrive's secrets are kept in files only you can read from now on. The account is signed out"), "{said}");
-    assert!(said.contains("--user ann") && !said.contains("not all deleted"), "{said}");
+    assert!(said.contains("--user=ann") && !said.contains("not all deleted"), "{said}");
     assert_eq!(d.manager.secret_store().await.unwrap(), "files");
     assert!(d.config().contains("secret_store = \"files\""), "{}", d.config());
     assert_eq!((service.count(), files.count()), (1, 0), "nothing moved");
@@ -125,11 +125,11 @@ async fn a_switch_of_the_secret_store_moves_no_secret() {
     assert_eq!(error_name(&refused), Some("org.freedesktop.DBus.Error.InvalidArgs"), "{refused}");
 }
 
-/// A sign-out that asks no store signs an account out though the new store cannot delete: the
-/// switch goes on, and the account signs in again.
+/// A sign-out that asks no store signs an account out though the new store refuses every call
+/// but the clean-up's: the switch goes on, and the account signs in again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_account_is_signed_out_whatever_the_new_store_answers() {
-    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(Unavailable));
+    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(Refusing));
     let d = Daemon::start(None, service.clone(), files).await;
     let path = d.daemon.manager.add("Personal", &d.daemon.connection).await.unwrap().path.clone();
     let account = d.daemon.manager.account(&path.as_ref()).unwrap();
@@ -153,8 +153,7 @@ async fn a_switch_with_nothing_to_delete_asks_the_store_left_nothing() {
 }
 
 /// The store a switch goes to is cleared of this configuration's secrets first: a proxy
-/// password an earlier switch left there is not taken for the one to give again. A store
-/// there is not, as the Secret Service on a machine without a desktop, holds none.
+/// password an earlier switch left there is not taken for the one to give again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_switch_clears_the_store_it_goes_to_first() {
     let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
@@ -172,10 +171,22 @@ async fn a_switch_clears_the_store_it_goes_to_first() {
     assert!(!said.contains("not all deleted"), "{said}");
     assert_eq!((service.count(), files.count()), (0, 0), "neither store keeps a password");
     assert_eq!(d.daemon.manager.proxy().setting(), through_proxy(""), "the proxy without its password");
+}
 
-    let d = Daemon::start(Some(WITH_ACCOUNT), Arc::new(Unavailable), Arc::new(SecretMemoryStore::default())).await;
-    let said = d.manager.set_secret_store("secret-service").await.unwrap();
-    assert!(said.starts_with("KOneDrive's secrets are kept in the Secret Service from now on."), "{said}");
+/// A switch to a Secret Service that does not answer is refused, whatever there is to delete:
+/// an earlier switch may have left secrets in it, which would be taken once it answers again.
+/// Nothing changes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_switch_to_a_secret_service_that_does_not_answer_is_refused() {
+    for config in ["config_version = 2\nsecret_store = \"files\"\n", WITH_ACCOUNT] {
+        let d = Daemon::start(Some(config), Arc::new(Unavailable), Arc::new(SecretMemoryStore::default())).await;
+
+        let refused = d.manager.set_secret_store("secret-service").await.unwrap_err();
+
+        assert!(refused.to_string().contains("no Secret Service answers on the session bus; nothing changed"), "{refused}");
+        assert_eq!(d.manager.secret_store().await.unwrap(), "files");
+        assert!(d.config().contains("secret_store = \"files\""), "{}", d.config());
+    }
 }
 
 /// Every start deletes this configuration's account tokens from the Secret Service when it is
@@ -226,20 +237,22 @@ async fn a_start_clears_the_files_not_in_use_of_everything() {
 
 /// The proxy's password read at the start from the store that was in use is dropped when a
 /// switch came first, even when another switch came back to that store: the switches deleted
-/// it there, and it is given again.
+/// it there, and it is given again. The read is the test's own, awaited to its end.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_password_read_before_a_switch_is_not_taken() {
-    let service = Arc::new(HeldReads::default());
+    let service = Arc::new(HeldReads::new());
     service.inner.store(&proxy_password(), "label", "secret").await.unwrap();
     let d = Daemon::start(Some(WITH_PROXY), service.clone(), Arc::new(SecretMemoryStore::default())).await;
+    // The start's read, then the test's, both held.
+    tokio::time::timeout(Duration::from_secs(5), service.reading.notified()).await.unwrap();
+    let manager = d.daemon.manager.clone();
+    let taking = tokio::spawn(async move { manager.take_proxy_password().await });
     tokio::time::timeout(Duration::from_secs(5), service.reading.notified()).await.unwrap();
 
     d.manager.set_secret_store("files").await.unwrap();
     d.manager.set_secret_store("secret-service").await.unwrap();
-    service.open.notify_one();
-    tokio::time::timeout(Duration::from_secs(5), service.read.notified()).await.unwrap();
-    // The read's answer goes through `changing`, which this call waits for too.
-    d.manager.set_secret_store("secret-service").await.unwrap();
+    service.open.send_replace(true);
+    tokio::time::timeout(Duration::from_secs(5), taking).await.unwrap().unwrap();
 
     assert_eq!(d.daemon.manager.proxy().setting(), through_proxy(""));
 }
@@ -314,17 +327,50 @@ impl SecretStore for Unavailable {
     async fn delete_while_open(&self, _: &SecretId) -> Result<(), SecretError> {
         Err(SecretError::Unavailable("no Secret Service on the session bus".into()))
     }
+    async fn answers(&self) -> Result<(), SecretError> {
+        Err(SecretError::Unavailable("no Secret Service on the session bus".into()))
+    }
 }
 
-/// A store whose reads are answered only when let through, as those of a locked wallet are
+/// A store that answers, holds nothing and deletes, and refuses every other call: whatever a
+/// sign-out would ask of it fails.
+struct Refusing;
+
+#[async_trait::async_trait]
+impl SecretStore for Refusing {
+    async fn exists(&self, _: &SecretId) -> Result<bool, SecretError> {
+        Err(SecretError::Other("refused".into()))
+    }
+    async fn load(&self, _: &SecretId) -> Result<Option<String>, SecretError> {
+        Err(SecretError::Other("refused".into()))
+    }
+    async fn store(&self, _: &SecretId, _: &str, _: &str) -> Result<(), SecretError> {
+        Err(SecretError::Other("refused".into()))
+    }
+    async fn delete(&self, _: &SecretId) -> Result<(), SecretError> {
+        Err(SecretError::Other("refused".into()))
+    }
+    async fn delete_while_open(&self, _: &SecretId) -> Result<(), SecretError> {
+        Ok(())
+    }
+    async fn delete_every_proxy_password(&self) -> Result<(), SecretError> {
+        Ok(())
+    }
+}
+
+/// A store whose reads are answered only once `open` says so, as those of a locked wallet are
 /// while it asks to be unlocked: the answer is what it held as the read began. `reading` is
-/// told as a read starts, `read` as it ends.
-#[derive(Default)]
+/// told as a read starts.
 struct HeldReads {
     inner: SecretMemoryStore,
     reading: tokio::sync::Notify,
-    open: tokio::sync::Notify,
-    read: tokio::sync::Notify,
+    open: tokio::sync::watch::Sender<bool>,
+}
+
+impl HeldReads {
+    fn new() -> Self {
+        Self { inner: SecretMemoryStore::default(), reading: tokio::sync::Notify::new(), open: tokio::sync::watch::Sender::new(false) }
+    }
 }
 
 #[async_trait::async_trait]
@@ -335,8 +381,7 @@ impl SecretStore for HeldReads {
     async fn load(&self, secret: &SecretId) -> Result<Option<String>, SecretError> {
         let read = self.inner.load(secret).await;
         self.reading.notify_one();
-        self.open.notified().await;
-        self.read.notify_one();
+        let _ = self.open.subscribe().wait_for(|open| *open).await;
         read
     }
     async fn store(&self, secret: &SecretId, label: &str, value: &str) -> Result<(), SecretError> {

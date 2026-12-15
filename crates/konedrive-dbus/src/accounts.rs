@@ -79,6 +79,8 @@ pub trait Accounts {
     /// Where the secrets are kept from now on: `secret-service` or `files`; refused
     /// `org.freedesktop.DBus.Error.InvalidArgs` otherwise. The store left is emptied of
     /// KOneDrive's secrets and every account signed out; the reply says what to do now.
+    /// Refused `org.freedesktop.DBus.Error.Failed`, with nothing changed, when the store it
+    /// goes to does not answer or cannot be cleared first.
     fn set_secret_store(&self, store: &str) -> zbus::Result<String>;
 
     /// Every account's object path, in the order the accounts were added.

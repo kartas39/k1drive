@@ -167,7 +167,10 @@
          the manual proxy is gone through without its password until
          SetManualProxy gives it again. The same store changes nothing. The reply is what was done
          and what to do now, a sentence for the user. Refused
-         org.freedesktop.DBus.Error.InvalidArgs for anything else. -->
+         org.freedesktop.DBus.Error.InvalidArgs for anything else, and
+         org.freedesktop.DBus.Error.Failed, with nothing changed, when the store
+         it goes to does not answer or cannot be cleared of this
+         configuration's secrets from before. -->
     <method name="SetSecretStore">
       <arg name="store" type="s" direction="in"/>
       <arg name="said" type="s" direction="out"/>

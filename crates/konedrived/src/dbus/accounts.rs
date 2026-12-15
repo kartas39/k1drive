@@ -174,7 +174,8 @@ impl Accounts {
     /// Where the secrets are kept from now on: `secret-service` or `files`; refused
     /// `InvalidArgs` otherwise. This configuration's secrets are deleted from the store left,
     /// every account signed out, and the manual proxy gone through without its password: the
-    /// reply says so, and what to do now.
+    /// reply says so, and what to do now. Refused `Failed`, with nothing changed, when the store
+    /// it goes to does not answer or cannot be cleared first.
     #[zbus(out_args("said"))]
     async fn set_secret_store(&self, store: &str) -> Result<String, Fault> {
         let switch = self.manager.set_secret_store(store).await?;

@@ -166,7 +166,8 @@ without a desktop, which has no wallet ([user-guide.md](user-guide.md#without-a-
 switch moves nothing: it deletes the secrets from where they were, every account is signed out and
 signs in again with `login`, and the manual proxy's password is given again with
 `settings proxy manual --user <name>`. What it could not delete, it says, and the service tries
-again at its next start.
+again at its next start. A switch to a Secret Service that does not answer is refused, and nothing
+changes.
 
 ## New versions
 

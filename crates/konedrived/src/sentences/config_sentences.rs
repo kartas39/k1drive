@@ -38,7 +38,7 @@ impl fmt::Display for SecretStoreSwitch {
         if let Some(user) = &self.proxy_user {
             write!(
                 f,
-                " The manual proxy's password is given again with `konedrivectl settings proxy manual --user {}`; until then, connections go through it without one.",
+                " The manual proxy's password is given again with `konedrivectl settings proxy manual --user={}`; until then, connections go through it without one.",
                 shell_word(user)
             )?;
         }

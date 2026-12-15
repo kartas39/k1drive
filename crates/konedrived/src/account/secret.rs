@@ -44,6 +44,12 @@ pub trait SecretStore: Send + Sync {
     /// whose delete the store would ask the user for is refused [`SecretError::Other`] and
     /// stays.
     async fn delete_while_open(&self, slot: &SecretId) -> Result<(), SecretError>;
+    /// Whether the store answers, with no unlock asked and no prompt shown: refused
+    /// [`SecretError::Unavailable`] when it is not there. A switch goes to no store that does
+    /// not answer (`docs/design/accounts.md` §9). Files and a store in memory always answer.
+    async fn answers(&self) -> Result<(), SecretError> {
+        Ok(())
+    }
     /// Deletes every proxy password it keeps, of whatever login, with no prompt shown: only a
     /// store that is this configuration's alone does, the files in its state directory
     /// (`docs/design/accounts.md` §9). One that other configurations share, the Secret
@@ -273,6 +279,14 @@ impl SecretStore for SecretServiceStore {
         for item in collection.search_items(&self.attributes(slot)).await.map_err(failed)? {
             item.delete(None).await.map_err(failed)?;
         }
+        Ok(())
+    }
+
+    /// Asks it for its default collection, as `exists` does: a call that unlocks nothing.
+    async fn answers(&self) -> Result<(), SecretError> {
+        let connection = session_bus().await?;
+        let service = oo7::dbus::api::Service::new(&connection).await.map_err(failed)?;
+        service.read_alias("default").await.map_err(failed)?;
         Ok(())
     }
 

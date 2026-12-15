@@ -73,7 +73,7 @@ fn a_switch_of_the_secret_store_says_what_to_do_now() {
             switch(files, service, 2, Some("ann"), Some("cannot remove /s/proxy-passwords: denied")),
             "KOneDrive's secrets are kept in the Secret Service from now on. Every account is signed out: sign each in again with \
              `konedrivectl --account <account> login`. The manual proxy's password is given again with `konedrivectl settings proxy \
-             manual --user ann`; until then, connections go through it without one. The secrets in the files are not all deleted: \
+             manual --user=ann`; until then, connections go through it without one. The secrets in the files are not all deleted: \
              cannot remove /s/proxy-passwords: denied.",
         ),
     ];
@@ -83,7 +83,8 @@ fn a_switch_of_the_secret_store_says_what_to_do_now() {
 }
 
 /// The proxy's user name in the command a switch gives is one word of the shell, quoted when
-/// it has to be.
+/// it has to be, and joined to `--user` by `=`, so that one beginning with `-` is not taken for
+/// an option.
 #[test]
 fn the_proxy_user_in_the_command_is_quoted_for_the_shell() {
     let said = |user: &str| {
@@ -96,7 +97,8 @@ fn the_proxy_user_in_the_command_is_quoted_for_the_shell() {
         };
         switch.to_string()
     };
-    assert!(said("ann@contoso.com").contains("--user ann@contoso.com`"), "{}", said("ann@contoso.com"));
-    assert!(said(r"DOMAIN\Ann Smith").contains(r"--user 'DOMAIN\Ann Smith'`"), "{}", said(r"DOMAIN\Ann Smith"));
-    assert!(said("O'Brien").contains(r"--user 'O'\''Brien'`"), "{}", said("O'Brien"));
+    assert!(said("ann@contoso.com").contains("--user=ann@contoso.com`"), "{}", said("ann@contoso.com"));
+    assert!(said(r"DOMAIN\Ann Smith").contains(r"--user='DOMAIN\Ann Smith'`"), "{}", said(r"DOMAIN\Ann Smith"));
+    assert!(said("O'Brien").contains(r"--user='O'\''Brien'`"), "{}", said("O'Brien"));
+    assert!(said("-Ann").contains("--user=-Ann`"), "{}", said("-Ann"));
 }
