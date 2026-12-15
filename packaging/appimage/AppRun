@@ -15,7 +15,7 @@
 #
 # A run installs what scripts/dev-install.sh installs, without cargo, and the Dolphin plugins where
 # Dolphin is, when the installed konedrived's version line differs from the AppImage's, or a file
-# of the session is missing. Then a
+# of the session is missing. Then the user manager and the bus read the session's files again, a
 # service that runs another program than the installed one is restarted, and the window starts.
 # Two runs at once take turns. An AppImage started from a file manager has no terminal, so what
 # goes wrong is told as a desktop notification too; the window still starts, and shows that the
@@ -100,14 +100,22 @@ reload_bus() {
         >/dev/null 2>&1
 }
 
-# The user manager and the bus read the session's files again, and a service that runs is
-# restarted with the installed program. The window says that the service is not running.
+# The user manager and the bus read the session's files again. At every run: both are cheap and
+# change nothing that is current, and a reload an earlier run could not do is done, for a service
+# that does not run as for one that does. The window says that the service is not running.
 reload_service() {
     local error
     if ! error=$(systemctl --user daemon-reload 2>&1 &&
         busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
-            ReloadConfig 2>&1 >/dev/null &&
-        systemctl --user try-restart konedrived.service 2>&1); then
+            ReloadConfig 2>&1 >/dev/null); then
+        tell "The KOneDrive service cannot start" "$error"
+    fi
+}
+
+# A service that runs, restarted with the installed program.
+restart_service() {
+    local error
+    if ! error=$(systemctl --user try-restart konedrived.service 2>&1); then
         tell "The KOneDrive service cannot start" "$error"
     fi
 }
@@ -120,11 +128,14 @@ service_is_current() {
     [ "${pid:-0}" = 0 ] || [ "$(readlink "/proc/$pid/exe")" = "$prefix/bin/konedrived" ]
 }
 
-# Whether this version is installed whole: its version line, and the files a run of --uninstall
-# that could not remove the programs leaves missing.
+# Whether this version is installed whole: its version line, the files a run of --uninstall that
+# could not remove the programs leaves missing, and where Dolphin is the plugins, which a repair
+# that failed may not have written.
 installed_whole() {
     [ "$own_version" = "$installed_version" ] && [ -f "$unit" ] && [ -f "$activation" ] &&
-        [ -f "$launcher" ] && [ -x "$prefix/bin/konedrivectl" ] && [ -x "$prefix/bin/konedrive" ]
+        [ -f "$launcher" ] && [ -x "$prefix/bin/konedrivectl" ] && [ -x "$prefix/bin/konedrive" ] &&
+        { [ "$dolphin" = no ] ||
+            { [ -f "$overlay_plugin" ] && [ -f "$actions_plugin" ] && [ -f "$plugin_env" ]; }; }
 }
 
 # The window, as a process of its own: none of the AppImage's open files, which would keep it
@@ -143,7 +154,7 @@ start_window() {
 # What scripts/dev-uninstall.sh does, and the plugins too. Settings, the service's state, refresh
 # tokens, the start-at-login entry and the folders stay, as when the packages are removed.
 uninstall() {
-    local accounts error
+    local accounts errors=() error
     # A connected account's folder would stay read-only, with nothing left to give its write bits
     # back (R3): the service says which accounts there are, as it reads config.toml. Not asked
     # where the packages are, whose service takes the accounts over, nor once an --uninstall got
@@ -173,7 +184,7 @@ uninstall() {
     # has forgotten its activation file; then it is stopped while its program is there, which the
     # unit's ExecStopPost runs.
     systemctl --user disable konedrived.service 2>/dev/null
-    rm -f "$activation"
+    error=$(rm -f -- "$activation" 2>&1) || errors+=("$error")
     reload_bus
     systemctl --user stop konedrived.service 2>/dev/null
     # A daemon that still runs keeps its files, and the activation file comes back.
@@ -187,12 +198,13 @@ uninstall() {
     fi
     # konedrived first: while it is missing, a run of the AppImage installs everything again.
     error=$(rm -f -- "$prefix/bin/konedrived" "$prefix/bin/konedrivectl" "$prefix/bin/konedrive" \
-        "$unit" "$launcher" "$overlay_plugin" "$actions_plugin" "$plugin_env" 2>&1)
+        "$unit" "$launcher" "$overlay_plugin" "$actions_plugin" "$plugin_env" 2>&1) ||
+        errors+=("$error")
     rmdir "$plugins/kf6/overlayicon" "$plugins/kf6/kfileitemaction" "$plugins/kf6" "$plugins" \
         "$prefix/lib64" "$(dirname "$plugin_env")" 2>/dev/null
     systemctl --user daemon-reload 2>/dev/null
-    if [ -n "$error" ]; then
-        tell "KOneDrive is not removed completely" "$error"
+    if [ "${#errors[@]}" != 0 ]; then
+        tell "KOneDrive is not removed completely" "${errors[*]}"
         return 1
     fi
     echo "KOneDrive is removed. Your settings and folders are as they were."
@@ -238,26 +250,24 @@ if ! own_version=$("$own/bin/konedrived" --version 2>&1); then
     exit 1
 fi
 installed_version=$("$prefix/bin/konedrived" --version 2>/dev/null)
+dolphin=no
+command -v dolphin >/dev/null 2>&1 && dolphin=yes
 status=0
-installed=no
 if ! installed_whole; then
-    dolphin=no
-    command -v dolphin >/dev/null 2>&1 && dolphin=yes
     plugins_new=no
     [ "$dolphin" = yes ] && [ ! -e "$plugin_env" ] && plugins_new=yes
     if ! error=$(install_files 2>&1); then
         tell "KOneDrive could not be installed" "$error"
         status=1
-    else
-        installed=yes
-        if [ "$plugins_new" = yes ]; then
-            tell "Dolphin shows KOneDrive after your next login" \
-                "Its emblems and menu come once you log out and back in."
-        fi
+    elif [ "$plugins_new" = yes ]; then
+        tell "Dolphin shows KOneDrive after your next login" \
+            "Its emblems and menu come once you log out and back in."
     fi
 fi
-if [ "$status" = 0 ] && { [ "$installed" = yes ] || ! service_is_current; }; then
-    reload_service
+reload_service
+# One that runs a program an install replaced, this run's or an earlier one's.
+if ! service_is_current; then
+    restart_service
 fi
 exec {lock}>&-
 

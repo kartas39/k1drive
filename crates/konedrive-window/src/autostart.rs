@@ -43,20 +43,26 @@ pub fn entry(program: &str) -> String {
 }
 
 /// `written`, an entry, starting `program` instead: its `Exec=` line replaced, and the rest as the
-/// desktop may have changed it (`Hidden=true` turns the entry off). Nothing when it starts
-/// `program` already.
+/// desktop may have changed it (`Hidden=true` turns the entry off). An entry with no `Exec=` gets
+/// one after its `[Desktop Entry]` line; a file with neither is written whole. Nothing when it
+/// starts `program` already.
 pub fn retargeted(written: &str, program: &str) -> Option<String> {
     let exec = format!("Exec={} --background", exec_argument(program));
     if written.lines().any(|line| line == exec) {
         return None;
     }
-    if !written.lines().any(|line| line.starts_with("Exec=")) {
+    let has_exec = written.lines().any(|line| line.starts_with("Exec="));
+    if !has_exec && !written.lines().any(|line| line == "[Desktop Entry]") {
         return Some(entry(program));
     }
     let mut text = String::new();
     for line in written.lines() {
         text.push_str(if line.starts_with("Exec=") { &exec } else { line });
         text.push('\n');
+        if !has_exec && line == "[Desktop Entry]" {
+            text.push_str(&exec);
+            text.push('\n');
+        }
     }
     Some(text)
 }

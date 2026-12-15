@@ -48,7 +48,16 @@ fn an_entry_is_retargeted_only_when_it_starts_another_program() {
     let desktop_off = entry("/usr/bin/konedrive") + "Hidden=true\n";
     let moved = retargeted(&desktop_off, "/home/user/.local/bin/konedrive").unwrap();
     assert_eq!(moved, entry("/home/user/.local/bin/konedrive") + "Hidden=true\n");
-    assert_eq!(retargeted("[Desktop Entry]\n", "/usr/bin/konedrive"), Some(entry("/usr/bin/konedrive")));
+    assert_eq!(retargeted("", "/usr/bin/konedrive"), Some(entry("/usr/bin/konedrive")));
+}
+
+#[test]
+fn an_entry_without_exec_gets_one_and_keeps_the_rest() {
+    let written = "[Desktop Entry]\nType=Application\nHidden=true\n";
+    assert_eq!(
+        retargeted(written, "/usr/bin/konedrive").unwrap(),
+        "[Desktop Entry]\nExec=/usr/bin/konedrive --background\nType=Application\nHidden=true\n"
+    );
 }
 
 #[test]

@@ -21,15 +21,17 @@
 #   4. the window it starts comes up, hidden, on a display and a bus of its own (Xvfb,
 #      dbus-daemon); the installed konedrived and konedrivectl start (`--version`);
 #   5. every program and plugin finds its libraries and their symbols (`ldd -r`);
-#   6. run again, it installs nothing, and leaves the running service alone;
+#   6. run again, it installs nothing, reloads the session's files, and leaves the running service
+#      alone;
 #   7. a service that runs a program an install replaced is restarted;
 #   8. --uninstall refuses while the service has an account;
 #   9. --uninstall refuses when the service does not answer;
 #  10. --uninstall refuses when the service does not stop, and keeps its activation file;
 #  11. with the packages there, --uninstall removes it, account or not;
-#  12. --uninstall says which file it could not remove;
+#  12. --uninstall says which files it could not remove, the activation file among them;
 #  13. a run after an --uninstall that left the programs installs the rest again;
-#  14. --uninstall leaves no file of the program: only the window's settings stay.
+#  14. where Dolphin is, a run installs a missing plugin again;
+#  15. --uninstall leaves no file of the program: only the window's settings stay.
 set -eu
 
 appimage=$(realpath "${1:?usage: $0 APPIMAGE}")
@@ -85,9 +87,14 @@ done
 # The user manager, as AppRun asks it for konedrived.service: show -p MainPID, stop, try-restart,
 # and start for this check. A daemon that ended may stay a zombie: AppRun has exited, and a
 # container's first process may reap nothing. With $XDG_RUNTIME_DIR/stop-fails, a stop fails.
+# Its calls, and busctl's, are listed in $XDG_RUNTIME_DIR/calls.
 fake=$(mktemp -d)
+# shellcheck disable=SC2016 # expanded when the stand-in runs
+printf '#!/bin/sh\necho "busctl $*" >>"$XDG_RUNTIME_DIR/calls"\nexec %s "$@"\n' "$(command -v busctl)" \
+    >"$fake/busctl"
 cat >"$fake/systemctl" <<'EOF'
 #!/bin/sh
+echo "systemctl $*" >>"$XDG_RUNTIME_DIR/calls"
 running() {
     ps -o pid=,stat= -C konedrived | while read -r pid stat; do
         case $stat in Z*) ;; *) echo "$pid" ;; esac
@@ -118,7 +125,7 @@ case $2 in
     try-restart) [ -z "$(running)" ] || { stop && start; } ;;
 esac
 EOF
-chmod +x "$fake/systemctl"
+chmod +x "$fake/systemctl" "$fake/busctl"
 export PATH="$fake:$PATH"
 service_pid() {
     systemctl --user show -p MainPID --value konedrived.service
@@ -225,14 +232,21 @@ for object in $objects; do
 done
 [ "$missing" = 0 ] || { echo "a library or a symbol is missing" >&2; exit 1; }
 
-step "6. run again, it installs nothing, and leaves the running service alone"
+step "6. run again, it installs nothing, reloads the session's files, and leaves the service alone"
 systemctl --user start konedrived.service
 service=$(service_pid)
 installed=$(stat -c %i "$home/.local/bin/konedrived")
+rm -f "$runtime/calls"
 run --background
 window_comes_up
 [ "$(stat -c %i "$home/.local/bin/konedrived")" = "$installed" ] || { echo "it installed again" >&2; exit 1; }
 [ "$(service_pid)" = "$service" ] || { echo "it restarted the service" >&2; exit 1; }
+if ! grep -qx 'systemctl --user daemon-reload' "$runtime/calls" ||
+    ! grep -q 'ReloadConfig' "$runtime/calls"; then
+    cat "$runtime/calls"
+    echo "it did not reload the session's files" >&2
+    exit 1
+fi
 
 step "7. a service that runs a program an install replaced is restarted"
 # As after an install whose restart failed: a new file of the same version.
@@ -305,20 +319,21 @@ rm -r "$home/.config/konedrive"
 run --background
 window_comes_up
 
-step "12. --uninstall says which file it could not remove"
+step "12. --uninstall says which files it could not remove, the activation file among them"
 systemctl --user start konedrived.service
 launcher=$home/.local/share/applications/org.konedrive.KOneDrive.desktop
-rm "$launcher"
-mkdir -p "$launcher/in-the-way"
+activation=$home/.local/share/dbus-1/services/org.konedrive.Daemon.service
+rm "$launcher" "$activation"
+mkdir -p "$launcher/in-the-way" "$activation/in-the-way"
 if run --uninstall; then
     cat "$log"
     echo "--uninstall said it removed everything" >&2
     exit 1
 fi
 cat "$log"
-grep -q "not removed completely.*$launcher" "$log"
+grep -q "not removed completely.*$activation.*$launcher" "$log"
 [ ! -e "$home/.local/bin/konedrived" ] || { echo "--uninstall left konedrived" >&2; exit 1; }
-rm -r "$launcher"
+rm -r "$launcher" "$activation"
 
 step "13. a run after an --uninstall that left the programs installs the rest again"
 run --background
@@ -332,7 +347,18 @@ for file in $programs $session_files; do
     [ -f "$file" ] || { echo "$file is not installed again" >&2; exit 1; }
 done
 
-step "14. --uninstall leaves no file of the program"
+step "14. where Dolphin is, a run installs a missing plugin again"
+if [ "$kde" = yes ]; then
+    overlay=$home/.local/lib64/plugins/kf6/overlayicon/konedriveoverlay.so
+    rm "$overlay"
+    run --background
+    window_comes_up
+    [ -f "$overlay" ] || { echo "$overlay is not installed again" >&2; exit 1; }
+else
+    echo "No Dolphin here."
+fi
+
+step "15. --uninstall leaves no file of the program"
 systemctl --user start konedrived.service
 run --uninstall || { cat "$log"; echo "--uninstall refused" >&2; exit 1; }
 cat "$log"
