@@ -24,9 +24,9 @@ assumed.
   (§6).
 - A change made elsewhere comes within a minute: Google offers no push channel to a computer
   without a public HTTPS address.
-- Every sentence that names the service names the account's: "Google Drive could not be reached",
-  "Open in Google Drive" (§7.7).
-- Dolphin's "Version History…" is not offered for a Google Drive file yet (§14, question 6).
+- What went wrong is said in the account's service's own words: Google's limits and causes for a
+  Google Drive account, Microsoft's for OneDrive; and "Open in Google Drive" (§7.7).
+- Dolphin's "Version History…" is not offered for a Google Drive file yet (§14, decision 6).
 
 [google-oauth-client.md]: ../google-oauth-client.md
 
@@ -53,11 +53,12 @@ flowchart TB
 | Crate | Change |
 |---|---|
 | `konedrive-google-drive` | new: the implementation (§2.1) |
-| `konedrive-cloud` | the new cases of §3.4; `CloudItemState::web_link_extension` (§5); `CloudDrive::request_item_id` and the id a new item is made with (§3.2) |
+| `konedrive-cloud` | `CloudService`, moved here from `konedrived` (§7.7); the new cases of §3.4; `CloudItemState::web_link_extension` (§5); `CloudDrive::request_item_id` and the id a new item is made with (§3.2) |
 | `konedrive-oauth` | a client secret in the code exchange and the refresh; the service's own parameters of the authorization address (§4) |
 | `konedrive-tree` | store v35 (§7.1); names compared by the store's `NameRule` (§6.1); the duplicate number (§6.2); the shown name of a web link (§5.2) |
-| `konedrived` | `CloudService::GoogleDrive`; the sign-in by `SignInRule` (§4); the client secret in the wallet; the mount's refusals for a web link (§5.3); the steps' requested ids; the bus members of §7.4 |
-| `konedrive-window`, `konedrivectl`, `dolphin/` | adding a Google Drive account; the service's name in their sentences (§7.5–§7.7) |
+| `konedrived` | `CloudService::GoogleDrive` in the dispatch; the sign-in by `SignInRule` (§4); the client secret in the secret store; the mount's refusals for a web link (§5.3); the steps' requested ids; the bus members of §7.4 |
+| `konedrive-text` | the sentences of a cloud's answers, a table per service (§7.7) |
+| `konedrive-window`, `konedrivectl`, `dolphin/` | adding a Google Drive account; the sentences of the account's service (§7.5–§7.7) |
 | `tests/write-account` | the guarded harness for a Google test account (§9.4) |
 
 ### 2.1 `konedrive-google-drive`
@@ -100,7 +101,7 @@ MD5 comes from the RustCrypto crate `md-5` (MIT or Apache-2.0).
 | `remove_item` | `PATCH files/{id}` `{"trashed": true}` | precondition read first; into Drive's trash, as OneDrive's recycle bin |
 | `remove_directory` | the same, unguarded | the folder and all below it go to the trash |
 | `read_thumbnail` | `thumbnailLink` of `files/{id}`, fetched with the token | its size parameter is measured (§10) |
-| `list_revisions`, `restore_revision` | `Unsupported` | Drive v3 has no restore; Version History waits for an issue of its own (§14, question 6) |
+| `list_revisions`, `restore_revision` | `Unsupported` | Drive v3 has no restore; Version History waits for an issue of its own (§14, decision 6) |
 | `read_web_page`, `read_root_web_page` | `webViewLink` of the item, of `root` | |
 | `open_push_channel` | `Unsupported` | `changes.watch` needs a public HTTPS address |
 | `request_item_id` | `files.generateIds` | ids asked for in tens, handed out one at a time |
@@ -160,7 +161,9 @@ lost answer never takes another item of the same name for the step's own, which 
 
 ### 3.3 Answers
 
-`answer_error` maps an answer by its status and Google's `reason`:
+`answer_error` maps an answer by its status and Google's `reason` to the `CloudError` the daemon
+decides by. What a person reads of it is Google's own sentence, from Google's table in
+`konedrive-text` (§7.7), not OneDrive's with the name changed:
 
 | Google's answer | `CloudError` |
 |---|---|
@@ -223,17 +226,21 @@ Google's values (`konedrive-google-drive`'s `sign_in`):
   for a desktop client; whether a sign-in works without it is measured, and until then it is
   `Used`.
 
-**Where the secret is kept.** In the Secret Service, an item of its own beside the refresh token:
-`application=konedrive`, `kind=account-client-secret`, `account=<id>`. Never in `config.toml`, a
-property, a signal, the journal or a refusal: it comes in as an argument of a method (§7.4) and
-goes to the wallet. `config.toml` keeps the client ID (`client_id`). Removing the account deletes
-both items; an account gone from `config.toml` has both deleted at the next start, as its token
-is now (accounts.md §4.4); a sign-in that fails after storing them takes both back.
+**Where the secret is kept.** In the secret store, beside the refresh token, under the names #390
+gives the secrets layer: `SecretId::AccountClientSecret(id)`, kept by `AccountSecrets` in either
+store `config.toml`'s `secret_store` chooses. In `SecretServiceStore` it is an item
+`application=konedrive`, `kind=account-client-secret`, `account=<id>`; in `SecretFileStore` a
+file of its own, as the refresh token is. Never in `config.toml`, a property, a signal, the
+journal or a refusal: it comes in as an argument of a method (§7.4) and goes to the secret store.
+`config.toml` keeps the client ID (`client_id`). Removing the account deletes both secrets; an
+account gone from `config.toml` has both deleted at the next start, as its token is now
+(accounts.md §4.4); a sign-in that fails after storing them takes both back. A change of
+`secret_store` (`Accounts.SetSecretStore`) moves it with the token.
 
 **Signing in again** (`BeginSignIn`) and the switch to read-write take the client ID from
-`config.toml` and the secret from the wallet. **Who signed in** (accounts.md §6.2) is asked as for
-OneDrive: `read_drive_id` (the root folder's id) and `read_identity` (the email) on a drive opened
-alone on the new token. The refusals say "Google account" where they say "Microsoft account".
+`config.toml` and the secret from the secret store. **Who signed in** (accounts.md §6.2) is asked
+as for OneDrive: `read_drive_id` (the root folder's id) and `read_identity` (the email) on a drive
+opened alone on the new token. The refusals say "Google account" where they say "Microsoft account".
 
 **The access mode.** Read-write needs a grant of `…/auth/drive` for the account's own drive, by a
 sign-in pinned with `login_hint`, as `SetMode` does now. Google documents no `scope` in a refresh,
@@ -254,7 +261,7 @@ mends each, as the page for Microsoft has.
 
 Decided: each Google Doc, Sheet and Slide is shown as a file that opens its page (`webViewLink`).
 This piece applies the same to every Google item without bytes but a folder: Forms, Drawings, My
-Maps, Sites, Apps Script, and shortcuts, whose page is their target's (§14, question 3).
+Maps, Sites, Apps Script, and shortcuts, whose page is their target's (§14, decision 3).
 
 ### 5.1 The file
 
@@ -396,9 +403,10 @@ source = "google-drive"
 service's word, and a folder whose source is not its account's service is never brought up
 (cloud-services.md §8.1). A client ID of Google ends in `.apps.googleusercontent.com`.
 
-### 7.3 The wallet
+### 7.3 The secret store
 
-The refresh token, as for every account; and for Google the client secret (§4).
+The refresh token, as for every account; and for Google the client secret,
+`SecretId::AccountClientSecret` (§4).
 
 ### 7.4 The bus
 
@@ -437,12 +445,25 @@ secret is in no property and in no answer.
 - `account app-registration --client-id <ID>` changes a Google account's client the same way.
 - `account list` and `status` show the service.
 
-### 7.7 What names the service
+### 7.7 The service's own words
 
-Every sentence a person reads that names the service takes the account's: the catalogue
-`konedrive-text`, the window, the tray, `konedrivectl`, Dolphin's "Open in …" and the daemon's
-`LastError` (§14, question 1). The product, its programs, the bus names and the bus words of
-cloud-services.md §9 stay as they are.
+`CloudError` stays one enum for every service: the daemon decides by it. What a person reads of a
+cloud's answer is the service's own (§14, decision 1):
+
+- `konedrive-text` holds a table of sentences per service, keyed by the service and the case of
+  `CloudError`. Google's says what OneDrive never does: its own limits ("Google Drive's daily
+  upload limit is reached") and causes; OneDrive's says Microsoft's. A new case or a new service
+  without its sentence fails the crate's tests, as a new code does now.
+- So that the catalogue can key by it, `CloudService` moves from `konedrived` to
+  `konedrive-cloud`, beside `CloudError`; the dispatch (`DriveConnection`) stays in `konedrived`.
+- The daemon's sentences (`LastError`, the account's refusals) and the clients' (the window, the
+  tray, `konedrivectl`, Dolphin) take the account's table; a client knows the service by
+  `Account.Service`, Dolphin by `Files.Menu`.
+- Sentences that name the service without being an answer of it ("Open in Google Drive", the
+  Places entry) name the account's service.
+
+The product, its programs, the bus names and the bus words of cloud-services.md §9 stay as they
+are.
 
 ## 8. Shared drives and "Shared with me": later
 
@@ -468,7 +489,7 @@ None comes in this piece: the plan's cases of §6 are pure (`SyncPlanInput`); th
 and the web link extension are the store's, tested on a store; the mount's refusals of §5.3 are
 the mount fixture's, with rows; and every flow through a step, a listing and a download runs
 against the fake Google Drive (§9.3) through the real `GoogleDrive`, as OneDrive's run through the
-real `OneDrive`. A drive in memory would test a path no person runs (§14, question 7).
+real `OneDrive`. A drive in memory would test a path no person runs (§14, decision 7).
 
 ### 9.2 The implementation against wiremock
 
@@ -548,7 +569,7 @@ Under a new heading, "What Google decides":
 - **F310** — Some Google Drive items are never shown: names with `/`, which no directory entry can
   hold.
 - **F311**, if measured so — A Google account switched to read-only keeps a token that can write:
-  Google narrows no token at a refresh (§14, question 5).
+  Google narrows no token at a refresh (§14, decision 5).
 
 Version History of a Google Drive file is no entry: our code would add it (a version's download
 and an upload), so it is an issue.
@@ -566,9 +587,9 @@ One branch, one pull request, in this order:
 4. The store at version 35 and its migration; names by the store's rule; the duplicate number and
    the plan's cases; the web link's shown name and the mount's refusals; the requested ids in the
    steps and lost answers.
-5. The daemon: `CloudService::GoogleDrive`, `SignInRule`, `config.toml`, the wallet item, the bus
-   members.
-6. The window, `konedrivectl`, Dolphin, and the service's name in every sentence.
+5. The daemon: `CloudService::GoogleDrive`, `SignInRule`, `config.toml`, the bus members. The
+   client secret in the secret store comes after #390 is in `main`, merged then.
+6. The window, `konedrivectl`, Dolphin, and the sentences per service (§7.7).
 7. `FakeGoogleDrive` and the VM group; the documents: `docs/design/` (§13), the user guide, the
    command line, `google-oauth-client.md`, the limitations, the release notes of 0.4.0.
 8. The whole checks, the VM suite once.
@@ -589,14 +610,14 @@ time in step 3.
 - `writes.md`: §4 for Google's requests and their precondition read; §9's table for Google.
 - `desktop.md`: the new bus members, the window's Add menu.
 
-## 14. Questions for the user
+## 14. Decisions
 
-Each with the recommendation the design above follows.
+Decided on 2026-12-15; the design above follows them.
 
-1. **The service's name in what a person reads.** Every sentence that says "OneDrive" says the
-   account's service: "Google Drive could not be reached", "Open in Google Drive". Recommended,
-   over neutral words ("the cloud could not be reached"), which every OneDrive user would then
-   read instead of the name they know.
+1. **What a person reads is the service's own** (§7.7): a table of sentences per service in
+   `konedrive-text`, keyed by the service and the case of `CloudError`, so Google's sentences say
+   Google's limits and causes; not neutral words, and not one template with the service's name
+   filled in.
 2. **Shared drives and "Shared with me"**: not in this piece (§8). Shared drives come after #70
    brings accounts of several drives; "Shared with me" needs a design of its own.
 3. **The web link's form**: an HTML file named `<name>.<kind>.html` (`Budget.gsheet.html`), for
