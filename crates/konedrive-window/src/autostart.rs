@@ -42,6 +42,25 @@ pub fn entry(program: &str) -> String {
     )
 }
 
+/// `written`, an entry, starting `program` instead: its `Exec=` line replaced, and the rest as the
+/// desktop may have changed it (`Hidden=true` turns the entry off). Nothing when it starts
+/// `program` already.
+pub fn retargeted(written: &str, program: &str) -> Option<String> {
+    let exec = format!("Exec={} --background", exec_argument(program));
+    if written.lines().any(|line| line == exec) {
+        return None;
+    }
+    if !written.lines().any(|line| line.starts_with("Exec=")) {
+        return Some(entry(program));
+    }
+    let mut text = String::new();
+    for line in written.lines() {
+        text.push_str(if line.starts_with("Exec=") { &exec } else { line });
+        text.push('\n');
+    }
+    Some(text)
+}
+
 /// The autostart entry and the choice kept.
 pub struct Autostart {
     pub entry_path: PathBuf,
@@ -67,12 +86,7 @@ impl Autostart {
     pub fn set_enabled(&self, enabled: bool) -> Result<(), String> {
         let path = &self.entry_path;
         if enabled {
-            let dir = path.parent().unwrap_or(path);
-            std::fs::create_dir_all(dir).map_err(|_| format!("Could not create the folder {}.", dir.display()))?;
-            let temporary = path.with_extension("new");
-            std::fs::write(&temporary, entry(&self.program))
-                .and_then(|()| std::fs::rename(&temporary, path))
-                .map_err(|error| format!("Could not write {}: {error}", path.display()))?;
+            self.write(&entry(&self.program))?;
         } else if path.exists() {
             std::fs::remove_file(path).map_err(|error| format!("Could not remove {}: {error}", path.display()))?;
         }
@@ -82,17 +96,28 @@ impl Autostart {
     }
 
     /// At each start. The first run: KOneDrive starts at login unless the user ever chose
-    /// otherwise. Later: an entry that starts another program is written again for this one, so
-    /// that a move between the packages and the AppImage keeps start at login working.
+    /// otherwise. Later: an entry that starts another program starts this one instead, so that a
+    /// move between the packages and the AppImage keeps start at login working.
     pub fn apply_at_start(&self) -> Result<(), String> {
         if self.config.get(konedriverc::START_AT_LOGIN).is_none() {
             return self.set_enabled(true);
         }
-        let written = std::fs::read_to_string(&self.entry_path).ok();
-        if written.is_some_and(|written| written != entry(&self.program)) {
-            return self.set_enabled(true);
+        let Ok(written) = std::fs::read_to_string(&self.entry_path) else { return Ok(()) };
+        match retargeted(&written, &self.program) {
+            Some(text) => self.write(&text),
+            None => Ok(()),
         }
-        Ok(())
+    }
+
+    /// The entry, as `text`: whole, or not at all.
+    fn write(&self, text: &str) -> Result<(), String> {
+        let path = &self.entry_path;
+        let dir = path.parent().unwrap_or(path);
+        std::fs::create_dir_all(dir).map_err(|_| format!("Could not create the folder {}.", dir.display()))?;
+        let temporary = path.with_extension("new");
+        std::fs::write(&temporary, text)
+            .and_then(|()| std::fs::rename(&temporary, path))
+            .map_err(|error| format!("Could not write {}: {error}", path.display()))
     }
 }
 

@@ -93,7 +93,10 @@ window_comes_up() {
         sleep 0.1
     done
     pkill -x konedrive || true
-    while pgrep -x konedrive >/dev/null; do sleep 0.1; done
+    # Until no window runs. One that ended may stay a zombie: AppRun has exited, and a container's
+    # first process may reap nothing.
+    # shellcheck disable=SC2009 # pgrep finds a zombie too
+    while ps -o stat= -C konedrive | grep -qv '^Z'; do sleep 0.1; done
     cat "$log"
     if ! grep -q 'ready, window hidden' "$log"; then
         echo "the window did not come up" >&2

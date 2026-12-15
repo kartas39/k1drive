@@ -43,6 +43,15 @@ fn the_entry_starts_the_program_it_was_given() {
 }
 
 #[test]
+fn an_entry_is_retargeted_only_when_it_starts_another_program() {
+    assert_eq!(retargeted(&entry("/usr/bin/konedrive"), "/usr/bin/konedrive"), None);
+    let desktop_off = entry("/usr/bin/konedrive") + "Hidden=true\n";
+    let moved = retargeted(&desktop_off, "/home/user/.local/bin/konedrive").unwrap();
+    assert_eq!(moved, entry("/home/user/.local/bin/konedrive") + "Hidden=true\n");
+    assert_eq!(retargeted("[Desktop Entry]\n", "/usr/bin/konedrive"), Some(entry("/usr/bin/konedrive")));
+}
+
+#[test]
 fn an_entry_for_another_program_is_written_again_for_this_one() {
     let dir = tempfile::tempdir().unwrap();
     autostart(&dir, "/usr/bin/konedrive").set_enabled(true).unwrap();

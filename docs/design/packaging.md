@@ -203,8 +203,8 @@ migrates its store, and a running window restarts itself as the new program
 ([desktop.md](desktop.md) §4). The folder is away while the daemon restarts (F296), as with a
 package. The settings, the stores, the refresh tokens and the start-at-login entry are not in the
 AppImage, so an upgrade keeps them, and so does a move between the AppImage and the packages. The
-start-at-login entry starts the program that wrote it; the window writes it again at start when it
-names another.
+start-at-login entry starts the program that wrote it; at start, the window points an entry that
+names another program at itself, and keeps the rest of it as the desktop may have changed it.
 
 **`--uninstall`** removes what `AppRun` installs, and keeps what a package's removal keeps (§4).
 Unlike a package, it refuses while `config.toml` has an account, whose folder would stay read-only
