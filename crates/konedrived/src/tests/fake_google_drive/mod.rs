@@ -197,6 +197,18 @@ impl MyDrive {
         paths
     }
 
+    /// The item not in the trash at `path`; of several of that path, the first made.
+    pub fn at(&self, path: &str) -> Option<&FakeFile> {
+        let mut found: Vec<&FakeFile> = self.files.values().filter(|file| !file.trashed && self.path_of(&file.id).as_deref() == Some(path)).collect();
+        found.sort_by_key(|file| (file.created, file.id.clone()));
+        found.into_iter().next()
+    }
+
+    /// The ids of the items in the trash, sorted.
+    pub fn trashed(&self) -> Vec<String> {
+        self.files.values().filter(|file| file.trashed).map(|file| file.id.clone()).collect()
+    }
+
     fn path_of(&self, id: &str) -> Option<String> {
         let file = self.files.get(id)?;
         match file.parent.as_deref() {

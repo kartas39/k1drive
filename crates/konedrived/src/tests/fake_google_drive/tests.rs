@@ -164,6 +164,7 @@ async fn two_items_of_one_name_are_both_listed_and_a_read_by_name_finds_the_firs
     assert_eq!(names(&changes), ["Report.docx", "Report.docx", "it's.txt"]);
     let found = drive.read_child(&id(ROOT), "Report.docx").await.unwrap().expect("one of the two");
     assert_eq!(found.item.item_id, id("A"));
+    assert_eq!(fake.with(|drive| drive.at("Report.docx").map(|file| file.id.clone())), Some("A".into()), "the fake's own lookup agrees");
     let quoted = drive.read_child(&id(ROOT), "it's.txt").await.unwrap().expect("a name with a quote");
     assert_eq!(quoted.item.item_id, id("Q"));
     assert_eq!(drive.read_child(&id(ROOT), "none").await.unwrap(), None);
@@ -188,6 +189,7 @@ async fn a_move_renames_and_moves_and_a_removal_trashes() {
     drive.remove_item(&id("F"), &as_read(&moved)).await.expect("trashed");
     assert!(matches!(drive.read_item(&id("F")).await, Err(CloudError::NotFound)));
     assert!(fake.with(|drive| drive.file("F").is_some_and(|file| file.trashed)), "in the trash, not gone");
+    assert_eq!(fake.with(|drive| (drive.trashed(), drive.at("Docs/g.txt").is_none())), (vec!["F".to_owned()], true));
 }
 
 #[tokio::test]
