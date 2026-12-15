@@ -282,7 +282,7 @@ caller compares `ContentRead`'s content with the one it asked for, as the downlo
 ## 4. The capabilities
 
 `CloudCapabilities` is what a service declares, as typed cases. A case is in the code once a
-service has it (§12, question 2).
+service has it (§12).
 
 | Capability | Cases | OneDrive | Read by |
 |---|---|---|---|
@@ -347,8 +347,9 @@ conflicts, the step memory, the records of name changes and of requests.
   the two are there together.
 - **`meta`**: `delta_link` and `listing_next_link` are kept under their new keys.
 
-The renames are more than an addition, so this is the question 1 of §12. Without them the code is
-neutral and the store keeps OneDrive's column names under neutral types.
+The renames are more than an addition and lose nothing; they were chosen (2026-12-15) over
+keeping OneDrive's column names under neutral code, so the store says what it holds for every
+service and no second migration follows.
 
 ### 5.3 What stays OneDrive's
 
@@ -529,11 +530,7 @@ implementation, the daemon's 80 files, the migration, the fake and the tests. In
 
 ## 12. Open questions
 
-1. **The store's column names.** Rename `onedrive_*`, `*_ctag` and `*_etag` in place (§5.2), which
-   keeps everything but is more than an addition; or keep the stored names under neutral code.
-   Recommended: rename now, in the same version that adds the hash kinds, so the store says what it
-   holds for every service and no second migration is needed.
-2. **Which capability cases are built now.** Each case built has its test (§10). Recommended: the
+1. **Which capability cases are built now.** Each case built has its test (§10). Recommended: the
    types with OneDrive's cases, and the cases that are one branch of a decision that exists, each
    with its test: `UnfinishedUpload::HoldsNothing`, `PushChannel::NotOffered`. The others come
    with their service, where something produces them: `NameRule::NotUnique` (§6.2: a column and new
