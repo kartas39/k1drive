@@ -1,7 +1,7 @@
 use std::ffi::OsStr;
 use std::sync::atomic::Ordering;
 
-use konedrive_graph::drive::item::format_graph_time;
+use konedrive_onedrive::drive::item::format_graph_time;
 use konedrive_tree::{ItemPlace, LocalItemId, CloudItemReference, UploadSession, UploadSessionAddress};
 use serde_json::{json, Value};
 

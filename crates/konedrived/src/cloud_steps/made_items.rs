@@ -16,7 +16,7 @@
 // test: a_made_item_that_cannot_be_removed_is_left_and_said
 // test: the_fate_of_a_made_item_is_by_its_row
 
-use konedrive_graph::drive::WriteError;
+use konedrive_onedrive::drive::WriteError;
 use konedrive_cloud::transfer_pool::Class;
 use konedrive_tree::{ConfirmedItem, Item, ItemVersions};
 

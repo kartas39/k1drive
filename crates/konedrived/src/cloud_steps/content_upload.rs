@@ -79,9 +79,9 @@
 use std::ffi::OsString;
 use std::sync::Arc;
 
-use konedrive_graph::drive::{ChunkOutcome, DriveError, UploadTarget, WriteError};
+use konedrive_onedrive::drive::{ChunkOutcome, DriveError, UploadTarget, WriteError};
 use konedrive_cloud::transfer_pool::{Class, Size, Slot};
-use konedrive_graph::quickxor::QuickXor;
+use konedrive_onedrive::quickxor::QuickXor;
 use konedrive_tree::{
     ConfirmedItem, ContentVersion, ItemMemory, ItemPlace, ItemVersions, MismatchedItem, MismatchedItemStanding, CloudItemReference, OwnUploadContent, RecordedRequest, RequestRecord, TreeError, UploadSession,
     UploadSessionAddress, UploadSessionStanding,
@@ -867,7 +867,7 @@ pub(crate) struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { chunk: konedrive_graph::drive::CHUNK_SIZE }
+        Self { chunk: konedrive_onedrive::drive::CHUNK_SIZE }
     }
 }
 

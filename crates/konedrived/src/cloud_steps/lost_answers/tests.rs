@@ -1,6 +1,6 @@
 use std::ffi::OsStr;
 
-use konedrive_graph::drive::{Detail, DriveError, Status};
+use konedrive_onedrive::drive::{Detail, DriveError, Status};
 use konedrive_tree::{ContentVersion, ItemPlace, LocalItemId};
 use serde_json::{json, Value};
 

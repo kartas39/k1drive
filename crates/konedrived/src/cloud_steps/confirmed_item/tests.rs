@@ -1,7 +1,7 @@
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
-use konedrive_graph::drive::DriveItem;
+use konedrive_onedrive::drive::DriveItem;
 use konedrive_tree::{ContentPresence, ContentVersion, DriveId, ItemPlace, ItemVersion, LocalItemId};
 use serde_json::json;
 

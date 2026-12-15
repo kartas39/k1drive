@@ -39,7 +39,7 @@ use super::guards::{check_answer, open, resume, same_version, verify, Breaks, En
 use super::target::Target;
 use super::{ContentSource, Fetched, Version};
 use konedrive_cloud::transfer_pool::{Class, Size, Slot, TransferPool};
-use konedrive_graph::quickxor::QuickXor;
+use konedrive_onedrive::quickxor::QuickXor;
 
 /// The size of a piece. A guess: large enough that a request's
 /// round trip is nothing beside it, small enough that four streams share a file's end evenly.

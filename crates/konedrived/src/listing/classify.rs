@@ -2,7 +2,7 @@
 //! folder.
 
 use konedrive_fs::directory_entry_name::{check_directory_entry_name, DirectoryEntryNameProblem};
-use konedrive_graph::drive::item::DriveItem;
+use konedrive_onedrive::drive::item::DriveItem;
 use konedrive_tree::{usable_id, Change, Kind, Placement, Row, SkipReason};
 
 /// What a Graph item becomes in the tree.

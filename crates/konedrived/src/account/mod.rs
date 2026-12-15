@@ -66,9 +66,9 @@ use crate::account::attempt::{Attempt, BrowserAttempt, DeviceCodeAttempt, Signed
 use crate::config::{
     AccountConfig, AccountId, AccountPaths, AppRegistration, Config, ConfigError, ConfigStore, DriveId, Mode, Origin, WriteStanding,
 };
-use konedrive_graph::drive::{DriveClient, Status};
+use konedrive_onedrive::drive::{DriveClient, Status};
 use konedrive_oauth::loopback::Answer;
-use konedrive_graph::sign_in::{grants_writes, is_read_only, scopes_for, Endpoints};
+use konedrive_onedrive::sign_in::{grants_writes, is_read_only, scopes_for, Endpoints};
 use konedrive_oauth::oauth_client::{OAuthClient, TokenResponse};
 use crate::account::secret::SecretStore;
 use crate::account::state::{AccountSnapshot, ModeNote, SignInState, StateHandle, WritesRefusal};
@@ -178,7 +178,7 @@ pub trait AccountFolder: Send + Sync {
     }
     /// The account's quota was just read (`RefreshInfo`): a full cloud, or a file
     /// too big for what was left, is decided again by it.
-    fn quota_read(&self, _quota: &konedrive_graph::drive::DriveQuota) {}
+    fn quota_read(&self, _quota: &konedrive_onedrive::drive::DriveQuota) {}
 }
 
 /// What an account's folder asks of its account (`crate::account_folder`): the one thing the folder
@@ -328,7 +328,7 @@ impl AccountService {
             label,
             ..AccountSnapshot::default()
         });
-        let tokens = Arc::new(TokenManager::new(secrets.clone(), state.clone(), &konedrive_graph::sign_in::ACCESS_SCOPES));
+        let tokens = Arc::new(TokenManager::new(secrets.clone(), state.clone(), &konedrive_onedrive::sign_in::ACCESS_SCOPES));
         let graph = DriveClient::new(endpoints.graph.clone(), Arc::clone(&tokens) as Arc<dyn konedrive_oauth::token::TokenSource>, http);
         let cache_lock = Arc::new(std::sync::Mutex::new(()));
         let quota = Quota::new(state.clone(), Some(keep_quota(paths.account_cache.clone(), Arc::clone(&cache_lock))));
@@ -413,8 +413,8 @@ impl AccountService {
 
     /// A read-only Graph drive client for the sync side, on this account's
     /// tokens, through the service's client.
-    pub(crate) fn drive(&self) -> konedrive_graph::drive::DriveClient {
-        konedrive_graph::drive::DriveClient::new(
+    pub(crate) fn drive(&self) -> konedrive_onedrive::drive::DriveClient {
+        konedrive_onedrive::drive::DriveClient::new(
             self.endpoints.graph.clone(),
             Arc::clone(&self.tokens) as Arc<dyn konedrive_oauth::token::TokenSource>,
             &self.http,

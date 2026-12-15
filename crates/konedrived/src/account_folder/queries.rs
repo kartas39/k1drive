@@ -127,8 +127,8 @@ impl SyncService {
 }
 
 /// The page's address out of the cloud's answer about the item shown as `shown`.
-fn page_of(answer: Result<konedrive_graph::drive::DriveItem, konedrive_graph::drive::DriveError>, shown: &str) -> Result<String, SyncError> {
-    use konedrive_graph::drive::DriveError;
+fn page_of(answer: Result<konedrive_onedrive::drive::DriveItem, konedrive_onedrive::drive::DriveError>, shown: &str) -> Result<String, SyncError> {
+    use konedrive_onedrive::drive::DriveError;
     match answer {
         Ok(item) => item
             .web_url

@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use konedrive_graph::drive::DriveClient;
+use konedrive_onedrive::drive::DriveClient;
 use konedrive_oauth::token::StaticToken;
 use serde_json::json;
 use wiremock::matchers::{body_bytes, header, method, path};

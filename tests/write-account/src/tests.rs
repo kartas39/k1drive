@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use clap::Parser;
 use konedrived::config::{Config, DriveId};
-use konedrive_graph::drive::{DriveClient, UploadTarget};
+use konedrive_onedrive::drive::{DriveClient, UploadTarget};
 use konedrive_oauth::token::StaticToken;
 use konedrive_proxy::http_client::HttpClient;
 use reqwest::Method;

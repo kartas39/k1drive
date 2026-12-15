@@ -17,7 +17,7 @@
 // test: a_second_refusal_in_one_cycle_begins_no_second_full_listing
 // test: any_other_trouble_with_graph_fails_the_cycle
 
-use konedrive_graph::drive::DriveError;
+use konedrive_onedrive::drive::DriveError;
 use konedrive_tree::{ListingKind, ListingUnderWay};
 
 /// How a cycle begins.

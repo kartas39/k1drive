@@ -12,9 +12,9 @@ use std::time::Duration;
 
 use konedrive_dbus::ANSWER_LIMIT;
 use konedrive_oauth::device_code::{DeviceAuthorization, DeviceCodeError};
-use konedrive_graph::drive::DriveClient;
+use konedrive_onedrive::drive::DriveClient;
 use konedrive_oauth::loopback::{Answer, Callback, LoopbackError, LoopbackListener};
-use konedrive_graph::sign_in::Endpoints;
+use konedrive_onedrive::sign_in::Endpoints;
 use konedrive_oauth::oauth_client::{OAuthClient, TokenResponse};
 use konedrive_oauth::pkce::{random_token, Pkce};
 use konedrive_oauth::token::StaticToken;
@@ -148,7 +148,7 @@ impl BrowserAttempt {
     /// Binds the loopback listener the browser answers on. `Err` says why it cannot be.
     pub(crate) async fn bind(oauth: OAuthClient) -> Result<Self, SignInFailure> {
         let listener = LoopbackListener::bind().await.map_err(|e| SignInFailure::CannotListen { detail: e.to_string() })?;
-        let redirect_uri = listener.redirect_uri(konedrive_graph::sign_in::REDIRECT_HOST);
+        let redirect_uri = listener.redirect_uri(konedrive_onedrive::sign_in::REDIRECT_HOST);
         Ok(Self { oauth, listener, redirect_uri, pkce: Pkce::new(), csrf: random_token() })
     }
 

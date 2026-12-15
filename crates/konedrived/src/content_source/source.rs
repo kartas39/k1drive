@@ -64,7 +64,7 @@ pub(crate) struct Fetched {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Version {
     pub(crate) ctag: String,
-    pub(crate) quick_xor: Option<[u8; konedrive_graph::quickxor::LEN]>,
+    pub(crate) quick_xor: Option<[u8; konedrive_onedrive::quickxor::LEN]>,
 }
 
 #[async_trait]

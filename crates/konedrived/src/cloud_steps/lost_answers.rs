@@ -53,9 +53,9 @@
 use std::ffi::{OsStr, OsString};
 use std::sync::Arc;
 
-use konedrive_graph::drive::{DriveError, DriveItem};
+use konedrive_onedrive::drive::{DriveError, DriveItem};
 use konedrive_cloud::transfer_pool::Class;
-use konedrive_graph::quickxor::QuickXor;
+use konedrive_onedrive::quickxor::QuickXor;
 use konedrive_tree::{ConfirmedItem, DriveId, ItemKind, ItemPlace, ItemVersions, CloudItemId, CloudItemReference, RecordedRequest, RequestRecord, StepCommitOutcome, TreeError, TreeStore};
 
 use super::confirmed_item::{decide_content_guard, decide_guard, to_confirmed_item, to_graph_name, RequestGuard};

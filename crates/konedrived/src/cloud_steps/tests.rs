@@ -4,7 +4,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use konedrive_graph::drive::FRAGMENT_UNIT;
+use konedrive_onedrive::drive::FRAGMENT_UNIT;
 use konedrive_tree::{ItemMemory, LocalItemId, RequestRecord, SyncStep};
 use serde_json::json;
 use wiremock::ResponseTemplate;

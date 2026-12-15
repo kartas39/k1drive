@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use konedrive_graph::drive::DriveQuota;
+use konedrive_onedrive::drive::DriveQuota;
 use serde::{Deserialize, Serialize};
 
 use crate::clock::unix_now;

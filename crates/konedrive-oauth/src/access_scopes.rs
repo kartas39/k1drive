@@ -3,7 +3,7 @@
 //! are given.
 //!
 //! **Tested without the rest:** nothing to test here: a service's values, which its own tests
-//! read (`konedrive-graph`'s `sign_in` for Microsoft's).
+//! read (`konedrive-onedrive`'s `sign_in` for Microsoft's).
 
 /// A service's scopes and its reading of a granted scope. A read-only account asks for
 /// `read_only` at every refresh, so that its tokens cannot write whatever its grant is

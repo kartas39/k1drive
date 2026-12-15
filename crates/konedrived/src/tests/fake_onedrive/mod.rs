@@ -21,9 +21,9 @@ use url::Url;
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
-use konedrive_graph::drive::item::format_graph_time;
-use konedrive_graph::drive::{DriveClient, RetryPolicy};
-use konedrive_graph::quickxor::QuickXor;
+use konedrive_onedrive::drive::item::format_graph_time;
+use konedrive_onedrive::drive::{DriveClient, RetryPolicy};
+use konedrive_onedrive::quickxor::QuickXor;
 use konedrive_oauth::token::StaticToken;
 
 pub(crate) use sockets::FakeSockets;
@@ -610,7 +610,7 @@ impl Cloud {
             entry.name = name;
             entry.etag = etag;
             if let Some(time) = body["fileSystemInfo"]["lastModifiedDateTime"].as_str() {
-                entry.mtime = konedrive_graph::drive::item::parse_graph_time(time).unwrap_or(0);
+                entry.mtime = konedrive_onedrive::drive::item::parse_graph_time(time).unwrap_or(0);
             }
         }
         if moved {
@@ -656,7 +656,7 @@ impl Cloud {
             return error(400, "invalidRequest");
         }
         let size = 0;
-        let mtime = body["item"]["fileSystemInfo"]["lastModifiedDateTime"].as_str().and_then(konedrive_graph::drive::item::parse_graph_time).unwrap_or(0);
+        let mtime = body["item"]["fileSystemInfo"]["lastModifiedDateTime"].as_str().and_then(konedrive_onedrive::drive::item::parse_graph_time).unwrap_or(0);
         self.counter += 1;
         let sid = format!("s{}", self.counter);
         if let Target::New { parent, name } = &target {

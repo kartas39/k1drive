@@ -8,7 +8,7 @@ use konedrive_dbus::account_path;
 use tokio::task::JoinHandle;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath};
 use zbus::Connection;
-use konedrive_graph::sign_in::Endpoints;
+use konedrive_onedrive::sign_in::Endpoints;
 use konedrive_proxy::http_client::HttpClient;
 use konedrive_proxy::proxy_resolver::ProxyResolver;
 use konedrive_proxy::system_proxy::ProxyEnvironment;
@@ -33,7 +33,7 @@ const USER_AGENT: &str = concat!("konedrive/", env!("CARGO_PKG_VERSION"));
 
 /// The drive an account's folder shows, asked once as the account is made
 /// ([`Options::drive`]).
-pub type DriveOf = Arc<dyn Fn(&AccountService) -> anyhow::Result<Option<konedrive_graph::drive::DriveClient>> + Send + Sync>;
+pub type DriveOf = Arc<dyn Fn(&AccountService) -> anyhow::Result<Option<konedrive_onedrive::drive::DriveClient>> + Send + Sync>;
 
 /// The account's own drive, in Graph, through its tokens: what `main` gives.
 pub fn own_drive() -> DriveOf {

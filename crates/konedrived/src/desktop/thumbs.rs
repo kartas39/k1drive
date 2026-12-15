@@ -42,7 +42,7 @@ use crate::conditions::running::Running;
 use crate::status::snapshot::SyncStateHandle;
 use konedrive_cloud::transfer_pool::Class;
 use request_start::{decide_request_start, ListingProgress, RequestFacts, RequestStart, RequestWait, ASKED_AGAIN_AFTER};
-use konedrive_graph::drive::{DriveClient, Thumbnail};
+use konedrive_onedrive::drive::{DriveClient, Thumbnail};
 use konedrive_tree::{LocalItemId, Store, ThumbnailCandidate as Wanted};
 
 /// How often the timer starts a drain, however often the nudges come: in case one was
@@ -417,7 +417,7 @@ impl One {
         };
         let (id, rel) = (reference.item_id.as_str(), &wanted.path);
         let mut fetched = self.drive.thumbnail(id, GRAPH_SIZE).await;
-        if matches!(fetched, Ok(Thumbnail::Refused(konedrive_graph::drive::Status::NOT_ACCEPTABLE))) {
+        if matches!(fetched, Ok(Thumbnail::Refused(konedrive_onedrive::drive::Status::NOT_ACCEPTABLE))) {
             fetched = self.drive.thumbnail(id, FALLBACK_SIZE).await;
         }
         // What settles the question of whether the item has a usable thumbnail is

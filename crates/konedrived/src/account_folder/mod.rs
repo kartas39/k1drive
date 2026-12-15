@@ -308,7 +308,7 @@ impl SyncService {
     }
 
     /// The drive a folder shows; without one, none can be registered.
-    fn drive(&self) -> Option<&konedrive_graph::drive::DriveClient> {
+    fn drive(&self) -> Option<&konedrive_onedrive::drive::DriveClient> {
         self.wiring.cloud.as_ref().map(|cloud| &cloud.drive)
     }
 

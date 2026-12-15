@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use konedrive_graph::drive::RetryPolicy;
+use konedrive_onedrive::drive::RetryPolicy;
 use konedrive_oauth::token::StaticToken;
 use konedrive_proxy::http_client::HttpClient;
 use wiremock::matchers::{method, path};

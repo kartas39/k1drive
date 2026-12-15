@@ -74,7 +74,7 @@ mod listed_into_items {
     //! The pages are asked for as a cycle asks for them, one after the other until the one
     //! with the delta link; nothing is staged in between.
 
-    use konedrive_graph::drive::{DeltaFrom, DeltaNext};
+    use konedrive_onedrive::drive::{DeltaFrom, DeltaNext};
     use konedrive_tree::{Change, ContentVersion, DriveId, FolderVisibility, ItemKind, ListedChangeOutcome, ListingLink, ListingUnderWay, CloudItemId, CloudItemReference, TreeStore};
 
     use super::classify;

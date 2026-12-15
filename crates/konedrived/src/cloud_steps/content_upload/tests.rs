@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
-use konedrive_graph::drive::FRAGMENT_UNIT;
+use konedrive_onedrive::drive::FRAGMENT_UNIT;
 use konedrive_cloud::transfer_pool::Class;
 use konedrive_tree::{ContentVersion, ItemMemory, ItemPlace, ItemVersions, LocalItemId, CloudStep, UploadSession, UploadSessionAddress};
 use serde_json::json;

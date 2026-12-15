@@ -46,7 +46,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use konedrive_fs::placeholder::{self, State, XATTR_CTAG, XATTR_ITEM_ID, XATTR_STATE};
-use konedrive_graph::quickxor::QuickXor;
+use konedrive_onedrive::quickxor::QuickXor;
 use konedrive_tree::{ConfirmedItem, ContentPresence, ContentVersion, Item, ItemKind, ItemVersions, LocalItemId, TreeError, TreeStore};
 
 use super::item_handles::ItemHandles;

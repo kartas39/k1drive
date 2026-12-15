@@ -8,7 +8,7 @@ use std::time::Duration;
 use konedrived::account::testing::single_account;
 use konedrived::account::AccountService;
 use konedrived::config::{AccountId, AppRegistration, ConfigError, ConfigStore, Paths, Tenant};
-use konedrive_graph::sign_in::Endpoints;
+use konedrive_onedrive::sign_in::Endpoints;
 use konedrive_oauth::secret::MemoryStore;
 use konedrived::account::state::{AccountSnapshot, StateHandle};
 use serde_json::json;

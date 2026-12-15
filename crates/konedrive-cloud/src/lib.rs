@@ -3,7 +3,7 @@
 //! declares of itself ([`CloudCapabilities`]) and how a request fails ([`CloudError`]); and
 //! the account's parts every implementation reports into, the transfer pool and whether the
 //! service answers. No network: each service's implementation is a crate of its own
-//! (`konedrive-graph` for OneDrive).
+//! (`konedrive-onedrive` for OneDrive).
 //!
 //! By module:
 //!

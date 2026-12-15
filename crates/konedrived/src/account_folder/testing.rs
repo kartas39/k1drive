@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
-use konedrive_graph::drive::DriveClient;
+use konedrive_onedrive::drive::DriveClient;
 use tokio::sync::watch;
 
 use super::registry::Registry;

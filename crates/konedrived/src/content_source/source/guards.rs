@@ -9,7 +9,7 @@ use std::os::unix::fs::FileExt;
 use std::time::Duration;
 
 use konedrive_fs::placeholder::{read_progress, remove_progress, Progress, XATTR_PROGRESS};
-use konedrive_graph::quickxor::QuickXor;
+use konedrive_onedrive::quickxor::QuickXor;
 
 use super::target::Target;
 use super::{ContentSource, Fetched, SourceError, Version};

@@ -21,7 +21,7 @@ use std::io;
 use std::os::unix::fs::FileExt;
 
 use konedrive_fs::placeholder::{write_progress, Progress};
-use konedrive_graph::quickxor::QuickXor;
+use konedrive_onedrive::quickxor::QuickXor;
 use tokio::io::AsyncReadExt;
 
 use super::guards::{check_answer, errno_of, open, resume, same_version, verify, Breaks, End, StartOver, Tuning, BUFFER};

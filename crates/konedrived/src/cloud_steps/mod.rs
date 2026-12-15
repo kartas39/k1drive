@@ -76,7 +76,7 @@
 //! here: one place counts tries.
 //!
 //! Each function names the call of the Graph client it sends its request with
-//! (`crates/konedrive-graph/src/drive/`).
+//! (`crates/konedrive-onedrive/src/drive/`).
 //!
 //! **Tested without the rest**, over the fixture (`mount::item_fixture`: its store, its
 //! backing directory, its fake OneDrive) with `ItemContentFiles` made over it, and the
@@ -116,7 +116,7 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use konedrive_graph::drive::{DriveError, ItemChange, WriteError};
+use konedrive_onedrive::drive::{DriveError, ItemChange, WriteError};
 use konedrive_cloud::transfer_pool::Class;
 use konedrive_tree::{ActivityKind, ConfirmedItem, ItemPlace, ItemVersions, LocalItemId, CloudItemReference, CloudStep, RecordedRequest, RequestRecord, StepCommitOutcome, Store, TemporaryName, TreeError, TreeStore};
 
@@ -151,7 +151,7 @@ use name_holders::{NameHolder, NameHolders};
 /// What every part that asks Graph is made with.
 #[derive(Clone)]
 pub(crate) struct GraphAccess {
-    pub(crate) drive: konedrive_graph::drive::DriveClient,
+    pub(crate) drive: konedrive_onedrive::drive::DriveClient,
     /// The folder's drive: what an answer's item and parent are referenced in. The Graph
     /// client asks by item id in the account's own drive, and nothing of another drive is
     /// ever shown (a shared folder), so every reference a step meets

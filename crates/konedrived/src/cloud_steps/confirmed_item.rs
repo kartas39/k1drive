@@ -24,7 +24,7 @@
 
 use std::ffi::OsStr;
 
-use konedrive_graph::drive::DriveItem;
+use konedrive_onedrive::drive::DriveItem;
 use konedrive_tree::{ConfirmedItem, ContentVersion, DriveId, ItemVersions, CloudItemId, CloudItemReference};
 
 use crate::sync_parts::step_outcome::{StepFailure, StepRefusal};

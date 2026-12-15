@@ -190,7 +190,7 @@ impl AccountFolder for SyncService {
     /// task woken (`WakeCause::QuotaRead`), which takes what is free from `CloudSpace`
     /// and forgets the refusals that fit. Nothing with no running sync: its start reads
     /// the quota itself.
-    fn quota_read(&self, quota: &konedrive_graph::drive::DriveQuota) {
+    fn quota_read(&self, quota: &konedrive_onedrive::drive::DriveQuota) {
         let view = self.view();
         // Of a running sync alone: a start reads the quota itself.
         let (Some(cloud_space), Some(parts)) = (view.cloud_space, view.parts) else { return };

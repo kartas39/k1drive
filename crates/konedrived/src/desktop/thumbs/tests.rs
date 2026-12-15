@@ -49,8 +49,8 @@ impl World {
 
     fn filler(&self) -> ThumbnailFiller {
         // Short throttle waits, so a `503` is given up on in milliseconds.
-        let retry = konedrive_graph::drive::RetryPolicy { attempts: 2, default_wait: Duration::from_millis(10), max_wait: Duration::from_millis(50) };
-        let drive = konedrive_graph::drive::DriveClient::new(Url::parse(&format!("{}/", self.server.uri())).unwrap(), Arc::new(StaticToken::new("T")), &HttpClient::direct()).with_retry(retry);
+        let retry = konedrive_onedrive::drive::RetryPolicy { attempts: 2, default_wait: Duration::from_millis(10), max_wait: Duration::from_millis(50) };
+        let drive = konedrive_onedrive::drive::DriveClient::new(Url::parse(&format!("{}/", self.server.uri())).unwrap(), Arc::new(StaticToken::new("T")), &HttpClient::direct()).with_retry(retry);
         let root = SyncRoot { path: self.root(), root_id: "r".into() };
         ThumbnailFiller::new(drive, self.fixture.store.clone(), root, self.cache.path().to_path_buf(), Arc::default(), self.state.clone())
     }

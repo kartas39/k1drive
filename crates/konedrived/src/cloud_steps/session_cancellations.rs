@@ -31,7 +31,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use konedrive_graph::drive::{DriveError, WriteError};
+use konedrive_onedrive::drive::{DriveError, WriteError};
 use konedrive_cloud::transfer_pool::Class;
 use konedrive_tree::{LocalItemId, MismatchedItem, CloudItemReference, UploadSessionAddress, UPLOAD_SESSION_OPENING_KEPT};
 

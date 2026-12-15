@@ -157,7 +157,7 @@ use std::sync::Arc;
 
 use konedrive_dbus::{DownloadFailure, TransferOutcome};
 use konedrive_cloud::transfer_pool::{Class, Size, Slot, TransferPool};
-use konedrive_graph::quickxor::decode_base64;
+use konedrive_onedrive::quickxor::decode_base64;
 use konedrive_tree::{ContentVersion, ItemVersions, LocalItemId, CloudItemReference};
 use tokio::sync::{oneshot, watch};
 

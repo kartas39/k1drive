@@ -11,7 +11,7 @@
 //!   is kept in, in [`secret`].
 //!
 //! A service's own values — its addresses, its scopes, the host its redirect names — are its
-//! implementation's (`konedrive-graph` for OneDrive). What only tests need (a secret store in
+//! implementation's (`konedrive-onedrive` for OneDrive). What only tests need (a secret store in
 //! memory, a token seeded without a sign-in) is built with the feature `testing`, and in this
 //! crate's own tests.
 

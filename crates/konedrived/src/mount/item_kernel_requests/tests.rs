@@ -1085,7 +1085,7 @@ impl tokio::io::AsyncRead for HeldStream {
 impl crate::content_source::source::ContentSource for AnotherContentSource {
     async fn fetch(&self, _item_id: &str, from: u64, _end: Option<u64>) -> Result<crate::content_source::source::Fetched, crate::content_source::source::SourceError> {
         self.fetches.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let version = crate::content_source::source::Version { ctag: "c-new".into(), quick_xor: Some([7; konedrive_graph::quickxor::LEN]) };
+        let version = crate::content_source::source::Version { ctag: "c-new".into(), quick_xor: Some([7; konedrive_onedrive::quickxor::LEN]) };
         Ok(crate::content_source::source::Fetched { served_from: from, size: Some(self.size), mtime: std::time::UNIX_EPOCH, version: Some(version), stream: Box::new(HeldStream { left: self.served }) })
     }
 }
@@ -1279,7 +1279,7 @@ impl crate::content_source::source::ContentSource for ScriptedDownloadSource {
             Some(ScriptedAnswer::NoSuchItem) => Err(SourceError::NotFound(format!("the test said {item_id} is gone, once"))),
             Some(ScriptedAnswer::AnotherVersion) => {
                 let fetched = self.inner.fetch(item_id, from, end).await?;
-                Ok(Fetched { version: Some(Version { ctag: "c-new".into(), quick_xor: Some([7; konedrive_graph::quickxor::LEN]) }), ..fetched })
+                Ok(Fetched { version: Some(Version { ctag: "c-new".into(), quick_xor: Some([7; konedrive_onedrive::quickxor::LEN]) }), ..fetched })
             }
             Some(ScriptedAnswer::OtherBytesOfSameVersion) => {
                 let fetched = self.inner.fetch(item_id, from, end).await?;

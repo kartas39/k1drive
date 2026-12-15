@@ -7,7 +7,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use konedrive_graph::drive::DriveClient;
+use konedrive_onedrive::drive::DriveClient;
 
 use super::start_order::{start_folder_sync, FolderStartInput, KeptFolderParts, StandingSendingHolds, StartedFolder};
 use super::stop_order::stop_folder_sync;

@@ -77,7 +77,7 @@ comment that says what it holds. These rules hold for every change:
 8. **A module names its tests.** Below its module doc, a module lists the tests that check it
    alone, one `// test: <name>` line each, or says it has none.
 
-Test code is exempt from rules 3 and 7. `konedrive-cloud`, `konedrive-oauth`, `konedrive-graph` and
+Test code is exempt from rules 3 and 7. `konedrive-cloud`, `konedrive-oauth`, `konedrive-onedrive` and
 `konedrive-tree` know nothing of the daemon; the compiler keeps that order. A technical limit you
 cannot remove gets an entry in [docs/limitations/](docs/limitations/README.md); what a change in the
 code could remove is an issue.

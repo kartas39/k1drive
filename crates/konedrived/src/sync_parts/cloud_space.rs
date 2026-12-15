@@ -25,7 +25,7 @@
 // test: a_quota_with_a_state_and_no_remaining_leaves_nothing_free_to_fit_into
 // test: what_is_free_after_a_507_is_what_the_read_it_made_said
 
-use konedrive_graph::drive::{DriveClient, DriveQuota};
+use konedrive_onedrive::drive::{DriveClient, DriveQuota};
 
 use crate::account::quota::Quota;
 use crate::sync_parts::step_outcome::StepRefusal;

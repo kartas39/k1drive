@@ -39,7 +39,7 @@
 
 use std::path::Path;
 
-use konedrive_graph::drive::{DriveError, DriveItem, FileRevision, WriteError};
+use konedrive_onedrive::drive::{DriveError, DriveItem, FileRevision, WriteError};
 use konedrive_tree::FileSyncState;
 
 use crate::mount::{AccessMode, FilesRefusal, ItemPathStatus};

@@ -9,8 +9,8 @@ use std::time::{Duration, SystemTime};
 use async_trait::async_trait;
 
 use super::source::{ContentSource, Fetched, SourceError, Version};
-use konedrive_graph::drive::{DriveClient, DriveError, DriveItem};
-use konedrive_graph::quickxor::decode_base64;
+use konedrive_onedrive::drive::{DriveClient, DriveError, DriveItem};
+use konedrive_onedrive::quickxor::decode_base64;
 
 pub(crate) struct GraphSource {
     drive: DriveClient,

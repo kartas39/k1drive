@@ -381,7 +381,7 @@ impl ItemFixture {
     }
 
     fn serve_cloud_content(&self, cloud_item_id: &str, content: &[u8]) {
-        let mut hash = konedrive_graph::quickxor::QuickXor::new();
+        let mut hash = konedrive_onedrive::quickxor::QuickXor::new();
         hash.update(content);
         let version = Version { ctag: format!("c-{}", qx(content)), quick_xor: Some(hash.finish()) };
         self.content_source.serve(cloud_item_id, content, CLOUD_MTIME, Some(version));

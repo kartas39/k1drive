@@ -74,7 +74,7 @@
 
 use std::sync::Arc;
 
-use konedrive_graph::drive::{DeltaFrom, DeltaNext, DriveClient, DriveError};
+use konedrive_onedrive::drive::{DeltaFrom, DeltaNext, DriveClient, DriveError};
 use konedrive_tree::{Change, ListedChangeOutcome, ListedPageOutcome, ListingId, ListingKind, ListingLink, ListingUnderWay, CloudItemId, Store, TreeError};
 use tokio_util::sync::CancellationToken;
 

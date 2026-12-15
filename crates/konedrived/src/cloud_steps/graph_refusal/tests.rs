@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use konedrive_graph::drive::{Detail, DriveError, Status, WriteError};
+use konedrive_onedrive::drive::{Detail, DriveError, Status, WriteError};
 
 use super::*;
 

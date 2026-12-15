@@ -146,7 +146,7 @@ impl Files {
 }
 
 /// A revision as the bus carries it: a time the cloud did not say is 0, a name empty, a size -1.
-fn revision_row(revision: konedrive_graph::drive::FileRevision) -> FileRevision {
+fn revision_row(revision: konedrive_onedrive::drive::FileRevision) -> FileRevision {
     FileRevision {
         id: revision.id,
         modified_at: revision.modified_at.unwrap_or(0),

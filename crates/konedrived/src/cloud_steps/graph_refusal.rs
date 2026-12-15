@@ -13,7 +13,7 @@
 // test: a_plain_refusal_is_the_settled_one_and_transient_for_all_else
 // test: a_failed_read_is_read_as_the_refusal_of_its_error
 
-use konedrive_graph::drive::{DriveError, WriteError};
+use konedrive_onedrive::drive::{DriveError, WriteError};
 
 use crate::sync_parts::step_outcome::StepRefusal;
 

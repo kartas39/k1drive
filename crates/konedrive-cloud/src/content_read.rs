@@ -4,7 +4,7 @@
 //! **State owned:** a hasher's state, the bytes it took so far.
 //!
 //! **Tested without the rest:** nothing to test here: a hasher is its kind's, tested with it
-//! (OneDrive's QuickXorHash in `konedrive-graph`).
+//! (OneDrive's QuickXorHash in `konedrive-onedrive`).
 
 use std::any::Any;
 

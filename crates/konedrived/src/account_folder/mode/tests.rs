@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use konedrive_graph::drive::DriveQuota;
+use konedrive_onedrive::drive::DriveQuota;
 
 use super::*;
 use crate::account::state::WritesRefusal;

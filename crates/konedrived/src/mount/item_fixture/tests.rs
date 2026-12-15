@@ -374,7 +374,7 @@ async fn the_stores_delta_link_is_the_fake_onedrives_and_a_listing_the_fixture_w
     assert_eq!(Some(link.as_str()), fake_onedrive.with(|cloud| cloud.delta_body())["@odata.deltaLink"].as_str());
     assert_eq!(fixture.read_rows(|reader| reader.find_listing_under_way()), None);
     // Asked from it, the cloud says nothing changed: the fake holds what the rows say.
-    let konedrive_graph::drive::DeltaPage { items, .. } = fake_onedrive.client().delta(&konedrive_graph::drive::DeltaFrom::Link(link.clone())).await.expect("a page");
+    let konedrive_onedrive::drive::DeltaPage { items, .. } = fake_onedrive.client().delta(&konedrive_onedrive::drive::DeltaFrom::Link(link.clone())).await.expect("a page");
     assert!(items.is_empty());
 
     fixture.list_cloud_file("after.txt", b"listed after");

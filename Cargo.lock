@@ -2875,7 +2875,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "konedrive-graph"
+name = "konedrive-oauth"
+version = "0.3.99"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "futures-util",
+ "getrandom 0.2.17",
+ "konedrive-proxy",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.20",
+ "tokio",
+ "tracing",
+ "url",
+ "wiremock",
+]
+
+[[package]]
+name = "konedrive-onedrive"
 version = "0.3.99"
 dependencies = [
  "async-trait",
@@ -2892,26 +2912,6 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tokio-util",
- "tracing",
- "url",
- "wiremock",
-]
-
-[[package]]
-name = "konedrive-oauth"
-version = "0.3.99"
-dependencies = [
- "async-trait",
- "base64 0.22.1",
- "futures-util",
- "getrandom 0.2.17",
- "konedrive-proxy",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.20",
- "tokio",
  "tracing",
  "url",
  "wiremock",
@@ -2998,8 +2998,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
- "konedrive-graph",
  "konedrive-oauth",
+ "konedrive-onedrive",
  "konedrive-proxy",
  "konedrived",
  "libc",
@@ -3021,8 +3021,8 @@ dependencies = [
  "clap",
  "futures-util",
  "konedrive-dbus",
- "konedrive-graph",
  "konedrive-oauth",
+ "konedrive-onedrive",
  "konedrive-proxy",
  "konedrive-reason",
  "konedrive-text",
@@ -3053,8 +3053,8 @@ dependencies = [
  "konedrive-cloud",
  "konedrive-dbus",
  "konedrive-fs",
- "konedrive-graph",
  "konedrive-oauth",
+ "konedrive-onedrive",
  "konedrive-proxy",
  "konedrive-tree",
  "konedrived",

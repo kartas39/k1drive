@@ -1,4 +1,4 @@
-use konedrive_graph::sign_in::{READ_WRITE_SCOPES, SCOPES};
+use konedrive_onedrive::sign_in::{READ_WRITE_SCOPES, SCOPES};
 
 use super::*;
 

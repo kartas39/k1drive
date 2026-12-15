@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use konedrive_graph::drive::DriveClient;
+use konedrive_onedrive::drive::DriveClient;
 
 use super::registry::Registry;
 use crate::account::FolderAccount;

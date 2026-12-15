@@ -1,4 +1,4 @@
-use konedrive_graph::drive::{Detail, DriveError};
+use konedrive_onedrive::drive::{Detail, DriveError};
 use konedrive_tree::{ItemStore, ListingKind, ListingUnderWay, TreeStore};
 
 use super::*;
