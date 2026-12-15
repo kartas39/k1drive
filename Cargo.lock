@@ -2875,6 +2875,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "konedrive-google-drive"
+version = "0.3.99"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures-util",
+ "konedrive-cloud",
+ "konedrive-oauth",
+ "konedrive-proxy",
+ "md-5",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "wiremock",
+]
+
+[[package]]
 name = "konedrive-oauth"
 version = "0.3.99"
 dependencies = [

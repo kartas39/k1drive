@@ -93,7 +93,7 @@ MD5 comes from the RustCrypto crate `md-5` (MIT or Apache-2.0).
 | `read_content` | `GET files/{id}` (metadata), then `alt=media` with `Range` | a web link: its bytes, made here (§5) |
 | `read_content_range` | `alt=media` with `Range` | a web link's range: from its bytes, after the refusal of a download |
 | `make_directory` | `files.create`, folder MIME type, the requested id | |
-| `send_empty_file` | new: `files.create` with metadata only; existing: `PATCH upload/…?uploadType=media`, no body | precondition read first |
+| `send_empty_file` | `POST` or `PATCH upload/drive/v3/files[/{id}]?uploadType=multipart`, the metadata and no bytes | an existing file: precondition read first; a new one is so given an MD5 as every file with bytes (§5) |
 | `open_upload` | `POST` or `PATCH upload/drive/v3/files[/{id}]?uploadType=resumable` | the session's address is a credential, never logged |
 | `send_upload_part` | `PUT` to the session, `Content-Range` | `308` with `Range`: `More`; `200`/`201`: `Done` |
 | `read_upload_progress` | empty `PUT`, `Content-Range: bytes */<size>` | `308` with or without `Range` |
@@ -168,7 +168,9 @@ reads too:
 An upload into an existing file reads the item when its session opens, and again before its last
 part: Google takes the content only at the last part, so the moment the precondition is not held
 is from that read to that part, not the whole upload. A change made by another client in that
-moment is overwritten; Google keeps it as a revision of the file (limitation, §11).
+moment is overwritten; Google keeps it as a revision of the file (limitation, §11). The second read
+is made by the `GoogleDrive` that opened the session, which keeps its item and precondition: a
+session the daemon goes on with after a restart is guarded by the read at its opening alone.
 
 **A new item is made with an id asked for first.** `CloudDrive::request_item_id` answers an id
 where the service takes one (Google), and `None` without a request where it does not (OneDrive).
