@@ -5,13 +5,13 @@ use std::time::{Duration, Instant};
 
 use crate::access_scopes::AccessScopes;
 use crate::oauth_client::{OAuthClient, OAuthError, TokenResponse};
-use crate::secret::{SecretError, SecretStore};
+use crate::secret::{SecretError, RefreshTokenStore};
 
 /// Refresh when less than this remains.
 const REFRESH_MARGIN: Duration = Duration::from_secs(5 * 60);
 
 pub const SESSION_EXPIRED: &str = "Session expired. Sign in again.";
-pub const WALLET_LOCKED: &str = "Secret storage is locked.";
+pub const STORE_LOCKED: &str = "Secret storage is locked.";
 
 /// What a refresh that fails says to the account it is for: the daemon's account state.
 pub trait RefreshReport: Send + Sync {
@@ -77,7 +77,7 @@ struct Slots {
 }
 
 pub struct TokenManager {
-    secrets: Arc<dyn SecretStore>,
+    secrets: Arc<dyn RefreshTokenStore>,
     /// The service's scopes: what a read-only account asks for, and what a granted scope says.
     scopes: &'static AccessScopes,
     state: Box<dyn RefreshReport>,
@@ -95,7 +95,7 @@ pub struct TokenManager {
 }
 
 impl TokenManager {
-    pub fn new(secrets: Arc<dyn SecretStore>, state: impl RefreshReport + 'static, scopes: &'static AccessScopes) -> Self {
+    pub fn new(secrets: Arc<dyn RefreshTokenStore>, state: impl RefreshReport + 'static, scopes: &'static AccessScopes) -> Self {
         Self {
             secrets,
             scopes,
@@ -313,7 +313,7 @@ impl TokenManager {
             Ok(Some(token)) => token,
             Ok(None) => return Err(AuthError::SignedOut),
             Err(SecretError::Locked) => {
-                self.state.failed(WALLET_LOCKED);
+                self.state.failed(STORE_LOCKED);
                 return Err(AuthError::Locked);
             }
             Err(e) => return Err(AuthError::Transient(e.to_string())),

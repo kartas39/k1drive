@@ -15,7 +15,7 @@ use konedrive_dbus::testing::TestBus;
 use konedrive_dbus::{error_name, ACCOUNTS_INTERFACE_NAME, ACCOUNTS_PATH, ACCOUNT_INTERFACE_NAME, FILES_INTERFACE_NAME};
 use konedrived::config::Paths;
 use konedrive_onedrive::sign_in::Endpoints;
-use konedrived::account::testing::MemoryWallet;
+use konedrived::account::testing::SecretMemoryStore;
 use zbus::zvariant::OwnedObjectPath;
 
 const ACCOUNTS_XML: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dbus/org.konedrive.Accounts.xml"));
@@ -27,7 +27,7 @@ struct Daemon {
     client: zbus::Connection,
     manager: AccountsProxy<'static>,
     _files: FilesProxy<'static>,
-    wallet: Arc<MemoryWallet>,
+    secret_store: Arc<SecretMemoryStore>,
     /// `config.toml` and the accounts' files.
     config: tempfile::TempDir,
     /// What a test puts beside it.
@@ -42,19 +42,19 @@ impl Daemon {
 
     /// The daemon on the `config.toml` a test prepared in `config`, with folders in `dir`.
     async fn start_in(config: tempfile::TempDir, dir: tempfile::TempDir) -> Self {
-        Self::start_with(config, dir, Arc::new(MemoryWallet::default())).await
+        Self::start_with(config, dir, Arc::new(SecretMemoryStore::default())).await
     }
 
-    /// [`start_in`](Self::start_in), with what `wallet` keeps.
-    async fn start_with(config: tempfile::TempDir, dir: tempfile::TempDir, wallet: Arc<MemoryWallet>) -> Self {
+    /// [`start_in`](Self::start_in), with what `secret_store` keeps.
+    async fn start_with(config: tempfile::TempDir, dir: tempfile::TempDir, secret_store: Arc<SecretMemoryStore>) -> Self {
         let bus = TestBus::start();
         let daemon =
-            start_daemon(&bus, config.path(), Endpoints::microsoft(), Arc::clone(&wallet), Duration::from_secs(5)).await;
+            start_daemon(&bus, config.path(), Endpoints::microsoft(), Arc::clone(&secret_store), Duration::from_secs(5)).await;
         let client = bus.connect().await;
         let manager =
             AccountsProxy::builder(&client).cache_properties(zbus::proxy::CacheProperties::No).build().await.unwrap();
         let files = FilesProxy::new(&client).await.unwrap();
-        Self { daemon, client, manager, _files: files, wallet, config, _dir: dir, _bus: bus }
+        Self { daemon, client, manager, _files: files, secret_store, config, _dir: dir, _bus: bus }
     }
 
     /// A signed-out account under `label`, as the manager adds one: nothing on the bus
@@ -206,12 +206,12 @@ async fn the_hold_settings_are_one_pair_for_every_account() {
 /// `SetProxy` and `SetManualProxy` write `config.toml`, say what they changed in one
 /// signal, and every connection takes it at once. The manual proxy, its login with it, is
 /// kept while `system` or `none` is chosen, and `manual` takes it again; its password is the
-/// wallet's alone, and a login given again without it keeps it. A refusal, with its reason,
+/// secret store's alone, and a login given again without it keeps it. A refusal, with its reason,
 /// changes nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_proxy_is_one_setting_for_every_account() {
     use konedrive_proxy::proxy_setting::{ProxyAddress, ProxyLogin, ProxyServer, ProxySetting};
-    use konedrived::account::secret::Slot;
+    use konedrived::account::secret::SecretId;
     let d = Daemon::start().await;
     let file = d.config.path().join("config.toml");
     let resolver = d.daemon.manager.proxy();
@@ -264,23 +264,23 @@ async fn the_proxy_is_one_setting_for_every_account() {
     }
     let refused = d.manager.set_proxy(given).await.unwrap_err();
     assert!(refused.to_string().contains("the proxy setting is system, none or manual"), "{refused}");
-    // A wallet that cannot keep the password: refused, and nothing changed.
-    d.wallet.set_locked(true);
+    // A secret store that cannot keep the password: refused, and nothing changed.
+    d.secret_store.set_locked(true);
     let refused = d.manager.set_manual_proxy(given, "ann", "pa55w0rd").await.unwrap_err();
     assert_eq!(error_name(&refused), Some("org.freedesktop.DBus.Error.Failed"));
-    assert!(refused.to_string().contains("cannot keep the proxy's password in the wallet") && !refused.to_string().contains("pa55w0rd"), "{refused}");
-    d.wallet.set_locked(false);
+    assert!(refused.to_string().contains("cannot keep the proxy's password in the secret store") && !refused.to_string().contains("pa55w0rd"), "{refused}");
+    d.secret_store.set_locked(false);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text, "a refusal changes nothing");
-    assert_eq!(d.wallet.count(), 0);
+    assert_eq!(d.secret_store.count(), 0);
 
-    // A login: the user name in `config.toml`, the password in the wallet, both gone through.
+    // A login: the user name in `config.toml`, the password in the secret store, both gone through.
     let logged_in = ProxyServer { address: ProxyAddress::parse(given).unwrap(), login: Some(ProxyLogin::new("ann", "pa55w0rd")) };
-    let slot = Slot::ProxyPassword { address: given.into(), user: "ann".into() };
+    let slot = SecretId::ProxyPassword { address: given.into(), user: "ann".into() };
     d.manager.set_manual_proxy(given, "ann", "pa55w0rd").await.unwrap();
     assert_eq!(announced().await, ["Proxy", "ProxyAddress", "ProxyUserName"], "in one signal");
     assert_eq!(shown().await, ("manual".into(), given.into(), "ann".into()));
     assert_eq!(resolver.setting(), ProxySetting::Manual(logged_in.clone()));
-    assert_eq!((d.wallet.current(&slot).as_deref(), d.wallet.count()), (Some("pa55w0rd"), 1));
+    assert_eq!((d.secret_store.current(&slot).as_deref(), d.secret_store.count()), (Some("pa55w0rd"), 1));
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("proxy_user_name = \"ann\"") && !text.contains("pa55w0rd"), "{text}");
     // Given again without its password: the one kept. `system` keeps the login with the
@@ -298,24 +298,24 @@ async fn the_proxy_is_one_setting_for_every_account() {
         let refused = refused.unwrap_err();
         assert_eq!(error_name(&refused), Some("org.freedesktop.DBus.Error.Failed"), "{refused}");
         assert!(!refused.to_string().contains("n3wpa55"), "{refused}");
-        assert_eq!((d.wallet.current(&slot).as_deref(), d.wallet.count()), (Some("pa55w0rd"), 1));
+        assert_eq!((d.secret_store.current(&slot).as_deref(), d.secret_store.count()), (Some("pa55w0rd"), 1));
     }
     d.manager.set_proxy("manual").await.unwrap();
     assert_eq!(announced().await, ["Proxy"]);
     assert_eq!(resolver.setting(), ProxySetting::Manual(logged_in.clone()), "the login kept with the address");
-    // Without a login: none is kept, in the wallet either.
+    // Without a login: none is kept, in the secret store either.
     let no_login = ProxySetting::Manual(ProxyAddress::parse(given).unwrap().into());
     d.manager.set_manual_proxy(given, "", "").await.unwrap();
     assert_eq!(announced().await, ["ProxyUserName"]);
     assert_eq!(shown().await, ("manual".into(), given.into(), String::new()));
-    assert_eq!((d.wallet.count(), resolver.setting()), (0, no_login.clone()));
+    assert_eq!((d.secret_store.count(), resolver.setting()), (0, no_login.clone()));
     // `none` forgets the login, its user name and its password, and keeps the address.
     d.manager.set_manual_proxy(given, "ann", "pa55w0rd").await.unwrap();
     assert_eq!(announced().await, ["ProxyUserName"]);
     d.manager.set_proxy("none").await.unwrap();
     assert_eq!(announced().await, ["Proxy", "ProxyUserName"], "in one signal");
     assert_eq!(shown().await, ("none".into(), given.into(), String::new()));
-    assert_eq!(d.wallet.count(), 0);
+    assert_eq!(d.secret_store.count(), 0);
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("proxy_address = \"http://proxy.example:3128\"") && !text.contains("proxy_user_name"), "{text}");
     d.manager.set_proxy("manual").await.unwrap();
@@ -323,26 +323,102 @@ async fn the_proxy_is_one_setting_for_every_account() {
 }
 
 /// A daemon that starts with a manual proxy that asks for a login takes its password from
-/// the wallet, and goes through the proxy with it.
+/// the secret store, and goes through the proxy with it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_proxy_password_is_taken_from_the_wallet_at_start() {
+async fn the_proxy_password_is_taken_from_the_secret_store_at_start() {
     use konedrive_proxy::proxy_setting::{ProxyAddress, ProxyLogin, ProxyServer, ProxySetting};
-    use konedrived::account::secret::{Slot, Wallet};
+    use konedrived::account::secret::{SecretId, SecretStore};
     let config = tempfile::tempdir().unwrap();
     std::fs::write(
         config.path().join("config.toml"),
         "config_version = 2\nproxy = \"manual\"\nproxy_address = \"http://proxy.example:3128\"\nproxy_user_name = \"ann\"\n",
     )
     .unwrap();
-    let wallet = Arc::new(MemoryWallet::default());
-    let slot = Slot::ProxyPassword { address: "http://proxy.example:3128".into(), user: "ann".into() };
-    wallet.store(&slot, "the proxy's password", "secret").await.unwrap();
-    let d = Daemon::start_with(config, tempfile::tempdir().unwrap(), wallet).await;
+    let secret_store = Arc::new(SecretMemoryStore::default());
+    let slot = SecretId::ProxyPassword { address: "http://proxy.example:3128".into(), user: "ann".into() };
+    secret_store.store(&slot, "the proxy's password", "secret").await.unwrap();
+    let d = Daemon::start_with(config, tempfile::tempdir().unwrap(), secret_store).await;
     let resolver = d.daemon.manager.proxy();
     let expected = ProxySetting::Manual(ProxyServer { address: ProxyAddress::parse("http://proxy.example:3128").unwrap(), login: Some(ProxyLogin::new("ann", "secret")) });
     let mut changes = resolver.changes();
     tokio::time::timeout(Duration::from_secs(5), changes.wait_for(|setting| *setting == expected)).await.unwrap().unwrap();
     assert_eq!(d.manager.proxy_user_name().await.unwrap(), "ann");
+}
+
+/// `docs/design/accounts.md` §9: a switch of the secret store moves no secret. This
+/// configuration's go from the store left, its account's token and its proxy's password; another
+/// configuration's token stays. Every account is signed out, and the manual proxy is gone
+/// through without its password. `SecretStore` and `config.toml` say the new store, and the
+/// reply what to do now. The same store again changes nothing; another word is refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_switch_of_the_secret_store_moves_no_secret() {
+    use konedrive_proxy::proxy_setting::{ProxyAddress, ProxyLogin, ProxyServer, ProxySetting};
+    use konedrived::account::secret::{SecretId, SecretStore, SecretStores};
+    use konedrived::account::state::SignInState;
+    const PROXY: &str = "http://proxy.example:3128";
+    let config = tempfile::tempdir().unwrap();
+    std::fs::write(
+        config.path().join("config.toml"),
+        format!("config_version = 2\nproxy = \"manual\"\nproxy_address = \"{PROXY}\"\nproxy_user_name = \"ann\"\n"),
+    )
+    .unwrap();
+    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
+    service.store(&SecretId::ProxyPassword { address: PROXY.into(), user: "ann".into() }, "label", "secret").await.unwrap();
+    let elsewhere = SecretId::AccountToken(konedrived::config::AccountId::new("c0ffee000000"));
+    service.store(&elsewhere, "label", "RT-ELSEWHERE").await.unwrap();
+    let bus = TestBus::start();
+    let options = konedrived::daemon::manager::Options {
+        endpoints: Endpoints::microsoft(),
+        secret_stores: SecretStores { secret_service: service.clone(), files: files.clone() },
+        sign_in_timeout: Duration::from_secs(5),
+        baloo: konedrived::desktop::baloo::Baloo::disabled,
+        thumbnails: None,
+        drive: konedrived::daemon::manager::no_drive(),
+        bus: Arc::new(konedrived::dbus::export::OnBus),
+        proxy_environment: Default::default(),
+        latest_release: None,
+    };
+    let daemon = start_daemon_with(&bus, config.path(), options).await;
+    let client = bus.connect().await;
+    let manager = AccountsProxy::builder(&client).cache_properties(zbus::proxy::CacheProperties::No).build().await.unwrap();
+    let resolver = daemon.manager.proxy();
+    let server = |password: &str| {
+        ProxySetting::Manual(ProxyServer { address: ProxyAddress::parse(PROXY).unwrap(), login: Some(ProxyLogin::new("ann", password)) })
+    };
+    let taken = server("secret");
+    tokio::time::timeout(Duration::from_secs(5), resolver.changes().wait_for(|setting| *setting == taken)).await.unwrap().unwrap();
+    let path = daemon.manager.add("Personal", &daemon.connection).await.unwrap().path.clone();
+    let account = daemon.manager.account(&path.as_ref()).unwrap();
+    service.store(&SecretId::AccountToken(account.id.clone()), "label", "RT1").await.unwrap();
+    account.account.state().update(|s| s.state = SignInState::SignedIn);
+    assert_eq!(manager.secret_store().await.unwrap(), "secret-service");
+
+    let said = manager.set_secret_store("files").await.unwrap();
+
+    assert!(said.starts_with("KOneDrive's secrets are kept in files only you can read from now on. The account is signed out"), "{said}");
+    assert!(said.contains("--user ann") && !said.contains("not all deleted"), "{said}");
+    assert_eq!(manager.secret_store().await.unwrap(), "files");
+    let text = std::fs::read_to_string(config.path().join("config.toml")).unwrap();
+    assert!(text.contains("secret_store = \"files\""), "{text}");
+    assert_eq!((service.count(), files.count()), (1, 0), "nothing moved");
+    assert_eq!(service.current(&elsewhere).as_deref(), Some("RT-ELSEWHERE"), "another configuration's");
+    assert_eq!(account.account.state().get().state, SignInState::SignedOut);
+    assert_eq!(resolver.setting(), server(""), "the proxy without its password");
+
+    let said = manager.set_secret_store("files").await.unwrap();
+    assert_eq!(said, "KOneDrive's secrets are kept in files only you can read already.");
+    let refused = manager.set_secret_store("keyring").await.unwrap_err();
+    assert_eq!(error_name(&refused), Some("org.freedesktop.DBus.Error.InvalidArgs"), "{refused}");
+}
+
+/// A switch with nothing to delete asks nothing of the store left: on a machine with no Secret
+/// Service, the first step, to files, says no more than that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_switch_with_nothing_to_delete_asks_the_store_left_nothing() {
+    let d = Daemon::start().await;
+    d.secret_store.set_locked(true);
+    let said = d.manager.set_secret_store("files").await.unwrap();
+    assert_eq!(said, "KOneDrive's secrets are kept in files only you can read from now on.");
 }
 
 /// A release newer than the daemon that GitHub names is `NewerRelease`, asked for as the
@@ -361,7 +437,7 @@ async fn a_newer_release_is_said_and_announced() {
     let config = tempfile::tempdir().unwrap();
     let options = konedrived::daemon::manager::Options {
         endpoints: Endpoints::microsoft(),
-        wallet: Arc::new(MemoryWallet::default()),
+        secret_stores: Arc::new(SecretMemoryStore::default()).as_secret_service(),
         sign_in_timeout: Duration::from_secs(5),
         baloo: konedrived::desktop::baloo::Baloo::disabled,
         thumbnails: None,
@@ -421,7 +497,7 @@ async fn a_second_daemon_on_the_same_configuration_is_refused() {
     let other_bus = TestBus::start();
     let options = konedrived::daemon::manager::Options {
         endpoints: Endpoints::microsoft(),
-        wallet: Arc::new(MemoryWallet::default()),
+        secret_stores: Arc::new(SecretMemoryStore::default()).as_secret_service(),
         sign_in_timeout: Duration::from_secs(5),
         baloo: konedrived::desktop::baloo::Baloo::disabled,
         thumbnails: None,
@@ -483,7 +559,7 @@ async fn an_add_that_cannot_be_put_on_the_bus_leaves_nothing_behind() {
     let exports = Arc::new(FailingExports { failing: true.into() });
     let options = konedrived::daemon::manager::Options {
         endpoints: Endpoints::microsoft(),
-        wallet: Arc::new(MemoryWallet::default()),
+        secret_stores: Arc::new(SecretMemoryStore::default()).as_secret_service(),
         sign_in_timeout: Duration::from_secs(5),
         baloo: konedrived::desktop::baloo::Baloo::disabled,
         thumbnails: None,
@@ -569,7 +645,7 @@ async fn a_call_that_reaches_the_daemon_before_its_objects_is_answered() {
     let held = Arc::new(HeldServe { reached: Mutex::new(Some(reached)), release: tokio::sync::Notify::new() });
     let options = konedrived::daemon::manager::Options {
         endpoints: Endpoints::microsoft(),
-        wallet: Arc::new(MemoryWallet::default()),
+        secret_stores: Arc::new(SecretMemoryStore::default()).as_secret_service(),
         sign_in_timeout: Duration::from_secs(5),
         baloo: konedrived::desktop::baloo::Baloo::disabled,
         thumbnails: None,

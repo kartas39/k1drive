@@ -1,8 +1,45 @@
-//! What is said of `config.toml` and of the accounts in it (`crate::config::config_trouble`).
+//! What is said of `config.toml` and of the accounts in it (`crate::config::config_trouble`),
+//! and of a switch of the secret store (`Accounts.SetSecretStore`).
 
 use std::fmt;
 
-use crate::config::{AccountHold, ConfigTrouble};
+use crate::config::{AccountHold, ConfigTrouble, SecretStoreKind};
+use crate::daemon::manager::SecretStoreSwitch;
+
+/// What the store is called in a sentence.
+fn store_name(kind: SecretStoreKind) -> &'static str {
+    match kind {
+        SecretStoreKind::SecretService => "the Secret Service",
+        SecretStoreKind::Files => "files only you can read",
+    }
+}
+
+impl fmt::Display for SecretStoreSwitch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.kind == self.left {
+            return write!(f, "KOneDrive's secrets are kept in {} already.", store_name(self.kind));
+        }
+        write!(f, "KOneDrive's secrets are kept in {} from now on.", store_name(self.kind))?;
+        match self.signed_out {
+            0 => {}
+            1 => write!(f, " The account is signed out: sign it in again with `konedrivectl login`.")?,
+            _ => write!(f, " Every account is signed out: sign each in again with `konedrivectl --account <account> login`.")?,
+        }
+        if let Some(user) = &self.proxy_user {
+            write!(
+                f,
+                " The manual proxy's password is given again with `konedrivectl settings proxy manual --user {user}`; until then, connections go through it without one."
+            )?;
+        }
+        if let Some(why) = &self.left_behind {
+            write!(f, " The secrets in {} are not all deleted: {why}.", match self.left {
+                SecretStoreKind::SecretService => "the Secret Service",
+                SecretStoreKind::Files => "the files",
+            })?;
+        }
+        Ok(())
+    }
+}
 
 impl fmt::Display for AccountHold {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -31,7 +68,6 @@ impl fmt::Display for ConfigTrouble {
                 write!(f, "the account {label:?} is not loaded: its id repeats an earlier account's")
             }
             ConfigTrouble::AccountNotBuilt { label, detail } => write!(f, "the account {label:?} cannot be loaded: {detail}"),
-            ConfigTrouble::FilesNotMoved { label, detail } => write!(f, "moving the files of account {label:?} failed: {detail}"),
             ConfigTrouble::HoldSettingsNotMoved { detail } => {
                 write!(f, "moving the accounts' pause_on_metered and on_battery failed: {detail}")
             }

@@ -19,7 +19,7 @@ use url::Url;
 use crate::account::{AccountError, AccountService, Siblings};
 use sign_in::SignIns;
 use crate::config::{AccountConfig, AccountId, AccountPaths, ConfigError, ConfigStore, ConfigTrouble, OnBattery, Paths};
-use crate::account::secret::{AccountSecrets, Wallet};
+use crate::account::secret::{AccountSecrets, SecretStores};
 use crate::desktop::baloo::Baloo;
 use crate::account_folder::menu::{self, Menu};
 use crate::account_folder::registry::Registry;
@@ -47,12 +47,14 @@ pub fn no_drive() -> DriveOf {
 
 /// What the daemon's accounts are made with. `main` gives Microsoft, the Secret Service, the
 /// real `balooctl6`, the freedesktop thumbnail cache, each account's own drive, the
-/// process's proxy variables and GitHub; a test gives wiremock, a wallet in memory
-/// (`account::testing::MemoryWallet`), [`Baloo::disabled`], no thumbnails, the drive its
+/// process's proxy variables and GitHub; a test gives wiremock, stores in memory
+/// (`account::testing::SecretMemoryStore`), [`Baloo::disabled`], no thumbnails, the drive its
 /// folders show, or none, no proxy variables, and no check for a newer release.
 pub struct Options {
     pub endpoints: Endpoints,
-    pub wallet: Arc<dyn Wallet>,
+    /// The Secret Service and the files; `config.toml`'s `secret_store` says which one keeps
+    /// the secrets.
+    pub secret_stores: SecretStores,
     pub sign_in_timeout: Duration,
     /// Each account's Baloo.
     pub baloo: fn() -> Baloo,
@@ -188,8 +190,9 @@ pub struct AccountManager {
     /// in none of the lists above.
     sign_ins: Mutex<SignIns>,
     /// [`add`](Self::add), `SignIn` and the making of its account, `Remove`,
-    /// `SetPauseOnMetered`, `SetOnBattery`, `SetProxy` and `SetManualProxy`, and the taking of
-    /// the manual proxy's password from the wallet, one at a time.
+    /// `SetPauseOnMetered`, `SetOnBattery`, `SetProxy`, `SetManualProxy` and `SetSecretStore`,
+    /// and the taking of
+    /// the manual proxy's password from the secret store, one at a time.
     changing: tokio::sync::Mutex<()>,
     /// `Accounts.NewerRelease`: what the check for a newer release found.
     newer_release: watch::Sender<Option<NewerRelease>>,
@@ -287,7 +290,7 @@ impl AccountManager {
     }
 
     /// Loads every account `config.toml` holds, in file order (`docs/design/accounts.md` §3.2, step 4):
-    /// the session restored from the wallet and the cache, and its folder taken up, down
+    /// the session restored from the secret store and the cache, and its folder taken up, down
     /// until [`resume_all`](Self::resume_all) brings it up. An account that repeats an earlier one's id, label, drive
     /// or folder is loaded but held back (§4.2); one whose id cannot name an object or a
     /// directory, or repeats an id, is not loaded at all, and `Accounts.LastError` says so.
@@ -326,7 +329,7 @@ impl AccountManager {
         if let Err(e) = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&paths.dir) {
             tracing::warn!("cannot create {}: {e}", paths.dir.display());
         }
-        let secrets = Arc::new(AccountSecrets::new(Arc::clone(&self.options.wallet), Arc::clone(&self.config), &entry.id));
+        let secrets = Arc::new(AccountSecrets::new(self.options.secret_stores.clone(), Arc::clone(&self.config), &entry.id));
         let account = AccountService::new(
             Arc::clone(&self.config),
             &entry.id,
@@ -768,6 +771,8 @@ fn itself<'a>(folders: &'a [(Arc<Account>, PathBuf)], real: &[Option<PathBuf>], 
 
 mod manual_proxy;
 pub use manual_proxy::ProxyConfiguration;
+mod secret_store_switch;
+pub use secret_store_switch::SecretStoreSwitch;
 mod sign_in;
 #[cfg(test)]
 mod tests;

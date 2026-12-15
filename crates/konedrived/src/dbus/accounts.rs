@@ -5,7 +5,7 @@ use zbus::zvariant::{ObjectPath, OwnedObjectPath};
 use zbus::{interface, Connection};
 
 use crate::conditions::running::HoldSettings;
-use crate::config::{AppRegistration, Mode};
+use crate::config::{AppRegistration, Mode, SecretStoreKind};
 use crate::daemon::manager::{AccountManager, ProxyConfiguration};
 use crate::daemon::release_check::NewerRelease;
 use crate::dbus::fault::Fault;
@@ -33,6 +33,7 @@ pub(crate) struct AccountsSnapshot {
     list: Vec<OwnedObjectPath>,
     hold: HoldSettings,
     proxy: ProxyConfiguration,
+    secret_store: SecretStoreKind,
     newer_release: Option<NewerRelease>,
 }
 
@@ -42,6 +43,7 @@ impl AccountsSnapshot {
             list: manager.paths(),
             hold: manager.hold_settings(),
             proxy: manager.proxy_configuration(),
+            secret_store: manager.secret_store_kind(),
             newer_release: manager.newer_release(),
         }
     }
@@ -66,6 +68,8 @@ crate::dbus::properties::properties! {
     /// The user name the manual proxy is logged in with; empty for none. Its password is
     /// in no property.
     PROXY_USER_NAME: String = ACCOUNTS, "ProxyUserName", |s| s.proxy.manual.as_ref().map_or_else(String::new, |server| server.user().to_owned());
+    /// `secret-service` or `files`.
+    SECRET_STORE: String = ACCOUNTS, "SecretStore", |s| s.secret_store.as_str().to_owned();
     /// A release newer than the running service: its version and its page; both empty when
     /// there is none.
     NEWER_RELEASE: (String, String) = ACCOUNTS, "NewerRelease", |s| s.newer_release.clone().map(|newer| (newer.version, newer.page)).unwrap_or_default();
@@ -158,12 +162,24 @@ impl Accounts {
     /// The manual proxy from now on, gone through at once: `address`, and the login it asks
     /// for, `user_name` and `password`, two empty strings for none; a password left empty is
     /// the one kept for the same address and user name. Refused `InvalidArgs` with the reason,
-    /// which never repeats the password, and `Failed` when the wallet cannot keep it. The
-    /// address and the user name are written to `config.toml`, the password to the wallet.
+    /// which never repeats the password, and `Failed` when the secret store cannot keep it.
+    /// The address and the user name are written to `config.toml`, the password to the secret
+    /// store.
     async fn set_manual_proxy(&self, address: &str, user_name: &str, password: &str) -> Result<(), Fault> {
         self.manager.set_manual_proxy(address, user_name, password).await?;
         self.send_changed().await;
         Ok(())
+    }
+
+    /// Where the secrets are kept from now on: `secret-service` or `files`; refused
+    /// `InvalidArgs` otherwise. This configuration's secrets are deleted from the store left,
+    /// every account signed out, and the manual proxy gone through without its password: the
+    /// reply says so, and what to do now.
+    #[zbus(out_args("said"))]
+    async fn set_secret_store(&self, store: &str) -> Result<String, Fault> {
+        let switch = self.manager.set_secret_store(store).await?;
+        self.send_changed().await;
+        Ok(switch.to_string())
     }
 
     // The properties it emits by itself: each a row of `PROPERTIES`, which says what it is.
@@ -196,6 +212,11 @@ impl Accounts {
     #[zbus(property)]
     async fn proxy_user_name(&self) -> String {
         PROXY_USER_NAME.read_from(&AccountsSnapshot::of(&self.manager))
+    }
+
+    #[zbus(property)]
+    async fn secret_store(&self) -> String {
+        SECRET_STORE.read_from(&AccountsSnapshot::of(&self.manager))
     }
 
     #[zbus(property)]

@@ -33,8 +33,6 @@ pub enum ConfigTrouble {
     AccountNotLoaded { label: String, hold: Option<AccountHold> },
     /// An account could not be built.
     AccountNotBuilt { label: String, detail: String },
-    /// The files of a migrated account could not be moved where this version keeps them.
-    FilesNotMoved { label: String, detail: String },
     /// The accounts' `pause_on_metered` and `on_battery` could not be moved to the one
     /// setting every account shares.
     HoldSettingsNotMoved { detail: String },

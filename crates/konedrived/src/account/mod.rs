@@ -6,9 +6,9 @@
 //! first. Whoever holds a later one never asks for an earlier one.
 //!
 //! 1. **`session`** (async): one sign-in attempt, cancel, sign-out, commit or account-info
-//!    write at a time. Held across the wallet (`commit_sign_in`, `commit_read_write` and the
+//!    write at a time. Held across the secret store (`commit_sign_in`, `commit_read_write` and the
 //!    change of registration's commit store the refresh token under it, which can show the
-//!    wallet's unlock prompt, and `sign_out` deletes it): on purpose, so that an attempt is
+//!    secret store's unlock prompt, and `sign_out` deletes it): on purpose, so that an attempt is
 //!    checked and stored in one step. So nothing that must answer at once waits for it:
 //!    `begin_sign_in`, the switch to read-write and the change of registration refuse what
 //!    they can before they ask for it.
@@ -40,6 +40,7 @@ pub mod account_trouble;
 mod app_registration_change;
 pub(crate) mod attempt;
 pub mod cache;
+pub mod secret_file_store;
 mod mode;
 pub mod quota;
 pub mod secret;
@@ -66,12 +67,12 @@ use crate::account::quota::Quota;
 use crate::account::account_trouble::{AccountTrouble, AppRegistrationFailure, ReadWriteFailure, SignInFailure};
 use crate::account::attempt::{Attempt, BrowserAttempt, DeviceCodeAttempt, SignedIn};
 use crate::config::{
-    AccountConfig, AccountId, AccountPaths, AppRegistration, Config, ConfigError, ConfigStore, DriveId, Mode, Origin, WriteStanding,
+    AccountConfig, AccountId, AccountPaths, AppRegistration, Config, ConfigError, ConfigStore, DriveId, Mode, WriteStanding,
 };
 use konedrive_oauth::loopback::Answer;
 use konedrive_onedrive::sign_in::{grants_writes, is_read_only, scopes_for, Endpoints};
 use konedrive_oauth::oauth_client::{OAuthClient, TokenResponse};
-use crate::account::secret::SecretStore;
+use crate::account::secret::RefreshTokenStore;
 use crate::account::state::{AccountSnapshot, ModeNote, SignInState, StateHandle, WritesRefusal};
 use konedrive_oauth::token::{AuthError, TokenManager};
 use konedrive_proxy::http_client::HttpClient;
@@ -291,7 +292,7 @@ pub struct AccountService {
     /// The account's drive for its own questions (who is signed in, which drive it is, its
     /// quota), on its tokens. Its own transfer pool, which nothing else uses.
     drive: Arc<dyn CloudDrive>,
-    secrets: Arc<dyn SecretStore>,
+    secrets: Arc<dyn RefreshTokenStore>,
     tokens: Arc<TokenManager>,
     sign_in_timeout: Duration,
     session: Mutex<Session>,
@@ -322,7 +323,7 @@ impl AccountService {
         id: &AccountId,
         paths: AccountPaths,
         endpoints: Endpoints,
-        secrets: Arc<dyn SecretStore>,
+        secrets: Arc<dyn RefreshTokenStore>,
         sign_in_timeout: Duration,
         http: &HttpClient,
     ) -> Arc<Self> {
@@ -568,7 +569,7 @@ impl AccountService {
         crate::panic::lock(&self.siblings).clone()
     }
 
-    /// Restores the session from the wallet (existence check only) and the account cache.
+    /// Restores the session from the secret store (existence check only) and the account cache.
     pub async fn startup(self: &Arc<Self>) {
         match self.secrets.exists().await {
             Ok(true) => {
@@ -578,7 +579,7 @@ impl AccountService {
                 }
                 // Conditional: a sign-in started in the window between claiming the bus
                 // name and this call (D-Bus activation) must not be clobbered back to
-                // `SignedIn` by a wallet check that predates it. The cached info is still
+                // `SignedIn` by a secret store check that predates it. The cached info is still
                 // published either way, atomically with the (possibly no-op) transition.
                 self.update_with_mode(|s| {
                     if s.state == SignInState::SignedOut {
