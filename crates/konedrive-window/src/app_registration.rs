@@ -13,11 +13,19 @@ pub const GOOGLE_APP_PAGE: &str = "https://github.com/kartas39/konedrive/blob/ma
 /// An app registration: its client ID, empty for KOneDrive's own; its tenant, empty for
 /// `common` and for Google's; and its client secret, Google's alone. As an account has it
 /// (`Account.ClientId`, `Account.Tenant`; the secret is never said, so empty), or as it is typed.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct AppRegistration {
     pub client_id: String,
     pub tenant: String,
     pub secret: String,
+}
+
+/// Says whether there is a secret, never the secret: a value may reach a log or a test's output.
+impl std::fmt::Debug for AppRegistration {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let secret = if self.secret.is_empty() { "" } else { "(hidden)" };
+        f.debug_struct("AppRegistration").field("client_id", &self.client_id).field("tenant", &self.tenant).field("secret", &secret).finish()
+    }
 }
 
 impl AppRegistration {

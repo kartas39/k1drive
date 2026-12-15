@@ -3,10 +3,10 @@
 //! [`crate::menu`]; the words about the service, from [`crate::service`]; and the name of each
 //! cloud service, from `konedrive_cloud::CloudService`.
 
-use super::{banner, i18nc, literal};
-use crate::files::{ByOperation, Operation, ALREADY_WAITING, FAILED, NOT_RUNNING, REFUSALS, STOPPED, TOO_MANY_WAITING, WAS_NOT};
 use konedrive_cloud::CloudService;
 
+use super::{banner, i18nc, literal};
+use crate::files::{ByOperation, Operation, ALREADY_WAITING, FAILED, NOT_RUNNING, REFUSALS, STOPPED, TOO_MANY_WAITING, WAS_NOT};
 use crate::menu::{FREE_UP_WHY, NOT_IN_SERVICE, OPEN_ONLINE};
 use crate::service;
 use crate::Client;

@@ -931,7 +931,7 @@ impl AccountRecord {
         self.tried_registration = Some(AppRegistration { secret: String::new(), ..to.clone() });
         let call = self.registration_call;
         if app_registration::has_secret(self.account.service) {
-            self.account_call(AccountCall::SetAppRegistrationWithSecret { client_id: to.client_id, secret: to.secret, call })
+            self.account_call(AccountCall::SetAppRegistrationWithSecret { registration: to, call })
         } else {
             self.account_call(AccountCall::SetAppRegistration { client_id: to.client_id, tenant: to.tenant, call })
         }

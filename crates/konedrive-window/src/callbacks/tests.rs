@@ -626,8 +626,7 @@ fn a_google_drive_accounts_registration_is_changed_with_its_secret() {
     assert_eq!(
         live.calls(),
         [account_call(crate::account_connection::AccountCall::SetAppRegistrationWithSecret {
-            client_id: GOOGLE_CLIENT.into(),
-            secret: "GOCSPX-new".into(),
+            registration: AppRegistration { client_id: GOOGLE_CLIENT.into(), secret: "GOCSPX-new".into(), ..AppRegistration::default() },
             call: 1
         })]
     );

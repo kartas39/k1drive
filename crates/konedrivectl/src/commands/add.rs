@@ -5,8 +5,8 @@ use futures_util::StreamExt;
 use konedrive_dbus::accounts::SignInFinishedStream;
 use konedrive_dbus::sign_in::CANCELLED;
 use konedrive_dbus::SERVICE_NAME;
-use konedrivectl::text::accounts::{added_text, device_code_text};
 use konedrive_text::CloudService;
+use konedrivectl::text::accounts::{added_text, device_code_text};
 use konedrivectl::text::refusals::{explain_account_error, AccountAction};
 use zbus::fdo::NameOwnerChangedStream;
 

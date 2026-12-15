@@ -5,14 +5,13 @@ use std::rc::Rc;
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::{account_summary, app_registration};
 use crate::app::{App, Dialog};
 use crate::settings_view::{account_settings, app_settings, sign_in};
 use crate::status_view::{self, StatusInput};
 use crate::window_view::{self, Presence};
 use crate::{
-    issues_view, AccountSettingsData, AccountSummary, AppSettingsData, ConflictRow, FileRow, HistoryRow, IssuesData, MainWindow,
-    PerFileRow, ReasonRow, ServiceData, SignInData, StatusData, Store, WindowData,
+    account_summary, app_registration, issues_view, AccountSettingsData, AccountSummary, AppSettingsData, ConflictRow, FileRow,
+    HistoryRow, IssuesData, MainWindow, PerFileRow, ReasonRow, ServiceData, SignInData, StatusData, Store, WindowData,
 };
 
 /// KOneDrive's releases.
