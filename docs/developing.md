@@ -290,7 +290,8 @@ check failed, and 2 when a guard refused: `REFUSED` before anything was written,
 ([design/google-drive.md](design/google-drive.md) §10) by the same guards in Google's terms:
 
 1. `--google-test-drive` is the id of the test account's My Drive root, which the token reaches,
-   and `write_test_drive_ids` lists it.
+   and `write_test_drive_ids` lists it. The root is read first, before anything is written: a
+   refused run names the id the token reaches, which is how the first run learns it.
 2. The drive has less than 1 GiB in use and fewer than 1000 items, unless `--large-test-drive`.
 3. Every write stays in the folder `<run id>` the run makes in `konedrive-write-test` in My
    Drive's root. No request names a path: the proxy checks each by id, and the run deletes its

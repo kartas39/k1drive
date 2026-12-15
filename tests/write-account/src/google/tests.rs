@@ -59,11 +59,13 @@ async fn refused(options: Options) -> String {
 #[tokio::test]
 async fn a_google_run_is_refused_unless_the_drive_is_allowed_and_looks_like_a_test_account() {
     let server = MockServer::start().await;
+    mount_preflight(&server, DRIVE, MIB).await;
     assert!(refused(options(&server, &[])).await.contains("write_test_drive_ids"));
-    assert!(server.received_requests().await.unwrap().is_empty(), "refused before any request");
+    assert_eq!(server.received_requests().await.unwrap().len(), 1, "refused after the root's read alone");
 
+    let server = MockServer::start().await;
     mount_preflight(&server, "ANOTHER", MIB).await;
-    assert!(refused(options(&server, &[DRIVE])).await.contains("ANOTHER"));
+    assert!(refused(options(&server, &[DRIVE])).await.contains("ANOTHER"), "the drive the token reaches is named");
 
     let server = MockServer::start().await;
     mount_preflight(&server, DRIVE, 2 << 30).await;

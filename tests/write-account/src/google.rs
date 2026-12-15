@@ -57,10 +57,6 @@ pub async fn options(args: &Args, run_id: String) -> Result<Options, String> {
     };
     let test_drive = DriveId::new(drive.as_str()).ok_or("--google-test-drive is empty")?;
     let config = read_config(&args.daemon_config)?;
-    // Guard 1's first half, before the sign-in.
-    if !config.read_write_export_allowed(&test_drive) {
-        return Err(format!("--google-test-drive {} is not in write_test_drive_ids in the daemon's config.toml", test_drive.as_str()));
-    }
     let registration = sign_in::read_registration(client)?;
     let refresh = sign_in::refresh_token(&registration, token_file).await?;
     let (token, granted) = sign_in::access_token(&registration, &refresh, konedrive_google_drive::sign_in::READ_WRITE_SCOPE).await?;
@@ -90,9 +86,6 @@ pub fn drive_through(base: &Url, token: &str) -> GoogleDrive {
 }
 
 pub async fn run(options: Options) -> Ended {
-    if !options.config.read_write_export_allowed(&options.test_drive) {
-        return Ended::Refused(format!("--google-test-drive {} is not in write_test_drive_ids in the daemon's config.toml", options.test_drive.as_str()));
-    }
     let guard = Arc::new(GoogleGuard::new(options.caps, options.run_id.clone()));
     let proxy = match proxy::start(options.upstream.clone(), guard.clone()).await {
         Ok(proxy) => proxy,
@@ -141,13 +134,17 @@ pub async fn run(options: Options) -> Ended {
     Ended::Ran(Report { checks: done, refused: guard.refused(), requests, bytes })
 }
 
-/// Guards 1 and 2, with reads only: the token reaches the drive named, and it looks like a test
-/// account (unless `--large-test-drive` says it is a large one).
+/// Guards 1 and 2, with reads only: the token reaches the drive named, which the allow-list
+/// lists, and it looks like a test account (unless `--large-test-drive` says it is a large one).
+/// The root is read first, so a refusal names the drive the token reaches.
 async fn preflight(options: &Options, api: &Api) -> Result<Preflight, String> {
     let (status, root) = api.send(Method::GET, &["drive", "v3", "files", "root"], &[("fields", "id")], None).await?;
     let id = root.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
     if status != 200 || options.test_drive != id.as_str() {
         return Err(format!("the token reaches My Drive {id:?} (GET files/root answered {status}), not --google-test-drive {}", options.test_drive.as_str()));
+    }
+    if !options.config.read_write_export_allowed(&options.test_drive) {
+        return Err(format!("My Drive {id} is not in write_test_drive_ids in the daemon's config.toml"));
     }
     let (status, about) = api.send(Method::GET, &["drive", "v3", "about"], &[("fields", "storageQuota")], None).await?;
     let used = about.pointer("/storageQuota/usage").and_then(|usage| usage.as_str()?.parse::<u64>().ok());
