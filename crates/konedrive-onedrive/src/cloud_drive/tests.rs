@@ -170,6 +170,16 @@ async fn each_write_is_guarded_as_its_kind_says_and_answers_the_items_state() {
 }
 
 #[tokio::test]
+async fn a_write_whose_drive_cannot_be_read_after_it_is_uncertain() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/me/drive")).respond_with(ResponseTemplate::new(403).set_body_json(json!({ "error": { "code": "accessDenied" } }))).mount(&server).await;
+    Mock::given(method("POST")).and(path("/me/drive/items/R/children"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": "D", "name": "d", "folder": {}, "parentReference": { "id": "R" } }))).mount(&server).await;
+    let made = drive(&server).make_directory(&id("R"), "d").await;
+    assert!(matches!(made, Err(CloudError::Transient(_))), "the directory is made; only its drive is not known: {made:?}");
+}
+
+#[tokio::test]
 async fn an_upload_goes_by_parts_and_says_where_the_session_stands() {
     let server = MockServer::start().await;
     let session = format!("{}/up/s1", server.uri());

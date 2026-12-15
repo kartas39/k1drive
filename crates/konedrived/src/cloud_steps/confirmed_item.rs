@@ -67,10 +67,12 @@ fn find_content_tag(content: Option<&ContentVersion>) -> Option<ContentTag> {
     }
 }
 
-/// What a write that follows a read of `found` must still find: the tags just read. Pure.
+/// What a write that follows a read of `found` must still find: the tags just read, the
+/// content tag as the cloud's and as the synced one too, which a write of the item falls
+/// back to where the read gave no item tag. Pure.
 pub(crate) fn to_precondition_of_answer(found: &CloudItemState) -> WritePrecondition {
     let content_tag = found.content.as_ref().and_then(|content| content.content_tag.clone());
-    WritePrecondition { item_tag: found.item_tag.clone(), cloud_content_tag: content_tag, synced_content_tag: None }
+    WritePrecondition { item_tag: found.item_tag.clone(), cloud_content_tag: content_tag.clone(), synced_content_tag: content_tag }
 }
 
 /// Whether `found` is a file that holds the content of `hash`: by its hash, or, for an empty

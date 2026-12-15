@@ -148,8 +148,8 @@ fn name_by_asked_id(read: CloudChange, asked: &CloudItemId) -> CloudChange {
     }
 }
 
-/// The item the cloud answered a reading of: its drive's root where the answer names no
-/// directory it is in.
+/// The item the cloud answered a reading of: its drive's root where it has no parent, which
+/// is the root's alone (`CloudItemState::parent`).
 fn change_of_read(state: CloudItemState) -> CloudChange {
     match state.parent {
         None => CloudChange::Root(state),

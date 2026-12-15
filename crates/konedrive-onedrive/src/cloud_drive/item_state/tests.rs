@@ -82,3 +82,11 @@ fn a_hash_is_kept_as_its_kind_writes_it_and_one_that_cannot_be_read_is_none() {
     assert_eq!(with("not a hash"), None);
     assert_eq!(with("AAAA"), None, "too short for a QuickXorHash");
 }
+
+#[test]
+fn an_item_whose_answer_names_no_parent_is_never_the_root() {
+    let unplaced = present(json!({"id": "D", "name": "d", "folder": {}, "parentReference": {"driveId": "d1"}}));
+    assert_eq!(unplaced.parent.map(|parent| parent.item_id), Some(CloudItemId::new("")), "a parent of no id, which the store refuses");
+    let root = to_item_state(&item(json!({"id": "R", "root": {}, "folder": {}})), Some(&own())).unwrap();
+    assert_eq!(root.parent, None, "no parent is the root's alone");
+}

@@ -10,6 +10,7 @@
 // test: an_item_of_onedrives_own_kinds_is_not_placed
 // test: an_item_is_in_the_drive_its_answer_names_else_in_the_drives_own
 // test: a_hash_is_kept_as_its_kind_writes_it_and_one_that_cannot_be_read_is_none
+// test: an_item_whose_answer_names_no_parent_is_never_the_root
 
 use konedrive_cloud::{CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentTag, DriveId, ItemTag, Placement, SkipReason};
 
@@ -29,9 +30,11 @@ pub(crate) fn to_change(item: &DriveItem, own: Option<&DriveId>) -> Result<Cloud
     })
 }
 
-/// The state `item` says, in the drive its answer names, else in `own`. The root has no
-/// parent and no name; a directory, and a OneNote notebook, which Graph gives as a package,
-/// have no content. `Err` when no drive is known for it. Whether it was removed is the
+/// The state `item` says, in the drive its answer names, else in `own`. The root has no parent and
+/// no name: no parent is the root's alone, and an item that is not the root and whose answer names
+/// no directory it is in has the parent of the empty id, as an answer that names an empty one,
+/// which the store refuses as no parent. A directory, and a OneNote notebook, which Graph gives as
+/// a package, have no content. `Err` when no drive is known for it. Whether it was removed is the
 /// caller's to read (`DriveItem::deleted`).
 pub(crate) fn to_item_state(item: &DriveItem, own: Option<&DriveId>) -> Result<CloudItemState, String> {
     let named = item.parent_reference.as_ref().and_then(|parent| parent.drive_id.clone()).and_then(DriveId::new);
@@ -56,7 +59,7 @@ pub(crate) fn to_item_state(item: &DriveItem, own: Option<&DriveId>) -> Result<C
         item: reference(&item.id),
         parent: match is_root {
             true => None,
-            false => item.parent_reference.as_ref().and_then(|parent| parent.id.as_deref()).map(reference),
+            false => Some(reference(item.parent_reference.as_ref().and_then(|parent| parent.id.as_deref()).unwrap_or_default())),
         },
         name: match is_root {
             true => String::new(),

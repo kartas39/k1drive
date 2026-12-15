@@ -161,10 +161,13 @@ fn a_write_of_a_content_has_one_with_any_tag() {
     assert_eq!(decide_precondition(&versions(None, None), WriteKind::Content), None);
 }
 
-/// A request that follows a read is guarded by the tags just read.
+/// A request that follows a read is guarded by the tags just read: a removal by the item tag,
+/// else by the content tag.
 #[test]
 fn the_precondition_of_an_answer_is_its_tags() {
-    assert_eq!(to_precondition_of_answer(&answered_file()), precondition(Some("e-1"), Some("c-1"), None));
+    assert_eq!(to_precondition_of_answer(&answered_file()), precondition(Some("e-1"), Some("c-1"), Some("c-1")));
+    let content_tag_alone = answered_item("F2", Some("P1"), "b.txt", Some(answered_content(1, None, Some("c-2"))), None);
+    assert_eq!(to_precondition_of_answer(&content_tag_alone), precondition(None, Some("c-2"), Some("c-2")), "the synced content tag is what a removal falls back to");
     let untagged = answered_item("D", Some("P"), "docs", None, None);
     assert_eq!(to_precondition_of_answer(&untagged), precondition(None, None, None));
 }

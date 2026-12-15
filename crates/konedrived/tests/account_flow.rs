@@ -334,6 +334,28 @@ async fn refresh_with_missing_wallet_item_signs_out_and_explains_why() {
     assert_eq!(s.published_error(), "The stored sign-in was lost. Sign in again.");
 }
 
+/// The same with a cached token that still looks fresh: the cloud rejects it, the drive's
+/// renewal finds no refresh token, and the account signs out as it would at the start.
+#[tokio::test]
+async fn refresh_whose_token_is_rejected_with_the_wallet_item_lost_signs_out() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(401)).mount(&server).await;
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(MemoryStore::default());
+    let svc = single_account(dir.path(), endpoints(&server), store.clone(), Duration::from_secs(10)).await
+        .unwrap();
+    svc.state().update(|s| s.state = SignInState::SignedIn);
+    svc.tokens()
+        .seed(&TokenResponse { access_token: "AT-STALE".into(), expires_in: 3600, refresh_token: None, scope: None })
+        .await;
+
+    svc.refresh_account_info().await;
+
+    let s = svc.state().get();
+    assert_eq!(s.state, SignInState::SignedOut);
+    assert_eq!(s.published_error(), "The stored sign-in was lost. Sign in again.");
+}
+
 /// `refresh_account_info` must not overwrite the token manager's own `SESSION_EXPIRED`
 /// message with its generic "lost sign-in" text: the invalid_grant path already moved the
 /// state to `SignedOut` itself, so the "still signed-in" guard must see nothing to do.

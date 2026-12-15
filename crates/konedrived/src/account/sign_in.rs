@@ -302,6 +302,9 @@ impl AccountService {
         let drive = &self.drive;
         let (identity, drive, quota) = match tokio::try_join!(drive.read_identity(), drive.read_drive_id(), drive.read_quota()) {
             Ok(read) => read,
+            // The token was rejected and could not be renewed: the token is asked again, so
+            // that what its trouble says is set as at the start, a lost wallet item a sign-out.
+            Err(konedrive_cloud::CloudError::SignedOut) if self.token_for_refresh().await.is_err() => return,
             Err(e) => {
                 self.state.update(|s| s.set_error(AccountTrouble::ProfileNotRead { detail: e.to_string() }));
                 return;

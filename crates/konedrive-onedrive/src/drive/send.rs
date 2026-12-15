@@ -109,12 +109,12 @@ impl DriveClient {
                 .client_for(url)
                 .await
                 .map_err(|e| DriveError::Transient(format!("cannot make an HTTP client: {}", e.without_url()).into()))?;
-            let request = match auth {
+            let (request, sent_token) = match auth {
                 Auth::Account => {
                     let token = self.token().await?;
-                    request(&client).bearer_auth(token)
+                    (request(&client).bearer_auth(&token), Some(token))
                 }
-                Auth::Link | Auth::Session => request(&client),
+                Auth::Link | Auth::Session => (request(&client), None),
             };
             let began = Instant::now();
             let sent = match bound {
@@ -142,7 +142,9 @@ impl DriveClient {
             match (classify(status, ""), auth, throttle) {
                 (Kind::Unauthorized, Auth::Account, _) if !renewed => {
                     renewed = true;
-                    self.tokens.invalidate().await;
+                    if let Some(token) = &sent_token {
+                        self.tokens.reject(token).await;
+                    }
                 }
                 (Kind::Unauthorized, Auth::Account, _) => {
                     return Err(DriveError::Failed(Detail::answered("Microsoft Graph rejected the access token", status, "")))

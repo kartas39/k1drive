@@ -96,7 +96,7 @@ async fn throttling_that_never_ends_is_a_transient_failure() {
     assert_eq!(server.received_requests().await.unwrap().len(), 3, "RetryPolicy.attempts");
 }
 
-/// Hands out "T1" until invalidated, then "T2".
+/// Hands out "T1" until rejected, then "T2".
 struct Rotating(AtomicBool);
 
 #[async_trait::async_trait]
@@ -104,7 +104,7 @@ impl TokenSource for Rotating {
     async fn access_token(&self) -> Result<String, AuthError> {
         Ok(if self.0.load(Ordering::SeqCst) { "T2".into() } else { "T1".into() })
     }
-    async fn invalidate(&self) {
+    async fn reject(&self, _token: &str) {
         self.0.store(true, Ordering::SeqCst);
     }
 }
@@ -131,7 +131,7 @@ async fn signed_out_is_reported_as_such() {
         async fn access_token(&self) -> Result<String, AuthError> {
             Err(AuthError::SignedOut)
         }
-        async fn invalidate(&self) {}
+        async fn reject(&self, _token: &str) {}
     }
     let server = MockServer::start().await;
     let base = Url::parse(&format!("{}/", server.uri())).unwrap();
@@ -401,7 +401,7 @@ async fn each_try_tells_whether_microsoft_answered() {
         async fn access_token(&self) -> Result<String, AuthError> {
             Err(AuthError::Unreachable("cannot reach Microsoft: error sending request".into()))
         }
-        async fn invalidate(&self) {}
+        async fn reject(&self, _token: &str) {}
     }
     let server = MockServer::start().await;
     Mock::given(method("GET")).and(path("/me/drive/items/Y")).respond_with(ResponseTemplate::new(502)).mount(&server).await;

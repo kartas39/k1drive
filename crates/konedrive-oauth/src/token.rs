@@ -210,16 +210,27 @@ impl TokenManager {
         Ok(written)
     }
 
-    /// Drops the cached access tokens, forcing the next call to refresh. Used when a
-    /// request to the service rejects the cached token (401) without the refresh token itself being
-    /// invalid, e.g. after the daemon was suspended past the token's lifetime, and when the
-    /// account turns read-only, to drop a token that can write. It does not wait for a
-    /// refresh under way. After a 401 the token that one caches is newer than the rejected
-    /// one. After a turn to read-only it may be one that can write, asked for before the
-    /// read-only client was installed: its `asked` says so, and it is not handed out, here
-    /// (`fresh_own`) or as a read-only token (`fresh_read_only`).
+    /// Drops the cached access tokens, forcing the next call to refresh: when the account
+    /// turns read-only, to drop a token that can write, and for a rejected token by
+    /// [`reject`](Self::reject), e.g. after the daemon was suspended past the token's lifetime.
+    /// It does not wait for a refresh under way. After a 401 the token that one caches is newer
+    /// than the rejected one. After a turn to read-only it may be one that can write, asked for
+    /// before the read-only client was installed: its `asked` says so, and it is not handed
+    /// out, here (`fresh_own`) or as a read-only token (`fresh_read_only`).
     pub async fn invalidate(&self) {
         self.clear();
+    }
+
+    /// The service rejected `token` (a 401): the cached tokens are dropped, as by
+    /// [`invalidate`](Self::invalidate), while one of them is still `token`. Requests sent at
+    /// once with one token are each rejected: the first that renews it leaves the renewed
+    /// one cached, and a later answer to the old token does not drop it.
+    pub async fn reject(&self, token: &str) {
+        // One lock for the look and the drop: a renewal between them would be dropped.
+        let mut slots = crate::lock(&self.cached);
+        if [&slots.own, &slots.read_only].into_iter().flatten().any(|cached| cached.token == token) {
+            *slots = Slots::default();
+        }
     }
 
     /// Deletes the stored refresh token and clears the cached access tokens, holding the
@@ -347,7 +358,9 @@ impl TokenManager {
 #[async_trait::async_trait]
 pub trait TokenSource: Send + Sync {
     async fn access_token(&self) -> Result<String, AuthError>;
-    async fn invalidate(&self);
+    /// The service refused `token`, one `access_token` gave: the next is another, unless a
+    /// request that ran beside it had it renewed already.
+    async fn reject(&self, token: &str);
 }
 
 #[async_trait::async_trait]
@@ -356,8 +369,8 @@ impl TokenSource for TokenManager {
         TokenManager::access_token(self).await
     }
 
-    async fn invalidate(&self) {
-        TokenManager::invalidate(self).await
+    async fn reject(&self, token: &str) {
+        TokenManager::reject(self, token).await
     }
 }
 
@@ -383,7 +396,7 @@ impl TokenSource for StaticToken {
         Ok(self.token.clone())
     }
 
-    async fn invalidate(&self) {
+    async fn reject(&self, _token: &str) {
         self.refused.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }

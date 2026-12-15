@@ -249,6 +249,18 @@ async fn concurrent_callers_share_one_refresh() {
 }
 
 #[tokio::test]
+async fn a_late_rejection_of_a_renewed_token_keeps_the_new_one() {
+    let server = MockServer::start().await;
+    mock_refresh(&server, 200, rotated(), 1).await;
+    let (tokens, _) = manager(&server, Arc::new(MemoryStore::with_token("RT0")));
+    tokens.seed(&response("AT0", 3600)).await;
+    tokens.reject("AT0").await;
+    assert_eq!(tokens.access_token().await.unwrap(), "AT1", "the rejected token is renewed");
+    tokens.reject("AT0").await;
+    assert_eq!(tokens.access_token().await.unwrap(), "AT1", "a second answer to the old token renews nothing");
+}
+
+#[tokio::test]
 async fn invalid_grant_signs_out() {
     let server = MockServer::start().await;
     mock_refresh(&server, 400, json!({"error": "invalid_grant", "error_description": "expired"}), 1).await;

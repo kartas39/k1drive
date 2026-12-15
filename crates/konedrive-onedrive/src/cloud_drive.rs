@@ -20,6 +20,7 @@
 // test: a_content_is_read_with_its_tag_and_hash_and_an_expired_address_is_asked_again
 // test: a_range_is_read_from_the_address_kept_and_one_that_fails_is_asked_afresh
 // test: each_write_is_guarded_as_its_kind_says_and_answers_the_items_state
+// test: a_write_whose_drive_cannot_be_read_after_it_is_uncertain
 // test: an_upload_goes_by_parts_and_says_where_the_session_stands
 // test: a_refused_write_is_its_cloud_error
 // test: a_thumbnail_refused_at_512_pixels_is_asked_at_graphs_large_size
@@ -94,9 +95,10 @@ impl OneDrive {
     }
 
     /// The state `answer` says, as a write's answer: one that cannot be read leaves the
-    /// write's fate to be read.
+    /// write's fate to be read, and so does a read of the drive it needs that fails, for the
+    /// write is done whatever that read answers.
     async fn written_state(&self, answer: &DriveItem) -> Result<CloudItemState, CloudError> {
-        let own = self.known_drive(names_no_drive(answer)).await?;
+        let own = self.known_drive(names_no_drive(answer)).await.map_err(|error| CloudError::Transient(format!("the drive of the written item could not be read: {error}")))?;
         to_item_state(answer, own.as_ref()).map_err(CloudError::Transient)
     }
 

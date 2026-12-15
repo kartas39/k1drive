@@ -253,7 +253,7 @@ pub struct CloudContent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloudItemState {
     pub item: CloudItemReference,
-    /// The directory the service has the item in; `None` for the drive's root.
+    /// The directory the service has the item in; `None` for the drive's root and nothing else.
     pub parent: Option<CloudItemReference>,
     /// The name as the service stores it.
     pub name: String,
