@@ -179,18 +179,23 @@ release and SHA-256: appimagetool would otherwise download the runtime of the "c
 
 **`AppRun`, at each run:**
 
-1. It refuses when the packages are installed (`/usr/bin/konedrived`): its files would take
-   precedence over theirs (§5).
+1. It takes `$XDG_RUNTIME_DIR/konedrive-appimage.lock` (`flock`), so that two runs at once take
+   turns: the second finds the version installed, and only starts the window. It refuses when the
+   packages are installed (`/usr/bin/konedrived`): its files would take precedence over theirs
+   (§5).
 2. When the installed `konedrived --version` differs from its own, version or commit, it installs
-   the files of the developer install (§5), the launcher entry with an absolute `Exec=`. `install(1)`
+   the files of the developer install (§5), the launcher entry with an absolute `Exec=`, quoted and
+   escaped as the window writes the start-at-login entry. `install(1)`
    writes a new inode, so a program that runs is not hurt. Where `dolphin` is, the plugins go to
    `~/.local/lib64/plugins/kf6/`, and `~/.config/plasma-workspace/env/konedrive-dolphin.sh`, which
    Plasma runs at login, adds that folder to `QT_PLUGIN_PATH`. `konedrived` goes last, so an
    install cut short is done again at the next run. The same version installs nothing: a run then
    only opens the window, and does not take the folder away.
-3. After an install: `systemctl --user daemon-reload`, the session bus's `ReloadConfig`, and
+3. After an install, and whenever the running daemon's program (`/proc/<MainPID>/exe`) is not
+   the installed `konedrived`, as an install whose restart failed leaves it:
+   `systemctl --user daemon-reload`, the session bus's `ReloadConfig`, and
    `systemctl --user try-restart konedrived.service`.
-4. It starts `~/.local/bin/konedrive` without the files it holds open, and in a session of its own.
+4. It releases the lock, and starts `~/.local/bin/konedrive` without the files it holds open, and in a session of its own.
    The runtime keeps the AppImage mounted while a process holds one of them, and a terminal closed
    after the run leaves the window running.
 
@@ -202,22 +207,35 @@ service is not running. A glibc older than the programs' is told before anything
 migrates its store, and a running window restarts itself as the new program
 ([desktop.md](desktop.md) §4). The folder is away while the daemon restarts (F296), as with a
 package. The settings, the stores, the refresh tokens and the start-at-login entry are not in the
-AppImage, so an upgrade keeps them, and so does a move between the AppImage and the packages. The
-start-at-login entry starts the program that wrote it; at start, the window points an entry that
+AppImage, so an upgrade keeps them, and so does a move between the AppImage and the packages. To
+the packages: they are installed, and then `--uninstall` removes the AppImage's files, and the
+packages' daemon takes the accounts over. From the packages: they are removed without a
+Disconnect, and the AppImage's install restarts the daemon, which still runs the removed program.
+The start-at-login entry starts the program that wrote it; at start, the window points an entry that
 names another program at itself, and keeps the rest of it as the desktop may have changed it.
 
 **`--uninstall`** removes what `AppRun` installs, and keeps what a package's removal keeps (§4).
-Unlike a package, it refuses while `config.toml` has an account, whose folder would stay read-only
-(R3). The bus forgets the activation file first, so that no call starts the daemon again; the
-daemon is then stopped while its program is there for the unit's `ExecStopPost`, and only then are
-the other files removed.
+Unlike a package, it refuses while an account is connected, whose folder would stay read-only (R3).
+It asks the daemon (`konedrivectl account list`), which reads `config.toml` as it does at its
+start, and refuses too when the daemon does not answer or cannot read the file. It does not ask
+where the packages are, whose daemon takes the accounts over, nor once an earlier `--uninstall` got
+past the daemon's stop: the activation file is gone then. The bus forgets the activation file
+first, so that no call starts the daemon again; the daemon is then stopped while its program is
+there for the unit's `ExecStopPost`. While the bus name still has an owner, the activation file
+comes back and nothing else is removed. `konedrived` goes first of the other files, so a run after
+one that could not remove them all installs everything again; a file it cannot remove is told, and
+the exit status is 1.
 
 **Checked by the release**, where nothing was built (`scripts/check-appimage.sh`): in a clean
 container of Debian 12 (the oldest glibc, without Dolphin), of Debian 13 (the oldest KDE Frameworks,
 with Dolphin) and of Arch Linux (x86_64), it runs with `--appimage-extract-and-run`. It installs,
-the programs start, a second run installs nothing, and `--uninstall` leaves no file of the program.
-A container has neither a systemd user manager nor FUSE, so the service's restart and the
-AppImage's own mount are not checked there.
+also into a home whose path the `Exec=` line has to quote, and after a run that holds the lock; the
+programs start; a second run installs nothing; a daemon that runs a replaced program is restarted;
+`--uninstall` refuses with an account, with a daemon that does not answer or does not stop, and
+says what it could not remove; with the packages there it removes all the same; and it leaves no
+file of the program. A container has no systemd user manager: a `systemctl` of the check stands for
+it, and runs and stops the installed `konedrived` as the unit does. The user manager itself and the
+AppImage's own FUSE mount are not checked there.
 
 **What the host needs:** `fuse3`, whose `fusermount3` is setuid and cannot be in the AppImage, and
 which the AppImage's runtime needs too; a systemd user session; a Secret Service; glibc 2.36 or

@@ -126,10 +126,14 @@ something goes wrong, a notification says what.
 The system needs:
 
 - `fuse3`, for the folder and to run the AppImage: `sudo pacman -S fuse3` on Arch Linux;
+- `libxkbcommon-x11`, for the window on X11: `sudo pacman -S libxkbcommon-x11` on Arch Linux;
 - a systemd user session, and KWallet or GNOME Keyring for the sign-in;
 - for the Dolphin plugins, Plasma with Qt 6.8 and KDE Frameworks 6.13 or newer.
 
-The AppImage does not install over the packages: remove them first. `konedrivectl` is in
+The AppImage does not install over the packages. To move from the packages to the AppImage,
+remove them without disconnecting, then run the AppImage. To move to the packages, install them,
+run the AppImage with `--uninstall`, and open KOneDrive from the launcher. Either way, the accounts
+and folders carry over as they are. `konedrivectl` is in
 `~/.local/bin`, which Arch Linux's `PATH` does not include: run it as `~/.local/bin/konedrivectl`,
 or add that folder to your `PATH`. Not served: glibc older than 2.36 (Ubuntu 22.04, Linux Mint
 21, RHEL 9), systems without systemd, and NixOS.
@@ -157,7 +161,8 @@ shows only downloaded files, and an open file gives an error.
    and Ubuntu.
 
 With the AppImage, after step 1, run it with `--uninstall`. It removes KOneDrive and the Dolphin
-plugins, and refuses while an account is still connected. Then quit the window from its tray icon.
+plugins, and refuses while an account is still connected, or when the service does not answer.
+Then quit the window from its tray icon.
 
 ```
 ./KOneDrive-x86_64.AppImage --uninstall
