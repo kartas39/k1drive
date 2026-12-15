@@ -108,7 +108,7 @@ pub enum Size {
 }
 
 impl Size {
-    /// The size class of a file of `bytes`: the size of OneDrive's content, or the local file's.
+    /// The size class of a file of `bytes`: the size of the service's content, or the local file's.
     pub fn of(bytes: u64) -> Self {
         if bytes >= LARGE_FROM {
             Size::Large
@@ -140,7 +140,7 @@ pub struct Throughput {
     /// a file being opened), and how many may run at once.
     pub large: u32,
     pub large_limit: u32,
-    /// Seconds left of OneDrive's `Retry-After`, during which no slot is handed out; 0 when
+    /// Seconds left of the service's `Retry-After`, during which no slot is handed out; 0 when
     /// there is none.
     pub retry_after: u32,
     /// Bytes moved each way since the pool started (what a run has done).

@@ -156,7 +156,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use konedrive_dbus::{DownloadFailure, TransferOutcome};
-use konedrive_graph::pool::{Class, Size, Slot, TransferPool};
+use konedrive_cloud::transfer_pool::{Class, Size, Slot, TransferPool};
 use konedrive_graph::quickxor::decode_base64;
 use konedrive_tree::{ContentVersion, ItemVersions, LocalItemId, CloudItemReference};
 use tokio::sync::{oneshot, watch};

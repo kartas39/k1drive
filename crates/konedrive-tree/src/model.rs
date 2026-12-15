@@ -4,6 +4,7 @@
 
 use std::ffi::OsString;
 
+pub use konedrive_cloud::{CloudItemId, CloudItemReference, DriveId, Placement, SkipReason};
 
 /// A row's `placement` while the item is in the folder, as stored.
 pub(crate) const PLACED: &str = "placed";
@@ -66,59 +67,22 @@ pub enum Kind {
     Folder,
 }
 
-/// Why an item is not in the folder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum SkipReason {
-    NameTooLong,
-    PersonalVault,
-    Shared,
-    OneNote,
-    ReservedName,
-    Unsupported,
-}
-
-impl SkipReason {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SkipReason::NameTooLong => "name-too-long",
-            SkipReason::PersonalVault => "personal-vault",
-            SkipReason::Shared => "shared",
-            SkipReason::OneNote => "onenote",
-            SkipReason::ReservedName => "reserved-name",
-            SkipReason::Unsupported => "unsupported",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        [Self::NameTooLong, Self::PersonalVault, Self::Shared, Self::OneNote, Self::ReservedName, Self::Unsupported]
-            .into_iter()
-            .find(|reason| reason.as_str() == value)
+/// A placement as `items` stores it.
+pub(crate) fn encode_placement(placement: Placement) -> String {
+    match placement {
+        Placement::Placed => PLACED.into(),
+        Placement::Skipped(reason) => format!("{SKIPPED}{}", reason.as_str()),
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Placement {
-    Placed,
-    Skipped(SkipReason),
-}
-
-impl Placement {
-    pub(crate) fn encode(self) -> String {
-        match self {
-            Placement::Placed => PLACED.into(),
-            Placement::Skipped(reason) => format!("{SKIPPED}{}", reason.as_str()),
-        }
-    }
-
-    /// What a stored placement says. Anything that does not begin as a
-    /// skipped one reads as placed — a word that cannot be read never
-    /// takes an object out of the folder — and a skip with a reason nobody
-    /// knows as [`SkipReason::Unsupported`].
-    pub(crate) fn decode(value: &str) -> Self {
-        match value.strip_prefix(SKIPPED) {
-            None => Placement::Placed,
-            Some(reason) => Placement::Skipped(SkipReason::parse(reason).unwrap_or(SkipReason::Unsupported)),
-        }
+/// What a stored placement says. Anything that does not begin as a
+/// skipped one reads as placed — a word that cannot be read never
+/// takes an object out of the folder — and a skip with a reason nobody
+/// knows as [`SkipReason::Unsupported`].
+pub(crate) fn decode_placement(value: &str) -> Placement {
+    match value.strip_prefix(SKIPPED) {
+        None => Placement::Placed,
+        Some(reason) => Placement::Skipped(SkipReason::parse(reason).unwrap_or(SkipReason::Unsupported)),
     }
 }
 
@@ -166,78 +130,6 @@ pub fn usable_id(id: &str) -> bool {
     !id.is_empty() && id != "." && id != ".." && !id.contains('/') && !id.contains('\0')
 }
 
-/// The id of a drive in the cloud: an account's identity, and half of what names an item of
-/// the cloud ([`CloudItemReference`]). Never empty: an account that has no drive yet has
-/// none (`Option<DriveId>`).
-///
-/// Graph can vary the case of personal drives' hexadecimal ids. Only those are normalized
-/// to lower case. Business ids (such as `b!…`) and other opaque ids retain their exact
-/// spelling: resource ids and base64 values are case-sensitive. Comparisons with text
-/// use the same rule as construction.
-///
-/// Its text is taken by [`as_str`](Self::as_str) or [`into_string`](Self::into_string) and
-/// in no other way: it is no `str` by itself and is not formatted into a text, so that
-/// every place that takes the normalized text, which may not be the spelling Graph knows the
-/// drive by, is found by those two names.
-#[derive(Clone, PartialEq, Eq, Hash, serde::Serialize)]
-#[serde(transparent)]
-pub struct DriveId(String);
-
-impl DriveId {
-    /// `text` as a drive id; hexadecimal ids in lower case, opaque ids unchanged.
-    /// `None` when it is empty.
-    pub fn new(text: impl Into<String>) -> Option<Self> {
-        let mut text = text.into();
-        if text.bytes().all(|b| b.is_ascii_hexdigit()) {
-            text.make_ascii_lowercase();
-        }
-        (!text.is_empty()).then_some(Self(text))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    pub fn into_string(self) -> String {
-        self.0
-    }
-
-    /// Whether `text` spells this drive's id.
-    fn is_spelled(&self, text: &str) -> bool {
-        if self.0.bytes().all(|b| b.is_ascii_hexdigit()) {
-            self.0.eq_ignore_ascii_case(text)
-        } else {
-            self.0 == text
-        }
-    }
-}
-
-/// As the text it is, quoted: what `{:?}` printed while the id was a `String`, which
-/// `Accounts.LastError` and the log say.
-impl std::fmt::Debug for DriveId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Debug::fmt(&self.0, f)
-    }
-}
-
-impl PartialEq<str> for DriveId {
-    fn eq(&self, other: &str) -> bool {
-        self.is_spelled(other)
-    }
-}
-
-impl PartialEq<&str> for DriveId {
-    fn eq(&self, other: &&str) -> bool {
-        self.is_spelled(other)
-    }
-}
-
-impl PartialEq<String> for DriveId {
-    fn eq(&self, other: &String) -> bool {
-        self.is_spelled(other)
-    }
-}
-
 /// The permanent number the client gives an item: the key of its row in `items`, and the
 /// kernel's node id of what the folder shows. Never reused, never changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -260,28 +152,6 @@ impl std::fmt::Display for LocalItemId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)
     }
-}
-
-/// The id OneDrive has for an item within its drive, as Graph gave it.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct CloudItemId(String);
-
-impl CloudItemId {
-    pub fn new(text: impl Into<String>) -> Self {
-        Self(text.into())
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// What names one item of OneDrive, as Graph's `itemReference` does: a drive and the item's
-/// id within it.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct CloudItemReference {
-    pub drive_id: DriveId,
-    pub item_id: CloudItemId,
 }
 
 /// The kind of an item, in the filesystem's words.

@@ -1,5 +1,5 @@
 //! The sign-in with a device code (OAuth 2.0 device authorization grant, RFC 8628; Microsoft's
-//! device code flow): Microsoft gives a code the person enters on any device, at an address
+//! device code flow): the service gives a code the person enters on any device, at an address
 //! of its own, and the token endpoint is polled until they have signed in there. Nothing
 //! listens on this computer, so it works over SSH and with no browser here.
 //!
@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use crate::oauth::{OAuthClient, OAuthError, TokenResponse};
+use crate::oauth_client::{OAuthClient, OAuthError, TokenResponse};
 
 /// The grant type of a poll (RFC 8628 §3.4).
 const DEVICE_CODE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
@@ -21,7 +21,7 @@ const SLOW_DOWN_STEP: Duration = Duration::from_secs(5);
 /// The longest wait between polls that a poll with no answer makes.
 const LONGEST_INTERVAL: Duration = Duration::from_secs(60);
 
-/// Microsoft's answer to the request for a device code (RFC 8628 §3.2). The device code
+/// The service's answer to the request for a device code (RFC 8628 §3.2). The device code
 /// itself is what the polls carry: it is never shown, and not printed by `Debug`.
 #[derive(Clone, Deserialize)]
 pub struct DeviceAuthorization {
@@ -32,7 +32,7 @@ pub struct DeviceAuthorization {
     pub verification_uri: String,
     /// How many seconds the code works for.
     pub expires_in: u64,
-    /// How many seconds to wait between polls; 5 when Microsoft says none.
+    /// How many seconds to wait between polls; 5 when the service says none.
     #[serde(default = "five_seconds")]
     pub interval: u64,
 }
@@ -52,7 +52,7 @@ impl std::fmt::Debug for DeviceAuthorization {
     }
 }
 
-/// What Microsoft answered one poll of the token endpoint (RFC 8628 §3.5).
+/// What the service answered one poll of the token endpoint (RFC 8628 §3.5).
 #[derive(Debug)]
 pub enum PollAnswer {
     /// The person signed in: the tokens.
@@ -65,9 +65,9 @@ pub enum PollAnswer {
     Declined,
     /// `expired_token`: the code expired.
     Expired,
-    /// `bad_verification_code`: Microsoft does not know the device code polled with.
+    /// `bad_verification_code`: the service does not know the device code polled with.
     BadCode { description: String },
-    /// Any other error Microsoft answered with, such as `invalid_client`.
+    /// Any other error the service answered with, such as `invalid_client`.
     Refused { error: String, description: String },
     /// No answer came: why.
     Unreachable(String),
@@ -104,7 +104,7 @@ pub enum DeviceCodeError {
     /// The code expired before anybody signed in with it.
     #[error("the code expired")]
     Expired,
-    /// Microsoft refused the polls.
+    /// The service refused the polls.
     #[error("{error}: {description}")]
     Refused { error: String, description: String },
 }
@@ -121,7 +121,7 @@ pub enum NextPoll {
 }
 
 /// What follows `answer`, the answer of a poll made `interval` after the one before: the
-/// tokens, the end of the sign-in, or another poll and how long to wait for it. Microsoft's
+/// tokens, the end of the sign-in, or another poll and how long to wait for it. The service's
 /// wish to be polled less often adds 5 seconds for good (RFC 8628 §3.5); a poll that got no
 /// answer, or a server error, doubles the wait, up to a minute. The code's expiry ends the
 /// polls whatever they are answered: [`OAuthClient::wait_for_device_code`].
@@ -143,18 +143,19 @@ pub fn next_poll(answer: PollAnswer, interval: Duration) -> NextPoll {
 }
 
 impl OAuthClient {
-    /// Asks Microsoft for a device code for this client's registration and scope
-    /// (`<authority>/devicecode`, RFC 8628 §3.1). Nobody is signed in by it. A registration
-    /// that does not allow public client flows is refused here (`invalid_client`,
-    /// AADSTS70002).
+    /// Asks the service for a device code for this client's registration and scope (its
+    /// device authorization endpoint, RFC 8628 §3.1). Nobody is signed in by it. A
+    /// registration that does not allow public client flows is refused here
+    /// (`invalid_client`, Microsoft's AADSTS70002).
     pub async fn request_device_code(&self) -> Result<DeviceAuthorization, OAuthError> {
-        self.post_form("devicecode", &[("client_id", self.client_id()), ("scope", self.scope())]).await
+        self.post_form(&self.endpoints().device_authorization, "devicecode", &[("client_id", self.client_id()), ("scope", self.scope())]).await
     }
 
     /// One poll of the token endpoint for `authorization`'s code (RFC 8628 §3.4).
     pub async fn poll_device_code(&self, authorization: &DeviceAuthorization) -> PollAnswer {
         PollAnswer::of(
             self.post_form(
+                &self.endpoints().token,
                 "token",
                 &[
                     ("client_id", self.client_id()),

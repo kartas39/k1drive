@@ -243,7 +243,7 @@ pub(super) fn item_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
         synced_content: content_from(row, column_index::SYNCED_CONTENT)?,
         content_presence: ContentPresence::decode(&row.get::<_, String>(column_index::CONTENT_PRESENCE)?),
         content_before_write: content_from(row, column_index::CONTENT_BEFORE_WRITE)?,
-        placement: Placement::decode(&row.get::<_, String>(column_index::PLACEMENT)?),
+        placement: crate::model::decode_placement(&row.get::<_, String>(column_index::PLACEMENT)?),
         is_name_ignored: row.get::<_, i64>(column_index::IS_NAME_IGNORED)? != 0,
         confirmed_at_count: row.get::<_, i64>(column_index::CONFIRMED_AT_COUNT)?.max(0) as u64,
         is_executable: row.get::<_, i64>(column_index::IS_EXECUTABLE)? != 0,
@@ -300,7 +300,7 @@ fn values_of(item: &Item) -> Vec<Value> {
     values.extend(content_values(item.synced_content.as_ref()));
     values.push(item.content_presence.as_str().to_owned().into());
     values.extend(content_values(item.content_before_write.as_ref()));
-    values.push(item.placement.encode().into());
+    values.push(crate::model::encode_placement(item.placement).into());
     values.push(i64::from(item.is_name_ignored).into());
     values.push((item.confirmed_at_count as i64).into());
     values
@@ -460,7 +460,7 @@ fn cloud_columns() -> Vec<String> {
 pub(super) fn set_cloud_version(conn: &Connection, item: LocalItemId, cloud: &ItemVersion, etag: Option<&str>, mime: Option<&str>, placement: Placement, seen_in_full_listing: Option<u64>) -> Result<(), TreeError> {
     let mut values = cloud_values(Some(cloud), etag, mime);
     let mut sets: Vec<String> = cloud_columns().iter().enumerate().map(|(n, column)| format!("{column} = ?{}", n + 1)).collect();
-    values.push(placement.encode().into());
+    values.push(crate::model::encode_placement(placement).into());
     sets.push(format!("placement = ?{}", values.len()));
     values.push(seen_in_full_listing.map(|count| count as i64).into());
     sets.push(format!("seen_in_full_listing = COALESCE(?{}, seen_in_full_listing)", values.len()));

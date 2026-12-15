@@ -131,7 +131,7 @@ fn fetcher_with_wait(source: Arc<dyn ContentSource>) -> (ItemRangeFetcher, crate
 }
 
 fn publish_wait(state: &crate::status::snapshot::SyncStateHandle, seconds_left: u32) {
-    state.set_throughput(konedrive_graph::pool::Throughput { retry_after: seconds_left, ..Default::default() });
+    state.set_throughput(konedrive_cloud::transfer_pool::Throughput { retry_after: seconds_left, ..Default::default() });
 }
 
 /// A source that never answers, as a request that waits out a throttle does; and one

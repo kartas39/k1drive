@@ -9,11 +9,11 @@ use konedrived::account::{AccountError, AccountService};
 use konedrived::account::cache::AccountInfo;
 use konedrived::account::quota::QuotaFigures;
 use konedrived::config::{ConfigStore, DriveId, Paths, DEFAULT_CLIENT_ID};
-use konedrive_graph::oauth::TokenResponse;
-use konedrive_graph::secret::MemoryStore;
+use konedrive_oauth::oauth_client::TokenResponse;
+use konedrive_oauth::secret::MemoryStore;
 use konedrived::account::secret::SecretStore;
 use konedrived::account::state::SignInState;
-use konedrive_graph::token::SESSION_EXPIRED;
+use konedrive_oauth::token::SESSION_EXPIRED;
 use konedrive_proxy::http_client::HttpClient;
 use wiremock::matchers::{body_string_contains, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -825,7 +825,7 @@ async fn a_sign_in_that_answered_a_url_is_shown_as_signing_in() {
 /// refresh that found the stored token dead ends it, which bumps no generation.
 #[tokio::test]
 async fn a_sign_in_commits_only_while_the_account_is_signing_in() {
-    use konedrive_graph::token::RefreshReport;
+    use konedrive_oauth::token::RefreshReport;
     let f = Fixture::new(Duration::from_secs(5)).await;
     let url = f.svc.begin_sign_in().await.unwrap();
     f.svc.state().signed_out(SESSION_EXPIRED);

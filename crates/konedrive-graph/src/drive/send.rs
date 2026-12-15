@@ -10,7 +10,7 @@
 //! and sends the fragment again only if the session still expects it. The account page's
 //! two calls get the answer back and tell nobody ([`Throttle::Pass`]).
 //!
-//! Each try tells the account's [`Reachability`](crate::reachability::Reachability) how it
+//! Each try tells the account's [`Reachability`](konedrive_cloud::reachability::Reachability) how it
 //! ended: an answer of any status, or none — the request could not be sent, nothing came
 //! back, or the token endpoint did not answer.
 //!
@@ -25,8 +25,8 @@ use url::Url;
 use super::error::{classify, Detail, Kind, Status};
 use super::write::retry_after;
 use super::{DriveClient, DriveError};
-use crate::reachability::RequestEnd;
-use crate::token::AuthError;
+use konedrive_cloud::reachability::RequestEnd;
+use konedrive_oauth::token::AuthError;
 
 /// How long to wait out throttling (`429`, `503`): `Retry-After` when given,
 /// capped, and how many answers of that kind to take before giving up.
@@ -176,7 +176,7 @@ impl DriveClient {
     }
 
     /// The account's access token. A token endpoint that does not answer is a try with no
-    /// answer (`crate::reachability`).
+    /// answer (`konedrive_cloud::reachability`).
     async fn token(&self) -> Result<String, DriveError> {
         let began = Instant::now();
         self.tokens.access_token().await.map_err(|e| match e {

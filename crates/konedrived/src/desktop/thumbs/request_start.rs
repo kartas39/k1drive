@@ -11,7 +11,7 @@
 //! ([`REQUESTS_AT_ONCE`]), and none starts
 //!
 //! - before the folder's first listing ended, or while any listing is under way;
-//! - while Microsoft does not answer the account's requests (`konedrive_graph::reachability`);
+//! - while Microsoft does not answer the account's requests (`konedrive_cloud::reachability`);
 //! - during a throttle's `Retry-After`;
 //! - while a file is being opened, or an open waits for its slot;
 //! - while an upload, a download of a pinned file or a metadata operation waits for a

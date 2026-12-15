@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use konedrived::daemon::manager::Options;
 use konedrived::config::Paths;
-use konedrive_graph::oauth::Endpoints;
+use konedrive_graph::sign_in::Endpoints;
 use konedrived::account::secret::SecretServiceWallet;
 use konedrived::daemon::stop;
 use konedrived::desktop::baloo::Baloo;

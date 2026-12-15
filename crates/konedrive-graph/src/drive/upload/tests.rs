@@ -7,7 +7,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
 use crate::drive::RetryPolicy;
-use crate::token::StaticToken;
+use konedrive_oauth::token::StaticToken;
 
 /// 2024-05-01T10:00:00Z, and a day later.
 const MAY_1: i64 = 1_714_557_600;

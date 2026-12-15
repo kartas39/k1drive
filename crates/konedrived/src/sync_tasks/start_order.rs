@@ -80,7 +80,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use konedrive_graph::drive::{DriveClient, DriveQuota};
-use konedrive_graph::pool::TransferPool;
+use konedrive_cloud::transfer_pool::TransferPool;
 use konedrive_tree::{DriveId, FullListingCause, RebuildLoss, Store, StoreOrigin};
 
 use tokio_util::sync::CancellationToken;

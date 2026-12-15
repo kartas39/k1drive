@@ -38,7 +38,7 @@ use super::download::Downloaded;
 use super::guards::{check_answer, open, resume, same_version, verify, Breaks, End, StartOver, Tuning, BUFFER};
 use super::target::Target;
 use super::{ContentSource, Fetched, Version};
-use konedrive_graph::pool::{Class, Size, Slot, TransferPool};
+use konedrive_cloud::transfer_pool::{Class, Size, Slot, TransferPool};
 use konedrive_graph::quickxor::QuickXor;
 
 /// The size of a piece. A guess: large enough that a request's

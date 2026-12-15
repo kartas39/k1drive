@@ -30,14 +30,14 @@ pub use item::DriveItem;
 pub use revisions::FileRevision;
 pub use send::RetryPolicy;
 pub use upload::{ChunkOutcome, SessionProgress, UploadSession, UploadTarget, CHUNK_SIZE, FRAGMENT_UNIT};
-pub use write::{ItemChange, WriteError, MAX_RETRY_AFTER};
+pub use write::{ItemChange, WriteError};
 
 use error::{classify, graph_error, Kind};
 use send::{Auth, Bound, Throttle};
 
-use crate::pool::{Direction, TransferPool};
-use crate::reachability::Reachability;
-use crate::token::TokenSource;
+use konedrive_cloud::transfer_pool::{Direction, TransferPool};
+use konedrive_cloud::reachability::Reachability;
+use konedrive_oauth::token::TokenSource;
 
 /// Where a delta request starts: the beginning (a full listing), or a link
 /// Graph handed out earlier.
@@ -107,10 +107,10 @@ pub struct DriveClient {
     base: Url,
     tokens: Arc<dyn TokenSource>,
     retry: RetryPolicy,
-    /// The account's transfer pool (`crate::pool`): told of every `429`/`503` and of the bytes
+    /// The account's transfer pool (`konedrive_cloud::transfer_pool`): told of every `429`/`503` and of the bytes
     /// that move. A pool of its own until the account's is set ([`with_pool`](Self::with_pool)).
     pool: Arc<TransferPool>,
-    /// Whether Microsoft answers the account's requests (`crate::reachability`): told of how
+    /// Whether Microsoft answers the account's requests (`konedrive_cloud::reachability`): told of how
     /// each try of a request ended. One of its own until the account's is set
     /// ([`with_reachability`](Self::with_reachability)).
     reachability: Arc<Reachability>,
@@ -156,7 +156,7 @@ impl DriveClient {
     /// `base` is Graph's root, ending in `/` (`https://graph.microsoft.com/v1.0/`); `http` is
     /// the service's client, whose connections it shares.
     pub fn new(base: Url, tokens: Arc<dyn TokenSource>, http: &HttpClient) -> Self {
-        let pool = TransferPool::new(crate::pool::DEFAULT_CEILING);
+        let pool = TransferPool::new(konedrive_cloud::transfer_pool::DEFAULT_CEILING);
         Self { http: http.clone(), base, tokens, retry: RetryPolicy::default(), pool, reachability: Reachability::new() }
     }
 

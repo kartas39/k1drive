@@ -45,7 +45,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 use konedrive_fs::placeholder::{self, State, XATTR_CTAG, XATTR_ITEM_ID, XATTR_STATE};
-use konedrive_graph::pool::TransferPool;
+use konedrive_cloud::transfer_pool::TransferPool;
 use konedrive_tree::{
     Change, ContentPresence, ContentVersion, DriveId, Item, ItemKind, ItemPlace, ItemReader, ItemVersions, Kind, ListedChangeOutcome, ListingLink, LocalItemId, LocalVersionChange, CloudItemId, CloudItemReference,
     Placement, Row, StepCommitOutcome, Store, TreeError, TreeStore,
@@ -480,7 +480,7 @@ impl ItemFixture {
     /// The cloud asks the account to wait, and `seconds_left` of the wait are left, as the
     /// pool would publish it; 0 ends the wait.
     pub(crate) fn start_throttle_wait(&self, seconds_left: u32) {
-        self.sync_state.set_throughput(konedrive_graph::pool::Throughput { retry_after: seconds_left, ..Default::default() });
+        self.sync_state.set_throughput(konedrive_cloud::transfer_pool::Throughput { retry_after: seconds_left, ..Default::default() });
     }
 
     /// What a mount over the fixture's folder is made with: the fixture's store, tree

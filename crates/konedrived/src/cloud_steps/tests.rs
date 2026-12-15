@@ -28,7 +28,7 @@ pub(in crate::cloud_steps) struct StepsFolder {
     pub(crate) made_items: MadeItems,
     pub(crate) cancellations: SessionCancellations,
     /// The pool of the client every part asks Graph through.
-    pub(crate) pool: Arc<konedrive_graph::pool::TransferPool>,
+    pub(crate) pool: Arc<konedrive_cloud::transfer_pool::TransferPool>,
 }
 
 impl StepsFolder {
@@ -662,7 +662,7 @@ async fn no_request_is_sent_while_the_tree_lock_is_held() {
 
 #[tokio::test]
 async fn a_step_that_sends_no_content_holds_a_metadata_slot_for_its_request() {
-    use konedrive_graph::pool::Class;
+    use konedrive_cloud::transfer_pool::Class;
     let (folder, step) = stage(StagedStep::SendMove).await;
     let folder = Arc::new(folder);
     let pool = Arc::clone(&folder.pool);

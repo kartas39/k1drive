@@ -1,9 +1,10 @@
-//! Access tokens for Graph callers: cached, refreshed on demand, one refresh at a time.
+//! Access tokens for a service's callers: cached, refreshed on demand, one refresh at a time.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::oauth::{is_read_only, OAuthClient, OAuthError, TokenResponse, SCOPES};
+use crate::access_scopes::AccessScopes;
+use crate::oauth_client::{OAuthClient, OAuthError, TokenResponse};
 use crate::secret::{SecretError, SecretStore};
 
 /// Refresh when less than this remains.
@@ -28,7 +29,7 @@ pub enum AuthError {
     SignedOut,
     #[error("secret storage is locked")]
     Locked,
-    /// Microsoft's token endpoint did not answer (`OAuthError::Unreachable`).
+    /// The service's token endpoint did not answer (`OAuthError::Unreachable`).
     #[error("{0}")]
     Unreachable(String),
     #[error("{0}")]
@@ -77,6 +78,8 @@ struct Slots {
 
 pub struct TokenManager {
     secrets: Arc<dyn SecretStore>,
+    /// The service's scopes: what a read-only account asks for, and what a granted scope says.
+    scopes: &'static AccessScopes,
     state: Box<dyn RefreshReport>,
     /// The client every refresh uses, of the account's app registration; `None` until one is
     /// set. Its scope is what every refresh asks for: the account's mode's (`set_scope`).
@@ -92,9 +95,10 @@ pub struct TokenManager {
 }
 
 impl TokenManager {
-    pub fn new(secrets: Arc<dyn SecretStore>, state: impl RefreshReport + 'static) -> Self {
+    pub fn new(secrets: Arc<dyn SecretStore>, state: impl RefreshReport + 'static, scopes: &'static AccessScopes) -> Self {
         Self {
             secrets,
+            scopes,
             state: Box::new(state),
             oauth: std::sync::Mutex::new(None),
             refreshing: tokio::sync::Mutex::new(()),
@@ -122,7 +126,7 @@ impl TokenManager {
 
     /// What a refresh asks for now: the installed client's scope, read-only without one.
     fn asked(&self) -> &'static str {
-        crate::lock(&self.oauth).as_ref().map_or(SCOPES, OAuthClient::scope)
+        crate::lock(&self.oauth).as_ref().map_or(self.scopes.read_only, OAuthClient::scope)
     }
 
     /// Caches the access token obtained at sign-in, as asked for with what a refresh asks
@@ -158,7 +162,7 @@ impl TokenManager {
     /// when it is read-only, otherwise the one kept for `read_only_token`.
     fn fresh_read_only(&self) -> Option<String> {
         let slots = crate::lock(&self.cached);
-        let usable = |c: &&Cached| c.fresh() && is_read_only(&c.scope);
+        let usable = |c: &&Cached| c.fresh() && (self.scopes.is_read_only)(&c.scope);
         let found = slots.own.as_ref().filter(usable).or(slots.read_only.as_ref().filter(usable));
         found.map(|c| c.token.clone())
     }
@@ -207,7 +211,7 @@ impl TokenManager {
     }
 
     /// Drops the cached access tokens, forcing the next call to refresh. Used when a
-    /// Graph call rejects the cached token (401) without the refresh token itself being
+    /// request to the service rejects the cached token (401) without the refresh token itself being
     /// invalid, e.g. after the daemon was suspended past the token's lifetime, and when the
     /// account turns read-only, to drop a token that can write. It does not wait for a
     /// refresh under way. After a 401 the token that one caches is newer than the rejected
@@ -258,15 +262,16 @@ impl TokenManager {
     /// An access token that can change nothing (`docs/design/desktop.md` §2.5;
     /// `docs/developing.md`, "Exporting an access token"): `TokenExport.ReadOnly`'s,
     /// whatever the account's mode. The account's own token when it is read-only already;
-    /// otherwise one obtained by a refresh that asks for `Files.Read` only — a subset of what
-    /// was granted, which Microsoft allows — kept apart from the account's own, which stays
-    /// what it was and is handed out meanwhile, and kept while it is fresh. Refused if
-    /// Microsoft answers with more than that.
+    /// otherwise one obtained by a refresh that asks for the read-only scope only — a subset
+    /// of what was granted, which Microsoft allows — kept apart from the account's own, which
+    /// stays what it was and is handed out meanwhile, and kept while it is fresh. Refused if
+    /// the service answers with more than that.
     pub async fn read_only_token(&self) -> Result<String, AuthError> {
-        if self.asked() == SCOPES {
+        let read_only = self.scopes.read_only;
+        if self.asked() == read_only {
             // A read-only account: its own token, refreshed and cached as usual, is the one.
             let (token, scope) = self.access_token_and_scope().await?;
-            if is_read_only(&scope) {
+            if (self.scopes.is_read_only)(&scope) {
                 return Ok(token);
             }
         }
@@ -277,14 +282,15 @@ impl TokenManager {
         if let Some(token) = self.fresh_read_only() {
             return Ok(token);
         }
-        let oauth = crate::lock(&self.oauth).clone().ok_or(AuthError::SignedOut)?.with_scope(SCOPES);
+        let oauth = crate::lock(&self.oauth).clone().ok_or(AuthError::SignedOut)?.with_scope(read_only);
         let (response, granted) = self.refresh_with(&oauth).await?;
-        if !is_read_only(&granted) {
+        if !(self.scopes.is_read_only)(&granted) {
             return Err(AuthError::Transient(format!(
-                "Microsoft answered a request for a read-only token with one valid for {granted:?}; it is not handed out"
+                "{} answered a request for a read-only token with one valid for {granted:?}; it is not handed out",
+                oauth.endpoints().issuer
             )));
         }
-        crate::lock(&self.cached).read_only = Some(Cached::from_response(&response, SCOPES));
+        crate::lock(&self.cached).read_only = Some(Cached::from_response(&response, read_only));
         Ok(response.access_token)
     }
 
@@ -325,7 +331,7 @@ impl TokenManager {
                 Err(AuthError::SignedOut)
             }
             Err(OAuthError::Rejected { error, description }) => {
-                let message = format!("Microsoft rejected the token refresh: {error}: {description}");
+                let message = format!("{} rejected the token refresh: {error}: {description}", oauth.endpoints().issuer);
                 self.state.failed(&message);
                 Err(AuthError::Transient(message))
             }
@@ -335,7 +341,7 @@ impl TokenManager {
     }
 }
 
-/// What a Graph caller needs from the account: a current access token, and a
+/// What a caller of the service needs from the account: a current access token, and a
 /// way to say the one it got was refused. `TokenManager` in the daemon; a
 /// fixed token in the VM suite and in tests.
 #[async_trait::async_trait]

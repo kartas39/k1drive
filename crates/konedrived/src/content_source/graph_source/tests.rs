@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use konedrive_graph::token::StaticToken;
+use konedrive_oauth::token::StaticToken;
 use konedrive_proxy::http_client::HttpClient;
 use serde_json::json;
 use tokio::io::AsyncReadExt;

@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex};
 
 use konedrive_graph::drive::item::parse_graph_time;
 use konedrive_graph::drive::{DriveError, DriveItem, WriteError};
-use konedrive_graph::pool::Class;
+use konedrive_cloud::transfer_pool::Class;
 use konedrive_graph::quickxor::QuickXor;
 use konedrive_tree::{ConfirmedItem, EmptyFileSession, ItemPlace, ItemVersions, LocalItemId, CloudItemId, CloudItemReference, OpeningWindow, UploadSessionAddress};
 

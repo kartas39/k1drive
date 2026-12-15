@@ -5,7 +5,7 @@ use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::oauth::Endpoints;
+use crate::oauth_client::OAuthEndpoints;
 
 const FIVE: Duration = Duration::from_secs(5);
 
@@ -95,9 +95,14 @@ fn each_error_is_its_own_answer() {
 }
 
 fn client(server: &MockServer) -> OAuthClient {
-    let base = Url::parse(&format!("{}/", server.uri())).unwrap();
-    let endpoints = Endpoints { login: base.clone(), graph: base };
-    OAuthClient::new(HttpClient::direct(), endpoints.authority("common"), "cid".into())
+    let base = Url::parse(&format!("{}/common/oauth2/v2.0/", server.uri())).unwrap();
+    let endpoints = OAuthEndpoints {
+        issuer: "Microsoft",
+        authorization: base.join("authorize").unwrap(),
+        token: base.join("token").unwrap(),
+        device_authorization: base.join("devicecode").unwrap(),
+    };
+    OAuthClient::new(HttpClient::direct(), endpoints, "cid".into(), "Files.Read User.Read offline_access")
 }
 
 /// Microsoft's answer to the code request, polled with no wait, and working for `expires_in`

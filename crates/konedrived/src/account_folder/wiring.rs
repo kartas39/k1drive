@@ -62,7 +62,7 @@ pub struct Transfers {
 
 impl Default for Transfers {
     fn default() -> Self {
-        Self { ceiling: konedrive_graph::pool::DEFAULT_CEILING, large: konedrive_graph::pool::DEFAULT_LARGE, download_after: crate::config::DOWNLOAD_AFTER }
+        Self { ceiling: konedrive_cloud::transfer_pool::DEFAULT_CEILING, large: konedrive_cloud::transfer_pool::DEFAULT_LARGE, download_after: crate::config::DOWNLOAD_AFTER }
     }
 }
 

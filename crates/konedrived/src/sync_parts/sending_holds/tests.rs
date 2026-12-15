@@ -6,7 +6,7 @@ use super::*;
 use crate::account::state::WritesRefusal;
 use crate::sync_parts::sync_plan_wake::WakeCause;
 use crate::sync_parts::sending_holds::BACKOFF_MAX;
-use konedrive_graph::reachability::{Reachability, RequestEnd};
+use konedrive_cloud::reachability::{Reachability, RequestEnd};
 
 const NOW: i64 = 1_700_000_000;
 

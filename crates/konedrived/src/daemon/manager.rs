@@ -8,7 +8,7 @@ use konedrive_dbus::account_path;
 use tokio::task::JoinHandle;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath};
 use zbus::Connection;
-use konedrive_graph::oauth::Endpoints;
+use konedrive_graph::sign_in::Endpoints;
 use konedrive_proxy::http_client::HttpClient;
 use konedrive_proxy::proxy_resolver::ProxyResolver;
 use konedrive_proxy::system_proxy::ProxyEnvironment;

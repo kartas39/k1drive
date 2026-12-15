@@ -40,7 +40,7 @@ pub(crate) mod request_start;
 use crate::folder::root::SyncRoot;
 use crate::conditions::running::Running;
 use crate::status::snapshot::SyncStateHandle;
-use konedrive_graph::pool::Class;
+use konedrive_cloud::transfer_pool::Class;
 use request_start::{decide_request_start, ListingProgress, RequestFacts, RequestStart, RequestWait, ASKED_AGAIN_AFTER};
 use konedrive_graph::drive::{DriveClient, Thumbnail};
 use konedrive_tree::{LocalItemId, Store, ThumbnailCandidate as Wanted};

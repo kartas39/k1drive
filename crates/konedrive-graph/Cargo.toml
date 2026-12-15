@@ -6,20 +6,20 @@ license.workspace = true
 publish = false
 
 [features]
-# Test-only: `secret::MemoryStore`, and `TransferPool::starting_at`, `try_acquire` and
-# `large_held`. The daemon's tests turn it on; never enable it in a build that ships.
-testing = []
+# Test-only: what the account's parts offer tests (`konedrive-cloud`'s and `konedrive-oauth`'s
+# `testing`). The daemon's tests turn it on; never enable it in a build that ships.
+testing = ["konedrive-cloud/testing", "konedrive-oauth/testing"]
 
 [dependencies]
 async-trait.workspace = true
 base64.workspace = true
 futures-util.workspace = true
-getrandom.workspace = true
+konedrive-cloud = { path = "../konedrive-cloud" }
+konedrive-oauth = { path = "../konedrive-oauth" }
 konedrive-proxy = { path = "../konedrive-proxy" }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -32,7 +32,7 @@ url.workspace = true
 http.workspace = true
 # Tests only: a direct client, and the small proxies the socket's test goes through.
 konedrive-proxy = { path = "../konedrive-proxy", features = ["testing"] }
-# Tests only: the paused clock of the transfer pool's tests.
+# Tests only: the paused clock of the socket's tests.
 tokio = { workspace = true, features = ["test-util"] }
 wiremock.workspace = true
 

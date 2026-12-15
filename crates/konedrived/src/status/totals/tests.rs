@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::status::snapshot::{UploadQueueStatus, PauseStatus, TransferStatus};
-use konedrive_graph::pool::{Direction, TransferPool, STILL_AFTER};
+use konedrive_cloud::transfer_pool::{Direction, TransferPool, STILL_AFTER};
 use konedrive_tree::PinnedDownloadTotal;
 
 const MIB: u64 = 1024 * 1024;
@@ -95,20 +95,20 @@ async fn the_totals_are_published_and_kept_up_to_date() {
         s.upload_queue.pending_count = 2;
         s.upload_queue.pending_bytes = MIB;
     });
-    tokio::time::sleep(konedrive_graph::pool::PUBLISH_EVERY * 2).await;
+    tokio::time::sleep(konedrive_cloud::transfer_pool::PUBLISH_EVERY * 2).await;
     assert_eq!((state.get().transfers.queue.up.left_count, state.get().transfers.queue.up.left_bytes), (2, MIB));
 
     // A directory was pinned: all of it is left before any download runs.
     state.update(|s| s.transfers.pinned_download = PinnedDownloadTotal { count: 2500, bytes: 5000 * MIB });
-    tokio::time::sleep(konedrive_graph::pool::PUBLISH_EVERY * 2).await;
+    tokio::time::sleep(konedrive_cloud::transfer_pool::PUBLISH_EVERY * 2).await;
     assert_eq!((state.get().transfers.queue.down.left_count, state.get().transfers.queue.down.left_bytes), (2500, 5000 * MIB));
     let entry = transfers.start("/r/f.bin".into(), 3 * MIB);
     entry.progress(MIB, 3 * MIB);
-    tokio::time::sleep(konedrive_graph::pool::PUBLISH_EVERY * 2).await;
+    tokio::time::sleep(konedrive_cloud::transfer_pool::PUBLISH_EVERY * 2).await;
     assert_eq!((state.get().transfers.queue.down.left_count, state.get().transfers.queue.down.left_bytes), (2500, 4999 * MIB), "a download under way is still left, less what it received");
     drop(entry);
     state.update(|s| s.transfers.pinned_download = PinnedDownloadTotal::default());
-    tokio::time::sleep(konedrive_graph::pool::PUBLISH_EVERY * 2).await;
+    tokio::time::sleep(konedrive_cloud::transfer_pool::PUBLISH_EVERY * 2).await;
     assert_eq!(state.get().transfers.queue.down, Totals::default());
     task.abort();
 }

@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use konedrive_graph::pool::{Class, Size, Slot, TransferPool};
+use konedrive_cloud::transfer_pool::{Class, Size, Slot, TransferPool};
 use tokio::time::Instant;
 
 /// How long after its last read a file still counts as being read: the background downloads

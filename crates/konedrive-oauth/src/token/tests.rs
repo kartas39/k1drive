@@ -9,8 +9,27 @@ use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
-use crate::oauth::Endpoints;
+use crate::oauth_client::OAuthEndpoints;
 use crate::secret::MemoryStore;
+
+/// A service's scopes as OneDrive's are: `Files.Read` for a read-only account, and a scope that
+/// names a write is no read-only one.
+static SCOPES: AccessScopes = AccessScopes {
+    read_only: "Files.Read User.Read offline_access",
+    read_write: "Files.ReadWrite User.Read offline_access",
+    grants_writes: |scope| scope.split_whitespace().any(|p| p.eq_ignore_ascii_case("Files.ReadWrite")),
+    is_read_only: |scope| !scope.to_ascii_lowercase().contains("write"),
+};
+
+/// A service's endpoints under `base`, as Microsoft's are under a tenant's authority.
+fn endpoints_under(base: Url) -> OAuthEndpoints {
+    OAuthEndpoints {
+        issuer: "Microsoft",
+        authorization: base.join("authorize").unwrap(),
+        token: base.join("token").unwrap(),
+        device_authorization: base.join("devicecode").unwrap(),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SignInState {
@@ -47,15 +66,15 @@ impl RefreshReport for StateHandle {
 
 fn manager(server: &MockServer, store: Arc<MemoryStore>) -> (TokenManager, StateHandle) {
     let state = StateHandle(Arc::new(std::sync::Mutex::new(AccountSnapshot { state: SignInState::SignedIn, last_error: String::new() })));
-    let tokens = TokenManager::new(store, state.clone());
+    let tokens = TokenManager::new(store, state.clone(), &SCOPES);
     tokens.set_oauth(Some(client(server, "common", "cid")));
     (tokens, state)
 }
 
 /// The client of the app registration `client_id`, signing in at `tenant` on `server`.
 fn client(server: &MockServer, tenant: &str, client_id: &str) -> OAuthClient {
-    let base = Url::parse(&format!("{}/", server.uri())).unwrap();
-    OAuthClient::new(HttpClient::direct(), Endpoints { login: base.clone(), graph: base }.authority(tenant), client_id.into())
+    let base = Url::parse(&format!("{}/{tenant}/oauth2/v2.0/", server.uri())).unwrap();
+    OAuthClient::new(HttpClient::direct(), endpoints_under(base), client_id.into(), SCOPES.read_only)
 }
 
 fn response(access: &str, expires_in: u64) -> TokenResponse {
@@ -78,7 +97,7 @@ async fn a_refresh_asks_for_the_installed_scope_and_reports_the_grant() {
         .await;
     let (tokens, _) = manager(&server, Arc::new(MemoryStore::with_token("RT0")));
     let oauth = tokens.oauth.lock().unwrap().clone().unwrap();
-    tokens.set_oauth(Some(oauth.with_scope(crate::oauth::READ_WRITE_SCOPES)));
+    tokens.set_oauth(Some(oauth.with_scope(SCOPES.read_write)));
     let granted = Arc::new(std::sync::Mutex::new(Vec::new()));
     let seen = Arc::clone(&granted);
     tokens.set_on_granted(Arc::new(move |asked: &'static str, scope: &str| {
@@ -87,7 +106,7 @@ async fn a_refresh_asks_for_the_installed_scope_and_reports_the_grant() {
     let (token, scope) = tokens.access_token_and_scope().await.unwrap();
     assert_eq!(token, "AT-RW");
     assert_eq!(scope, "https://graph.microsoft.com/Files.ReadWrite User.Read");
-    assert_eq!(*granted.lock().unwrap(), vec![(crate::oauth::READ_WRITE_SCOPES, scope)]);
+    assert_eq!(*granted.lock().unwrap(), vec![(SCOPES.read_write, scope)]);
 }
 
 /// While a switch commits, no token can be refreshed — the refresh lock is held — and
@@ -98,11 +117,11 @@ async fn no_refresh_starts_during_a_commit_and_it_seeds_only_when_it_succeeds() 
     mock_refresh(&server, 200, rotated(), 0).await;
     let (tokens, _) = manager(&server, Arc::new(MemoryStore::with_token("RT0")));
     tokens.seed(&response("AT-OLD", 3600)).await;
-    let refused: Result<(), &str> = tokens.commit_as(&scoped("AT-NEW", "Files.ReadWrite"), crate::oauth::SCOPES, || Err("refused")).await;
+    let refused: Result<(), &str> = tokens.commit_as(&scoped("AT-NEW", "Files.ReadWrite"), SCOPES.read_only, || Err("refused")).await;
     assert!(refused.is_err());
     assert_eq!(tokens.access_token().await.unwrap(), "AT-OLD", "a failed commit caches nothing");
     let held = tokens
-        .commit_as(&scoped("AT-NEW", "Files.ReadWrite"), crate::oauth::SCOPES, || {
+        .commit_as(&scoped("AT-NEW", "Files.ReadWrite"), SCOPES.read_only, || {
             Ok::<_, ()>(tokens.refreshing.try_lock().is_err())
         })
         .await
@@ -124,7 +143,7 @@ async fn a_token_asked_for_under_another_scope_is_refreshed_down() {
         .mount(&server)
         .await;
     let (tokens, _) = manager(&server, Arc::new(MemoryStore::with_token("RT0")));
-    tokens.seed_as(&response("AT-RW", 3600), crate::oauth::READ_WRITE_SCOPES).await;
+    tokens.seed_as(&response("AT-RW", 3600), SCOPES.read_write).await;
     assert_eq!(tokens.access_token().await.unwrap(), "AT-RO");
     assert_eq!(tokens.access_token().await.unwrap(), "AT-RO", "cached from then on");
 }
@@ -174,7 +193,7 @@ fn scoped(access: &str, scope: &str) -> TokenResponse {
 fn read_write_manager(server: &MockServer, store: Arc<MemoryStore>) -> (TokenManager, StateHandle) {
     let (tokens, state) = manager(server, store);
     let oauth = tokens.oauth.lock().unwrap().clone().unwrap();
-    tokens.set_oauth(Some(oauth.with_scope(crate::oauth::READ_WRITE_SCOPES)));
+    tokens.set_oauth(Some(oauth.with_scope(SCOPES.read_write)));
     (tokens, state)
 }
 
@@ -247,9 +266,9 @@ async fn invalid_grant_signs_out() {
 async fn a_token_endpoint_that_does_not_answer_is_unreachable_and_keeps_the_session() {
     let state = StateHandle(Arc::new(std::sync::Mutex::new(AccountSnapshot { state: SignInState::SignedIn, last_error: String::new() })));
     let store = Arc::new(MemoryStore::with_token("RT0"));
-    let tokens = TokenManager::new(store.clone(), state.clone());
+    let tokens = TokenManager::new(store.clone(), state.clone(), &SCOPES);
     let nobody = Url::parse("http://127.0.0.1:9/common/oauth2/v2.0/").unwrap();
-    tokens.set_oauth(Some(OAuthClient::new(HttpClient::direct(), nobody, "cid".into())));
+    tokens.set_oauth(Some(OAuthClient::new(HttpClient::direct(), endpoints_under(nobody), "cid".into(), SCOPES.read_only)));
     assert!(matches!(tokens.access_token().await, Err(AuthError::Unreachable(_))));
     assert_eq!(store.current().as_deref(), Some("RT0"));
     assert_eq!(state.get().state, SignInState::SignedIn);
@@ -375,7 +394,7 @@ async fn the_kept_read_only_token_is_dropped_with_the_accounts_own() {
     assert_eq!(tokens.read_only_token().await.unwrap(), "AT-RO");
     assert_eq!(requests().await, 2);
     let committed = scoped("AT-RW3", "Files.ReadWrite User.Read");
-    tokens.commit_as(&committed, crate::oauth::READ_WRITE_SCOPES, || Ok::<_, ()>(())).await.unwrap();
+    tokens.commit_as(&committed, SCOPES.read_write, || Ok::<_, ()>(())).await.unwrap();
     assert_eq!(tokens.read_only_token().await.unwrap(), "AT-RO");
     assert_eq!(requests().await, 3);
 
@@ -445,7 +464,7 @@ async fn replace_client_installs_the_new_registration_only_once_its_token_is_sto
     assert!(matches!(refused, Err(SecretError::Locked)), "{refused:?}");
     assert!(undone.load(std::sync::atomic::Ordering::SeqCst), "the caller's write is taken back");
     assert_eq!(tokens.access_token().await.unwrap(), "AT-OLD");
-    assert_eq!(tokens.oauth.lock().unwrap().as_ref().unwrap().scope(), crate::oauth::SCOPES);
+    assert_eq!(tokens.oauth.lock().unwrap().as_ref().unwrap().scope(), SCOPES.read_only);
 
     store.set_locked(false);
     let refused_write: Result<(), SecretError> = tokens
@@ -469,9 +488,9 @@ async fn set_scope_keeps_the_client() {
     let server = MockServer::start().await;
     let (tokens, _) = manager(&server, Arc::new(MemoryStore::with_token("RT0")));
     tokens.set_oauth(Some(client(&server, "consumers", "cid")));
-    tokens.set_scope(crate::oauth::READ_WRITE_SCOPES);
+    tokens.set_scope(SCOPES.read_write);
     let oauth = tokens.oauth.lock().unwrap().clone().unwrap();
-    assert_eq!(oauth.scope(), crate::oauth::READ_WRITE_SCOPES);
+    assert_eq!(oauth.scope(), SCOPES.read_write);
     let pkce = crate::pkce::Pkce::from_verifier("v".into());
     assert!(oauth.authorize_url("http://localhost:1", &pkce, "s").path().starts_with("/consumers/"));
 }

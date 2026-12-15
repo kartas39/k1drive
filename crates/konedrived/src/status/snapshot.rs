@@ -214,7 +214,7 @@ pub struct TransferStatus {
     /// `LargeStreamLimit`, `RetryAfter`: the account's transfer pool, once a second while
     /// anything moves or a `Retry-After` runs. `ActiveDownloads`, `ActiveUploads` and
     /// `LargeFiles` count the files of `Transfers.Downloads` and `Uploads` instead.
-    pub(crate) throughput: konedrive_graph::pool::Throughput,
+    pub(crate) throughput: konedrive_cloud::transfer_pool::Throughput,
     /// `RetryAfterRefusal`: the full path of the file a program was first refused the
     /// content of during the `Retry-After` that runs (`status::throttle_wait`); empty when
     /// none was, and when no wait runs. Written by `ThrottleWait::tell_refusal`, taken off
@@ -356,7 +356,7 @@ impl SyncStateHandle {
 
     /// The transfer pool's throughput, told only when it changed. With a `Retry-After`
     /// that is over, the file refused during it goes: the refusal is the wait's.
-    pub(crate) fn set_throughput(&self, throughput: konedrive_graph::pool::Throughput) {
+    pub(crate) fn set_throughput(&self, throughput: konedrive_cloud::transfer_pool::Throughput) {
         self.tx.send_if_modified(|s| {
             let is_refusal_over = throughput.retry_after == 0 && !s.transfers.retry_after_refusal.is_empty();
             if is_refusal_over {

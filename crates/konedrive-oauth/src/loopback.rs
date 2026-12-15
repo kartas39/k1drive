@@ -99,8 +99,10 @@ impl LoopbackListener {
         self.port
     }
 
-    pub fn redirect_uri(&self) -> String {
-        format!("http://localhost:{}", self.port)
+    /// The redirect a sign-in names: `host`, the service's (`http://localhost` for OneDrive,
+    /// which an app registration lists), on this listener's port.
+    pub fn redirect_uri(&self, host: &str) -> String {
+        format!("{host}:{}", self.port)
     }
 
     /// Answers requests until one to `/` carries `state == expected_state` together with

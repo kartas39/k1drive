@@ -199,9 +199,9 @@ pub struct SyncService {
     ignore: local::SharedIgnore,
     /// The pause as it is shown, and the timer that ends a timed one (`pause`).
     clock: pause::PauseClock,
-    /// The account's transfer pool (`konedrive_graph::pool`): every download, upload and change of
+    /// The account's transfer pool (`konedrive_cloud::transfer_pool`): every download, upload and change of
     /// an item takes a slot of it. The drive of the wiring reports into it.
-    pool: Arc<konedrive_graph::pool::TransferPool>,
+    pool: Arc<konedrive_cloud::transfer_pool::TransferPool>,
     /// The large pinned files downloading in parts, and how many streams each has: who is
     /// due the next free large slot of `pool` (`source::parts`).
     parts: Arc<source::Share>,
@@ -237,14 +237,14 @@ impl SyncService {
         let ignore = settings::configured_ignore(&wiring.persist);
         let published = settings::folder_settings(&settings, &crate::panic::read(&ignore));
         let state = SyncStateHandle::new(SyncSnapshot { settings: published, ..SyncSnapshot::default() });
-        let pool = konedrive_graph::pool::TransferPool::new(konedrive_graph::pool::DEFAULT_CEILING);
+        let pool = konedrive_cloud::transfer_pool::TransferPool::new(konedrive_cloud::transfer_pool::DEFAULT_CEILING);
         let shown = state.clone();
         pool.set_observer(Arc::new(move |throughput| shown.set_throughput(throughput)));
         pool.set_limits(wiring.transfers.ceiling, wiring.transfers.large);
         // The drive reports into the account's pool, and into one reachability for the account's life: every sync
         // of its folder follows it (`SendingHolds::follow_reachability`).
         if let Some(cloud) = wiring.cloud.take() {
-            let drive = cloud.drive.with_pool(Arc::clone(&pool)).with_reachability(konedrive_graph::reachability::Reachability::new());
+            let drive = cloud.drive.with_pool(Arc::clone(&pool)).with_reachability(konedrive_cloud::reachability::Reachability::new());
             wiring.cloud = Some(Cloud { drive, paths: cloud.paths });
         }
         let report = Report::new(state.clone());

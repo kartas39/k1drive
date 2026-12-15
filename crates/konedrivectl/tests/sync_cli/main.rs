@@ -109,7 +109,7 @@ async fn build_harness_showing(
 async fn harness_showing(graph: &wiremock::MockServer) -> Harness {
     let drive = konedrive_graph::drive::DriveClient::new(
         url::Url::parse(&format!("{}/", graph.uri())).unwrap(),
-        std::sync::Arc::new(konedrive_graph::token::StaticToken::new("T")),
+        std::sync::Arc::new(konedrive_oauth::token::StaticToken::new("T")),
         &HttpClient::direct(),
     );
     let harness = build_harness_showing(true, Arc::new(move |_| Ok(Some(drive.clone())))).await;

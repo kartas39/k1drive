@@ -17,7 +17,7 @@
 // test: the_fate_of_a_made_item_is_by_its_row
 
 use konedrive_graph::drive::WriteError;
-use konedrive_graph::pool::Class;
+use konedrive_cloud::transfer_pool::Class;
 use konedrive_tree::{ConfirmedItem, Item, ItemVersions};
 
 use super::GraphAccess;

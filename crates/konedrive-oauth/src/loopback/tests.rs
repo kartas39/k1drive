@@ -18,7 +18,7 @@ async fn redirected(state: &'static str, target: &'static str) -> (Callback, Ans
 #[tokio::test]
 async fn returns_code_for_matching_state() {
     let listener = LoopbackListener::bind().await.unwrap();
-    assert_eq!(listener.redirect_uri(), format!("http://localhost:{}", listener.port()));
+    assert_eq!(listener.redirect_uri("http://localhost"), format!("http://localhost:{}", listener.port()));
     let (callback, answer, browser) = redirected("S1", "/?code=C1&state=S1").await;
     assert_eq!(callback, Callback::Code("C1".into()));
     answer.say("Signed in as a@example.com.");

@@ -9,7 +9,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
 use crate::mount::item_fixture::{cloud_id_of, ItemFixture, CLOUD_MTIME};
-use konedrive_graph::token::StaticToken;
+use konedrive_oauth::token::StaticToken;
 
 fn jpeg(width: u32, height: u32) -> Vec<u8> {
     let image = image::RgbImage::from_pixel(width, height, image::Rgb([200, 30, 30]));
@@ -252,7 +252,7 @@ async fn a_few_thumbnails_are_asked_for_at_once_and_none_takes_a_slot_of_the_poo
     assert_eq!(pool.held(Class::Download), 0, "a thumbnail takes no slot");
     assert_eq!(run.await.unwrap().taken, 5);
     assert_eq!(asked_count(&w).await, 5, "each was asked in its turn");
-    assert_eq!(pool.size(), konedrive_graph::pool::START, "and none made the pool grow");
+    assert_eq!(pool.size(), konedrive_cloud::transfer_pool::START, "and none made the pool grow");
 }
 
 /// While a listing is under way nothing is asked, and the run ends at once: the

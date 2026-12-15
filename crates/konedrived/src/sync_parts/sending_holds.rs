@@ -32,8 +32,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use konedrive_graph::drive::MAX_RETRY_AFTER;
-use konedrive_graph::reachability::Reachability;
+use konedrive_cloud::MAX_RETRY_AFTER;
+use konedrive_cloud::reachability::Reachability;
 
 use crate::account::state::WritesRefusal;
 
@@ -60,7 +60,7 @@ pub(crate) enum SendingHold {
     /// The cloud asked to wait, until this time.
     Throttled { until: i64 },
     /// Microsoft does not answer the account's requests
-    /// (`konedrive_graph::reachability`): nothing that can wait is tried until an answer
+    /// (`konedrive_cloud::reachability`): nothing that can wait is tried until an answer
     /// comes. The listing, which this holds not, goes on asking on its own schedule, and
     /// is asked for a cycle when this begins (`follow_reachability`).
     Unreachable,

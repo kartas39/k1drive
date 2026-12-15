@@ -328,7 +328,7 @@ impl DriveClient {
         let pieces = futures_util::stream::iter((0..len).step_by(METER_PIECE).map(move |at| {
             let end = (at + METER_PIECE).min(len);
             let piece = chunk[at..end].to_vec();
-            pool.moved(crate::pool::Direction::Up, piece.len() as u64);
+            pool.moved(konedrive_cloud::transfer_pool::Direction::Up, piece.len() as u64);
             Ok::<_, std::io::Error>(piece)
         }));
         reqwest::Body::wrap_stream(pieces)

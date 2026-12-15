@@ -20,7 +20,7 @@ use konedrived::account::state::{ReadOnlyWish, SignInState, WritesRefusal};
 use konedrived::account::{AccountFolder, AccountService, FolderAccount, HeldUnsentChanges, DRIVE_NOT_KNOWN};
 use konedrived::account::cache::AccountInfo;
 use konedrived::config::{AccountId, ConfigError, ConfigStore, DriveId, Mode, Paths};
-use konedrive_graph::secret::MemoryStore;
+use konedrive_oauth::secret::MemoryStore;
 use konedrived::account::secret::Slot;
 use konedrived::account::testing::{single_account, MemoryWallet};
 use serde_json::json;

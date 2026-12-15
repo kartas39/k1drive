@@ -506,7 +506,7 @@ async fn download_files(pool: &Arc<TransferPool>, file_count: usize) {
             left -= 1;
             let pool = Arc::clone(pool);
             running.spawn(async move {
-                let mut slot = pool.acquire(konedrive_graph::pool::Class::Download).await;
+                let mut slot = pool.acquire(konedrive_cloud::transfer_pool::Class::Download).await;
                 tokio::time::sleep(Duration::from_millis(50 + (left as u64 * 37) % 100)).await;
                 slot.succeeded();
             });
@@ -523,7 +523,7 @@ async fn download_files(pool: &Arc<TransferPool>, file_count: usize) {
 /// learns of them. With no more files than slots it stays as it started.
 #[tokio::test(start_paused = true)]
 async fn the_pool_reaches_its_ceiling_while_there_is_work_beyond_its_slots_and_not_without() {
-    use konedrive_graph::pool::{DEFAULT_CEILING, START};
+    use konedrive_cloud::transfer_pool::{DEFAULT_CEILING, START};
     let pool = TransferPool::new(DEFAULT_CEILING);
     download_files(&pool, 1329).await;
     assert_eq!(pool.size(), DEFAULT_CEILING);

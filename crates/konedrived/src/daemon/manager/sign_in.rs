@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use konedrive_dbus::account_path;
 use konedrive_dbus::sign_in::{ALREADY_ADDED, CANCELLED, FAILED, SIGNED_IN};
-use konedrive_graph::loopback::Answer;
-use konedrive_graph::oauth::OAuthClient;
+use konedrive_oauth::loopback::Answer;
+use konedrive_oauth::oauth_client::OAuthClient;
 use tokio::sync::oneshot;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath};
 use zbus::Connection;

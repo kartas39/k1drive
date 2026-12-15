@@ -11,12 +11,13 @@
 use std::time::Duration;
 
 use konedrive_dbus::ANSWER_LIMIT;
-use konedrive_graph::device_code::{DeviceAuthorization, DeviceCodeError};
+use konedrive_oauth::device_code::{DeviceAuthorization, DeviceCodeError};
 use konedrive_graph::drive::DriveClient;
-use konedrive_graph::loopback::{Answer, Callback, LoopbackError, LoopbackListener};
-use konedrive_graph::oauth::{Endpoints, OAuthClient, TokenResponse};
-use konedrive_graph::pkce::{random_token, Pkce};
-use konedrive_graph::token::StaticToken;
+use konedrive_oauth::loopback::{Answer, Callback, LoopbackError, LoopbackListener};
+use konedrive_graph::sign_in::Endpoints;
+use konedrive_oauth::oauth_client::{OAuthClient, TokenResponse};
+use konedrive_oauth::pkce::{random_token, Pkce};
+use konedrive_oauth::token::StaticToken;
 use konedrive_proxy::http_client::HttpClient;
 use tokio::sync::oneshot;
 
@@ -29,8 +30,7 @@ pub(crate) const NO_DRIVE: &str = "Microsoft Graph did not say which drive this 
 /// A client of `registration` at its tenant, asking for `scope`, for the authorization, the
 /// code exchange or a refresh.
 pub fn oauth_client(http: HttpClient, endpoints: &Endpoints, registration: &AppRegistration, scope: &'static str) -> OAuthClient {
-    let authority = endpoints.authority(registration.tenant().as_segment());
-    OAuthClient::new(http, authority, registration.client_id().to_owned()).with_scope(scope)
+    OAuthClient::new(http, endpoints.oauth_endpoints(registration.tenant().as_segment()), registration.client_id().to_owned(), scope)
 }
 
 /// An attempt that has started, in either way: what waits for its tokens.
@@ -148,7 +148,7 @@ impl BrowserAttempt {
     /// Binds the loopback listener the browser answers on. `Err` says why it cannot be.
     pub(crate) async fn bind(oauth: OAuthClient) -> Result<Self, SignInFailure> {
         let listener = LoopbackListener::bind().await.map_err(|e| SignInFailure::CannotListen { detail: e.to_string() })?;
-        let redirect_uri = listener.redirect_uri();
+        let redirect_uri = listener.redirect_uri(konedrive_graph::sign_in::REDIRECT_HOST);
         Ok(Self { oauth, listener, redirect_uri, pkce: Pkce::new(), csrf: random_token() })
     }
 

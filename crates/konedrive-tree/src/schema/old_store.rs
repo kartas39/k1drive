@@ -31,9 +31,10 @@
 //! **The migration steps**, in one transaction:
 //!
 //! - version 34 renames what said OneDrive for the cloud's side: the columns
-//!   ([`decide_column_name_of_34`]), the indexes of `items` that named it (made anew under
-//!   today's names) and the keys of `meta` of the change feed (`delta_link`,
-//!   `listing_next_link`), in a store of version 31, 32 or 33;
+//!   ([`decide_column_name_of_34`](crate::schema::old_store::decide_column_name_of_34)),
+//!   the indexes of `items` that named it (made anew under today's names) and the keys of
+//!   `meta` of the change feed (`delta_link`, `listing_next_link`), in a store of version
+//!   31, 32 or 33;
 //! - version 33 adds the columns `files_below`, `online_only_below` and `unsent_below` of
 //!   `items`, counted from the rows, and the triggers that keep them, to a store of version
 //!   31. Version 32, of development builds only, had the last two and triggers that kept

@@ -214,7 +214,7 @@ impl StateHandle {
 }
 
 /// What a failed token refresh does to the account's state.
-impl konedrive_graph::token::RefreshReport for StateHandle {
+impl konedrive_oauth::token::RefreshReport for StateHandle {
     fn failed(&self, message: &str) {
         self.update(|s| s.set_error(AccountTrouble::Token { detail: message.to_owned() }));
     }

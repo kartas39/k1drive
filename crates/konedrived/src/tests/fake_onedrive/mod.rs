@@ -24,7 +24,7 @@ use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 use konedrive_graph::drive::item::format_graph_time;
 use konedrive_graph::drive::{DriveClient, RetryPolicy};
 use konedrive_graph::quickxor::QuickXor;
-use konedrive_graph::token::StaticToken;
+use konedrive_oauth::token::StaticToken;
 
 pub(crate) use sockets::FakeSockets;
 

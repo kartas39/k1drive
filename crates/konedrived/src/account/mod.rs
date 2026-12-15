@@ -12,7 +12,7 @@
 //!    checked and stored in one step. So nothing that must answer at once waits for it:
 //!    `begin_sign_in`, the switch to read-write and the change of registration refuse what
 //!    they can before they ask for it.
-//! 2. **The token manager's refresh lock** (async, `konedrive_graph::token`): taken under
+//! 2. **The token manager's refresh lock** (async, `konedrive_oauth::token`): taken under
 //!    `session` by `forget`, `seed_as`, `commit_as` and `replace_client`, and alone by every
 //!    refresh. What a refresh calls back (`note_granted`) and what `commit_as` and
 //!    `replace_client` run under it take only the locks below, never `session`.
@@ -67,11 +67,12 @@ use crate::config::{
     AccountConfig, AccountId, AccountPaths, AppRegistration, Config, ConfigError, ConfigStore, DriveId, Mode, Origin, WriteStanding,
 };
 use konedrive_graph::drive::{DriveClient, Status};
-use konedrive_graph::loopback::Answer;
-use konedrive_graph::oauth::{grants_writes, is_read_only, scopes_for, Endpoints, OAuthClient, TokenResponse};
+use konedrive_oauth::loopback::Answer;
+use konedrive_graph::sign_in::{grants_writes, is_read_only, scopes_for, Endpoints};
+use konedrive_oauth::oauth_client::{OAuthClient, TokenResponse};
 use crate::account::secret::SecretStore;
 use crate::account::state::{AccountSnapshot, ModeNote, SignInState, StateHandle, WritesRefusal};
-use konedrive_graph::token::{AuthError, TokenManager};
+use konedrive_oauth::token::{AuthError, TokenManager};
 use konedrive_proxy::http_client::HttpClient;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -327,8 +328,8 @@ impl AccountService {
             label,
             ..AccountSnapshot::default()
         });
-        let tokens = Arc::new(TokenManager::new(secrets.clone(), state.clone()));
-        let graph = DriveClient::new(endpoints.graph.clone(), Arc::clone(&tokens) as Arc<dyn konedrive_graph::token::TokenSource>, http);
+        let tokens = Arc::new(TokenManager::new(secrets.clone(), state.clone(), &konedrive_graph::sign_in::ACCESS_SCOPES));
+        let graph = DriveClient::new(endpoints.graph.clone(), Arc::clone(&tokens) as Arc<dyn konedrive_oauth::token::TokenSource>, http);
         let cache_lock = Arc::new(std::sync::Mutex::new(()));
         let quota = Quota::new(state.clone(), Some(keep_quota(paths.account_cache.clone(), Arc::clone(&cache_lock))));
         let service = Arc::new_cyclic(|me: &Weak<Self>| Self {
@@ -415,7 +416,7 @@ impl AccountService {
     pub(crate) fn drive(&self) -> konedrive_graph::drive::DriveClient {
         konedrive_graph::drive::DriveClient::new(
             self.endpoints.graph.clone(),
-            Arc::clone(&self.tokens) as Arc<dyn konedrive_graph::token::TokenSource>,
+            Arc::clone(&self.tokens) as Arc<dyn konedrive_oauth::token::TokenSource>,
             &self.http,
         )
     }

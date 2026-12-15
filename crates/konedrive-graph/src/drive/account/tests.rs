@@ -8,7 +8,7 @@ use std::sync::Arc;
 use url::Url;
 
 use super::*;
-use crate::token::StaticToken;
+use konedrive_oauth::token::StaticToken;
 
 /// The client's own token is not the one these calls send.
 fn graph(server: &MockServer) -> DriveClient {

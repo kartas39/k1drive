@@ -4,32 +4,27 @@ use konedrive_proxy::http_client::HttpClient;
 
 use super::*;
 
+/// What a read-only account asks for, as OneDrive's does.
+const READ_ONLY: &str = "Files.Read User.Read offline_access";
+
+/// A service's endpoints under `base`, as Microsoft's are under a tenant's authority.
+fn endpoints_under(base: &str) -> OAuthEndpoints {
+    let base = Url::parse(base).unwrap();
+    OAuthEndpoints {
+        issuer: "Microsoft",
+        authorization: base.join("authorize").unwrap(),
+        token: base.join("token").unwrap(),
+        device_authorization: base.join("devicecode").unwrap(),
+    }
+}
+
 fn client() -> OAuthClient {
     OAuthClient::new(
         HttpClient::direct(),
-        Endpoints::microsoft().authority("common"),
+        endpoints_under("https://login.microsoftonline.com/common/oauth2/v2.0/"),
         "0f8fad5b-d9cb-469f-a165-70867728950e".into(),
+        READ_ONLY,
     )
-}
-
-/// Each kind of tenant signs in under its own address, and the tenant is one path segment
-/// whatever it holds.
-#[test]
-fn each_tenant_has_its_own_authority() {
-    let endpoints = Endpoints::microsoft();
-    let authority = |tenant: &str| endpoints.authority(tenant).to_string();
-    assert_eq!(authority("common"), "https://login.microsoftonline.com/common/oauth2/v2.0/");
-    assert_eq!(authority("consumers"), "https://login.microsoftonline.com/consumers/oauth2/v2.0/");
-    assert_eq!(
-        authority("72f988bf-86f1-41af-91ab-2d7cd011db47"),
-        "https://login.microsoftonline.com/72f988bf-86f1-41af-91ab-2d7cd011db47/oauth2/v2.0/"
-    );
-    assert_eq!(authority("contoso.onmicrosoft.com"), "https://login.microsoftonline.com/contoso.onmicrosoft.com/oauth2/v2.0/");
-    assert_eq!(authority("a/b?c"), "https://login.microsoftonline.com/a%2Fb%3Fc/oauth2/v2.0/");
-    let pkce = Pkce::from_verifier("verifier".into());
-    let url = OAuthClient::new(HttpClient::direct(), endpoints.authority("consumers"), "cid".into())
-        .authorize_url("http://localhost:1", &pkce, "s");
-    assert_eq!(url.as_str().split('?').next().unwrap(), "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize");
 }
 
 #[test]
@@ -51,17 +46,11 @@ fn authorize_url_carries_all_parameters() {
     assert_eq!(q["code_challenge_method"], "S256");
 }
 
-/// Each mode asks for its own scope; only read-write asks to change files.
+/// A sign-in that writes is pinned to the account it is for, named where it is known; any other
+/// sign-in offers the account picker.
 #[test]
-fn each_mode_asks_for_its_own_scope() {
+fn the_sign_in_page_is_pinned_to_an_account_or_offers_the_picker() {
     let pkce = Pkce::from_verifier("verifier".into());
-    let url = client().with_scope(scopes_for(true)).authorize_url("http://localhost:1", &pkce, "s");
-    let q: HashMap<String, String> = url.query_pairs().into_owned().collect();
-    assert_eq!(q["scope"], "Files.ReadWrite User.Read offline_access");
-    assert_eq!(scopes_for(false), "Files.Read User.Read offline_access");
-    assert!(grants_writes(scopes_for(true)) && !grants_writes(scopes_for(false)));
-    assert!(is_read_only(scopes_for(false)) && !is_read_only(scopes_for(true)));
-
     let pinned = client().pinned_authorize_url("http://localhost:1", &pkce, "s", Some("test@outlook.com"));
     let q: HashMap<String, String> = pinned.query_pairs().into_owned().collect();
     assert_eq!((q["prompt"].as_str(), q["login_hint"].as_str()), ("login", "test@outlook.com"));
@@ -74,34 +63,16 @@ fn each_mode_asks_for_its_own_scope() {
     let q: HashMap<String, String> = picker.query_pairs().into_owned().collect();
     assert_eq!(q["prompt"], "select_account");
     assert!(!q.contains_key("login_hint"));
-}
-
-/// A granted scope is read however Microsoft spells it: with the resource or without, in
-/// any case. Anything that writes is not read-only, whether or not it writes files.
-#[test]
-fn granted_scopes_are_read_by_permission() {
-    assert!(grants_writes("https://graph.microsoft.com/Files.ReadWrite https://graph.microsoft.com/User.Read"));
-    assert!(grants_writes("files.readwrite.all openid"));
-    assert!(!grants_writes("Files.Read Files.ReadWrite.AppFolder User.Read"));
-    assert!(!grants_writes(""));
-    assert!(is_read_only("https://graph.microsoft.com/Files.Read User.Read offline_access openid profile"));
-    assert!(!is_read_only("Files.Read Sites.ReadWrite.All"));
-    assert!(!is_read_only("Files.Read Sites.Manage.All"));
     let response = TokenResponse { access_token: "AT".into(), expires_in: 1, refresh_token: None, scope: None };
-    assert_eq!(response.granted(SCOPES), SCOPES, "no scope in the response is what was asked for");
+    assert_eq!(response.granted(READ_ONLY), READ_ONLY, "no scope in the response is what was asked for");
 }
 
 use serde_json::json;
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-fn mock_endpoints(server: &MockServer) -> Endpoints {
-    let base = Url::parse(&format!("{}/", server.uri())).unwrap();
-    Endpoints { login: base.clone(), graph: base }
-}
-
 fn mock_client(server: &MockServer) -> OAuthClient {
-    OAuthClient::new(HttpClient::direct(), mock_endpoints(server).authority("common"), "cid".into())
+    OAuthClient::new(HttpClient::direct(), endpoints_under(&format!("{}/common/oauth2/v2.0/", server.uri())), "cid".into(), READ_ONLY)
 }
 
 async fn mock_token(server: &MockServer, status: u16, body: serde_json::Value) {
@@ -137,22 +108,6 @@ async fn exchange_code_posts_pkce_verifier_and_parses_tokens() {
     assert_eq!(tokens.refresh_token.as_deref(), Some("RT"));
 }
 
-/// The exchange and the refresh go to the token endpoint of the client's own tenant.
-#[tokio::test]
-async fn token_requests_go_to_the_tenants_endpoint() {
-    let server = MockServer::start().await;
-    let tokens = json!({"token_type": "Bearer", "access_token": "AT", "expires_in": 3600, "refresh_token": "RT"});
-    Mock::given(method("POST"))
-        .and(path("/contoso.onmicrosoft.com/oauth2/v2.0/token"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(tokens))
-        .expect(2)
-        .mount(&server)
-        .await;
-    let client = OAuthClient::new(HttpClient::direct(), mock_endpoints(&server).authority("contoso.onmicrosoft.com"), "cid".into());
-    client.exchange_code("the-code", "the-verifier", "http://localhost:1").await.unwrap();
-    client.refresh("RT").await.unwrap();
-}
-
 #[tokio::test]
 async fn refresh_maps_invalid_grant() {
     let server = MockServer::start().await;
@@ -179,6 +134,6 @@ async fn server_errors_are_transient() {
 
 #[tokio::test]
 async fn a_token_endpoint_that_does_not_answer_is_unreachable() {
-    let client = OAuthClient::new(HttpClient::direct(), Url::parse("http://127.0.0.1:9/common/oauth2/v2.0/").unwrap(), "cid".into());
+    let client = OAuthClient::new(HttpClient::direct(), endpoints_under("http://127.0.0.1:9/common/oauth2/v2.0/"), "cid".into(), READ_ONLY);
     assert!(matches!(client.refresh("RT").await, Err(OAuthError::Unreachable(message)) if message.starts_with("cannot reach Microsoft")));
 }

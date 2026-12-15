@@ -99,7 +99,7 @@ use std::time::Duration;
 
 use konedrive_dbus::TransferOutcome;
 use konedrive_graph::drive::DriveQuota;
-use konedrive_graph::pool::TransferPool;
+use konedrive_cloud::transfer_pool::TransferPool;
 use konedrive_tree::{FolderStep, FullListingCause, LocalItemId, PlanFault, Reason, Store, SyncPlan, SyncStep, WaitReason};
 use tokio_util::sync::CancellationToken;
 

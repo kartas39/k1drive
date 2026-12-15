@@ -117,7 +117,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use konedrive_graph::drive::{DriveError, ItemChange, WriteError};
-use konedrive_graph::pool::Class;
+use konedrive_cloud::transfer_pool::Class;
 use konedrive_tree::{ActivityKind, ConfirmedItem, ItemPlace, ItemVersions, LocalItemId, CloudItemReference, CloudStep, RecordedRequest, RequestRecord, StepCommitOutcome, Store, TemporaryName, TreeError, TreeStore};
 
 use crate::mount::{ItemContentFiles, LocalContentFile};

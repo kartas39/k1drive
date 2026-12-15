@@ -14,6 +14,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use konedrive_cloud::MAX_RETRY_AFTER;
 use reqwest::header;
 use serde_json::{json, Map, Value};
 
@@ -21,10 +22,6 @@ use super::error::{classify, graph_error, Detail, Kind, Status};
 use super::item::{days_from_civil, format_graph_time};
 use super::send::{Auth, Bound, Throttle};
 use super::{DriveClient, DriveError, DriveItem, API_TIMEOUT};
-
-/// The longest wait a `Retry-After` is taken at: a sanity bound against a
-/// garbled or hostile header, not a policy (`docs/design/writes.md` §6.2).
-pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(3600);
 
 /// What a write can come back with, typed by what the step does next
 /// (`docs/design/writes.md` §4.6's table of answers).

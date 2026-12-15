@@ -1,9 +1,9 @@
-//! Whether Microsoft answers the account's requests ([`Reachability`]), for whoever holds
+//! Whether the service answers the account's requests ([`Reachability`]), for whoever holds
 //! back what can wait while nothing answers.
 //!
 //! **State owned:** whether the account's requests go unanswered now, and when the last
-//! answer came. Changed by [`DriveClient`](crate::drive::DriveClient)'s one way out
-//! (`drive::send`) alone, at the end of each try of a request: an answer of any status —
+//! answer came. Changed by the implementation's one way out (OneDrive's `DriveClient`,
+//! `drive::send`) alone, at the end of each try of a request: an answer of any status —
 //! a `500` is an answer — or none, the request could not be sent or nothing came back (no
 //! network, a name that does not resolve, a connection refused or timed out). The access
 //! token a request is sent with is part of the try: a token endpoint that does not answer
@@ -27,10 +27,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-/// What is told of every change: whether Microsoft is unreachable now.
+/// What is told of every change: whether the service is unreachable now.
 pub type ReachObserver = Arc<dyn Fn(bool) + Send + Sync>;
 
-/// How one try of a request ended, for what it says of whether Microsoft answers.
+/// How one try of a request ended, for what it says of whether the service answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RequestEnd {
     /// An answer came, whatever its status.
@@ -47,7 +47,7 @@ struct Reach {
     answered_at: Option<Instant>,
 }
 
-/// What `reach` becomes when a try ends as `end` at `now`: an answer makes Microsoft
+/// What `reach` becomes when a try ends as `end` at `now`: an answer makes the service
 /// reachable; a try with no answer makes it unreachable, unless an answer came after the
 /// try began. Pure.
 fn decide_reach(reach: Reach, end: RequestEnd, now: Instant) -> Reach {
@@ -58,7 +58,7 @@ fn decide_reach(reach: Reach, end: RequestEnd, now: Instant) -> Reach {
     }
 }
 
-/// Whether Microsoft answers one account's requests.
+/// Whether the service answers one account's requests.
 #[derive(Default)]
 pub struct Reachability {
     inner: Mutex<(Reach, Option<ReachObserver>)>,

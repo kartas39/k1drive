@@ -80,7 +80,7 @@ use std::ffi::OsString;
 use std::sync::Arc;
 
 use konedrive_graph::drive::{ChunkOutcome, DriveError, UploadTarget, WriteError};
-use konedrive_graph::pool::{Class, Size, Slot};
+use konedrive_cloud::transfer_pool::{Class, Size, Slot};
 use konedrive_graph::quickxor::QuickXor;
 use konedrive_tree::{
     ConfirmedItem, ContentVersion, ItemMemory, ItemPlace, ItemVersions, MismatchedItem, MismatchedItemStanding, CloudItemReference, OwnUploadContent, RecordedRequest, RequestRecord, TreeError, UploadSession,
@@ -857,7 +857,7 @@ impl ContentUpload {
 }
 
 /// How files are cut (provisional numbers; the tests make them small). How many
-/// run at once is the account's transfer pool's (`konedrive_graph::pool`).
+/// run at once is the account's transfer pool's (`konedrive_cloud::transfer_pool`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Limits {
     /// The fragment a file goes up in, a multiple of 320 KiB: a file up to
