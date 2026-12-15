@@ -238,9 +238,10 @@ if [ "${1-}" = --uninstall ]; then
 fi
 
 # Files under ~/.local take precedence over the packages', so the two are never used together.
+# The package konedrived, which the others need, holds /usr/bin/konedrived.
 if [ -e /usr/bin/konedrived ]; then
     tell "KOneDrive is installed from packages" \
-        "Use it from the launcher, or remove the packages before you run the AppImage."
+        "Use it from the launcher, or remove the package konedrived, which takes the others with it, before you run the AppImage."
     exit 1
 fi
 

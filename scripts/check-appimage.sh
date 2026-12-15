@@ -12,7 +12,8 @@
 # are installed and checked; Debian 12 checks the AppImage without it. In order, and the first
 # failure stops it:
 #
-#   1. with /usr/bin/konedrived there, as the packages have it, it installs nothing;
+#   1. with /usr/bin/konedrived there, as the package konedrived has it, it installs nothing, and
+#      the refusal names that package;
 #   2. in a home whose path has characters an Exec= line quotes, the launcher entry starts the
 #      installed window all the same;
 #   3. it waits while another run holds the lock, then installs the programs, the unit, the D-Bus
@@ -173,6 +174,10 @@ if run --background; then
 fi
 rm /usr/bin/konedrived
 cat "$log"
+if ! grep -q 'remove the package konedrived' "$log"; then
+    echo "the refusal does not name the package konedrived" >&2
+    exit 1
+fi
 left=$(find "$home" -mindepth 1 ! -path "$log")
 [ -z "$left" ] || { echo "it left files in $home: $left" >&2; exit 1; }
 

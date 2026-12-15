@@ -78,7 +78,9 @@ sudo apt update
 sudo apt install konedrive konedrive-kde
 ```
 
-Without Dolphin, and on Debian 12, install `konedrive` alone.
+Without Dolphin, and on Debian 12, install `konedrive` alone. On a server, or another machine
+without a desktop, install `konedrived` alone, the service and `konedrivectl`: see
+[Without a desktop](docs/user-guide.md#without-a-desktop).
 
 On Arch Linux, Fedora Silverblue and Kinoite, Bazzite, SteamOS and other distributions with glibc
 2.36 or newer, KOneDrive installs for your user from an AppImage, with no root: download

@@ -1,11 +1,12 @@
 # Releasing
 
 A release is a pushed tag `vX.Y.Z` on `main`. The release workflow (`.github/workflows/release.yml`)
-checks the tag, builds both packages as `.deb` and RPM on x86_64 and aarch64, and builds the
+checks the tag, builds the three packages as `.deb` and RPM on x86_64 and aarch64, and builds the
 package repository with them, signed. It makes an AppImage of each architecture of the same
-programs, and checks it in clean containers. It installs the packages from the repository in a
-clean container of every supported release, publishes them and the AppImages on GitHub Releases,
-and then deploys the repository to GitHub Pages. It runs no tests: the pull requests ran them
+programs, and checks it in clean containers. It installs the packages from the repository in a clean
+container of every supported release, and upgrades to them from the release before for apt, dnf and
+zypper. It publishes them and the AppImages on GitHub Releases, and then deploys the repository to
+GitHub Pages. It runs no tests: the pull requests ran them
 ([developing.md](developing.md#tests)). How the packages are built:
 [design/packaging.md](design/packaging.md) §2; the package repository: §6 there.
 
