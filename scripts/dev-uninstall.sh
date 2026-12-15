@@ -24,20 +24,22 @@ remove() {
 }
 
 # Disabled first, while its unit file is there to say what to disable (in case
-# it was enabled by hand; dev-install.sh does not), and stopped only once its
-# program is gone, so that nothing can start it again in between.
+# it was enabled by hand; dev-install.sh does not). No call starts it again once
+# the bus has forgotten its activation file; then it is stopped while its
+# program is there, which the unit's ExecStopPost runs, and only then are the
+# other files removed.
 systemctl --user disable konedrived.service 2>/dev/null || true
+remove "$data_home/dbus-1/services/org.konedrive.Daemon.service"
+busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig >/dev/null || true
+systemctl --user stop konedrived.service 2>/dev/null || true
 
 remove "$prefix/bin/konedrived"
 remove "$prefix/bin/konedrivectl"
 remove "$prefix/bin/konedrive"
 remove "$config_home/systemd/user/konedrived.service"
-remove "$data_home/dbus-1/services/org.konedrive.Daemon.service"
 remove "$data_home/applications/org.konedrive.KOneDrive.desktop"
 
-systemctl --user stop konedrived.service 2>/dev/null || true
 systemctl --user daemon-reload || true
-busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig >/dev/null || true
 
 # Not dev-install.sh's, so only pointed out: the Dolphin plugins installed for
 # this user by hand (docs/developing.md, "The Dolphin plugins"), which would be loaded
