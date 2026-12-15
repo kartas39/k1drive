@@ -29,7 +29,7 @@ says "not documented"; it is measured with that service's piece, never assumed.
 | Content hash | QuickXorHash | `md5Checksum`, `sha1Checksum`, `sha256Checksum` | `content_hash`: SHA-256 of 4 MiB blocks | `sha1` |
 | Tag of the content | cTag | `headRevisionId` (binary files) | `rev` | the file version's id |
 | Tag of the whole item | eTag | `version`, rising with every change | none | etag |
-| Items with no content | OneNote notebooks (`package`) | Docs, Sheets, Slides: exported, at most 10 MB | Paper (`is_downloadable` false): exported | none documented: Box Notes download as files |
+| Items with no content | OneNote notebooks (`package`) | Docs, Sheets, Slides: exported, at most 10 MB | Paper (`is_downloadable` false): exported | none documented; Box Notes are not excepted from download |
 | Byte ranges | yes | yes (`alt=media`) | not in the reference | yes |
 | Resumable upload | upload session; a new file's session holds its name ([F172](../limitations/F172.md)) | resumable session, one week; holding not documented | upload session, 48 hours; holding not documented | chunked, from 20 MB, 7 days; `409 name_temporarily_reserved` exists |
 | Told of changes | notification socket | `changes.watch`: only to an HTTPS address with a valid certificate | `list_folder/longpoll` | long poll at `OPTIONS /events`' server |
@@ -40,9 +40,9 @@ Not documented, and measured with that service's piece:
 
 - Google Drive: whether names differ by case, by how much `version` rises for one change, whether
   a resumable session holds anything, and what a page token too old answers.
-- Dropbox: the error a stale `rev` gets (the types say `path/conflict/file`; no text ties them), byte
-  ranges (a Dropbox moderator says `files/download` takes `Range`: a lead), whether a session holds
-  its path.
+- Dropbox: the error a stale `rev` gets (the types say `path/conflict/file`; no text ties them),
+  byte ranges (a Dropbox moderator says `files/download` takes `Range`: a lead), whether a session
+  holds its path.
 - Box: the order of a user's events, what a stream position too old answers, whether a chunked
   session holds its name.
 
@@ -62,8 +62,9 @@ source files call `konedrive_graph` (359 when the issue was filed).
 
 Everything a person sees and every rule of the sync is common: the mount and the backing
 directory, the store, the sync plan and its steps, pins, free-up, the transfer pool, the holds,
-status, the D-Bus API, the window, `konedrivectl` and Dolphin. They speak of "the cloud" where they
-say "OneDrive" today (§5.1): the cloud version, a cloud step, a cloud item.
+status, the D-Bus API, the window, `konedrivectl` and Dolphin. The code of the store, the plan and
+the daemon speaks of "the cloud" where it says "OneDrive" today (§5.1): the cloud version, a cloud
+step, a cloud item. What a person reads, and the bus's words, keep saying OneDrive (§9).
 
 ### 2.2 What moves behind the interface
 
@@ -71,11 +72,11 @@ say "OneDrive" today (§5.1): the cloud version, a cloud step, a cloud item.
   and error code means (`graph_refusal` and the error kinds of `konedrive-graph`).
 - How a write is guarded: the choice between eTag and cTag (`decide_guard`,
   `decide_content_guard`).
-- The listing's reading of an item: what is a file, a directory, the root, a removal, and what the
-  folder cannot show (`listing/classify.rs`).
+- The listing's reading of an item: what is a file, a directory, the root, a removal, and which of
+  the service's items the folder cannot show (`listing/classify.rs`).
 - Downloads' addresses and their cache (`content_source/graph_source.rs`).
 - QuickXorHash, the notification socket, Microsoft's sign-in values (authorities, tenants,
-  scopes, what a granted scope says), `GET /me` and `GET /me/drive`, quota and its words.
+  scopes, what a granted scope says), `GET /me` and `GET /me/drive`.
 
 ### 2.3 The crates after the change
 
@@ -100,13 +101,15 @@ flowchart TB
 
 | Crate | Holds | Change |
 |---|---|---|
-| `konedrive-cloud` | the interface `CloudDrive`, its types, `CloudError`, `CloudCapabilities`, `ContentHash`; the account's `TransferPool` and `Reachability`, which every implementation reports into. No network. | new; pool and reachability move in from `konedrive-graph` |
+| `konedrive-cloud` | the interface `CloudDrive`, its types, `CloudError`, `CloudCapabilities`, `ContentHash`, an item's `Placement`; the account's `TransferPool` and `Reachability`, which every implementation reports into. No network. | new; pool and reachability move in from `konedrive-graph` |
 | `konedrive-oauth` | OAuth 2.0 for any service: PKCE, the loopback listener, the token endpoint, device codes (RFC 8628), the refresh-token manager, the secret store | moves out of `konedrive-graph`, without Microsoft's values |
 | `konedrive-onedrive` | `OneDrive`, the implementation; Graph's client; QuickXorHash; the notification socket; Microsoft's sign-in values | `konedrive-graph` renamed, with what §2.2 moves in from the daemon |
 | `konedrive-tree` | the store and the sync plan, in neutral words | takes its item identity, tags and hash from `konedrive-cloud` |
 | `konedrived` | everything else, over `Arc<dyn CloudDrive>`; `CloudService` (§7) | 80 files lose `konedrive_graph` |
 
-Each later service is a crate of its own beside `konedrive-onedrive`.
+Each later service is a crate of its own beside `konedrive-onedrive`. The tests that reach OneDrive
+itself (`tests/write-account`, `tests/fuse-probe`, `konedrivectl`'s) take Graph's client from
+`konedrive-onedrive`, as they take it from `konedrive-graph` now.
 
 ## 3. The interface
 
@@ -180,7 +183,7 @@ pub trait CloudDrive: Send + Sync {
 | `CloudContent` | size, time, `Option<ContentHash>`, `Option<ContentTag>`, MIME type |
 | `ItemTag` | the service's tag of the whole item, which any change of it moves: OneDrive's eTag |
 | `ContentTag` | the service's tag of the content alone: OneDrive's cTag |
-| `ContentHash` | a `HashKind` and its value |
+| `ContentHash` | a hash's text, of the drive's one `HashKind` (§4) |
 | `ContentHasher` | takes bytes in order, or at offsets where its kind allows, and gives a `ContentHash` |
 | `NameRefusal` | why the service refuses a name: today's `Reason`s `name-characters`, `name-spaces`, `name-reserved`, `name-not-utf8` |
 | `CloudChange` | one entry of the feed: `Root(state)`, `Present(state)` or `Removed(id)` |
@@ -188,7 +191,7 @@ pub trait CloudDrive: Send + Sync {
 | `ChangeCursor` | the service's own token, kept as text: Graph's link, Google's page token, Dropbox's cursor, Box's stream position |
 | `ChangePage` | the changes, and `NextPage(cursor)` or `UpToDate(cursor)` |
 | `ContentRead` | where the bytes start, the content they are of (`CloudContent`, or none where the answer does not say), the stream |
-| `WritePrecondition` | the `ItemTag` and `ContentTag` a step was planned from: what the item must still be |
+| `WritePrecondition` | what the item must still be, as the step's row knows it: its `ItemTag`, and the `ContentTag` of its cloud version and of its synced version |
 | `UploadTarget` | `NewFile { parent, name }`, or `Existing { item, precondition }` |
 | `UploadSession` | the session's address, as text, and when it expires |
 | `UploadPartAnswer` | `More { next_offset }`, or `Done(CloudItemState)` |
@@ -197,11 +200,11 @@ pub trait CloudDrive: Send + Sync {
 | `Quota` | total, used, remaining, and `QuotaState` (`normal`, `nearing`, `critical`, `exceeded`) |
 | `PushChannel` | `wait_for_change()`: answers when the service says the drive changed, or ends |
 
-The placement is decided by the implementation, as the listing decides it now, because only the
-service knows its items the folder cannot show (OneDrive's Personal Vault, shared items, OneNote
-notebooks). The rules that are the folder's (a name too long, a reserved name) are asked by the
-implementation of the common function they already are
-(`konedrive_fs::directory_entry_name::check_directory_entry_name`).
+The implementation decides which of the service's items the folder cannot show, because only it
+knows them (OneDrive's Personal Vault, shared items, OneNote notebooks): `Placement` and
+`SkipReason` move to `konedrive-cloud` with `CloudItemState`. The folder's own rules, a name too
+long and a reserved name (`konedrive_fs::directory_entry_name`), stay common: the listing applies
+them to every item the implementation places, after the service's reasons, as `classify` does now.
 
 ### 3.3 Sign-in and token refresh
 
@@ -237,10 +240,11 @@ Google Drive, from Google's own pages (read 2026-12-15):
 
 - The scope that reaches every file, `https://www.googleapis.com/auth/drive`, is restricted, as are
   `drive.readonly` and `drive.metadata.readonly`; `drive.file`, which reaches only the files this
-  app made or was given, is not. An app for everyone with a restricted scope needs Google's verification, with "an
-  annual security assessment from an independent, third-party assessor". It is not needed "if you
-  are the only user of your app or if your app is used by only a few users, all of whom are known
-  personally to you". So each person makes an app of their own, as DriveCraft asks.
+  app made or was given, is not. An app for everyone with a restricted scope needs Google's
+  verification, with "an annual security assessment from an independent, third-party assessor".
+  It is not needed "if you are the only user of your app or if your app is used by only a few
+  users, all of whom are known personally to you". So each person makes an app of their own, as
+  DriveCraft asks.
 - An app left in "Testing" "is issued a refresh token expiring in 7 days" for any Drive scope, so
   the person's app is published; Google then shows "unverified app" at sign-in, which they accept.
 - The OAuth client is of type "Desktop app". Its secret is issued with the client ID; Google says
@@ -254,25 +258,25 @@ Google Drive, from Google's own pages (read 2026-12-15):
 ### 3.4 The errors
 
 `CloudError` says what the daemon does next, as `WriteError` does now. Every implementation maps
-its answers onto it; the daemon never reads a status.
+its answers onto it; the daemon never reads a status. The third column is what today's code does
+(`onedrive_steps/graph_refusal.rs`, `listing/listing_cycle/listing_start.rs`), unchanged; what
+follows a refusal, tries and waits, stays `sync_plan_task::step_settlement`'s.
 
-| Case | OneDrive's answer | The daemon |
+| Case | OneDrive's answer | What the step does |
 |---|---|---|
-| `SignedOut` | the token cannot be refreshed | sends nothing until sign-in |
-| `Throttled { retry_after }` | `429`, `503` | the whole account waits, at least `retry_after` |
-| `ItemChanged` | `412` | re-reads the item and decides; never retries unguarded |
-| `NameTaken` | `409`, `nameAlreadyExists` | name holders where an upload may hold the name (§4), else re-reads |
-| `NotFound` | `404` | re-reads; a removal is done |
-| `UploadSessionEnded` | the session's address takes no more | reads the item, takes it if it holds this content, else a new session |
-| `NoSpace` | `507`, `quotaLimitReached` | `CloudSpace`: holds uploads, reads the quota |
-| `Locked` | `423` | tries again later |
-| `Forbidden` | `403` | a refusal, until the item or the account changes |
-| `TooLarge` | `413` | a refusal for good |
-| `Refused(detail)` | `400` | a refusal, with the service's message |
-| `ChangeFeedExpired` | `410` with a resync code, to delta | a full listing |
-| `Unsupported` | — | the optional operation is not offered |
-| `Transient(detail)` | another `5xx`, the network, an answer that cannot be read | tries again later; after a write, reads first what became of it ([writes.md](writes.md) §4) |
-| `Failed(detail)` | anything else | the step fails |
+| `SignedOut` | the token cannot be refreshed | settled at once |
+| `Throttled { retry_after }` | `429`, `503` | settled at once; the account waits |
+| `ItemChanged` | `412` | asks once whether its own earlier request went through (`lost_answers`), else `ItemChanged` |
+| `NameTaken` | `409`, `nameAlreadyExists` | asks who holds the name (`name_holders`, §4) |
+| `NotFound` | `404` | read as the item or the directory the request named |
+| `UploadSessionEnded` | the session's address takes no more | asks whether the content is there |
+| `NoSpace` | `507`, `quotaLimitReached` | the quota is read (`CloudSpace`) |
+| `Locked`, `Forbidden`, `TooLarge` | `423`, `403`, `413` | settled at once |
+| `Refused(detail)` | `400` | settled at once, for good, with the service's message |
+| `ChangeFeedExpired` | `410` with either resync code | a full listing |
+| `Unsupported` | — | the optional operation is left out |
+| `Transient(detail)` | the network, a timeout (`408`), a `5xx` but `503`, an answer that cannot be read | a write reads once what became of it (`lost_answers`); a read fails, and is tried again |
+| `Failed(detail)` | another `4xx`: refused, for certain changing nothing | a write is tried again later; a page cursor kept from a stopped full listing begins a full listing |
 
 An expired download address is no case: the OneDrive implementation asks a new one itself.
 
@@ -281,14 +285,14 @@ caller compares `ContentRead`'s content with the one it asked for, as the downlo
 
 ## 4. The capabilities
 
-`CloudCapabilities` is what a service declares, as typed cases. A case is in the code once a
-service has it (§12).
+`CloudCapabilities` is what a service declares, as typed cases. Which cases this piece builds is
+§12's question.
 
 | Capability | Cases | OneDrive | Read by |
 |---|---|---|---|
 | `NameRule`: how names of one directory are told apart | `Unique(NameFold)`: one item per name as `NameFold` folds it; `NotUnique` (Google Drive) | `Unique(LowerCaseComposed)` | the store's folded names; the plan's name contest, conflict copy name, merge of two new items, and the second holder of a name (`cloud_name_holders`) |
-| `HashKind` | `QuickXor` (OneDrive), `Sha1` (Box), one of Google Drive's three, `DropboxContentHash` (Dropbox) | `QuickXor` | the plan's content comparison: hashes of two kinds are not known to be one; `HashLocalContent`'s hasher; the download's check; the download in parts, which needs a hash taken at offsets (QuickXorHash, Dropbox's at 4 MiB parts) |
-| `UnfinishedUpload` | `HoldsItsName` (OneDrive), `HoldsNothing` | `HoldsItsName` | the step runner on `NameTaken`: only a name an upload may hold goes to `NameHolders` |
+| `HashKind` | `QuickXor` (OneDrive), `Sha1` (Box), one of Google Drive's three, `DropboxContentHash` (Dropbox) | `QuickXor` | `HashLocalContent`'s hasher; the download's check; the download in parts, which needs a hash taken at offsets (QuickXorHash, Dropbox's at 4 MiB parts). An implementation gives hashes of its kind only, none of another |
+| `UnfinishedUpload` | `HoldsItsName` (OneDrive), `HoldsNothing` | `HoldsItsName` | `name_holders` on `NameTaken`: whether the holder may be the empty file of an upload session (this folder's is removed, another's waited for). Taking the step's own earlier upload, and a holder that is another item, are every service's |
 | `PushChannel` | `Offered` (OneDrive's socket, Dropbox's and Box's long poll), `NotOffered` (Google Drive) | `Offered` | the listing poller: a cycle every 5 minutes while a channel is up, else every minute |
 | `ByteRanges` | `Served`, `NotServed` | `Served` | the mount's read of a file not on disk (ranges, else the whole download at the first read); the download in parts |
 | `CaseOnlyRename` | `Direct`, `ThroughTemporaryName` (Dropbox) | `Direct` | the plan's `SendMove` of a name that differs only by case |
@@ -299,9 +303,9 @@ Three differences between the services are no capability of the common code, on 
   implementation enforces it in the request where the service can (OneDrive, Box; Dropbox's
   content and a file's removal), and by reading the item just before the write where it cannot
   (Google Drive; Dropbox's move). No decision of the plan differs: it plans from versions, and every
-  commit is conditional on the rows ([sync.md](sync.md) §7). What differs is a moment in which
-  another client's change can be overwritten; it is a limit of that service, written with its piece
-  (§6.3).
+  commit writes only if the rows still hold them (`item_store/step_commit.rs`). What differs is a
+  moment in which another client's change can be overwritten; it is a limit of that service,
+  written with its piece (§6.3).
 - **Documents with no content.** The implementation gives them as items the folder cannot show,
   as OneDrive's OneNote notebooks are now: the plan reads their placement (`FolderVisibility`).
   Showing them is a decision of the Google Drive piece (§6.4).
@@ -309,7 +313,8 @@ Three differences between the services are no capability of the common code, on 
   interface gives states only.
 
 The access mode is not a capability: a read-only account asks for the service's read-only scope
-at every refresh, as now ([writes.md](writes.md) §2.1). Each service's piece checks that it has one.
+at every refresh, as now (`account/mod.rs`, `scopes_for`). Each service's piece checks that it has
+one.
 
 ## 5. The data model
 
@@ -339,13 +344,16 @@ conflicts, the step memory, the records of name changes and of requests.
 
 - **Renamed** (`ALTER TABLE … RENAME COLUMN`; SQLite rewrites the indexes, triggers and checks
   that name them): `items`' `onedrive_*` columns to `cloud_*`, `onedrive_etag` to
-  `cloud_item_tag`; every content's `*_ctag` to `*_content_tag` (in `items`, `step_memory` and
-  `own_upload_contents`); `step_memory`'s `mismatched_etag` to `mismatched_item_tag`.
+  `cloud_item_tag`; every content's cTag column to its content tag (`*_ctag` to `*_content_tag`
+  in `items`, `step_memory`, `own_upload_contents` and `thumbnail_marks`, `ctag` to `content_tag`
+  in `place_change_records`); `step_memory`'s `mismatched_etag` to `mismatched_item_tag`.
 - **Made anew**: the four indexes whose names say `onedrive` (`items_onedrive_item`,
   `items_onedrive_place`, `items_onedrive_folded_place`, `items_changed_in_onedrive`), as `cloud`.
-- **Added**: `*_hash_kind` beside every content's hash, `quickxor` where a hash is; a check that
-  the two are there together.
 - **`meta`**: `delta_link` and `listing_next_link` are kept under their new keys.
+
+No column is added for the hash's kind: a store holds the hashes of its service's one `HashKind`,
+and a change of an implementation's kind is a new schema version, as a change of the folded-name
+rule is (`folded_name.rs`).
 
 The renames are more than an addition and lose nothing; they were chosen (2026-12-15) over
 keeping OneDrive's column names under neutral code, so the store says what it holds for every
@@ -377,10 +385,8 @@ bus words of §9.
 | `read_changes` | delta | `changes.list`; a full listing walks the files after `getStartPageToken` | `list_folder`, `continue` | events made into states (§6.1) |
 | `read_content` | download URL, `Range` | `alt=media`, `Range` | `files/download` | `/files/{id}/content`, `range` |
 | a precondition | `If-Match` | read just before (§6.3) | `update(rev)`, `parent_rev`; a move read just before | `If-Match` |
-| a new item | `conflictBehavior: fail` | made with an id asked for first (`generateIds`), so a retry gets `409` | `mode: add`, no `autorename` | `409` on a taken name |
+| a new item | `conflictBehavior: fail` | made with an id asked for first (`generateIds`), §6.3 | `mode: add`, no `autorename` | `409` on a taken name |
 | `open_upload` | upload session | resumable session | upload session | chunked session from 20 MB, else one request |
-| `ContentTag`, `ItemTag` | cTag, eTag | `headRevisionId`, `version` | `rev`, none | file version id, etag |
-| `PushChannel` | socket | none | long poll | long poll |
 
 ### 6.1 Box: events into item states
 
@@ -416,7 +422,8 @@ precondition's. A change made by another client between that read and the write 
 How large `version` grows for one change is not documented, so the piece measures whether the
 answer of the write can say that another change came between; until it does, the moment is a
 limit written in `docs/limitations/`. A new file is made with an id asked for first, so a lost
-answer is settled by reading that id, and a retry cannot make a second file.
+answer is settled by reading that id; what a second create with the same id answers is measured
+with the piece.
 
 ### 6.4 Documents with no content
 
@@ -440,15 +447,17 @@ cloud places, finds the id at that path, and drops a removal whose id the same p
 - **`CloudService` is an enum** (`konedrived`'s `cloud_service`): the services built into the
   program, `OneDrive` today. It is what `config.toml` names and what the window offers to add; it
   gives the `SignInRule` and the sign-in's values, signs in before any drive exists, and makes the
-  account's `CloudDrive`. A closed set, so
-  every place that must answer a new service is a `match` the compiler names.
+  account's `CloudDrive`. A closed set, so every place that must answer a new service is a `match`
+  the compiler names.
 
 ## 8. Accounts
 
 ### 8.1 The service of an account
 
-- **`config.toml`**: `service` in the account's section. Absent reads as `onedrive`, so today's files
-  need nothing; it is written for every account from the next write on.
+- **`config.toml`**: `service` in the account's section. Absent reads as `onedrive`, so today's
+  files need nothing; it is written for every account from the next write on. `[accounts.root]`'s
+  `source` stays what the folder shows (`onedrive`); a folder whose source is not its account's
+  service is never brought up, as a folder of a source the program does not know is not now.
 - **The bus**: `Account.Service` comes with the second service. Until then every account is
   OneDrive and no client has anything to do with it; `Folder.Source` keeps saying `onedrive`.
 - **Adding an account**: `Accounts.SignIn(client_id, tenant, mode)` and `Account.SetAppRegistration`
@@ -472,9 +481,9 @@ listed, not changed.
   unit, the packages.
 - **The bus contract**: no interface or member name says OneDrive. The words do:
   `Folder.Source` and `config.toml`'s `source` (`onedrive`); `Transfers`' end reason
-  `changed-in-onedrive`; `ActivityLog`'s `name-taken-in-onedrive`; `UploadQueue`'s reason
-  `parent-not-in-onedrive`; `Folder.Skipped`'s `personal-vault`, `shared`, `onenote`;
-  `Account.QuotaState`'s words are Graph's. The comments of `dbus/*.xml` say OneDrive about 60
+  `changed-in-onedrive`; `ActivityLog`'s `name-taken-in-onedrive`; the reason
+  `parent-not-in-onedrive` (`konedrive-reason`); `Folder.Skipped`'s `personal-vault`, `shared`,
+  `onenote`; `Account.QuotaState`'s words are Graph's. The comments of `dbus/*.xml` say OneDrive 77
   times.
 - **Microsoft's shape on the bus**: `Accounts.SignIn` and `…WithDeviceCode` (client ID, tenant),
   `Account.SetAppRegistration…` and its properties, `TokenExport` (a Graph token).
@@ -488,6 +497,10 @@ listed, not changed.
 - **`konedrivectl`**: its own sentences, such as "OneDrive has an item of this name that cannot be
   shown on this computer".
 - **The documents**: README, the user guide, `docs/limitations/`.
+
+One thing changes for whoever reads the journal: the log target `konedrive_graph` becomes
+`konedrive_onedrive`, with `konedrive_cloud` and `konedrive_oauth` beside it; the `RUST_LOG` line
+of the user guide and of `developing.md` follows.
 
 ## 10. Tests
 
@@ -547,7 +560,9 @@ implementation, the daemon's 80 files, the migration, the fake and the tests. In
   content tag), this document in "Read next", the store's table.
 - `sync.md`: "OneDrive version" becomes "cloud version"; §5's listing reads `CloudDrive`; §6.5 says
   names follow the service's `NameRule`.
-- `writes.md`: §4's table keeps OneDrive's requests as the OneDrive implementation's, and says that a
-  step sends a `WritePrecondition`.
+- `writes.md`: §4's requests are the OneDrive implementation's, and a step sends a
+  `WritePrecondition`; §4.6's table reads by `CloudError` case, with OneDrive's statuses beside
+  them.
 - `mount.md`: §5's download reads `CloudDrive::read_content`; QuickXorHash is the OneDrive kind.
 - `accounts.md`: `service` in `config.toml`; sign-in through `CloudService` and `konedrive-oauth`.
+- `docs/user-guide.md`, `docs/developing.md`: the `RUST_LOG` line (§9).
