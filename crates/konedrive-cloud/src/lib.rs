@@ -44,7 +44,7 @@ pub use cloud_item::{CloudContent, CloudItemId, CloudItemKind, CloudItemReferenc
 pub use content_read::{ByteRange, ContentHasher, ContentRead};
 pub use drive_account::{CloudIdentity, Quota, QuotaState};
 pub use item_extras::{FileRevision, PushChannel, PushHeard, RevisionId, Thumbnail, ThumbnailSize};
-pub use item_write::{ItemMove, UploadPartAnswer, UploadProgress, UploadSession, UploadTarget, WriteKind, WritePrecondition};
+pub use item_write::{ItemMove, UploadPartAnswer, UploadProgress, UploadSession, UploadTarget, WriteGuard, WriteKind, WritePrecondition};
 pub use name_refusal::NameRefusal;
 
 /// `mutex`, locked; also after a holder of it panicked. What is done under a lock of this

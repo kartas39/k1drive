@@ -217,7 +217,7 @@ pub(super) async fn hash_content(file: &Arc<LocalContentFile>, hasher: Box<dyn C
 
 /// The session the cloud is asked about, of the session the step memory keeps.
 fn to_cloud_session(session: &UploadSession) -> konedrive_cloud::UploadSession {
-    konedrive_cloud::UploadSession { address: session.address.as_str().to_owned(), expires_at: session.expires_at }
+    konedrive_cloud::UploadSession { address: session.address.as_str().to_owned(), expires_at: session.expires_at, size: Some(session.content.size()) }
 }
 
 /// The place of a new file, when `target` is one.

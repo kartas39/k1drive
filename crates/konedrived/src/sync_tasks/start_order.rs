@@ -542,7 +542,7 @@ async fn cancel_upload_sessions_of_old_store(tree_db: &Path, drive: &dyn CloudDr
         return;
     }
     // All at once, and dropped together at the bound: no request outlives this function.
-    let sessions: Vec<UploadSession> = sessions.into_iter().map(|address| UploadSession { address, expires_at: None }).collect();
+    let sessions: Vec<UploadSession> = sessions.into_iter().map(|address| UploadSession { address, expires_at: None, size: None }).collect();
     let cancels = futures_util::future::join_all(sessions.iter().map(|session| drive.cancel_upload(session)));
     match tokio::time::timeout(OLD_SESSIONS_CANCELLED_WITHIN, cancels).await {
         Ok(cancelled) => {

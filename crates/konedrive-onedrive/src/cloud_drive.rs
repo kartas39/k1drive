@@ -144,7 +144,7 @@ impl CloudDrive for OneDrive {
     }
 
     fn meets_precondition(&self, found: &CloudItemState, precondition: &WritePrecondition, kind: WriteKind) -> bool {
-        write_guard::meets_precondition(found, precondition, kind)
+        precondition.is_met_by(found, kind)
     }
 
     async fn read_identity(&self) -> Result<CloudIdentity, CloudError> {
@@ -262,10 +262,10 @@ impl CloudDrive for OneDrive {
         self.written_state(&sent).await
     }
 
-    async fn open_upload(&self, target: &UploadTarget, _size: u64, mtime: i64) -> Result<UploadSession, CloudError> {
+    async fn open_upload(&self, target: &UploadTarget, size: u64, mtime: i64) -> Result<UploadSession, CloudError> {
         let guard = guard_of(target);
         let opened = self.client.create_upload_session(to_graph_target(target, &guard), mtime).await.map_err(write_error)?;
-        Ok(UploadSession { address: opened.url, expires_at: opened.expires })
+        Ok(UploadSession { address: opened.url, expires_at: opened.expires, size: Some(size) })
     }
 
     async fn send_upload_part(&self, session: &UploadSession, offset: u64, size: u64, part: Bytes) -> Result<UploadPartAnswer, CloudError> {
