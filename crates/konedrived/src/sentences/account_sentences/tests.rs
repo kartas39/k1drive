@@ -1,4 +1,4 @@
-use crate::sentences::ForService;
+use crate::cloud_service::ForService;
 use crate::cloud_service::CloudService;
 use super::say_writes_refusal;
 use crate::account::account_trouble::{AccountTrouble, AppRegistrationFailure, ReadWriteFailure, Refused, SignInFailure};
@@ -81,7 +81,7 @@ fn each_failure_of_a_switch_to_read_write_says_the_account_stays_read_only() {
             "Could not check which account this is (timed out); the account stays read-only.".to_owned(),
         ),
         (ReadWriteFailure::Removed, "This account was removed.".to_owned()),
-        (ReadWriteFailure::DriveNotKnown, format!("{}; the account stays read-only.", crate::sentences::drive_not_known(CloudService::OneDrive))),
+        (ReadWriteFailure::DriveNotKnown, format!("{}; the account stays read-only.", crate::account::drive_not_known(CloudService::OneDrive))),
         (
             ReadWriteFailure::OtherAccount { who: "'Work'".into() },
             "This account is 'Work', and the browser signed in as a different Microsoft account; the account stays read-only."

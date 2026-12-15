@@ -1,4 +1,4 @@
-use crate::sentences::ForService;
+use crate::cloud_service::ForService;
 use super::*;
 use crate::cloud_service::CloudService;
 use crate::account_folder::folder::{Down, Up};

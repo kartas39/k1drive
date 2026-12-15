@@ -1,6 +1,6 @@
 //! The cloud services built into the program ([`CloudService`]) and what each needs of a
-//! sign-in ([`SignInRule`]) (`docs/design/cloud-services.md` §3.3, §7). Beside [`CloudError`]
-//! (`crate::CloudError`), so that the sentences of every client can be keyed by both
+//! sign-in ([`SignInRule`]) (`docs/design/cloud-services.md` §3.3, §7). Beside
+//! [`CloudError`](crate::CloudError), so that the sentences of every client can be keyed by both
 //! (`docs/design/google-drive.md` §7.7); which implementation of `CloudDrive` an account's
 //! drive is stays `konedrived`'s dispatch.
 //!

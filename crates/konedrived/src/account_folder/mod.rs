@@ -29,7 +29,7 @@ mod staged_folder;
 #[cfg(test)]
 mod tests;
 
-use crate::sentences::ForService;
+use crate::cloud_service::ForService;
 use std::sync::Arc;
 
 use tokio::sync::watch;

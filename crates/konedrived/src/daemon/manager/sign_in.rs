@@ -19,7 +19,7 @@ use super::unowned_tokens::STORE_ANSWER;
 use super::{follow_mode, remove_account_dir, Account, AccountManager, ManagerError};
 use crate::account::account_trouble::SignInFailure;
 use crate::account::attempt::{self, Attempt, BrowserAttempt, DeviceCodeAttempt, SignedIn, UserCode};
-use crate::sentences::ForService;
+use crate::cloud_service::ForService;
 use crate::account::{claim_new, new_account_access, own_registration, signed_in_sentence, NewAccountAccess, NewAccountRegistration, Refused};
 use crate::account::secret::SecretId;
 use crate::config::{AccountId, AppRegistration, Mode};

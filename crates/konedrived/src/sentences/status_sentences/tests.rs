@@ -1,4 +1,4 @@
-use crate::sentences::ForService;
+use crate::cloud_service::ForService;
 use crate::cloud_service::CloudService;
 use std::path::PathBuf;
 

@@ -1,8 +1,10 @@
 //! What an account's service is made of in the daemon (`docs/design/cloud-services.md` §7): the
-//! addresses of every service ([`ServiceEndpoints`]), what an account's folder opens its drive
-//! with ([`connect`], [`DriveConnection`]), and each service's own values of a sign-in
-//! ([`access_scopes`], [`oauth_endpoints`], [`redirect_host`]). Which services there are is
-//! `konedrive-cloud`'s [`CloudService`].
+//! addresses of every service (`ServiceEndpoints`), what an account's folder opens its drive
+//! with (`connect`, `DriveConnection`), and each service's own values of a sign-in
+//! (`access_scopes`, `oauth_endpoints`, `redirect_host`). Which services there are is
+//! `konedrive-cloud`'s `CloudService`. A sentence in the words of an account's service is said
+//! through `ForService`, here, below every layer, as `Display` is; the sentences are
+//! `crate::sentences`'s.
 //!
 //! **State owned:** none: the parts of a connection that is not opened yet.
 //!
@@ -15,6 +17,7 @@
 // test: a_google_drive_opened_alone_answers_a_throttled_request_at_once
 // test: each_service_signs_in_at_its_own_addresses_with_its_own_scopes
 
+use std::fmt;
 use std::sync::Arc;
 
 use konedrive_cloud::reachability::Reachability;
@@ -33,6 +36,28 @@ use tokio::sync::watch;
 use url::Url;
 
 pub use konedrive_cloud::CloudService;
+
+/// A case of trouble whose sentence names the account's service. Its sentences are
+/// `crate::sentences`'s; a layer below it says one through [`said`](ForService::said), as it
+/// says any other through `Display`.
+pub trait ForService {
+    /// Writes the sentence for an account of `service`.
+    fn say(&self, f: &mut fmt::Formatter<'_>, service: CloudService) -> fmt::Result;
+
+    /// The sentence for an account of `service`, as a `Display`.
+    fn said(&self, service: CloudService) -> Said<'_, Self> {
+        Said(self, service)
+    }
+}
+
+/// A case's sentence for an account of a service ([`ForService::said`]).
+pub struct Said<'a, T: ?Sized>(&'a T, CloudService);
+
+impl<T: ForService + ?Sized> fmt::Display for Said<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.say(f, self.1)
+    }
+}
 
 /// The addresses of every service. Tests point them at a mock server.
 #[derive(Debug, Clone)]

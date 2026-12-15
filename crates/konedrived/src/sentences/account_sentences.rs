@@ -4,10 +4,10 @@
 
 use std::fmt;
 
-use super::{drive_of, ForService};
 use crate::account::account_trouble::{AccountTrouble, AppRegistrationFailure, ReadWriteFailure, Refused, SignInFailure};
 use crate::account::state::{ModeNote, WritesRefusal};
-use crate::cloud_service::CloudService;
+use crate::account::{drive_not_known, drive_of};
+use crate::cloud_service::{CloudService, ForService};
 
 /// What the browser's sign-in said that is not the user's own: the tail of a sentence that
 /// says the account stays read-only.
@@ -85,13 +85,6 @@ impl ForService for ReadWriteFailure {
             ReadWriteFailure::NotSaved { detail } => write!(f, "{detail}"),
         }
     }
-}
-
-/// What a switch to read-write is refused with, before any sign-in, for an account with no
-/// drive recorded whose drive cannot be learned now.
-pub fn drive_not_known(service: CloudService) -> String {
-    let name = service.name();
-    format!("This account's {} is not known yet, so it cannot be switched to read-write now; try again once konedrive has reached {name}", drive_of(service))
 }
 
 /// What every change of app registration that did not go through says last, but the one that

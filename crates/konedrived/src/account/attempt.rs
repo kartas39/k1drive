@@ -21,7 +21,7 @@ use std::sync::Arc;
 use tokio::sync::oneshot;
 
 use crate::account::account_trouble::SignInFailure;
-use crate::sentences::ForService;
+use crate::cloud_service::ForService;
 use crate::cloud_service::{connect, oauth_endpoints, redirect_host, CloudService, ServiceEndpoints};
 use crate::config::{AppRegistration, DriveId};
 

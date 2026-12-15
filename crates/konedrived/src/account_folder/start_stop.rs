@@ -1,7 +1,7 @@
 //! An account's folder's sync started ([`SyncService::start_sync`]) and asked for a cycle
 //! (`Refresh()`, the network back). How it starts and stops is `crate::sync_tasks`'.
 
-use crate::sentences::ForService;
+use crate::cloud_service::ForService;
 use std::sync::Arc;
 
 use konedrive_tree::StoreOrigin;

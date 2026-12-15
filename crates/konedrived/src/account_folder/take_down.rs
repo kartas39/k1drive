@@ -1,7 +1,7 @@
 //! Taking a folder down: a Forget, `Accounts.Remove`'s first step, and a folder that was
 //! moved or deleted under its sync.
 
-use crate::sentences::ForService;
+use crate::cloud_service::ForService;
 use std::io;
 use std::path::{Path, PathBuf};
 

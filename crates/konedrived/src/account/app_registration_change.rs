@@ -96,7 +96,7 @@ impl AccountService {
             if let Err(e) = self.learn_drive().await {
                 // The sign-in is taken only for the account's own drive, and there would be none
                 // to compare with.
-                let (drive, name) = (crate::sentences::drive_of(self.service), self.service.name());
+                let (drive, name) = (super::drive_of(self.service), self.service.name());
                 return Err(AccountError::Failed(format!(
                     "This account's {drive} is not known yet, so its app registration cannot be changed now; try again \
                      once konedrive has reached {name} ({e})"

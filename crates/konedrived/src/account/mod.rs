@@ -73,7 +73,7 @@ use konedrive_oauth::loopback::Answer;
 use konedrive_oauth::oauth_client::{OAuthClient, TokenResponse};
 use crate::account::secret::RefreshTokenStore;
 use crate::account::state::{AccountSnapshot, ModeNote, SignInState, StateHandle, WritesRefusal};
-use crate::sentences::ForService;
+use crate::cloud_service::ForService;
 use konedrive_oauth::token::{AuthError, TokenManager};
 use konedrive_proxy::http_client::HttpClient;
 
@@ -126,6 +126,27 @@ pub(crate) const EXPORT_NOT_ALLOWED: &str = "a read-write access token is handed
      accounts listed in write_test_drive_ids in config.toml, and this account's drive is not one of \
      them";
 
+
+/// The drive an account of `service` has, as a sentence names it: "OneDrive drive" (a person's
+/// OneDrive, or an organization's), "Google Drive" (My Drive).
+pub(crate) fn drive_of(service: CloudService) -> &'static str {
+    match service {
+        CloudService::OneDrive => "OneDrive drive",
+        CloudService::GoogleDrive => "Google Drive",
+    }
+}
+
+/// What a switch to read-write says of an account of `service` with no drive recorded, when the
+/// service does not say which one it is either (`Account.SetMode`, refused before any sign-in), or
+/// when the record was lost by the time the sign-in ended (`LastError`): the sign-in is taken only
+/// for the account's own drive, and there is none to compare with.
+pub fn drive_not_known(service: CloudService) -> String {
+    format!(
+        "This account's {} is not known yet, so it cannot be switched to read-write now; try again once konedrive has reached {}",
+        drive_of(service),
+        service.name()
+    )
+}
 
 /// What a folder answers that was told to hold what is unsent
 /// ([`AccountFolder::hold_unsent_changes`]).

@@ -313,7 +313,7 @@ pub fn published_state(s: &SyncSnapshot) -> &'static str {
 /// said here, it stayed until a Forget, and a folder that
 /// ever had a conflict read as trouble for good.
 pub fn published_error(s: &SyncSnapshot) -> String {
-    use crate::sentences::ForService;
+    use crate::cloud_service::ForService;
     let (folder, sync, note) = (
         s.folder.trouble.as_ref().map(|t| t.said(s.service)),
         s.cycle.sync_trouble.as_ref().map(|t| t.said(s.service)),

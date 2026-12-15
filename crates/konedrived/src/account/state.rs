@@ -1,6 +1,6 @@
 //! The observable account state; the D-Bus layer turns changes into PropertiesChanged.
 
-use crate::sentences::ForService;
+use crate::cloud_service::ForService;
 use std::sync::Arc;
 
 use tokio::sync::watch;

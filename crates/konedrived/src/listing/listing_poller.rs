@@ -27,7 +27,7 @@
 // test: no_cycle_runs_while_the_accounts_work_is_stopped
 // test: a_handle_with_no_poller_counts_the_cycles_it_is_asked_for
 
-use crate::sentences::ForService;
+use crate::cloud_service::ForService;
 use std::time::Duration;
 use std::sync::Arc;
 

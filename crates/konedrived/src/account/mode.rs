@@ -89,7 +89,7 @@ impl AccountService {
         // and the switch refused before any URL when it cannot be recorded.
         if self.config.account(&self.id).is_some_and(|mine| mine.drive_id.is_none()) {
             if let Err(e) = self.learn_drive().await {
-                return Err(ModeError::Failed(format!("{} ({e})", crate::sentences::drive_not_known(self.service))));
+                return Err(ModeError::Failed(format!("{} ({e})", super::drive_not_known(self.service))));
             }
         }
         // Read before the lock: the secret store may prompt the user to unlock it.

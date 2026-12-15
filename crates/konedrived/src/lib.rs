@@ -18,13 +18,14 @@ pub(crate) mod sync_tasks;
 pub mod upload_queue;
 pub mod account_folder;
 pub mod daemon;
-pub mod sentences;
+pub(crate) mod sentences;
 pub mod dbus;
 
 /// Not a layer: the wall clock, read in one place.
 pub(crate) mod clock;
 
-/// Not a layer: the cloud services built into the program, which every layer may name.
+/// Not a layer: the cloud services built into the program, and the trait a sentence in a
+/// service's words is said by, which every layer may name.
 pub mod cloud_service;
 
 /// Not a layer: what a caught panic said, and a lock taken after one.

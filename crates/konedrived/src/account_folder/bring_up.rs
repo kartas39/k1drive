@@ -14,7 +14,7 @@ use crate::config::AccountHold;
 use crate::status::folder_trouble::FolderTrouble;
 use super::{SyncError, SyncService};
 use crate::cloud_service::CloudService;
-use crate::sentences::ForService;
+use crate::cloud_service::ForService;
 use crate::account::state::SignInState;
 use crate::folder::root::{self, SyncRoot};
 

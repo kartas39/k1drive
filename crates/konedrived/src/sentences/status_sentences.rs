@@ -4,8 +4,7 @@
 
 use std::fmt;
 
-use super::ForService;
-use crate::cloud_service::CloudService;
+use crate::cloud_service::{CloudService, ForService};
 use crate::status::activity::human_size;
 use crate::status::folder_trouble::{FolderTrouble, TakeDownCause};
 use crate::status::snapshot::{DiskSpaceShortage, UploadQueueNote};

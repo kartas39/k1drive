@@ -6,7 +6,7 @@
 //! this, in the snapshot, written by the parts that run; `status::snapshot` puts the two
 //! together (`published_state`, `published_error`).
 
-use crate::sentences::ForService;
+use crate::cloud_service::ForService;
 use std::sync::Arc;
 
 use super::folder::{Folder, Is, Record, Standing, Sync, SyncView, View, Why};
