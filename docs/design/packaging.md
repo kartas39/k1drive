@@ -183,19 +183,21 @@ release and SHA-256: appimagetool would otherwise download the runtime of the "c
    turns: the second finds the version installed, and only starts the window. It refuses when the
    packages are installed (`/usr/bin/konedrived`): its files would take precedence over theirs
    (§5).
-2. When the installed `konedrived --version` differs from its own, version or commit, it installs
-   the files of the developer install (§5), the launcher entry with an absolute `Exec=`, quoted and
-   escaped as the window writes the start-at-login entry. `install(1)`
-   writes a new inode, so a program that runs is not hurt. Where `dolphin` is, the plugins go to
+2. When the installed `konedrived --version` differs from its own, version or commit, or a file
+   of the session is missing, as an `--uninstall` that could not remove the programs leaves it, it
+   installs the files of the developer install (§5), the launcher entry with an absolute `Exec=`,
+   quoted and escaped as the window writes the start-at-login entry. `install(1)` writes a new
+   inode, so a program that runs is not hurt. Where `dolphin` is, the plugins go to
    `~/.local/lib64/plugins/kf6/`, and `~/.config/plasma-workspace/env/konedrive-dolphin.sh`, which
    Plasma runs at login, adds that folder to `QT_PLUGIN_PATH`. `konedrived` goes last, so an
-   install cut short is done again at the next run. The same version installs nothing: a run then
-   only opens the window, and does not take the folder away.
+   install cut short is done again at the next run. The same version, installed whole, installs
+   nothing: a run then only opens the window, and does not take the folder away.
 3. After an install, and whenever the running daemon's program (`/proc/<MainPID>/exe`) is not
    the installed `konedrived`, as an install whose restart failed leaves it:
    `systemctl --user daemon-reload`, the session bus's `ReloadConfig`, and
    `systemctl --user try-restart konedrived.service`.
-4. It releases the lock, and starts `~/.local/bin/konedrive` without the files it holds open, and in a session of its own.
+4. It releases the lock, and starts `~/.local/bin/konedrive` without the files it holds open, and
+   in a session of its own.
    The runtime keeps the AppImage mounted while a process holds one of them, and a terminal closed
    after the run leaves the window running.
 
@@ -232,8 +234,9 @@ with Dolphin) and of Arch Linux (x86_64), it runs with `--appimage-extract-and-r
 also into a home whose path the `Exec=` line has to quote, and after a run that holds the lock; the
 programs start; a second run installs nothing; a daemon that runs a replaced program is restarted;
 `--uninstall` refuses with an account, with a daemon that does not answer or does not stop, and
-says what it could not remove; with the packages there it removes all the same; and it leaves no
-file of the program. A container has no systemd user manager: a `systemctl` of the check stands for
+says what it could not remove; with the packages there it removes all the same; a run after an
+`--uninstall` that left the programs installs the rest again; and it leaves no file of the
+program. A container has no systemd user manager: a `systemctl` of the check stands for
 it, and runs and stops the installed `konedrived` as the unit does. The user manager itself and the
 AppImage's own FUSE mount are not checked there.
 

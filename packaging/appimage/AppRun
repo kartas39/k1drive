@@ -14,7 +14,8 @@
 #                         packaging/ has them for ~/.local/bin
 #
 # A run installs what scripts/dev-install.sh installs, without cargo, and the Dolphin plugins where
-# Dolphin is, when the installed konedrived's version line differs from the AppImage's. Then a
+# Dolphin is, when the installed konedrived's version line differs from the AppImage's, or a file
+# of the session is missing. Then a
 # service that runs another program than the installed one is restarted, and the window starts.
 # Two runs at once take turns. An AppImage started from a file manager has no terminal, so what
 # goes wrong is told as a desktop notification too; the window still starts, and shows that the
@@ -117,6 +118,13 @@ service_is_current() {
     local pid
     pid=$(systemctl --user show -p MainPID --value konedrived.service 2>/dev/null) || return 0
     [ "${pid:-0}" = 0 ] || [ "$(readlink "/proc/$pid/exe")" = "$prefix/bin/konedrived" ]
+}
+
+# Whether this version is installed whole: its version line, and the files a run of --uninstall
+# that could not remove the programs leaves missing.
+installed_whole() {
+    [ "$own_version" = "$installed_version" ] && [ -f "$unit" ] && [ -f "$activation" ] &&
+        [ -f "$launcher" ] && [ -x "$prefix/bin/konedrivectl" ] && [ -x "$prefix/bin/konedrive" ]
 }
 
 # The window, as a process of its own: none of the AppImage's open files, which would keep it
@@ -232,7 +240,7 @@ fi
 installed_version=$("$prefix/bin/konedrived" --version 2>/dev/null)
 status=0
 installed=no
-if [ "$own_version" != "$installed_version" ]; then
+if ! installed_whole; then
     dolphin=no
     command -v dolphin >/dev/null 2>&1 && dolphin=yes
     plugins_new=no

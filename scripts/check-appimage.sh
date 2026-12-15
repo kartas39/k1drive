@@ -28,7 +28,8 @@
 #  10. --uninstall refuses when the service does not stop, and keeps its activation file;
 #  11. with the packages there, --uninstall removes it, account or not;
 #  12. --uninstall says which file it could not remove;
-#  13. run again, --uninstall leaves no file of the program: only the window's settings stay.
+#  13. a run after an --uninstall that left the programs installs the rest again;
+#  14. --uninstall leaves no file of the program: only the window's settings stay.
 set -eu
 
 appimage=$(realpath "${1:?usage: $0 APPIMAGE}")
@@ -292,6 +293,9 @@ step "11. with the packages there, --uninstall removes it, account or not"
 mkdir -p "$home/.config/konedrive"
 printf 'config_version = 2\n\n[[accounts]]\nid = "3f9a1c0e5b7d"\nlabel = "Personal"\n' \
     >"$home/.config/konedrive/config.toml"
+systemctl --user try-restart konedrived.service
+"$home/.local/bin/konedrivectl" account list | grep -q 3f9a1c0e5b7d ||
+    { echo "the service does not have the account" >&2; exit 1; }
 touch /usr/bin/konedrived
 run --uninstall || { cat "$log"; echo "--uninstall refused with the packages there" >&2; exit 1; }
 rm /usr/bin/konedrived
@@ -316,7 +320,20 @@ grep -q "not removed completely.*$launcher" "$log"
 [ ! -e "$home/.local/bin/konedrived" ] || { echo "--uninstall left konedrived" >&2; exit 1; }
 rm -r "$launcher"
 
-step "13. run again, --uninstall leaves no file of the program"
+step "13. a run after an --uninstall that left the programs installs the rest again"
+run --background
+window_comes_up
+# shellcheck disable=SC2086 # a list of paths
+rm $session_files
+run --background
+window_comes_up
+# shellcheck disable=SC2086 # lists of paths
+for file in $programs $session_files; do
+    [ -f "$file" ] || { echo "$file is not installed again" >&2; exit 1; }
+done
+
+step "14. --uninstall leaves no file of the program"
+systemctl --user start konedrived.service
 run --uninstall || { cat "$log"; echo "--uninstall refused" >&2; exit 1; }
 cat "$log"
 removed
