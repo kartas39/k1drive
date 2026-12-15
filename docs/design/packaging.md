@@ -4,7 +4,8 @@ KOneDrive installs as two packages, `konedrive` and `konedrive-kde`. They are bu
 and 13, Ubuntu 26.04 LTS and 26.10, openSUSE Tumbleweed, Leap 16.0 and 16.1, and Fedora 44 and 45:
 the latest release of each and the one before it, on x86_64 and aarch64. A release has a `.deb` and
 an `.rpm` of each package for each architecture, on GitHub Releases and in the package repository
-on GitHub Pages (§6). Debian 12 has no KDE Frameworks 6, so it gets `konedrive` alone.
+on GitHub Pages (§6). Debian 12 has no KDE Frameworks 6, so it gets `konedrive` alone. Where the
+packages are not built, an AppImage of the same programs installs KOneDrive for the user (§7).
 
 How to install, upgrade and remove: [the user guide](../user-guide.md#install). The files, each
 with comments that say what it does and why:
@@ -16,6 +17,8 @@ with comments that say what it does and why:
 | `scripts/build-rpm.sh`, `packaging/rpm/konedrive.spec` | Both RPMs, from the `.deb`s' binaries or from source |
 | `scripts/build-package-repository.sh` | The package repository: both repositories, signed |
 | `scripts/check-packages.sh` | Installs the packages from the repository in a clean container and starts the programs |
+| `scripts/build-appimage.sh`, `packaging/appimage/` | The AppImage, its `AppRun` and its icon |
+| `scripts/check-appimage.sh` | Runs the AppImage in a clean container: it installs, starts and is removed |
 | `scripts/version.sh` | The version of a build ([releasing.md](../releasing.md#the-version)) |
 | `scripts/install-session-files.sh` | The unit, D-Bus and launcher files, with `/usr/bin` paths |
 | `packaging/debian/` | The control files and the maintainer scripts |
@@ -158,3 +161,66 @@ site in a clean container of every release (`scripts/check-packages.sh`). The si
 HTTP there, and the repository is added as the user guide adds it, so the package manager checks
 every signature. A dry run builds and checks the same site, signed with a key made for the run
 alone: the release key is read only by a tag's run.
+
+## 7. The AppImage
+
+For the distributions the packages do not serve: Arch Linux and those built on it, the immutable
+ones (Fedora Silverblue and Kinoite, Bazzite, SteamOS), and others with glibc 2.36 or newer. A
+release has `KOneDrive-x86_64.AppImage` and `KOneDrive-aarch64.AppImage`. The AppImage is an
+installer: it puts KOneDrive under `~/.local` for the user who runs it, and no program runs from
+it. The programs know nothing of it.
+
+**What it holds** (`scripts/build-appimage.sh`): the release's programs and plugins, the same files
+as in the packages (§2), with nothing built again; the session's files of `packaging/` as they are,
+which name `~/.local/bin`; `packaging/appimage/AppRun`; the license; and the icon that shows the
+AppImage file, `cloud_checkmark` of Fluent UI System Icons (MIT) in the tray's blue. The launcher
+entry it installs keeps the theme's `folder-cloud`. appimagetool and the runtime are pinned by
+release and SHA-256: appimagetool would otherwise download the runtime of the "continuous" release.
+
+**`AppRun`, at each run:**
+
+1. It refuses when the packages are installed (`/usr/bin/konedrived`): its files would take
+   precedence over theirs (§5).
+2. When the installed `konedrived --version` differs from its own, version or commit, it installs
+   the files of the developer install (§5), the launcher entry with an absolute `Exec=`. `install(1)`
+   writes a new inode, so a program that runs is not hurt. Where `dolphin` is, the plugins go to
+   `~/.local/lib64/plugins/kf6/`, and `~/.config/plasma-workspace/env/konedrive-dolphin.sh`, which
+   Plasma runs at login, adds that folder to `QT_PLUGIN_PATH`. `konedrived` goes last, so an
+   install cut short is done again at the next run. The same version installs nothing: a run then
+   only opens the window, and does not take the folder away.
+3. After an install: `systemctl --user daemon-reload`, the session bus's `ReloadConfig`, and
+   `systemctl --user try-restart konedrived.service`.
+4. It starts `~/.local/bin/konedrive` without the files it holds open, and in a session of its own.
+   The runtime keeps the AppImage mounted while a process holds one of them, and a terminal closed
+   after the run leaves the window running.
+
+What goes wrong is told as a desktop notification as well (`org.freedesktop.Notifications`): an
+AppImage started from a file manager has no terminal. The window still starts, and says that the
+service is not running. A glibc older than the programs' is told before anything is installed.
+
+**An upgrade** is a newer AppImage, run the same way. `try-restart` brings up the new daemon, which
+migrates its store, and a running window restarts itself as the new program
+([desktop.md](desktop.md) §4). The folder is away while the daemon restarts (F296), as with a
+package. The settings, the stores, the refresh tokens and the start-at-login entry are not in the
+AppImage, so an upgrade keeps them, and so does a move between the AppImage and the packages. The
+start-at-login entry starts the program that wrote it; the window writes it again at start when it
+names another.
+
+**`--uninstall`** removes what `AppRun` installs, and keeps what a package's removal keeps (§4).
+Unlike a package, it refuses while `config.toml` has an account, whose folder would stay read-only
+(R3). The bus forgets the activation file first, so that no call starts the daemon again; the
+daemon is then stopped while its program is there for the unit's `ExecStopPost`, and only then are
+the other files removed.
+
+**Checked by the release**, where nothing was built (`scripts/check-appimage.sh`): in a clean
+container of Debian 12 (the oldest glibc, without Dolphin), of Debian 13 (the oldest KDE Frameworks,
+with Dolphin) and of Arch Linux (x86_64), it runs with `--appimage-extract-and-run`. It installs,
+the programs start, a second run installs nothing, and `--uninstall` leaves no file of the program.
+A container has neither a systemd user manager nor FUSE, so the service's restart and the
+AppImage's own mount are not checked there.
+
+**What the host needs:** `fuse3`, whose `fusermount3` is setuid and cannot be in the AppImage, and
+which the AppImage's runtime needs too; a systemd user session; a Secret Service; glibc 2.36 or
+newer; for the plugins, Plasma with Qt 6.8 and KDE Frameworks 6.13 or newer. The desktop portal is
+optional: without it, the window takes a typed path. Not served: glibc below 2.36 (Ubuntu 22.04,
+Mint 21, RHEL 9), hosts without systemd, and NixOS.

@@ -138,8 +138,11 @@ To build as the release does, run these in podman containers of `debian:12` and 
 keyring of one secret key, makes the package repository of the packages in `DIR`. As root in a
 clean container of a release, `scripts/check-packages.sh SITE VERSION` installs the packages of
 `VERSION`, their version and release such as `0.3.99-0`, from it and checks that they start
-(`--no-kde` on Debian 12). Why:
-[design/packaging.md](design/packaging.md) §2 and §6.
+(`--no-kde` on Debian 12). `scripts/build-appimage.sh target/deb/prebuilt`, in a container of
+`debian:13`, makes the AppImage of those programs and plugins, and
+`scripts/check-appimage.sh APPIMAGE`, as root in a clean container of `debian:12`, `debian:13` or
+`archlinux`, checks it. Try an AppImage you built in a container too: on your own machine it
+installs into your `~/.local` and restarts your service. Why: [design/packaging.md](design/packaging.md) §2, §6 and §7.
 
 ## Switching from the developer install to the packages
 

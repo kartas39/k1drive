@@ -5,7 +5,7 @@ when you open it. To do the same tasks in a terminal, see [command-line.md](comm
 
 ## Quick start
 
-1. [Install](#install) the packages.
+1. [Install](#install) the packages, or run the AppImage.
 2. Open **KOneDrive** from the launcher, and choose **Sign In…**.
 3. Choose **Read-only** or **Two-way sync**. Read-only never changes your OneDrive. Two-way sync
    uploads what you change in the folder. You can switch later.
@@ -104,12 +104,44 @@ the release page lists the files' checksums: download it too, and run
 `sha256sum -c --ignore-missing SHA256SUMS`. Such an install is not updated: install each newer
 release the same way.
 
+### The AppImage
+
+Where the packages are not built, KOneDrive installs for your user from an AppImage, with no root:
+on Arch Linux and the distributions built on it, on Fedora Silverblue and Kinoite, Bazzite and
+SteamOS, and on others with glibc 2.36 or newer. Download `KOneDrive-x86_64.AppImage`, or
+`KOneDrive-aarch64.AppImage` on ARM, from the
+[latest release](https://github.com/kartas39/konedrive/releases/latest). Make it executable and
+run it, or open it from the file manager:
+
+```
+chmod +x KOneDrive-x86_64.AppImage
+./KOneDrive-x86_64.AppImage
+```
+
+It installs KOneDrive under `~/.local`, with the Dolphin plugins where Dolphin is, and opens the
+window. From then on, open KOneDrive from the launcher: the AppImage is needed again only to
+upgrade or remove it. Dolphin shows KOneDrive's emblems and menu after your next login. If
+something goes wrong, a notification says what.
+
+The system needs:
+
+- `fuse3`, for the folder and to run the AppImage: `sudo pacman -S fuse3` on Arch Linux;
+- a systemd user session, and KWallet or GNOME Keyring for the sign-in;
+- for the Dolphin plugins, Plasma with Qt 6.8 and KDE Frameworks 6.13 or newer.
+
+The AppImage does not install over the packages: remove them first. `konedrivectl` is in
+`~/.local/bin`, which Arch Linux's `PATH` does not include: run it as `~/.local/bin/konedrivectl`,
+or add that folder to your `PATH`. Not served: glibc older than 2.36 (Ubuntu 22.04, Linux Mint
+21, RHEL 9), systems without systemd, and NixOS.
+
 ## Upgrade
 
 With the repository, the system's updates bring each release, as they bring the system's own
 packages: Discover or GNOME Software, or `sudo dnf upgrade`, `sudo zypper update`
 (`sudo zypper dup` on Tumbleweed), `sudo apt update && sudo apt upgrade`. Without it, install the
-newer packages as [above](#install).
+newer packages as [above](#install). With the AppImage, download the newer one and run it, as
+[above](#the-appimage): it replaces the installed KOneDrive and restarts it. The window says when a
+new version is out.
 
 Close programs that have files of the folder open first. While the service restarts, the folder
 shows only downloaded files, and an open file gives an error.
@@ -123,6 +155,13 @@ shows only downloaded files, and an open file gives an error.
    `sudo zypper removerepo konedrive` on openSUSE, or
    `sudo rm /etc/apt/sources.list.d/konedrive.sources /etc/apt/keyrings/konedrive.asc` on Debian
    and Ubuntu.
+
+With the AppImage, after step 1, run it with `--uninstall`. It removes KOneDrive and the Dolphin
+plugins, and refuses while an account is still connected. Then quit the window from its tray icon.
+
+```
+./KOneDrive-x86_64.AppImage --uninstall
+```
 
 Your folders stay, with the downloaded files and your own. Previews stay in the desktop's
 thumbnail cache, `~/.cache/thumbnails/`. The settings, the service's state and the start-at-login

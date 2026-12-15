@@ -1,0 +1,168 @@
+#!/bin/bash
+# The AppImage's entry point: installs KOneDrive for this user under ~/.local, and starts the
+# window (docs/design/packaging.md §7). The programs know nothing of the AppImage.
+#
+#     KOneDrive-x86_64.AppImage [--background]   # installs or upgrades it, then starts the window
+#     KOneDrive-x86_64.AppImage --uninstall      # removes it; settings, data and folders stay
+#
+# The AppImage's runtime runs it with APPDIR, the AppImage's files, as scripts/build-appimage.sh
+# lays them out:
+#
+#   usr/bin/              konedrived, konedrivectl and konedrive
+#   usr/lib/plugins/kf6/  the Dolphin plugins
+#   usr/share/konedrive/  the user unit, the D-Bus activation file and the launcher entry, as
+#                         packaging/ has them for ~/.local/bin
+#
+# A run installs what scripts/dev-install.sh installs, without cargo, and the Dolphin plugins where
+# Dolphin is, when the installed konedrived's version line differs from the AppImage's. Then the
+# service is restarted if it runs, and the window starts. An AppImage started from a file manager
+# has no terminal, so what goes wrong is told as a desktop notification too; the window still
+# starts, and shows that the service is not running.
+set -u
+
+prefix=$HOME/.local
+config_home=${XDG_CONFIG_HOME:-$HOME/.config}
+data_home=${XDG_DATA_HOME:-$HOME/.local/share}
+own=$APPDIR/usr
+
+unit=$config_home/systemd/user/konedrived.service
+activation=$data_home/dbus-1/services/org.konedrive.Daemon.service
+launcher=$data_home/applications/org.konedrive.KOneDrive.desktop
+plugins=$prefix/lib64/plugins
+overlay_plugin=$plugins/kf6/overlayicon/konedriveoverlay.so
+actions_plugin=$plugins/kf6/kfileitemaction/konedriveactions.so
+# Plasma runs the scripts of this folder at login: the plugins' folder is added to Qt's.
+plugin_env=$config_home/plasma-workspace/env/konedrive-dolphin.sh
+# shellcheck disable=SC2016 # expanded at login, by Plasma
+plugin_path='export QT_PLUGIN_PATH="$HOME/.local/lib64/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"'
+
+# Says it on the terminal and as a desktop notification: a title and a sentence.
+tell() {
+    printf 'KOneDrive: %s. %s\n' "$1" "$2" >&2
+    busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications \
+        org.freedesktop.Notifications Notify 'susssasa{sv}i' \
+        KOneDrive 0 folder-cloud "$1" "$2" 0 0 -1 >/dev/null 2>&1 || true
+}
+
+# What the version of the AppImage holds: the programs, the session's files, and the plugins where
+# Dolphin is. konedrived last: its version line says what is installed, so an install cut short is
+# done again at the next run.
+install_files() {
+    install -Dm755 "$own/bin/konedrivectl" "$prefix/bin/konedrivectl" &&
+        install -Dm755 "$own/bin/konedrive" "$prefix/bin/konedrive" &&
+        install -Dm644 "$own/share/konedrive/konedrived.service" "$unit" &&
+        install -Dm644 "$own/share/konedrive/org.konedrive.Daemon.service" "$activation" &&
+        mkdir -p "$(dirname "$launcher")" &&
+        sed "s|^Exec=konedrive\$|Exec=$prefix/bin/konedrive|" \
+            "$own/share/konedrive/org.konedrive.KOneDrive.desktop" >"$launcher.new" &&
+        mv -f "$launcher.new" "$launcher" || return 1
+    if [ "$dolphin" = yes ]; then
+        install -Dm755 "$own/lib/plugins/kf6/overlayicon/konedriveoverlay.so" "$overlay_plugin" &&
+            install -Dm755 "$own/lib/plugins/kf6/kfileitemaction/konedriveactions.so" "$actions_plugin" &&
+            mkdir -p "$(dirname "$plugin_env")" &&
+            echo "$plugin_path" >"$plugin_env" || return 1
+    fi
+    install -Dm755 "$own/bin/konedrived" "$prefix/bin/konedrived"
+}
+
+# The window, as a process of its own: none of the AppImage's open files, which would keep it
+# mounted while the window runs, and its own session, so that closing a terminal leaves it running.
+start_window() {
+    unset APPDIR APPIMAGE ARGV0 OWD
+    (
+        for fd in /proc/self/fd/*; do
+            fd=${fd##*/}
+            [ "$fd" -gt 2 ] && exec {fd}<&-
+        done
+        exec setsid "$prefix/bin/konedrive" "$@"
+    ) &
+}
+
+# What scripts/dev-uninstall.sh does, and the plugins too. Settings, the service's state, refresh
+# tokens, the start-at-login entry and the folders stay, as when the packages are removed.
+uninstall() {
+    # The account's folder would stay read-only, with nothing left to give its write bits back (R3).
+    if grep -qxF '[[accounts]]' "$config_home/konedrive/config.toml" 2>/dev/null; then
+        tell "KOneDrive is not removed" \
+            "An account is still connected: in KOneDrive, choose Disconnect This Account… on Account Settings, for each account."
+        exit 1
+    fi
+    # Disabled while its unit is there to say what to disable. No call starts it again once the bus
+    # has forgotten its activation file; then it is stopped while its program is there, which the
+    # unit's ExecStopPost runs, and only then are the files removed.
+    systemctl --user disable konedrived.service 2>/dev/null
+    rm -f "$activation"
+    busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig \
+        >/dev/null 2>&1
+    systemctl --user stop konedrived.service 2>/dev/null
+    rm -f "$prefix/bin/konedrived" "$prefix/bin/konedrivectl" "$prefix/bin/konedrive" "$unit" \
+        "$launcher" "$overlay_plugin" "$actions_plugin" "$plugin_env"
+    rmdir "$plugins/kf6/overlayicon" "$plugins/kf6/kfileitemaction" "$plugins/kf6" "$plugins" \
+        "$prefix/lib64" "$(dirname "$plugin_env")" 2>/dev/null
+    systemctl --user daemon-reload 2>/dev/null
+    echo "KOneDrive is removed. Your settings and folders are as they were."
+    if pgrep -u "$(id -u)" -x konedrive >/dev/null 2>&1; then
+        echo "The KOneDrive window still runs: quit it from its tray icon."
+    fi
+}
+
+case ${1-} in
+    --uninstall)
+        uninstall
+        exit 0
+        ;;
+    --help | -h)
+        echo "Usage: $(basename "${APPIMAGE:-KOneDrive.AppImage}") [--background | --uninstall]"
+        echo
+        echo "Installs KOneDrive for you under ~/.local, or upgrades it, and starts it."
+        echo
+        echo "  --background  Start in the system tray without showing the window."
+        echo "  --uninstall   Remove KOneDrive. Your settings and folders stay."
+        exit 0
+        ;;
+    --version | -v)
+        exec "$own/bin/konedrive" --version
+        ;;
+esac
+
+# Files under ~/.local take precedence over the packages', so the two are never used together.
+if [ -e /usr/bin/konedrived ]; then
+    tell "KOneDrive is installed from packages" \
+        "Use it from the launcher, or remove the packages before you run the AppImage."
+    exit 1
+fi
+
+# A C library older than the programs' (glibc 2.36) says so here, before anything is installed.
+if ! own_version=$("$own/bin/konedrived" --version 2>&1); then
+    tell "KOneDrive cannot run on this system" "$own_version"
+    exit 1
+fi
+installed_version=$("$prefix/bin/konedrived" --version 2>/dev/null)
+status=0
+if [ "$own_version" != "$installed_version" ]; then
+    dolphin=no
+    command -v dolphin >/dev/null 2>&1 && dolphin=yes
+    plugins_new=no
+    [ "$dolphin" = yes ] && [ ! -e "$plugin_env" ] && plugins_new=yes
+    if ! error=$(install_files 2>&1); then
+        tell "KOneDrive could not be installed" "$error"
+        status=1
+    else
+        if [ "$plugins_new" = yes ]; then
+            tell "Dolphin shows KOneDrive after your next login" \
+                "Its emblems and menu come once you log out and back in."
+        fi
+        # The service is the host's: the window says that it is not running.
+        if ! error=$(systemctl --user daemon-reload 2>&1 &&
+            busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
+                ReloadConfig 2>&1 >/dev/null &&
+            systemctl --user try-restart konedrived.service 2>&1); then
+            tell "The KOneDrive service cannot start" "$error"
+        fi
+    fi
+fi
+
+if [ -x "$prefix/bin/konedrive" ]; then
+    start_window "$@"
+fi
+exit "$status"
