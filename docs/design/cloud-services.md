@@ -431,37 +431,22 @@ walk comes again as an event. A position Box no longer serves is `ChangeFeedExpi
 
 ### 6.2 Google Drive: two items under one name
 
-Google Drive has items of one name in one folder; a folder here cannot. The store already holds
-two cloud items under one name (`items_cloud_place` is not unique), and a local place is unique.
-
-- The second such item is shown under a name of its own: the cloud name with a suffix before the
-  extension, as a conflict copy's name is made. The name chosen is free among the local names and
-  the cloud names of that directory, so it never takes a name another item has or will show.
-- The store keeps the suffix with the row (an added column). A local name that is the cloud name
-  with the row's suffix is the same place, so the suffix is never a rename to upload.
-- The suffix is given once and stays while the cloud name stays, also when the other item goes,
-  so a path does not change under the person. A rename here is sent as typed, with no suffix; a
-  rename in the cloud decides the name again.
-- The plan reads `NameRule::NotUnique` where it reads the second holder of a name now: the second
-  holder is shown under its suffix, rather than waiting for a listing.
+Google Drive has items of one name in one folder; a folder here cannot. The second is shown under
+a duplicate number, `Report (2).docx`, given in the store when a listing ends and kept while its
+directory and its name in Drive stay: [google-drive.md](google-drive.md) §6.
 
 ### 6.3 Google Drive: a change made meanwhile
 
-Google Drive documents no conditional write. The implementation reads the file's `version` and
-`headRevisionId` just before each write, and answers `ItemChanged` when they are not the
-precondition's. A change made by another client between that read and the write is overwritten.
-How large `version` grows for one change is not documented, so the piece measures whether the
-answer of the write can say that another change came between; until it does, the moment is a
-limit written in `docs/limitations/`. A new file is made with an id asked for first, so a lost
-answer is settled by reading that id; what a second create with the same id answers is measured
-with the piece.
+Google Drive documents no conditional write. `GoogleDrive` reads the item just before each write
+that has a precondition, and a new item of one request is made with an id asked for first, so a
+lost answer is settled by reading that id: [google-drive.md](google-drive.md) §3.2,
+[F306](../limitations/F306.md).
 
 ### 6.4 Documents with no content
 
-Google Docs, Sheets and Slides, and Dropbox Paper, have no bytes: they are exported, Google's up
-to 10 MB and never in ranges. The implementation gives them as items the folder cannot show, with
-a reason of their own in `Folder.Skipped`, as OneDrive's OneNote notebooks are. Showing them, for
-example as a file that opens the document's page, is a decision of the Google Drive piece.
+Google Docs, Sheets and Slides have no bytes. Each is shown as a web link, a read-only HTML file
+that opens its page (`Budget.gsheet.html`): [google-drive.md](google-drive.md) §5,
+[F307](../limitations/F307.md). Dropbox Paper's form is a decision of the Dropbox piece.
 
 ### 6.5 Dropbox: a removal names a path
 
@@ -592,6 +577,9 @@ new case of the plan's move), `ByteRanges::NotServed` (Dropbox's ranges are to b
 and the sign-in's `OwnOnly`, client secret and `device_code: NotOffered` (a new way to add an
 account on the bus, in the window and in `konedrivectl`). This document fixes what they do, and the
 compiler names every decision they reach.
+
+The Google Drive piece built `NameRule::NotUnique`, `HashKind::Md5` and the sign-in's client
+secret: [google-drive.md](google-drive.md).
 
 ## 13. What changes in the other documents
 
