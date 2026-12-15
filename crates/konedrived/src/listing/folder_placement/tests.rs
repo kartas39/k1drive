@@ -32,6 +32,14 @@ fn the_folders_reasons_are_added_to_the_services_own() {
     }
 }
 
+/// A web link's name is as long as the folder shows it, with its extension.
+#[test]
+fn a_web_links_name_is_too_long_with_its_extension() {
+    let web_link = |name: &str| CloudItemState { web_link_extension: Some(".gsheet.html".to_owned()), ..state("7", name, Placement::Placed) };
+    assert_eq!(placement_of(place_in_folder(CloudChange::Present(web_link(&"a".repeat(243))))), Placement::Placed, "255 bytes with it");
+    assert_eq!(placement_of(place_in_folder(CloudChange::Present(web_link(&"a".repeat(244))))), Placement::Skipped(SkipReason::NameTooLong));
+}
+
 /// An item id that could name something else (`usable_id`) keeps the item out of the
 /// folder, whatever its service says.
 #[test]

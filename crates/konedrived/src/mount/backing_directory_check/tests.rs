@@ -361,6 +361,7 @@ impl Folder {
             cloud_item_count_below: directories().map(|row| (row.local_item_id, items.list_below_in_cloud(row.local_item_id).unwrap().len() as u64)).collect(),
             shown_item_count_in: directories().map(|row| (row.local_item_id, items.list_children(row.local_item_id).unwrap().len() as u64)).collect(),
             items: rows.clone(),
+            name_rule: konedrive_cloud::NameRule::Unique(konedrive_cloud::NameFold::LowerCaseComposed),
         };
         make_sync_plan(&input)
     }

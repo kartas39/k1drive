@@ -81,7 +81,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use konedrive_cloud::transfer_pool::{Class, Size, Slot};
-use konedrive_cloud::{CloudCapabilities, CloudError, ContentHasher, UploadPartAnswer, UploadTarget, WritePrecondition};
+use konedrive_cloud::{CloudCapabilities, CloudError, CloudItemId, ContentHasher, UploadPartAnswer, UploadTarget, WritePrecondition};
 use konedrive_tree::{
     ConfirmedItem, ContentHash, ContentVersion, ItemMemory, ItemPlace, ItemVersions, MismatchedItem, MismatchedItemStanding, CloudItemReference, OwnUploadContent, RecordedRequest, RequestRecord, TreeError, UploadSession,
     UploadSessionAddress, UploadSessionStanding,
@@ -398,9 +398,9 @@ impl ContentUpload {
     }
 
     /// Where the cloud is told the content goes.
-    fn to_upload_target(&self, item: &ItemVersions, target: &ContentTarget) -> Result<UploadTarget, StepOutcome> {
+    fn to_upload_target(&self, item: &ItemVersions, target: &ContentTarget, requested_id: Option<CloudItemId>) -> Result<UploadTarget, StepOutcome> {
         match target {
-            ContentTarget::NewFile(place) => Ok(UploadTarget::NewFile { parent: place.parent.item_id.clone(), name: to_sent_name(&place.name).map_err(StepOutcome::Refused)?.to_owned(), requested_id: None }),
+            ContentTarget::NewFile(place) => Ok(UploadTarget::NewFile { parent: place.parent.item_id.clone(), name: to_sent_name(&place.name).map_err(StepOutcome::Refused)?.to_owned(), requested_id }),
             ContentTarget::ExistingItem { precondition } => Ok(UploadTarget::Existing { item: self.find_existing_item_id(item)?, precondition: precondition.clone() }),
         }
     }
@@ -416,15 +416,20 @@ impl ContentUpload {
         // Still empty, still the planned content, and no writer: as for any read.
         read_fragment(file, 0, 0).await.map_err(to_outcome)?;
         let sent_hash = self.cloud.drive.content_hasher().finish();
+        // A new file is made with an id asked for first, where the service takes one: the record keeps it.
+        let requested_id = match target {
+            ContentTarget::NewFile(_) => super::request_item_id(self.cloud.drive.as_ref()).await?,
+            ContentTarget::ExistingItem { .. } => None,
+        };
         let recorded = match target {
-            ContentTarget::NewFile(place) => RecordedRequest::SendNewFile { parent: place.parent.clone(), name: place.name.clone(), sent_hash: sent_hash.clone() },
+            ContentTarget::NewFile(place) => RecordedRequest::SendNewFile { parent: place.parent.clone(), name: place.name.clone(), sent_hash: sent_hash.clone(), requested_id: requested_id.clone() },
             ContentTarget::ExistingItem { .. } => RecordedRequest::SendContent { sent_hash: sent_hash.clone() },
         };
-        let upload_target = self.to_upload_target(item, target)?;
+        let upload_target = self.to_upload_target(item, target, requested_id.clone())?;
         let record = RequestRecord { item: id, cloud_item: item.cloud_item.clone(), request: recorded, sent_at: (self.cloud.clock)() };
         self.write_memory(move |memory| memory.remember_request_record(&record)).await?;
         let request = match target {
-            ContentTarget::NewFile(place) => SentRequest::SendNewFile { parent: &place.parent, name: &place.name, sent_hash: &sent_hash },
+            ContentTarget::NewFile(place) => SentRequest::SendNewFile { parent: &place.parent, name: &place.name, sent_hash: &sent_hash, requested_id: requested_id.as_ref() },
             ContentTarget::ExistingItem { .. } => SentRequest::SendContent { sent_hash: &sent_hash },
         };
         let lost_detail = match self.cloud.drive.send_empty_file(&upload_target, Self::find_content_time(item)).await {
@@ -515,7 +520,9 @@ impl ContentUpload {
     async fn open_session(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>) -> Result<SentContent, SendContentError> {
         let id = item.local_item_id;
         let Some(content) = item.local.as_ref().and_then(|local| local.content.clone()) else { return Err(StepOutcome::NotRun(StepObstacle::ContentChanged).into()) };
-        let upload_target = self.to_upload_target(item, target)?;
+        // Google makes the file of a session at its last part, whose lost answer the session
+        // kept answers (`read_upload_progress`): no id is asked for it.
+        let upload_target = self.to_upload_target(item, target, None)?;
         // The place as the step memory names it: the directory of the item's local place, under the name sent.
         let empty_file_place = match target {
             ContentTarget::NewFile(place) => {
@@ -698,7 +705,7 @@ impl ContentUpload {
         self.write_memory(move |memory| memory.forget_ended_upload_session(id, &ended)).await?;
         let sent_hash = hash_content(file, self.cloud.drive.content_hasher()).await?;
         let request = match target {
-            ContentTarget::NewFile(place) => SentRequest::SendNewFile { parent: &place.parent, name: &place.name, sent_hash: &sent_hash },
+            ContentTarget::NewFile(place) => SentRequest::SendNewFile { parent: &place.parent, name: &place.name, sent_hash: &sent_hash, requested_id: None },
             ContentTarget::ExistingItem { .. } => SentRequest::SendContent { sent_hash: &sent_hash },
         };
         match self.lost_answers.read_request_outcome(item, request).await.map_err(FailedRead::into_outcome)? {

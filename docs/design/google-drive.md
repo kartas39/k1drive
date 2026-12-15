@@ -80,6 +80,14 @@ module:
 
 MD5 comes from the RustCrypto crate `md-5` (MIT or Apache-2.0).
 
+**Drive v3 over `reqwest`, not `google-drive3`.** The generated client of `google-apis-rs` was
+weighed and not taken. It brings its own `hyper` client, outside `konedrive-proxy`, so the
+account's proxy (#209), the pool and the reachability would not reach its requests. Its upload
+is one call that runs the whole loop of parts inside it: the session cannot be kept across a
+restart, read for its progress, nor the item read before the last part (§3.2); nor are its
+downloads ranges the mount asks (`Range`). And it would stand for only part of `drive_api`: the
+token renewal, the waits of the rate limits, the paging and the answers' errors stay ours.
+
 ## 3. `CloudDrive` on Drive v3
 
 | Operation | Request | Notes |
@@ -89,11 +97,11 @@ MD5 comes from the RustCrypto crate `md-5` (MIT or Apache-2.0).
 | `read_quota` | `GET about?fields=storageQuota` | §3.5 |
 | `read_changes` | `changes.list` from the cursor; a full listing is §3.1 | §3.1 |
 | `read_item` | `GET files/{id}` | a trashed item is `NotFound` |
-| `read_child` | `files.list`, `q` by parent and name | several: the one made first; read by no step of this service (§3.2) |
+| `read_child` | `files.list`, `q` by parent and name | several: the one made first; read only for the lost answer of an upload whose session is gone (§3.2) |
 | `read_content` | `GET files/{id}` (metadata), then `alt=media` with `Range` | a web link: its bytes, made here (§5) |
 | `read_content_range` | `alt=media` with `Range` | a web link's range: from its bytes, after the refusal of a download |
 | `make_directory` | `files.create`, folder MIME type, the requested id | |
-| `send_empty_file` | `POST` or `PATCH upload/drive/v3/files[/{id}]?uploadType=multipart`, the metadata and no bytes | an existing file: precondition read first; a new one is so given an MD5 as every file with bytes (§5) |
+| `send_empty_file` | `POST` or `PATCH upload/drive/v3/files[/{id}]?uploadType=multipart`, the metadata and no bytes | a new file with the requested id; an existing file: precondition read first; a new one is so given an MD5 as every file with bytes (§5) |
 | `open_upload` | `POST` or `PATCH upload/drive/v3/files[/{id}]?uploadType=resumable` | the session's address is a credential, never logged |
 | `send_upload_part` | `PUT` to the session, `Content-Range` | `308` with `Range`: `More`; `200`/`201`: `Done` |
 | `read_upload_progress` | empty `PUT`, `Content-Range: bytes */<size>` | `308` with or without `Range` |
@@ -172,16 +180,22 @@ moment is overwritten; Google keeps it as a revision of the file (limitation, §
 is made by the `GoogleDrive` that opened the session, which keeps its item and precondition: a
 session the daemon goes on with after a restart is guarded by the read at its opening alone.
 
-**A new item is made with an id asked for first.** `CloudDrive::request_item_id` answers an id
-where the service takes one (Google), and `None` without a request where it does not (OneDrive).
-The step records the id with its request (`request_records`) or with its upload (`step_memory`),
-then makes the item with it (`make_directory`, and `UploadTarget::NewFile` both carry it). A lost
-answer is then read by that id: there, as asked, it went through; not there, it did not. So a
-lost answer never takes another item of the same name for the step's own, which under
-`NameRule::NotUnique` it could. Google documents the retry: with the same pre-generated id it
-answers `409 Conflict` and makes no second file (the uploads guide); `GoogleDrive` then reads the
-item by that id and answers as the create would have. The id is kept across a restart, so whether
-a generated id expires is measured (§10).
+**A new item of one request is made with an id asked for first.** `CloudDrive::request_item_id`
+answers an id where the service takes one (Google), and `None` without a request where it does
+not (OneDrive). A new directory (`make_directory`) and an empty file sent in one request
+(`UploadTarget::NewFile`) ask for it before their request is on record, which keeps it
+(`request_records.requested_item_id`), and are made with it. A lost answer is then read by that
+id: there, as asked, it went through; not there, it did not. So a lost answer never takes another
+item of the same name for the step's own, which under `NameRule::NotUnique` it could. Google
+documents the retry: with the same pre-generated id it answers `409 Conflict` and makes no second
+file (the uploads guide); `GoogleDrive` then reads the item by that id and answers as the create
+would have. The id is kept across a restart, so whether a generated id expires is measured (§10).
+
+An upload through a session asks for no id. Google makes its file at the last part, and the lost
+answer of that part is read from the session the step memory keeps (`read_upload_progress`): the
+session says what it made. Only a session that is gone is followed by the name, as now, and only a
+file of the hash sent, bound to no row, is taken for the step's own: under `NotUnique` that may be
+another item of the same bytes, which is then the one shown here, and nothing is lost.
 
 ### 3.3 Answers
 
@@ -351,17 +365,21 @@ Drive is `Budget.gsheet.html` here.
   the service stores.
 - `items.cloud_web_link_extension` keeps it with the cloud version, written by the listing and by
   a step's confirmation.
-- **The shown name** of a cloud item is its cloud name, then its duplicate number (§6.2), then its
-  web link extension: `Untitled document (2).gdoc.html`. The plan's reading gives the cloud place
-  under the shown name, so the plan's tables compare it as they compare every name.
+- **`items.cloud_name` holds the name as the folder shows it**: the name the service stores, its
+  duplicate number (§6.2), its web link extension: `Untitled document (2).gdoc.html`.
+  `duplicate_number` and `cloud_web_link_extension` say what of it is not the service's. The
+  listing and a step's confirmation write it so (`name_in_store_of`, then the number kept or
+  dropped, §6.2); nothing composes a name when it is read, and the plan's tables compare it as they
+  compare every name.
 - **The length.** The listing's placement checks the name with its web link extension, as the
   folder shows it: one past 255 bytes is not shown (`SkipReason::NameTooLong`), as now. A
   duplicate number that would take a shown name past 255 bytes shortens the name before it, at a
   character's edge, so that it fits.
-- **A rename sent** takes the extension off a local name that ends with it, and sends the rest as
-  typed: `Budget 2026.gsheet.html` here renames the sheet `Budget 2026`. A local name without the
-  extension is sent whole; Drive's answer then shows it with the extension, and the folder follows,
-  as for any name the cloud stores otherwise than it was sent (sync.md §6.5).
+- **A rename sent** takes the extension off a local name that ends with it (`GoogleDrive`'s
+  `move_item`), and sends the rest as typed: `Budget 2026.gsheet.html` here renames the sheet
+  `Budget 2026`. A local name without the extension is sent whole; Drive's answer then shows it
+  with the extension, and the folder follows, as for any name the cloud stores otherwise than it
+  was sent (sync.md §6.5).
 
 ### 5.3 What a local action does
 
@@ -387,15 +405,17 @@ edited copy).
 ### 6.1 Names compare by the store's rule
 
 A store compares names by its service's `NameRule`: `Unique(LowerCaseComposed)` folds them as
-now; `NotUnique` folds nothing, and two names are one only byte for byte. The store is opened with
-the rule, writes its folded columns by it, and gives it to the plan's input; `FoldedName::of` takes
-it, in every place that folds now. Why: under OneDrive's fold, `Makefile` and `makefile` made here
-would clash, and one would be renamed to a conflict copy for a clash Google never has.
+now; `NotUnique` folds nothing, and two names are one only byte for byte. The store keeps the rule
+(`meta` `name_rule`; none is OneDrive's, so a store of version 34 needs no write), written at every
+start of the folder's sync from the drive's capabilities, after the store is opened and before the
+mount writes a row. It writes its folded columns by it and gives it to the plan's input;
+`FoldedName::of` takes it, in every place that folds now. Why: under OneDrive's fold, `Makefile`
+and `makefile` made here would clash, and one would be renamed to a conflict copy for a clash
+Google never has.
 
-Under `NotUnique` the store's `cloud_folded_name` holds the cloud name with its web link extension,
-byte for byte: the name the folder shows before a number. Two items clash on it, not on the cloud
-name: a Sheet `Budget` and a file `Budget.gsheet.html`, which a copy of the link here makes (§5.3),
-have two cloud names and one shown name.
+Under `NotUnique` a cloud name is compared as the folder shows it (§5.2), web link extension and
+all: a Sheet `Budget` and a file `Budget.gsheet.html`, which a copy of the link here makes (§5.3),
+have two names in Drive and one here, and clash on it.
 
 ### 6.2 The duplicate number
 
@@ -404,22 +424,29 @@ cloud-services.md §6.2 is built so:
 - **`DuplicateNumber`** (`konedrive-tree`'s `duplicate_number`): the number a second item of one
   shown name (§6.1) is shown with, 2 or more, before the name's last dot as a conflict copy's mark
   is (`Report (2).docx`, `.bashrc (2)`), and before a web link's extension. It is the first number
-  whose shown name is free among the local names and the shown cloud names of the directory.
-- **`items.duplicate_number`** keeps it with the cloud version. Every writer of a cloud name keeps
-  it while the name stays and drops it when the name changes, by one function: a rename in Drive
-  decides the name again. It stays when the other item goes, so a path does not change under the
-  person.
+  whose shown name is free among the local names and the cloud names of the directory; the name an
+  item shows here is free for that item.
+- **It is given in the store when a listing ends** (`give_duplicate_numbers`, in the last page's
+  transaction), never while one is under way: a swap of names split over two pages looks like two
+  holders for a moment, and a number given then would stay. The names asked are those of the rows
+  whose cloud version is not what the two sides agree on (`items_changed_in_cloud`): a second
+  holder comes no other way. Of the holders of one name, the item the folder shows under it keeps
+  it, else the one the two sides agree is there, else the lowest id; each other is given its
+  number, written into its cloud name.
+- **`items.duplicate_number`** keeps it with the cloud version. Every writer of a cloud version,
+  the listing and a step's confirmation, keeps it while the directory and the name from Drive stay
+  and drops it when either changes, by one function (`shown_cloud_version`): a rename or a move in
+  Drive decides the name again. It stays when the other item goes, so a path does not change under the person.
 - **A local rename is sent as typed**, number and all; a move that keeps the name sends no name,
   and the number stays.
 
 ### 6.3 The plan's cases
 
 - **The second holder** (`cloud_name_holders`). While a listing is under way, it waits under both
-  rules, as now: a swap of names split over two pages looks like two holders for a moment, and a
-  number given then would stay. After the listing, under `NotUnique`, an item that comes to a
-  shown name another row shows already, or that a row of a lower id comes to as well, is shown
-  under its number: `ShowItem`, `MoveItem` and `TakeMoveBack` carry it, and their commit writes it
-  with the local place. Under `Unique`, the second holder asks for a full listing as now.
+  rules, as now. With none under way, under `NotUnique`, two rows of one cloud name are an item a
+  step of this folder confirmed since the last listing ended and one Drive had: the second waits
+  for the next listing's end, which gives it its number (§6.2). The plan gives no number. Under
+  `Unique`, the second holder asks for a full listing as now.
 - **The name contest, a swap of names, a merge of two new items, stepping aside** keep their rules
   under both, for what the store knows: a new item here whose name the listing has brought from
   Drive merges with it or steps aside, as for OneDrive.
@@ -445,8 +472,7 @@ columns are added; nothing is lost.
 |---|---|---|
 | `items` | `duplicate_number INTEGER` | §6.2; only beside a cloud name |
 | `items` | `cloud_web_link_extension TEXT` | §5.2; only beside a file's cloud version |
-| `request_records` | `requested_item_id TEXT` | the id a new item is made with (§3.2) |
-| `step_memory` | `session_requested_item_id TEXT` | the same, for a new file's upload |
+| `request_records` | `requested_item_id TEXT` | the id a new item of one request is made with (§3.2) |
 
 A store of version 34 has OneDrive's rows only, so its folded names are right as they are.
 
@@ -577,7 +603,7 @@ makes of the answer.
 items in memory, as `FakeGraph` is for OneDrive. The daemon's tests of the second service use it,
 and the VM suite gets a group `google_drive`, run by `fake-google-drive` as `fake-onedrive` runs:
 two items of one name and their numbers; a web link opened, refused a write and a rename onto it,
-renamed, deleted; a new file and a new folder with their requested ids; a download checked by MD5;
+renamed, deleted; an empty file and a new folder with their requested ids; a download checked by MD5;
 a change in Drive during an upload. The rest of the suite is the common code, and runs over the
 fake OneDrive as now: the groups are not run twice.
 

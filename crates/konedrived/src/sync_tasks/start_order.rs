@@ -20,7 +20,9 @@
 //!    log is attached to it (`Report::activity`, `Activity::attach`, off the runtime's
 //!    threads) and the store's `last_checked` put into `state`: the listing's cycle
 //!    prunes the log through the store, and the bus shows the time before the first cycle
-//!    ends;
+//!    ends. Then the store's rule of names is written (`TreeStore::set_name_rule`, the
+//!    drive's `CloudCapabilities::name_rule`): it folds every name by it, from the first
+//!    row the mount writes;
 //! 2. `decide_check_drive`: the drive for the check at start;
 //! 3. the leaf state made (`SyncPlanWake`, `RunningSteps`, `PublishedPlan`), then the
 //!    mount built (`mount::ItemMount::build`: inside it the check at start; read-only) and
@@ -308,7 +310,8 @@ pub(crate) struct RefusedStart {
 /// **On refusal**, by the stage that failed:
 ///
 /// - 0 fails nothing: a session that cannot be cancelled is logged.
-/// - 1: the store cannot be opened — `Store`. Nothing to undo. The attach of the activity
+/// - 1: the store cannot be opened — `Store`, nothing to undo; its rule of names cannot be
+///   written — `Store`, the activity log detached and the store dropped. The attach of the activity
 ///   log and the read of `last_checked` fail nothing: a warning, and the time stays 0.
 /// - 2: the read of the store's own drive fails — `Store`; no drive is known —
 ///   `DriveNotKnown`. The activity log is detached and the store dropped.
@@ -344,6 +347,11 @@ pub(crate) async fn start_folder_sync(input: FolderStartInput) -> Result<Started
     };
     let refuse = |refusal: StartRefusal| RefusedStart { refusal, rebuild_loss, kept: None };
     attach_activity_log(&input, &store).await;
+    let name_rule = input.drive.capabilities().name_rule;
+    if let Err(error) = store.call(move |store| store.set_name_rule(name_rule)).await {
+        let_go_of_store(&input.report, store).await;
+        return Err(refuse(StartRefusal::Store(format!("the rule of names of the tree store cannot be written: {error}"))));
+    }
 
     let store_drive = match store.call(|store| store.drive_id()).await {
         Ok(store_drive) => store_drive.and_then(DriveId::new),
