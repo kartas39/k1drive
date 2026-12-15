@@ -63,6 +63,8 @@ pub struct AccountProperties {
     pub email: String,
     pub quota_used: u64,
     pub quota_total: u64,
+    /// `QuotaState`: `unlimited` for a drive with no storage limit, which has no total.
+    pub quota_state: String,
 }
 
 impl Default for AccountProperties {
@@ -79,6 +81,7 @@ impl Default for AccountProperties {
             email: String::new(),
             quota_used: 0,
             quota_total: 0,
+            quota_state: String::new(),
         }
     }
 }
@@ -679,6 +682,7 @@ impl AccountRecord {
         take(properties, "Email", &mut account.email);
         take(properties, "QuotaUsed", &mut account.quota_used);
         take(properties, "QuotaTotal", &mut account.quota_total);
+        take(properties, "QuotaState", &mut account.quota_state);
         take(properties, "ReadOnlyWanted", &mut account.read_only_wanted);
         take(properties, "UnsentBeforeReadOnly", &mut account.unsent_before_read_only);
         if previous_state == SIGNING_IN && self.account.state != SIGNING_IN && !self.sign_in_url.is_empty() {

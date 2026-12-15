@@ -86,6 +86,7 @@ fn waiting_for_space_is_one_line_and_too_big_says_what_it_needs() {
     assert_eq!(upload_reason_text("upload-error"), "The upload failed: tried again later.");
     assert_eq!(quota_text("nearing", 5 << 30, false), "OneDrive: 5.0 GiB free (quota nearing).\n");
     assert_eq!(quota_text("", 0, false), "");
+    assert_eq!(quota_text("unlimited", 0, false), "The drive has no storage limit.\n");
 }
 
 /// Every reason of the settlement's table has its sentence, and one

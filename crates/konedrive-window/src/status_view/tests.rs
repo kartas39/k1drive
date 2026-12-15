@@ -97,6 +97,20 @@ fn the_space_bar_and_its_legend() {
     assert!(shown.pinned);
 }
 
+/// A drive with no limit has no bar and says the space it uses; one whose space is not known yet
+/// says nothing of it.
+#[test]
+fn the_space_of_a_drive_with_no_limit_and_of_one_not_known() {
+    let mut list = list(Reason::UpToDate);
+    let record = list.record_mut(PATH).unwrap();
+    record.account.quota_used = 512;
+    let shown = data(&input(&list));
+    assert_eq!((shown.has_total, shown.quota_line.as_str()), (false, ""));
+    list.record_mut(PATH).unwrap().account.quota_state = crate::account_summary::UNLIMITED.into();
+    let shown = data(&input(&list));
+    assert_eq!((shown.has_total, shown.quota_line.as_str()), (false, "512 bytes used, with no storage limit"));
+}
+
 #[test]
 fn each_way_says_its_speed_what_it_did_and_what_is_left() {
     let mut list = list(Reason::Transferring);

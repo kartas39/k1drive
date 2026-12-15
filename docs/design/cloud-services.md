@@ -221,7 +221,7 @@ of an item read after a lost answer instead of comparing tags itself.
 | `UploadPartAnswer` | `More(UploadProgress)`, or `Done(CloudItemState)` |
 | `ItemMove` | a new name, a new parent, a time: any of them |
 | `CloudIdentity` | who signed in: a name to show and an address; the drive is `read_drive_id`'s |
-| `Quota` | total, used, remaining where the service says it, and `QuotaState` (`normal`, `nearing`, `critical`, `exceeded`, or not said) |
+| `Quota` | total, used, remaining where the service says it, and `QuotaState` (`normal`, `nearing`, `critical`, `exceeded`, `unlimited`, or not said) |
 | `PushChannel` | `hear()`: the drive changed, or the channel is alive, or it ended; `host()` for the journal; `close()` |
 
 The implementation decides which of the service's items the folder cannot show, because only it

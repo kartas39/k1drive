@@ -21,13 +21,16 @@ pub fn space_waiting_text(count: u32, bytes: u64) -> String {
 }
 
 /// What `sync refresh` says of the quota it read: the free space and
-/// Graph's state, or that OneDrive is still full. Empty when none was read.
+/// Graph's state, or that OneDrive is still full, or that the drive has no
+/// limit. Empty when none was read.
 pub fn quota_text(state: &str, free: u64, full: bool) -> String {
     if full {
         return format!("OneDrive is full ({} free): free up space in OneDrive, then refresh again.\n", human_bytes(free));
     }
-    if state.is_empty() {
-        return String::new();
+    match state {
+        "" => return String::new(),
+        "unlimited" => return "The drive has no storage limit.\n".to_owned(),
+        _ => {}
     }
     format!("OneDrive: {} free (quota {state}).\n", human_bytes(free))
 }

@@ -191,8 +191,15 @@ pub fn data(input: &StatusInput<'_>) -> StatusData {
         format!("{local} on this device")
     }
     .into();
-    data.quota_line =
-        format!("{} used in OneDrive of {}", data_size::text(record.account.quota_used), data_size::text(total)).into();
+    let used = data_size::text(record.account.quota_used);
+    data.quota_line = if total > 0 {
+        format!("{used} used in OneDrive of {}", data_size::text(total))
+    } else if record.account.quota_state == crate::account_summary::UNLIMITED {
+        format!("{used} used, with no storage limit")
+    } else {
+        String::new()
+    }
+    .into();
     data.freeing_up = record.freeing_up;
     data.pinned = folder.pinned_count > 0;
     data.free_up_result = record.free_up_result.as_str().into();

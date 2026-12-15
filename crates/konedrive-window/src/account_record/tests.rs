@@ -53,6 +53,14 @@ fn the_id_is_the_last_element_and_the_label_falls_back_to_it() {
 }
 
 #[test]
+fn the_space_is_read_with_the_word_of_a_drive_with_no_limit() {
+    let mut record = record();
+    let space = [("QuotaUsed", Value::from(5_u64)), ("QuotaTotal", Value::from(0_u64)), ("QuotaState", Value::from("unlimited"))];
+    record.apply(changed(konedrive_dbus::ACCOUNT_INTERFACE_NAME, space));
+    assert_eq!((record.account.quota_used, record.account.quota_total, record.account.quota_state.as_str()), (5, 0, "unlimited"));
+}
+
+#[test]
 fn fetching_reads_the_account_and_each_interface_of_its_folder() {
     let mut record = record();
     let effects = record.fetch();

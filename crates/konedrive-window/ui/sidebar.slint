@@ -63,17 +63,18 @@ component SidebarEntry inherits Rectangle {
 }
 
 // An account in the sidebar: its avatar; its name and the count of what needs the user; the
-// state of its sync; and how full its OneDrive is, as a bar with the space used and the space
+// state of its sync; and how full its drive is, as a bar with the space used and the space
 // left under it, in the caution colour from 90 % and in the critical colour when full. While the
 // space is not known the bar and its line stay empty, so that every account takes the same
-// height. A click shows the account.
+// height; a drive with no limit has no bar, and the space used alone under it. A click shows the
+// account.
 component AccountRow inherits Rectangle {
     in property <AccountSummary> account;
     in property <bool> selected;
     callback clicked();
     property <color> level-color: root.account.quota-level == QuotaLevel.full ? K.negative
         : root.account.quota-level == QuotaLevel.nearly-full ? K.neutral : K.highlight;
-    property <bool> known: root.account.quota-level != QuotaLevel.unknown;
+    property <bool> known: root.account.quota-level != QuotaLevel.unknown && root.account.quota-level != QuotaLevel.unlimited;
     border-radius: 4px;
     background: root.selected ? K.selected : area.has-hover ? K.hover : transparent;
     accessible-role: tab;

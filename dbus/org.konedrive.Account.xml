@@ -156,7 +156,8 @@
          the bytes uploaded come off QuotaRemaining and are added to
          QuotaUsed. Bytes: used and total; QuotaRemaining is Graph's
          quota.remaining, never total - used. QuotaState is Graph's
-         quota.state: normal, nearing, critical or exceeded. 0 and empty until
+         quota.state: normal, nearing, critical or exceeded; or unlimited, a
+         drive with no storage limit, whose total is 0. 0 and empty until
          read; kept across restarts. -->
     <property name="QuotaUsed" type="t" access="read"/>
     <property name="QuotaTotal" type="t" access="read"/>
