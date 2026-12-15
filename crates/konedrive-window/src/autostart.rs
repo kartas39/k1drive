@@ -1,16 +1,11 @@
 //! Start at login: an XDG autostart entry for KOneDrive in the config folder, which starts it
-//! in the tray ([`Autostart`]). The choice is kept in konedriverc too, so that the first run
-//! turns it on once and never again.
+//! in the tray ([`Autostart`]). The entry starts the program that wrote it, wherever that is
+//! installed: `/usr/bin` by a package, `~/.local/bin` by the AppImage or the developer install.
+//! The choice is kept in konedriverc too, so that the first run turns it on once and never again.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::konedriverc::{self, Konedriverc};
-
-/// The program the entry starts: the installed one.
-pub const PROGRAM: &str = match option_env!("KONEDRIVE_INSTALLED_PROGRAM") {
-    Some(program) => program,
-    None => "/usr/bin/konedrive",
-};
 
 /// `program` as an `Exec=` argument (Desktop Entry spec): quoted when it holds a reserved
 /// character, with `"`, `` ` ``, `$` and `\` escaped; a literal `%` is `%%`.
@@ -55,11 +50,11 @@ pub struct Autostart {
 }
 
 impl Autostart {
-    /// The user's.
-    pub fn user() -> Self {
+    /// The user's, for `program`: the running one, read before anything was installed over it.
+    pub fn user(program: &Path) -> Self {
         Self {
             entry_path: konedriverc::config_dir().join("autostart/org.konedrive.KOneDrive.desktop"),
-            program: PROGRAM.to_owned(),
+            program: program.to_string_lossy().into_owned(),
             config: Konedriverc::user(),
         }
     }
@@ -86,12 +81,18 @@ impl Autostart {
         Ok(())
     }
 
-    /// The first run: KOneDrive starts at login unless the user ever chose otherwise.
-    pub fn apply_first_run_default(&self) -> Result<(), String> {
-        if self.config.get(konedriverc::START_AT_LOGIN).is_some() {
-            return Ok(());
+    /// At each start. The first run: KOneDrive starts at login unless the user ever chose
+    /// otherwise. Later: an entry that starts another program is written again for this one, so
+    /// that a move between the packages and the AppImage keeps start at login working.
+    pub fn apply_at_start(&self) -> Result<(), String> {
+        if self.config.get(konedriverc::START_AT_LOGIN).is_none() {
+            return self.set_enabled(true);
         }
-        self.set_enabled(true)
+        let written = std::fs::read_to_string(&self.entry_path).ok();
+        if written.is_some_and(|written| written != entry(&self.program)) {
+            return self.set_enabled(true);
+        }
+        Ok(())
     }
 }
 

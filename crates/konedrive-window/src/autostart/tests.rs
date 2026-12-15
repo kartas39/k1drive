@@ -9,22 +9,48 @@ fn the_program_is_quoted_only_when_it_must_be() {
     assert_eq!(exec_argument("/opt/100%/k"), "/opt/100%%/k");
 }
 
-fn autostart(dir: &tempfile::TempDir) -> Autostart {
+fn autostart(dir: &tempfile::TempDir, program: &str) -> Autostart {
     Autostart {
         entry_path: dir.path().join("autostart/org.konedrive.KOneDrive.desktop"),
-        program: "/usr/bin/konedrive".into(),
+        program: program.into(),
         config: Konedriverc::at(dir.path().join("konedriverc")),
     }
+}
+
+fn exec_line(autostart: &Autostart) -> String {
+    let entry = std::fs::read_to_string(&autostart.entry_path).unwrap();
+    entry.lines().find(|line| line.starts_with("Exec=")).unwrap().to_owned()
 }
 
 #[test]
 fn the_first_run_turns_it_on_once() {
     let dir = tempfile::tempdir().unwrap();
-    let autostart = autostart(&dir);
-    autostart.apply_first_run_default().unwrap();
+    let autostart = autostart(&dir, "/usr/bin/konedrive");
+    autostart.apply_at_start().unwrap();
     assert!(autostart.enabled());
-    assert!(std::fs::read_to_string(&autostart.entry_path).unwrap().contains("Exec=/usr/bin/konedrive --background\n"));
+    assert_eq!(exec_line(&autostart), "Exec=/usr/bin/konedrive --background");
     autostart.set_enabled(false).unwrap();
-    autostart.apply_first_run_default().unwrap();
+    autostart.apply_at_start().unwrap();
     assert!(!autostart.enabled());
+}
+
+#[test]
+fn the_entry_starts_the_program_it_was_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let autostart = autostart(&dir, "/home/user/.local/bin/konedrive");
+    autostart.set_enabled(true).unwrap();
+    assert_eq!(exec_line(&autostart), "Exec=/home/user/.local/bin/konedrive --background");
+}
+
+#[test]
+fn an_entry_for_another_program_is_written_again_for_this_one() {
+    let dir = tempfile::tempdir().unwrap();
+    autostart(&dir, "/usr/bin/konedrive").set_enabled(true).unwrap();
+    let moved = autostart(&dir, "/home/user/.local/bin/konedrive");
+    moved.apply_at_start().unwrap();
+    assert_eq!(exec_line(&moved), "Exec=/home/user/.local/bin/konedrive --background");
+    // Turned off, it stays off.
+    moved.set_enabled(false).unwrap();
+    autostart(&dir, "/usr/bin/konedrive").apply_at_start().unwrap();
+    assert!(!moved.enabled());
 }
