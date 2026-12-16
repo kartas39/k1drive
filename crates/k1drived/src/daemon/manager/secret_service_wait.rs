@@ -79,8 +79,8 @@ impl AccountManager {
     /// missing in a task of its own, with no bound, then, under `changing` and never in the
     /// middle of a switch of the store, restores each account still waiting, or signed out with
     /// its cache there, or lets it wait for what is still missing
-    /// ([`restore_or_wait`](Self::restore_or_wait)), until nothing is. The task holds no manager while it waits: a daemon that stops meanwhile is not kept
-    /// for it.
+    /// ([`restore_or_wait`](Self::restore_or_wait)), until nothing is. The task holds no manager
+    /// while it waits: a daemon that stops meanwhile is not kept for it.
     pub(crate) fn restore_when_secret_service_is_there(self: &Arc<Self>) {
         if self.secret_store_awaited.borrow().is_some() {
             tokio::spawn(Self::restore_after_wait(Arc::downgrade(self), self.secret_store()));

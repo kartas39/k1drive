@@ -85,8 +85,8 @@ pub trait SecretStore: Send + Sync {
 /// §9.1). Ordered: the store itself is missing what its default collection is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Missing {
-    /// Its default collection, where the sign-ins are kept: an account the store may keep a
-    /// sign-in of waits for it; a sign-in makes it.
+    /// Its default collection, where the sign-ins are kept: the restore of an account the store
+    /// may keep a sign-in of waits for it; a sign-in makes it.
     DefaultCollection,
     /// The store itself: nothing can be asked of it.
     Store,

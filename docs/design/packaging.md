@@ -430,8 +430,9 @@ neither, and can run again after a cut:
    writes no attribute without them; over the folder's own file system, following no link,
    `getfattr` dumps the old marks, `sed` renames them and `setfattr --restore` writes them; the old
    ones are removed, the root's `root` last; a mark of the old names left fails the move; and the
-   write bits are taken again. In a Fedora 44 container, 100 000 files in 1000 directories took 11.3
-   s, once. 9. **The secrets** in the Secret Service, last, since they may wait (§8.6).
+   write bits are taken again. In a Fedora 44 container, 100 000 files in 1000 directories took
+   11.3 s, once.
+9. **The secrets** in the Secret Service, last, since they may wait (§8.6).
 
 What it writes goes to its unit's journal. A line that says why the move stopped begins with `<3>`,
 a warning with `<4>` (journald's `SyslogLevelPrefix=`), so that `journalctl --user -u
