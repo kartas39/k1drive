@@ -25,65 +25,24 @@ K1Drive comes as three packages:
 - `k1drive-kde`: the Dolphin plugins, which need KDE Frameworks 6.13 or later. Debian 12 has no
   `k1drive-kde`.
 
-Add K1Drive's package repository once, then install `k1drive` and `k1drive-kde`. After that the system's
-updates bring every new release. The repository serves Fedora 44 and 45, openSUSE Tumbleweed,
-Leap 16.0 and 16.1, Debian 12 and 13, and Ubuntu 26.04 LTS and 26.10, on x86_64 and arm64.
+Install them once, from the [latest release](https://github.com/kartas39/k1drive/releases/latest).
+`k1drived` adds K1Drive's package repository to the system, and after that the system's updates
+bring every new release. The repository serves Fedora 44 and 45, openSUSE Tumbleweed, Leap 16.0
+and 16.1, Debian 12 and 13, and Ubuntu 26.04 LTS and 26.10, on x86_64 and arm64.
 
-The packages and the repository are signed with K1Drive's key, and the package manager checks
-them with it. Its fingerprint is `145E 4B52 8FDC 2ED9 8ADF 58EE C379 20A8 9213 8E88`. The first
-time, dnf and zypper show the key and ask whether to trust it: answer yes only if it has this
-fingerprint (zypper: `a`, trust always).
-
-Fedora:
-
-```
-sudo dnf install dnf5-plugins
-sudo dnf config-manager addrepo --from-repofile=https://kartas39.github.io/k1drive/rpm/k1drive.repo
-sudo dnf install k1drive k1drive-kde
-```
-
-openSUSE:
-
-```
-sudo zypper addrepo --refresh https://kartas39.github.io/k1drive/rpm/k1drive.repo
-sudo zypper install k1drive k1drive-kde
-```
-
-Debian and Ubuntu: download K1Drive's key first, and look at its fingerprint.
-
-```
-wget -qO ~/k1drive.asc https://kartas39.github.io/k1drive/k1drive.asc
-gpg --show-keys ~/k1drive.asc
-```
-
-The fingerprint it prints must be `145E4B528FDC2ED98ADF58EEC37920A892138E88`. If it is not, delete
-`~/k1drive.asc` and stop. Then put the key where apt takes it, add the repository and install:
-
-```
-sudo install -m 644 ~/k1drive.asc /etc/apt/keyrings/k1drive.asc
-rm ~/k1drive.asc
-sudo wget -qO /etc/apt/sources.list.d/k1drive.sources https://kartas39.github.io/k1drive/deb/k1drive.sources
-sudo apt update
-sudo apt install k1drive k1drive-kde
-```
-
-Without Dolphin, and on Debian 12, install `k1drive` alone. On a machine without a desktop,
-install `k1drived` alone: see [Without a desktop](#without-a-desktop).
-
-**Without the repository**, download the packages for your system from the
-[latest release](https://github.com/kartas39/k1drive/releases/latest). `uname -m` prints your
-machine's type.
+Download the packages for your system. `uname -m` prints your machine's type.
 
 | `uname -m` | Debian, Ubuntu | openSUSE, Fedora |
 |---|---|---|
 | `x86_64` (Intel, AMD) | `_amd64.deb` | `.x86_64.rpm` |
 | `aarch64` (ARM) | `_arm64.deb` | `.aarch64.rpm` |
 
-Then, in the folder with the files, run:
+`SHA256SUMS` on the release page lists the files' checksums: download it too, and run
+`sha256sum -c --ignore-missing SHA256SUMS`. Then, in the folder with the files, run:
 
 ```
-sudo apt install ./k1drived_*.deb ./k1drive_*.deb ./k1drive-kde_*.deb    # Debian, Ubuntu
 sudo dnf install ./k1drive*.rpm                                               # Fedora
+sudo apt install ./k1drived_*.deb ./k1drive_*.deb ./k1drive-kde_*.deb    # Debian, Ubuntu
 ```
 
 openSUSE installs them only with K1Drive's key. Download it first, and look at its fingerprint:
@@ -102,11 +61,23 @@ rm ~/k1drive.asc
 sudo zypper install ./k1drive*.rpm
 ```
 
-Without Dolphin, leave out `./k1drive-kde_*.deb`, or name `./k1drived-*.rpm ./k1drive-[0-9]*.rpm`.
-Without a desktop, install `./k1drived_*.deb` or `./k1drived-*.rpm` alone. `SHA256SUMS` on
-the release page lists the files' checksums: download it too, and run
-`sha256sum -c --ignore-missing SHA256SUMS`. Such an install is not updated: install each newer
-release the same way.
+Without Dolphin, and on Debian 12, leave out `./k1drive-kde_*.deb`, or name
+`./k1drived-*.rpm ./k1drive-[0-9]*.rpm`. On a machine without a desktop, install
+`./k1drived_*.deb` or `./k1drived-*.rpm` alone: see [Without a desktop](#without-a-desktop).
+
+**K1Drive's key.** The packages and the repository are signed with it, and the package manager
+checks them with it. Its fingerprint is `145E 4B52 8FDC 2ED9 8ADF 58EE C379 20A8 9213 8E88`. At
+the first update from the repository, dnf shows the key and asks whether to trust it: answer yes
+only if it has this fingerprint. apt and zypper ask nothing: apt has the key from the package,
+and zypper from your `rpm --import`.
+
+**The repository** is the file `/etc/yum.repos.d/k1drive.repo` for dnf,
+`/etc/zypp/repos.d/k1drive.repo` for zypper, or `/etc/apt/sources.list.d/k1drive.sources` for
+apt, which `k1drived` brings. When K1Drive's site cannot be reached, dnf and apt warn and go on
+with the other updates; zypper asks whether to retry or ignore it, and `zypper -n` goes on. To take
+no more updates from it, set `enabled=0` in the `.repo` file
+(`sudo zypper modifyrepo --disable k1drive` does it on openSUSE), or add the line `Enabled: no`
+above `Signed-By:` in the `.sources` file. A change you make there stays across upgrades.
 
 ### The AppImage
 
@@ -145,29 +116,48 @@ as `~/.local/bin/k1drivectl`, or add that folder to your `PATH`. Not served: gli
 
 ## Upgrade
 
-With the repository, the system's updates bring each release, as they bring the system's own
+The system's updates bring each release from the repository, as they bring the system's own
 packages: Discover or GNOME Software, or `sudo dnf upgrade`, `sudo zypper update`
-(`sudo zypper dup` on Tumbleweed), `sudo apt update && sudo apt upgrade`. Without it, install the
-newer packages as [above](#install). With the AppImage, download the newer one and run it, as
-[above](#the-appimage): it replaces the installed K1Drive and restarts it. The window says when a
-new version is out.
+(`sudo zypper dup` on Tumbleweed), `sudo apt update && sudo apt upgrade`. With the AppImage,
+download the newer one and run it, as [above](#the-appimage): it replaces the installed K1Drive
+and restarts it. The window says when a new version is out.
 
 Close programs that have files of the folder open first. While the service restarts, the folder
 shows only downloaded files, and an open file gives an error.
 
-The upgrade from 0.3.1 or before brings a new package, `k1drived`, which now holds the service.
-`apt upgrade` installs it; `apt-get upgrade` holds K1Drive back instead, and
-`sudo apt install k1drive` then upgrades it.
+### Upgrade from KOneDrive
+
+K1Drive was called KOneDrive up to 0.3.1. KOneDrive's repository has moved with it: the system
+still has its old file, and dnf stops every update until it is removed. Remove it:
+
+```
+sudo rm /etc/yum.repos.d/konedrive.repo                                              # Fedora
+sudo zypper removerepo konedrive                                                     # openSUSE
+sudo rm /etc/apt/sources.list.d/konedrive.sources /etc/apt/keyrings/konedrive.asc   # Debian, Ubuntu
+```
+
+Then install K1Drive's packages from the release page, as in [Install](#install). The key is
+KOneDrive's, so openSUSE needs no `rpm --import`. They replace KOneDrive's packages, and add
+K1Drive's repository. Your accounts, folders, sign-ins and settings move over to K1Drive's names
+before its service starts, and nothing asks you to sign in again; start at login stays as you had
+it. If the wallet is locked, it asks for its password once. Then restart Dolphin, or log in again:
+a running Dolphin keeps KOneDrive's plugins.
+
+If the service does not start after the upgrade, this says why:
+
+```
+journalctl --user -u k1drive-move-from-konedrive -p err
+```
 
 ## Remove
 
 1. On **Account Settings**, choose **Disconnect This Account…**, for every account.
-2. Remove the packages: `sudo apt remove k1drived`, or the same with `zypper` or `dnf`. It
-   takes `k1drive` and `k1drive-kde` with it.
-3. Remove the repository: `sudo rm /etc/yum.repos.d/k1drive.repo` on Fedora,
-   `sudo zypper removerepo k1drive` on openSUSE, or
-   `sudo rm /etc/apt/sources.list.d/k1drive.sources /etc/apt/keyrings/k1drive.asc` on Debian
-   and Ubuntu.
+2. Remove the packages: `sudo apt purge k1drived`, `sudo dnf remove k1drived` or
+   `sudo zypper remove k1drived`. It takes `k1drive` and `k1drive-kde` with it, and the
+   repository too. `apt remove` keeps the repository, and a repository file you changed stays as
+   `.rpmsave`, which no package manager reads.
+3. Remove K1Drive's key from rpm: `sudo rpmkeys --delete 145e4b528fdc2ed98adf58eec37920a892138e88`
+   on Fedora, `sudo rpmkeys --delete 92138e88` on openSUSE. apt keeps no copy of it.
 
 With the AppImage, after step 1, run it with `--uninstall`. It removes K1Drive and the Dolphin
 plugins, and refuses while an account is still connected, or when the service does not answer.
@@ -192,19 +182,19 @@ only, run `chmod -R u+w <folder>`, with the folder you chose. [R3](limitations/R
 
 ## Without a desktop
 
-On a server, or a machine you reach over SSH, install `k1drived` alone, from the repository as
-[above](#install): `sudo apt install k1drived`, or the same with `dnf` or `zypper`. It brings
-nothing of a desktop. [`k1drivectl`](command-line.md) does what the window does.
+On a server, or a machine you reach over SSH, install `k1drived` alone, from the release page as
+[above](#install): `sudo apt install ./k1drived_*.deb`, or the same with `dnf` or `zypper` and
+`./k1drived-*.rpm`. It brings nothing of a desktop. [`k1drivectl`](command-line.md) does what the
+window does.
 
 1. Keep the service running while you are not logged in, and start it when the machine starts:
 
    ```
    sudo loginctl enable-linger $USER
-   systemctl --user enable --now k1drived
    ```
 
-   Without the first line, the service stops when your last session ends. Without the second, it
-   starts only when `k1drivectl` first asks for it.
+   Without it, the service stops when your last session ends. With it, the service starts when the
+   machine starts, once you have added an account; before that, `k1drivectl` starts it.
 2. There is no wallet here: keep the sign-in in files instead, before you sign in:
 
    ```
@@ -264,9 +254,24 @@ Above the page are the account's **Sync Now**, **Pause** and **Open Folder**, an
 
 **Settings**, at the foot of the sidebar, is for the whole app: start at login, the tray, the
 folder in the file manager's places, pausing on a metered connection or on battery, and the proxy.
+**Start at login** starts the window in the tray when you log in; the service syncs without it.
 Notifications come from the window, so they stop when you choose **Quit K1Drive**. The foot of
 the sidebar also shows the version, and says **New version available** when one is out: K1Drive
 asks GitHub once a day, and downloads and installs nothing.
+
+### At login
+
+When you log in, the service starts, if you have an account, and syncs; the window starts in the
+tray. **Settings → Start at login** turns off the window's start. To keep the service from starting
+at login too, run:
+
+```
+systemctl --user mask k1drived-login.service
+```
+
+`systemctl --user unmask k1drived-login.service` undoes it. Either way, opening K1Drive or
+running `k1drivectl` starts the service. A service you stopped stays stopped until then, your next
+login, or K1Drive's next upgrade.
 
 ### The tray
 

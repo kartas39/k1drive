@@ -208,8 +208,11 @@ again. For example, to hide the folder from the file manager's places:
 ShowInPlaces=false
 ```
 
-The other keys are `ShowDownloadProgress` and `TrayIconPerAccount`. Start at login
-is the file `~/.config/autostart/io.github.kartas39.K1Drive.desktop`: delete it to turn it off.
+The other keys are `ShowDownloadProgress` and `TrayIconPerAccount`. The window's start at login
+is the system's `/etc/xdg/autostart/io.github.kartas39.K1Drive.desktop`, turned off by a file of
+the same name in `~/.config/autostart/` with the line `Hidden=true`; the AppImage's is that file
+alone. The service's start at login is `k1drived-login.service`: `systemctl --user mask
+k1drived-login.service` turns it off ([the user guide](user-guide.md#at-login)).
 
 ## For scripts
 
