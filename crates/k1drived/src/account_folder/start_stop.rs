@@ -109,7 +109,7 @@ impl SyncService {
             }
             // A stop answers no start; and a start that panicked answers nothing.
             Some(SyncChange::Stopped(_)) | None => {
-                let why = "the start failed inside k1drive".to_owned();
+                let why = "the start failed inside K1Drive".to_owned();
                 return self.refuse_start(stopped, StartRefusal::Mount(why), &root);
             }
         };

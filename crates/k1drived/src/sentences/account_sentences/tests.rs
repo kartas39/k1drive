@@ -71,7 +71,7 @@ fn each_failure_of_a_switch_to_read_write_says_the_account_stays_read_only() {
         (ReadWriteFailure::Failed(SignInFailure::AccessDenied), "Access was denied in the browser.".to_owned()),
         (
             ReadWriteFailure::NotGranted { granted: "Files.Read".into() },
-            "Microsoft did not allow k1drive to change files in OneDrive (the sign-in granted \"Files.Read\"); the account \
+            "Microsoft did not allow K1Drive to change files in OneDrive (the sign-in granted \"Files.Read\"); the account \
              stays read-only."
                 .to_owned(),
         ),
@@ -183,7 +183,7 @@ fn each_note_of_the_mode_says_why_the_account_runs_read_only_and_why_nothing_is_
         ),
         (
             WritesRefusal::SignInToWrite,
-            "Changes made here are not uploaded: this account's sign-in does not allow k1drive to change files in \
+            "Changes made here are not uploaded: this account's sign-in does not allow K1Drive to change files in \
              OneDrive. Switch it to read-write again to sign in with that permission.",
             "the account's sign-in does not allow changes",
         ),
@@ -210,7 +210,7 @@ fn a_google_drive_accounts_troubles_name_google() {
         (AccountTrouble::SignIn(Refused::OtherAccount { who: "'Home'".into() }),
          "This account is 'Home'. You signed in as a different Google account; to connect that one, add a new account."),
         (AccountTrouble::ReadWrite(ReadWriteFailure::NotGranted { granted: "https://www.googleapis.com/auth/drive.readonly".into() }),
-         "Google did not allow k1drive to change files in Google Drive (the sign-in granted \"https://www.googleapis.com/auth/drive.readonly\"); the account stays read-only."),
+         "Google did not allow K1Drive to change files in Google Drive (the sign-in granted \"https://www.googleapis.com/auth/drive.readonly\"); the account stays read-only."),
         (AccountTrouble::AppRegistration(AppRegistrationFailure::OtherCloud { who: "'Home'".into() }),
          "The browser signed in to a different Google Drive than 'Home', so the app registration was not changed. Another Google account is a different Google Drive: add it as one more, or remove this one and add that one."),
     ];

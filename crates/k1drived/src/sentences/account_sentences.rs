@@ -69,7 +69,7 @@ impl ForService for ReadWriteFailure {
             ReadWriteFailure::Failed(failure) => failure.say(f, service),
             ReadWriteFailure::NotGranted { granted } => write!(
                 f,
-                "{company} did not allow k1drive to change files in {name} (the sign-in granted {granted:?}); {STAYS_READ_ONLY}"
+                "{company} did not allow K1Drive to change files in {name} (the sign-in granted {granted:?}); {STAYS_READ_ONLY}"
             ),
             ReadWriteFailure::NoRefreshToken => write!(f, "{company} did not return a refresh token; {STAYS_READ_ONLY}"),
             ReadWriteFailure::Unidentified { detail } => write!(f, "Could not check which account this is ({detail}); {STAYS_READ_ONLY}"),
@@ -140,14 +140,14 @@ impl ForService for ModeNote {
                 CloudService::OneDrive => write!(
                     f,
                     "Microsoft answered a request for read-only access with a token that can also change files ({granted}); \
-                     k1drive uses it to read only. The consent stays with Microsoft until it is revoked at \
+                     K1Drive uses it to read only. The consent stays with Microsoft until it is revoked at \
                      https://account.live.com/consent/Manage"
                 ),
                 // Google keeps a grant whole at a refresh (limitations log F311).
                 CloudService::GoogleDrive => write!(
                     f,
                     "Google keeps this account's permission to change files ({granted}) after the switch to read-only; \
-                     k1drive uses it to read only. The access stays with Google until it is removed at \
+                     K1Drive uses it to read only. The access stays with Google until it is removed at \
                      https://myaccount.google.com/connections"
                 ),
             },
@@ -174,7 +174,7 @@ impl ForService for WritesRefusal {
             ),
             WritesRefusal::SignInToWrite => write!(
                 f,
-                "Changes made here are not uploaded: this account's sign-in does not allow k1drive to change files in \
+                "Changes made here are not uploaded: this account's sign-in does not allow K1Drive to change files in \
                  {name}. Switch it to read-write again to sign in with that permission."
             ),
             WritesRefusal::DriveNotSeen => write!(

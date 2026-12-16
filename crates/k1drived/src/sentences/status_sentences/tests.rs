@@ -36,11 +36,11 @@ fn each_trouble_of_a_folder_names_the_folder_and_what_to_do() {
         (
             FolderTrouble::UnreadSource { path: path(), written: "dropbox".into() },
             "cannot bring up the sync folder /home/u/OneDrive: config.toml has source = \"dropbox\" for it, which is not \
-             \"onedrive\"; correct it and start k1drive again, or forget the folder and add it again",
+             \"onedrive\"; correct it and start K1Drive again, or forget the folder and add it again",
         ),
         (
             FolderTrouble::BringUpPanicked { path: path(), detail: "index out of bounds".into() },
-            "bringing up the sync folder /home/u/OneDrive failed inside k1drive (index out of bounds); nothing is synced \
+            "bringing up the sync folder /home/u/OneDrive failed inside K1Drive (index out of bounds); nothing is synced \
              until it is brought up again",
         ),
         (FolderTrouble::DriveNotKnown { path: path() }, "/home/u/OneDrive is not synced yet: sign in to this account first"),
@@ -60,12 +60,12 @@ fn a_take_down_names_the_folder_the_cause_and_what_the_user_can_do() {
         (
             TakeDownCause::UndoFailed { path: PathBuf::from("/home/u/OneDrive/a.txt") },
             "the sync folder /home/u/OneDrive was stopped: a change of /home/u/OneDrive/a.txt could not be recorded and could \
-             not be undone; k1drive checks the folder and starts it again by itself, and a refresh tries at once",
+             not be undone; K1Drive checks the folder and starts it again by itself, and a refresh tries at once",
         ),
         (
             TakeDownCause::BackingFileBehindRow { path: PathBuf::from("/home/u/OneDrive/b.txt") },
             "the sync folder /home/u/OneDrive was stopped: /home/u/OneDrive/b.txt could not be made or cut on disk after the \
-             change was recorded; k1drive checks the folder and starts it again by itself, and a refresh tries at once",
+             change was recorded; K1Drive checks the folder and starts it again by itself, and a refresh tries at once",
         ),
     ];
     for (cause, sentence) in said {

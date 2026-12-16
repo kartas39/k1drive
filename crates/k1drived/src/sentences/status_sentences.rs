@@ -32,13 +32,13 @@ impl ForService for FolderTrouble {
             FolderTrouble::UnreadSource { path, written } => write!(
                 f,
                 "cannot bring up the sync folder {}: config.toml has source = {written:?} for it, which is not {:?}; \
-                 correct it and start k1drive again, or forget the folder and add it again",
+                 correct it and start K1Drive again, or forget the folder and add it again",
                 path.display(),
                 service.as_str()
             ),
             FolderTrouble::BringUpPanicked { path, detail } => write!(
                 f,
-                "bringing up the sync folder {} failed inside k1drive ({detail}); nothing is synced until it is brought up again",
+                "bringing up the sync folder {} failed inside K1Drive ({detail}); nothing is synced until it is brought up again",
                 path.display()
             ),
             FolderTrouble::DriveNotKnown { path } => write!(f, "{} is not synced yet: sign in to this account first", path.display()),
@@ -47,7 +47,7 @@ impl ForService for FolderTrouble {
             }
             FolderTrouble::TakenDown { path, cause } => write!(
                 f,
-                "the sync folder {} was stopped: {cause}; k1drive checks the folder and starts it again by itself, and a \
+                "the sync folder {} was stopped: {cause}; K1Drive checks the folder and starts it again by itself, and a \
                  refresh tries at once",
                 path.display()
             ),

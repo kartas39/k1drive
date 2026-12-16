@@ -100,7 +100,7 @@ impl AccountService {
                 let (drive, name) = (super::drive_of(self.service), self.service.name());
                 return Err(AccountError::Failed(format!(
                     "This account's {drive} is not known yet, so its app registration cannot be changed now; try again \
-                     once k1drive has reached {name} ({e})"
+                     once K1Drive has reached {name} ({e})"
                 )));
             }
         }

@@ -499,7 +499,7 @@ impl SyncChangeTask {
         let ended = task.await;
         waiter.adopt = None;
         if let Err(error) = ended {
-            tracing::error!("a start or a stop of the folder's sync failed inside k1drive: {error}");
+            tracing::error!("a start or a stop of the folder's sync failed inside K1Drive: {error}");
         }
         crate::panic::lock(&self.left).take()
     }
@@ -639,7 +639,7 @@ impl SyncService {
             let stop = async move { SyncChange::Stopped(crate::sync_tasks::stop_order::stop_folder_sync(*started).await) };
             match self.sync_change.run(stop, self.adopt_left_sync_change()).await {
                 Some(SyncChange::Stopped(kept)) => stopped.keep_parts(Some(kept)),
-                Some(SyncChange::Started(_) | SyncChange::Refused(_)) | None => tracing::error!("the stop of the folder's sync failed inside k1drive: what it kept is gone, and the folder is started with nothing kept"),
+                Some(SyncChange::Started(_) | SyncChange::Refused(_)) | None => tracing::error!("the stop of the folder's sync failed inside K1Drive: what it kept is gone, and the folder is started with nothing kept"),
             }
         }
         // What the folder is now: its sync stopped, its parts kept.

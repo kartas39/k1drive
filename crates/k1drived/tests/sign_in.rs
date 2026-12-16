@@ -482,7 +482,7 @@ async fn a_sign_in_chosen_read_write_that_grants_no_writes_runs_read_only() {
     let account = s.account(&path).await;
     assert_eq!(account.mode().await.unwrap(), "read-only");
     let error = account.last_error().await.unwrap();
-    assert!(error.contains("does not allow k1drive to change files in OneDrive"), "{error}");
+    assert!(error.contains("does not allow K1Drive to change files in OneDrive"), "{error}");
 }
 
 /// A `SignInWithDeviceCode` that succeeds: the code, its address and its expiry are answered,

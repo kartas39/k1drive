@@ -148,7 +148,7 @@ pub(crate) fn drive_of(service: CloudService) -> &'static str {
 /// for the account's own drive, and there is none to compare with.
 pub fn drive_not_known(service: CloudService) -> String {
     format!(
-        "This account's {} is not known yet, so it cannot be switched to read-write now; try again once k1drive has reached {}",
+        "This account's {} is not known yet, so it cannot be switched to read-write now; try again once K1Drive has reached {}",
         drive_of(service),
         service.name()
     )

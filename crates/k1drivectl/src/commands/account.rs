@@ -103,7 +103,7 @@ async fn account_mode(daemon: &Daemon, option: Option<&str>, mode: Option<&str>,
     // long the command waits.
     let sign_in = if device_code {
         let (code, address, expires_in) = proxy.set_mode_with_device_code(mode, force).await.map_err(explain)?;
-        let to = format!("To allow k1drive to change the files of {label} in {}", service.name());
+        let to = format!("To allow K1Drive to change the files of {label} in {}", service.name());
         (!code.is_empty()).then(|| (device_code_text(&to, &code, &address, expires_in), device_code_wait(expires_in)))
     } else {
         let url = proxy.set_mode(mode, force).await.map_err(explain)?;
@@ -153,12 +153,12 @@ fn read_write_sign_in_page(label: &str, url: &str, service: CloudService) -> Str
     if open_browser() {
         spawn_browser(url);
         format!(
-            "Opening the {company} sign-in page in your browser, to allow k1drive to change the files \
+            "Opening the {company} sign-in page in your browser, to allow K1Drive to change the files \
              of {label} in {name}. If it does not open, visit:\n\n  {url}\n\n"
         )
     } else {
         format!(
-            "To allow k1drive to change the files of {label} in {name}, sign in on the {company} \
+            "To allow K1Drive to change the files of {label} in {name}, sign in on the {company} \
              sign-in page. Open this address in a browser:\n\n  {url}\n\n"
         )
     }

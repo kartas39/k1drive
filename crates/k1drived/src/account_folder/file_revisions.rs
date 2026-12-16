@@ -208,7 +208,7 @@ impl SyncService {
     async fn find_cloud_file(&self, path: &Path) -> Result<(ItemPathStatus, FileSyncState), SyncError> {
         let service = self.service();
         if service != CloudService::OneDrive {
-            return Err(SyncError::Unsupported { path: None, why: format!("{}: k1drive does not show the versions {} keeps yet", path.display(), service.name()) });
+            return Err(SyncError::Unsupported { path: None, why: format!("{}: K1Drive does not show the versions {} keeps yet", path.display(), service.name()) });
         }
         let status = match self.require_mount()?.files_interface().find_path_status(path).await {
             Ok(status) => status,

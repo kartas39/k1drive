@@ -10,7 +10,7 @@ pub fn text(reason: &str) -> &'static str {
         "personal-vault" => "The Personal Vault is locked separately and is not synced.",
         "shared" => "A shared folder added to your OneDrive; shared folders are not synced yet.",
         "onenote" => "A OneNote notebook, which is not a file.",
-        "reserved-name" => "The name begins with .k1drive-, which k1drive keeps for itself.",
-        _ => "It is neither a file nor a folder k1drive can show.",
+        "reserved-name" => "The name begins with .k1drive-, which K1Drive keeps for itself.",
+        _ => "It is neither a file nor a folder K1Drive can show.",
     }
 }

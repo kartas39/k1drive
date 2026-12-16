@@ -219,7 +219,7 @@ The interfaces are under `io.github.kartas39.K1Drive.`, and their members are in
 
 - `/io/github/kartas39/K1Drive/Accounts`: `Accounts` and `Files`, and `DevTools` in a development build. It is
   also an `org.freedesktop.DBus.ObjectManager`, which announces the account objects for tools such
-  as `busctl`. k1drive's own clients follow `Accounts.List`.
+  as `busctl`. K1Drive's own clients follow `Accounts.List`.
 - `/io/github/kartas39/K1Drive/Accounts/<id>`, one per account: `Account`, `Folder`, `Transfers`,
   `UploadQueue`, `Conflicts`, `LocalScan` and `ActivityLog`, and `TokenExport` in a development
   build.
@@ -322,14 +322,14 @@ Each account signs in with an app registration in Microsoft Entra, at
 `https://login.microsoftonline.com/<tenant>/oauth2/v2.0/`. The flow is `k1drive-oauth`'s (PKCE,
 the loopback listener, the token endpoint, device codes, the token manager); Microsoft's values, the
 authority, the scopes and what a granted scope says, are `k1drive-onedrive`'s `sign_in`
-([cloud-services.md](cloud-services.md) §3.3). k1drive ships its own (`DEFAULT_CLIENT_ID`) at
+([cloud-services.md](cloud-services.md) §3.3). K1Drive ships its own (`DEFAULT_CLIENT_ID`) at
 `common`, so signing in needs nothing from the user. An account added with a registration of its own
 keeps it as `client_id` and `tenant` (absent: `common`), and every sign-in and refresh uses it. A
 refresh token is bound to the client ID it was made for.
 
 A client ID is a GUID. A tenant is letters, digits, `.` and `-`: a tenant ID, a domain,
 `organizations` or `consumers`; empty, or `common` in any case, is `common`. A tenant needs a client
-ID. Two empty strings, or `DEFAULT_CLIENT_ID` at `common`, mean k1drive's own. The rule is
+ID. Two empty strings, or `DEFAULT_CLIENT_ID` at `common`, mean K1Drive's own. The rule is
 `k1drive_dbus::app_registration`: the daemon refuses what breaks it, and the window says so as it
 is typed, each in its own words.
 

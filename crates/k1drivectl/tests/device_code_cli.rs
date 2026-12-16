@@ -83,7 +83,7 @@ async fn every_sign_in_takes_a_device_code() {
     let out = run_blocking(&bus, &["account", "mode", "read-write", "--device-code"]).await;
     assert!(out.status.success(), "{out:?}");
     let said = out_text(&out);
-    assert!(said.starts_with(&told("To allow k1drive to change the files of ann@outlook.com in OneDrive")), "{said}");
+    assert!(said.starts_with(&told("To allow K1Drive to change the files of ann@outlook.com in OneDrive")), "{said}");
     assert!(said.ends_with("Read-write: the folder's files can be changed.\n"), "{said}");
 
     let client_id = "0f8fad5b-d9cb-469f-a165-70867728950e";

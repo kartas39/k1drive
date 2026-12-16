@@ -290,7 +290,7 @@ impl SyncService {
             // The next try, by the count; none while somebody still holds the store.
             let next_try_at = (closed == TakeDownOutcome::StoreClosed).then(|| me.clock.now().saturating_add(decide_retry_wait(tried).as_secs() as i64));
             if next_try_at.is_none() {
-                tracing::error!("the tree store of {} is still open somewhere: the folder is not started again until k1drive is", root.path.display());
+                tracing::error!("the tree store of {} is still open somewhere: the folder is not started again until K1Drive is", root.path.display());
             }
             if let Some(up) = stopped.folder_mut().up_mut() {
                 up.sync = Sync::Stopped(Why::TakenDown { cause: said, attempt: tried, next_try_at });

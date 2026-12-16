@@ -373,7 +373,7 @@ async fn a_switch_that_is_not_granted_changes_nothing() {
     let url = s.account.set_mode("read-write", false).await.unwrap();
     assert_eq!(s.account.last_error().await.unwrap(), "", "a new switch starts afresh");
     simulate_browser(&url, "code=narrow-code").await;
-    wait_for_error(&s.account, "did not allow k1drive to change files").await;
+    wait_for_error(&s.account, "did not allow K1Drive to change files").await;
     unchanged(&s);
 
     let url = s.account.set_mode("read-write", false).await.unwrap();
