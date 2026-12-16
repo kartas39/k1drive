@@ -55,7 +55,8 @@ export component MainWindow inherits Window {
     }
 
     title: "K1Drive";
-    icon: Icons.get("cloud", 64, K.dark);
+    // K1Drive's own icon, which the launcher and the notifications show too.
+    icon: @image-url("../../../packaging/icons/k1drive.svg");
     preferred-width: 64 * K.grid;
     preferred-height: 50 * K.grid;
     min-width: 20 * K.grid;

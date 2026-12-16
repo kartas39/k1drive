@@ -101,7 +101,8 @@ mkdir -p "$top/SOURCES" "$top/SPECS" "$top/tree" "$top/vendor-stage"
 # The committed tree, with the version and the commit written into its copy of
 # the spec (Version:, Release:, the commit global its %build hands to Cargo, and a
 # changelog entry above the others, dated with HEAD's commit, in the name of
-# the spec's newest entry). The build stops if a line it expects is not there.
+# the spec's newest entry), and packaging/systemd/user-managers.sh in place of each
+# line #@USER_MANAGERS@ of its scripts. The build stops if a line it expects is not there.
 # Its files take this build's time (-m), not the commit's: two builds of one
 # version unpack at the same path, and Cargo, whose output a local build keeps,
 # tells a changed file only by a time later than its last build.
@@ -118,10 +119,12 @@ awk -v version="$version" -v package_release="$package_release" \
     /^Release:/ { sub(/[^ ]+$/, package_release "%{?dist}"); print; next }
     /^%global commit / { print "%global commit " commit; next }
     /^%changelog$/ { print; print entry; print "- Built from commit " sha "."; print ""; next }
-    { print }' "$spec" >"$top/SPECS/k1drive.spec"
+    $0 == "#@USER_MANAGERS@" { while ((getline line <fragment) > 0) print line; close(fragment); next }
+    { print }' fragment="$tree/packaging/systemd/user-managers.sh" "$spec" >"$top/SPECS/k1drive.spec"
 grep -qx "Version: *$version" "$top/SPECS/k1drive.spec"
 grep -qx "Release: *$package_release%{?dist}" "$top/SPECS/k1drive.spec"
 grep -qx "%global commit $commit" "$top/SPECS/k1drive.spec"
+[ "$(grep -c '^start_in_user_managers() {$' "$top/SPECS/k1drive.spec")" = 2 ]
 cp "$top/SPECS/k1drive.spec" "$tree/packaging/rpm/k1drive.spec"
 
 # Source0: that tree.

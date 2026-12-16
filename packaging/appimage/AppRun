@@ -10,13 +10,18 @@
 #
 #   usr/bin/              k1drived, k1drivectl and k1drive
 #   usr/lib/plugins/kf6/  the Dolphin plugins
-#   usr/share/k1drive/  the user unit, the D-Bus activation file and the launcher entry, as
-#                         packaging/ has them for ~/.local/bin
+#   usr/share/k1drive/    the user units (the daemon, and its start at login), the D-Bus activation
+#                         file, the launcher entry, and the window's start at login (autostart/),
+#                         as packaging/ has them for ~/.local/bin
+#   usr/share/icons/      the icon, in hicolor
 #
 # A run installs what scripts/dev-install.sh installs, without cargo, and the Dolphin plugins where
 # Dolphin is, when the installed k1drived's version line differs from the AppImage's, or a file
-# of the session is missing. Then the user manager and the bus read the session's files again, a
-# service that runs another program than the installed one is restarted, and the window starts.
+# of the session is missing. The daemon's start at login is enabled, which starts it where the
+# user has an account, and the window's start at login is the user's own entry, written with the
+# installed program, and turned off (Hidden=true) where the user turned it off. Then the user
+# manager and the bus read the session's files again, a service that runs another program than the
+# installed one is restarted, and the window starts.
 # Two runs at once take turns. An AppImage started from a file manager has no terminal, so what
 # goes wrong is told as a desktop notification too; the window still starts, and shows that the
 # service is not running.
@@ -28,6 +33,10 @@ data_home=${XDG_DATA_HOME:-$HOME/.local/share}
 own=$APPDIR/usr
 
 unit=$config_home/systemd/user/k1drived.service
+gate=$config_home/systemd/user/k1drived-login.service
+autostart=$config_home/autostart/io.github.kartas39.K1Drive.desktop
+icons=$data_home/icons/hicolor
+icon_sizes="scalable 16x16 22x22 24x24"
 activation=$data_home/dbus-1/services/io.github.kartas39.K1Drive.Daemon.service
 launcher=$data_home/applications/io.github.kartas39.K1Drive.desktop
 plugins=$prefix/lib64/plugins
@@ -44,11 +53,10 @@ tell() {
     printf 'K1Drive: %s. %s\n' "$1" "$2" >&2
     busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications \
         org.freedesktop.Notifications Notify 'susssasa{sv}i' \
-        K1Drive 0 folder-cloud "$1" "$2" 0 0 -1 >/dev/null 2>&1 || true
+        K1Drive 0 io.github.kartas39.K1Drive "$1" "$2" 0 0 -1 >/dev/null 2>&1 || true
 }
 
-# $1 as an argument of an Exec= line (Desktop Entry spec), as the window writes its start-at-login
-# entry (exec_argument, crates/k1drive-window/src/autostart.rs): quoted when it holds a reserved
+# $1 as an argument of an Exec= line (Desktop Entry spec): quoted when it holds a reserved
 # character, with ", `, $ and \ escaped; a literal % is %%.
 exec_argument() {
     local argument=$1 reserved=$' \t\n"\'\\><~|&;$*?#()`' i
@@ -77,6 +85,30 @@ write_launcher() {
         mv -f "$launcher.new" "$launcher"
 }
 
+# The window's start at login, which starts the installed window in the background: turned off
+# (Hidden=true) where the user turned it off in the window, as the user's entry said.
+write_autostart() {
+    local exec line hidden=no
+    [ -f "$autostart" ] && grep -qx 'Hidden=true' "$autostart" && hidden=yes
+    exec=$(exec_argument "$prefix/bin/k1drive")
+    mkdir -p "$(dirname "$autostart")" &&
+        while IFS= read -r line; do
+            [ "$line" = "Exec=k1drive --background" ] && line="Exec=$exec --background"
+            printf '%s\n' "$line"
+            [ "$line" = "[Desktop Entry]" ] && [ "$hidden" = yes ] && echo Hidden=true
+        done <"$own/share/k1drive/autostart/io.github.kartas39.K1Drive.desktop" >"$autostart.new" &&
+        mv -f "$autostart.new" "$autostart"
+}
+
+# The icon of the launcher, the window's start at login and the notifications.
+install_icons() {
+    local size from
+    for size in $icon_sizes; do
+        from=$own/share/icons/hicolor/$size/apps/io.github.kartas39.K1Drive.svg
+        install -Dm644 "$from" "$icons/$size/apps/io.github.kartas39.K1Drive.svg" || return 1
+    done
+}
+
 # What the version of the AppImage holds: the programs, the session's files, and the plugins where
 # Dolphin is. k1drived last: its version line says what is installed, so an install cut short is
 # done again at the next run.
@@ -84,8 +116,10 @@ install_files() {
     install -Dm755 "$own/bin/k1drivectl" "$prefix/bin/k1drivectl" &&
         install -Dm755 "$own/bin/k1drive" "$prefix/bin/k1drive" &&
         install -Dm644 "$own/share/k1drive/k1drived.service" "$unit" &&
+        install -Dm644 "$own/share/k1drive/k1drived-login.service" "$gate" &&
+        systemctl --user enable k1drived-login.service &&
         install -Dm644 "$own/share/k1drive/io.github.kartas39.K1Drive.Daemon.service" "$activation" &&
-        write_launcher || return 1
+        write_launcher && write_autostart && install_icons || return 1
     if [ "$dolphin" = yes ]; then
         install -Dm755 "$own/lib/plugins/kf6/overlayicon/k1driveoverlay.so" "$overlay_plugin" &&
             install -Dm755 "$own/lib/plugins/kf6/kfileitemaction/k1driveactions.so" "$actions_plugin" &&
@@ -132,8 +166,13 @@ service_is_current() {
 # could not remove the programs leaves missing, and where Dolphin is the plugins, which a repair
 # that failed may not have written.
 installed_whole() {
-    [ "$own_version" = "$installed_version" ] && [ -f "$unit" ] && [ -f "$activation" ] &&
-        [ -f "$launcher" ] && [ -x "$prefix/bin/k1drivectl" ] && [ -x "$prefix/bin/k1drive" ] &&
+    local size
+    for size in $icon_sizes; do
+        [ -f "$icons/$size/apps/io.github.kartas39.K1Drive.svg" ] || return 1
+    done
+    [ "$own_version" = "$installed_version" ] && [ -f "$unit" ] && [ -f "$gate" ] &&
+        [ -f "$activation" ] && [ -f "$launcher" ] && [ -f "$autostart" ] &&
+        [ -x "$prefix/bin/k1drivectl" ] && [ -x "$prefix/bin/k1drive" ] &&
         { [ "$dolphin" = no ] ||
             { [ -f "$overlay_plugin" ] && [ -f "$actions_plugin" ] && [ -f "$plugin_env" ]; }; }
 }
@@ -152,7 +191,7 @@ start_window() {
 }
 
 # What scripts/dev-uninstall.sh does, and the plugins too. Settings, the service's state, refresh
-# tokens, the start-at-login entry and the folders stay, as when the packages are removed.
+# tokens and the folders stay, as when the packages are removed.
 uninstall() {
     local accounts errors=() error
     # A connected account's folder would stay read-only, with nothing left to give its write bits
@@ -180,9 +219,10 @@ uninstall() {
                 ;;
         esac
     fi
-    # Disabled while its unit is there to say what to disable. No call starts it again once the bus
-    # has forgotten its activation file; then it is stopped.
-    systemctl --user disable k1drived.service 2>/dev/null
+    # Disabled while their units are there to say what to disable. No call starts it again once
+    # the bus has forgotten its activation file, nor a login once the start at login is disabled;
+    # then it is stopped.
+    systemctl --user disable k1drived.service k1drived-login.service 2>/dev/null
     error=$(rm -f -- "$activation" 2>&1) || errors+=("$error")
     reload_bus
     systemctl --user stop k1drived.service 2>/dev/null
@@ -197,10 +237,12 @@ uninstall() {
     fi
     # k1drived first: while it is missing, a run of the AppImage installs everything again.
     error=$(rm -f -- "$prefix/bin/k1drived" "$prefix/bin/k1drivectl" "$prefix/bin/k1drive" \
-        "$unit" "$launcher" "$overlay_plugin" "$actions_plugin" "$plugin_env" 2>&1) ||
+        "$unit" "$gate" "$launcher" "$autostart" "$overlay_plugin" "$actions_plugin" "$plugin_env" \
+        "$icons"/*/apps/io.github.kartas39.K1Drive.svg 2>&1) ||
         errors+=("$error")
     rmdir "$plugins/kf6/overlayicon" "$plugins/kf6/kfileitemaction" "$plugins/kf6" "$plugins" \
-        "$prefix/lib64" "$(dirname "$plugin_env")" 2>/dev/null
+        "$prefix/lib64" "$(dirname "$plugin_env")" "$icons"/*/apps "$icons"/* "$icons" \
+        "$(dirname "$icons")" 2>/dev/null
     systemctl --user daemon-reload 2>/dev/null
     if [ "${#errors[@]}" != 0 ]; then
         tell "K1Drive is not removed completely" "${errors[*]}"

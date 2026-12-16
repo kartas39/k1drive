@@ -9,10 +9,10 @@
 # fetches them from its builds. The AppImage lands in target/appimage/K1Drive-<arch>.AppImage.
 #
 # The AppImage holds packaging/appimage/AppRun, its entry point, the programs and plugins, the
-# session's files of packaging/ as they are, and the license. appimagetool makes it with the
-# runtime of type2-runtime. Both come from pinned releases, downloaded into target/appimage/tools
-# and checked against their SHA-256 here: appimagetool would otherwise download the runtime of the
-# "continuous" release. appimagetool runs without FUSE (APPIMAGE_EXTRACT_AND_RUN), and needs
+# session's files of packaging/ as they are, the icon, and the license. appimagetool makes it with
+# the runtime of type2-runtime. Both come from pinned releases, downloaded into
+# target/appimage/tools and checked against their SHA-256 here: appimagetool would otherwise
+# download the runtime of the "continuous" release. appimagetool runs without FUSE (APPIMAGE_EXTRACT_AND_RUN), and needs
 # file(1) and desktop-file-validate (desktop-file-utils); the downloads need curl.
 set -eu
 
@@ -65,16 +65,21 @@ for plugin in kf6/overlayicon/k1driveoverlay.so kf6/kfileitemaction/k1driveactio
     install -Dm755 "$prebuilt/plugins/$plugin" "$appdir/usr/lib/plugins/$plugin"
 done
 install -Dm644 -t "$appdir/usr/share/k1drive" "$root/packaging/systemd/k1drived.service" \
+    "$root/packaging/systemd/k1drived-login.service" \
     "$root/packaging/dbus/io.github.kartas39.K1Drive.Daemon.service" \
     "$root/packaging/applications/io.github.kartas39.K1Drive.desktop"
+install -Dm644 "$root/packaging/autostart/io.github.kartas39.K1Drive.desktop" \
+    "$appdir/usr/share/k1drive/autostart/io.github.kartas39.K1Drive.desktop"
+install -Dm644 "$root/packaging/icons/k1drive.svg" "$appdir/usr/share/icons/hicolor/scalable/apps/io.github.kartas39.K1Drive.svg"
+for size in 16x16 22x22 24x24; do
+    install -Dm644 "$root/packaging/icons/k1drive-small.svg" "$appdir/usr/share/icons/hicolor/$size/apps/io.github.kartas39.K1Drive.svg"
+done
 install -Dm644 "$root/LICENSE" "$appdir/usr/share/licenses/k1drive/LICENSE"
 
-# The AppImage's own entry and icon, which show the AppImage file. The launcher entry AppRun
-# installs keeps the theme's folder-cloud.
-sed 's|^Icon=folder-cloud$|Icon=io.github.kartas39.K1Drive|' \
-    "$root/packaging/applications/io.github.kartas39.K1Drive.desktop" >"$appdir/io.github.kartas39.K1Drive.desktop"
-grep -qx 'Icon=io.github.kartas39.K1Drive' "$appdir/io.github.kartas39.K1Drive.desktop"
-install -Dm644 "$root/packaging/appimage/io.github.kartas39.K1Drive.svg" "$appdir/io.github.kartas39.K1Drive.svg"
+# The AppImage's own entry and icon, which show the AppImage file: the launcher entry's and the
+# icon AppRun installs.
+install -Dm644 "$root/packaging/applications/io.github.kartas39.K1Drive.desktop" "$appdir/io.github.kartas39.K1Drive.desktop"
+install -Dm644 "$root/packaging/icons/k1drive.svg" "$appdir/io.github.kartas39.K1Drive.svg"
 
 APPIMAGE_EXTRACT_AND_RUN=1 ARCH=$arch "$out/tools/appimagetool-$arch.AppImage" --no-appstream \
     --runtime-file "$out/tools/runtime-$arch" "$appdir" "$appimage"

@@ -5,6 +5,8 @@ Maintainer: kartas <kartas39@gmail.com>
 Installed-Size: @INSTALLED_SIZE@
 Depends: k1drived (= @VERSION@), @SHLIBS@, dolphin, qt6-svg-plugins
 Enhances: dolphin
+Conflicts: konedrive-kde
+Replaces: konedrive-kde
 Section: kde
 Priority: optional
 Homepage: https://github.com/kartas39/k1drive

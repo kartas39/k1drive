@@ -7,7 +7,6 @@ pub const CURRENT_ACCOUNT: &str = "CurrentAccount";
 pub const TRAY_ICON_PER_ACCOUNT: &str = "TrayIconPerAccount";
 pub const SHOW_DOWNLOAD_PROGRESS: &str = "ShowDownloadProgress";
 pub const SHOW_IN_PLACES: &str = "ShowInPlaces";
-pub const START_AT_LOGIN: &str = "StartAtLogin";
 pub const NOTIFIED_RELEASE: &str = "NotifiedRelease";
 /// Where the window kept the check for a new version turned off, before the check became the
 /// service's and could no longer be turned off: taken out as the window starts.

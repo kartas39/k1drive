@@ -3,8 +3,10 @@ Version: @VERSION@
 Architecture: @ARCH@
 Maintainer: kartas <kartas39@gmail.com>
 Installed-Size: @INSTALLED_SIZE@
-Depends: k1drived (= @VERSION@), @SHLIBS@, xdg-desktop-portal, xdg-desktop-portal-gtk | xdg-desktop-portal-backend, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libx11-xcb1, libxcursor1, libxi6
+Depends: k1drived (= @VERSION@), @SHLIBS@, xdg-desktop-portal, xdg-desktop-portal-gtk | xdg-desktop-portal-backend, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libx11-xcb1, libxcursor1, libxi6, hicolor-icon-theme
 Recommends: libegl1
+Conflicts: konedrive
+Replaces: konedrive
 Section: net
 Priority: optional
 Homepage: https://github.com/kartas39/k1drive

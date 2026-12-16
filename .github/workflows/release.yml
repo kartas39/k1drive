@@ -98,6 +98,25 @@ jobs:
             echo "previous_tag=$previous_tag"
           } >>"$GITHUB_OUTPUT"
 
+      # The packages' repository configuration points at packaging/repository/address, and the
+      # site deploys to https://<owner>.github.io/<repository>. A release stops here when the two
+      # differ, before anything is built: its site would be where no package looks. A dry run
+      # deploys nothing, and says it as a warning (docs/design/packaging.md §6).
+      - name: Check the package site's address
+        env:
+          PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          address=$(cat packaging/repository/address)
+          if [ "$address" != "$PAGES_URL" ]; then
+            what="the packages point at $address (packaging/repository/address), but this repository's site deploys to $PAGES_URL"
+            if [ "$RELEASE" = true ]; then
+              echo "::error::$what"
+              exit 1
+            fi
+            echo "::warning::$what"
+          fi
+          echo "The package site: $address"
+
   # The daemon, k1drivectl and the window, on the oldest glibc of the
   # releases: the .debs of k1drived and k1drive, and the programs for the
   # RPMs. Each architecture builds on its own runner; nothing is cross-compiled. Every
@@ -348,10 +367,12 @@ jobs:
   # and one apt repository with signed metadata
   # (scripts/build-package-repository.sh). A release signs with the release key,
   # which only a tag's run can read: it is a secret of the package-signing
-  # environment, which admits tags v* alone. A dry run takes no environment, and
+  # environment, which admits tags v* alone. It must be the key the packages
+  # bring, packaging/repository/k1drive.asc. A dry run takes no environment, and
   # signs with a key made for the run. The site is kept as the Pages artifact:
   # the install checks install from it, publish takes the release's packages
-  # from it, and deploy publishes it.
+  # from it, and deploy publishes it. The releases before are kept too, for the
+  # upgrade check.
   repository:
     needs: [version, build-rpm]
     runs-on: ubuntu-latest
@@ -363,7 +384,6 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
     steps:
       - name: Install the tools
         run: |
@@ -420,6 +440,12 @@ jobs:
               exit 1
             fi
             printf '%s\n' "$PACKAGE_SIGNING_KEY" | gpg --batch --import
+            signing=$(gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr:/ { print $10; exit }')
+            brought=$(gpg --batch --with-colons --show-keys packaging/repository/k1drive.asc | awk -F: '/^fpr:/ { print $10; exit }')
+            if [ "$signing" != "$brought" ]; then
+              echo "::error::the signing key is $signing, but the packages bring $brought (packaging/repository/k1drive.asc): they would not take the repository it signs"
+              exit 1
+            fi
           else
             gpg --batch --pinentry-mode loopback --passphrase '' \
               --quick-gen-key 'K1Drive packages (dry run)' rsa4096 sign never
@@ -427,7 +453,15 @@ jobs:
           gpg --batch --list-secret-keys
 
       - name: Build the repository
-        run: sh scripts/build-package-repository.sh "$SITE_URL" site packages earlier
+        run: sh scripts/build-package-repository.sh site packages earlier
+
+      # Their packages as the release pages have them: the upgrade check starts from the newest.
+      - name: Keep the releases before it, for the upgrade check
+        uses: actions/upload-artifact@v7
+        with:
+          name: earlier-releases
+          path: earlier/
+          if-no-files-found: error
 
       - name: Keep it as the Pages artifact
         uses: actions/upload-pages-artifact@v5
@@ -479,13 +513,14 @@ jobs:
           rm site/artifact.tar
           sh scripts/check-packages.sh site "${{ needs.version.outputs.package_version }}" ${{ matrix.release.only }}
 
-  # The upgrade from the newest release in the package repository to this
-  # run's packages, while the user's daemon runs, once for each package manager:
-  # the package that holds the daemon changed in 0.3.99, and the scripts of the
-  # one before and the one after must keep it running on the new program
-  # (scripts/check-packages.sh, docs/design/packaging.md §4). In a container
-  # whose first process is systemd, which a job's own container cannot be: the
-  # runner's podman starts it.
+  # The upgrade from the newest release before this one, from its release page's
+  # packages, to this run's packages, while the user's daemon runs, once for
+  # each package manager: never skipped. From KOneDrive, the packages are
+  # installed as the release notes say, and the user's settings, folder and
+  # sign-in move to K1Drive's names (scripts/check-packages.sh,
+  # docs/design/packaging.md §4 and §8). In a container whose first process is
+  # systemd, which a job's own container cannot be: the runner's podman starts
+  # it.
   upgrade:
     name: upgrade ${{ matrix.release.name }}
     needs: [version, repository]
@@ -508,6 +543,12 @@ jobs:
           name: github-pages
           path: site
 
+      - name: Fetch the releases before it
+        uses: actions/download-artifact@v8
+        with:
+          name: earlier-releases
+          path: earlier
+
       - name: Upgrade while the daemon runs
         env:
           IMAGE: ${{ matrix.release.image }}
@@ -515,9 +556,11 @@ jobs:
         run: |
           tar -xf site/artifact.tar -C site
           rm site/artifact.tar
+          from=$(find earlier -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          echo "From $from:" && ls "$from"
           sudo podman run -d --name upgrade --systemd=always -v "$PWD:/work:ro" "$IMAGE" \
             sh /work/scripts/check-packages.sh --boot
-          sudo podman exec upgrade sh /work/scripts/check-packages.sh /work/site "$VERSION" --upgrade
+          sudo podman exec upgrade sh /work/scripts/check-packages.sh /work/site "$VERSION" --upgrade --from "/work/$from"
 
   # Only a release (the version job's RELEASE).
   publish:

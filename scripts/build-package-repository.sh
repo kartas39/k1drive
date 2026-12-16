@@ -4,20 +4,22 @@
 # Fedora and openSUSE and an apt repository for Debian and Ubuntu, each of both architectures,
 # signed with the one secret key of the GnuPG keyring ($GNUPGHOME).
 #
-#     scripts/build-package-repository.sh URL SITE NEW [EARLIER...]
+#     scripts/build-package-repository.sh SITE NEW [EARLIER...]
 #
-# URL is the address the site is published at, written into the files that add the repository.
-# SITE is made anew. NEW holds this build's packages, whose RPMs are signed here. Each EARLIER
-# holds packages of earlier releases as their release pages have them, signed already. The .rpm
-# and .deb files are taken from anywhere below each directory. What SITE holds:
+# The site is published at the address in packaging/repository/address, where the packages'
+# configuration of the repository points (scripts/install-package-files.sh). SITE is made anew.
+# NEW holds this build's packages, whose RPMs are signed here. Each EARLIER holds packages of
+# earlier releases as their release pages have them, signed already. The .rpm and .deb files are
+# taken from anywhere below each directory. What SITE holds:
 #
-#   k1drive.asc              the public key
-#   rpm/k1drive.repo         what `dnf config-manager addrepo` and `zypper addrepo` add
+#   index.html                 what the site is, with links to the install and the release
+#   k1drive.asc                the public key
 #   rpm/*.rpm, rpm/repodata/   createrepo_c's metadata; repomd.xml.asc is its signature
-#   deb/k1drive.sources      what /etc/apt/sources.list.d takes (deb822)
 #   deb/pool/main/*.deb
 #   deb/dists/stable/          Release, signed as InRelease and Release.gpg, and the Packages
 #                              index of main for amd64 and arm64, under by-hash/ too
+#
+# No file to add the repository by hand: k1drived brings its own (docs/design/packaging.md §6).
 #
 # GitHub Pages lets a cache keep a file for 10 minutes, so for those minutes after a deploy a client
 # may read either site's index: apt's InRelease, or the repomd.xml of dnf and zypper.
@@ -36,10 +38,10 @@
 # runs it on Debian 13.
 set -eu
 
-url=${1:?usage: $0 URL SITE NEW [EARLIER...]}
-site=${2:?usage: $0 URL SITE NEW [EARLIER...]}
-new=${3:?usage: $0 URL SITE NEW [EARLIER...]}
-shift 3
+site=${1:?usage: $0 SITE NEW [EARLIER...]}
+new=${2:?usage: $0 SITE NEW [EARLIER...]}
+shift 2
+url=$(cat "$(dirname "$0")/../packaging/repository/address")
 
 # The key: the keyring's one secret key.
 keys=$(gpg --batch --with-colons --list-secret-keys | grep -c '^sec:' || true)
@@ -118,19 +120,6 @@ done
 createrepo_c --quiet "$site/rpm"
 sign --armor --detach-sign --output "$site/rpm/repodata/repomd.xml.asc" "$site/rpm/repodata/repomd.xml"
 keep_published rpm repodata/repomd.xml rpm_metadata "metadata files"
-# dnf reads pkg_gpgcheck, and zypper both: the packages are checked even though the metadata is
-# signed too. The metadata is looked at again after 6 hours, as Fedora's updates are.
-cat >"$site/rpm/k1drive.repo" <<EOF
-[k1drive]
-name=K1Drive
-baseurl=$url/rpm/
-enabled=1
-gpgcheck=1
-pkg_gpgcheck=1
-repo_gpgcheck=1
-gpgkey=$url/k1drive.asc
-metadata_expire=6h
-EOF
 
 for dir in "$new" "$@"; do
     find "$dir" -name '*.deb' -exec cp -t "$site/deb/pool/main" {} +
@@ -170,12 +159,32 @@ echo "$named" | while read -r type hash file; do
     fi
 done
 
-cat >"$site/deb/k1drive.sources" <<EOF
-Types: deb
-URIs: $url/deb
-Suites: stable
-Components: main
-Signed-By: /etc/apt/keyrings/k1drive.asc
+# The page at the site's root, which GitHub's About links to: static, no script.
+fingerprint=$(echo "$key" | sed 's/..../& /g; s/ $//')
+repository=https://github.com/kartas39/k1drive
+cat >"$site/index.html" <<EOF
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>K1Drive packages</title>
+</head>
+<body>
+<h1>K1Drive packages</h1>
+<p>K1Drive shows your OneDrive or Google Drive as a folder of files at their real sizes, on Linux:
+a file takes no space until something reads it.</p>
+<ul>
+<li><a href="$repository">K1Drive on GitHub</a></li>
+<li><a href="$repository/blob/main/docs/user-guide.md#install">How to install it</a></li>
+<li><a href="$repository/releases/latest">The latest release</a></li>
+</ul>
+<p>This site is the package repository that K1Drive's packages add and update from:
+<code>rpm/</code> for Fedora and openSUSE, <code>deb/</code> for Debian and Ubuntu. It is signed
+with the key <a href="k1drive.asc"><code>k1drive.asc</code></a>, whose fingerprint is
+<code>$fingerprint</code>.</p>
+</body>
+</html>
 EOF
 
 echo "Built the package repository for $url in $site, signed with $key:"

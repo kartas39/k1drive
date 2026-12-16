@@ -133,7 +133,7 @@ impl DesktopNotifications {
             let body = if this.markup().await { escape(&notice.text) } else { notice.text.clone() };
             let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
             hints.insert("desktop-entry", Value::from("io.github.kartas39.K1Drive"));
-            let arguments = ("K1Drive", 0u32, "folder-cloud", notice.title.as_str(), body.as_str(), actions(&notice), hints, -1i32);
+            let arguments = ("K1Drive", 0u32, "io.github.kartas39.K1Drive", notice.title.as_str(), body.as_str(), actions(&notice), hints, -1i32);
             let answer = this.connection.call_method(Some(SERVER), SERVER_PATH, Some(SERVER), "Notify", &arguments).await;
             match answer.and_then(|reply| reply.body().deserialize::<u32>()) {
                 Ok(id) => {

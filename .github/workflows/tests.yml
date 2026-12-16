@@ -1,8 +1,9 @@
 # The tests of every pull request (they go into main, the one branch): every
 # test of the Rust workspace, unit and integration tests alike, in two jobs on
 # the runner itself (the window's, which need libraries of their own, and all
-# the others), and the Dolphin plugins' (in a Debian 13 container, with the
-# oldest Qt and KDE Frameworks the packages serve).
+# the others), the Dolphin plugins' (in a Debian 13 container, with the
+# oldest Qt and KDE Frameworks the packages serve), and those of the move from
+# KOneDrive, the packages' script.
 #
 # What never runs here:
 # - the test-account harness (tests/write-account) itself, which writes to a
@@ -129,6 +130,24 @@ jobs:
         env:
           RUSTDOCFLAGS: "-D warnings"
         run: cargo doc --locked -p k1drive-window --no-deps --document-private-items
+
+  # The move from KOneDrive (packaging/move-from-konedrive): its tests, on the
+  # runner itself, as its unprivileged user, with GNOME Keyring on a bus of
+  # their own. The script runs under dash, /bin/sh on Debian and Ubuntu.
+  move-from-konedrive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up the runner
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends attr libsecret-tools gnome-keyring dbus-daemon
+
+      - name: Test the move from KOneDrive
+        run: tests/move-from-konedrive/run.sh
 
   # The Dolphin plugins, with the libraries the packages are built with: Debian
   # 13's, the oldest Qt and KDE Frameworks of the releases (release.yml). Their

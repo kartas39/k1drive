@@ -3,9 +3,9 @@ Version: @VERSION@
 Architecture: @ARCH@
 Maintainer: kartas <kartas39@gmail.com>
 Installed-Size: @INSTALLED_SIZE@
-Depends: @SHLIBS@, fuse3, ca-certificates, default-dbus-session-bus | dbus-session-bus
-Breaks: k1drive (<< 0.3.99)
-Replaces: k1drive (<< 0.3.99)
+Depends: @SHLIBS@, fuse3, ca-certificates, default-dbus-session-bus | dbus-session-bus, systemd, libsecret-tools, attr, procps
+Conflicts: konedrived, konedrive (<< 0.3.99)
+Replaces: konedrived, konedrive (<< 0.3.99)
 Section: net
 Priority: optional
 Homepage: https://github.com/kartas39/k1drive

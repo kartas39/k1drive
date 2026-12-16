@@ -1,74 +1,70 @@
 use super::*;
 
-#[test]
-fn the_program_is_quoted_only_when_it_must_be() {
-    assert_eq!(exec_argument("/usr/bin/k1drive"), "/usr/bin/k1drive");
-    assert_eq!(exec_argument("/opt/my apps/k1drive"), "\"/opt/my apps/k1drive\"");
-    assert_eq!(exec_argument("/opt/$x/k"), "\"/opt/\\\\$x/k\"");
-    assert_eq!(exec_argument("/opt/a\\b"), "\"/opt/a\\\\\\\\b\"");
-    assert_eq!(exec_argument("/opt/100%/k"), "/opt/100%%/k");
-}
+const SYSTEM: &str = "[Desktop Entry]\nType=Application\nName=K1Drive\nExec=k1drive --background\nIcon=io.github.kartas39.K1Drive\n";
 
-fn autostart(dir: &tempfile::TempDir, program: &str) -> Autostart {
-    Autostart {
-        entry_path: dir.path().join("autostart/io.github.kartas39.K1Drive.desktop"),
-        program: program.into(),
-        config: WindowSettings::at(dir.path().join("k1driverc")),
+/// The user's entry and the system's in `dir`; the system's written when `system`.
+fn autostart(dir: &tempfile::TempDir, system: bool) -> Autostart {
+    let system_entry = dir.path().join("xdg/autostart").join(ENTRY);
+    if system {
+        std::fs::create_dir_all(system_entry.parent().unwrap()).unwrap();
+        std::fs::write(&system_entry, SYSTEM).unwrap();
     }
+    Autostart { user_entry: dir.path().join("config/autostart").join(ENTRY), system_entries: vec![system_entry] }
 }
 
-fn exec_line(autostart: &Autostart) -> String {
-    let entry = std::fs::read_to_string(&autostart.entry_path).unwrap();
-    entry.lines().find(|line| line.starts_with("Exec=")).unwrap().to_owned()
-}
-
+/// The package's system entry starts K1Drive. Off writes the user's entry with `Hidden=true`
+/// alone; on removes it again, and the system entry is the one started.
 #[test]
-fn the_first_run_turns_it_on_once() {
+fn the_switch_hides_the_system_entry_and_shows_it_again() {
     let dir = tempfile::tempdir().unwrap();
-    let autostart = autostart(&dir, "/usr/bin/k1drive");
-    autostart.apply_at_start().unwrap();
+    let autostart = autostart(&dir, true);
     assert!(autostart.enabled());
-    assert_eq!(exec_line(&autostart), "Exec=/usr/bin/k1drive --background");
+
     autostart.set_enabled(false).unwrap();
-    autostart.apply_at_start().unwrap();
     assert!(!autostart.enabled());
-}
+    assert_eq!(std::fs::read_to_string(&autostart.user_entry).unwrap(), "[Desktop Entry]\nHidden=true\n");
 
-#[test]
-fn the_entry_starts_the_program_it_was_given() {
-    let dir = tempfile::tempdir().unwrap();
-    let autostart = autostart(&dir, "/home/user/.local/bin/k1drive");
     autostart.set_enabled(true).unwrap();
-    assert_eq!(exec_line(&autostart), "Exec=/home/user/.local/bin/k1drive --background");
+    assert!(autostart.enabled());
+    assert!(!autostart.user_entry.exists());
 }
 
+/// The AppImage's user entry, which starts its program: off adds `Hidden=true` to it, on takes
+/// it out, and the entry stays. An entry the desktop turned off with GNOME's key is off, and on
+/// takes that key out too.
 #[test]
-fn an_entry_is_retargeted_only_when_it_starts_another_program() {
-    assert_eq!(retargeted(&entry("/usr/bin/k1drive"), "/usr/bin/k1drive"), None);
-    let desktop_off = entry("/usr/bin/k1drive") + "Hidden=true\n";
-    let moved = retargeted(&desktop_off, "/home/user/.local/bin/k1drive").unwrap();
-    assert_eq!(moved, entry("/home/user/.local/bin/k1drive") + "Hidden=true\n");
-    assert_eq!(retargeted("", "/usr/bin/k1drive"), Some(entry("/usr/bin/k1drive")));
-}
-
-#[test]
-fn an_entry_without_exec_gets_one_and_keeps_the_rest() {
-    let written = "[Desktop Entry]\nType=Application\nHidden=true\n";
-    assert_eq!(
-        retargeted(written, "/usr/bin/k1drive").unwrap(),
-        "[Desktop Entry]\nExec=/usr/bin/k1drive --background\nType=Application\nHidden=true\n"
-    );
-}
-
-#[test]
-fn an_entry_for_another_program_is_written_again_for_this_one() {
+fn a_user_entry_of_its_own_keeps_what_is_in_it() {
     let dir = tempfile::tempdir().unwrap();
-    autostart(&dir, "/usr/bin/k1drive").set_enabled(true).unwrap();
-    let moved = autostart(&dir, "/home/user/.local/bin/k1drive");
-    moved.apply_at_start().unwrap();
-    assert_eq!(exec_line(&moved), "Exec=/home/user/.local/bin/k1drive --background");
-    // Turned off, it stays off.
-    moved.set_enabled(false).unwrap();
-    autostart(&dir, "/usr/bin/k1drive").apply_at_start().unwrap();
-    assert!(!moved.enabled());
+    let autostart = autostart(&dir, false);
+    let own = "[Desktop Entry]\nType=Application\nExec=/home/u/.local/bin/k1drive --background\n";
+    std::fs::create_dir_all(autostart.user_entry.parent().unwrap()).unwrap();
+    std::fs::write(&autostart.user_entry, own).unwrap();
+    assert!(autostart.enabled());
+
+    autostart.set_enabled(false).unwrap();
+    assert!(!autostart.enabled());
+    assert_eq!(
+        std::fs::read_to_string(&autostart.user_entry).unwrap(),
+        "[Desktop Entry]\nHidden=true\nType=Application\nExec=/home/u/.local/bin/k1drive --background\n"
+    );
+    autostart.set_enabled(true).unwrap();
+    assert_eq!(std::fs::read_to_string(&autostart.user_entry).unwrap(), own);
+
+    std::fs::write(&autostart.user_entry, format!("{own}X-GNOME-Autostart-enabled=false\n")).unwrap();
+    assert!(!autostart.enabled());
+    autostart.set_enabled(true).unwrap();
+    assert_eq!(std::fs::read_to_string(&autostart.user_entry).unwrap(), own);
+}
+
+/// With no entry anywhere, a build run by hand, it is off, and on is refused; off writes the
+/// user's entry all the same.
+#[test]
+fn with_no_entry_it_is_off_and_cannot_be_turned_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let autostart = autostart(&dir, false);
+    assert!(!autostart.enabled());
+    let refused = autostart.set_enabled(true).unwrap_err();
+    assert!(refused.contains("no entry to start it at login"), "{refused}");
+    autostart.set_enabled(false).unwrap();
+    assert!(!autostart.enabled());
 }

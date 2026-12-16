@@ -23,7 +23,8 @@ The full reference is `dbus/*.xml`, one file per interface, with each member's m
 ### 2.1 Names and objects
 
 - **Service:** `io.github.kartas39.K1Drive.Daemon` on the session bus. It is D-Bus activated
-  (`SystemdService=k1drived.service`): the first call starts the daemon.
+  (`SystemdService=k1drived.service`): the first call starts the daemon, with or without settings.
+  At login it starts where the user has settings ([packaging.md](packaging.md) §3).
 - **Objects:** `/io/github/kartas39/K1Drive/Accounts` has `Accounts`, `Files` and the `ObjectManager`. Each
   account's `/io/github/kartas39/K1Drive/Accounts/<id>` has `Account`, `Folder`, `Transfers`, `UploadQueue`,
   `Conflicts`, `LocalScan` and `ActivityLog` ([accounts.md](accounts.md) §5).

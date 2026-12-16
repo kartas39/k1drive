@@ -113,14 +113,24 @@ case $build in
         done
         install -Dm 0755 -t "$work/k1drived/usr/bin" "$prebuilt/k1drived" "$prebuilt/k1drivectl"
         install -Dm 0755 -t "$work/k1drive/usr/bin" "$prebuilt/k1drive"
-        # The unit and the D-Bus activation file are the daemon's package's, and the launcher
-        # entry is the window's.
-        (cd "$tree" && sh scripts/install-session-files.sh "$work/k1drived")
-        launcher=usr/share/applications/io.github.kartas39.K1Drive.desktop
-        install -Dm 0644 "$work/k1drived/$launcher" "$work/k1drive/$launcher"
-        rm -r "$work/k1drived/usr/share/applications"
-        install -m 0755 "$tree/packaging/debian/k1drived.postinst" "$work/k1drived/DEBIAN/postinst"
-        install -m 0755 "$tree/packaging/debian/k1drived.prerm" "$work/k1drived/DEBIAN/prerm"
+        # The units, the D-Bus activation file, the move from KOneDrive and the repository's
+        # configuration are the daemon's package's; the launcher entry, the window's start at
+        # login and the icon are the window's.
+        (cd "$tree" && sh scripts/install-session-files.sh "$work/k1drived" &&
+            sh scripts/install-package-files.sh "$work/k1drived" deb)
+        for part in usr/share/applications usr/share/icons etc/xdg; do
+            mkdir -p "$(dirname "$work/k1drive/$part")"
+            mv "$work/k1drived/$part" "$work/k1drive/$part"
+        done
+        # The scripts, with the work in the user managers that the RPM's scripts share.
+        for script in postinst prerm; do
+            awk -v fragment="$tree/packaging/systemd/user-managers.sh" '
+                $0 == "#@USER_MANAGERS@" { while ((getline line <fragment) > 0) print line; found = 1; next }
+                { print }
+                END { if (!found) exit 1 }' \
+                "$tree/packaging/debian/k1drived.$script" >"$work/k1drived/DEBIAN/$script"
+            chmod 0755 "$work/k1drived/DEBIAN/$script"
+        done
         ;;
     k1drive-kde)
         # The plugins with KDE's install directories under /usr: on Debian and Ubuntu, Qt's plugin
@@ -162,7 +172,13 @@ for package in $packages; do
     shlibs=$(cd "$work" && dpkg-shlibdeps -O "$@" | sed -n 's/^shlibs:Depends=//p')
     [ -n "$shlibs" ] || { echo "dpkg-shlibdeps found no library for $package" >&2; exit 1; }
 
-    size=$(du -sk "$staging/usr" | cut -f1)
+    # Every file under /etc is a conffile: a person's change to it survives an upgrade, and the
+    # purge removes it (docs/design/packaging.md §6).
+    if [ -d "$staging/etc" ]; then
+        (cd "$staging" && find etc -type f | sort | sed 's|^|/|') >"$staging/DEBIAN/conffiles"
+    fi
+
+    size=$(du -sk "$staging" --exclude=DEBIAN | cut -f1)
     sed -e "s|@VERSION@|$deb_version|g" -e "s|@ARCH@|$arch|" -e "s|@SHLIBS@|$shlibs|" \
         -e "s|@INSTALLED_SIZE@|$size|" "$tree/packaging/debian/$package.control" >"$staging/DEBIAN/control"
     if grep -q '@[A-Z_]*@' "$staging/DEBIAN/control"; then

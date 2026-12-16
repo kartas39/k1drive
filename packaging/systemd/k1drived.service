@@ -14,6 +14,5 @@ RestartSec=5
 # Deliberately an order of magnitude clear of anything the daemon can plausibly need, rather
 # than systemd's default of 1024.
 LimitNOFILE=16384
-
-[Install]
-WantedBy=default.target
+# No [Install]: k1drived-login.service starts the daemon at login, and a client's call through
+# D-Bus at any time.

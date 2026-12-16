@@ -16,9 +16,10 @@
 #      the refusal names that package;
 #   2. in a home whose path has characters an Exec= line quotes, the launcher entry starts the
 #      installed window all the same;
-#   3. it waits while another run holds the lock, then installs the programs, the unit, the D-Bus
-#      activation file, the launcher entry, and where Dolphin is the plugins and the env file that
-#      shows them to Qt;
+#   3. it waits while another run holds the lock, then installs the programs, the units, the D-Bus
+#      activation file, the launcher entry, the window's start at login with the installed
+#      program, the icon, and where Dolphin is the plugins and the env file that shows them to Qt;
+#      and it enables the daemon's start at login;
 #   4. the window it starts comes up, hidden, on a display and a bus of its own (Xvfb,
 #      dbus-daemon); the installed k1drived and k1drivectl start (`--version`);
 #   5. every program and plugin finds its libraries and their symbols (`ldd -r`);
@@ -33,7 +34,9 @@
 #  12. --uninstall says which files it could not remove, the activation file among them;
 #  13. a run after an --uninstall that left the programs installs the rest again;
 #  14. where Dolphin is, a run installs a missing plugin again;
-#  15. --uninstall leaves no file of the program: only the window's settings stay.
+#  15. the window's start at login, turned off, stays off when a run writes its entry again;
+#  16. --uninstall leaves no file of the program, and disables the daemon's start at login: only
+#      the window's settings stay.
 set -eu
 
 appimage=$(realpath "${1:?usage: $0 APPIMAGE}")
@@ -87,7 +90,7 @@ for _ in $(seq 50); do
 done
 
 # The user manager, as AppRun asks it for k1drived.service: show -p MainPID, stop, try-restart,
-# and start for this check. A daemon that ended may stay a zombie: AppRun has exited, and a
+# and start for this check; enable and disable change nothing here. A daemon that ended may stay a zombie: AppRun has exited, and a
 # container's first process may reap nothing. With $XDG_RUNTIME_DIR/stop-fails, a stop fails.
 # Its calls, and busctl's, are listed in $XDG_RUNTIME_DIR/calls.
 fake=$(mktemp -d)
@@ -134,9 +137,16 @@ service_pid() {
 }
 
 programs="$home/.local/bin/k1drived $home/.local/bin/k1drivectl $home/.local/bin/k1drive"
+autostart=$home/.config/autostart/io.github.kartas39.K1Drive.desktop
 session_files="$home/.config/systemd/user/k1drived.service
+$home/.config/systemd/user/k1drived-login.service
 $home/.local/share/dbus-1/services/io.github.kartas39.K1Drive.Daemon.service
-$home/.local/share/applications/io.github.kartas39.K1Drive.desktop"
+$home/.local/share/applications/io.github.kartas39.K1Drive.desktop
+$autostart
+$home/.local/share/icons/hicolor/scalable/apps/io.github.kartas39.K1Drive.svg
+$home/.local/share/icons/hicolor/16x16/apps/io.github.kartas39.K1Drive.svg
+$home/.local/share/icons/hicolor/22x22/apps/io.github.kartas39.K1Drive.svg
+$home/.local/share/icons/hicolor/24x24/apps/io.github.kartas39.K1Drive.svg"
 plugins="$home/.local/lib64/plugins/kf6/overlayicon/k1driveoverlay.so
 $home/.local/lib64/plugins/kf6/kfileitemaction/k1driveactions.so"
 plugin_env=$home/.config/plasma-workspace/env/k1drive-dolphin.sh
@@ -210,6 +220,13 @@ for file in $programs $session_files; do
     [ -f "$file" ] || { cat "$log"; echo "$file is not installed" >&2; exit 1; }
 done
 grep -qx "Exec=$home/.local/bin/k1drive" "$home/.local/share/applications/io.github.kartas39.K1Drive.desktop"
+grep -qx "Exec=$home/.local/bin/k1drive --background" "$autostart"
+if grep -qx 'Hidden=true' "$autostart"; then
+    echo "the window's start at login is turned off at the first install" >&2
+    exit 1
+fi
+grep -qx 'systemctl --user enable k1drived-login.service' "$runtime/calls" ||
+    { cat "$runtime/calls"; echo "the daemon's start at login is not enabled" >&2; exit 1; }
 for file in $plugins "$plugin_env"; do
     if [ "$kde" = yes ] && [ ! -f "$file" ]; then
         echo "$file is not installed, with Dolphin here" >&2
@@ -379,11 +396,26 @@ else
     echo "No Dolphin here."
 fi
 
-step "15. --uninstall leaves no file of the program"
+step "15. the window's start at login, turned off, stays off when a run writes its entry again"
+# As the window's switch turns it off.
+sed -i '/^\[Desktop Entry\]$/a Hidden=true' "$autostart"
+rm "$home/.local/share/applications/io.github.kartas39.K1Drive.desktop"
+run --background
+window_comes_up
+[ -f "$home/.local/share/applications/io.github.kartas39.K1Drive.desktop" ] ||
+    { echo "the run did not install again" >&2; exit 1; }
+cat "$autostart"
+grep -qx 'Hidden=true' "$autostart" || { echo "the window's start at login is on again" >&2; exit 1; }
+grep -qx "Exec=$home/.local/bin/k1drive --background" "$autostart"
+
+step "16. --uninstall leaves no file of the program"
 systemctl --user start k1drived.service
+rm -f "$runtime/calls"
 run --uninstall || { cat "$log"; echo "--uninstall refused" >&2; exit 1; }
 cat "$log"
 removed
+grep -q '^systemctl --user disable .*k1drived-login.service' "$runtime/calls" ||
+    { cat "$runtime/calls"; echo "the daemon's start at login is not disabled" >&2; exit 1; }
 echo "Left in the home folder besides caches, the window's settings:"
 find "$home" -type f ! -path "$log" ! -path "$home/.cache/*" | sort
 

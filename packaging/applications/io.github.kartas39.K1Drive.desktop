@@ -3,6 +3,6 @@ Type=Application
 Name=K1Drive
 Comment=OneDrive and Google Drive in your file manager
 Exec=k1drive
-Icon=folder-cloud
+Icon=io.github.kartas39.K1Drive
 Terminal=false
 Categories=Network;FileTransfer;

@@ -110,10 +110,10 @@ Requires:       libXcursor.so.1()(64bit)
 Requires:       libXi.so.6()(64bit)
 # Without EGL the window is drawn by the processor instead of the graphics card.
 Recommends:     libEGL.so.1()(64bit)
-# An older k1drive-kde has the window (/usr/bin/k1drive and its launcher
-# entry), which is this package's now; and one before 0.2.1 requires no
-# k1drive. Both are upgraded together.
-Conflicts:      %{name}-kde < %{version}-%{release}
+# The icon's directories.
+Requires:       hicolor-icon-theme
+# KOneDrive's window, which this package replaces (docs/design/packaging.md §8).
+Obsoletes:      konedrive < 0.4.0
 
 %description
 K1Drive shows your OneDrive or Google Drive as a folder of files at their
@@ -135,10 +135,20 @@ Requires:       ca-certificates
 # Fedora's systemd does not require one. Fedora's dbus brings dbus-broker; openSUSE has no
 # dbus, and its daemons provide dbus-service.
 Requires:       (dbus or dbus-service)
-# A k1drive before 0.3.99 holds the daemon, k1drivectl, the unit and the
-# D-Bus activation file, which are this package's now: the two are upgraded
-# together, as apt's Breaks has it (docs/design/packaging.md §4).
-Conflicts:      %{name} < 0.3.99
+# The scripts that start the daemon in each user manager.
+Requires:       /usr/bin/systemctl
+# What the move from KOneDrive runs (docs/design/packaging.md §8), which goes with it: the
+# wallet's secret-tool and busctl, the folders' marks, and the old programs ended.
+Requires:       /usr/bin/secret-tool
+Requires:       /usr/bin/busctl
+Requires:       /usr/bin/getfattr
+Requires:       /usr/bin/setfattr
+Requires:       /usr/bin/xargs
+Requires:       /usr/bin/pkill
+# KOneDrive's daemon, which this package replaces; and 0.3.1's konedrive, which held it
+# (docs/design/packaging.md §8).
+Obsoletes:      konedrived < 0.4.0
+Obsoletes:      konedrive < 0.3.99
 
 %description -n k1drived
 K1Drive shows your OneDrive or Google Drive as a folder of files at their
@@ -160,6 +170,8 @@ Requires:       dolphin
 Requires:       libQt6Svg.so.6()(64bit)
 # Installed with the daemon where Dolphin is, from a repository.
 Supplements:    (k1drived and dolphin)
+# KOneDrive's plugins, which this package replaces (docs/design/packaging.md §8).
+Obsoletes:      konedrive-kde < 0.4.0
 
 %description    kde
 Two Dolphin plugins for the K1Drive folder: an emblem on each file that
@@ -226,12 +238,15 @@ pushd dolphin
 popd
 %endif
 
-# The user unit, the D-Bus activation file and the launcher entry, with the
-# programs at %{_bindir}.
+# The units, the D-Bus activation file, the launcher entry, the window's start at login and the
+# icon, with the programs at %{_bindir}; the move from KOneDrive and the repository's
+# configuration.
 sh scripts/install-session-files.sh %{buildroot}
+sh scripts/install-package-files.sh %{buildroot} rpm
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/io.github.kartas39.K1Drive.desktop
+desktop-file-validate %{buildroot}%{_sysconfdir}/xdg/autostart/io.github.kartas39.K1Drive.desktop
 # A released daemon hands out no access token: only a development build
 # (dev-tools) serves io.github.kartas39.K1Drive.TokenExport.
 %if %{without dev_tools}
@@ -246,20 +261,28 @@ if ! grep -aq io.github.kartas39.K1Drive.TokenExport %{buildroot}%{_bindir}/k1dr
 fi
 %endif
 
-# The unit's scripts are the package's that holds the unit. An upgrade from a
-# k1drive before 0.3.99, which held it, has that package's own scripts
-# restart the daemon as it goes (docs/design/packaging.md §4).
+# The units' scripts are the package's that holds them (docs/design/packaging.md §4). The work in
+# each running user manager is packaging/systemd/user-managers.sh, which scripts/build-rpm.sh puts
+# in place of each line #@USER_MANAGERS@, as scripts/build-deb.sh does in the .deb's scripts.
 %post -n k1drived
-%systemd_user_post k1drived.service
+# The first install, the move from KOneDrive's packages included: the start at login, for every
+# user.
+if [ "$1" -eq 1 ]; then
+    systemctl --global enable k1drived-login.service >/dev/null 2>&1 || :
+fi
 
 %preun -n k1drived
-# Removal only: every running daemon is stopped and disabled.
-%systemd_user_preun k1drived.service
+#@USER_MANAGERS@
+# Removal only: the daemon of every running user manager stops, and nothing starts it at login.
+if [ "$1" -eq 0 ]; then
+    stop_in_user_managers
+fi
 
-%postun -n k1drived
-# Upgrade only: the daemon of every logged-in user restarts once the
-# transaction ends.
-%systemd_user_postun_with_restart k1drived.service
+%posttrans -n k1drived
+#@USER_MANAGERS@
+# Once the transaction ends, KOneDrive's packages removed: in each running user manager, a daemon
+# that runs goes on with the new program, and where the user has an account the daemon starts.
+start_in_user_managers
 
 # The license is the one document a package carries: the documentation is the
 # repository's, on GitHub (docs/design/packaging.md).
@@ -267,13 +290,36 @@ fi
 %license LICENSE
 %{_bindir}/k1drive
 %{_datadir}/applications/io.github.kartas39.K1Drive.desktop
+%config(noreplace) %{_sysconfdir}/xdg/autostart/io.github.kartas39.K1Drive.desktop
+%{_datadir}/icons/hicolor/scalable/apps/io.github.kartas39.K1Drive.svg
+%{_datadir}/icons/hicolor/16x16/apps/io.github.kartas39.K1Drive.svg
+%{_datadir}/icons/hicolor/22x22/apps/io.github.kartas39.K1Drive.svg
+%{_datadir}/icons/hicolor/24x24/apps/io.github.kartas39.K1Drive.svg
 
 %files -n k1drived
 %license LICENSE
 %{_bindir}/k1drived
 %{_bindir}/k1drivectl
 %{_userunitdir}/k1drived.service
+%{_userunitdir}/k1drived-login.service
 %{_datadir}/dbus-1/services/io.github.kartas39.K1Drive.Daemon.service
+# The move from KOneDrive.
+%dir %{_prefix}/lib/k1drive
+%{_prefix}/lib/k1drive/move-from-konedrive
+%{_userunitdir}/k1drive-move-from-konedrive.service
+%dir %{_userunitdir}/k1drived.service.d
+%{_userunitdir}/k1drived.service.d/move-from-konedrive.conf
+%dir %{_userunitdir}/k1drived-login.service.d
+%{_userunitdir}/k1drived-login.service.d/move-from-konedrive.conf
+# The package repository: dnf's and zypper's files on Fedora and openSUSE alike, each package
+# manager reading its own directory, which the package owns where nothing else does.
+%dir %{_sysconfdir}/yum.repos.d
+%config(noreplace) %{_sysconfdir}/yum.repos.d/k1drive.repo
+%dir %{_sysconfdir}/zypp
+%dir %{_sysconfdir}/zypp/repos.d
+%config(noreplace) %{_sysconfdir}/zypp/repos.d/k1drive.repo
+%dir %{_datadir}/k1drive
+%{_datadir}/k1drive/k1drive.asc
 
 %files kde
 %license LICENSE

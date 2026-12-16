@@ -16,6 +16,9 @@ cargo build --release --manifest-path "$root/Cargo.toml" -p k1drived -p k1drivec
 install -Dm755 "$root/target/release/k1drived" "$prefix/bin/k1drived"
 install -Dm755 "$root/target/release/k1drivectl" "$prefix/bin/k1drivectl"
 install -Dm644 "$root/packaging/systemd/k1drived.service" "$config_home/systemd/user/k1drived.service"
+# The daemon's start at login, which starts it where there is an account.
+install -Dm644 "$root/packaging/systemd/k1drived-login.service" "$config_home/systemd/user/k1drived-login.service"
+systemctl --user enable k1drived-login.service
 install -Dm644 "$root/packaging/dbus/io.github.kartas39.K1Drive.Daemon.service" "$data_home/dbus-1/services/io.github.kartas39.K1Drive.Daemon.service"
 
 # The window.
@@ -25,6 +28,21 @@ launcher="$data_home/applications/io.github.kartas39.K1Drive.desktop"
 mkdir -p "$(dirname "$launcher")"
 sed "s|^Exec=k1drive\$|Exec=$prefix/bin/k1drive|" "$root/packaging/applications/io.github.kartas39.K1Drive.desktop" >"$launcher"
 grep -qxF "Exec=$prefix/bin/k1drive" "$launcher"
+# The window's start at login, turned off (Hidden=true) where it was turned off in the window.
+autostart="$config_home/autostart/io.github.kartas39.K1Drive.desktop"
+hidden=
+grep -qx 'Hidden=true' "$autostart" 2>/dev/null && hidden='/^\[Desktop Entry\]$/a Hidden=true'
+mkdir -p "$(dirname "$autostart")"
+sed -e "s|^Exec=k1drive --background\$|Exec=$prefix/bin/k1drive --background|" -e "$hidden" \
+    "$root/packaging/autostart/io.github.kartas39.K1Drive.desktop" >"$autostart.new"
+grep -qxF "Exec=$prefix/bin/k1drive --background" "$autostart.new"
+mv -f "$autostart.new" "$autostart"
+# The icon of the launcher, the window's start at login and the notifications.
+icons="$data_home/icons/hicolor"
+install -Dm644 "$root/packaging/icons/k1drive.svg" "$icons/scalable/apps/io.github.kartas39.K1Drive.svg"
+for size in 16x16 22x22 24x24; do
+    install -Dm644 "$root/packaging/icons/k1drive-small.svg" "$icons/$size/apps/io.github.kartas39.K1Drive.svg"
+done
 
 systemctl --user daemon-reload
 busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig >/dev/null

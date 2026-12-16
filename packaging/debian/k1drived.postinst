@@ -1,18 +1,19 @@
 #!/bin/sh
-# k1drived's postinst (scripts/build-deb.sh). The daemon of every logged-in user whose daemon
-# runs is restarted on the new program: on an upgrade, as the RPM's
-# %systemd_user_postun_with_restart does, and on the install that takes the daemon over from a
-# k1drive before 0.3.99, which held it and whose scripts restart nothing then. try-restart starts
-# no daemon that is not running, so a first install starts nothing: D-Bus starts the daemon on the
-# first call of the window or k1drivectl (docs/design/packaging.md §4).
+# k1drived's postinst (scripts/build-deb.sh, which puts packaging/systemd/user-managers.sh in place
+# of the line below; docs/design/packaging.md §4). The first install, the move from KOneDrive's
+# packages included, enables the start at login for every user. Then, at every configure, in each
+# running user manager: a daemon that runs goes on with the new program, and where the user has an
+# account the daemon starts.
 set -e
 
-if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
-    users=$(systemctl list-units 'user@*' --legend=no | sed -n -r 's/.*user@([0-9]+)\.service.*/\1/p')
-    for user in $users; do
-        SYSTEMD_BUS_TIMEOUT=15s systemctl --user -M "$user@" daemon-reload || true
-        SYSTEMD_BUS_TIMEOUT=15s systemctl --user -M "$user@" try-restart k1drived.service || true
-    done
+#@USER_MANAGERS@
+
+if [ "$1" = configure ]; then
+    # $2 is the version configured before: none at a first install.
+    if [ -z "${2-}" ]; then
+        systemctl --global enable k1drived-login.service >/dev/null 2>&1 || true
+    fi
+    start_in_user_managers
 fi
 
 exit 0

@@ -23,11 +23,11 @@ remove() {
     fi
 }
 
-# Disabled first, while its unit file is there to say what to disable (in case
-# it was enabled by hand; dev-install.sh does not). No call starts it again once
-# the bus has forgotten its activation file; then it is stopped, and only then
-# are the other files removed.
-systemctl --user disable k1drived.service 2>/dev/null || true
+# Disabled first, while their unit files are there to say what to disable (the
+# daemon in case it was enabled by hand; dev-install.sh enables its start at
+# login). No call starts it again once the bus has forgotten its activation file;
+# then it is stopped, and only then are the other files removed.
+systemctl --user disable k1drived.service k1drived-login.service 2>/dev/null || true
 remove "$data_home/dbus-1/services/io.github.kartas39.K1Drive.Daemon.service"
 busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig >/dev/null || true
 systemctl --user stop k1drived.service 2>/dev/null || true
@@ -36,7 +36,12 @@ remove "$prefix/bin/k1drived"
 remove "$prefix/bin/k1drivectl"
 remove "$prefix/bin/k1drive"
 remove "$config_home/systemd/user/k1drived.service"
+remove "$config_home/systemd/user/k1drived-login.service"
 remove "$data_home/applications/io.github.kartas39.K1Drive.desktop"
+remove "$config_home/autostart/io.github.kartas39.K1Drive.desktop"
+for size in scalable 16x16 22x22 24x24; do
+    remove "$data_home/icons/hicolor/$size/apps/io.github.kartas39.K1Drive.svg"
+done
 
 systemctl --user daemon-reload || true
 

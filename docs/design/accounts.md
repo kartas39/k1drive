@@ -528,7 +528,9 @@ At login the daemon may start before the Secret Service is on the session bus: K
 when the person opens it. So the start asks the store first whether it can be asked
 (`SecretStore::is_there`), and asks nothing else of a store that cannot. Files always can. The
 Secret Service can when `org.freedesktop.secrets` has an owner, or the bus can start one for it
-(`ListActivatableNames`, as for GNOME Keyring); neither question starts it.
+(`ListActivatableNames`, as for GNOME Keyring); neither question starts it. The move from
+KOneDrive, which runs before the daemon, waits for the wallet itself when it has a sign-in to move
+([packaging.md](packaging.md) §8.6).
 
 When it cannot (`daemon/manager/secret_service_wait.rs`):
 

@@ -35,11 +35,14 @@ scripts/dev-install.sh
 
 `scripts/dev-install.sh` builds with the `dev-tools` feature ([below](#exporting-an-access-token))
 and installs for your user: `k1drived`, `k1drivectl` and the window `k1drive` in
-`~/.local/bin`, the systemd user unit, the D-Bus activation file and the launcher entry. The
-daemon starts when something asks for it, and needs `fusermount3` (the `fuse3` package) to mount
-a folder. `scripts/dev-uninstall.sh` removes it all and keeps your settings, tokens and folders.
-Never use it together with the packages:
-[switching](#switching-from-the-developer-install-to-the-packages).
+`~/.local/bin`, the systemd user units, the D-Bus activation file, the launcher entry, the
+window's start at login and the icon. It enables the daemon's start at login. The daemon starts at
+login where you have settings, and when something asks for it, and needs `fusermount3` (the
+`fuse3` package) to mount a folder. `scripts/dev-uninstall.sh` removes it all and keeps your
+settings, tokens and folders. Never use it together with the packages:
+[switching](#switching-from-the-developer-install-to-the-packages). A developer install of
+KOneDrive, made before the rename, is removed by that tree's own `scripts/dev-uninstall.sh`
+first; its settings stay under the old names, which only the packages move.
 
 To try this tree's daemon without installing it: `tests/fuse-probe/try-on-host.sh start`. It
 stops the installed daemon and runs this tree's, with its own configuration and state in
@@ -133,14 +136,15 @@ Debian 12 has no KDE Frameworks 6: build and install `k1drived` and `k1drive` al
 
 To build as the release does, run these in podman containers of `debian:12` and `debian:13`, then
 `scripts/build-rpm.sh --prebuilt target/deb/prebuilt` in one of `fedora:44`.
-`scripts/build-package-repository.sh URL SITE DIR`, in a container of `debian:13` with a GnuPG
-keyring of one secret key, makes the package repository of the packages in `DIR`. As root in a
+`scripts/build-package-repository.sh SITE NEW [EARLIER...]`, in a container of `debian:13` with a
+GnuPG keyring of one secret key, makes the package repository of the packages in `NEW`, and of the
+earlier releases' in `EARLIER`, for the address in `packaging/repository/address`. As root in a
 clean container of a release, `scripts/check-packages.sh SITE VERSION` installs the packages of
 `VERSION`, their version and release such as `0.3.99-0`, from it and checks that they start
-(`--no-kde` on Debian 12). `--upgrade` upgrades to them from the release before while a user's
-daemon runs, in a container whose first process is systemd: start it with
-`podman run -d --systemd=always … scripts/check-packages.sh --boot`, then run the check with
-`podman exec`, as the release's `upgrade` job does. `scripts/build-appimage.sh target/deb/prebuilt`,
+(`--no-kde` on Debian 12). `--upgrade --from DIR` upgrades to them from the release whose packages
+`DIR` holds, as its release page has them, while a user's daemon runs, in a container whose first
+process is systemd: start it with `podman run -d --systemd=always … scripts/check-packages.sh
+--boot`, then run the check with `podman exec`, as the release's `upgrade` job does. `scripts/build-appimage.sh target/deb/prebuilt`,
 in a container of `debian:13`, makes the AppImage of those programs and plugins, and
 `scripts/check-appimage.sh APPIMAGE`, as root in a clean container of `debian:12`, `debian:13` or
 `archlinux`, checks it. Try an AppImage you built in a container too: on your own machine it

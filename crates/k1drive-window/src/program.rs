@@ -525,10 +525,7 @@ pub fn run(background: bool) -> Result<(), Box<dyn std::error::Error>> {
     if let Err(error) = config.remove(window_settings::CHECK_FOR_NEW_VERSIONS) {
         tracing::warn!("could not take {} out: {error}", window_settings::CHECK_FOR_NEW_VERSIONS);
     }
-    let autostart = Autostart::user(&program_path);
-    if let Err(error) = autostart.apply_at_start() {
-        tracing::warn!("could not write the start at login entry: {error}");
-    }
+    let autostart = Autostart::user();
     let list = AccountList::new(
         config.get(window_settings::CURRENT_ACCOUNT).unwrap_or_default(),
         k1drive_dbus::version::VERSION,
