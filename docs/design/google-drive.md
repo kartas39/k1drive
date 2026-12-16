@@ -186,8 +186,9 @@ An upload into an existing file reads the item when its session opens, and again
 part: Google takes the content only at the last part, so the moment the precondition is not held
 is from that read to that part, not the whole upload. A change made by another client in that
 moment is overwritten; Google keeps it as a revision of the file (limitation, §11). The second read
-is made by the `GoogleDrive` that opened the session, which keeps its item and precondition: a
-session the daemon goes on with after a restart is guarded by the read at its opening alone.
+is by the target each part is given (`CloudDrive::send_upload_part`), which the step makes of its
+row as for the opening: `GoogleDrive` keeps nothing of an upload, and a session the daemon goes on
+with after a restart is read again before its last part as well.
 
 **A new item of one request is made with an id asked for first.** `CloudDrive::request_item_id`
 answers an id where the service takes one (Google), and `None` without a request where it does

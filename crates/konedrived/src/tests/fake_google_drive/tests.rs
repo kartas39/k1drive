@@ -116,12 +116,12 @@ async fn an_upload_session_makes_its_file_at_the_last_part_and_answers_a_status_
     let drive = fake.drive();
     let target = UploadTarget::NewFile { parent: id(ROOT), name: "big.bin".into(), requested_id: None };
     let session = drive.open_upload(&target, 6, 1_700_000_600).await.expect("a session");
-    let first = drive.send_upload_part(&session, 0, 6, Bytes::from_static(b"abc")).await.unwrap();
+    let first = drive.send_upload_part(&target, &session, 0, 6, Bytes::from_static(b"abc")).await.unwrap();
     assert!(matches!(first, UploadPartAnswer::More(progress) if progress.next_offset == 3));
     assert_eq!(fake.with(|drive| drive.paths()), Vec::<String>::new(), "no file before the last part");
     assert_eq!(drive.read_upload_progress(&session).await.unwrap().next_offset, 3);
 
-    let UploadPartAnswer::Done(made) = drive.send_upload_part(&session, 3, 6, Bytes::from_static(b"def")).await.unwrap() else { panic!("the last part makes the file") };
+    let UploadPartAnswer::Done(made) = drive.send_upload_part(&target, &session, 3, 6, Bytes::from_static(b"def")).await.unwrap() else { panic!("the last part makes the file") };
     assert_eq!((made.name.as_str(), made.content.as_ref().map(|content| content.mtime)), ("big.bin", Some(1_700_000_600)));
     assert_eq!(drive.read_upload_progress(&session).await.unwrap().next_offset, 6, "a lost answer of the last part is read from the session");
     assert_eq!(content_of(drive.as_ref(), &made.item.item_id, ByteRange::WHOLE).await, b"abcdef");
@@ -129,7 +129,7 @@ async fn an_upload_session_makes_its_file_at_the_last_part_and_answers_a_status_
     fake.with(|drive| drive.expire_sessions());
     let ended = drive.open_upload(&target, 4, 0).await.unwrap();
     fake.with(|drive| drive.expire_sessions());
-    let answer = drive.send_upload_part(&ended, 0, 4, Bytes::from_static(b"wxyz")).await;
+    let answer = drive.send_upload_part(&target, &ended, 0, 4, Bytes::from_static(b"wxyz")).await;
     assert!(matches!(answer, Err(CloudError::UploadSessionEnded)), "{answer:?}");
 }
 
@@ -204,7 +204,7 @@ async fn the_quota_is_the_drives_limit_or_none() {
     assert_eq!((limited.total, limited.remaining), (8, Some(3)));
     let target = UploadTarget::NewFile { parent: id(ROOT), name: "big.bin".into(), requested_id: None };
     let session = drive.open_upload(&target, 4, 0).await.unwrap();
-    let full = drive.send_upload_part(&session, 0, 4, Bytes::from_static(b"wxyz")).await;
+    let full = drive.send_upload_part(&target, &session, 0, 4, Bytes::from_static(b"wxyz")).await;
     assert!(matches!(full, Err(CloudError::NoSpace)), "{full:?}");
     assert_eq!(drive.read_identity().await.unwrap().address, "ann@example.com");
 }

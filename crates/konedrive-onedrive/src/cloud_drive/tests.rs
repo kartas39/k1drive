@@ -194,12 +194,13 @@ async fn an_upload_goes_by_parts_and_says_where_the_session_stands() {
     Mock::given(method("PUT")).and(path("/up/s1")).and(header("content-range", format!("bytes {unit}-{unit}/{size}").as_str()))
         .respond_with(ResponseTemplate::new(201).set_body_json(file("A", "e", "c"))).mount(&server).await;
     let drive = drive(&server);
-    let opened = drive.open_upload(&UploadTarget::NewFile { parent: id("R"), name: "a.bin".into(), requested_id: None }, size, 0).await.unwrap();
+    let target = UploadTarget::NewFile { parent: id("R"), name: "a.bin".into(), requested_id: None };
+    let opened = drive.open_upload(&target, size, 0).await.unwrap();
     assert_eq!(opened.address, session);
-    let first = drive.send_upload_part(&opened, 0, size, Bytes::from(vec![7; unit as usize])).await.unwrap();
+    let first = drive.send_upload_part(&target, &opened, 0, size, Bytes::from(vec![7; unit as usize])).await.unwrap();
     assert_eq!(first, UploadPartAnswer::More(UploadProgress { next_offset: unit, expires_at: Some(4_070_995_200) }));
     assert_eq!(drive.read_upload_progress(&opened).await.unwrap(), UploadProgress { next_offset: unit, expires_at: None });
-    let UploadPartAnswer::Done(state) = drive.send_upload_part(&opened, unit, size, Bytes::from_static(b"c")).await.unwrap() else { panic!("not done") };
+    let UploadPartAnswer::Done(state) = drive.send_upload_part(&target, &opened, unit, size, Bytes::from_static(b"c")).await.unwrap() else { panic!("not done") };
     assert_eq!(state.item.item_id, id("A"));
 }
 

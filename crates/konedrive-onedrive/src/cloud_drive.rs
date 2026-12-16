@@ -268,7 +268,9 @@ impl CloudDrive for OneDrive {
         Ok(UploadSession { address: opened.url, expires_at: opened.expires, size: Some(size) })
     }
 
-    async fn send_upload_part(&self, session: &UploadSession, offset: u64, size: u64, part: Bytes) -> Result<UploadPartAnswer, CloudError> {
+    /// The session holds the target's precondition by itself: OneDrive refuses the last part into
+    /// an item whose content changed since the session opened (`docs/design/writes.md` §4.3).
+    async fn send_upload_part(&self, _target: &UploadTarget, session: &UploadSession, offset: u64, size: u64, part: Bytes) -> Result<UploadPartAnswer, CloudError> {
         match self.client.upload_chunk(&session.address, offset, size, part.to_vec()).await.map_err(write_error)? {
             ChunkOutcome::More(progress) => Ok(UploadPartAnswer::More(UploadProgress { next_offset: progress.next, expires_at: progress.expires })),
             ChunkOutcome::Done(answer) => Ok(UploadPartAnswer::Done(Box::new(self.written_state(&answer).await?))),

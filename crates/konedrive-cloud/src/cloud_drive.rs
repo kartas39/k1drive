@@ -76,7 +76,11 @@ pub trait CloudDrive: Send + Sync {
     /// An empty content sent whole: a new empty file, or an existing file emptied.
     async fn send_empty_file(&self, target: &UploadTarget, mtime: i64) -> Result<CloudItemState, CloudError>;
     async fn open_upload(&self, target: &UploadTarget, size: u64, mtime: i64) -> Result<UploadSession, CloudError>;
-    async fn send_upload_part(&self, session: &UploadSession, offset: u64, size: u64, part: Bytes) -> Result<UploadPartAnswer, CloudError>;
+    /// `part` of `session`'s content, from `offset`, of the whole content's `size`. `target` is
+    /// the one the session was opened for, given again with each part, after a restart too: a
+    /// service that holds a write to its precondition by a read reads the item by it just
+    /// before the last part (Google Drive); one that holds it in the request needs it not.
+    async fn send_upload_part(&self, target: &UploadTarget, session: &UploadSession, offset: u64, size: u64, part: Bytes) -> Result<UploadPartAnswer, CloudError>;
     /// Where the session stands.
     async fn read_upload_progress(&self, session: &UploadSession) -> Result<UploadProgress, CloudError>;
     async fn cancel_upload(&self, session: &UploadSession) -> Result<(), CloudError>;

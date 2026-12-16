@@ -4,11 +4,11 @@
 //!
 //! **State owned:** the id of My Drive's root, once read: the drive's id, and what every state
 //! is made with. The walk under way (`my_drive_walk`). The ids asked of Google and not yet handed
-//! out. The item and the precondition of each upload into an existing file this drive opened:
-//! Google takes the content only at the last part, and the item is read again just before it.
+//! out. Nothing of an upload: each part is given the target its session was opened for.
 //!
 //! **Answers for:** the request of each operation (`crate::drive_api`), the read just before a
-//! guarded write (`read_before_write`), the state it makes of an answer (`item_state`), its
+//! guarded write (`read_before_write`) — an upload's last part's too, for Google takes the
+//! content only then —, the state it makes of an answer (`item_state`), its
 //! error (`answer_error`), the web links (`web_link`) and the full listing (`my_drive_walk`).
 //! A create Google answers `409` with the requested id went through: the item is read by that id.
 //!
@@ -24,7 +24,8 @@
 // test: ids_are_asked_in_tens_and_a_create_answered_409_is_read_by_its_id
 // test: a_write_is_refused_when_the_item_is_no_longer_what_the_step_planned_from
 // test: a_move_sends_a_web_links_name_without_its_extension
-// test: an_upload_reads_the_item_again_before_its_last_part
+// test: an_upload_gone_on_with_after_a_restart_reads_the_item_again_before_its_last_part
+// test: an_upload_gone_on_with_after_a_restart_ends_when_the_item_did_not_change
 // test: a_content_written_into_a_google_document_is_refused
 // test: a_thumbnail_is_fetched_with_the_token_at_the_size_asked
 // test: a_web_page_is_read_with_the_items_id_as_google_answers_only_the_fields_asked
@@ -34,7 +35,6 @@ mod item_state;
 mod my_drive_walk;
 mod web_link;
 
-use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
@@ -87,13 +87,11 @@ pub struct GoogleDrive {
     root: OnceLock<DriveId>,
     walk: Mutex<WalkMemory>,
     ids: Mutex<Vec<String>>,
-    /// The item and precondition of each upload session into an existing file, by its address.
-    sessions: Mutex<HashMap<String, (CloudItemId, WritePrecondition)>>,
 }
 
 impl GoogleDrive {
     pub fn new(client: DriveApiClient) -> Self {
-        Self { client, root: OnceLock::new(), walk: Mutex::default(), ids: Mutex::default(), sessions: Mutex::default() }
+        Self { client, root: OnceLock::new(), walk: Mutex::default(), ids: Mutex::default() }
     }
 
     /// The id of My Drive's root folder, read when first needed.
@@ -435,28 +433,24 @@ impl CloudDrive for GoogleDrive {
             }
             UploadTarget::Existing { item, precondition } => {
                 self.read_before_content(item, precondition).await?;
-                let address = self.client.open_session(ContentTarget::Existing { id: item.as_str() }, &Value::Object(Self::timed(mtime)), size).await.map_err(to_cloud_error)?;
-                crate::lock(&self.sessions).insert(address.clone(), (item.clone(), precondition.clone()));
-                address
+                self.client.open_session(ContentTarget::Existing { id: item.as_str() }, &Value::Object(Self::timed(mtime)), size).await.map_err(to_cloud_error)?
             }
         };
         let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64);
         Ok(UploadSession { address, expires_at: Some(now + SESSION_LIFETIME_SECONDS), size: Some(size) })
     }
 
-    /// The last part of an upload into an existing file this drive opened goes only after the
-    /// item is read again: Google takes the content then.
-    async fn send_upload_part(&self, session: &UploadSession, offset: u64, size: u64, part: Bytes) -> Result<UploadPartAnswer, CloudError> {
-        let guarded = crate::lock(&self.sessions).get(&session.address).cloned();
-        if let Some((item, precondition)) = guarded.filter(|_| offset + part.len() as u64 >= size) {
-            self.read_before_write(&item, &precondition, WriteKind::Content).await?;
+    /// The last part of an upload into an existing file goes only after the item is read again
+    /// by the target's precondition: Google takes the content then.
+    async fn send_upload_part(&self, target: &UploadTarget, session: &UploadSession, offset: u64, size: u64, part: Bytes) -> Result<UploadPartAnswer, CloudError> {
+        if let UploadTarget::Existing { item, precondition } = target {
+            if offset + part.len() as u64 >= size {
+                self.read_before_write(item, precondition, WriteKind::Content).await?;
+            }
         }
         match self.client.send_session_part(&session.address, offset, size, &part).await.map_err(session_error)? {
             SessionAnswer::More { next_offset } => Ok(UploadPartAnswer::More(UploadProgress { next_offset, expires_at: session.expires_at })),
-            SessionAnswer::Done(file) => {
-                crate::lock(&self.sessions).remove(&session.address);
-                Ok(UploadPartAnswer::Done(Box::new(self.written_state(&file).await?)))
-            }
+            SessionAnswer::Done(file) => Ok(UploadPartAnswer::Done(Box::new(self.written_state(&file).await?))),
         }
     }
 
@@ -470,8 +464,7 @@ impl CloudDrive for GoogleDrive {
     }
 
     /// Google documents no cancel, and a session holds nothing: it ends after a week.
-    async fn cancel_upload(&self, session: &UploadSession) -> Result<(), CloudError> {
-        crate::lock(&self.sessions).remove(&session.address);
+    async fn cancel_upload(&self, _session: &UploadSession) -> Result<(), CloudError> {
         Ok(())
     }
 

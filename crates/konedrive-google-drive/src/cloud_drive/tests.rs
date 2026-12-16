@@ -342,30 +342,55 @@ async fn a_move_sends_a_web_links_name_without_its_extension() {
     assert_eq!((moved.name.as_str(), moved.web_link_extension.as_deref(), moved.placement), ("Budget 2026", Some(".gsheet.html"), Placement::Placed));
 }
 
-#[tokio::test]
-async fn an_upload_reads_the_item_again_before_its_last_part() {
-    let server = MockServer::start().await;
-    mount_root(&server).await;
-    Mock::given(method("GET")).and(path("/drive/v3/files/F")).and(query_param("fields", FILE_FIELDS)).respond_with(ok(file("F", "ROOT", "R1"))).up_to_n_times(1).mount(&server).await;
-    Mock::given(method("GET")).and(path("/drive/v3/files/F")).and(query_param("fields", FILE_FIELDS)).respond_with(ok(file("F", "ROOT", "R2"))).mount(&server).await;
-    let session = format!("{}/upload/drive/v3/files/F?uploadType=resumable&upload_id=U", server.uri());
+/// An upload into `F` of 6 bytes, opened while `F` is at revision `R1` and its first 3 bytes
+/// sent; its last part, `def`, answered with `F` at revision `R2`. `F` reads as `later` after
+/// its first read. Answers the target and the session.
+async fn mount_upload_after_first_part(server: &MockServer, later: Value) -> (UploadTarget, UploadSession) {
+    Mock::given(method("GET")).and(path("/drive/v3/files/F")).and(query_param("fields", FILE_FIELDS)).respond_with(ok(file("F", "ROOT", "R1"))).up_to_n_times(1).mount(server).await;
+    Mock::given(method("GET")).and(path("/drive/v3/files/F")).and(query_param("fields", FILE_FIELDS)).respond_with(ok(later)).mount(server).await;
+    let address = format!("{}/upload/drive/v3/files/F?uploadType=resumable&upload_id=U", server.uri());
     Mock::given(method("PATCH")).and(path("/upload/drive/v3/files/F")).and(query_param("uploadType", "resumable")).and(header("x-upload-content-length", "6"))
-        .respond_with(ResponseTemplate::new(200).insert_header("location", session.as_str()))
-        .mount(&server).await;
+        .respond_with(ResponseTemplate::new(200).insert_header("location", address.as_str()))
+        .mount(server).await;
     Mock::given(method("PUT")).and(path("/upload/drive/v3/files/F")).and(query_param("upload_id", "U")).and(header("content-range", "bytes 0-2/6"))
         .respond_with(ResponseTemplate::new(308).insert_header("range", "bytes=0-2"))
-        .mount(&server).await;
-    Mock::given(method("PUT")).and(path("/upload/drive/v3/files/F")).and(query_param("upload_id", "U")).and(header("content-range", "bytes */6"))
-        .respond_with(ResponseTemplate::new(308).insert_header("range", "bytes=0-2"))
-        .mount(&server).await;
-    let drive = drive(&server);
+        .mount(server).await;
+    Mock::given(method("PUT")).and(path("/upload/drive/v3/files/F")).and(query_param("upload_id", "U")).and(header("content-range", "bytes 3-5/6"))
+        .respond_with(ok(file("F", "ROOT", "R2")))
+        .mount(server).await;
     let target = UploadTarget::Existing { item: id("F"), precondition: precondition(&file("F", "ROOT", "R1"), Some("R1")) };
-    let opened = drive.open_upload(&target, 6, 0).await.unwrap();
-    assert_eq!((opened.address.as_str(), opened.size), (session.as_str(), Some(6)));
-    assert!(matches!(drive.send_upload_part(&opened, 0, 6, Bytes::from_static(b"abc")).await.unwrap(), UploadPartAnswer::More(UploadProgress { next_offset: 3, .. })));
-    assert_eq!(drive.read_upload_progress(&opened).await.unwrap().next_offset, 3);
-    assert_eq!(drive.send_upload_part(&opened, 3, 6, Bytes::from_static(b"def")).await.unwrap_err(), CloudError::ItemChanged, "a content written meanwhile");
+    let opened = drive(server).open_upload(&target, 6, 0).await.unwrap();
+    assert_eq!((opened.address.as_str(), opened.size), (address.as_str(), Some(6)));
+    assert!(matches!(drive(server).send_upload_part(&target, &opened, 0, 6, Bytes::from_static(b"abc")).await.unwrap(), UploadPartAnswer::More(UploadProgress { next_offset: 3, .. })));
+    (target, opened)
+}
+
+/// The requests that sent the last part.
+async fn last_parts(server: &MockServer) -> usize {
+    requests(server, "PUT", "/upload/drive/v3/files/F").await.iter().filter(|request| request.headers.get("content-range").is_some_and(|range| range == "bytes 3-5/6")).count()
+}
+
+#[tokio::test]
+async fn an_upload_gone_on_with_after_a_restart_reads_the_item_again_before_its_last_part() {
+    let server = MockServer::start().await;
+    mount_root(&server).await;
+    let (target, opened) = mount_upload_after_first_part(&server, file("F", "ROOT", "R2")).await;
+    let restarted = drive(&server);
+    assert_eq!(restarted.send_upload_part(&target, &opened, 3, 6, Bytes::from_static(b"def")).await.unwrap_err(), CloudError::ItemChanged, "a content written meanwhile");
     assert_eq!(requests(&server, "GET", "/drive/v3/files/F").await.len(), 2, "at the opening and before the last part");
+    assert_eq!(last_parts(&server).await, 0, "the last part is not sent");
+}
+
+#[tokio::test]
+async fn an_upload_gone_on_with_after_a_restart_ends_when_the_item_did_not_change() {
+    let server = MockServer::start().await;
+    mount_root(&server).await;
+    let (target, opened) = mount_upload_after_first_part(&server, file("F", "ROOT", "R1")).await;
+    let restarted = drive(&server);
+    let UploadPartAnswer::Done(written) = restarted.send_upload_part(&target, &opened, 3, 6, Bytes::from_static(b"def")).await.unwrap() else { panic!("the last part ends the upload") };
+    assert_eq!((written.item.item_id.as_str(), written.content.and_then(|content| content.content_tag)), ("F", Some(ContentTag::new("R2"))));
+    assert_eq!(requests(&server, "GET", "/drive/v3/files/F").await.len(), 2, "at the opening and before the last part");
+    assert_eq!(last_parts(&server).await, 1);
 }
 
 #[tokio::test]

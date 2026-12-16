@@ -212,7 +212,8 @@ try opens a new session.
 
 OneDrive refuses the last fragment into an item whose content changed since the session opened, and
 accepts it after a rename. So the upload does not read the remote item before its last fragment:
-that fragment's answer says whether the item changed.
+that fragment's answer says whether the item changed. Google Drive's does read it, by the target
+each fragment is sent with (`CloudDrive::send_upload_part`, [google-drive.md](google-drive.md) §3.2).
 
 **The answer is checked.** The last fragment's answer must carry the hash of the bytes read.
 Another hash is never committed (`ContentMismatch`). A new file's item is then removed in OneDrive

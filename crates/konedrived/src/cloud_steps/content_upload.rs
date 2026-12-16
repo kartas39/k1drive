@@ -578,10 +578,12 @@ impl ContentUpload {
     /// gone on with, the bytes before `next_offset` are read again for it, and it starts over
     /// wherever the cloud does not stand at the end of what was hashed. Between two fragments, the
     /// first too: [`decide_stop_between_fragments`] with `SendingHolds::is_held` of content and
-    /// `CloudSpace::is_full`. The item an existing item's session goes into is not read before the
-    /// last fragment: the cloud refuses that fragment itself when the item's content changed since
-    /// the session was opened, as a session gone (`UploadSessionEnded`), and takes it after a
-    /// rename or a move (measured on OneDrive personal, 2026-10-14).
+    /// `CloudSpace::is_full`. Each fragment is sent with the target the session was opened for
+    /// ([`to_upload_target`](Self::to_upload_target)), after a restart too, and the service holds
+    /// the last one to it: OneDrive refuses that fragment itself when the item's content changed
+    /// since the session was opened, as a session gone (`UploadSessionEnded`), and takes it after
+    /// a rename or a move (measured on OneDrive personal, 2026-10-14); Google Drive reads the item
+    /// just before it and refuses it `ItemChanged` (`docs/design/google-drive.md` §3.2).
     ///
     /// What ends it otherwise: a read that says the file changed or is open for writing
     /// (`StepTrouble`) — the session is given up for a changed file, kept for a writer, and the
@@ -597,6 +599,7 @@ impl ContentUpload {
         let id = item.local_item_id;
         let (size, fragment_size) = (file.size(), self.limits.chunk.max(1));
         let (address, cloud_session) = (session.address.clone(), to_cloud_session(&session));
+        let upload_target = self.to_upload_target(item, target, None)?;
         let (mut hasher, mut hashed, mut next) = (self.cloud.drive.content_hasher(), 0u64, session.next_offset);
         // What a read that failed makes of the session and answers.
         let follow_trouble = |trouble: StepTrouble| async move {
@@ -635,7 +638,7 @@ impl ContentUpload {
             };
             hasher.update(&bytes);
             hashed = next + len;
-            match self.cloud.drive.send_upload_part(&cloud_session, next, size, Bytes::from(bytes)).await {
+            match self.cloud.drive.send_upload_part(&upload_target, &cloud_session, next, size, Bytes::from(bytes)).await {
                 // An answer that takes nothing: the session stays, to be gone on with.
                 Ok(UploadPartAnswer::More(progress)) if progress.next_offset <= next => {
                     return Err(StepOutcome::Refused(StepRefusal::Transient { detail: format!("the upload session still expects bytes from {} of {size}", progress.next_offset) }).into());

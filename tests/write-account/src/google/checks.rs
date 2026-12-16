@@ -185,10 +185,10 @@ impl Run {
         let size = bytes.len() as u64;
         let target = UploadTarget::NewFile { parent: id(&self.folder), name: "parts.bin".into(), requested_id: None };
         let session = step!("opening a session", self.drive.open_upload(&target, size, T0 + 6).await);
-        let first = step!("the first part", self.drive.send_upload_part(&session, 0, size, Bytes::copy_from_slice(&bytes[..UNIT])).await);
+        let first = step!("the first part", self.drive.send_upload_part(&target, &session, 0, size, Bytes::copy_from_slice(&bytes[..UNIT])).await);
         let UploadPartAnswer::More(progress) = first else { return Fail("the first part made the file".into()) };
         let asked = step!("the session's progress", self.drive.read_upload_progress(&session).await);
-        let last = step!("the last part", self.drive.send_upload_part(&session, UNIT as u64, size, Bytes::copy_from_slice(&bytes[UNIT..])).await);
+        let last = step!("the last part", self.drive.send_upload_part(&target, &session, UNIT as u64, size, Bytes::copy_from_slice(&bytes[UNIT..])).await);
         let UploadPartAnswer::Done(made) = last else { return Fail("the last part did not make the file".into()) };
         let hash = made.content.as_ref().and_then(|content| content.hash.clone());
         match (progress.next_offset, asked.next_offset, hash == Some(Md5Hasher::of(&bytes))) {
@@ -271,7 +271,7 @@ impl Run {
     async fn binary_extras(&self) -> Outcome {
         let target = UploadTarget::NewFile { parent: id(&self.folder), name: "pixel.png".into(), requested_id: None };
         let session = step!("opening a session", self.drive.open_upload(&target, PNG.len() as u64, T0 + 12).await);
-        let sent = step!("sending the PNG", self.drive.send_upload_part(&session, 0, PNG.len() as u64, Bytes::from_static(PNG)).await);
+        let sent = step!("sending the PNG", self.drive.send_upload_part(&target, &session, 0, PNG.len() as u64, Bytes::from_static(PNG)).await);
         let UploadPartAnswer::Done(made) = sent else { return Fail("the one part did not make the file".into()) };
         let (_, raw) = step!("reading its extras", self.raw(made.item.item_id.as_str(), "sha256Checksum,thumbnailLink,hasThumbnail").await);
         Manual(format!("sha256Checksum {}; thumbnailLink {} (hasThumbnail {}; a thumbnail may come later)", raw["sha256Checksum"], raw["thumbnailLink"], raw["hasThumbnail"]))

@@ -158,7 +158,7 @@ pub trait CloudDrive: Send + Sync {
     async fn make_directory(&self, parent: &CloudItemId, name: &str) -> Result<CloudItemState, CloudError>;
     async fn send_empty_file(&self, target: &UploadTarget, mtime: i64) -> Result<CloudItemState, CloudError>;
     async fn open_upload(&self, target: &UploadTarget, size: u64, mtime: i64) -> Result<UploadSession, CloudError>;
-    async fn send_upload_part(&self, session: &UploadSession, offset: u64, size: u64, part: Bytes) -> Result<UploadPartAnswer, CloudError>;
+    async fn send_upload_part(&self, target: &UploadTarget, session: &UploadSession, offset: u64, size: u64, part: Bytes) -> Result<UploadPartAnswer, CloudError>;
     async fn read_upload_progress(&self, session: &UploadSession) -> Result<UploadProgress, CloudError>;
     async fn cancel_upload(&self, session: &UploadSession) -> Result<(), CloudError>;
     async fn move_item(&self, item: &CloudItemId, to: &ItemMove, precondition: &WritePrecondition) -> Result<CloudItemState, CloudError>;
@@ -215,7 +215,7 @@ of an item read after a lost answer instead of comparing tags itself.
 | `ByteRange` | from an offset, to an end or the content's end |
 | `ContentRead` | where the bytes start, what the answer says of the content (size, time, `ContentTag`, `ContentHash`, each where it says it), the stream |
 | `WritePrecondition` | what the item must still be, as the step's row knows it: its `ItemTag`, and the `ContentTag` of its cloud version and of its synced version |
-| `UploadTarget` | `NewFile { parent, name }`, or `Existing { item, precondition }` |
+| `UploadTarget` | `NewFile { parent, name, requested_id }`, or `Existing { item, precondition }`: given to an upload's opening, and again to each of its parts |
 | `WriteKind` | what a write guarded by a precondition writes: a content, or the item |
 | `UploadSession` | the session's address, as text, and when it expires |
 | `UploadProgress` | the offset the session expects next, and when it expires |
