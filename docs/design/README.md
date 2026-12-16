@@ -1,8 +1,9 @@
 # KOneDrive design
 
-KOneDrive is a OneDrive client for Linux that works like Windows' Files On-Demand. Each account's
-folder is a FUSE mount that `konedrived` serves as the user. Every file of the drive is there at
-its real name, size and time, and a file that is not on disk is fetched when a program reads it.
+KOneDrive is a OneDrive and Google Drive client for Linux that works like Windows' Files
+On-Demand. Each account's folder is a FUSE mount that `konedrived` serves as the user. Every file
+of the drive is there at its real name, size and time, and a file that is not on disk is fetched
+when a program reads it.
 
 These documents are for someone who will review or change the system: what the parts are, what
 holds between them, and why. How one function works is in its module doc.
