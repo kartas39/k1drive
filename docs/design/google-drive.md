@@ -335,16 +335,19 @@ an entry (F311, §11).
 [google-app-registration.md](../google-app-registration.md), made like
 [app-registration.md](../app-registration.md), for Google Cloud's Personal mode alone (§14,
 decision 8): under the Google account that is synced, Personal mode, which makes its own project
-(`Personal Mode app`) and a client of type "Desktop app", whose secret is kept at once, as Google
-shows it only then; the Google Drive API enabled in that project, which Personal mode does not do
-(measured: a project made beforehand is not the one Personal mode makes its client in); its ID and secret into
-KOneDrive. Each step links the console's screen. In Personal
-mode only the account that made the project signs in with its clients, and Google asks for no
-consent screen, no verification and no publishing, so its refresh tokens do not expire after 7
-days as a "Testing" app's do. Another account makes its own client the same way. The page names
-in plain words the errors Google shows, with the step that mends each: `client_user_mismatch`
-(another account than the client's), `admin_policy_enforced` (a Workspace administrator's block),
-`deleted_client`, and the Drive API not enabled (`accessNotConfigured`). External clients and **Publish app** are not in the docs; a client of
+(`personal-mode-app`), or takes a Personal mode project the account has already, and a client of
+type "Desktop app", whose secret is kept at once, as Google shows it only then; the Google Drive
+API enabled in that project, which Personal mode does not do (measured: a project made beforehand
+another way is not one Personal mode makes its client in; Google: "existing External or Internal
+projects cannot be switched to Personal"); its ID and secret into KOneDrive. Each step links the
+console's screen. In Personal mode only the account that made the project signs in with its
+clients; the person sets up no consent screen, and Google asks for no verification and no
+publishing, so its refresh tokens do not expire after 7 days as a "Testing" app's do. Another
+account makes its own client the same way. The page names in plain words the errors Google shows,
+with the step that mends each: `invalid_client` (a wrong client ID or secret, or a disabled
+secret), `client_user_mismatch` (another account than the client's), `admin_policy_enforced` (a
+Workspace administrator's block), `deleted_client` (deleted by hand, or by Google when unused;
+restorable for 30 days), and the Drive API not enabled (`accessNotConfigured`). External clients and **Publish app** are not in the docs; a client of
 KOneDrive's own, verified by Google, is #396.
 
 ## 5. Documents as web links
@@ -676,7 +679,7 @@ Its checks are the table of what is assumed of Google (§10), as writes.md §9 i
 | Whether a sign-in and a refresh work without the client secret | `client_secret` | No: `invalid_request`, "client_secret is missing": the secret is `Used` |
 | Whether a second sign-in of one account gives a refresh token without `access_type=offline` and `prompt=consent` | the authorization parameters (§4) | The sign-in gave one without them; a second of one client not measured |
 | Whether a Desktop app client takes `127.0.0.1` with any port, none registered | the redirect (§4) | Yes |
-| That a client in Personal mode, of type "Desktop app", is granted the `drive` scope through the loopback redirect | the docs' one way (§4); if not, that way is decided again before anything else | Yes. Personal mode makes its own project, `Personal Mode app`, and its client; the Drive API is enabled apart |
+| That a client in Personal mode, of type "Desktop app", is granted the `drive` scope through the loopback redirect | the docs' one way (§4); if not, that way is decided again before anything else | Yes. Personal mode makes its own project, `personal-mode-app`, and its client; the Drive API is enabled apart |
 | Whether a refresh with `scope=…drive.readonly` gives a narrower token | the access mode (§4) | No: `invalid_scope`. A refresh names no scope (F311) |
 | What `restrictToMyDrive` gives for an item that leaves My Drive | §3.1 | Not measured: it needs a second account |
 | Whether `sha256Checksum` is on every binary file | `HashKind` (§3.4) | On the binary file sent |
