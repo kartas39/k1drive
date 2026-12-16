@@ -308,33 +308,82 @@ fn unavailable(detail: impl std::fmt::Display) -> SecretError {
 /// The Secret Service's name on the session bus.
 const SECRET_SERVICE: &str = "org.freedesktop.secrets";
 
-/// Whether the Secret Service can be asked on `connection`: its name has an owner, or the bus
-/// can start one for it (`ListActivatableNames`, as for GNOME Keyring). Neither question starts
-/// it. A bus that does not answer counts as there: the calls that follow say what is wrong.
+/// The Secret Service's object and interface, whose signals say a collection was made or
+/// changed.
+const SECRET_SERVICE_PATH: &str = "/org/freedesktop/secrets";
+const SECRET_SERVICE_INTERFACE: &str = "org.freedesktop.Secret.Service";
+
+/// How long the owner of the Secret Service's name may take to say what its default collection
+/// is, before it counts as there.
+const ALIAS_ANSWER: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Whether the Secret Service can be asked on `connection`: its name has an owner whose alias
+/// `default` is a collection, or the bus can start one for it (`ListActivatableNames`, as for
+/// GNOME Keyring). None of the questions starts it. An owner whose `default` is no collection
+/// (`/`), as KWallet's before any wallet is made, is not there: what keeps the sign-ins is not
+/// (`docs/design/accounts.md` §9.1). A bus or an owner that does not answer counts as there:
+/// the calls that follow say what is wrong.
 pub(crate) async fn secret_service_is_there(connection: &zbus::Connection) -> bool {
     let Ok(bus) = zbus::fdo::DBusProxy::new(connection).await else { return true };
     let Ok(name) = zbus::names::BusName::try_from(SECRET_SERVICE) else { return true };
     if bus.name_has_owner(name).await.unwrap_or(true) {
-        return true;
+        let asked = async { oo7::dbus::api::Service::new(connection).await?.read_alias("default").await };
+        return !matches!(tokio::time::timeout(ALIAS_ANSWER, asked).await, Ok(Ok(None)));
     }
     bus.list_activatable_names().await.map_or(true, |names| names.iter().any(|name| name.as_str() == SECRET_SERVICE))
 }
 
 /// Returns once the Secret Service can be asked on `connection` ([`secret_service_is_there`]).
-/// It listens for the name's owner first, then asks again, so that a name that came between
-/// the two is not missed. A bus that cannot be listened to ends the wait.
+/// It listens first, then asks again at each change that may answer it, so that one that came
+/// in between is not missed: an owner taking the name, and a collection the owner made or
+/// changed, which may be its default one now. A bus that cannot be listened to ends the wait.
 pub(crate) async fn wait_for_secret_service(connection: &zbus::Connection) {
     use futures_util::StreamExt;
     let Ok(bus) = zbus::fdo::DBusProxy::new(connection).await else { return };
-    let Ok(mut owners) = bus.receive_name_owner_changed_with_args(&[(0, SECRET_SERVICE)]).await else { return };
-    if secret_service_is_there(connection).await {
+    let Ok(owners) = bus.receive_name_owner_changed_with_args(&[(0, SECRET_SERVICE)]).await else { return };
+    let Ok(service) = secret_service_proxy(connection).await else { return };
+    let (Ok(created), Ok(changed)) = (service.receive_signal("CollectionCreated").await, service.receive_signal("CollectionChanged").await) else {
         return;
-    }
-    while let Some(change) = owners.next().await {
-        if change.args().is_ok_and(|args| args.new_owner().is_some()) {
+    };
+    let mut changes = futures_util::stream::select(owners.map(drop), futures_util::stream::select(created.map(drop), changed.map(drop)));
+    while !secret_service_is_there(connection).await {
+        if changes.next().await.is_none() {
             return;
         }
     }
+}
+
+/// The Secret Service's own interface on `connection`, its properties not read.
+async fn secret_service_proxy(connection: &zbus::Connection) -> zbus::Result<zbus::Proxy<'static>> {
+    zbus::proxy::Builder::new(connection)
+        .destination(SECRET_SERVICE)?
+        .path(SECRET_SERVICE_PATH)?
+        .interface(SECRET_SERVICE_INTERFACE)?
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await
+}
+
+/// Whether the default collection of the Secret Service on `connection` has an item with
+/// `attributes`, locked or not, with no unlock asked ([`SecretStore::exists`]). No default
+/// collection: what keeps the sign-ins is not there, which is not "no secret"
+/// (`docs/design/accounts.md` §9.1).
+async fn default_collection_has(connection: &zbus::Connection, attributes: &HashMap<&str, String>) -> Result<bool, SecretError> {
+    // Service-level search (unlike `Collection::search_items`) reports locked items too, so
+    // presence can be checked without unlocking the store. But it also searches every
+    // collection, while `load()`/`delete()` only ever look at the default one: an item
+    // anywhere else would make this report signed-in for something `load()` can never read
+    // and `delete()` can never remove. So the results are filtered down to items whose object
+    // path lives under the default collection (found through the "default" alias, the one
+    // `load()`/`delete()` use via `Service::default_collection`), without unlocking or
+    // prompting.
+    let service = oo7::dbus::api::Service::new(connection).await.map_err(failed)?;
+    let Some(default_collection) = service.read_alias("default").await.map_err(failed)? else {
+        return Err(unavailable("the Secret Service has no default collection"));
+    };
+    let default_prefix = format!("{}/", default_collection.inner().path());
+    let (unlocked, locked) = service.search_items(attributes).await.map_err(failed)?;
+    Ok(unlocked.iter().chain(locked.iter()).any(|item| item.inner().path().as_str().starts_with(&default_prefix)))
 }
 
 /// Whether `error` is the bus's answer that no program owns the Secret Service's name.
@@ -378,25 +427,7 @@ fn other(error: impl std::fmt::Display) -> SecretError {
 #[async_trait]
 impl SecretStore for SecretServiceStore {
     async fn exists(&self, slot: &SecretId) -> Result<bool, SecretError> {
-        // Service-level search (unlike `Collection::search_items`) reports locked items
-        // too, so presence can be checked without unlocking the store. But it also
-        // searches every collection, while `load()`/`delete()` only ever look at the
-        // default one: an item anywhere else would make this report signed-in for
-        // something `load()` can never read and `delete()` can never remove. So filter
-        // the results down to items whose object path lives under the default collection
-        // (found through the "default" alias, same one `load()`/`delete()` use via
-        // `Service::default_collection`), without unlocking or prompting.
-        let connection = session_bus().await?;
-        let service = oo7::dbus::api::Service::new(&connection).await.map_err(failed)?;
-        let Some(default_collection) = service.read_alias("default").await.map_err(failed)? else {
-            return Ok(false);
-        };
-        let default_prefix = format!("{}/", default_collection.inner().path());
-        let (unlocked, locked) = service.search_items(&self.attributes(slot)).await.map_err(failed)?;
-        Ok(unlocked
-            .iter()
-            .chain(locked.iter())
-            .any(|item| item.inner().path().as_str().starts_with(&default_prefix)))
+        default_collection_has(&session_bus().await?, &self.attributes(slot)).await
     }
 
     async fn load(&self, slot: &SecretId) -> Result<Option<String>, SecretError> {

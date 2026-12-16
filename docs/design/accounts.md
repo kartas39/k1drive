@@ -527,8 +527,12 @@ stays there: the person's own password, in their own wallet, after two failures 
 At login the daemon may start before the Secret Service is on the session bus: KWallet's comes
 when the person opens it. So the start asks the store first whether it can be asked
 (`SecretStore::is_there`), and asks nothing else of a store that cannot. Files always can. The
-Secret Service can when `org.freedesktop.secrets` has an owner, or the bus can start one for it
-(`ListActivatableNames`, as for GNOME Keyring); neither question starts it. The move from
+Secret Service can when `org.freedesktop.secrets` has an owner whose alias `default` is a
+collection, or the bus can start one for it (`ListActivatableNames`, as for GNOME Keyring); none
+of the questions starts it. An owner whose `default` is no collection (`/`) is not there: what
+keeps the sign-ins is not, as KWallet's before any wallet is made. For such a person nothing can
+be signed in until a wallet is made or the secrets are kept in files, and the window and
+`k1drivectl` say so; `SecretStore::exists` answers `Unavailable`, never "no secret". The move from
 KOneDrive, which runs before the daemon, waits for the wallet itself when it has a sign-in to move
 ([packaging.md](packaging.md) §8.6).
 
@@ -548,8 +552,9 @@ When it cannot (`daemon/manager/secret_service_wait.rs`):
 - the manual proxy's password is not read, and the start's clean-ups (§4.4, "The store not in
   use") do not run.
 
-The daemon waits for the name's owner (`NameOwnerChanged`), with no bound; it listens first, then
-asks again, so that a name that comes between the two is not missed. When it comes, with no
+The daemon waits for the name's owner (`NameOwnerChanged`) and for a collection the owner makes
+or changes (`CollectionCreated`, `CollectionChanged`), which may be its default one now, with no
+bound; it listens first, then asks again at each, so that a change between the two is not missed. When it comes, with no
 restart and under `changing`, each account still waiting is restored as at a start, then the
 proxy's password is read and the clean-ups run. A folder that was up starts syncing, as after a
 sign-in. An account a switch to files signed out meanwhile is left as it is.
