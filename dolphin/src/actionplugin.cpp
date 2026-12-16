@@ -45,7 +45,7 @@ public:
             // answered on the bus: never a local file or another scheme.
             const QUrl url(address, QUrl::StrictMode);
             if (!url.isValid() || url.scheme() != QLatin1String("https") || !QDesktopServices::openUrl(url)) {
-                Q_EMIT error(i18nc("@info", "The page of “%1” could not be opened.", konedrive::fileName(path)));
+                Q_EMIT error(i18nc("@info", "The page of “%1” in %2 could not be opened.", konedrive::fileName(path), m_service));
             }
         });
     }
