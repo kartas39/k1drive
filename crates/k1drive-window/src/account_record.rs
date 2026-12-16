@@ -31,6 +31,7 @@ pub const READ_WRITE: &str = "read-write";
 pub const READ_ONLY: &str = "read-only";
 pub const SIGNED_IN: &str = "signed-in";
 pub const SIGNING_IN: &str = "signing-in";
+pub const WAITING_FOR_SECRET_SERVICE: &str = "waiting-for-secret-service";
 
 /// The calls an action or an event asks for, and a page to open in the browser.
 #[derive(Debug, Default, PartialEq)]

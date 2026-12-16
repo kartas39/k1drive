@@ -535,13 +535,16 @@ KOneDrive, which runs before the daemon, waits for the wallet itself when it has
 When it cannot (`daemon/manager/secret_service_wait.rs`):
 
 - each account loads waiting: `Account.State` is `waiting-for-secret-service`, and
-  `Folder.Overall` is `offline` for the reason of the same spelling. Its folder comes up as at any
-  start, the files already on the device there; nothing syncs, as for an account not signed in;
+  `Folder.Overall` is `offline` for the reason of the same spelling. Its name, email and quota are
+  `account.json`'s, which needs no store, and go if the wait ends signed out. Its folder comes up
+  as at any start, the files already on the device there; nothing syncs, as for an account not
+  signed in;
 - a sign-in, a new account's too, a sign-out, a switch of the mode, a change of the app
   registration, a token export and `Accounts.Remove` are refused: `waiting for the system's
   wallet, where the sign-ins are kept: open the wallet, or keep the secrets in files (k1drivectl
   settings secret-store files)`. `Accounts.SetSecretStore` is not: a switch to files signs the
-  accounts out, which ends their wait;
+  accounts out, which ends their wait. The window offers none of them meanwhile: no Sign In, and
+  the app registration's Change… and Disconnect This Account… are turned off;
 - the manual proxy's password is not read, and the start's clean-ups (§4.4, "The store not in
   use") do not run.
 

@@ -642,11 +642,16 @@ impl AccountService {
     /// The start's, in place of [`startup`](Self::startup), while the Secret Service
     /// `config.toml` names is not on the bus: the account waits for it, and nothing is asked
     /// of the store (`SignInState::WaitingForSecretService`, `docs/design/accounts.md` §9.1).
+    /// Its name, email and quota are the account cache's meanwhile, which needs no store.
     /// `startup` ends the wait once the store is there.
     pub fn wait_for_secret_service(&self) {
+        let cached = crate::account::cache::load(&self.cache);
         self.state.update(|s| {
             if s.state == SignInState::SignedOut {
                 s.state = SignInState::WaitingForSecretService;
+                if let Some(info) = &cached {
+                    apply_info(s, info);
+                }
             }
         });
     }
@@ -669,9 +674,12 @@ impl AccountService {
         if self.config.secret_store().kind().is_none() {
             return;
         }
+        // An account that waited and is not signed in after all: what the cache showed of it
+        // goes with the wait.
         let ended_wait = |s: &mut AccountSnapshot| {
             if s.state == SignInState::WaitingForSecretService {
                 s.state = SignInState::SignedOut;
+                s.clear_account();
             }
         };
         match self.secrets.exists().await {

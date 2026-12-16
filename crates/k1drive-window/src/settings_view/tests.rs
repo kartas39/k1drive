@@ -73,6 +73,18 @@ fn a_two_way_folder_that_cannot_be_watched_says_so() {
     assert!(data.two_way_description.starts_with("Two-way sync is on, but the folder can't be watched"));
 }
 
+/// What the service refuses while the account waits for the Secret Service is not offered:
+/// neither a change of app registration nor a disconnect.
+#[test]
+fn an_account_waiting_for_the_secret_service_offers_no_change_of_registration_and_no_disconnect() {
+    let mut list = list();
+    list.record_mut(PATH).unwrap().account.state = WAITING_FOR_SECRET_SERVICE.into();
+    let data = account_settings(&list, list.record(PATH), "/home/u");
+    assert!(!data.signed_in && !data.two_way_enabled);
+    assert!(!data.change_registration_enabled && !data.remove_enabled);
+    assert!(data.has_folder, "its folder is shown");
+}
+
 #[test]
 fn a_refused_disconnect_is_said_on_its_account() {
     let mut list = list();

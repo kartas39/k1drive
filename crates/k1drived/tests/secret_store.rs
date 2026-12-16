@@ -57,6 +57,11 @@ impl Daemon {
         if let Some(config) = config {
             std::fs::write(dir.path().join("config.toml"), config).unwrap();
         }
+        Self::start_in(dir, secret_service, files).await
+    }
+
+    /// The daemon on the files a test prepared in `dir`.
+    async fn start_in(dir: tempfile::TempDir, secret_service: Arc<dyn SecretStore>, files: Arc<dyn SecretStore>) -> Self {
         let bus = TestBus::start();
         let options = k1drived::daemon::manager::Options {
             endpoints: ServiceEndpoints::real(),
@@ -132,6 +137,55 @@ async fn an_absent_store_holds_the_accounts_until_it_is_there() {
     eventually("the start's clean-up", || async move { cleared.count() == 0 }).await;
     assert_eq!(on_bus.state().await.unwrap(), "signed-in");
     assert_ne!(folder.overall().await.unwrap(), Reason::WaitingForSecretService.into());
+}
+
+/// An account with a folder waits the same way: the folder is brought up, nothing syncs,
+/// and `Folder.Overall` says the wait; the account's name, email and quota are what its
+/// cache kept. When the store comes, the account is signed in over that folder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_with_a_folder_waits_and_shows_what_its_cache_kept() {
+    use std::os::unix::fs::PermissionsExt;
+    const ROOT_ID: &str = "0b6a1c9e-3f2d-4a8b-9c7e-5d4f3a2b1c0e";
+    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
+    service.set_absent(true);
+    service.store(&SecretId::AccountToken(AccountId::new(ACCOUNT)), "label", "RT1").await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    // The folder as a stop leaves it: a plain directory without its write bits.
+    let folder = dir.path().join("OneDrive");
+    std::fs::create_dir(&folder).unwrap();
+    xattr::set(&folder, "user.k1drive.root", ROOT_ID.as_bytes()).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let config = format!(
+        "[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\n[accounts.root]\npath = {:?}\nid = \"{ROOT_ID}\"\nsource = \"onedrive\"\n",
+        folder.display().to_string()
+    );
+    std::fs::write(dir.path().join("config.toml"), config).unwrap();
+    let info = k1drived::account::cache::AccountInfo {
+        display_name: "Ann".into(),
+        email: "ann@outlook.com".into(),
+        quota: k1drived::account::quota::QuotaFigures { used: 1, total: 2, remaining: 1, state: "normal".into(), read_at: 100 },
+        ..Default::default()
+    };
+    let cache = k1drived::config::Paths::in_dir(dir.path()).account(&AccountId::new(ACCOUNT)).unwrap().account_cache;
+    k1drived::account::cache::save(&cache, &info).unwrap();
+
+    let d = Daemon::start_in(dir, service.clone(), files).await;
+
+    let path = d.manager.list().await.unwrap().remove(0);
+    let account = d.daemon.manager.account(&path.as_ref()).unwrap();
+    let on_bus = AccountProxy::builder(&d._client).path(path.clone()).unwrap().cache_properties(zbus::proxy::CacheProperties::No).build().await.unwrap();
+    let on_folder = FolderProxy::builder(&d._client).path(path.clone()).unwrap().cache_properties(zbus::proxy::CacheProperties::No).build().await.unwrap();
+    assert_eq!(on_bus.state().await.unwrap(), "waiting-for-secret-service");
+    assert_eq!((on_bus.display_name().await.unwrap(), on_bus.email().await.unwrap()), ("Ann".to_owned(), "ann@outlook.com".to_owned()));
+    assert_eq!((on_bus.quota_used().await.unwrap(), on_bus.quota_total().await.unwrap()), (1, 2));
+    assert_eq!(on_folder.path().await.unwrap(), folder.display().to_string());
+    assert_eq!(on_folder.overall().await.unwrap(), Reason::WaitingForSecretService.into());
+
+    service.set_absent(false);
+
+    wait_for(account.account.state(), |s| s.state == SignInState::SignedIn).await;
+    assert_eq!(on_bus.email().await.unwrap(), "ann@outlook.com");
+    assert_ne!(on_folder.overall().await.unwrap(), Reason::WaitingForSecretService.into());
 }
 
 /// A switch to the files while the accounts wait for the Secret Service is not refused: it

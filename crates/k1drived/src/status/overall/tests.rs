@@ -93,6 +93,16 @@ fn an_account_not_signed_in_is_offline() {
 }
 
 #[test]
+fn an_account_waiting_for_the_secret_service_is_offline() {
+    // Whatever its folder says: it is up, and nothing syncs.
+    let mut s = healthy();
+    s.upload_queue.pending_count = 2;
+    assert_eq!(overall(SignInState::WaitingForSecretService, &s, 0), plain(Reason::WaitingForSecretService));
+    assert_eq!(sync_reason(SignInState::WaitingForSecretService, &s, 0), None);
+    assert_eq!(Reason::WaitingForSecretService.state(), State::Offline);
+}
+
+#[test]
 fn an_account_with_no_folder_is_offline() {
     assert_eq!(of(&SyncSnapshot::default()), plain(Reason::NoFolder));
     // A path with nothing registered at it yet (the daemon has only just started), and a

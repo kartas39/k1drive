@@ -4,7 +4,7 @@
 use k1drive_dbus::overall::Reason;
 
 use crate::account_list::AccountList;
-use crate::account_record::{AccountRecord, FREE_SPACE_RESERVE_LIMIT, READ_ONLY, READ_WRITE, SIGNED_IN, SIGNING_IN};
+use crate::account_record::{AccountRecord, FREE_SPACE_RESERVE_LIMIT, READ_ONLY, READ_WRITE, SIGNED_IN, SIGNING_IN, WAITING_FOR_SECRET_SERVICE};
 use crate::account_status::plural;
 use crate::app_registration::{self, own_registration_hint};
 use crate::{folder_text, AccountSettingsData, AppSettingsData, SignInData};
@@ -71,6 +71,9 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
     // One sign-in of the account at a time: no other while a change of app registration is
     // asked for or waits.
     let changing_registration = record.changing_registration();
+    // While the account waits for the Secret Service, the service refuses what needs its
+    // sign-in, a change of app registration and a removal among them.
+    let waiting = account.state == WAITING_FOR_SECRET_SERVICE;
     let error = if record.account_error.is_empty() { &account.last_error } else { &record.account_error };
     AccountSettingsData {
         available,
@@ -87,7 +90,7 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
             .into(),
         email: account.email.as_str().into(),
         registration: app_registration::line(&account.registration, account.service).into(),
-        change_registration_enabled: !changing_registration && !toward_two_way && account.state != SIGNING_IN,
+        change_registration_enabled: !changing_registration && !toward_two_way && account.state != SIGNING_IN && !waiting,
         registration_sign_in_pending: record.registration_sign_in_pending(),
         registration_hint: if record.changing_to_own_registration() { own_registration_hint(account.service) } else { String::new() }.into(),
         two_way: shown,
@@ -102,7 +105,7 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
         another_folder: folder.overall_reason != Some(Reason::Stopped),
         thumbnails: folder.thumbnails,
         free_space_reserve: folder.free_space_reserve as i32,
-        remove_enabled: list.removing.is_none(),
+        remove_enabled: list.removing.is_none() && !waiting,
         removing: list.removing.as_ref() == Some(&record.path),
     }
 }
