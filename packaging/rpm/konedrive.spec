@@ -126,7 +126,7 @@ Plasma are konedrive-kde. Each account is added read-only or for two-way
 sync, as you choose, and can be switched later.
 
 %package -n     konedrived
-Summary:        OneDrive and Google Drive client with files on demand: the daemon and the command line
+Summary:        OneDrive and Google Drive client with files on demand: daemon and command line
 # The daemon mounts each account's folder with fusermount3.
 Requires:       fuse3
 # The daemon checks the server's certificate against the system's roots.

@@ -1,7 +1,8 @@
-// "Always keep on this device", "Free up space", "Open in OneDrive" and
-// "Version History…" in Dolphin's context menu, as a section of their own
-// under the heading "OneDrive". With the service not running the section
-// says so instead, and offers to start it.
+// "Always keep on this device", "Free up space", "Open in OneDrive" or "Open
+// in Google Drive", and, for a OneDrive file, "Version History…" in Dolphin's
+// context menu, as a section of their own under the service's name as the
+// heading. With the service not running the section says so instead, and
+// offers to start it.
 //
 // KFileItemActions creates this once per Dolphin window and calls actions()
 // each time a context menu is built (kio src/widgets/kfileitemactions.cpp);
