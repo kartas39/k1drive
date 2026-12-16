@@ -22,11 +22,9 @@ activation=$destdir/usr/share/dbus-1/services/org.konedrive.Daemon.service
 launcher=$destdir/usr/share/applications/org.konedrive.KOneDrive.desktop
 mkdir -p "$(dirname "$unit")" "$(dirname "$activation")" "$(dirname "$launcher")"
 
-sed -e 's|^ExecStart=%h/\.local/bin/konedrived$|ExecStart=/usr/bin/konedrived|' \
-    -e 's|^ExecStopPost=%h/\.local/bin/konedrived --tidy$|ExecStopPost=/usr/bin/konedrived --tidy|' \
+sed 's|^ExecStart=%h/\.local/bin/konedrived$|ExecStart=/usr/bin/konedrived|' \
     "$source/systemd/konedrived.service" >"$unit"
 grep -qx 'ExecStart=/usr/bin/konedrived' "$unit"
-grep -qx 'ExecStopPost=/usr/bin/konedrived --tidy' "$unit"
 
 sed 's|^Exec=/bin/false$|Exec=/usr/bin/konedrived|' \
     "$source/dbus/org.konedrive.Daemon.service" >"$activation"

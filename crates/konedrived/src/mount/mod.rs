@@ -38,20 +38,17 @@
 //!   told to whoever watches the folder by the [`item_inotify_bridge`]
 //!   ([`item_announcements`]).
 //! - The mount's end: [`mount_take_down`] is how a part says the mount must be taken down;
-//!   [`stale_mount`] takes off the mount a daemon that died left, and [`tidy_step`] leaves
-//!   each folder a plain directory without its write bits after the daemon's end.
+//!   [`stale_mount`] takes off the mount a daemon that died left, and [`plain_folder`] is
+//!   the folder on disk with no mount over it.
 
 mod access_mode_switch;
 mod backing_directory;
 mod backing_directory_check;
 mod directories_with_downloads;
 mod errno;
+mod plain_folder;
 mod range_readers;
 mod stale_mount;
-// The tidy step after the daemon's end (`konedrived --tidy`, the unit's `ExecStopPost`): it reads
-// the kernel's table of mounts and the folder on disk and nothing of the rows, so it is the same
-// for whichever mount was served.
-mod tidy_step;
 mod upload_rules;
 mod write_operation_thread;
 mod item_announcements;
@@ -92,8 +89,8 @@ pub(crate) use item_mount::{ItemMount, ItemMountError, ItemMountSetup};
 pub(crate) use mount_take_down::{MountTakeDown, TakeDownCause, TakeDownReport};
 pub(crate) use stale_mount::{is_stale_mount_at, take_off_stale_mount, unmount_stale_mount};
 pub(crate) use start_check::StartCheckFindings;
-pub(crate) use tidy_step::give_back_folder;
-pub use tidy_step::{list_directories, tidy_folder, tidy_served_folders};
+pub(crate) use plain_folder::give_back_folder;
+pub use plain_folder::list_directories;
 
 // What the runner of the plan's steps towards the folder (`crate::folder_steps`) is made of and
 // calls: the mount's parts are its own, and these names are all another directory sees of them.

@@ -78,8 +78,8 @@ start.
 ## 3. The daemon's unit
 
 `konedrived.service` is a user unit, which D-Bus starts at the first call. The packages enable
-nothing. When the daemon exits with a failure, systemd starts it again after 5 seconds. After its
-end, however it ended, `konedrived --tidy` takes off a mount it left ([mount.md](mount.md) §8).
+nothing. When the daemon exits with a failure, systemd starts it again after 5 seconds, and the
+start takes off the mount it left ([mount.md](mount.md) §8).
 
 ## 4. Install, upgrade and removal
 
@@ -257,8 +257,7 @@ It asks the daemon (`konedrivectl account list`), which reads `config.toml` as i
 start, and refuses too when the daemon does not answer or cannot read the file. It does not ask
 where the packages are, whose daemon takes the accounts over, nor once an earlier `--uninstall` got
 past the daemon's stop: the activation file is gone then. The bus forgets the activation file
-first, so that no call starts the daemon again; the daemon is then stopped while its program is
-there for the unit's `ExecStopPost`. While the bus name still has an owner, the activation file
+first, so that no call starts the daemon again; the daemon is then stopped. While the bus name still has an owner, the activation file
 comes back and nothing else is removed. `konedrived` goes first of the other files, and a run
 installs again when a file is missing. A file it cannot remove, the activation file included, is
 told, and the exit status is 1.

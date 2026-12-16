@@ -11,7 +11,7 @@
 #
 # After `start`: add the account with this branch's konedrivectl (`target/release/konedrivectl
 # account add --mode read-only`), then register a NEW EMPTY folder (`konedrivectl sync register
-# ~/OneDrive-fuse`). Never the folder of the installed konedrive: it holds placeholders.
+# ~/OneDrive-fuse`). Never the folder of the installed konedrive.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -33,7 +33,7 @@ launch() {
     sleep 2
 }
 
-# The trial's daemon stopped, and a mount it left taken off.
+# The trial's daemon stopped, and a mount it left taken off: one it had to be killed for.
 halt() {
     if running; then
         kill "$(cat "$pidfile")"
@@ -44,8 +44,8 @@ halt() {
         running && kill -KILL "$(cat "$pidfile")"
     fi
     rm -f "$pidfile"
-    # As the unit's ExecStopPost does: the mount it left goes, and the folder is locked.
-    XDG_CONFIG_HOME="$trial/config" XDG_STATE_HOME="$trial/state" XDG_DATA_HOME="$trial/data" "$repo/target/release/konedrived" --tidy || true
+    # The table of mounts writes a space as \040.
+    mounts | while read -r at; do fusermount3 -u -z "$(printf '%b' "$at")" 2> /dev/null || true; done
 }
 
 case ${1:-} in

@@ -3,8 +3,8 @@
 //!
 //! **How one is told.** Not by the folder's attributes: the kernel remembers those for
 //! the time the daemon said (`ATTRIBUTE_LIFETIME`, a second), and answers them from
-//! memory after the daemon's death — a tidy step run at once, or a daemon started at
-//! once, saw a folder that looked served. Two things are asked instead: the kernel's
+//! memory after the daemon's death — a daemon started at once saw a folder that looked
+//! served. Two things are asked instead: the kernel's
 //! table of mounts, whether a FUSE mount lies over the folder at all; and of such a mount
 //! its filesystem statistics (`statfs`), which the kernel remembers for nobody and hands
 //! to the mount's daemon each time. A mount whose daemon is gone refuses it at once
@@ -19,10 +19,9 @@
 // test: a_mount_is_stale_when_its_statistics_are_refused_as_not_connected
 // test: a_directory_with_no_mount_over_it_is_no_stale_mount
 
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
-
-use super::tidy_step::is_mounted;
 
 /// How long the statistics of a mount are waited for.
 const STATISTICS_WAIT: Duration = Duration::from_secs(2);
@@ -66,6 +65,43 @@ fn ask_statistics(folder: &Path) -> StatisticsAnswer {
         return StatisticsAnswer::NoneInTime;
     }
     answer.recv_timeout(STATISTICS_WAIT).unwrap_or(StatisticsAnswer::NoneInTime)
+}
+
+/// The path of a mount as the kernel's table of mounts writes it, read back: a space, a
+/// tab, a newline and a backslash stand there as a backslash and three octal digits.
+fn read_mount_path(written: &str) -> PathBuf {
+    use std::os::unix::ffi::OsStringExt;
+    let written = written.as_bytes();
+    let mut path = Vec::with_capacity(written.len());
+    let mut at = 0;
+    while at < written.len() {
+        let escaped = written.get(at + 1..at + 4).filter(|_| written[at] == b'\\').and_then(|digits| std::str::from_utf8(digits).ok()).and_then(|digits| u8::from_str_radix(digits, 8).ok());
+        match escaped {
+            Some(byte) => {
+                path.push(byte);
+                at += 4;
+            }
+            None => {
+                path.push(written[at]);
+                at += 1;
+            }
+        }
+    }
+    PathBuf::from(std::ffi::OsString::from_vec(path))
+}
+
+/// Whether `mounts`, the kernel's table of mounts (`/proc/self/mounts`), has a FUSE mount
+/// over `folder`.
+fn lists_fuse_mount_at(mounts: &str, folder: &Path) -> bool {
+    mounts.lines().any(|line| {
+        let mut fields = line.split(' ');
+        fields.nth(1).is_some_and(|at| read_mount_path(at) == folder) && fields.next().is_some_and(|kind| kind.starts_with("fuse"))
+    })
+}
+
+/// Whether a FUSE mount lies over `folder` now, served or stale.
+pub(super) fn is_mounted(folder: &Path) -> bool {
+    lists_fuse_mount_at(&fs::read_to_string("/proc/self/mounts").unwrap_or_default(), folder)
 }
 
 /// Whether `folder` carries the mount of a daemon that is gone: a FUSE mount lies over it

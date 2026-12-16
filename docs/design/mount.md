@@ -463,18 +463,18 @@ folder on disk. A program that held a file gets an error ([F296](../limitations/
 
 A dead `konedrived` leaves its mount, and every path in it fails with "not connected".
 `stale_mount.rs` detects this from the kernel's mount table and a `statfs` that fails at once, not
-from the folder's attributes, which the kernel caches. A stale mount is taken off with
-`fusermount3 -u -z`, by the mount's build and by the tidy step.
+from the folder's attributes, which the kernel caches. A stale mount lets nothing into the folder.
+The next start takes it off with `fusermount3 -u -z`, before the folder is looked at
+(`account_folder/bring_up.rs`) and again in the mount's build.
 
-### 8.4 The tidy step and the write bits
+### 8.4 The write bits
 
 While a mount covers the folder, the backing directory has its write bits. While none does, nothing
 has them (`0555`, `0444`), so nothing is put there by mistake. The build gives them back before the
-start-up check; a stop and a failed build take them off. The tidy step (`tidy_step.rs`, `konedrived
---tidy`, the unit's `ExecStopPost`) runs after `konedrived` ends however it ended. For each
-configured folder it takes a stale mount off, removes the write bits when no mount covers it, and
-tells the desktop to re-read the folder. The folder is then a plain directory of the files on disk
-([F296](../limitations/F296.md)). A Forget gives the write bits back for good.
+start-up check; a stop and a failed build take them off, and the daemon's stop tells the desktop to
+re-read the folder, which is then a plain directory of the files on disk
+([F296](../limitations/F296.md)). A daemon that dies takes nothing off: its stale mount (§8.3)
+covers the folder until the next start. A Forget gives the write bits back for good.
 
 Why: changes made while nothing serves the folder could be found only by the start-up check, which
 does not see moves or removals.

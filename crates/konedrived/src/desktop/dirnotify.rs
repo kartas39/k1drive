@@ -19,8 +19,8 @@ const MOST: usize = 20_000;
 const DIRECTORIES_READ_AT_ONCE: usize = 1000;
 
 /// Asks whoever lists one of `directories` to list it again, on `connection`: the session bus
-/// of whoever calls — the daemon's own connection, which the folder's service was made with,
-/// or the one `main` opens for the tidy step. This opens none itself. Best effort: a signal
+/// of whoever calls: the daemon's own connection, which the folder's service was made with.
+/// This opens none itself. Best effort: a signal
 /// that cannot be sent ends it.
 pub async fn read_again(connection: &zbus::Connection, directories: Vec<PathBuf>) {
     for directory in directories {

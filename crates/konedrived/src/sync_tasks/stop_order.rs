@@ -210,7 +210,8 @@ pub(crate) async fn take_folder_down(kept: KeptFolderParts) -> TakeDownOutcome {
 /// a change of the folder — which stopped the sync, if one ran, and put what it kept into
 /// the folder's record —, in a task of its own and under the daemon's stop bound. A
 /// caller that is cut at the bound leaves the task running until the process exits, and
-/// the unit's tidy step (`konedrived --tidy`) does for the folder what was not reached.
+/// the next start does for the folder what was not reached: a mount left over it is taken
+/// off, and the write bits are given back before the check at start.
 pub(crate) async fn end_kept_folder_at_daemon_stop(kept: KeptFolderParts) {
     let stopped = tokio::task::spawn_blocking(move || {
         kept.mount.stop();

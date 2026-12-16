@@ -25,9 +25,8 @@ remove() {
 
 # Disabled first, while its unit file is there to say what to disable (in case
 # it was enabled by hand; dev-install.sh does not). No call starts it again once
-# the bus has forgotten its activation file; then it is stopped while its
-# program is there, which the unit's ExecStopPost runs, and only then are the
-# other files removed.
+# the bus has forgotten its activation file; then it is stopped, and only then
+# are the other files removed.
 systemctl --user disable konedrived.service 2>/dev/null || true
 remove "$data_home/dbus-1/services/org.konedrive.Daemon.service"
 busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig >/dev/null || true

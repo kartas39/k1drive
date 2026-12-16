@@ -181,8 +181,7 @@ uninstall() {
         esac
     fi
     # Disabled while its unit is there to say what to disable. No call starts it again once the bus
-    # has forgotten its activation file; then it is stopped while its program is there, which the
-    # unit's ExecStopPost runs.
+    # has forgotten its activation file; then it is stopped.
     systemctl --user disable konedrived.service 2>/dev/null
     error=$(rm -f -- "$activation" 2>&1) || errors+=("$error")
     reload_bus

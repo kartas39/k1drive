@@ -191,9 +191,9 @@ stop_service() {
     sed -n 's/^stopped: //p' "$LOGS/service.out"
 }
 
-# What the unit runs after the daemon's end, run as the unit runs it, at once: the dead mount
-# goes and the folder is locked.
-tidy_folder() { $U "$bin/fuse-service" --tidy "$F"; }
+# The mount a killed daemon left, taken off by hand, as a person or a reboot takes it off: the
+# folder on disk is then as the daemon left it, with its write bits.
+take_off_dead_mount() { $U fusermount3 -u -z "$F"; }
 
 # The service started again over the same state, and its folder waited for.
 restart_service() {
@@ -208,7 +208,7 @@ stop_folder() {
         wait_for 5 service_has_ended || kill -KILL "$SERVICE_PID"
         wait "$SERVICE_PID" 2> /dev/null
     fi
-    mounted "$F" && tidy_folder
+    mounted "$F" && take_off_dead_mount
     mountpoint -q "$WORLD/disk" 2> /dev/null && umount "$WORLD/disk"
     exec 9>&-
     [ -n "$CLOUD_PID" ] && wait "$CLOUD_PID" 2> /dev/null

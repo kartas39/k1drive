@@ -48,9 +48,9 @@ fn account_dir(dir: &Path, id: &str) -> std::path::PathBuf {
 /// The root id the folders of these tests carry.
 const ROOT_ID: &str = "0b6a1c9e-3f2d-4a8b-9c7e-5d4f3a2b1c0e";
 
-/// A folder as the tidy step leaves it at `path`, carrying [`ROOT_ID`], a file in it: a plain
+/// A folder as a clean stop leaves it at `path`, carrying [`ROOT_ID`], a file in it: a plain
 /// directory without its write bits.
-fn tidied_folder(path: &Path) {
+fn stopped_folder(path: &Path) {
     std::fs::create_dir_all(path).unwrap();
     std::fs::write(path.join("a.txt"), "a").unwrap();
     xattr::set(path, "user.konedrive.root", ROOT_ID.as_bytes()).unwrap();
@@ -247,8 +247,8 @@ async fn the_folder_of_an_account_gone_from_config_is_given_back() {
     let dir = tempfile::tempdir().unwrap();
     let kept = dir.path().join("Kept");
     let given_back = dir.path().join("Gone");
-    tidied_folder(&kept);
-    tidied_folder(&given_back);
+    stopped_folder(&kept);
+    stopped_folder(&given_back);
     // A private directory made where a folder was moved away from: not the folder.
     let replacement = dir.path().join("Replaced");
     std::fs::create_dir(&replacement).unwrap();
@@ -294,7 +294,7 @@ async fn a_folder_not_all_given_back_keeps_the_directory_until_it_is() {
     write_config(dir.path(), &[]);
     let closed = dir.path().join("Closed");
     let folder = closed.join("Gone");
-    tidied_folder(&folder);
+    stopped_folder(&folder);
     std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
     record_folder(dir.path(), GONE, &folder);
     std::fs::create_dir_all(account_dir(dir.path(), UNREAD)).unwrap();

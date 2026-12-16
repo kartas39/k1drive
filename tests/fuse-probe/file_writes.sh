@@ -704,7 +704,7 @@ daemon_killed_with_unsent_changes_sends_them_once_started_again() {
     wait_for 10 upload_queue_has_rows
     check_lacks "the changes wait" "$(daemon upload-queue-status)" "pending 0,"
     kill_service
-    tidy_folder
+    take_off_dead_mount
     check "the folder itself holds the content changed here, the daemon dead" "$($U cat "$F/edited.txt" "$F/made/new.txt")" 'changed heremade here'
     check "nothing was changed in OneDrive" "$(onedrive paths)" "docs docs/moved.txt edited.txt removed.txt renamed.txt"
     onedrive outage off > /dev/null

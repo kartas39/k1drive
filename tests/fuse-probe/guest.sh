@@ -164,10 +164,10 @@ print([n for n in ('root', 'drive', 'item-id') if has(n)], 'listed:', os.listxat
     echo "-- the daemon killed and started again"
     kill -KILL $svc; wait $svc 2> /dev/null; exec 8>&-
     echo "killed: $($U ls $f 2>&1)"
-    # What the unit runs after the daemon's end: the dead mount goes and the folder is locked.
-    $U "$bin/fuse-service" --tidy $f
+    # The dead mount taken off by hand, as a person or a reboot takes it off.
+    $U fusermount3 -u -z $f
     echo "the folder itself, the daemon dead: $($U find $f | sort | tr '\n' ' ')"
-    echo "its modes: $($U stat -c '%a' $f $f/docs $f/a.txt | tr '\n' ' '); a file put into it: $($U sh -c "echo x > $f/mine.txt" 2>&1 | sed 's/.*: //'); a downloaded file read: $($U cat $f/a.txt)"
+    echo "its modes, as the daemon left them: $($U stat -c '%a' $f $f/docs $f/a.txt | tr '\n' ' '); a downloaded file read: $($U cat $f/a.txt)"
     # Only on purpose: the user unlocks a directory and puts a file of their own where an item
     # that is not downloaded has its name.
     $U sh -c "chmod u+w $f/docs && echo 'the user own file' > $f/docs/big.bin"

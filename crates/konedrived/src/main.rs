@@ -20,18 +20,6 @@ async fn main() -> anyhow::Result<()> {
         println!("{}", line("konedrived", VERSION, COMMIT));
         return Ok(());
     }
-    // What the unit runs after the daemon's end, however it ended: a folder that shows the cloud
-    // loses the mount the daemon left on it, and is locked.
-    if std::env::args().nth(1).is_some_and(|arg| arg == "--tidy") {
-        let folders = konedrived::mount::tidy_served_folders(&Paths::from_xdg()?.config_file);
-        // A file manager that showed the mount reads the folder on disk now.
-        let directories = folders.iter().flat_map(|folder| konedrived::mount::list_directories(folder)).collect();
-        // The tidy step has no daemon's connection: it opens the session bus itself, and with none says nothing.
-        if let Ok(connection) = zbus::Connection::session().await {
-            konedrived::desktop::dirnotify::read_again(&connection, directories).await;
-        }
-        return Ok(());
-    }
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .init();
@@ -89,11 +77,10 @@ async fn main() -> anyhow::Result<()> {
     // get a bounded time to return and be persisted; a second signal ends it.
     tracing::info!("stopping: the uploads in flight get up to {} s", stop::STOP_BOUND.as_secs());
     // One call per account: its sync is stopped, then its folder loses its mount and is locked.
-    // The folders that got there within the bound are kept, for the desktop to be told. The unit's
-    // tidy step does the same for a daemon that could not.
+    // The folders that got there within the bound are kept, for the desktop to be told.
     // A folder whose end was cut at the bound, or by a second signal, is left as it is: the process exits with its
-    // mount still over the folder, which is then a mount whose daemon is gone, or with the write bits half removed.
-    // The tidy step takes such a mount off and removes the write bits of the whole folder (`mount::tidy_folder`).
+    // mount still over the folder, which is then a mount whose daemon is gone and lets nothing in, or with the write
+    // bits half removed. The next start takes such a mount off and gives the write bits back (`docs/design/mount.md` §8).
     let ended: Arc<std::sync::Mutex<Vec<std::path::PathBuf>>> = Arc::default();
     let ending: Vec<_> = registry
         .accounts()

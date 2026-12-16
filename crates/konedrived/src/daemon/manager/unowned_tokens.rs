@@ -235,7 +235,7 @@ fn resolved(path: &Path) -> PathBuf {
 
 /// What stands at the path of `record`'s folder, the gone account's own: a stale mount is taken
 /// off it first — a daemon that died may have left one on a folder `config.toml` no longer
-/// records, which the tidy step does not see — then the directory there is read. Each read is
+/// records, which no start brings up — then the directory there is read. Each read is
 /// waited for [`FOLDER_ANSWER`] at most, and one not done by then is [`AtPath::Unreadable`];
 /// the unmount, which a read found due, is waited for to its end, so that nothing is left to
 /// act once the clean-up lets go.
