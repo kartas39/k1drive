@@ -95,7 +95,7 @@ write_autostart() {
         while IFS= read -r line; do
             [ "$line" = "Exec=k1drive --background" ] && line="Exec=$exec --background"
             printf '%s\n' "$line"
-            [ "$line" = "[Desktop Entry]" ] && [ "$hidden" = yes ] && echo Hidden=true
+            if [ "$line" = "[Desktop Entry]" ] && [ "$hidden" = yes ]; then echo Hidden=true; fi
         done <"$own/share/k1drive/autostart/io.github.kartas39.K1Drive.desktop" >"$autostart.new" &&
         mv -f "$autostart.new" "$autostart"
 }
