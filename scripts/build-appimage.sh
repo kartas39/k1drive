@@ -4,9 +4,9 @@
 #
 #     scripts/build-appimage.sh PREBUILT
 #
-# PREBUILT is what scripts/build-deb.sh leaves in target/deb/prebuilt: bin/ of the konedrive
-# package and plugins/ of konedrive-kde, both built for this architecture. The release workflow
-# fetches them from its builds. The AppImage lands in target/appimage/KOneDrive-<arch>.AppImage.
+# PREBUILT is what scripts/build-deb.sh leaves in target/deb/prebuilt: bin/ of the k1drive
+# package and plugins/ of k1drive-kde, both built for this architecture. The release workflow
+# fetches them from its builds. The AppImage lands in target/appimage/K1Drive-<arch>.AppImage.
 #
 # The AppImage holds packaging/appimage/AppRun, its entry point, the programs and plugins, the
 # session's files of packaging/ as they are, and the license. appimagetool makes it with the
@@ -53,28 +53,28 @@ fetch() {
 fetch "$appimagetool_release/appimagetool-$arch.AppImage" "$appimagetool_sha256"
 fetch "$runtime_release/runtime-$arch" "$runtime_sha256"
 
-appdir=$out/KOneDrive.AppDir
-appimage=$out/KOneDrive-$arch.AppImage
+appdir=$out/K1Drive.AppDir
+appimage=$out/K1Drive-$arch.AppImage
 rm -rf "$appdir" "$appimage"
 
 install -Dm755 "$root/packaging/appimage/AppRun" "$appdir/AppRun"
-for program in konedrived konedrivectl konedrive; do
+for program in k1drived k1drivectl k1drive; do
     install -Dm755 "$prebuilt/bin/$program" "$appdir/usr/bin/$program"
 done
-for plugin in kf6/overlayicon/konedriveoverlay.so kf6/kfileitemaction/konedriveactions.so; do
+for plugin in kf6/overlayicon/k1driveoverlay.so kf6/kfileitemaction/k1driveactions.so; do
     install -Dm755 "$prebuilt/plugins/$plugin" "$appdir/usr/lib/plugins/$plugin"
 done
-install -Dm644 -t "$appdir/usr/share/konedrive" "$root/packaging/systemd/konedrived.service" \
-    "$root/packaging/dbus/org.konedrive.Daemon.service" \
-    "$root/packaging/applications/org.konedrive.KOneDrive.desktop"
-install -Dm644 "$root/LICENSE" "$appdir/usr/share/licenses/konedrive/LICENSE"
+install -Dm644 -t "$appdir/usr/share/k1drive" "$root/packaging/systemd/k1drived.service" \
+    "$root/packaging/dbus/io.github.kartas39.K1Drive.Daemon.service" \
+    "$root/packaging/applications/io.github.kartas39.K1Drive.desktop"
+install -Dm644 "$root/LICENSE" "$appdir/usr/share/licenses/k1drive/LICENSE"
 
 # The AppImage's own entry and icon, which show the AppImage file. The launcher entry AppRun
 # installs keeps the theme's folder-cloud.
-sed 's|^Icon=folder-cloud$|Icon=org.konedrive.KOneDrive|' \
-    "$root/packaging/applications/org.konedrive.KOneDrive.desktop" >"$appdir/org.konedrive.KOneDrive.desktop"
-grep -qx 'Icon=org.konedrive.KOneDrive' "$appdir/org.konedrive.KOneDrive.desktop"
-install -Dm644 "$root/packaging/appimage/org.konedrive.KOneDrive.svg" "$appdir/org.konedrive.KOneDrive.svg"
+sed 's|^Icon=folder-cloud$|Icon=io.github.kartas39.K1Drive|' \
+    "$root/packaging/applications/io.github.kartas39.K1Drive.desktop" >"$appdir/io.github.kartas39.K1Drive.desktop"
+grep -qx 'Icon=io.github.kartas39.K1Drive' "$appdir/io.github.kartas39.K1Drive.desktop"
+install -Dm644 "$root/packaging/appimage/io.github.kartas39.K1Drive.svg" "$appdir/io.github.kartas39.K1Drive.svg"
 
 APPIMAGE_EXTRACT_AND_RUN=1 ARCH=$arch "$out/tools/appimagetool-$arch.AppImage" --no-appstream \
     --runtime-file "$out/tools/runtime-$arch" "$appdir" "$appimage"

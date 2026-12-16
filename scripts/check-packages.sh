@@ -4,9 +4,9 @@
 # upgrade jobs run it in each one (.github/workflows/release.yml), and a podman container runs it
 # the same way locally.
 #
-#     scripts/check-packages.sh SITE VERSION             # konedrived alone, then konedrive and
-#                                                        # konedrive-kde
-#     scripts/check-packages.sh SITE VERSION --no-kde    # without konedrive-kde: a release without
+#     scripts/check-packages.sh SITE VERSION             # k1drived alone, then k1drive and
+#                                                        # k1drive-kde
+#     scripts/check-packages.sh SITE VERSION --no-kde    # without k1drive-kde: a release without
 #                                                        # KDE Frameworks 6 (Debian 12)
 #     scripts/check-packages.sh SITE VERSION --upgrade   # the upgrade from the release before,
 #                                                        # in a container booted with systemd
@@ -25,15 +25,15 @@
 #      adds it ("Install"), with that address in place of the published one. The package manager
 #      takes the key from the site and checks the signatures: of apt's InRelease, of rpm-md's
 #      repomd.xml and of every RPM;
-#   2. konedrived alone, as a machine without a desktop has it, with systemd: nothing the window
+#   2. k1drived alone, as a machine without a desktop has it, with systemd: nothing the window
 #      needs comes with it, neither the desktop portal nor a library of the window's (GTK, Mesa,
 #      X11, Wayland), and no Qt. What systemd brings is the machine's (on Tumbleweed, kbd's
 #      libxkbcommon), and is not counted;
-#   3. konedrived and konedrivectl start (`--version`);
-#   4. konedrive, the window, which brings in no Qt; it comes up hidden on a display and a bus of
+#   3. k1drived and k1drivectl start (`--version`);
+#   4. k1drive, the window, which brings in no Qt; it comes up hidden on a display and a bus of
 #      its own (Xvfb, dbus-run-session), which needs every library it loads with dlopen; "ready"
-#      is its last line of a start (crates/konedrive-window/src/program.rs);
-#   5. konedrive-kde, which brings in Dolphin;
+#      is its last line of a start (crates/k1drive-window/src/program.rs);
+#   5. k1drive-kde, which brings in Dolphin;
 #   6. every program and plugin finds its libraries and their symbols (`ldd -r`): a plugin that
 #      uses a symbol of a newer Qt or KDE Frameworks than the release's would not;
 #   7. the packages are removed again, which runs their removal scripts.
@@ -42,11 +42,11 @@
 # the user's daemon runs as the packages are upgraded:
 #
 #   1. the repository is added, as above;
-#   2. konedrive of the newest release before VERSION in the repository, as the user guide installs
+#   2. k1drive of the newest release before VERSION in the repository, as the user guide installs
 #      it; a user whose service manager runs without a login (`loginctl enable-linger`), and that
 #      user's daemon started by its unit;
 #   3. the upgrade to VERSION, as the user guide's (`apt upgrade`, `dnf upgrade`, `zypper update`):
-#      konedrive and konedrived are VERSION;
+#      k1drive and k1drived are VERSION;
 #   4. every file is where it was, in the package that holds it now;
 #   5. the unit still runs, on the new program: the package scripts restarted it.
 set -eu
@@ -154,28 +154,28 @@ server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
 local_url=http://127.0.0.1:8080
 for _ in $(seq 50); do
-    python3 -c "import urllib.request; urllib.request.urlopen('$local_url/konedrive.asc')" 2>/dev/null && break
+    python3 -c "import urllib.request; urllib.request.urlopen('$local_url/k1drive.asc')" 2>/dev/null && break
     sleep 0.1
 done
 # The files that add the repository name the published address, which this check replaces.
-published=$(sed -n 's|^baseurl=\(.*\)/rpm/$|\1|p' "$site/rpm/konedrive.repo")
-[ -n "$published" ] || { echo "no baseurl in $site/rpm/konedrive.repo" >&2; exit 1; }
+published=$(sed -n 's|^baseurl=\(.*\)/rpm/$|\1|p' "$site/rpm/k1drive.repo")
+[ -n "$published" ] || { echo "no baseurl in $site/rpm/k1drive.repo" >&2; exit 1; }
 case $family in
     deb)
-        wget -qO /etc/apt/keyrings/konedrive.asc "$local_url/konedrive.asc"
-        sed "s|$published|$local_url|" "$site/deb/konedrive.sources" >/etc/apt/sources.list.d/konedrive.sources
+        wget -qO /etc/apt/keyrings/k1drive.asc "$local_url/k1drive.asc"
+        sed "s|$published|$local_url|" "$site/deb/k1drive.sources" >/etc/apt/sources.list.d/k1drive.sources
         # An InRelease without a good signature is an error, which stops the check here.
         apt-get update -q
         ;;
     fedora | suse)
-        repo_file=$(mktemp -d)/konedrive.repo
-        sed "s|$published|$local_url|" "$site/rpm/konedrive.repo" >"$repo_file"
+        repo_file=$(mktemp -d)/k1drive.repo
+        sed "s|$published|$local_url|" "$site/rpm/k1drive.repo" >"$repo_file"
         case $family in
             fedora) dnf config-manager addrepo --from-repofile="$repo_file" ;;
             # The person answers "trust always" once, where this check takes the key as it is.
             suse)
                 zypper -n addrepo --refresh "$repo_file"
-                zypper -n --gpg-auto-import-keys refresh konedrive
+                zypper -n --gpg-auto-import-keys refresh k1drive
                 ;;
         esac
         ;;
@@ -183,8 +183,8 @@ esac
 
 if [ "$upgrade" = yes ]; then
     # The releases' versions the repository holds, from its .deb files: the RPMs have the same.
-    previous=$(find "$site/deb/pool/main" -name 'konedrive_*.deb' |
-        sed -n 's|.*/konedrive_\([^_]*\)_.*|\1|p' | sort -u -V |
+    previous=$(find "$site/deb/pool/main" -name 'k1drive_*.deb' |
+        sed -n 's|.*/k1drive_\([^_]*\)_.*|\1|p' | sort -u -V |
         awk -v version="$version" '$0 == version { exit } { previous = $0 } END { print previous }')
     if [ -z "$previous" ]; then
         echo
@@ -192,18 +192,18 @@ if [ "$upgrade" = yes ]; then
         exit 0
     fi
 
-    step "2. konedrive $previous, and a user's daemon running"
+    step "2. k1drive $previous, and a user's daemon running"
     # The earlier releases' RPMs are signed with the published key, which a dry run's repository,
     # signed with a key of its own, does not give.
-    [ "$family" = deb ] || rpm --import "$published/konedrive.asc"
-    old="$(at konedrive "$previous")"
-    # A release from 0.3.99 on has konedrived, which apt takes at the same version only if named.
-    if [ "$family" = deb ] && [ -n "$(find "$site/deb/pool/main" -name "konedrived_${previous}_*.deb")" ]; then
-        old="$old $(at konedrived "$previous")"
+    [ "$family" = deb ] || rpm --import "$published/k1drive.asc"
+    old="$(at k1drive "$previous")"
+    # A release from 0.3.99 on has k1drived, which apt takes at the same version only if named.
+    if [ "$family" = deb ] && [ -n "$(find "$site/deb/pool/main" -name "k1drived_${previous}_*.deb")" ]; then
+        old="$old $(at k1drived "$previous")"
     fi
     # shellcheck disable=SC2086 # $old is a list of packages
     install_packages $old
-    user=konedrive-check
+    user=k1drive-check
     useradd --create-home "$user"
     loginctl enable-linger "$user"
     for _ in $(seq 100); do
@@ -213,40 +213,40 @@ if [ "$upgrade" = yes ]; then
     as_user() {
         SYSTEMD_BUS_TIMEOUT=30s systemctl --user -M "$user@" "$@"
     }
-    as_user start konedrived.service
-    before=$(as_user show --property MainPID --value konedrived.service)
-    echo "konedrived $previous runs as $before"
+    as_user start k1drived.service
+    before=$(as_user show --property MainPID --value k1drived.service)
+    echo "k1drived $previous runs as $before"
 
     step "3. the upgrade to $version"
     case $family in
-        deb) DEBIAN_FRONTEND=noninteractive apt-get install -y -q --only-upgrade konedrive ;;
-        suse) zypper -n update konedrive ;;
-        fedora) dnf -y upgrade konedrive ;;
+        deb) DEBIAN_FRONTEND=noninteractive apt-get install -y -q --only-upgrade k1drive ;;
+        suse) zypper -n update k1drive ;;
+        fedora) dnf -y upgrade k1drive ;;
     esac
-    for package in konedrive konedrived; do
+    for package in k1drive k1drived; do
         now=$(installed "$package")
         echo "$package $now"
         [ "$now" = "$version" ] || { echo "$package is $now, not $version" >&2; exit 1; }
     done
 
     step "4. the files"
-    for file in /usr/bin/konedrived /usr/bin/konedrivectl /usr/lib/systemd/user/konedrived.service \
-        /usr/share/dbus-1/services/org.konedrive.Daemon.service; do
-        [ "$(owner "$file")" = konedrived ] || { echo "$file is not konedrived's" >&2; exit 1; }
+    for file in /usr/bin/k1drived /usr/bin/k1drivectl /usr/lib/systemd/user/k1drived.service \
+        /usr/share/dbus-1/services/io.github.kartas39.K1Drive.Daemon.service; do
+        [ "$(owner "$file")" = k1drived ] || { echo "$file is not k1drived's" >&2; exit 1; }
     done
-    for file in /usr/bin/konedrive /usr/share/applications/org.konedrive.KOneDrive.desktop; do
-        [ "$(owner "$file")" = konedrive ] || { echo "$file is not konedrive's" >&2; exit 1; }
+    for file in /usr/bin/k1drive /usr/share/applications/io.github.kartas39.K1Drive.desktop; do
+        [ "$(owner "$file")" = k1drive ] || { echo "$file is not k1drive's" >&2; exit 1; }
     done
     echo "each file is in place, in its package"
 
     step "5. the daemon runs, on the new program"
-    as_user is-active konedrived.service
-    after=$(as_user show --property MainPID --value konedrived.service)
+    as_user is-active k1drived.service
+    after=$(as_user show --property MainPID --value k1drived.service)
     # The version the running daemon has (`Accounts.Version`), which is the package's without
     # its release.
     running=$(SYSTEMD_BUS_TIMEOUT=30s busctl --user -M "$user@" get-property \
-        org.konedrive.Daemon /org/konedrive/Accounts org.konedrive.Accounts Version)
-    echo "konedrived runs as $after: $running"
+        io.github.kartas39.K1Drive.Daemon /io/github/kartas39/K1Drive/Accounts io.github.kartas39.K1Drive.Accounts Version)
+    echo "k1drived runs as $after: $running"
     if [ "$after" = "$before" ] || [ "$running" != "s \"${version%-*}\"" ]; then
         echo "the upgrade did not restart the daemon on the new program" >&2
         exit 1
@@ -257,33 +257,33 @@ if [ "$upgrade" = yes ]; then
     exit 0
 fi
 
-step "2. konedrived alone"
+step "2. k1drived alone"
 # What a machine without a desktop must not get from it: the window's libraries, Qt, the desktop
-# portal. Those the machine had before are not konedrived's.
+# portal. Those the machine had before are not k1drived's.
 window_parts() {
     ldconfig -p | grep -o -E 'lib(gtk-3|EGL|X11|wayland-client|xkbcommon|Qt6Core)\.so' | sort -u
     [ ! -e /usr/share/dbus-1/services/org.freedesktop.portal.Desktop.service ] || echo "the desktop portal"
 }
 had=$(window_parts)
-install_packages "$(built konedrived)"
+install_packages "$(built k1drived)"
 window=$(window_parts | grep -v -x -F -e "$had" -e '' | tr '\n' ' ')
 if [ -n "$window" ]; then
-    echo "konedrived brought in what only the window needs: $window" >&2
+    echo "k1drived brought in what only the window needs: $window" >&2
     exit 1
 fi
 case $family in
-    deb) dpkg-query -W konedrived ;;
-    *) rpm -q --qf '%{NAME}-%{VERSION}-%{RELEASE}: %{RSAHEADER:pgpsig}\n' konedrived ;;
+    deb) dpkg-query -W k1drived ;;
+    *) rpm -q --qf '%{NAME}-%{VERSION}-%{RELEASE}: %{RSAHEADER:pgpsig}\n' k1drived ;;
 esac
 
 step "3. the daemon and the command line start"
-konedrived --version
-dbus-run-session -- konedrivectl --version
+k1drived --version
+dbus-run-session -- k1drivectl --version
 
 step "4. the window starts"
-install_packages "$(built konedrive)"
+install_packages "$(built k1drive)"
 if ldconfig -p | grep -q 'libQt6Core\.so'; then
-    echo "the konedrive package brought in Qt" >&2
+    echo "the k1drive package brought in Qt" >&2
     exit 1
 fi
 case $family in
@@ -302,7 +302,7 @@ for _ in $(seq 50); do
 done
 set +e
 HOME=$home XDG_RUNTIME_DIR=$runtime DISPLAY=:99 \
-    dbus-run-session -- timeout 30 konedrive --background >"$home/window.log" 2>&1
+    dbus-run-session -- timeout 30 k1drive --background >"$home/window.log" 2>&1
 rc=$?
 set -e
 kill "$xvfb"
@@ -312,13 +312,13 @@ if ! grep -q 'ready, window hidden' "$home/window.log"; then
     exit 1
 fi
 
-objects="/usr/bin/konedrived /usr/bin/konedrivectl /usr/bin/konedrive"
+objects="/usr/bin/k1drived /usr/bin/k1drivectl /usr/bin/k1drive"
 if [ "$kde" = yes ]; then
-    step "5. konedrive-kde"
-    install_packages "$(built konedrive-kde)"
+    step "5. k1drive-kde"
+    install_packages "$(built k1drive-kde)"
     case $family in
-        deb) plugins=$(dpkg -L konedrive-kde | grep '\.so$') ;;
-        *) plugins=$(rpm -ql konedrive-kde | grep '\.so$') ;;
+        deb) plugins=$(dpkg -L k1drive-kde | grep '\.so$') ;;
+        *) plugins=$(rpm -ql k1drive-kde | grep '\.so$') ;;
     esac
     objects="$objects $plugins"
 fi
@@ -334,8 +334,8 @@ done
 [ "$missing" = 0 ] || { echo "a library or a symbol is missing" >&2; exit 1; }
 
 step "7. the packages are removed"
-removed="konedrive konedrived"
-[ "$kde" = yes ] && removed="konedrive-kde $removed"
+removed="k1drive k1drived"
+[ "$kde" = yes ] && removed="k1drive-kde $removed"
 # shellcheck disable=SC2086 # $removed is a list of package names
 case $family in
     deb) DEBIAN_FRONTEND=noninteractive apt-get remove -y -q $removed ;;

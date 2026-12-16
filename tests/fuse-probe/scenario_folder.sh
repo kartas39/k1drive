@@ -53,24 +53,24 @@ except OSError as e:
     print(errno.errorcode[e.errno])" "$F"
 }
 
-# state_of <path in the folder>: what the mount's `user.konedrive.state` says; `none` for a
+# state_of <path in the folder>: what the mount's `user.k1drive.state` says; `none` for a
 # file that has no such attribute, which is one that is not in OneDrive.
 state_of() {
     $U python3 -c "
 import os, sys
 try:
-    print(os.getxattr(sys.argv[1], 'user.konedrive.state').decode())
+    print(os.getxattr(sys.argv[1], 'user.k1drive.state').decode())
 except OSError:
     print('none')" "$F/$1"
 }
 
-# pin_of <path in the folder>: what the mount's `user.konedrive.pin` says; `none` where no pin
+# pin_of <path in the folder>: what the mount's `user.k1drive.pin` says; `none` where no pin
 # holds.
 pin_of() {
     $U python3 -c "
 import os, sys
 try:
-    print(os.getxattr(sys.argv[1], 'user.konedrive.pin').decode())
+    print(os.getxattr(sys.argv[1], 'user.k1drive.pin').decode())
 except OSError:
     print('none')" "$F/$1"
 }

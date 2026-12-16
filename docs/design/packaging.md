@@ -1,12 +1,12 @@
 # Packaging
 
-KOneDrive installs as three packages, `konedrived`, `konedrive` and `konedrive-kde`. They are built
+K1Drive installs as three packages, `k1drived`, `k1drive` and `k1drive-kde`. They are built
 for Debian 12 and 13, Ubuntu 26.04 LTS and 26.10, openSUSE Tumbleweed, Leap 16.0 and 16.1, and
 Fedora 44 and 45: the latest release of each and the one before it, on x86_64 and aarch64. A
 release has a `.deb` and an `.rpm` of each package for each architecture, on GitHub Releases and in
 the package repository on GitHub Pages (§6). Debian 12 has no KDE Frameworks 6, so it gets no
-`konedrive-kde`. Where the packages are not built, an AppImage of the same programs installs
-KOneDrive for the user (§7).
+`k1drive-kde`. Where the packages are not built, an AppImage of the same programs installs
+K1Drive for the user (§7).
 
 How to install, upgrade and remove: [the user guide](../user-guide.md#install). The files, each
 with comments that say what it does and why:
@@ -14,8 +14,8 @@ with comments that say what it does and why:
 | File | What it is |
 |---|---|
 | `.github/workflows/release.yml` | The release: build, package repository, install and upgrade checks, GitHub Release, Pages |
-| `scripts/build-deb.sh` | The `.deb`s: of the programs, `konedrived` and `konedrive`, or of the plugins |
-| `scripts/build-rpm.sh`, `packaging/rpm/konedrive.spec` | The three RPMs, from the `.deb`s' binaries or from source |
+| `scripts/build-deb.sh` | The `.deb`s: of the programs, `k1drived` and `k1drive`, or of the plugins |
+| `scripts/build-rpm.sh`, `packaging/rpm/k1drive.spec` | The three RPMs, from the `.deb`s' binaries or from source |
 | `scripts/build-package-repository.sh` | The package repository: both repositories, signed |
 | `scripts/check-packages.sh` | Installs the packages from the repository in a clean container and starts the programs; upgrades from the release before |
 | `scripts/build-appimage.sh`, `packaging/appimage/` | The AppImage, its `AppRun` and its icon |
@@ -27,7 +27,7 @@ with comments that say what it does and why:
 
 ## 1. The three packages
 
-**`konedrived`** holds the daemon, `konedrivectl`, the user unit and the D-Bus activation file. It
+**`k1drived`** holds the daemon, `k1drivectl`, the user unit and the D-Bus activation file. It
 needs no desktop: `fuse3`, whose `fusermount3` mounts the folders, the system's certificates, and a
 session bus, which a minimal system may lack (`default-dbus-session-bus` on Debian and Ubuntu,
 `dbus` on Fedora, `dbus-service` on openSUSE). A machine without a desktop, such as a server or
@@ -35,18 +35,18 @@ one reached over SSH, installs it alone, and so does one where another program d
 over D-Bus. Where no Secret Service runs, the user switches the daemon's
 secrets to files before the first sign-in ([accounts.md](accounts.md) §9).
 
-**`konedrive`** holds the window, with its tray, and the launcher entry. It needs nothing of KDE or
+**`k1drive`** holds the window, with its tray, and the launcher entry. It needs nothing of KDE or
 Qt. Two of its dependencies are easy to miss: the libraries the window loads with `dlopen`, which no
 library dependency names, and the desktop portal with a backend, whose file chooser picks the
 folder.
 
-**`konedrive-kde`** holds the Dolphin plugins. They link KIO and Qt, so a desktop without Dolphin
-installs `konedrive` alone. They open no window, so they need the daemon and not the window.
+**`k1drive-kde`** holds the Dolphin plugins. They link KIO and Qt, so a desktop without Dolphin
+installs `k1drive` alone. They open no window, so they need the daemon and not the window.
 
-**Each needs `konedrived` of its own version**, since the D-Bus interfaces carry no version
-([desktop.md](desktop.md) §2.1). Where Dolphin is, `dnf` and `zypper` install `konedrive-kde` along
-with `konedrived` (`Supplements:`). Nothing installs the window by itself: a desktop names
-`konedrive`, which brings `konedrived`, and an upgrade keeps it, as the package keeps its name.
+**Each needs `k1drived` of its own version**, since the D-Bus interfaces carry no version
+([desktop.md](desktop.md) §2.1). Where Dolphin is, `dnf` and `zypper` install `k1drive-kde` along
+with `k1drived` (`Supplements:`). Nothing installs the window by itself: a desktop names
+`k1drive`, which brings `k1drived`, and an upgrade keeps it, as the package keeps its name.
 
 **Nothing runs as root.** The daemon is a user service, and `fusermount3` of `fuse3` is the only
 privileged program involved.
@@ -61,46 +61,46 @@ Each package is built once per architecture, on the oldest release it serves, on
 that architecture. Nothing is cross-compiled, and the same binaries go into the `.deb` and the
 `.rpm`:
 
-- **The programs**, `konedrived` and `konedrive`, are built on Debian 12, which has the oldest
+- **The programs**, `k1drived` and `k1drive`, are built on Debian 12, which has the oldest
   glibc (2.36).
-- **The plugins**, `konedrive-kde`, are built on Debian 13, which has the oldest Qt (6.8) and KDE Frameworks
+- **The plugins**, `k1drive-kde`, are built on Debian 13, which has the oldest Qt (6.8) and KDE Frameworks
   (6.13). Qt loads a plugin built with an older Qt 6 and refuses one built with a newer one, so a
   plugin built on the oldest loads everywhere. Below KDE Frameworks 6.21, "Move to Trash" in the
   folder downloads the file into the home trash first (K34): Debian 13 and Leap 16.0 have that.
 
 The RPMs are made from those binaries with no compiler. They serve Fedora and openSUSE both, so
 each of their dependencies names a library, or a package both distributions have. A release's
-`konedrived` must not serve the token export: the RPM's `%check` stops the build if it does
+`k1drived` must not serve the token export: the RPM's `%check` stops the build if it does
 ([desktop.md](desktop.md) §2.5). The release then installs each architecture's packages from the
 package repository it built (§6) in a clean container of every release, where the programs must
 start.
 
 ## 3. The daemon's unit
 
-`konedrived.service` is a user unit, which D-Bus starts at the first call. The packages enable
+`k1drived.service` is a user unit, which D-Bus starts at the first call. The packages enable
 nothing. When the daemon exits with a failure, systemd starts it again after 5 seconds, and the
 start takes off the mount it left ([mount.md](mount.md) §8).
 
 ## 4. Install, upgrade and removal
 
-Only `konedrived`, which holds the unit, has scripts: the RPM's systemd user-unit macros, and the
+Only `k1drived`, which holds the unit, has scripts: the RPM's systemd user-unit macros, and the
 same by hand in the `.deb`'s `postinst` and `prerm`, since Debian 12's debhelper cannot restart user
 units. They reach every logged-in user's manager, and do nothing where systemd does not run. A
 first install starts nothing, an upgrade restarts a daemon that runs, and a removal stops it.
-Removing `konedrive` or `konedrive-kde` leaves the daemon running.
+Removing `k1drive` or `k1drive-kde` leaves the daemon running.
 
-**From a release before 0.3.99**, whose `konedrive` held the daemon, an upgrade of `konedrive`
-brings `konedrived` along, and the daemon's files move into it in the same transaction:
+**From a release before 0.3.99**, whose `k1drive` held the daemon, an upgrade of `k1drive`
+brings `k1drived` along, and the daemon's files move into it in the same transaction:
 
 - **dnf and zypper** take a file from the package that leaves it, so nothing is renamed and nothing
-  needs `Obsoletes` or `Provides`. The old `konedrive`'s own scripts restart the daemon, as it is
-  upgraded. `konedrived` conflicts with a `konedrive` before 0.3.99, so that installing it alone
+  needs `Obsoletes` or `Provides`. The old `k1drive`'s own scripts restart the daemon, as it is
+  upgraded. `k1drived` conflicts with a `k1drive` before 0.3.99, so that installing it alone
   upgrades that one too.
-- **apt**: `konedrived` has `Breaks` and `Replaces` on a `konedrive` before 0.3.99, which lets it
-  take the files and upgrades the two together. The old `konedrive`'s scripts restart nothing then,
-  so `konedrived`'s `postinst` restarts a running daemon at every install, not only at its upgrade:
+- **apt**: `k1drived` has `Breaks` and `Replaces` on a `k1drive` before 0.3.99, which lets it
+  take the files and upgrades the two together. The old `k1drive`'s scripts restart nothing then,
+  so `k1drived`'s `postinst` restarts a running daemon at every install, not only at its upgrade:
   `try-restart` starts none that is not running. `apt upgrade` installs the new package;
-  `apt-get upgrade` keeps `konedrive` back until `apt-get install konedrive`.
+  `apt-get upgrade` keeps `k1drive` back until `apt-get install k1drive`.
 
 The release checks this upgrade for each package manager, from the newest release in the
 repository, while a user's daemon runs (`scripts/check-packages.sh --upgrade`).
@@ -112,7 +112,7 @@ held a file of it open gets an error. A running window restarts itself as the ne
 close such programs before upgrading.
 
 **A removal** leaves each user's settings, stores, refresh tokens and folders. Each folder is left
-read-only, showing its downloaded files, and `konedrivectl`, which could give the write bits back,
+read-only, showing its downloaded files, and `k1drivectl`, which could give the write bits back,
 is gone. So the user guide says to disconnect every account first; the package cannot refuse
 (R3).
 
@@ -123,11 +123,11 @@ the package's:
 
 | Developer install | Takes precedence over |
 |---|---|
-| `~/.config/systemd/user/konedrived.service` | `/usr/lib/systemd/user/konedrived.service` |
-| `~/.local/share/dbus-1/services/org.konedrive.Daemon.service` | `/usr/share/dbus-1/services/…` |
-| `~/.local/bin/konedrive*`, ahead on the usual `PATH` | `/usr/bin/konedrive*` |
-| `~/.local/share/applications/org.konedrive.KOneDrive.desktop` | the package's in `/usr/share` |
-| Dolphin plugins installed by hand, with `QT_PLUGIN_PATH` | the `konedrive-kde` plugins |
+| `~/.config/systemd/user/k1drived.service` | `/usr/lib/systemd/user/k1drived.service` |
+| `~/.local/share/dbus-1/services/io.github.kartas39.K1Drive.Daemon.service` | `/usr/share/dbus-1/services/…` |
+| `~/.local/bin/k1drive*`, ahead on the usual `PATH` | `/usr/bin/k1drive*` |
+| `~/.local/share/applications/io.github.kartas39.K1Drive.desktop` | the package's in `/usr/share` |
+| Dolphin plugins installed by hand, with `QT_PLUGIN_PATH` | the `k1drive-kde` plugins |
 
 So the two must not be used together. `scripts/dev-uninstall.sh` removes the developer install and
 keeps the settings, the stores, the refresh tokens and the folders, so the packaged daemon starts
@@ -136,17 +136,17 @@ where the other stopped
 
 ## 6. The package repository
 
-One site on GitHub Pages, `https://kartas39.github.io/konedrive/`, holds two repositories: an
+One site on GitHub Pages, `https://kartas39.github.io/k1drive/`, holds two repositories: an
 rpm-md one for Fedora and openSUSE, and an apt one for Debian and Ubuntu, each with both
 architectures. A person adds it once, as [the user guide](../user-guide.md#install) says, and the
 system's updates bring every release after that.
 
 | Path | What it is |
 |---|---|
-| `konedrive.asc` | The public key |
-| `rpm/konedrive.repo` | What `dnf config-manager addrepo` and `zypper addrepo` add |
+| `k1drive.asc` | The public key |
+| `rpm/k1drive.repo` | What `dnf config-manager addrepo` and `zypper addrepo` add |
 | `rpm/*.rpm`, `rpm/repodata/` | The RPMs, and createrepo_c's metadata with `repomd.xml.asc` |
-| `deb/konedrive.sources` | The apt source (deb822), with `Signed-By` |
+| `deb/k1drive.sources` | The apt source (deb822), with `Signed-By` |
 | `deb/pool/main/`, `deb/dists/stable/` | The `.deb` files; `Release`, `InRelease`, `Release.gpg` and the `Packages` of `main` for `amd64` and `arm64` |
 
 **Made by the release, of its own packages**: nothing is built twice. The release's `repository`
@@ -157,18 +157,18 @@ time and deployed from an artifact (`actions/deploy-pages`), so no branch keeps 
 history.
 
 **One suite for every release.** The `.deb` files serve Debian 12 and 13 and both Ubuntu releases
-alike, so apt has one suite, `stable`, with one component, `main`. On Debian 12 `konedrive-kde` is
+alike, so apt has one suite, `stable`, with one component, `main`. On Debian 12 `k1drive-kde` is
 in the index but cannot be installed, since KDE Frameworks 6 are not there; nothing pulls it in. The
 RPMs serve Fedora and openSUSE alike (§2), so one rpm-md repository holds both architectures, and
 each machine takes its own.
 
-**Signed with a key made for KOneDrive's packages alone**: RSA 4096, for signing only, with no
+**Signed with a key made for K1Drive's packages alone**: RSA 4096, for signing only, with no
 expiry. An expiry would make every user import the key again, which no package manager does by
 itself; a key that leaks is revoked instead. Where the key is kept:
 [releasing.md](../releasing.md#the-signing-key).
 
 - Every RPM carries a signature (`rpmsign`), and the RPMs on the release page are the same files.
-- `repomd.xml` has a detached signature, `repomd.xml.asc`. `konedrive.repo` makes dnf and zypper
+- `repomd.xml` has a detached signature, `repomd.xml.asc`. `k1drive.repo` makes dnf and zypper
   check it and every package.
 - apt's `Release` is signed as `InRelease` and `Release.gpg`. A `.deb` carries no signature: apt
   checks it against its hash in the signed `Release`, as Debian's own repositories have it.
@@ -196,8 +196,8 @@ alone: the release key is read only by a tag's run.
 
 For the distributions the packages do not serve: Arch Linux and those built on it, the immutable
 ones (Fedora Silverblue and Kinoite, Bazzite, SteamOS), and others with glibc 2.36 or newer. A
-release has `KOneDrive-x86_64.AppImage` and `KOneDrive-aarch64.AppImage`. The AppImage is an
-installer: it puts KOneDrive under `~/.local` for the user who runs it, and no program runs from
+release has `K1Drive-x86_64.AppImage` and `K1Drive-aarch64.AppImage`. The AppImage is an
+installer: it puts K1Drive under `~/.local` for the user who runs it, and no program runs from
 it. The programs know nothing of it.
 
 **What it holds** (`scripts/build-appimage.sh`): the release's programs and plugins, the same files
@@ -209,28 +209,28 @@ release and SHA-256: appimagetool would otherwise download the runtime of the "c
 
 **`AppRun`, at each run:**
 
-1. It takes `$XDG_RUNTIME_DIR/konedrive-appimage.lock` (`flock`), so that two runs at once take
+1. It takes `$XDG_RUNTIME_DIR/k1drive-appimage.lock` (`flock`), so that two runs at once take
    turns: the second finds the version installed, and only starts the window. It refuses when the
    packages are installed, whose files its own would take precedence over (§5). It looks for
-   `/usr/bin/konedrived`, of the package `konedrived`, which the others need, and the refusal names
+   `/usr/bin/k1drived`, of the package `k1drived`, which the others need, and the refusal names
    that package, whose removal takes the others with it.
-2. When the installed `konedrived --version` differs from its own, version or commit, or a file
+2. When the installed `k1drived --version` differs from its own, version or commit, or a file
    of the session is missing, as an `--uninstall` that could not remove the programs leaves it, or
    where Dolphin is a plugin, as a repair that failed may leave it, it installs the files of the
    developer install (§5), the launcher entry with an absolute `Exec=`, quoted and escaped as the
    window writes the start-at-login entry. `install(1)` writes a new inode, so a program that runs
    is not hurt. Where `dolphin` is, the plugins go to `~/.local/lib64/plugins/kf6/`, and
-   `~/.config/plasma-workspace/env/konedrive-dolphin.sh`, which Plasma runs at login, adds that
-   folder to `QT_PLUGIN_PATH`. `konedrived` goes last, so an install cut short is done again at the
+   `~/.config/plasma-workspace/env/k1drive-dolphin.sh`, which Plasma runs at login, adds that
+   folder to `QT_PLUGIN_PATH`. `k1drived` goes last, so an install cut short is done again at the
    next run. The same version, installed whole, installs nothing: a run then only opens the window,
    and does not take the folder away.
 3. At every run, `systemctl --user daemon-reload` and the session bus's `ReloadConfig`: both are
    cheap and change nothing that is current, and a reload an earlier run could not do is done.
    Then, when the running daemon's program (`/proc/<MainPID>/exe`) is not the installed
-   `konedrived`, as after an install, this run's or one whose restart failed,
-   `systemctl --user try-restart konedrived.service`; not after an install that failed, whose
-   `konedrived` may not start.
-4. It releases the lock, and starts `~/.local/bin/konedrive` without the files it holds open, and
+   `k1drived`, as after an install, this run's or one whose restart failed,
+   `systemctl --user try-restart k1drived.service`; not after an install that failed, whose
+   `k1drived` may not start.
+4. It releases the lock, and starts `~/.local/bin/k1drive` without the files it holds open, and
    in a session of its own.
    The runtime keeps the AppImage mounted while a process holds one of them, and a terminal closed
    after the run leaves the window running.
@@ -246,33 +246,33 @@ package. The settings, the stores, the refresh tokens and the start-at-login ent
 AppImage, so an upgrade keeps them, and so does a move between the AppImage and the packages. To
 the packages: they are installed, and then `--uninstall` removes the AppImage's files, and the
 packages' daemon takes the accounts over. From the packages: they are removed without a
-Disconnect, `konedrived` included, and the AppImage's install restarts the daemon, which still runs
+Disconnect, `k1drived` included, and the AppImage's install restarts the daemon, which still runs
 the removed program.
 The start-at-login entry starts the program that wrote it; at start, the window points an entry that
 names another program at itself, and keeps the rest of it as the desktop may have changed it.
 
 **`--uninstall`** removes what `AppRun` installs, and keeps what a package's removal keeps (§4).
 Unlike a package, it refuses while an account is connected, whose folder would stay read-only (R3).
-It asks the daemon (`konedrivectl account list`), which reads `config.toml` as it does at its
+It asks the daemon (`k1drivectl account list`), which reads `config.toml` as it does at its
 start, and refuses too when the daemon does not answer or cannot read the file. It does not ask
 where the packages are, whose daemon takes the accounts over, nor once an earlier `--uninstall` got
 past the daemon's stop: the activation file is gone then. The bus forgets the activation file
 first, so that no call starts the daemon again; the daemon is then stopped. While the bus name still has an owner, the activation file
-comes back and nothing else is removed. `konedrived` goes first of the other files, and a run
+comes back and nothing else is removed. `k1drived` goes first of the other files, and a run
 installs again when a file is missing. A file it cannot remove, the activation file included, is
 told, and the exit status is 1.
 
 **Checked by the release**, where nothing was built (`scripts/check-appimage.sh`): in a clean
 container of Debian 12 (the oldest glibc, without Dolphin), of Debian 13 (the oldest KDE Frameworks,
 with Dolphin) and of Arch Linux (x86_64), it runs with `--appimage-extract-and-run`. Over the
-packages it refuses, and names `konedrived`. It installs, also into a home whose path the `Exec=`
+packages it refuses, and names `k1drived`. It installs, also into a home whose path the `Exec=`
 line has to quote, and after a run that holds the lock; the programs start; a second run installs
 nothing and reloads the session's files; a daemon that runs a replaced program is restarted, but not
 after a failed install; `--uninstall` refuses with an account, with a daemon that does not answer or
 does not stop, and says what it could not remove; with the packages there it removes all the same; a
 run after an `--uninstall` that left the programs installs the rest again, and one after a lost
 plugin the plugin; and it leaves no file of the program. The job's container has no systemd user
-manager: a `systemctl` of the check stands for it, and runs and stops the installed `konedrived` as
+manager: a `systemctl` of the check stands for it, and runs and stops the installed `k1drived` as
 the unit does. The user manager itself and the AppImage's own FUSE mount are not checked there.
 
 **What the host needs:** `fuse3`, whose `fusermount3` is setuid and cannot be in the AppImage, and

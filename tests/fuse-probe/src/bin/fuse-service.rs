@@ -34,18 +34,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fuse_probe::fake_onedrive_commands::FakeOneDriveCommands;
-use konedrive_onedrive::drive::{DriveClient, RetryPolicy};
-use konedrive_oauth::token::StaticToken;
-use konedrive_proxy::http_client::HttpClient;
-use konedrived::account::state::{AccountSnapshot, SignInState, StateHandle};
-use konedrived::account::AccountFolder;
+use k1drive_onedrive::drive::{DriveClient, RetryPolicy};
+use k1drive_oauth::token::StaticToken;
+use k1drive_proxy::http_client::HttpClient;
+use k1drived::account::state::{AccountSnapshot, SignInState, StateHandle};
+use k1drived::account::AccountFolder;
 use futures_util::FutureExt;
-use konedrived::config::{ConfigError, DriveId, Mode};
-use konedrived::daemon::stop;
-use konedrived::account_folder::SyncService;
-use konedrived::account_folder::testing;
-use konedrived::account_folder::wiring::SyncPaths;
-use konedrived::cloud_service::DriveConnection;
+use k1drived::config::{ConfigError, DriveId, Mode};
+use k1drived::daemon::stop;
+use k1drived::account_folder::SyncService;
+use k1drived::account_folder::testing;
+use k1drived::account_folder::wiring::SyncPaths;
+use k1drived::cloud_service::DriveConnection;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 #[tokio::main]
@@ -62,7 +62,7 @@ async fn main() {
         _ => None,
     };
     let (connection, fake_drive) = match (&google_drive_address, &onedrive_address, &own_onedrive) {
-        (Some(address), _, _) => (DriveConnection::GoogleDrive(konedrived::fake_google_drive::client_at(address)), konedrived::fake_google_drive::ROOT),
+        (Some(address), _, _) => (DriveConnection::GoogleDrive(k1drived::fake_google_drive::client_at(address)), k1drived::fake_google_drive::ROOT),
         (None, Some(address), _) => (DriveConnection::OneDrive(to_drive_client(address)), FAKE_DRIVE),
         (None, None, Some(onedrive)) => (DriveConnection::OneDrive(onedrive.graph().client()), FAKE_DRIVE),
         (None, None, None) => unreachable!(),
@@ -97,7 +97,7 @@ async fn main() {
     // has it.
     service.follow_mode(mode).await;
     service.resume().await;
-    // From now on SIGTERM stops the service as it stops the daemon (`konedrived`'s `main`): the one call of the
+    // From now on SIGTERM stops the service as it stops the daemon (`k1drived`'s `main`): the one call of the
     // daemon's end for the account's folder, within the stop's bound.
     let mut signals = stop::Signals::install().expect("the handlers of the signals");
     println!("ready");
@@ -143,7 +143,7 @@ async fn main() {
                 let s = service.state().get();
                 format!(
                     "state {:?}, listed {}, placed {}, pinned {}, local bytes {}, last checked {}, last error {:?}",
-                    s.folder.root_state, s.cycle.items_listed, s.cycle.items_placed, s.local.pinned_count, s.local.local_bytes, s.cycle.last_checked > 0, konedrived::status::snapshot::published_error(&s)
+                    s.folder.root_state, s.cycle.items_listed, s.cycle.items_placed, s.local.pinned_count, s.local.local_bytes, s.cycle.last_checked > 0, k1drived::status::snapshot::published_error(&s)
                 )
             }
             ["activity"] => said(service.recent_activity(20).await.map(|recent| recent.iter().map(|e| format!("{e:?}")).collect::<Vec<_>>().join(" | ")).map_err(|e| e.to_string())),

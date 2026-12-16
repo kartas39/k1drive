@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds KOneDrive's package repository: the site the release publishes on GitHub Pages
+# Builds K1Drive's package repository: the site the release publishes on GitHub Pages
 # (.github/workflows/release.yml, docs/design/packaging.md §6). It holds an rpm-md repository for
 # Fedora and openSUSE and an apt repository for Debian and Ubuntu, each of both architectures,
 # signed with the one secret key of the GnuPG keyring ($GNUPGHOME).
@@ -11,10 +11,10 @@
 # holds packages of earlier releases as their release pages have them, signed already. The .rpm
 # and .deb files are taken from anywhere below each directory. What SITE holds:
 #
-#   konedrive.asc              the public key
-#   rpm/konedrive.repo         what `dnf config-manager addrepo` and `zypper addrepo` add
+#   k1drive.asc              the public key
+#   rpm/k1drive.repo         what `dnf config-manager addrepo` and `zypper addrepo` add
 #   rpm/*.rpm, rpm/repodata/   createrepo_c's metadata; repomd.xml.asc is its signature
-#   deb/konedrive.sources      what /etc/apt/sources.list.d takes (deb822)
+#   deb/k1drive.sources      what /etc/apt/sources.list.d takes (deb822)
 #   deb/pool/main/*.deb
 #   deb/dists/stable/          Release, signed as InRelease and Release.gpg, and the Packages
 #                              index of main for amd64 and arm64, under by-hash/ too
@@ -103,7 +103,7 @@ keep_published() {
 
 rm -rf "$site"
 mkdir -p "$site/rpm" "$site/deb/pool/main"
-gpg --batch --armor --export "$key" >"$site/konedrive.asc"
+gpg --batch --armor --export "$key" >"$site/k1drive.asc"
 
 # This build's RPMs, signed, then the earlier releases' beside them, as they are. Each name holds
 # its version, so none replaces another.
@@ -120,15 +120,15 @@ sign --armor --detach-sign --output "$site/rpm/repodata/repomd.xml.asc" "$site/r
 keep_published rpm repodata/repomd.xml rpm_metadata "metadata files"
 # dnf reads pkg_gpgcheck, and zypper both: the packages are checked even though the metadata is
 # signed too. The metadata is looked at again after 6 hours, as Fedora's updates are.
-cat >"$site/rpm/konedrive.repo" <<EOF
-[konedrive]
-name=KOneDrive
+cat >"$site/rpm/k1drive.repo" <<EOF
+[k1drive]
+name=K1Drive
 baseurl=$url/rpm/
 enabled=1
 gpgcheck=1
 pkg_gpgcheck=1
 repo_gpgcheck=1
-gpgkey=$url/konedrive.asc
+gpgkey=$url/k1drive.asc
 metadata_expire=6h
 EOF
 
@@ -146,13 +146,13 @@ done
 # Written beside dists/stable first, so that the Release being written is not listed in itself.
 apt-ftparchive \
     -o APT::FTPArchive::DoByHash=true \
-    -o APT::FTPArchive::Release::Origin=KOneDrive \
-    -o APT::FTPArchive::Release::Label=KOneDrive \
+    -o APT::FTPArchive::Release::Origin=K1Drive \
+    -o APT::FTPArchive::Release::Label=K1Drive \
     -o APT::FTPArchive::Release::Suite=stable \
     -o APT::FTPArchive::Release::Codename=stable \
     -o "APT::FTPArchive::Release::Architectures=amd64 arm64" \
     -o APT::FTPArchive::Release::Components=main \
-    -o "APT::FTPArchive::Release::Description=KOneDrive, the OneDrive client with files on demand" \
+    -o "APT::FTPArchive::Release::Description=K1Drive, the OneDrive client with files on demand" \
     release "$dists" >"$site/deb/Release"
 mv "$site/deb/Release" "$dists/Release"
 sign --clearsign --output "$dists/InRelease" "$dists/Release"
@@ -170,12 +170,12 @@ echo "$named" | while read -r type hash file; do
     fi
 done
 
-cat >"$site/deb/konedrive.sources" <<EOF
+cat >"$site/deb/k1drive.sources" <<EOF
 Types: deb
 URIs: $url/deb
 Suites: stable
 Components: main
-Signed-By: /etc/apt/keyrings/konedrive.asc
+Signed-By: /etc/apt/keyrings/k1drive.asc
 EOF
 
 echo "Built the package repository for $url in $site, signed with $key:"

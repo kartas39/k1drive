@@ -42,7 +42,7 @@ GitHub Pages. It runs no tests: the pull requests ran them
    10 minutes of the `deploy` job:
 
    ```
-   curl -s https://kartas39.github.io/konedrive/deb/dists/stable/main/binary-amd64/Packages | grep '^Version'
+   curl -s https://kartas39.github.io/k1drive/deb/dists/stable/main/binary-amd64/Packages | grep '^Version'
    ```
 
 6. **Move `main` to `X.Y.99`** right after the release: `version` in the root `Cargo.toml` from
@@ -91,9 +91,9 @@ A published version keeps its tag and its release. A fix to it is released as th
 
 ## The signing key
 
-The packages and the repository are signed with a key made for KOneDrive's packages alone
+The packages and the repository are signed with a key made for K1Drive's packages alone
 ([design/packaging.md](design/packaging.md) §6): RSA 4096, for signing only, with no expiry, named
-`KOneDrive packages`, with the fingerprint `145E 4B52 8FDC 2ED9 8ADF 58EE C379 20A8 9213 8E88`.
+`K1Drive packages`, with the fingerprint `145E 4B52 8FDC 2ED9 8ADF 58EE C379 20A8 9213 8E88`.
 The user guide and the README show that fingerprint.
 
 - **In GitHub:** the private key, armored and with no passphrase, is the secret
@@ -111,7 +111,7 @@ The user guide and the README show that fingerprint.
 
   ```
   export GNUPGHOME=$(mktemp -d)
-  gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key 'KOneDrive packages' rsa4096 sign never
+  gpg --batch --pinentry-mode loopback --passphrase '' --quick-gen-key 'K1Drive packages' rsa4096 sign never
   gpg --armor --export-secret-keys | gh secret set PACKAGE_SIGNING_KEY --env package-signing
   ```
 
@@ -136,7 +136,7 @@ request with a line for it makes the file; none is made empty ahead. Write them 
 order. [0.3.0](release-notes/0.3.0.md) is the example.
 
 1. One line: what the release brings.
-2. The beta line: KOneDrive is a beta, so keep a copy of anything you cannot afford to lose.
+2. The beta line: K1Drive is a beta, so keep a copy of anything you cannot afford to lose.
 3. `## New`: one line for each new feature, ending with its issue number: `(#330)`.
 4. `## Fixed`: one line for each bug fixed, ending with its issue number.
 5. `Install:` with a link to the user guide's "Install". Use the full GitHub address: the release
@@ -175,9 +175,9 @@ scripts/version.sh commit           # HEAD's full hash
 scripts/version.sh previous 0.4.0   # the tag before v0.4.0, for the release notes
 ```
 
-**What is shown:** `konedrived --version`, `konedrivectl --version` and `konedrive --version`
-print the program, the version and the commit, `konedrived 0.3.99 (commit 5254595)`; the
+**What is shown:** `k1drived --version`, `k1drivectl --version` and `k1drive --version`
+print the program, the version and the commit, `k1drived 0.3.99 (commit 5254595)`; the
 window's sidebar shows `Version 0.3.99 · commit 5254595`; the daemon's `Version` and `Commit`
 properties hold the version and the full hash. The version is `Cargo.toml`'s
-(`konedrive_dbus::version`). The commit is `KONEDRIVE_COMMIT` when a package build sets it, as its
-tree has no `.git`, else `git rev-parse HEAD`, else `unknown` (`crates/konedrive-dbus/build.rs`).
+(`k1drive_dbus::version`). The commit is `K1DRIVE_COMMIT` when a package build sets it, as its
+tree has no `.git`, else `git rev-parse HEAD`, else `unknown` (`crates/k1drive-dbus/build.rs`).
