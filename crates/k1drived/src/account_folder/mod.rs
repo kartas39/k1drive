@@ -216,9 +216,10 @@ pub struct SyncService {
     /// What background work runs now (`running`): the one place every reader of the pause
     /// asks, with the account's settings from `config.toml`.
     running: Arc<running::Running>,
-    /// The daemon's end reached this account (`end_at_daemon_stop`), set before anything of it is waited for:
-    /// no sync of its folder is started any more, whoever asks (`start_sync` reads it).
-    is_ended_at_daemon_stop: std::sync::atomic::AtomicBool,
+    /// The daemon's end reached this account (`end_at_daemon_stop`), cancelled before anything of it is waited
+    /// for: no sync of its folder is started any more, whoever asks (`start_sync` reads it), and the requests of
+    /// a start under way are cut (`FolderStartInput::daemon_end`).
+    daemon_end: tokio_util::sync::CancellationToken,
     /// The start or the stop of the folder's sync that runs now, and what it left when its caller was cut
     /// ([`folder::SyncChangeTask`]).
     sync_change: folder::SyncChangeTask,
@@ -281,7 +282,7 @@ impl SyncService {
             state,
             folder: Arc::new(tokio::sync::RwLock::new(Folder::new())),
             view: watch::Sender::new(View::default()),
-            is_ended_at_daemon_stop: std::sync::atomic::AtomicBool::new(false),
+            daemon_end: tokio_util::sync::CancellationToken::new(),
             sync_change: folder::SyncChangeTask::default(),
             restore_requests: Arc::new(crate::sync_parts::restore_requests::RestoreRequests::new()),
             me: me.clone(),
@@ -356,6 +357,11 @@ impl SyncService {
         self.record().map(|r| r.root)
     }
 
+    /// The path of the folder this account acts on, up or not; none without one.
+    pub fn folder_path(&self) -> Option<std::path::PathBuf> {
+        self.root().map(|root| root.path)
+    }
+
     /// `RootState` as published ([`published_state`]).
     #[cfg(test)]
     pub(crate) fn root_state(&self) -> String {
@@ -377,14 +383,14 @@ impl SyncService {
     /// folder. Nothing new is sent, the requests in flight are cut or settled, the sync
     /// is stopped, and then the folder loses its mount and is locked, so that it shows
     /// its downloaded files and takes nothing until the daemon is back. Its path, for
-    /// the desktop to be told; `None` for an account whose folder is not mounted. The
-    /// caller bounds the wait (`crate::daemon::stop`): the work runs in a task of its
+    /// the desktop to be told; `None` for an account whose folder is not mounted. A second
+    /// signal cuts the caller's wait (`crate::daemon::stop`): the work runs in a task of its
     /// own, which a caller that is cut leaves running until the process exits.
     pub async fn end_at_daemon_stop(&self) -> Option<std::path::PathBuf> {
         // Nothing starts this folder from here on, also when this call is cut before it has the folder's lock: a
-        // `Refresh()` during the stop's bound, the report of the mount that is being stopped, a change that starts
+        // `Refresh()` during the stop, the report of the mount that is being stopped, a change that starts
         // again what ran — the adoption of this call's own stop among them.
-        self.is_ended_at_daemon_stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.daemon_end.cancel();
         let mut stopped = self.change().await;
         // A folder a fault took down is not tried again: the daemon ends.
         if let Some(folder::Sync::Stopped(folder::Why::TakenDown { next_try_at, .. })) = stopped.folder_mut().sync_mut() {
@@ -395,7 +401,7 @@ impl SyncService {
         let kept = record.kept.parts.take()?;
         // The view lets go of the parts: nothing of the bus reaches a mount that is being stopped.
         stopped.publish();
-        // In a task of its own: a caller cut at the daemon's stop bound leaves it running until the process exits.
+        // In a task of its own: a caller cut by a second signal leaves it running until the process exits.
         if let Err(error) = tokio::spawn(crate::sync_tasks::stop_order::end_kept_folder_at_daemon_stop(kept)).await {
             tracing::warn!("the task ending the folder {} at the daemon's stop failed: {error}", path.display());
         }

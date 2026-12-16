@@ -122,6 +122,19 @@ pub(crate) fn unmount_stale_mount(folder: &Path) {
     }
 }
 
+/// Takes off, detached (`fusermount3 -u -z`), the mount this daemon still has over
+/// `folder` as it exits, its stop ended early by a second signal: left, it would be a stale
+/// mount that lets nothing into the folder until the next start, and none comes after a
+/// package's removal (`docs/design/mount.md` §8.2). Whether there was one.
+pub fn take_off_before_exit(folder: &Path) -> bool {
+    if !is_mounted(folder) {
+        return false;
+    }
+    tracing::warn!("{}: the stop was ended early; taking its mount off", folder.display());
+    let _ = std::process::Command::new("fusermount3").arg("-u").arg("-z").arg(folder).status();
+    true
+}
+
 /// Takes off the mount on `folder`, found stale ([`is_stale_mount_at`]): detached at once
 /// (`fusermount3 -u -z`).
 pub(crate) fn take_off_stale_mount(folder: &Path) {

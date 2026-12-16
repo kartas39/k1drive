@@ -28,7 +28,7 @@ impl SyncService {
     pub(super) async fn start_sync(&self, stopped: &mut Stopped<'_>) {
         debug_assert!(stopped.folder().running().is_none(), "a sync runs inside a change");
         // The daemon's end reached the account: its folder's mount is stopped, or about to be, and nothing mounts it again.
-        if self.is_ended_at_daemon_stop.load(std::sync::atomic::Ordering::SeqCst) {
+        if self.daemon_end.is_cancelled() {
             return;
         }
         // What a start reads of the folder is what it is now.
@@ -90,6 +90,7 @@ impl SyncService {
             take_down_report: me.take_down_report(),
             unsent_count_report: Arc::new(move |unsent| account.tell_unsent_count(unsent)),
             kept,
+            daemon_end: self.daemon_end.clone(),
         };
         // In a task of its own: a start is never cut between two of its stages.
         let start = async move {

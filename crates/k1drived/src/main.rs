@@ -73,14 +73,12 @@ async fn main() -> anyhow::Result<()> {
             1
         }
     };
-    // The stop: nothing new is sent, and the requests in flight
-    // get a bounded time to return and be persisted; a second signal ends it.
-    tracing::info!("stopping: the uploads in flight get up to {} s", stop::STOP_BOUND.as_secs());
+    // The stop (`daemon::stop`): every request in flight is cut at once, and nothing new is sent; then each folder
+    // is closed. Read first, every folder there is: one whose end a second signal cuts still holds its lock.
+    tracing::info!("stopping");
+    let folders: Vec<std::path::PathBuf> = registry.accounts().iter().filter_map(|sync| sync.folder_path()).collect();
     // One call per account: its sync is stopped, then its folder loses its mount and is locked.
-    // The folders that got there within the bound are kept, for the desktop to be told.
-    // A folder whose end was cut at the bound, or by a second signal, is left as it is: the process exits with its
-    // mount still over the folder, which is then a mount whose daemon is gone and lets nothing in, or with the write
-    // bits half removed. The next start takes such a mount off and gives the write bits back (`docs/design/mount.md` §8).
+    // The folders that got there are kept, for the desktop to be told.
     let ended: Arc<std::sync::Mutex<Vec<std::path::PathBuf>>> = Arc::default();
     let ending: Vec<_> = registry
         .accounts()
@@ -94,13 +92,17 @@ async fn main() -> anyhow::Result<()> {
             }
         })
         .collect();
-    match stop::wind_down(futures_util::future::join_all(ending).map(|_| ()), stop::STOP_BOUND, signals.next()).await {
+    match stop::wind_down(futures_util::future::join_all(ending).map(|_| ()), signals.next()).await {
         stop::Ended::Finished => tracing::info!("stopped"),
-        stop::Ended::Bound => tracing::warn!("stopped: requests still in flight are cut"),
         stop::Ended::Again => tracing::warn!("stopped at once by a second signal"),
     }
-    // Last: whoever showed a mount that is gone is told to read the folder on disk.
     let ended: Vec<std::path::PathBuf> = std::mem::take(&mut *k1drived::panic::lock(&ended));
+    // A folder whose end the second signal cut still has its mount: taken off here, detached, so that no exit leaves
+    // a mount whose daemon is gone over a folder (`docs/design/mount.md` §8.2). Its write bits stay as the cut left
+    // them until the next start gives them back (§8.4).
+    let cut: Vec<std::path::PathBuf> = folders.into_iter().filter(|folder| !ended.contains(folder) && k1drived::mount::take_off_before_exit(folder)).collect();
+    let ended = ended.into_iter().chain(cut);
+    // Last: whoever showed a mount that is gone is told to read the folder on disk.
     for folder in ended {
         k1drived::desktop::dirnotify::read_again(&connection, k1drived::mount::list_directories(&folder)).await;
     }

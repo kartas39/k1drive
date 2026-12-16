@@ -19,6 +19,7 @@
 // test: a_folder_forgotten_has_its_write_bits_and_a_closed_store
 // test: a_store_somebody_still_holds_after_the_wait_is_answered
 // test: the_daemons_end_stops_the_mount_and_closes_nothing
+// test: a_stop_during_an_upload_does_not_wait_for_its_answer_and_the_next_start_goes_on_with_its_session
 // test: a_folder_forgotten_with_no_parts_kept_has_its_write_bits
 // test: a_closed_store_that_is_not_there_or_not_of_this_version_counts_as_nothing_unsent
 // test: a_closed_store_that_cannot_be_read_is_an_error_and_not_nothing_unsent
@@ -208,10 +209,10 @@ pub(crate) async fn take_folder_down(kept: KeptFolderParts) -> TakeDownOutcome {
 /// disk without its write bits; the parts are dropped, nothing is closed, the process
 /// exits. The ONE function of this layer for the daemon's end: the owner calls it inside
 /// a change of the folder — which stopped the sync, if one ran, and put what it kept into
-/// the folder's record —, in a task of its own and under the daemon's stop bound. A
-/// caller that is cut at the bound leaves the task running until the process exits, and
-/// the next start does for the folder what was not reached: a mount left over it is taken
-/// off, and the write bits are given back before the check at start.
+/// the folder's record —, in a task of its own. A caller that a second signal cuts leaves
+/// the task running until the process exits, which takes the mount off first
+/// (`mount::take_off_before_exit`); the next start gives the write bits back before the
+/// check at start.
 pub(crate) async fn end_kept_folder_at_daemon_stop(kept: KeptFolderParts) {
     let stopped = tokio::task::spawn_blocking(move || {
         kept.mount.stop();

@@ -1,39 +1,35 @@
-//! The daemon's stop: on SIGTERM or SIGINT nothing new is sent,
-//! and the requests in flight get up to [`STOP_BOUND`] to return — an opened
-//! upload session to be persisted, a fragment to be answered — before the
-//! process exits. What is still in flight then is cut: the
-//! recorded place of a new file's session covers it
-//! (`docs/design/writes.md` §4.3). A second signal exits at once.
+//! The daemon's stop: on SIGTERM or SIGINT every request in flight is cut at once — the
+//! steps of each folder's sync, its listing, its thumbnails, the start of a folder under
+//! way — and nothing new is sent. What the store is writing finishes, and each folder is
+//! closed: its mount taken off, its write bits removed. Then the process exits. What was
+//! cut is the crash's to recover: an upload goes on from where the service says its
+//! session stands (`docs/design/writes.md` §4.3), and a request on record whose answer was
+//! lost is read at the next start (`docs/design/sync.md` §7.4). Nothing here waits for the
+//! network, and nothing is bounded: systemd's `TimeoutStopSec` kills a stop that hangs. A
+//! second signal ends the wait at once, and the mounts still over a folder are taken off
+//! before the exit.
 //!
 //! The daemon stops the same way, and exits with a failure, when one of the
 //! tasks it runs for its whole life is gone ([`Tasks`]): systemd then starts it again (`Restart=on-failure`).
 
 use std::future::Future;
-use std::time::Duration;
 
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use futures_util::future::BoxFuture;
 
-/// How long a stop waits for the requests in flight: systemd's own
-/// `TimeoutStopSec` is far longer. A guess.
-pub const STOP_BOUND: Duration = Duration::from_secs(10);
-
 /// How a stop ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ended {
-    /// Everything in flight finished.
+    /// Every folder was closed.
     Finished,
-    /// The bound passed first.
-    Bound,
     /// A second signal came first.
     Again,
 }
 
-/// Waits for `finished` — at most `bound`, and not past `again`.
-pub async fn wind_down(finished: impl Future<Output = ()>, bound: Duration, again: impl Future<Output = ()>) -> Ended {
+/// Waits for `finished`, and not past `again`.
+pub async fn wind_down(finished: impl Future<Output = ()>, again: impl Future<Output = ()>) -> Ended {
     tokio::select! {
         _ = finished => Ended::Finished,
-        _ = tokio::time::sleep(bound) => Ended::Bound,
         _ = again => Ended::Again,
     }
 }

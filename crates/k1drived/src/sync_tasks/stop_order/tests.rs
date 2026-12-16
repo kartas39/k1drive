@@ -167,6 +167,37 @@ fn a_store_somebody_still_holds_after_the_wait_is_answered() {
 }
 
 #[test]
+fn a_stop_during_an_upload_does_not_wait_for_its_answer_and_the_next_start_goes_on_with_its_session() {
+    use k1drive_onedrive::drive::FRAGMENT_UNIT;
+    let fixture = ItemFixture::new();
+    let content: Vec<u8> = (0..2 * FRAGMENT_UNIT + 100).map(|at| (at % 251) as u8).collect();
+    fixture.make_own_file("a.txt", &content);
+    // Past the file's quiet time: the first plan sends it.
+    fixture.now.fetch_add(60, std::sync::atomic::Ordering::SeqCst);
+    let started_with = |input: &mut crate::sync_tasks::start_order::FolderStartInput| input.limits = crate::cloud_steps::content_upload::Limits { chunk: FRAGMENT_UNIT };
+    fixture.runtime().block_on(async {
+        let graph = fixture.start_fake_onedrive().await;
+        // The answer to the first fragment takes an hour.
+        graph.with(|cloud| cloud.delay("PUT", "upload/", Duration::from_secs(3600), 1));
+        let mut input = make_start_input(&fixture, graph.client());
+        started_with(&mut input);
+        let started = start_over_kept_parts(&fixture, input).await;
+        wait_until("the first fragment is in flight", || graph.with(|cloud| cloud.count("PUT", "upload/")) == 1).await;
+
+        let kept = tokio::time::timeout(Duration::from_secs(10), stop(started)).await.expect("the stop does not wait for the fragment's answer");
+
+        // The next start, over what the stop kept.
+        let mut input = make_start_input(&fixture, graph.client());
+        started_with(&mut input);
+        input.kept = Some(kept);
+        let Ok(started) = crate::sync_tasks::start_order::start_folder_sync(input).await else { panic!("the start is refused") };
+        wait_until("the file is in the cloud", || graph.with(|cloud| cloud.at("a.txt").map(|item| item.content.clone())).as_ref() == Some(&content)).await;
+        assert_eq!(graph.with(|cloud| cloud.count("POST", "createUploadSession")), 1, "the upload went on with its session");
+        stop(started).await;
+    });
+}
+
+#[test]
 fn the_daemons_end_stops_the_mount_and_closes_nothing() {
     let fixture = ItemFixture::new();
     let kept = make_kept_parts(&fixture);

@@ -459,6 +459,12 @@ waiting for OneDrive are aborted with `EIO`; the FUSE connection is aborted so a
 file cannot block the unmount; the mount is taken off; and the write bits are removed from the
 folder on disk. A program that held a file gets an error ([F296](../limitations/F296.md)).
 
+The daemon's stop (`daemon/stop.rs`) cuts every request in flight at once ([sync.md](sync.md) §8.5),
+lets the store's writes under way finish, and then stops each folder's mount so. It waits for that
+with no bound of its own: systemd's `TimeoutStopSec` kills a stop that hangs, which is a crash
+(§8.3). A second signal ends the wait: before the process exits, the mount still over a folder is
+taken off, detached (`fusermount3 -u -z`), so that only a crash leaves a mount whose daemon is gone.
+
 ### 8.3 A stale mount
 
 A dead `k1drived` leaves its mount, and every path in it fails with "not connected".
@@ -469,12 +475,16 @@ The next start takes it off with `fusermount3 -u -z`, before the folder is looke
 
 ### 8.4 The write bits
 
-While a mount covers the folder, the backing directory has its write bits. While none does, nothing
-has them (`0555`, `0444`), so nothing is put there by mistake. The build gives them back before the
-start-up check; a stop and a failed build take them off, and the daemon's stop tells the desktop to
-re-read the folder, which is then a plain directory of the files on disk
-([F296](../limitations/F296.md)). A daemon that dies takes nothing off: its stale mount (§8.3)
-covers the folder until the next start. A Forget gives the write bits back for good.
+While a mount covers the folder, the backing directory has its write bits. The build gives them
+back before the start-up check; a stop and a failed build take them off (`0555`, `0444`), so that
+nothing is put there by mistake while nothing serves the folder, and the daemon's stop tells the
+desktop to re-read the folder, which is then a plain directory of the files on disk
+([F296](../limitations/F296.md)). A Forget gives the write bits back for good.
+
+Two ends leave them, until the next start gives them back: a stop that a second signal cut (§8.2)
+leaves them as far as the cut came, and a daemon that dies takes nothing off. Its stale mount (§8.3)
+covers the folder; after a reboot, which takes the mount away, the folder is a plain directory with
+its write bits. What is changed there meanwhile is found by the start-up check alone.
 
 Why: changes made while nothing serves the folder could be found only by the start-up check, which
 does not see moves or removals.

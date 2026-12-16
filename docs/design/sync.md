@@ -458,10 +458,11 @@ Nothing is sent until the first listing ends.
 ### 9.3 The stop
 
 The owner cancels the stop token, then takes the write lock, then awaits the stop
-(`stop_order::stop_folder_sync`). Cancel comes first because a step towards the folder holds a read
-of that lock. The tasks end in order: poller, plan's task (§8.5), thumbnail filler. The database
-and the mount are then started again, taken down, or forgotten (`forget_folder` gives the backing
-directory its write bits back).
+(`stop_order::stop_folder_sync`). At the daemon's end a start under way is not stopped but cut: its
+requests end at once (`FolderStartInput::daemon_end`), and the stop then ends what it made. Cancel
+comes first because a step towards the folder holds a read of that lock. The tasks end in order:
+poller, plan's task (§8.5), thumbnail filler. The database and the mount are then started again,
+taken down, or forgotten (`forget_folder` gives the backing directory its write bits back).
 
 ### 9.4 The take-down and its growing pause
 

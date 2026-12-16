@@ -71,6 +71,7 @@ pub(crate) fn make_start_input_over(fixture: &ItemFixture, connection: DriveConn
         take_down_report: fixture.take_down_report(),
         unsent_count_report: Arc::new(|_| {}),
         kept: None,
+        daemon_end: tokio_util::sync::CancellationToken::new(),
     }
 }
 

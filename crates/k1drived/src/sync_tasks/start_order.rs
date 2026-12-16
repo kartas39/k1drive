@@ -236,6 +236,9 @@ pub(crate) struct FolderStartInput {
     /// the very values of that first start: the kept mount holds them, and the runners
     /// made now must share them with it.
     pub(crate) kept: Option<KeptFolderParts>,
+    /// Cancelled at the daemon's end: the requests of the start are cut, and the start goes
+    /// on without their answers, for the stop to end what it made (`docs/design/sync.md` §9.3).
+    pub(crate) daemon_end: CancellationToken,
 }
 
 /// A folder whose sync runs: what the owner of the folder's state keeps.
@@ -485,7 +488,8 @@ async fn start_sync_over_parts(input: &FolderStartInput, parts: KeptFolderParts)
         return Err((StartRefusal::Mount(error), parts));
     }
     let cloud_space = Arc::new(CloudSpace::new(input.quota.clone()));
-    read_quota_before_first_plan(input.drive.as_ref(), &cloud_space, &parts.store, (input.clock)()).await;
+    // No read at all once the daemon's end came: the first plan then takes the cloud for not full.
+    input.daemon_end.run_until_cancelled(read_quota_before_first_plan(input.drive.as_ref(), &cloud_space, &parts.store, (input.clock)())).await;
     let tasks = start_sync_tasks(input, &parts.store, &parts.mount, &parts.sync_plan_wake, &parts.running_steps, &parts.published_plan, &sending_holds, &cloud_space, &parts.drive_id);
     let KeptFolderParts { store, mount, sync_plan_wake, running_steps, published_plan, drive_id } = parts;
     Ok(StartedFolder { store, mount, tasks, sync_plan_wake, running_steps, published_plan, cloud_space, drive_id })

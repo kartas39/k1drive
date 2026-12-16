@@ -182,7 +182,7 @@ kill_service() {
 }
 
 # The service stopped as the daemon is stopped, by SIGTERM: how it says its stop ended
-# (`Finished`, or `Bound` when the stop's bound passed first); nothing when it did not end.
+# (`Finished`); nothing when it did not end.
 stop_service() {
     kill -TERM "$SERVICE_PID"
     wait_for 20 service_has_ended

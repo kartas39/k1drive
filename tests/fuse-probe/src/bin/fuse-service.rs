@@ -98,14 +98,14 @@ async fn main() {
     service.follow_mode(mode).await;
     service.resume().await;
     // From now on SIGTERM stops the service as it stops the daemon (`k1drived`'s `main`): the one call of the
-    // daemon's end for the account's folder, within the stop's bound.
+    // daemon's end for the account's folder.
     let mut signals = stop::Signals::install().expect("the handlers of the signals");
     println!("ready");
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     loop {
         let line = tokio::select! {
             _ = signals.next() => {
-                let ended = stop::wind_down(service.end_at_daemon_stop().map(drop), stop::STOP_BOUND, std::future::pending()).await;
+                let ended = stop::wind_down(service.end_at_daemon_stop().map(drop), std::future::pending()).await;
                 println!("stopped: {ended:?}");
                 std::process::exit(0);
             }
