@@ -527,7 +527,9 @@ impl CloudDrive for GoogleDrive {
         self.read_web_page(&CloudItemId::new("root")).await
     }
 
-    /// Google's `changes.watch` calls a public HTTPS address, which a desktop has not.
+    /// Google's `changes.watch` calls a public HTTPS address, which a desktop has not, and the
+    /// Workspace Events API needs a Cloud project with billing and cannot take My Drive whole
+    /// (`docs/design/google-drive.md` §3).
     async fn open_push_channel(&self) -> Result<Box<dyn PushChannel>, CloudError> {
         Err(CloudError::Unsupported)
     }

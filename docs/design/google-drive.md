@@ -23,8 +23,8 @@ assumed.
   small read-only file, `Budget.gsheet.html`, which opens the item's page in the browser (§5).
 - **Two items of one name in one Drive folder** are both shown; the second as `Report (2).docx`
   (§6).
-- A change made elsewhere comes within a minute: Google offers no push channel to a computer
-  without a public HTTPS address.
+- A change made elsewhere comes within a minute: no push channel of Google's reaches a computer
+  at home (§3).
 - What went wrong is said in the account's service's own words: Google's limits and causes for a
   Google Drive account, Microsoft's for OneDrive; and "Open in Google Drive" (§7.7).
 - Dolphin's "Version History…" is not offered for a Google Drive file yet (§14, decision 6).
@@ -112,10 +112,21 @@ token renewal, the waits of the rate limits, the paging and the answers' errors 
 | `read_thumbnail` | `thumbnailLink` of `files/{id}`, fetched with the token | its size parameter is measured (§10) |
 | `list_revisions`, `restore_revision` | `Unsupported` | Drive v3 has no restore; Version History waits for an issue of its own (§14, decision 6) |
 | `read_web_page`, `read_root_web_page` | `webViewLink` of the item, of `root` | |
-| `open_push_channel` | `Unsupported` | `changes.watch` needs a public HTTPS address |
+| `open_push_channel` | `Unsupported` | no channel of Google's reaches a computer at home: below |
 | `request_item_id` | `files.generateIds` | ids asked for in tens, handed out one at a time |
 
 Every write is one item's own: no write names a path.
+
+**No push channel.** Google tells changes as they happen in two ways, and neither serves here.
+`changes.watch` calls a public HTTPS address, which a computer at home is not. The Workspace Events
+API sends Drive's events to a Cloud Pub/Sub topic, whose subscription is read by pull with no
+address ([Drive events](https://developers.google.com/workspace/drive/api/guides/events-overview)),
+but: it needs a Cloud project with billing enabled of the person's own
+([prerequisites](https://developers.google.com/workspace/events/guides/create-subscription));
+`includeDescendants` "cannot be set on the root folder of My Drive", so no subscription takes the
+drive whole; and Drive as a target is a Developer Preview, whose
+[terms](https://developers.google.com/workspace/preview) let no one outside one's own domain use
+an app built on it before it is generally available. The poller asks every minute (F309).
 
 ### 3.1 The change feed and the full listing
 
@@ -693,8 +704,8 @@ Under a new heading, "What Google decides":
 - **F308** — Two items of one name in a Google Drive folder are shown under two names: a directory
   holds one entry per name. One can be made from here: Google refuses no name taken, and a change
   in Drive comes here up to a minute late.
-- **F309** — A change made in Google Drive comes here within a minute: Google tells changes only to
-  a public HTTPS address.
+- **F309** — A change made in Google Drive comes here within a minute: no push channel of Google's
+  reaches a computer at home (§3).
 - **F310** — Some Google Drive items are never shown: names with `/`, which no directory entry can
   hold.
 - **F311** — A Google account switched to read-only keeps a token that can write: Google narrows

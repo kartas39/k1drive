@@ -461,8 +461,9 @@ open for writing goes up once the program closes it.
 - **A file shows as `Report (2).docx` though Google Drive names it `Report.docx`.** Google Drive
   holds two items of that name in that folder. Rename one, here or in Google Drive.
   [F308](limitations/F308.md)
-- **A change made in Google Drive takes up to a minute to come here.** Google tells changes only to
-  a server on the internet. **Sync Now** on Status brings it at once. [F309](limitations/F309.md)
+- **A change made in Google Drive takes up to a minute to come here.** Google tells changes at once
+  only to a server on the internet or to a Google Cloud project of your own with billing turned on.
+  **Sync Now** on Status brings it at once. [F309](limitations/F309.md)
 - **An edit made in Google Drive just as you save the file here is overwritten.** Find it among
   the file's versions in Google Drive on the web. [F306](limitations/F306.md)
 - **Something in Google Drive is not in the folder**: shared drives, "Shared with me", names with a
