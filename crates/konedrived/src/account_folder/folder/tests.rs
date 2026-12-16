@@ -11,7 +11,7 @@ use crate::sync_tasks::start_order::StartRefusal;
 
 /// The answer of a start that was refused for `refusal`, with nothing kept.
 fn refused(refusal: StartRefusal) -> SyncChange {
-    SyncChange::Refused(RefusedStart { refusal, rebuild_loss: None, kept: None })
+    SyncChange::Refused(RefusedStart { refusal, kept: None })
 }
 
 /// What tells whether a caller's cut had its answer adopted.

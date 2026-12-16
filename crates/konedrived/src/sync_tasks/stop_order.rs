@@ -122,7 +122,7 @@ pub(crate) async fn release_after_sign_in(store: &Store, sending_holds: &Sending
 /// token and took the folder's write lock; what it answers is started again, taken down
 /// or forgotten.
 pub(crate) async fn stop_folder_sync(started: StartedFolder) -> KeptFolderParts {
-    let StartedFolder { store, mount, tasks, sync_plan_wake, running_steps, published_plan, cloud_space: _, drive_id, store_origin: _ } = started;
+    let StartedFolder { store, mount, tasks, sync_plan_wake, running_steps, published_plan, cloud_space: _, drive_id } = started;
     tasks.stop().await;
     KeptFolderParts { store, mount, sync_plan_wake, running_steps, published_plan, drive_id }
 }

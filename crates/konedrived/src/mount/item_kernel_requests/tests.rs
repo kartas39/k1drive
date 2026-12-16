@@ -11,7 +11,7 @@ use konedrive_fs::placeholder::XATTR_ITEM_ID;
 use konedrive_tree::{ContentPresence, ContentVersion, ItemPlace, ItemVersions, StepCommitOutcome};
 
 use super::*;
-use crate::folder::disk::HOLDING;
+use crate::folder::disk::NEW_PREFIX;
 use crate::mount::item_attributes::to_node_id;
 use crate::mount::item_download_landing::ItemDownloadLanding;
 use crate::mount::item_fixture::{cloud_id_of, ContentRefusal, ItemFixture, DOWNLOAD_AFTER, START_TIME};
@@ -771,7 +771,7 @@ fn each_refusal_of_a_write_operation_reaches_the_reply_with_its_errno() {
     assert_eq!(errno_of(mount.make("d/f.txt", MadeKind::File)), Some(Errno::EEXIST));
     assert_eq!(errno_of(mount.make("d", MadeKind::Directory)), Some(Errno::EEXIST));
     assert_eq!(errno_of(mount.make("d/f.txt", MadeKind::FileOpenedForWriting)), Some(Errno::EEXIST));
-    assert_eq!(errno_of(mount.make(HOLDING, MadeKind::Directory)), Some(Errno::EPERM), "a name the mount hides");
+    assert_eq!(errno_of(mount.make(&format!("{NEW_PREFIX}7"), MadeKind::Directory)), Some(Errno::EPERM), "a name the mount hides");
     assert_eq!(mount.queue(|requests, reply| requests.queue_make(LocalItemId::new(NO_ITEM_ID), OsStr::new("x"), MadeKind::File, false, A_PROGRAM, reply)).err(), Some(Errno::ENOENT));
 
     assert_eq!(mount.remove("none.txt", ItemKind::File).err(), Some(Errno::ENOENT));
@@ -784,7 +784,7 @@ fn each_refusal_of_a_write_operation_reaches_the_reply_with_its_errno() {
     assert_eq!(mount.rename("none.txt", "other.txt").err(), Some(Errno::ENOENT));
     assert_eq!(mount.rename("g.txt", "d").err(), Some(Errno::EISDIR));
     assert_eq!(mount.rename("d", "g.txt").err(), Some(Errno::ENOTDIR));
-    assert_eq!(mount.rename("g.txt", HOLDING).err(), Some(Errno::EPERM));
+    assert_eq!(mount.rename("g.txt", &format!("{NEW_PREFIX}7")).err(), Some(Errno::EPERM));
 
     let directory = mount.id("d");
     assert_eq!(mount.open_to_read(directory).err(), Some(Errno::EISDIR));

@@ -29,11 +29,10 @@ fn a_temporary_name_is_a_hidden_name_and_not_an_entry_no_row_says() {
 }
 
 #[test]
-fn the_holding_directory_and_a_new_folder_are_both() {
-    for name in [HOLDING.to_owned(), format!("{NEW_PREFIX}abc")] {
-        assert!(daemon_owned(name.as_ref()), "{name}");
-        assert!(is_rowless_entry_name(name.as_ref()) && is_hidden_name(name.as_ref()), "{name}");
-    }
+fn a_new_folder_is_both() {
+    let name = format!("{NEW_PREFIX}abc");
+    assert!(daemon_owned(name.as_ref()), "{name}");
+    assert!(is_rowless_entry_name(name.as_ref()) && is_hidden_name(name.as_ref()), "{name}");
 }
 
 #[test]

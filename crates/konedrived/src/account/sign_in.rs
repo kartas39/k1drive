@@ -91,9 +91,7 @@ pub(crate) fn own_registration(service: &str, client_id: &str, client_secret: &s
 /// [`AccountService::claim`] is: when no other account has `drive`, a new account after
 /// every other, under a fresh id, with the drive, the `email` as its `login_hint`, the service
 /// and the app registration it signed in with (`new`), the `mode` chosen for it, and its label
-/// ([`crate::config::signed_in_label`]). A top-level client ID not moved yet goes first to the
-/// accounts that sign in with it ([`Config::take_old_client_id`]), so that the new account does
-/// not take it too. `Err` says why the sign-in is refused, and nothing was added.
+/// ([`crate::config::signed_in_label`]). `Err` says why the sign-in is refused, and nothing was added.
 pub fn claim_new(
     config: &mut Config,
     drive: &DriveId,
@@ -103,7 +101,6 @@ pub fn claim_new(
     unsettled: &[AccountId],
 ) -> Result<AccountConfig, Refused> {
     drive_is_free(config, None, drive, unsettled)?;
-    config.take_old_client_id();
     let id = AccountId::fresh(config.accounts.iter().map(|a| &a.id));
     let label = crate::config::signed_in_label(config, &id, email);
     let mut account = AccountConfig::new(id, label);

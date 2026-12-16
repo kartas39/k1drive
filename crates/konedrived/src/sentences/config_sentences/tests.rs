@@ -43,14 +43,6 @@ fn each_trouble_of_the_file_says_what_happened_and_to_which_account() {
         (ConfigTrouble::AccountNotLoaded { label: label(), hold: None }, "the account \"Work\" is not loaded: its id repeats an earlier account's"),
         (ConfigTrouble::AccountNotBuilt { label: label(), detail: "no secret store".into() }, "the account \"Work\" cannot be loaded: no secret store"),
         (
-            ConfigTrouble::HoldSettingsNotMoved { detail: "disk full".into() },
-            "moving the accounts' pause_on_metered and on_battery failed: disk full",
-        ),
-        (
-            ConfigTrouble::ClientIdNotMoved { detail: "disk full".into() },
-            "moving the client_id of config.toml to its accounts failed: disk full",
-        ),
-        (
             ConfigTrouble::UnknownSecretStore { value: "file".into() },
             "secret_store = \"file\" in config.toml is not known: choose the store your sign-ins are in: konedrivectl settings \
              secret-store files on a machine without a desktop, or secret-service on a desktop",

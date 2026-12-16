@@ -71,7 +71,7 @@ Every object a client may call is on the bus before the bus name is claimed
 
 1. The daemon stops if `org.konedrive.Daemon` has an owner, or if another daemon holds
    `config.toml.lock`. It keeps the lock while it runs: two daemons would run the same accounts.
-2. `config.toml` is loaded, and keys of an older layout move (§4.1).
+2. `config.toml` is loaded (§4.1).
 3. Each account is loaded in file order: its session is restored, and its folder taken up but not
    brought up yet. `Folder.State` reads `waiting`.
 4. Every object is exported. Only then is `org.konedrive.Daemon` claimed.
@@ -100,8 +100,6 @@ a failure in a later account leaves what the earlier ones did.
 ### 4.1 `config.toml`
 
 ```toml
-config_version = 2
-
 [[accounts]]
 id = "3f9a1c0e5b7d"
 label = "ann@contoso.com"
@@ -133,11 +131,8 @@ is described where it is used:
   ([writes.md](writes.md) §2.3);
 - in `[accounts.root]`: a missing `source` reads as `local`, and such a folder is never brought up.
 
-At the start, keys of an older layout move: an account's own hold settings to the top, the
-strictest winning, and a top-level `client_id` to the accounts (§8.1). A file with no
-`config_version`, or with `1`, is read as version 2: what version 2 does not know is ignored, and
-such a file has no account. The file is written whole, mode `0600`, so comments and unknown keys
-are lost at the next write.
+A key this version does not know is ignored, and a new key has its default when it is absent.
+The file is written whole, mode `0600`, so comments and unknown keys are lost at the next write.
 
 ### 4.2 One owner
 
@@ -145,9 +140,8 @@ are lost at the next write.
 writes the result atomically, under one lock. A refused change, or one that changes nothing, writes
 nothing. A check and the write it allows are one step, which the identity guard relies on (§6.2).
 
-**What cannot be read is never overwritten.** A file that cannot be parsed, has a bad
-`config_version`, or was written by a newer version *poisons* the store for the life of the
-process. No account is loaded, every write is
+**What cannot be read is never overwritten.** A file that cannot be read or parsed *poisons* the
+store for the life of the process. No account is loaded, every write is
 refused, and `Accounts.LastError` names the file and the reason.
 
 **Validation at load.** Accounts are checked in file order, and nothing is rewritten:

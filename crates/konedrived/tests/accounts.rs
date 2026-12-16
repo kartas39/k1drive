@@ -147,28 +147,26 @@ async fn accounts_are_added_listed_announced_and_removed() {
 }
 
 /// `PauseOnMetered` and `OnBattery` are the manager's, one pair for every
-/// account. A start moves an account's keys of before to them (the strictest value); each
-/// setter writes `config.toml`, announces the change, and every account runs on it at once;
-/// `SetOnBattery` refuses what is not a choice, changing nothing.
+/// account, read from `config.toml` at the start; each setter writes `config.toml`, announces
+/// the change, and every account runs on it at once; `SetOnBattery` refuses what is not a
+/// choice, changing nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_hold_settings_are_one_pair_for_every_account() {
     use konedrived::config::OnBattery;
     let config = tempfile::tempdir().unwrap();
     std::fs::write(
         config.path().join("config.toml"),
-        "config_version = 2\n\
-         [[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\norigin = \"added\"\non_battery = \"sync\"\npause_on_metered = false\n\
-         [[accounts]]\nid = \"8c21d07a44e1\"\nlabel = \"Family\"\norigin = \"added\"\non_battery = \"pause\"\npause_on_metered = false\n",
+        "pause_on_metered = false\non_battery = \"pause\"\n\
+         [[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\n\
+         [[accounts]]\nid = \"8c21d07a44e1\"\nlabel = \"Family\"\n",
     )
     .unwrap();
     let d = Daemon::start_in(config, tempfile::tempdir().unwrap()).await;
     let file = d.config.path().join("config.toml");
     let accounts = d.manager.list().await.unwrap();
     assert_eq!(accounts.len(), 2);
-    assert!(!d.manager.pause_on_metered().await.unwrap(), "moved: every account said off");
-    assert_eq!(d.manager.on_battery().await.unwrap(), "pause", "moved: the strictest");
-    let text = std::fs::read_to_string(&file).unwrap();
-    assert!(!text.split("[[accounts]]").skip(1).any(|a| a.contains("on_battery") || a.contains("pause_on_metered")), "{text}");
+    assert!(!d.manager.pause_on_metered().await.unwrap());
+    assert_eq!(d.manager.on_battery().await.unwrap(), "pause");
     let hold = |path: &OwnedObjectPath| d.account(path).sync.hold_settings();
     assert!(accounts.iter().all(|a| hold(a).on_battery == OnBattery::Pause && !hold(a).pause_on_metered));
 
@@ -331,7 +329,7 @@ async fn the_proxy_password_is_taken_from_the_secret_store_at_start() {
     let config = tempfile::tempdir().unwrap();
     std::fs::write(
         config.path().join("config.toml"),
-        "config_version = 2\nproxy = \"manual\"\nproxy_address = \"http://proxy.example:3128\"\nproxy_user_name = \"ann\"\n",
+        "proxy = \"manual\"\nproxy_address = \"http://proxy.example:3128\"\nproxy_user_name = \"ann\"\n",
     )
     .unwrap();
     let secret_store = Arc::new(SecretMemoryStore::default());
@@ -401,7 +399,7 @@ async fn an_account_whose_id_is_not_one_is_not_loaded_and_last_error_says_so() {
     let (config, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     std::fs::write(
         config.path().join("config.toml"),
-        "config_version = 2\n\n[[accounts]]\nid = \"0123456789ab\"\nlabel = \"Personal\"\n\n\
+        "[[accounts]]\nid = \"0123456789ab\"\nlabel = \"Personal\"\n\n\
          [[accounts]]\nid = \"bad\"\nlabel = \"Work\"\n",
     )
     .unwrap();

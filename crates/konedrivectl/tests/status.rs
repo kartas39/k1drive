@@ -32,7 +32,7 @@ async fn an_own_registration_is_shown_by_status_list_and_app_registration() {
     std::fs::write(
         dir.path().join("config.toml"),
         format!(
-            "config_version = 2\n\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Work\"\n\
+            "[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Work\"\n\
              client_id = \"{CLIENT_ID}\"\ntenant = \"contoso.onmicrosoft.com\"\n\n\
              [[accounts]]\nid = \"8c21d07a9e44\"\nlabel = \"Home\"\n"
         ),

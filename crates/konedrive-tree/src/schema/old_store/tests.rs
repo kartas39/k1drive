@@ -40,7 +40,7 @@ fn a_store_of_todays_version_is_used() {
 
 #[test]
 fn a_store_of_an_older_version_is_rebuilt_and_never_migrated() {
-    for version in ["8", "14", "15", "17", "19", "29", "30"] {
+    for version in ["8", "14", "15", "17", "19", "29", "30", "32"] {
         assert_eq!(decide_old_store(&StoredVersion::Version(version.to_owned())), OldStoreDecision::Rebuild, "version {version}");
 
         let dir = tempfile::tempdir().unwrap();
@@ -52,7 +52,7 @@ fn a_store_of_an_older_version_is_rebuilt_and_never_migrated() {
         assert_eq!(stored_version(&path), StoredVersion::Version(version.to_owned()));
 
         let (mut store, origin) = TreeStore::open_with_origin(&path).unwrap();
-        assert_eq!(origin, StoreOrigin::MadeEmpty { loss: Some(RebuildLoss::default()) }, "version {version}");
+        assert_eq!(origin, StoreOrigin::MadeEmpty, "version {version}");
         assert_eq!(store.item_store().find_item(file).unwrap(), None, "nothing of the old store is carried over");
         assert_eq!(store.change_cursor().unwrap(), None, "the first listing is a full one");
         assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
@@ -150,17 +150,9 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
     // Each is this build's without the columns of version 35, and but for 34 under the names
     // before version 34. Version 31: without the
     // columns of what a directory counts below it and without the triggers that keep them.
-    // Version 32, of development builds: with two of the columns and triggers that kept
-    // those. Version 33: with all of them.
+    // Version 33: with all of them.
     let older_shapes = [
         ("31", "ALTER TABLE items DROP COLUMN files_below; ALTER TABLE items DROP COLUMN online_only_below; ALTER TABLE items DROP COLUMN unsent_below;"),
-        (
-            "32",
-            "ALTER TABLE items DROP COLUMN files_below;
-             CREATE TRIGGER items_counts_below_insert AFTER INSERT ON items BEGIN SELECT 1; END;
-             CREATE TRIGGER items_counts_below_update AFTER UPDATE ON items BEGIN SELECT 1; END;
-             CREATE TRIGGER items_counts_below_delete AFTER DELETE ON items BEGIN SELECT 1; END;",
-        ),
         ("33", ""),
         ("34", ""),
     ];
@@ -243,11 +235,11 @@ fn a_store_of_an_unknown_version_is_rebuilt() {
     let path = store_path(&dir);
     Connection::open(&path).unwrap().execute_batch("CREATE TABLE items (id TEXT PRIMARY KEY);").unwrap();
     assert_eq!(stored_version(&path), StoredVersion::NoVersion);
-    assert_eq!(TreeStore::open_with_origin(&path).unwrap().1, StoreOrigin::MadeEmpty { loss: None }, "its one table is of another shape: nothing is counted");
+    assert_eq!(TreeStore::open_with_origin(&path).unwrap().1, StoreOrigin::MadeEmpty);
     Connection::open(&path).unwrap().execute("DELETE FROM meta WHERE key = 'schema_version'", []).unwrap();
     assert_eq!(stored_version(&path), StoredVersion::NoVersion);
     let (store, origin) = TreeStore::open_with_origin(&path).unwrap();
-    assert!(matches!(origin, StoreOrigin::MadeEmpty { loss: Some(_) }));
+    assert_eq!(origin, StoreOrigin::MadeEmpty);
     assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
 }
 
@@ -260,7 +252,7 @@ fn a_file_that_is_no_database_is_rebuilt() {
     std::fs::write(&path, b"this is not sqlite at all, not even a little").unwrap();
     assert_eq!(stored_version(&path), StoredVersion::NotADatabase);
     let (store, origin) = TreeStore::open_with_origin(&path).unwrap();
-    assert_eq!(origin, StoreOrigin::MadeEmpty { loss: None }, "nothing can be counted in it");
+    assert_eq!(origin, StoreOrigin::MadeEmpty);
     assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
 }
 
@@ -290,77 +282,14 @@ fn where_there_is_no_store_one_is_made() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("made/with/its/directory/tree.sqlite");
     let (store, origin) = TreeStore::open_with_origin(&path).unwrap();
-    assert_eq!(origin, StoreOrigin::MadeEmpty { loss: None });
+    assert_eq!(origin, StoreOrigin::MadeEmpty);
     assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
 
     // A file with nothing in it is a database with no table.
     let path = store_path(&dir);
     std::fs::write(&path, b"").unwrap();
     assert_eq!(stored_version(&path), StoredVersion::NoStore);
-    assert_eq!(TreeStore::open_with_origin(&path).unwrap().1, StoreOrigin::MadeEmpty { loss: None });
-}
-
-#[test]
-fn a_rebuild_counts_what_it_loses_before_the_file_goes() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = store_path(&dir);
-    let mut store = store_in_file_with_listed_root(&path);
-    let removed = show_listed_file(&mut store, "F", "R", "removed", "h1");
-    let moved = show_listed_file(&mut store, "G", "R", "moved", "h2");
-    let moved_on_disk = show_listed_file(&mut store, "H", "R", "moved-on-disk", "h3");
-    show_listed_file(&mut store, "S", "R", "synced", "h4");
-    let in_root = |name: &str| ItemPlace { parent_local_item_id: LocalItemId::ROOT, name: name.into() };
-    let content = Some(ContentVersion::ChangedHere { size: 1, mtime: 1, mtime_nsec: 0, change_count: 1 });
-    store.item_store().apply(&LocalVersionChange::Made { kind: ItemKind::File, place: in_root("made-here"), content, is_name_ignored: false, replaced: None }).unwrap();
-    store.item_store().set_content_presence(moved_on_disk, crate::ContentPresence::OnDisk).unwrap();
-    store.item_store().apply(&LocalVersionChange::Removed { item: removed }).unwrap();
-    for (item, name) in [(moved, "moved-away"), (moved_on_disk, "moved-on-disk-away")] {
-        store.item_store().apply(&LocalVersionChange::Moved { item, place: in_root(name), is_name_ignored: false }).unwrap();
-    }
-    for pinned in [removed, moved] {
-        store.item_store().set_item_pin(pinned, true).unwrap();
-    }
-    let event = |path: &str| ActivityRow { at: 1, kind: ActivityKind::Uploaded, path: path.into(), detail: String::new() };
-    store.add_activity(&[event("a"), event("b"), event("c")]).unwrap();
-    store.add_conflicts(&[ConflictRow { at: 1, original: "/f".into(), kept_copy: "/f (copy)".into() }]).unwrap();
-    // What the tables of an older version hold of what is unsent and of sessions: a store of this build's version has neither table.
-    store
-        .bench_sql(
-            "CREATE TABLE outbox (kind TEXT, rel TEXT, state TEXT, handle BLOB);
-             CREATE TABLE upload_sessions (url TEXT, parent TEXT, name TEXT, opened INTEGER);
-             INSERT INTO outbox (kind, rel, state) VALUES ('delete', 'gone', 'pending'), ('move', 'no-object', 'pending'), ('create', 'new', 'pending');
-             INSERT INTO outbox (kind, rel, state, handle) VALUES ('move', 'has-object', 'pending', x'01');
-             INSERT INTO upload_sessions (url, parent, name, opened) VALUES ('https://session/1', 'R', 'new', 1);",
-        )
-        .unwrap();
-    let expected = RebuildLoss { pins: 2, activity_events: 3, conflicts: 1, unsent_changes_not_on_disk: 4, open_upload_sessions: 1 };
-    assert_eq!(count_rebuild_loss(&store.conn), Some(expected), "a removal and a move of a file not on disk, in the rows and in the outbox");
-    drop(store);
-
-    // A store of this build's version loses nothing: it is kept.
-    assert_eq!(TreeStore::open_with_origin(&path).unwrap().1, StoreOrigin::Kept);
-    set_stored_version(&path, "19");
-    let (store, origin) = TreeStore::open_with_origin(&path).unwrap();
-    assert_eq!(origin, StoreOrigin::MadeEmpty { loss: Some(expected) });
-    assert_eq!(count_rebuild_loss(&store.conn), Some(RebuildLoss::default()), "and the store that was made holds none of it");
-
-    // Tables of another shape: nothing is answered rather than a wrong count.
-    let other = Connection::open_in_memory().unwrap();
-    other.execute_batch("CREATE TABLE outbox (seq INTEGER PRIMARY KEY); CREATE TABLE pins (id TEXT);").unwrap();
-    assert_eq!(count_rebuild_loss(&other), None);
-    assert_eq!(count_rebuild_loss(&Connection::open_in_memory().unwrap()), Some(RebuildLoss::default()), "no table holds nothing");
-}
-
-/// A store of the older version `version` at `path`, with the old table of upload
-/// sessions holding `urls`.
-fn make_old_store_with_sessions(path: &Path, version: &str, urls: &[&str]) {
-    drop(store_in_file_with_listed_root(path));
-    set_stored_version(path, version);
-    let conn = Connection::open(path).unwrap();
-    conn.execute_batch("CREATE TABLE IF NOT EXISTS upload_sessions (url TEXT PRIMARY KEY, parent TEXT, name TEXT, opened INTEGER NOT NULL);").unwrap();
-    for url in urls {
-        conn.execute("INSERT INTO upload_sessions (url, opened) VALUES (?1, 0)", [url]).unwrap();
-    }
+    assert_eq!(TreeStore::open_with_origin(&path).unwrap().1, StoreOrigin::MadeEmpty);
 }
 
 #[test]
@@ -389,46 +318,4 @@ fn a_stores_file_that_cannot_be_opened_is_an_error_and_no_version() {
     let path = dir.path().join("tree.sqlite");
     std::fs::create_dir(&path).unwrap();
     assert!(find_stored_version(&path).is_err());
-}
-
-#[test]
-fn the_upload_sessions_of_a_store_of_an_older_version_are_listed_from_both_tables() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = store_path(&dir);
-    make_old_store_with_sessions(&path, "19", &["https://up/1", "https://up/2"]);
-    // What the steps remember, where the old store has that table: a session beside one row with none.
-    let conn = Connection::open(&path).unwrap();
-    conn.execute_batch("DROP TABLE IF EXISTS step_memory; CREATE TABLE step_memory (local_item_id INTEGER PRIMARY KEY, session_address TEXT); INSERT INTO step_memory VALUES (1, 'https://up/3'), (2, NULL);").unwrap();
-    drop(conn);
-    let before = std::fs::read(&path).unwrap();
-
-    let mut sessions = list_old_store_upload_sessions(&path).unwrap();
-    sessions.sort();
-
-    assert_eq!(sessions, ["https://up/1", "https://up/2", "https://up/3"]);
-    assert_eq!(std::fs::read(&path).unwrap(), before, "the file is not changed");
-}
-
-#[test]
-fn no_upload_session_is_listed_where_none_is_to_cancel() {
-    let dir = tempfile::tempdir().unwrap();
-    assert!(list_old_store_upload_sessions(&store_path(&dir)).unwrap().is_empty(), "no file");
-
-    // A store of this build's version goes on with its sessions: none is listed, whatever it holds.
-    let todays = dir.path().join("todays.sqlite");
-    make_old_store_with_sessions(&todays, SCHEMA_VERSION, &["https://up/kept"]);
-    assert!(list_old_store_upload_sessions(&todays).unwrap().is_empty());
-
-    let no_database = dir.path().join("notes.txt");
-    std::fs::write(&no_database, vec![b'x'; 4096]).unwrap();
-    assert!(list_old_store_upload_sessions(&no_database).unwrap().is_empty());
-
-    // An older store with neither table, and one whose table has another shape.
-    let bare = dir.path().join("bare.sqlite");
-    drop(store_in_file_with_listed_root(&bare));
-    set_stored_version(&bare, "8");
-    Connection::open(&bare).unwrap().execute_batch("DROP TABLE IF EXISTS upload_sessions; DROP TABLE IF EXISTS step_memory;").unwrap();
-    assert!(list_old_store_upload_sessions(&bare).unwrap().is_empty());
-    Connection::open(&bare).unwrap().execute_batch("CREATE TABLE upload_sessions (address TEXT);").unwrap();
-    assert!(list_old_store_upload_sessions(&bare).unwrap().is_empty(), "a shape that cannot be read holds nothing to cancel");
 }

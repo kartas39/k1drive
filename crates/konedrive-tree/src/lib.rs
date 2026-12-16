@@ -53,7 +53,7 @@ pub use konedrive_reason::Reason;
 pub use konedrive_reason::Group;
 pub use read::ReadStore;
 pub use schema::SCHEMA_VERSION;
-pub use schema::{decide_old_store, find_stored_version, list_old_store_upload_sessions, OldStoreDecision, RebuildLoss, StoreOrigin, StoredVersion};
+pub use schema::{decide_old_store, find_stored_version, OldStoreDecision, StoreOrigin, StoredVersion};
 pub use shared::{Store, QUEUE};
 pub use sync_plan::{
     make_sync_plan, make_temporary_name, ExclusionReason, FolderStep, FolderStepKind, ItemExclusion, ItemVersions, ItemWait, NextTry, CloudStep, PlanFault, RowStep, RowStepKind, SyncPlan, SyncPlanInput, SyncStep, TriedStep, TEMPORARY_NAME_PREFIX,

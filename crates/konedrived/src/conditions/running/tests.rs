@@ -76,7 +76,7 @@ fn settings_read_config_toml_with_their_defaults() {
     account.free_space_reserve_gb = Some(0);
     assert_eq!(Settings::of(&account), Settings { thumbnails: false, paused_until: Some(0), free_space_reserve_gb: 0 });
 
-    let read = |text: &str| HoldSettings::of(&toml::from_str::<Config>(&format!("config_version = 2\n{text}")).unwrap());
+    let read = |text: &str| HoldSettings::of(&toml::from_str::<Config>(text).unwrap());
     assert_eq!(read(""), HoldSettings { pause_on_metered: true, on_battery: OnBattery::PowerSaver });
     assert_eq!(read("pause_on_metered = false\non_battery = \"pause\""), HoldSettings { pause_on_metered: false, on_battery: OnBattery::Pause });
     assert_eq!(read("on_battery = \"sync\"").on_battery, OnBattery::Sync);

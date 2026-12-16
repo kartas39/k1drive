@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 
 use super::BackingDirectoryContents;
-use crate::folder::disk::{ASIDE_ENTRY_PREFIX, HOLDING};
+use crate::folder::disk::{ASIDE_ENTRY_PREFIX, NEW_PREFIX};
 use crate::mount::backing_directory::BackingDirectory;
 use crate::mount::backing_directory_check::disk_finding::CopyWholeness;
 use crate::mount::backing_directory_check::mark_change::EntryLinks;
@@ -21,13 +21,12 @@ fn the_disk_is_read_with_each_entrys_marks_and_links_and_without_the_daemons_own
     std::fs::hard_link(at("own.txt"), at("docs/link.txt")).unwrap();
     std::fs::write(at("id-alone.txt"), b"x").unwrap();
     xattr::set(at("id-alone.txt"), XATTR_ITEM_ID, b"B").unwrap();
-    // The daemon's own: an entry set aside, in the root; the holding directory, which a
-    // folder is not opened with.
+    // The daemon's own: an entry set aside, in the root; a new folder before it has its name.
     std::fs::write(at(&format!("{ASIDE_ENTRY_PREFIX}7")), b"aside").unwrap();
     std::fs::write(at(&format!("docs/{ASIDE_ENTRY_PREFIX}7")), b"a file of the user's").unwrap();
 
     let backing_directory = BackingDirectory::open(dir.path()).unwrap();
-    std::fs::create_dir(at(HOLDING)).unwrap();
+    std::fs::create_dir(at(&format!("{NEW_PREFIX}9"))).unwrap();
     let contents = BackingDirectoryContents::read(&backing_directory);
     let names = |directory| contents.list_inside(directory).map(|index| contents.entry(index).name.clone()).collect::<Vec<_>>();
     assert_eq!(names(None), ["docs", "id-alone.txt", "own.txt"]);

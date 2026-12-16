@@ -189,10 +189,8 @@ impl AccountService {
         }
         let email = identity.email.clone().unwrap_or_default();
         let write = || {
-            // The check again, and the write it allows, in one step. A top-level client ID
-            // not moved yet is moved first, so that a later start's move cannot undo this.
+            // The check again, and the write it allows, in one step.
             self.config.update(|config| {
-                config.take_old_client_id();
                 if let Some(why) = registration_change_refusal(config, &self.id, &identity.drive, &who) {
                     return Err(why);
                 }

@@ -89,10 +89,9 @@ is built in a file with no name (`O_TMPFILE`), so no listing shows a partial fil
 leaves nothing behind.
 
 `konedrived`'s own names begin `.konedrive-` (`konedrive_fs::directory_entry_name`): an entry set
-aside, a temporary name of a swap, a new folder's name, and an older konedrive's holding directory
-(`folder/disk.rs`). The temporary name is made by the sync plan, which owns its beginning
-(`konedrive_tree::TEMPORARY_NAME_PREFIX`). The mount hides them and refuses them to programs. A
-folder that holds an older konedrive's placeholders is not mounted.
+aside, a temporary name of a swap and a new folder's name (`folder/disk.rs`). The temporary name is
+made by the sync plan, which owns its beginning (`konedrive_tree::TEMPORARY_NAME_PREFIX`). The
+mount hides them and refuses them to programs.
 
 ### 3.2 A row finds its file by the path of its local version
 

@@ -171,7 +171,7 @@ fn a_name_the_upload_rules_ignore_is_made_with_the_flag() {
 fn a_name_of_the_daemons_own_and_the_trash_are_refused() {
     let operations = OperationsFixture::new();
     operations.fixture.make_own_directory("d");
-    for name in [".konedrive-holding", ".konedrive-new-7", ".konedrive-aside-7", ".konedrive-swap-7", "d/.konedrive-aside-7"] {
+    for name in [".konedrive-new-7", ".konedrive-aside-7", ".konedrive-swap-7", "d/.konedrive-aside-7"] {
         for kind in [MadeKind::Directory, MadeKind::File, MadeKind::FileOpenedForWriting] {
             assert_eq!(operations.make(name, kind).map(|made| made.fh), Err(Errno::EPERM), "{name} as {kind:?}");
         }

@@ -8,17 +8,13 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
-/// The holding directory of an older konedrive: a folder that holds one is not mounted,
-/// and the mount hides the name (`docs/design/mount.md` §3.1).
-pub(crate) const HOLDING: &str = ".konedrive-holding";
 /// A new folder's name until it is labelled and marked.
 pub const NEW_PREFIX: &str = ".konedrive-new-";
 
-/// Whether `name` is one the daemon uses for itself in the folder: the holding
-/// directory, or a new folder before it has its name. Nothing under such a name is the
-/// user's: the mount shows none of it.
+/// Whether `name` is one the daemon uses for itself in the folder: a new folder before it
+/// has its name. Nothing under such a name is the user's: the mount shows none of it.
 pub(crate) fn daemon_owned(name: &OsStr) -> bool {
-    name == OsStr::new(HOLDING) || name.as_bytes().starts_with(NEW_PREFIX.as_bytes())
+    name.as_bytes().starts_with(NEW_PREFIX.as_bytes())
 }
 
 /// One folder's lock on the modes of its directories, held by everything in this daemon
@@ -70,7 +66,7 @@ mod tests;
 // the check of the backing directory at start. Tested without the rest:
 // test: an_entry_set_aside_is_an_entry_no_row_says_and_a_hidden_name
 // test: a_temporary_name_is_a_hidden_name_and_not_an_entry_no_row_says
-// test: the_holding_directory_and_a_new_folder_are_both
+// test: a_new_folder_is_both
 // test: the_set_aside_name_of_an_item_is_the_same_at_every_start_and_another_items_is_another
 
 /// How the name begins that an entry of the backing directory is set aside to, in the root,

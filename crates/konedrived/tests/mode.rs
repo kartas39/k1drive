@@ -880,7 +880,7 @@ async fn the_mode_and_the_drive_are_read_together_and_fail_closed() {
     eventually("read-write", || async move { account.mode().await.unwrap() == "read-write" }).await;
     let text = std::fs::read_to_string(s.config().file()).unwrap();
 
-    std::fs::write(s.config().file(), "config_version = 2\nthis is not [toml\n").unwrap();
+    std::fs::write(s.config().file(), "this is not [toml\n").unwrap();
     s.account.refresh_info().await.unwrap();
     assert_eq!(wait_for_error(&s.account, "cannot be read").await, WritesRefusal::ConfigUnreadable.said(CloudService::OneDrive).to_string());
     assert_eq!(s.account.mode().await.unwrap(), "read-only", "fails closed");

@@ -537,8 +537,8 @@ fn a_folder_that_agrees_with_its_rows_has_nothing_changed() {
 #[test]
 fn the_names_the_daemon_uses_for_itself_are_nothing_of_the_folder() {
     let mut f = folder_of_each();
-    f.make_directory(crate::folder::disk::HOLDING);
-    f.write(format!("{}/in.txt", crate::folder::disk::HOLDING), b"x");
+    f.make_directory(format!("{}9", crate::folder::disk::NEW_PREFIX));
+    f.write(format!("{}9/in.txt", crate::folder::disk::NEW_PREFIX), b"x");
     f.write(format!("{}9", crate::folder::disk::ASIDE_ENTRY_PREFIX), b"set aside");
     assert_eq!(found(&f.check()), [(DiskFinding::NothingChanged, 6)]);
 }

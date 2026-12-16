@@ -45,11 +45,6 @@ impl ForService for FolderTrouble {
             FolderTrouble::StoreFailed { path, detail } | FolderTrouble::MountFailed { path, detail } => {
                 write!(f, "{} is not synced: {detail}", path.display())
             }
-            FolderTrouble::LegacyPlaceholders { path } => write!(
-                f,
-                "{} was set up by an older version of konedrive, which is no longer supported. Remove this account and add it again.",
-                path.display()
-            ),
             FolderTrouble::TakenDown { path, cause } => write!(
                 f,
                 "the sync folder {} was stopped: {cause}; konedrive checks the folder and starts it again by itself, and a \

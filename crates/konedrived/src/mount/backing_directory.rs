@@ -13,9 +13,7 @@
 //!   is that file's downloaded copy;
 //! - [`file_operations`]: the files and directories a change makes and removes;
 //! - [`write_bits`]: the write bits of the folder on disk, removed while no mount lies over
-//!   it and restored for the daemon or the user;
-//! - [`legacy_placeholders`]: a directory that holds an older konedrive's placeholders, which
-//!   is never opened.
+//!   it and restored for the daemon or the user.
 //!
 //! A path is always relative to the backing directory (`rel`); the directory itself is the
 //! empty path.
@@ -28,7 +26,6 @@ use std::path::{Path, PathBuf};
 mod disk_marks;
 mod disk_metadata;
 mod file_operations;
-mod legacy_placeholders;
 mod write_bits;
 
 pub(super) use disk_marks::DiskMarks;
@@ -36,20 +33,6 @@ pub(super) use disk_metadata::DiskMetadata;
 pub(crate) use disk_metadata::EntryKind;
 pub(crate) use write_bits::restore_write_bits;
 pub(super) use write_bits::{to_mode_bits, remove_write_bits, WriteBits};
-
-/// Where an earlier build built its downloads, inside the backing directory: removed when the
-/// directory is opened. A download is built in a file without a name now.
-const LEGACY_STAGING_DIRECTORY: &str = ".konedrive-staging";
-
-/// Why a folder was not opened as a backing directory.
-#[derive(Debug)]
-pub(in crate::mount) enum OpenRefusal {
-    /// It holds an older konedrive's placeholders ([`legacy_placeholders`]): that
-    /// konedrive's folders are not supported, and its account is removed and added again.
-    LegacyPlaceholders,
-    /// The directory could not be opened.
-    Io(io::Error),
-}
 
 /// The backing directory, by the descriptor opened on it before the mount.
 pub(crate) struct BackingDirectory {
@@ -59,21 +42,15 @@ pub(crate) struct BackingDirectory {
 impl BackingDirectory {
     /// Opens `folder`, which no mount lies over: afterwards its path is the mount, and this
     /// is the one way to what it holds. A mount a daemon that died left on it is the
-    /// caller's to take off first ([`crate::mount::stale_mount`]). A directory an older
-    /// konedrive kept is refused.
-    pub(super) fn open(folder: &Path) -> Result<Self, OpenRefusal> {
-        if legacy_placeholders::holds_legacy_placeholders(folder) {
-            return Err(OpenRefusal::LegacyPlaceholders);
-        }
+    /// caller's to take off first ([`crate::mount::stale_mount`]).
+    pub(super) fn open(folder: &Path) -> io::Result<Self> {
         // `fusermount3` mounts only where its user may write; its write bits were removed
         // when the daemon last ended.
         {
             use std::os::unix::fs::PermissionsExt;
             let _ = fs::set_permissions(folder, fs::Permissions::from_mode(to_mode_bits(EntryKind::Directory, WriteBits::Present)));
         }
-        let backing_directory = BackingDirectory { descriptor: File::open(folder).map_err(OpenRefusal::Io)? };
-        let _ = fs::remove_dir_all(backing_directory.resolve_path(Path::new(LEGACY_STAGING_DIRECTORY)));
-        Ok(backing_directory)
+        Ok(BackingDirectory { descriptor: File::open(folder)? })
     }
 
     /// The path of the backing directory itself, through the descriptor: for what walks it

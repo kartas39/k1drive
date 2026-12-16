@@ -21,8 +21,8 @@ fn local_bytes_count_what_files_occupy_not_their_size() {
     File::create(root.join("online.bin")).unwrap().set_len(1 << 20).unwrap();
     std::fs::create_dir(root.join("docs")).unwrap();
     std::fs::write(root.join("docs/here.bin"), vec![7u8; 64 * 1024]).unwrap();
-    std::fs::create_dir(root.join(".konedrive-holding")).unwrap();
-    std::fs::write(root.join(".konedrive-holding/held.bin"), vec![1u8; 64 * 1024]).unwrap();
+    std::fs::create_dir(root.join(".konedrive-new-Y")).unwrap();
+    std::fs::write(root.join(".konedrive-new-Y/held.bin"), vec![1u8; 64 * 1024]).unwrap();
     std::fs::write(root.join("docs/.konedrive-new-X"), vec![1u8; 64 * 1024]).unwrap();
     std::os::unix::fs::symlink(root.join("docs/here.bin"), root.join("link.bin")).unwrap();
 

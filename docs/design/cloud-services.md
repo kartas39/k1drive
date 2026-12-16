@@ -369,7 +369,7 @@ drive's hexadecimal id) stays on the type.
 
 ### 5.2 The schema change
 
-Version 33 becomes version 34, in place, in one transaction with the new number, as 31 and 32 are
+Version 33 becomes version 34, in place, in one transaction with the new number, as 31 is
 brought to 33 (`schema/old_store.rs`). Nothing is lost: the rows, pins, the activity log,
 conflicts, the step memory, the records of name changes and of requests.
 

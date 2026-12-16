@@ -95,9 +95,6 @@ fn the_activity_says_why_a_directory_was_not_removed_or_a_name_cannot_be_used_he
         ),
         "{taken}"
     );
-    // A store made anew that lost something: the kind, the folder, and the daemon's sentence.
-    let rebuilt = activity_text(&[event("store-rebuilt", "/r", "The database of this folder was of an older version and was rebuilt; lost with it: 3 pin(s)")], CloudService::OneDrive);
-    assert!(rebuilt.trim_end().ends_with("store-rebuilt  /r  (The database of this folder was of an older version and was rebuilt; lost with it: 3 pin(s))"), "{rebuilt}");
     assert!(lines[2].ends_with("/r/b.txt"), "{out}");
     // A download that failed: why, the code's sentence; one stored before codes, as it was.
     let failed = activity_text(&[event("failed", "/r/big.iso", "no-disk-space"), event("failed", "/r/old.iso", "not enough disk space")], CloudService::OneDrive);

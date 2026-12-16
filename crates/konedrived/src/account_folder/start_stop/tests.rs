@@ -2,7 +2,6 @@ use crate::cloud_service::ForService;
 use crate::cloud_service::CloudService;
 use std::path::Path;
 
-use konedrive_tree::RebuildLoss;
 
 use super::*;
 use crate::account_folder::staged_folder::{make_service, read_sync, stage_folder, START, the_cause};
@@ -52,12 +51,6 @@ fn a_start_refused_for_no_drive_waits_for_the_account() {
 }
 
 #[test]
-fn a_folder_of_an_older_konedrive_says_to_remove_the_account_and_add_it_again() {
-    let why = decide_refused_sync(&Sync::Stopped(Why::NotStarted), None, &StartRefusal::LegacyPlaceholders, Path::new(FOLDER), START);
-    assert_eq!(why, Why::CannotStart(FolderTrouble::LegacyPlaceholders { path: FOLDER.into() }));
-}
-
-#[test]
 fn any_other_refusal_of_a_folder_that_was_not_taken_down_is_said_with_its_cause() {
     let path = || std::path::PathBuf::from(FOLDER);
     let cases = [
@@ -68,39 +61,6 @@ fn any_other_refusal_of_a_folder_that_was_not_taken_down_is_said_with_its_cause(
         let why = decide_refused_sync(&Sync::Stopped(Why::NotStarted), None, &refusal, Path::new(FOLDER), START);
         assert_eq!(why, Why::CannotStart(trouble), "{refusal:?}");
     }
-}
-
-#[test]
-fn what_a_rebuild_lost_is_said_only_when_something_the_user_misses_was_lost() {
-    let none = RebuildLoss::default();
-    assert_eq!(SyncService::describe_rebuild_loss(&none), None);
-    // The activity log and the conflicts' list are not said: nothing of the user's work goes with them.
-    assert_eq!(SyncService::describe_rebuild_loss(&RebuildLoss { activity_events: 9, conflicts: 2, ..none }), None);
-    let cases = [
-        (RebuildLoss { pins: 3, ..none }, vec!["3 pin(s)"]),
-        (RebuildLoss { unsent_changes_not_on_disk: 2, ..none }, vec!["2 change(s)"]),
-        (RebuildLoss { open_upload_sessions: 1, ..none }, vec!["1 upload(s)"]),
-        (RebuildLoss { pins: 1, unsent_changes_not_on_disk: 4, open_upload_sessions: 5, ..none }, vec!["1 pin(s)", "4 change(s)", "5 upload(s)"]),
-    ];
-    for (loss, named) in cases {
-        let said = SyncService::describe_rebuild_loss(&loss).expect("something was lost");
-        for words in named {
-            assert!(said.contains(words), "{said}");
-        }
-    }
-}
-
-/// What a rebuild lost reaches the activity log as one event of the folder, whose detail
-/// is the sentence; a rebuild that lost nothing the user misses is no event.
-#[test]
-fn what_a_rebuild_lost_is_an_event_of_the_activity_log_at_the_folders_path() {
-    let none = RebuildLoss::default();
-    assert_eq!(SyncService::make_rebuild_loss_event(Path::new(FOLDER), &RebuildLoss { activity_events: 9, ..none }), None);
-    let loss = RebuildLoss { pins: 3, ..none };
-    let event = SyncService::make_rebuild_loss_event(Path::new(FOLDER), &loss).expect("something was lost");
-    assert_eq!((event.kind, event.path.as_str()), (konedrive_tree::ActivityKind::StoreRebuilt, FOLDER));
-    assert_eq!(Some(event.detail), SyncService::describe_rebuild_loss(&loss));
-    assert_eq!(konedrive_tree::ActivityKind::parse("store-rebuilt"), Some(konedrive_tree::ActivityKind::StoreRebuilt));
 }
 
 /// `Refresh()` of a folder a fault took down tries at once; refused, the folder is taken

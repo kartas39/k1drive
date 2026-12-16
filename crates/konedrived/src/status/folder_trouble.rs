@@ -30,8 +30,6 @@ pub enum FolderTrouble {
     StoreFailed { path: PathBuf, detail: String },
     /// The backing directory, the mount or a thread of it could not be made at the start.
     MountFailed { path: PathBuf, detail: String },
-    /// The folder holds the placeholders of a konedrive from before the mount.
-    LegacyPlaceholders { path: PathBuf },
     /// A fault took the folder's mount down.
     TakenDown { path: PathBuf, cause: TakeDownCause },
 }

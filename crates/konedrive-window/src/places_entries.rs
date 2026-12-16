@@ -14,8 +14,6 @@ use crate::konedriverc;
 
 /// The tag of an entry of ours in KDE's file: the account's id.
 pub const ACCOUNT_KEY: &str = "konedrive-account";
-/// The single-account versions' tag: `konedrive` = `1`.
-const OLD_KEY: &str = "konedrive";
 const KDE_OWNER: &str = "http://www.kde.org";
 const FREEDESKTOP_OWNER: &str = "http://freedesktop.org";
 /// Whether `name` is the name of an entry of ours: "OneDrive — …", "Google Drive — …".
@@ -68,7 +66,6 @@ struct Bookmark {
     href: String,
     title: String,
     account: String,
-    old: bool,
     /// KDE's own id of the place, kept when the entry is written anew.
     kde_id: String,
 }
@@ -127,11 +124,10 @@ pub fn xbel(text: &str, enabled: bool, wanted: Option<&[Wanted]>, icon: &str) ->
             href: node.attribute("href").unwrap_or_default().to_owned(),
             title: node.children().find(|child| child.has_tag_name("title")).and_then(|title| title.text()).unwrap_or_default().to_owned(),
             account: kde_metadata(node, ACCOUNT_KEY),
-            old: kde_metadata(node, OLD_KEY) == "1",
             kde_id: kde_metadata(node, "ID"),
         })
         .collect();
-    let ours = |bookmark: &Bookmark| !bookmark.account.is_empty() || bookmark.old;
+    let ours = |bookmark: &Bookmark| !bookmark.account.is_empty();
     // Each bookmark's new text: None keeps it, Some("") removes it.
     let mut changes: Vec<Option<String>> = vec![None; bookmarks.len()];
     let mut added = String::new();
@@ -144,29 +140,11 @@ pub fn xbel(text: &str, enabled: bool, wanted: Option<&[Wanted]>, icon: &str) ->
         }
     } else {
         let wanted = wanted?;
-        let mut taken: Vec<String> = bookmarks.iter().filter(|bookmark| !bookmark.account.is_empty()).map(|bookmark| bookmark.account.clone()).collect();
-        // The single-account versions' entry: the account whose folder it shows takes it over,
-        // in its place in the panel; otherwise it goes.
-        let mut retagged = Vec::new();
-        for (index, bookmark) in bookmarks.iter().enumerate().filter(|(_, bookmark)| bookmark.account.is_empty() && bookmark.old) {
-            match wanted.iter().find(|wanted| same_folder(&bookmark.href, &wanted.path) && !taken.contains(&wanted.id)) {
-                Some(heir) => {
-                    taken.push(heir.id.clone());
-                    retagged.push((index, heir.id.clone()));
-                    changes[index] = Some(bookmark_text(heir, icon, &bookmark.kde_id).trim_start().to_owned());
-                }
-                None => changes[index] = Some(String::new()),
-            }
-        }
         // Entries no account wants any more, and any second entry of one account; each wanted
         // one updated in place.
         let mut seen: Vec<String> = Vec::new();
-        for (index, bookmark) in bookmarks.iter().enumerate() {
-            let account = match retagged.iter().find(|(at, _)| *at == index) {
-                Some((_, id)) => id.clone(),
-                None if !bookmark.account.is_empty() => bookmark.account.clone(),
-                None => continue,
-            };
+        for (index, bookmark) in bookmarks.iter().enumerate().filter(|(_, bookmark)| ours(bookmark)) {
+            let account = bookmark.account.clone();
             let Some(wanted) = wanted.iter().find(|wanted| wanted.id == account) else {
                 changes[index] = Some(String::new());
                 continue;
@@ -176,7 +154,7 @@ pub fn xbel(text: &str, enabled: bool, wanted: Option<&[Wanted]>, icon: &str) ->
                 continue;
             }
             seen.push(account);
-            if changes[index].is_none() && (!same_folder(&bookmark.href, &wanted.path) || bookmark.title != wanted.text) {
+            if !same_folder(&bookmark.href, &wanted.path) || bookmark.title != wanted.text {
                 changes[index] = Some(bookmark_text(wanted, icon, &bookmark.kde_id).trim_start().to_owned());
             }
         }

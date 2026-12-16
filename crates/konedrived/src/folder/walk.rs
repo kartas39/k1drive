@@ -4,8 +4,8 @@ use std::fs::Metadata;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-/// Whether a name is one konedrive keeps for itself (`.konedrive-holding`, a
-/// replacement's `.konedrive-new-<id>`, ...), never a user's file.
+/// Whether a name is one konedrive keeps for itself (a new folder's `.konedrive-new-<id>`, an
+/// entry set aside, ...), never a user's file.
 pub(crate) fn reserved(name: &std::ffi::OsStr) -> bool {
     name.as_encoded_bytes().starts_with(konedrive_fs::directory_entry_name::RESERVED_PREFIX.as_bytes())
 }

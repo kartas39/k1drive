@@ -176,7 +176,7 @@ fn a_row_at_a_name_of_the_daemons_own_is_not_shown() {
     assert_eq!(errno_of(find_entry(&fixture, &lookup, ROOT, &temporary_name)), Some(Errno::ENOENT));
     // The names of entries no row says are not looked up at all.
     let aside_name = make_aside_entry_name(hidden).to_string_lossy().into_owned();
-    for name in [aside_name.as_str(), ".konedrive-holding", ".konedrive-new-1"] {
+    for name in [aside_name.as_str(), ".konedrive-new-1"] {
         assert_eq!(errno_of(find_entry(&fixture, &lookup, ROOT, name)), Some(Errno::ENOENT), "{name}");
     }
     assert_eq!(list_names(&fixture, &lookup, ROOT), Ok(Vec::new()));

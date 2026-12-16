@@ -16,35 +16,26 @@
 //! - *no file, or a database with no table*: the schema is made.
 //! - *a version before* (`MIGRATED_VERSIONS`): migrated in place, in one
 //!   transaction with the new version's number; what it held is all there.
-//! - *any other version* — an older one (a folder of a version that kept placeholders
-//!   is refused before that, which is not this decision), a newer daemon's — *no
-//!   version, not a database*: rebuilt. What a rebuild loses is counted before the file goes
-//!   ([`RebuildLoss`]): the pins (kept in the store alone), the activity log, the
-//!   conflicts on record, what was unsent and is not on disk, and the open upload
-//!   sessions. What is on disk is found again by the check at start.
-//!
-//! The upload sessions the old tables hold are not this module's to cancel: the folder's
-//! start cancels the ones it can read before the tables go
-//! (`sync_tasks::start_order::cancel_upload_sessions_of_old_store`), so that their empty
-//! files do not hold names in the cloud. Here they are only counted.
+//! - *any other version* — an older one, a newer daemon's — *no version, not a database*:
+//!   made anew, as a store that was lost is. What is on disk is found again by the check at
+//!   start.
 //!
 //! **The migration steps**, in one transaction:
 //!
 //! - version 35 adds the columns [`COLUMNS_OF_35`] of `items` and `request_records`, for
 //!   Google Drive: the duplicate number and the web link extension of a cloud name, and the
-//!   id a new item was asked to be made with, to a store of version 31, 32, 33 or 34. A
+//!   id a new item was asked to be made with, to a store of version 31, 33 or 34. A
 //!   store before 35 is OneDrive's: none of its rows has either, and its folded names
 //!   are folded by OneDrive's rule, which a store with no rule set has;
 //! - version 34 renames what said OneDrive for the cloud's side: the columns
 //!   ([`decide_column_name_of_34`](crate::schema::old_store::decide_column_name_of_34)),
 //!   the indexes of `items` that named it (made anew under today's names) and the keys of
 //!   `meta` of the change feed (`delta_link`, `listing_next_link`), in a store of version
-//!   31, 32 or 33;
+//!   31 or 33;
 //! - version 33 adds the columns `files_below`, `online_only_below` and `unsent_below` of
 //!   `items`, counted from the rows, and the triggers that keep them, to a store of version
-//!   31. Version 32, of development builds only, had the last two and triggers that kept
-//!   them: it gets the first. Every count is counted anew and the triggers are this
-//!   version's, for a store of 33 too.
+//!   31. Every count is counted anew and the triggers are this version's, for a store of 33
+//!   too.
 //!
 //! A store of any older version is rebuilt.
 //!
@@ -57,11 +48,8 @@
 // test: a_file_that_is_no_database_is_rebuilt
 // test: a_store_that_cannot_be_read_for_another_reason_is_left_alone
 // test: where_there_is_no_store_one_is_made
-// test: a_rebuild_counts_what_it_loses_before_the_file_goes
 // test: the_version_a_stores_file_says_is_read_without_changing_the_file
 // test: a_stores_file_that_cannot_be_opened_is_an_error_and_no_version
-// test: the_upload_sessions_of_a_store_of_an_older_version_are_listed_from_both_tables
-// test: no_upload_session_is_listed_where_none_is_to_cancel
 
 use std::path::Path;
 
@@ -72,7 +60,7 @@ use crate::item_store::{count_below_anew, counts_below_schema, COUNTS_BELOW_COLU
 use crate::{meta, TreeError};
 
 /// The versions before this build's: those a store is brought from in place ([`migrate`]).
-const MIGRATED_VERSIONS: [&str; 4] = ["31", "32", "33", "34"];
+const MIGRATED_VERSIONS: [&str; 3] = ["31", "33", "34"];
 
 /// The indexes of `items` whose names said `onedrive` before version 34, dropped by
 /// [`migrate`] and made anew under today's names (`schema::cloud_indexes`).
@@ -115,21 +103,6 @@ pub enum StoredVersion {
     NotADatabase,
 }
 
-/// What a rebuild loses, for the journal and for what the folder's start tells the user.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct RebuildLoss {
-    pub pins: u64,
-    pub activity_events: u64,
-    pub conflicts: u64,
-    /// Unsent changes the check at start cannot find again: removals, and moves of files
-    /// with nothing on disk. Counted in the table `outbox` of a store that has one, and in
-    /// the rows of `items`.
-    pub unsent_changes_not_on_disk: u64,
-    /// The upload sessions that were opened and not ended, in the old tables and in what
-    /// the steps remember.
-    pub open_upload_sessions: u64,
-}
-
 /// What `TreeStore::open` does with the store it found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OldStoreDecision {
@@ -142,8 +115,7 @@ pub enum OldStoreDecision {
     /// ([`migrate`]) and then used, with everything it held.
     Migrate,
     /// The file is removed and the store made empty; the folder's start then goes the way
-    /// of a store that was lost (`docs/design/mount.md` §7.4). What that loses is [`RebuildLoss`], counted
-    /// by `TreeStore::open_with_origin` before the file goes.
+    /// of a store that was lost (`docs/design/mount.md` §7.4).
     Rebuild,
 }
 
@@ -153,11 +125,9 @@ pub enum OldStoreDecision {
 pub enum StoreOrigin {
     /// It was there, of this build's version.
     Kept,
-    /// It was made empty: there was none (`loss` is `None`), or the one there was rebuilt,
-    /// with what that lost — `None` too where nothing could be counted in it, as in a
-    /// file that is no database. The check at start binds the marked entries, and the
-    /// first listing is a full one.
-    MadeEmpty { loss: Option<RebuildLoss> },
+    /// It was made empty: there was none, or the one there could not be used. The check at
+    /// start binds the marked entries, and the first listing is a full one.
+    MadeEmpty,
 }
 
 /// What to do with a store that says `stored` of itself. Pure: the cases are in the
@@ -231,10 +201,6 @@ fn is_no_database(error: &rusqlite::Error) -> bool {
     matches!(error, rusqlite::Error::SqliteFailure(failure, _) if matches!(failure.code, rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt))
 }
 
-fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
-    conn.query_row("SELECT count(*) FROM pragma_table_info(?1) WHERE name = ?2", [table, column], |row| row.get::<_, i64>(0)).map(|count| count > 0)
-}
-
 fn has_table(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
     conn.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", [table], |row| row.get::<_, i64>(0)).map(|count| count > 0)
 }
@@ -261,42 +227,6 @@ pub(super) fn read_stored_version(conn: &Connection) -> Result<StoredVersion, Tr
     }
 }
 
-/// What a rebuild of the store behind `conn` would lose, counted before the file goes.
-/// Called by `TreeStore::open_with_origin` when the decision is `Rebuild`, for
-/// [`StoreOrigin::MadeEmpty`]. A table the store does not have holds nothing; a store it
-/// cannot count in — no database, or tables of another shape — answers nothing.
-pub(super) fn count_rebuild_loss(conn: &Connection) -> Option<RebuildLoss> {
-    let count = |table: &str, rows: &str| -> rusqlite::Result<u64> {
-        if !has_table(conn, table)? {
-            return Ok(0);
-        }
-        conn.query_row(&format!("SELECT count(*) FROM {table} {rows}"), [], |row| row.get::<_, i64>(0)).map(|count| count.max(0) as u64)
-    };
-    let count_all = || -> rusqlite::Result<RebuildLoss> {
-        // A removal has nothing on disk; a move of what has no local object neither.
-        let unsent_in_outbox = count("outbox", "WHERE kind = 'delete' OR (kind = 'move' AND handle IS NULL)")?;
-        // The binding's column: `cloud_item_id` from version 34 on, `onedrive_item_id` before.
-        let binding = if has_column(conn, "items", "cloud_item_id")? { "cloud_item_id" } else { "onedrive_item_id" };
-        let unsent_in_items = count(
-            "items",
-            &format!(
-                "WHERE unsent_since IS NOT NULL AND {binding} IS NOT NULL
-                   AND (local_parent_id IS NULL
-                        OR (kind = 'file' AND content_presence != 'on-disk' AND synced_parent_id IS NOT NULL
-                            AND (local_parent_id IS NOT synced_parent_id OR local_name IS NOT synced_name)))"
-            ),
-        )?;
-        Ok(RebuildLoss {
-            pins: count("pins", "")?,
-            activity_events: count("activity", "")?,
-            conflicts: count("conflicts", "")?,
-            unsent_changes_not_on_disk: unsent_in_outbox + unsent_in_items,
-            open_upload_sessions: count("upload_sessions", "")? + count("step_memory", "WHERE session_address IS NOT NULL")?,
-        })
-    };
-    count_all().ok()
-}
-
 /// What the file at `path` says of itself, read through a connection opened read-only for
 /// the question and closed before the answer: the file is not changed. `NoStore` where
 /// there is no file. An error is one that is no finding — permission denied, the disk —
@@ -321,56 +251,11 @@ pub fn find_stored_version(path: &Path) -> Result<StoredVersion, TreeError> {
     }
 }
 
-/// The addresses of the upload sessions that the store at `path` holds, when it is a
-/// store of another version than this build's: the `url` of each row of its `upload_sessions`
-/// table and the `session_address` of each row of its `step_memory`, whichever of the
-/// two tables it has. Read through a connection opened read-only for the question and
-/// closed before the answer: the file is not changed, and no journal is left beside it.
-/// Empty for no file, for a store of this build's version (its sessions are gone on with, not
-/// cancelled), for a file that is no database and for tables of a shape that cannot be
-/// read: what cannot be read cannot be cancelled, and expires in the cloud.
-///
-/// Blocking. Called by the folder's start
-/// (`sync_tasks::start_order::cancel_upload_sessions_of_old_store`) BEFORE
-/// [`TreeStore::open_with_origin`](crate::TreeStore::open_with_origin) removes such a
-/// store, which only counts them (`docs/design/sync.md` §9.2, stage 0).
-pub fn list_old_store_upload_sessions(path: &Path) -> Result<Vec<String>, TreeError> {
-    use rusqlite::OpenFlags;
-    if !path.try_exists()? {
-        return Ok(Vec::new());
-    }
-    let conn = match Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX) {
-        Ok(conn) => conn,
-        Err(error) if is_no_database(&error) => return Ok(Vec::new()),
-        Err(error) => return Err(error.into()),
-    };
-    conn.busy_timeout(std::time::Duration::from_secs(5))?;
-    if decide_old_store(&read_stored_version(&conn)?) != OldStoreDecision::Rebuild {
-        return Ok(Vec::new());
-    }
-    let list = |table: &str, column: &str, rows: &str| -> rusqlite::Result<Vec<String>> {
-        if !has_table(&conn, table)? {
-            return Ok(Vec::new());
-        }
-        let mut statement = conn.prepare(&format!("SELECT {column} FROM {table} {rows}"))?;
-        let addresses = statement.query_map([], |row| row.get::<_, String>(0))?.collect();
-        addresses
-    };
-    let list_all = || -> rusqlite::Result<Vec<String>> {
-        let mut addresses = list("upload_sessions", "url", "WHERE url IS NOT NULL")?;
-        addresses.extend(list("step_memory", "session_address", "WHERE session_address IS NOT NULL")?);
-        Ok(addresses)
-    };
-    // Tables of a shape that cannot be read hold nothing that can be cancelled.
-    Ok(list_all().unwrap_or_default())
-}
-
 impl crate::TreeStore {
     /// Opens the store at `path` and says how it came to be: used as it is (also one of
     /// the version before, migrated in place first), made where there was none, or
-    /// rebuilt empty where the one there cannot be used
-    /// ([`decide_old_store`]), with what the rebuild lost counted before its file went.
-    /// Every other error — permission denied, disk I/O, a lock that outlasts the busy
+    /// made anew where the one there cannot be used ([`decide_old_store`]). Every other
+    /// error — permission denied, disk I/O, a lock that outlasts the busy
     /// timeout — is returned unchanged and nothing on disk is touched: a failure that
     /// passes is not corruption, and must never cost the user their store.
     ///
@@ -381,7 +266,7 @@ impl crate::TreeStore {
             std::fs::create_dir_all(dir)?;
         }
         if !path.try_exists()? {
-            return Ok((Self::open_file(path)?, StoreOrigin::MadeEmpty { loss: None }));
+            return Ok((Self::open_file(path)?, StoreOrigin::MadeEmpty));
         }
         // The file is there, so opening it makes none; nothing is written through this
         // connection, which is closed before the store is opened or its file removed.
@@ -395,7 +280,7 @@ impl crate::TreeStore {
             }
             OldStoreDecision::Make => {
                 drop(conn);
-                Ok((Self::open_file(path)?, StoreOrigin::MadeEmpty { loss: None }))
+                Ok((Self::open_file(path)?, StoreOrigin::MadeEmpty))
             }
             OldStoreDecision::Migrate => {
                 migrate(&conn, &stored)?;
@@ -404,9 +289,13 @@ impl crate::TreeStore {
                 Ok((Self::open_file(path)?, StoreOrigin::Kept))
             }
             OldStoreDecision::Rebuild => {
-                let loss = count_rebuild_loss(&conn);
                 drop(conn);
-                tracing::warn!("{} cannot be used ({stored:?}; this daemon knows version {SCHEMA_VERSION}); it is rebuilt from a full listing, and loses {loss:?}", path.display());
+                let why = match &stored {
+                    StoredVersion::Version(version) => format!("it is of version {version}, and this build reads {SCHEMA_VERSION}"),
+                    StoredVersion::NoVersion => "it says no version".to_owned(),
+                    StoredVersion::NotADatabase | StoredVersion::NoStore => "it is not a database, or is damaged".to_owned(),
+                };
+                tracing::warn!("{} cannot be used: {why}; it is made anew, and the folder is listed in full", path.display());
                 for suffix in ["", "-wal", "-shm"] {
                     match std::fs::remove_file(format!("{}{suffix}", path.display())) {
                         Ok(()) => {}
@@ -414,7 +303,7 @@ impl crate::TreeStore {
                         Err(error) => return Err(error.into()),
                     }
                 }
-                Ok((Self::open_file(path)?, StoreOrigin::MadeEmpty { loss }))
+                Ok((Self::open_file(path)?, StoreOrigin::MadeEmpty))
             }
         }
     }

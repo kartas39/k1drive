@@ -8,7 +8,7 @@ use konedrive_proxy::proxy_setting::ProxySetting;
 use crate::config::atomic::write_atomic;
 use crate::config::{
     check_label, AccountConfig, AccountId, AppRegistration, Config, ConfigTrouble, DriveId, Mode, OnBattery, Paths, RootConfig,
-    SecretStoreKind, SecretStoreSetting, CONFIG_VERSION,
+    SecretStoreKind, SecretStoreSetting,
 };
 
 /// Why a [`ConfigStore`] call changed nothing.
@@ -83,30 +83,15 @@ struct Inner {
     troubles: Vec<ConfigTrouble>,
 }
 
-/// What `config.toml` holds; `None` for a missing file. A file without `config_version`, or
-/// with version 1, is read as version 2: the keys version 2 does not know are ignored, and go
-/// at the next write.
+/// What `config.toml` holds; `None` for a missing file. A key this version does not know is
+/// ignored, and goes at the next write.
 fn read(file: &Path) -> Result<Option<Config>, String> {
     let text = match std::fs::read_to_string(file) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("{} cannot be read: {e}", file.display())),
     };
-    let unreadable = |e: toml::de::Error| format!("{} cannot be read: {}", file.display(), e.message());
-    let table: toml::Table = toml::from_str(&text).map_err(unreadable)?;
-    match table.get("config_version") {
-        None | Some(toml::Value::Integer(1 | 2)) => {
-            let mut config: Config = toml::from_str(&text).map_err(unreadable)?;
-            config.config_version = CONFIG_VERSION;
-            config.drop_konedrive_client_ids();
-            Ok(Some(config))
-        }
-        Some(toml::Value::Integer(n)) if *n > 2 => Err(format!(
-            "{} was written by a newer version of konedrive (configuration version {n})",
-            file.display()
-        )),
-        Some(other) => Err(format!("{} has a configuration version this konedrive does not know: {other}", file.display())),
-    }
+    toml::from_str(&text).map(Some).map_err(|e| format!("{} cannot be read: {}", file.display(), e.message()))
 }
 
 /// Writes `config` to `file` atomically.
@@ -236,11 +221,8 @@ impl ConfigStore {
     }
 
     /// `Accounts.SetPauseOnMetered`'s write: one setting for every account.
-    /// Keys of an account still left (a move whose write failed) are moved first, in the
-    /// same write, so that a later start's move cannot undo the user's choice.
     pub fn set_pause_on_metered(&self, on: bool) -> Result<(), ConfigError> {
         self.update(|config| {
-            config.take_old_hold_settings();
             config.pause_on_metered = Some(on);
             Ok(())
         })
@@ -249,7 +231,6 @@ impl ConfigStore {
     /// `Accounts.SetOnBattery`'s write: one setting for every account.
     pub fn set_on_battery(&self, choice: OnBattery) -> Result<(), ConfigError> {
         self.update(|config| {
-            config.take_old_hold_settings();
             config.on_battery = Some(choice.as_str().to_owned());
             Ok(())
         })

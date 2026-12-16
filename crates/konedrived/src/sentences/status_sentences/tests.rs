@@ -46,11 +46,6 @@ fn each_trouble_of_a_folder_names_the_folder_and_what_to_do() {
         (FolderTrouble::DriveNotKnown { path: path() }, "/home/u/OneDrive is not synced yet: sign in to this account first"),
         (FolderTrouble::StoreFailed { path: path(), detail: detail() }, "/home/u/OneDrive is not synced: disk I/O error"),
         (FolderTrouble::MountFailed { path: path(), detail: detail() }, "/home/u/OneDrive is not synced: disk I/O error"),
-        (
-            FolderTrouble::LegacyPlaceholders { path: path() },
-            "/home/u/OneDrive was set up by an older version of konedrive, which is no longer supported. Remove this \
-             account and add it again.",
-        ),
     ];
     for (trouble, sentence) in said {
         assert_eq!(trouble.said(CloudService::OneDrive).to_string(), sentence);

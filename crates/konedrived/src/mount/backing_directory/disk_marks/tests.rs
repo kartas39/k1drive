@@ -30,19 +30,15 @@ fn the_marks_of_a_file_say_what_it_is() {
     };
     let whole_copy = marks(Some("A"), Some(State::Hydrated));
     assert!(whole_copy.is_downloaded_copy_of("A") && !whole_copy.is_downloaded_copy_of("B"));
-    assert!(!whole_copy.is_legacy_placeholder());
     // Marked with the id alone: nothing says it is whole.
     let only_id = marks(Some("A"), None);
-    assert!(!only_id.is_downloaded_copy_of("A") && !only_id.is_legacy_placeholder());
-    let placeholder = marks(Some("A"), Some(State::OnlineOnly));
-    assert!(!placeholder.is_downloaded_copy_of("A") && placeholder.is_legacy_placeholder());
-    // A state and no id: an older konedrive's, and nobody's copy.
-    let state_alone = marks(None, Some(State::OnlineOnly));
-    assert!(state_alone.is_legacy_placeholder() && !state_alone.is_downloaded_copy_of("A"));
+    assert!(!only_id.is_downloaded_copy_of("A"));
+    let not_whole = marks(Some("A"), Some(State::OnlineOnly));
+    assert!(!not_whole.is_downloaded_copy_of("A"));
     let whole_without_id = marks(None, Some(State::Hydrated));
-    assert!(!whole_without_id.is_downloaded_copy_of("A") && !whole_without_id.is_legacy_placeholder());
+    assert!(!whole_without_id.is_downloaded_copy_of("A"));
     let unmarked = marks(None, None);
-    assert!(!unmarked.is_downloaded_copy_of("A") && !unmarked.is_legacy_placeholder());
+    assert!(!unmarked.is_downloaded_copy_of("A"));
     assert_eq!(DiskMarks::read(&dir.path().join("nothing-there")), unmarked);
 }
 

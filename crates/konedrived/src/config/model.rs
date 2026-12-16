@@ -1,4 +1,4 @@
-//! What `config.toml` holds (version 2), and the rules of what it may hold.
+//! What `config.toml` holds, and the rules of what it may hold.
 
 use std::path::PathBuf;
 
@@ -9,26 +9,13 @@ use serde::{Deserialize, Serialize};
 use crate::config::ids::{drive_or_none, drives};
 use crate::config::{AccountHold, AccountId, AppRegistration, DriveId};
 
-/// The version of `config.toml` this build reads and writes.
-pub const CONFIG_VERSION: u32 = 2;
-
 /// The label of an account added by a sign-in that found no email, or one that cannot be a
 /// label ([`signed_in_label`]).
 pub const FALLBACK_LABEL: &str = "Personal";
 
-/// `config.toml`, version 2.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// `config.toml`. A key this version does not know is ignored, and goes at the next write.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
-    /// [`CONFIG_VERSION`]; a file without it is read as this version, its keys this version does
-    /// not know ignored (`ConfigStore`).
-    #[serde(default)]
-    pub config_version: u32,
-    /// The top-level `client_id` of before, the Entra application every account signed in
-    /// with: read only to be moved to the accounts
-    /// ([`crate::config::migrate::move_client_id`]), and gone from the file once moved.
-    /// `Some("")` for the empty key every file of before holds, which goes too.
-    #[serde(default, rename = "client_id", skip_serializing_if = "Option::is_none")]
-    pub old_client_id: Option<String>,
     /// The drives the development build may hand a read-write token out for
     /// (`TokenExport.ReadWrite`; `docs/design/desktop.md` §2.5, `docs/design/writes.md` §8.1): the test accounts'. It decides
     /// nothing else — an account's mode is the user's choice, whatever its drive. Empty, the
@@ -175,24 +162,6 @@ impl Config {
     }
 }
 
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            config_version: CONFIG_VERSION,
-            old_client_id: None,
-            write_test_drive_ids: Vec::new(),
-            pause_on_metered: None,
-            on_battery: None,
-            proxy: None,
-            proxy_address: None,
-            proxy_user_name: None,
-            secret_store: SecretStoreSetting::default(),
-            accounts: Vec::new(),
-            transfers: None,
-        }
-    }
-}
-
 /// One account, `[[accounts]]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountConfig {
@@ -254,15 +223,6 @@ pub struct AccountConfig {
     /// before the wish was kept: both read as none.
     #[serde(default, skip_serializing_if = "is_false")]
     pub read_only_wanted: bool,
-    /// `pause_on_metered` as an account had it before it became one setting for the whole
-    /// app: read only to be moved to [`Config::pause_on_metered`]
-    /// ([`crate::config::migrate::move_hold_settings`]), and gone from the file once moved.
-    #[serde(default, rename = "pause_on_metered", skip_serializing_if = "Option::is_none")]
-    pub(crate) old_pause_on_metered: Option<bool>,
-    /// `on_battery` as an account had it before issue #95; see
-    /// [`old_pause_on_metered`](Self::old_pause_on_metered).
-    #[serde(default, rename = "on_battery", skip_serializing_if = "Option::is_none")]
-    pub(crate) old_on_battery: Option<String>,
 }
 
 impl AccountConfig {
@@ -285,8 +245,6 @@ impl AccountConfig {
             paused_until: None,
             free_space_reserve_gb: None,
             read_only_wanted: false,
-            old_pause_on_metered: None,
-            old_on_battery: None,
         }
     }
 
@@ -367,15 +325,6 @@ impl OnBattery {
                 tracing::warn!("on_battery = {text:?} in config.toml is not sync, power-saver or pause; using power-saver");
                 Self::default()
             }),
-        }
-    }
-
-    /// How strict the choice is: `pause` over `power-saver` over `sync`.
-    pub(crate) fn strictness(self) -> u8 {
-        match self {
-            Self::Sync => 0,
-            Self::PowerSaver => 1,
-            Self::Pause => 2,
         }
     }
 
@@ -595,76 +544,9 @@ pub fn signed_in_label(config: &Config, id: &AccountId, email: Option<&str>) -> 
 }
 
 impl Config {
-    /// The accounts' `pause_on_metered` and `on_battery` of before, folded into
-    /// the global keys and taken out of the accounts. The strictest value wins, over every
-    /// account and a global key already there — an account without the key counting as its
-    /// default: `on_battery` takes `pause` over `power-saver` over `sync` (a value it does not
-    /// know reads `power-saver`); `pause_on_metered` is off only when every account says off.
-    /// `None`, changing nothing, when no account has either key.
-    pub fn take_old_hold_settings(&mut self) -> Option<HoldSettings> {
-        if !self.accounts.iter().any(|a| a.old_pause_on_metered.is_some() || a.old_on_battery.is_some()) {
-            return None;
-        }
-        let pause_on_metered =
-            self.accounts.iter().map(|a| a.old_pause_on_metered.unwrap_or(true)).chain(self.pause_on_metered).any(|on| on);
-        let on_battery = self
-            .accounts
-            .iter()
-            .map(|a| a.old_on_battery.as_deref())
-            .chain(self.on_battery.as_deref().map(Some))
-            .map(OnBattery::read)
-            .max_by_key(|choice| choice.strictness())
-            .unwrap_or_default();
-        for account in &mut self.accounts {
-            account.old_pause_on_metered = None;
-            account.old_on_battery = None;
-        }
-        self.pause_on_metered = Some(pause_on_metered);
-        self.on_battery = Some(on_battery.as_str().to_owned());
-        Some(HoldSettings { pause_on_metered, on_battery })
-    }
-
-    /// The top-level `client_id` of before given to every account without a client ID of
-    /// its own, with no tenant — every sign-in so far went to `common` — and taken out of the
-    /// file. The key, as it was; `None`, changing nothing, when there is none. A key that is
-    /// konedrive's own registration, empty or
-    /// [`DEFAULT_CLIENT_ID`](crate::config::DEFAULT_CLIENT_ID) written out, goes and gives
-    /// nothing.
-    pub fn take_old_client_id(&mut self) -> Option<String> {
-        let key = self.old_client_id.take()?;
-        let id = AppRegistration::read(&key, "").own_client_id().to_owned();
-        if !id.is_empty() {
-            // A Google Drive account never signed in with it: Microsoft's alone did.
-            let onedrive = |a: &&mut AccountConfig| a.service == crate::cloud_service::CloudService::OneDrive;
-            for account in self.accounts.iter_mut().filter(onedrive).filter(|a| a.client_id.trim().is_empty()) {
-                account.client_id = id.clone();
-                account.tenant.clear();
-            }
-        }
-        Some(key)
-    }
-
-    /// An account's `client_id` that is konedrive's own registration,
-    /// [`DEFAULT_CLIENT_ID`](crate::config::DEFAULT_CLIENT_ID) written out at `common`, is
-    /// taken out with its tenant, so that the next write of the file leaves both out: as read,
-    /// the account is on konedrive's registration either way.
-    pub(crate) fn drop_konedrive_client_ids(&mut self) {
-        for account in &mut self.accounts {
-            if !account.client_id.is_empty() && account.app_registration() == AppRegistration::KOneDrive {
-                account.client_id.clear();
-                account.tenant.clear();
-            }
-        }
-    }
-
-    /// The app registration account `id` signs in with: its own, else the top-level
-    /// `client_id` not moved yet ([`take_old_client_id`](Self::take_old_client_id)), else
-    /// konedrive's.
+    /// The app registration account `id` signs in with: its own, else konedrive's.
     pub fn app_registration(&self, id: &AccountId) -> AppRegistration {
-        match self.account(id).map(AccountConfig::app_registration) {
-            Some(own @ AppRegistration::Own { .. }) => own,
-            _ => AppRegistration::read(self.old_client_id.as_deref().unwrap_or_default(), ""),
-        }
+        self.account(id).map(AccountConfig::app_registration).unwrap_or_default()
     }
 
     pub fn account(&self, id: &AccountId) -> Option<&AccountConfig> {

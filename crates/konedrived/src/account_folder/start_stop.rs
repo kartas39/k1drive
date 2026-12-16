@@ -4,8 +4,6 @@
 use crate::cloud_service::ForService;
 use std::sync::Arc;
 
-use konedrive_tree::StoreOrigin;
-
 use crate::account_folder::folder::{Down, Is, Standing, Stopped, Sync, SyncChange, TakeDownTry, Why};
 use crate::account_folder::mode::decide_account_holds;
 use crate::account_folder::pause::decide_paused_until;
@@ -103,10 +101,6 @@ impl SyncService {
         let started = match self.sync_change.run(start, self.adopt_left_sync_change()).await {
             Some(SyncChange::Started(started)) => started,
             Some(SyncChange::Refused(refused)) => {
-                // The store was made anew before the start was refused: the next start finds it so, and says nothing.
-                if let Some(loss) = &refused.rebuild_loss {
-                    self.tell_rebuild_loss(&root.path, loss).await;
-                }
                 if let Some(record) = stopped.folder_mut().record_mut() {
                     record.kept.parts = refused.kept;
                 }
@@ -118,9 +112,6 @@ impl SyncService {
                 return self.refuse_start(stopped, StartRefusal::Mount(why), &root);
             }
         };
-        if let StoreOrigin::MadeEmpty { loss: Some(loss) } = &started.store_origin {
-            self.tell_rebuild_loss(&root.path, loss).await;
-        }
         let mount = Arc::clone(&started.mount);
         // The pause as it is now, set again: one that began or ended while the start ran reached no sync.
         started.tasks.sending_holds().set_paused(decide_paused_until(self.running.stop()));
@@ -140,43 +131,6 @@ impl SyncService {
         self.show_pins(&mount).await;
         // `Paused` as the account has it, and a timer for a pause that ends.
         self.show_pause();
-    }
-
-    /// Tells the user, once, what a start whose store was made anew lost with the old one:
-    /// in the journal, and as an event of the activity log (`make_rebuild_loss_event`:
-    /// `ActivityLog.Added` and `Recent`, so the window's activity list and
-    /// `konedrivectl sync activity`). Nothing when nothing the user misses was lost. An
-    /// event recorded while the log has no store (the start was refused) is kept in
-    /// memory and written when a store is attached.
-    async fn tell_rebuild_loss(&self, folder: &std::path::Path, loss: &konedrive_tree::RebuildLoss) {
-        let Some(event) = Self::make_rebuild_loss_event(folder, loss) else { return };
-        tracing::warn!("{}: {}", folder.display(), event.detail);
-        self.report.activity.record(vec![event]).await;
-    }
-
-    /// The event of the activity log for a store made anew that lost something
-    /// (`ActivityKind::StoreRebuilt`): the folder's path, and what was lost as its detail
-    /// ([`describe_rebuild_loss`](Self::describe_rebuild_loss)); `None` when nothing the
-    /// user misses was lost.
-    fn make_rebuild_loss_event(folder: &std::path::Path, loss: &konedrive_tree::RebuildLoss) -> Option<crate::status::activity::Event> {
-        let said = Self::describe_rebuild_loss(loss)?;
-        Some(crate::status::activity::event(konedrive_tree::ActivityKind::StoreRebuilt, folder.display().to_string(), said))
-    }
-
-    /// What the user is told once after a start whose store was rebuilt and lost
-    /// something (`RebuildLoss`: pins, unsent changes that are not on disk, open upload
-    /// sessions): `None` when nothing was lost. Pure.
-    fn describe_rebuild_loss(loss: &konedrive_tree::RebuildLoss) -> Option<String> {
-        let lost: Vec<String> = [
-            (loss.pins, "pin(s)"),
-            (loss.unsent_changes_not_on_disk, "change(s) that were not uploaded and are not on disk"),
-            (loss.open_upload_sessions, "upload(s) that were under way"),
-        ]
-        .into_iter()
-        .filter(|(count, _)| *count > 0)
-        .map(|(count, what)| format!("{count} {what}"))
-        .collect();
-        (!lost.is_empty()).then(|| format!("The database of this folder was of an older version and was rebuilt; lost with it: {}", lost.join(", ")))
     }
 
     /// A start of the folder at `root` was refused: why its sync does not run, written into the state
@@ -320,13 +274,10 @@ impl SyncService {
 ///   the time of the next try.
 /// - `StartRefusal::DriveNotKnown` is `Why::DriveNotKnown`, which the watcher of the account
 ///   starts again.
-/// - `StartRefusal::LegacyPlaceholders` is `Why::CannotStart` with the sentence that tells
-///   the user what to do: the account is removed and added again.
 /// - Any other refusal is `Why::CannotStart`, with the sentence.
 // test: a_refused_try_after_a_take_down_keeps_the_cause_and_counts_the_try
 // test: a_refused_refresh_of_a_taken_down_folder_leaves_its_count_and_its_next_try
 // test: a_start_refused_for_no_drive_waits_for_the_account
-// test: a_folder_of_an_older_konedrive_says_to_remove_the_account_and_add_it_again
 fn decide_refused_sync(before: &Sync, take_down_try: Option<TakeDownTry>, refusal: &StartRefusal, folder: &std::path::Path, now: i64) -> Why {
     if let Sync::Stopped(Why::TakenDown { cause, attempt, next_try_at }) = before {
         return match take_down_try {
@@ -341,7 +292,6 @@ fn decide_refused_sync(before: &Sync, take_down_try: Option<TakeDownTry>, refusa
         StartRefusal::DriveNotKnown => Why::DriveNotKnown(FolderTrouble::DriveNotKnown { path: folder.to_owned() }),
         StartRefusal::Store(why) => Why::CannotStart(FolderTrouble::StoreFailed { path: folder.to_owned(), detail: why.clone() }),
         StartRefusal::Mount(why) => Why::CannotStart(FolderTrouble::MountFailed { path: folder.to_owned(), detail: why.clone() }),
-        StartRefusal::LegacyPlaceholders => Why::CannotStart(FolderTrouble::LegacyPlaceholders { path: folder.to_owned() }),
     }
 }
 

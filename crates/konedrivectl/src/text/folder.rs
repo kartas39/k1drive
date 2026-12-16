@@ -213,8 +213,7 @@ pub const DISMISSED: &str = "Dismissed. The file was left where it is.";
 pub const PINS_LEFT: &str = "Files kept on this device (`konedrivectl sync pin`) were left as they are.";
 
 /// What `sync activity` says in the place of the detail for a kind whose events need a
-/// sentence, from the event's detail; `None` for every other kind. (`store-rebuilt` carries
-/// its sentence as its detail: what was lost with the old records.) A name taken in the
+/// sentence, from the event's detail; `None` for every other kind. A name taken in the
 /// cloud carries the reason of the item that holds it, as `Skipped()` says it. `service` is
 /// the account's.
 fn activity_kind_sentence(kind: &str, detail: &str, service: CloudService) -> Option<String> {

@@ -25,10 +25,10 @@ const ACCOUNT: &str = "3f9a1c0e5b7d";
 
 /// `config.toml` with a manual proxy that asks for a login.
 const WITH_PROXY: &str =
-    "config_version = 2\nproxy = \"manual\"\nproxy_address = \"http://proxy.example:3128\"\nproxy_user_name = \"ann\"\n";
+    "proxy = \"manual\"\nproxy_address = \"http://proxy.example:3128\"\nproxy_user_name = \"ann\"\n";
 
 /// `config.toml` with one account, its secrets in files.
-const WITH_ACCOUNT: &str = "config_version = 2\nsecret_store = \"files\"\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\n";
+const WITH_ACCOUNT: &str = "secret_store = \"files\"\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\n";
 
 /// The manual proxy's password, as the stores keep it.
 fn proxy_password() -> SecretId {
@@ -179,7 +179,7 @@ async fn a_switch_clears_the_store_it_goes_to_first() {
 /// Nothing changes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_switch_to_a_secret_service_that_does_not_answer_is_refused() {
-    for (config, store) in [("config_version = 2\nsecret_store = \"files\"\n", "files"), (WITH_ACCOUNT, "files"), ("config_version = 2\nsecret_store = \"file\"\n", "file")] {
+    for (config, store) in [("secret_store = \"files\"\n", "files"), (WITH_ACCOUNT, "files"), ("secret_store = \"file\"\n", "file")] {
         let d = Daemon::start(Some(config), Arc::new(Unavailable), Arc::new(SecretMemoryStore::default())).await;
 
         let refused = d.manager.set_secret_store("secret-service").await.unwrap_err();

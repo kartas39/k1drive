@@ -444,7 +444,6 @@ stop the tasks.
 
 `start_order::start_folder_sync` runs as its own task and is never cut:
 
-0. Cancel the upload sessions of an old database before it is removed.
 1. Open, make or rebuild the database.
 2. Decide the drive for the start-up check.
 3. Build the mount, which runs the start-up check, and serve it ([mount.md](mount.md) §7).

@@ -33,7 +33,7 @@ fn slot(id: &str) -> SecretId {
 
 /// `config.toml` in `dir` with the accounts `accounts`, as `(id, extra line)`.
 fn write_config(dir: &Path, accounts: &[(&str, &str)]) {
-    let mut text = String::from("config_version = 2\n");
+    let mut text = String::new();
     for (index, (id, extra)) in accounts.iter().enumerate() {
         text.push_str(&format!("\n[[accounts]]\nid = \"{id}\"\nlabel = \"Account {index}\"\n{extra}\n"));
     }

@@ -85,10 +85,6 @@ impl fmt::Display for ConfigTrouble {
                 write!(f, "the account {label:?} is not loaded: its id repeats an earlier account's")
             }
             ConfigTrouble::AccountNotBuilt { label, detail } => write!(f, "the account {label:?} cannot be loaded: {detail}"),
-            ConfigTrouble::HoldSettingsNotMoved { detail } => {
-                write!(f, "moving the accounts' pause_on_metered and on_battery failed: {detail}")
-            }
-            ConfigTrouble::ClientIdNotMoved { detail } => write!(f, "moving the client_id of config.toml to its accounts failed: {detail}"),
             ConfigTrouble::UnknownSecretStore { value } => write!(
                 f,
                 "secret_store = {value:?} in config.toml is not known: choose the store your sign-ins are in: konedrivectl settings \

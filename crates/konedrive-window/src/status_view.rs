@@ -297,7 +297,6 @@ pub fn what(kind: &str, service: CloudService) -> String {
         "moved" => format!("Moved in {name}"),
         "first-sync-began" => "First sync started".to_owned(),
         "first-sync-ended" => "First sync finished".to_owned(),
-        "store-rebuilt" => "KOneDrive's records of this folder were made anew".to_owned(),
         "not-removed-here" => "Cannot be removed here".to_owned(),
         "name-taken-in-onedrive" => format!("Name taken in {name}"),
         "conflict" => "Changed on both sides: both versions kept".to_owned(),
@@ -340,7 +339,7 @@ pub fn detail_text(event: &Event, service: CloudService) -> String {
 pub fn event_icon(kind: &str) -> &'static str {
     match kind {
         "conflict" => "document_copy",
-        "failed" | "upload-failed" | "not-removed-here" | "name-taken-in-onedrive" | "store-rebuilt" => "warning",
+        "failed" | "upload-failed" | "not-removed-here" | "name-taken-in-onedrive" => "warning",
         "uploaded" | "cloud-moved" => "arrow_upload",
         "cloud-deleted" | "not-uploaded" | "removed" => "delete",
         "restored" => "arrow_undo",

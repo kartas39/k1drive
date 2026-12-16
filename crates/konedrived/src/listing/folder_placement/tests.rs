@@ -20,11 +20,11 @@ fn placement_of(change: CloudChange) -> Placement {
 fn the_folders_reasons_are_added_to_the_services_own() {
     let cases = [
         (state("1", &"я".repeat(128), Placement::Placed), Placement::Skipped(SkipReason::NameTooLong)),
-        (state("2", ".konedrive-holding", Placement::Placed), Placement::Skipped(SkipReason::ReservedName)),
+        (state("2", ".konedrive-new-1", Placement::Placed), Placement::Skipped(SkipReason::ReservedName)),
         (state("3", "..", Placement::Placed), Placement::Skipped(SkipReason::Unsupported)),
         (state("4", "a.txt", Placement::Placed), Placement::Placed),
         (state("5", "a.txt", Placement::Skipped(SkipReason::Shared)), Placement::Skipped(SkipReason::Shared)),
-        (state("6", ".konedrive-holding", Placement::Skipped(SkipReason::OneNote)), Placement::Skipped(SkipReason::OneNote)),
+        (state("6", ".konedrive-new-1", Placement::Skipped(SkipReason::OneNote)), Placement::Skipped(SkipReason::OneNote)),
     ];
     for (state, placement) in cases {
         let id = state.item.item_id.clone();

@@ -36,11 +36,6 @@ pub enum ConfigTrouble {
     AccountNotLoaded { label: String, hold: Option<AccountHold> },
     /// An account could not be built.
     AccountNotBuilt { label: String, detail: String },
-    /// The accounts' `pause_on_metered` and `on_battery` could not be moved to the one
-    /// setting every account shares.
-    HoldSettingsNotMoved { detail: String },
-    /// The top-level `client_id` could not be moved to the accounts.
-    ClientIdNotMoved { detail: String },
     /// `secret_store` is a value this version does not know: no secret is read, nothing is
     /// deleted, until `Accounts.SetSecretStore` names a store (`docs/design/accounts.md` §9).
     UnknownSecretStore { value: String },

@@ -101,7 +101,7 @@ fn a_signed_in_account_is_labelled_by_its_email() {
 /// `[transfers] max`: 64 when missing, clamped into 1–256.
 #[test]
 fn the_transfer_ceiling_is_read_and_clamped() {
-    let read = |text: &str| toml::from_str::<Config>(&format!("config_version = 2\n{text}")).unwrap().transfer_ceiling();
+    let read = |text: &str| toml::from_str::<Config>(text).unwrap().transfer_ceiling();
     assert_eq!(read(""), konedrive_cloud::transfer_pool::DEFAULT_CEILING);
     assert_eq!(read("[transfers]\nmax = 20"), 20);
     assert_eq!(read("[transfers]\nmax = 0"), 1);
@@ -111,7 +111,7 @@ fn the_transfer_ceiling_is_read_and_clamped() {
 /// `[transfers] large`: 4 when missing, clamped into 1…`max`.
 #[test]
 fn the_large_file_limit_is_read_and_clamped() {
-    let read = |text: &str| toml::from_str::<Config>(&format!("config_version = 2\n{text}")).unwrap().transfer_large();
+    let read = |text: &str| toml::from_str::<Config>(text).unwrap().transfer_large();
     assert_eq!(read(""), 4);
     assert_eq!(read("[transfers]\nlarge = 2"), 2);
     assert_eq!(read("[transfers]\nlarge = 0"), 1);
@@ -139,8 +139,8 @@ async fn the_hold_settings_are_global_keys() {
     assert!(top.contains("pause_on_metered = false") && top.contains("on_battery = \"pause\""), "{text}");
     let on_disk: Config = toml::from_str(&text).unwrap();
     assert_eq!((on_disk.pauses_on_metered(), on_disk.on_battery()), (false, OnBattery::Pause));
-    let account = on_disk.account(&id).unwrap();
-    assert_eq!((account.old_pause_on_metered, account.old_on_battery.clone()), (None, None));
+    let section = text.split("[[accounts]]").nth(1).unwrap();
+    assert!(on_disk.account(&id).is_some() && !section.contains("pause_on_metered") && !section.contains("on_battery"), "{text}");
 
     std::fs::write(&paths.config_file, text.replace("\"pause\"", "\"whenever\"")).unwrap();
     assert_eq!(store.current().unwrap().on_battery(), OnBattery::PowerSaver, "an unknown value falls back");
@@ -199,8 +199,7 @@ async fn the_proxy_is_a_choice_and_an_address_kept() {
 async fn colliding_accounts_are_held_and_the_file_is_not_rewritten() {
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths::in_dir(dir.path());
-    let text = r#"config_version = 2
-client_id = ""
+    let text = r#"client_id = ""
 
 [[accounts]]
 id = "3f9a1c0e5b7d"
@@ -300,8 +299,7 @@ async fn an_unknown_mode_loads_as_read_only() {
     let paths = Paths::in_dir(dir.path());
     std::fs::write(
         &paths.config_file,
-        "config_version = 2\n\
-         [[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\nmode = \"read-write-all\"\n\
+        "[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\nmode = \"read-write-all\"\n\
          [[accounts]]\nid = \"8c21d07a44e1\"\nlabel = \"Test\"\nmode = \"read-write\"\n",
     )
     .unwrap();
@@ -369,7 +367,7 @@ async fn the_list_refuses_the_read_write_token_export_and_nothing_else() {
 
     std::fs::write(store.file(), &empty).unwrap();
     assert!(!export_allowed(&store, &test), "the drive taken off the list by hand");
-    std::fs::write(store.file(), "config_version = 2\nthis is not [toml\n").unwrap();
+    std::fs::write(store.file(), "this is not [toml\n").unwrap();
     assert_eq!(store.write_standing(&real), None, "an unreadable file fails closed");
     assert!(!export_allowed(&store, &test));
 }
@@ -382,7 +380,7 @@ async fn a_malformed_write_list_lets_nothing_through() {
     let paths = Paths::in_dir(dir.path());
     std::fs::write(
         &paths.config_file,
-        "config_version = 2\nwrite_test_drive_ids = \"D1\"\n\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Test\"\nmode = \"read-write\"\ndrive_id = \"D1\"\n",
+        "write_test_drive_ids = \"D1\"\n\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Test\"\nmode = \"read-write\"\ndrive_id = \"D1\"\n",
     )
     .unwrap();
     let store = open(&paths);
@@ -464,22 +462,18 @@ async fn every_write_starts_from_the_file_and_never_overwrites_what_it_cannot_re
     assert_eq!(store.record_drive(&nobody, &drive("D9")), Err(ConfigError::NoAccount(nobody.clone())));
     assert_eq!(std::fs::read_to_string(&paths.config_file).unwrap(), before, "nothing written");
 
-    std::fs::write(&paths.config_file, "config_version = 2\nthis is not [toml\n").unwrap();
+    std::fs::write(&paths.config_file, "this is not [toml\n").unwrap();
     assert!(matches!(store.set_label(&id, "Work"), Err(ConfigError::Unreadable(_))));
-    std::fs::write(&paths.config_file, "config_version = 3\n").unwrap();
+    std::fs::write(&paths.config_file, "pause_on_metered = 5\n").unwrap();
     assert!(matches!(store.remove_account(&id), Err(ConfigError::Unreadable(_))));
-    assert_eq!(std::fs::read_to_string(&paths.config_file).unwrap(), "config_version = 3\n");
+    assert_eq!(std::fs::read_to_string(&paths.config_file).unwrap(), "pause_on_metered = 5\n");
 }
 
-/// `docs/design/accounts.md` §3.2, step 2: a file that cannot be read — or that a newer version wrote — loads no
-/// account, is not written, and `LastError` names it.
+/// `docs/design/accounts.md` §3.2, step 2: a file that cannot be read loads no account, is not
+/// written, and `LastError` names it.
 #[tokio::test]
-async fn an_unreadable_or_newer_file_poisons_the_store() {
-    for text in [
-        "sync_root = \"/home/u/OneDrive\"\nthis is not [toml\n",
-        "pause_on_metered = 5\n",
-        "config_version = 3\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\n",
-    ] {
+async fn an_unreadable_file_poisons_the_store() {
+    for text in ["sync_root = \"/home/u/OneDrive\"\nthis is not [toml\n", "pause_on_metered = 5\n"] {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::in_dir(dir.path());
         std::fs::write(&paths.config_file, text).unwrap();
@@ -492,80 +486,14 @@ async fn an_unreadable_or_newer_file_poisons_the_store() {
     }
 }
 
-/// The app registration an account signs in with: its own, else the top-level key not moved
-/// yet, else konedrive's.
+/// The app registration an account signs in with: its own, else konedrive's.
 #[test]
-fn an_account_signs_in_with_its_own_registration_else_the_key_not_moved_else_konedrives() {
+fn an_account_signs_in_with_its_own_registration_else_konedrives() {
     let mut config = Config { accounts: vec![account("3f9a1c0e5b7d", "Own"), account("8c21d07a44e1", "Other")], ..Config::default() };
     let (own, other) = (id("3f9a1c0e5b7d"), id("8c21d07a44e1"));
     config.account_mut(&own).unwrap().set_app_registration(&AppRegistration::Own { client_id: CLIENT.into(), tenant: Tenant::Named("consumers".into()) });
     assert_eq!(config.app_registration(&own), AppRegistration::Own { client_id: CLIENT.into(), tenant: Tenant::Named("consumers".into()) });
     assert_eq!(config.app_registration(&other), AppRegistration::KOneDrive);
-    config.old_client_id = Some(String::new());
-    assert_eq!(config.app_registration(&other), AppRegistration::KOneDrive, "the empty key is konedrive's");
-    config.old_client_id = Some("11111111-2222-3333-4444-555555555555".into());
-    assert_eq!(
-        config.app_registration(&other),
-        AppRegistration::Own { client_id: "11111111-2222-3333-4444-555555555555".into(), tenant: Tenant::Common }
-    );
-    assert_eq!(config.app_registration(&own).own_client_id(), CLIENT, "an account's own comes first");
-}
-
-/// Taking the key: none changes nothing; an empty one, or konedrive's own client ID, goes and
-/// gives nothing; one with no account goes; one with accounts goes to every account without its own, with no tenant.
-#[test]
-fn the_old_client_id_is_taken_by_every_account_without_its_own() {
-    const OLD: &str = "11111111-2222-3333-4444-555555555555";
-    let fresh = || Config { accounts: vec![account("3f9a1c0e5b7d", "A"), account("8c21d07a44e1", "B")], ..Config::default() };
-    let mut none = fresh();
-    assert_eq!(none.take_old_client_id(), None);
-    assert_eq!(none, fresh());
-
-    let mut empty = Config { old_client_id: Some(String::new()), ..fresh() };
-    assert_eq!(empty.take_old_client_id(), Some(String::new()));
-    assert_eq!(empty, fresh());
-
-    let mut konedrives = Config { old_client_id: Some(DEFAULT_CLIENT_ID.into()), ..fresh() };
-    assert_eq!(konedrives.take_old_client_id(), Some(DEFAULT_CLIENT_ID.into()));
-    assert_eq!(konedrives, fresh(), "konedrive's own client ID goes and gives nothing");
-
-    let mut alone = Config { old_client_id: Some(OLD.into()), ..Config::default() };
-    assert_eq!(alone.take_old_client_id(), Some(OLD.into()));
-    assert_eq!(alone, Config::default());
-
-    let mut both = Config { old_client_id: Some(OLD.into()), ..fresh() };
-    both.account_mut(&id("3f9a1c0e5b7d")).unwrap().tenant = "organizations".into();
-    both.account_mut(&id("8c21d07a44e1")).unwrap().set_app_registration(&AppRegistration::Own { client_id: CLIENT.into(), tenant: Tenant::Common });
-    assert_eq!(both.take_old_client_id(), Some(OLD.into()));
-    assert_eq!(both.old_client_id, None);
-    let taken: Vec<(&str, &str)> = both.accounts.iter().map(|a| (a.client_id.as_str(), a.tenant.as_str())).collect();
-    assert_eq!(taken, [(OLD, ""), (CLIENT, "")]);
-}
-
-/// An account entry holding konedrive's own client ID at `common` is on konedrive's
-/// registration, and loses the key with its tenant at the next write; at another tenant it is
-/// a registration of the user's choice and stays.
-#[tokio::test]
-async fn an_account_entry_with_konedrives_client_id_loses_it_at_the_next_write() {
-    let dir = tempfile::tempdir().unwrap();
-    let paths = Paths::in_dir(dir.path());
-    let text = format!(
-        "config_version = 2\n\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"A\"\nclient_id = \"{DEFAULT_CLIENT_ID}\"\ntenant = \"common\"\n\n\
-         [[accounts]]\nid = \"8c21d07a44e1\"\nlabel = \"B\"\nclient_id = \"{DEFAULT_CLIENT_ID}\"\ntenant = \"consumers\"\n"
-    );
-    std::fs::write(&paths.config_file, &text).unwrap();
-    let store = open(&paths);
-    let (a, b) = (id("3f9a1c0e5b7d"), id("8c21d07a44e1"));
-    let at_consumers = AppRegistration::Own { client_id: DEFAULT_CLIENT_ID.into(), tenant: Tenant::Named("consumers".into()) };
-    assert_eq!((store.app_registration(&a), store.app_registration(&b)), (AppRegistration::KOneDrive, at_consumers.clone()));
-    assert_eq!(std::fs::read_to_string(&paths.config_file).unwrap(), text, "read, and not written for it");
-
-    store.set_label(&b, "C").unwrap();
-    let written = std::fs::read_to_string(&paths.config_file).unwrap();
-    let on_disk: Config = toml::from_str(&written).unwrap();
-    let keys: Vec<(&str, &str)> = on_disk.accounts.iter().map(|a| (a.client_id.as_str(), a.tenant.as_str())).collect();
-    assert_eq!(keys, [("", ""), (DEFAULT_CLIENT_ID, "consumers")], "{written}");
-    assert_eq!(on_disk.accounts[1].app_registration(), at_consumers);
 }
 
 /// An account on konedrive's registration writes neither key; one on its own writes both, and
@@ -587,20 +515,20 @@ fn the_registration_keys_are_written_only_for_an_own_registration() {
     assert_eq!(config, Config { accounts: vec![account("3f9a1c0e5b7d", "A")], ..Config::default() });
 }
 
-/// A file without `config_version`, or of version 1, is read as version 2: its keys version 2
-/// does not know are ignored, it has no accounts, and the next write leaves them out.
+/// A key this version does not know, such as the `config_version` that releases before 0.4.0
+/// wrote, is ignored: the file is read with its accounts, and the next write leaves the key out.
 #[test]
-fn a_file_without_a_version_is_read_as_version_2() {
-    for text in ["sync_root = \"/home/u/OneDrive\"\nsync_root_source = \"onedrive\"\n", "config_version = 1\nsync_root = \"/home/u/OneDrive\"\n"] {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::in_dir(dir.path());
-        std::fs::write(&paths.config_file, text).unwrap();
-        let store = open(&paths);
-        assert!(!store.is_poisoned(), "{}", store.last_error());
-        assert!(store.snapshot().accounts.is_empty());
-        store.set_pause_on_metered(false).unwrap();
-        assert_eq!(std::fs::read_to_string(&paths.config_file).unwrap(), "config_version = 2\npause_on_metered = false\n", "{text:?}");
-    }
+fn a_key_this_version_does_not_know_is_read_past_and_goes_at_the_next_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::in_dir(dir.path());
+    std::fs::write(&paths.config_file, "config_version = 2\n\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\n").unwrap();
+    let store = open(&paths);
+    assert!(!store.is_poisoned(), "{}", store.last_error());
+    assert_eq!(store.snapshot().accounts.iter().map(|a| a.label.as_str()).collect::<Vec<_>>(), ["Personal"]);
+    store.set_pause_on_metered(false).unwrap();
+    let written = std::fs::read_to_string(&paths.config_file).unwrap();
+    assert!(!written.contains("config_version"), "{written}");
+    assert_eq!(toml::from_str::<Config>(&written).unwrap().accounts.len(), 1, "{written}");
 }
 
 /// `secret_store`: absent, the Secret Service, which is never written; `files`, kept; a value
@@ -610,10 +538,10 @@ fn a_file_without_a_version_is_read_as_version_2() {
 fn the_secret_store_is_a_store_this_version_knows_or_the_value_as_it_is() {
     let unknown = SecretStoreSetting::Unknown("keyring".to_owned());
     for (text, setting, written_as) in [
-        ("config_version = 2\n", SecretStoreSetting::Known(SecretStoreKind::SecretService), None),
-        ("config_version = 2\nsecret_store = \"files\"\n", SecretStoreSetting::Known(SecretStoreKind::Files), Some("secret_store = \"files\"")),
-        ("config_version = 2\nsecret_store = \"secret-service\"\n", SecretStoreSetting::Known(SecretStoreKind::SecretService), None),
-        ("config_version = 2\nsecret_store = \"keyring\"\n", unknown.clone(), Some("secret_store = \"keyring\"")),
+        ("", SecretStoreSetting::Known(SecretStoreKind::SecretService), None),
+        ("secret_store = \"files\"\n", SecretStoreSetting::Known(SecretStoreKind::Files), Some("secret_store = \"files\"")),
+        ("secret_store = \"secret-service\"\n", SecretStoreSetting::Known(SecretStoreKind::SecretService), None),
+        ("secret_store = \"keyring\"\n", unknown.clone(), Some("secret_store = \"keyring\"")),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::in_dir(dir.path());
@@ -637,9 +565,9 @@ fn the_secret_store_is_a_store_this_version_knows_or_the_value_as_it_is() {
 fn another_write_keeps_the_secret_store_in_use() {
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths::in_dir(dir.path());
-    std::fs::write(&paths.config_file, "config_version = 2\n").unwrap();
+    std::fs::write(&paths.config_file, "").unwrap();
     let store = open(&paths);
-    std::fs::write(&paths.config_file, "config_version = 2\nsecret_store = \"files\"\n").unwrap();
+    std::fs::write(&paths.config_file, "secret_store = \"files\"\n").unwrap();
 
     store.set_pause_on_metered(false).unwrap();
 
@@ -658,7 +586,7 @@ fn keys_this_version_no_longer_has_go_at_the_next_write() {
     let paths = Paths::in_dir(dir.path());
     std::fs::write(
         &paths.config_file,
-        "config_version = 2\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\norigin = \"migrated\"\nlegacy_token = true\nmigrate_files = true\n",
+        "[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\norigin = \"migrated\"\nlegacy_token = true\nmigrate_files = true\n",
     )
     .unwrap();
     let store = open(&paths);

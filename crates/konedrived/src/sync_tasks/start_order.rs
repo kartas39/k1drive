@@ -10,12 +10,9 @@
 //! refused answers a `RefusedStart`.
 //!
 //! **The stages, in order** (`start_folder_sync`). A folder that keeps its parts from an
-//! earlier sync (`FolderStartInput::kept`) skips the stages before 1 and 1 to 4: its store
-//! is open, its mount is served, its check was run, and nothing asks for a full listing;
-//! `StartedFolder::store_origin` is then `StoreOrigin::Kept`.
+//! earlier sync (`FolderStartInput::kept`) skips the stages 1 to 4: its store
+//! is open, its mount is served, its check was run, and nothing asks for a full listing.
 //!
-//! 0. `cancel_upload_sessions_of_old_store`: the upload sessions a store of an older
-//!    version holds are cancelled in the cloud before stage 1 removes that store;
 //! 1. `open_folder_store`: the store opened, and how it came to be. Then the activity
 //!    log is attached to it (`Report::activity`, `Activity::attach`, off the runtime's
 //!    threads) and the store's `last_checked` put into `state`: the listing's cycle
@@ -66,17 +63,13 @@
 // test: a_start_that_microsoft_does_not_answer_holds_what_can_wait_from_the_first_plan
 // test: a_refused_start_gives_back_the_parts_it_was_given_as_kept
 // test: the_parts_are_given_back_by_a_start_over_them_that_is_refused
-// test: a_refused_start_says_what_the_rebuild_of_its_store_lost
-// test: the_upload_sessions_of_a_store_of_an_older_version_are_cancelled_before_it_is_removed
 // test: a_full_listing_is_asked_for_only_where_the_check_bound_entries_of_a_kept_store_by_their_marks
 // test: the_check_at_start_is_said_as_a_scan_that_runs_and_then_as_one_that_finished
 // test: the_folders_store_is_made_where_there_is_none_kept_where_there_is_one_and_refused_where_it_cannot_be_opened
 // test: entries_bound_by_their_marks_ask_the_store_for_a_full_listing_and_nothing_else_does
 // test: a_quota_read_at_the_start_says_whether_cloud_is_full_before_the_first_plan
-// test: the_sessions_of_a_store_of_todays_version_and_of_no_store_are_not_cancelled
-// test: a_cloud_that_does_not_answer_holds_the_start_for_the_one_bound_and_no_longer
 // test: the_plans_task_is_started_in_a_read_only_folder_too_and_the_access_mode_is_applied_before_its_first_plan
-// test: a_start_over_parts_answers_them_with_its_tasks_and_the_origin_it_was_given
+// test: a_start_over_parts_answers_them_with_its_tasks
 // test: a_start_whose_store_cannot_be_opened_is_refused_with_nothing_left
 
 use std::path::{Path, PathBuf};
@@ -84,10 +77,10 @@ use std::sync::Arc;
 
 use konedrive_cloud::reachability::Reachability;
 use konedrive_cloud::transfer_pool::TransferPool;
-use konedrive_cloud::{CloudDrive, Quota as CloudQuota, UploadSession};
+use konedrive_cloud::{CloudDrive, Quota as CloudQuota};
 use konedrive_proxy::proxy_setting::ProxySetting;
 use tokio::sync::watch;
-use konedrive_tree::{DriveId, FullListingCause, RebuildLoss, Store, StoreOrigin};
+use konedrive_tree::{DriveId, FullListingCause, Store, StoreOrigin};
 
 use tokio_util::sync::CancellationToken;
 
@@ -257,10 +250,6 @@ pub(crate) struct StartedFolder {
     /// The folder's drive, as [`KeptFolderParts::drive_id`]: `stop_order::stop_folder_sync`
     /// passes it on.
     pub(crate) drive_id: DriveId,
-    /// How the store came to be: said to the user where a rebuild lost something. `Kept`
-    /// for a folder that was started with the parts it kept. Read by the owner's
-    /// `start_sync` right after the start, once (`describe_rebuild_loss`).
-    pub(crate) store_origin: StoreOrigin,
 }
 
 /// Why a folder's sync did not start: said as the folder's blocking trouble. Nothing of
@@ -279,20 +268,11 @@ pub(crate) enum StartRefusal {
     DriveNotKnown,
     /// The backing directory, the mount or a thread of it.
     Mount(String),
-    /// The folder holds the placeholders of a konedrive from before the mount, which is
-    /// not supported: its account is removed and added again. Nothing was written.
-    LegacyPlaceholders,
 }
 
 /// A start that was refused: why, and what is left of it.
 pub(crate) struct RefusedStart {
     pub(crate) refusal: StartRefusal,
-    /// Read by the owner's `start_sync`, as `StartedFolder::store_origin` is.
-    /// What the rebuild of the store lost, when stage 1 of THIS start rebuilt a store: the
-    /// next start finds the new store as one that was kept and cannot say it any more.
-    /// `None` when no store was rebuilt, and when nothing could be counted in the one
-    /// that was.
-    pub(crate) rebuild_loss: Option<RebuildLoss>,
     /// The parts the start was given as kept, given back as they were: the mount still
     /// served, the store open. `None` when none were given.
     pub(crate) kept: Option<KeptFolderParts>,
@@ -304,13 +284,12 @@ pub(crate) struct RefusedStart {
 /// that is in trouble. It relies on never being cut between two stages: the owner runs it
 /// in a task of its own and awaits that task (`sync_tasks`' module doc).
 ///
-/// With kept parts it is [`start_sync_over_parts`] over them, with `StoreOrigin::Kept`.
-/// With nothing kept it runs stages 0 to 4, makes the parts of what it opened and built
+/// With kept parts it is [`start_sync_over_parts`] over them. With nothing kept it runs
+/// stages 1 to 4, makes the parts of what it opened and built
 /// (the drive that of stage 2), and calls the same function.
 ///
 /// **On refusal**, by the stage that failed:
 ///
-/// - 0 fails nothing: a session that cannot be cancelled is logged.
 /// - 1: the store cannot be opened — `Store`, nothing to undo; its rule of names cannot be
 ///   written — `Store`, the activity log detached and the store dropped. The attach of the activity
 ///   log and the read of `last_checked` fail nothing: a warning, and the time stays 0.
@@ -328,25 +307,20 @@ pub(crate) struct RefusedStart {
 /// the runtime's threads: it joins a thread and unmounts), the activity log detached, and
 /// the store of this start dropped. Parts given as kept are never stopped or dropped
 /// here: they are given back in [`RefusedStart::kept`], and with them only 5 and 6 can be
-/// reached. `RefusedStart::rebuild_loss` is what stage 1 answered.
+/// reached.
 pub(crate) async fn start_folder_sync(input: FolderStartInput) -> Result<StartedFolder, RefusedStart> {
     let mut input = input;
     if let Some(kept) = input.kept.take() {
-        return match start_sync_over_parts(&input, kept, StoreOrigin::Kept).await {
+        return match start_sync_over_parts(&input, kept).await {
             Ok(started) => Ok(started),
-            Err((refusal, kept)) => Err(RefusedStart { refusal, rebuild_loss: None, kept: Some(kept) }),
+            Err((refusal, kept)) => Err(RefusedStart { refusal, kept: Some(kept) }),
         };
     }
-    cancel_upload_sessions_of_old_store(&input.tree_db, input.drive.as_ref()).await;
     let (store, store_origin) = match open_folder_store(&input.tree_db).await {
         Ok(opened) => opened,
-        Err(refusal) => return Err(RefusedStart { refusal, rebuild_loss: None, kept: None }),
+        Err(refusal) => return Err(RefusedStart { refusal, kept: None }),
     };
-    let rebuild_loss = match &store_origin {
-        StoreOrigin::MadeEmpty { loss } => *loss,
-        StoreOrigin::Kept => None,
-    };
-    let refuse = |refusal: StartRefusal| RefusedStart { refusal, rebuild_loss, kept: None };
+    let refuse = |refusal: StartRefusal| RefusedStart { refusal, kept: None };
     attach_activity_log(&input, &store).await;
     let name_rule = input.drive.capabilities().name_rule;
     if let Err(error) = store.call(move |store| store.set_name_rule(name_rule)).await {
@@ -400,7 +374,6 @@ pub(crate) async fn start_folder_sync(input: FolderStartInput) -> Result<Started
             return Err(refuse(match error {
                 ItemMountError::Store(error) => StartRefusal::Store(format!("the check of {} at start could not write the tree store: {error}", input.root.path.display())),
                 ItemMountError::Io(error) => StartRefusal::Mount(format!("{} cannot be mounted: {error}", input.root.path.display())),
-                ItemMountError::LegacyPlaceholders => StartRefusal::LegacyPlaceholders,
             }));
         }
     };
@@ -425,7 +398,7 @@ pub(crate) async fn start_folder_sync(input: FolderStartInput) -> Result<Started
     }
 
     let parts = KeptFolderParts { store, mount, sync_plan_wake, running_steps, published_plan, drive_id };
-    match start_sync_over_parts(&input, parts, store_origin).await {
+    match start_sync_over_parts(&input, parts).await {
         Ok(started) => Ok(started),
         Err((refusal, parts)) => {
             // Made in this start: ended here, and nothing of them is kept.
@@ -494,7 +467,7 @@ async fn stop_built_mount(mount: Arc<ItemMount>) {
 /// (`SendingHolds::new`, `input.standing_holds`, `apply_wanted_access_mode`),
 /// `CloudSpace::new(input.quota)` and
 /// [`read_quota_before_first_plan`], then [`start_sync_tasks`] with `parts.drive_id`. The
-/// answer holds the parts, the tasks, the space and `store_origin` as given.
+/// answer holds the parts, the tasks and the space.
 ///
 /// `input.kept` is not read: the parts are `parts`, kept or made by the caller in this
 /// start. The mount of `parts` is built; whether it is served is not asked, so a test
@@ -502,7 +475,7 @@ async fn stop_built_mount(mount: Arc<ItemMount>) {
 /// nothing and drops nothing: the parts are given back with it, and the caller —
 /// [`start_folder_sync`] — gives back the ones it was given as kept and ends the ones it
 /// made.
-async fn start_sync_over_parts(input: &FolderStartInput, parts: KeptFolderParts, store_origin: StoreOrigin) -> Result<StartedFolder, (StartRefusal, KeptFolderParts)> {
+async fn start_sync_over_parts(input: &FolderStartInput, parts: KeptFolderParts) -> Result<StartedFolder, (StartRefusal, KeptFolderParts)> {
     let sending_holds = Arc::new(SendingHolds::new(Arc::clone(&parts.sync_plan_wake)));
     let standing_holds = &input.standing_holds;
     sending_holds.set_paused(standing_holds.paused_until);
@@ -515,54 +488,14 @@ async fn start_sync_over_parts(input: &FolderStartInput, parts: KeptFolderParts,
     read_quota_before_first_plan(input.drive.as_ref(), &cloud_space, &parts.store, (input.clock)()).await;
     let tasks = start_sync_tasks(input, &parts.store, &parts.mount, &parts.sync_plan_wake, &parts.running_steps, &parts.published_plan, &sending_holds, &cloud_space, &parts.drive_id);
     let KeptFolderParts { store, mount, sync_plan_wake, running_steps, published_plan, drive_id } = parts;
-    Ok(StartedFolder { store, mount, tasks, sync_plan_wake, running_steps, published_plan, cloud_space, drive_id, store_origin })
+    Ok(StartedFolder { store, mount, tasks, sync_plan_wake, running_steps, published_plan, cloud_space, drive_id })
 }
-
-/// How long the start waits for the cloud to cancel the upload sessions of a store of an
-/// older version, all together. A guess.
-const OLD_SESSIONS_CANCELLED_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// The drive the check at start binds an unknown mark in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CheckDrive {
     Known(DriveId),
     NotKnownYet,
-}
-
-/// Cancels in the cloud the upload sessions a store of an older version holds
-/// (`konedrive_tree::list_old_store_upload_sessions`, off the runtime's threads; then
-/// `CloudDrive::cancel_upload` for each), so that their empty files do not hold names
-/// there once the store that knew them is removed (`docs/design/sync.md` §9.2, stage 0).
-/// Before [`open_folder_store`], which removes that store. Nothing for a store of this build's
-/// version, for no store, and for one whose sessions cannot be read. A session that
-/// cannot be cancelled now — no network, signed out — is logged and left to expire in
-/// the cloud, and the start is not refused for it. All are asked at once and awaited
-/// together under ONE bound ([`OLD_SESSIONS_CANCELLED_WITHIN`]): what has not answered by
-/// then is dropped with its request, logged as not cancelled, and left to expire. No
-/// task outlives this function.
-async fn cancel_upload_sessions_of_old_store(tree_db: &Path, drive: &dyn CloudDrive) {
-    let store_path = tree_db.to_path_buf();
-    let sessions = match tokio::task::spawn_blocking(move || konedrive_tree::list_old_store_upload_sessions(&store_path)).await {
-        Ok(Ok(sessions)) => sessions,
-        Ok(Err(error)) => return tracing::warn!("the upload sessions of the tree store at {} cannot be read, and are left to expire in the cloud: {error}", tree_db.display()),
-        Err(error) => return tracing::warn!("the task reading the upload sessions of the tree store at {} failed: {error}", tree_db.display()),
-    };
-    if sessions.is_empty() {
-        return;
-    }
-    // All at once, and dropped together at the bound: no request outlives this function.
-    let sessions: Vec<UploadSession> = sessions.into_iter().map(|address| UploadSession { address, expires_at: None, size: None }).collect();
-    let cancels = futures_util::future::join_all(sessions.iter().map(|session| drive.cancel_upload(session)));
-    match tokio::time::timeout(OLD_SESSIONS_CANCELLED_WITHIN, cancels).await {
-        Ok(cancelled) => {
-            // An address of a session lets whoever has it write: none is put into the journal.
-            for error in cancelled.iter().filter_map(|cancelled| cancelled.as_ref().err()) {
-                tracing::warn!("an upload session of the tree store of an older version could not be cancelled, and is left to expire in the cloud: {error}");
-            }
-            tracing::info!("{} of {} upload sessions of the tree store of an older version are cancelled in the cloud", cancelled.iter().filter(|cancelled| cancelled.is_ok()).count(), sessions.len());
-        }
-        Err(_) => tracing::warn!("the cloud did not answer the cancelling of {} upload sessions of the tree store of an older version within {} s: those not cancelled are left to expire", sessions.len(), OLD_SESSIONS_CANCELLED_WITHIN.as_secs()),
-    }
 }
 
 /// Opens the folder's store, making it or rebuilding it where
@@ -594,7 +527,7 @@ pub fn decide_check_drive(store_drive: Option<DriveId>, recorded_drive: Option<D
 pub(crate) fn decide_first_listing(origin: &StoreOrigin, findings: &StartCheckFindings) -> Option<FullListingCause> {
     match origin {
         StoreOrigin::Kept if findings.bound_by_mark_count > 0 => Some(FullListingCause::BoundByMarkAtStart),
-        StoreOrigin::Kept | StoreOrigin::MadeEmpty { .. } => None,
+        StoreOrigin::Kept | StoreOrigin::MadeEmpty => None,
     }
 }
 

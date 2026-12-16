@@ -58,7 +58,7 @@ fn an_item_of_onedrives_own_kinds_is_not_placed() {
     }
     let notebook = present(json!({"id": "4", "name": "Notes", "package": {"type": "oneNote"}, "parentReference": {"id": "R"}}));
     assert_eq!((notebook.kind, notebook.content), (CloudItemKind::Directory, None), "a notebook is no file");
-    for name in ["..", ".konedrive-holding", &"я".repeat(128)] {
+    for name in ["..", ".konedrive-new-1", &"я".repeat(128)] {
         assert_eq!(present(json!({"id": "7", "name": name, "file": {}, "parentReference": {"id": "R"}})).placement, Placement::Placed, "the folder's own reasons are the listing's: {name}");
     }
 }

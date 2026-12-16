@@ -66,11 +66,6 @@ activity_kinds! {
     /// notebook…): that item is to be renamed in the cloud. The path is the name asked for;
     /// the detail, the item's reason (`SkipReason::as_str`).
     NameTakenInCloud => "name-taken-in-onedrive",
-    /// The folder's store was of an older version and was made anew, and something the
-    /// user misses went with it: pins, changes that were not sent and are not on disk,
-    /// uploads under way. Once, at the start that made it anew. The path is the folder;
-    /// the detail says what was lost.
-    StoreRebuilt => "store-rebuilt",
     /// A download that failed: one a program's read or open asked for, or `Hydrate`. Detail: why,
     /// as a code (`konedrive_dbus::DownloadFailure`): `no-disk-space` when the disk is full.
     Failed => "failed",

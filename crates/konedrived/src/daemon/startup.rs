@@ -68,8 +68,6 @@ pub async fn start_on(
     }
     let lock = lock_config(&paths.config_file)?;
     let config = Arc::new(ConfigStore::open(&paths));
-    crate::config::migrate::move_hold_settings(&config);
-    crate::config::migrate::move_client_id(&config);
     let manager = AccountManager::new(config, paths, options, registry, Some(connection.clone()));
     // Weak: a daemon that stops meanwhile is not kept for it.
     let taking = Arc::downgrade(&manager);

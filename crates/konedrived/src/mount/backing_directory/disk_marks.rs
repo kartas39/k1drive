@@ -52,12 +52,6 @@ impl DiskMarks {
     pub(in crate::mount) fn is_downloaded_copy_of(&self, cloud_id: &str) -> bool {
         self.cloud_id.as_deref() == Some(cloud_id.as_bytes()) && self.is_whole()
     }
-
-    /// Whether it is marked with a state that is not whole, whatever its cloud id: what
-    /// an older konedrive's placeholder carries.
-    pub(in crate::mount) fn is_legacy_placeholder(&self) -> bool {
-        self.state.is_some() && !self.is_whole()
-    }
 }
 
 impl BackingDirectory {

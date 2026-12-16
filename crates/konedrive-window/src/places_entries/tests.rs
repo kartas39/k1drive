@@ -61,19 +61,6 @@ fn unwanted_and_second_entries_go_and_the_setting_off_takes_all_of_ours() {
 }
 
 #[test]
-fn the_single_account_versions_entry_is_taken_over_by_its_folders_account() {
-    let old = "\n <bookmark href=\"file:///home/u/OneDrive\">\n  <title>OneDrive</title>\n  <info>\n   <metadata owner=\"http://www.kde.org\">\n    <ID>7/0</ID>\n    <konedrive>1</konedrive>\n   </metadata>\n  </info>\n </bookmark>";
-    let text = file(old);
-    let accounts = [wanted("aaaaaaaaaaaa", "Personal", "/home/u/OneDrive")];
-    let new = xbel(&text, true, Some(&accounts), "folder-cloud").unwrap();
-    assert_eq!(new, file(&bookmark_text(&accounts[0], Some("folder-cloud"), "7/0")));
-    // With no account of its folder, it goes.
-    let elsewhere = [wanted("aaaaaaaaaaaa", "Personal", "/home/u/Other")];
-    let new = xbel(&text, true, Some(&elsewhere), "folder-cloud").unwrap();
-    assert_eq!(new, file(&ours("aaaaaaaaaaaa", "Personal", "/home/u/Other")));
-}
-
-#[test]
 fn gtk_lines_of_ours_are_matched_by_folder_and_the_users_stay() {
     let text = "file:///home/u/Music Music\nfile:///home/u/Old%20Drive OneDrive — Old\nfile:///home/u/A OneDrive — A\nfile:///home/u/A Mine\n";
     let accounts = [wanted("a", "Renamed", "/home/u/A"), wanted("b", "B", "/home/u/My B")];

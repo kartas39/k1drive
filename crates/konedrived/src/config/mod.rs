@@ -18,7 +18,6 @@ mod atomic;
 mod config_trouble;
 pub(crate) mod folder_record;
 mod ids;
-pub(crate) mod migrate;
 mod model;
 mod paths;
 mod store;
@@ -32,7 +31,7 @@ pub use ids::{AccountId, DriveId};
 pub use model::{DOWNLOAD_AFTER, 
     check_label, signed_in_label, AccountConfig, Config, HoldSettings, Mode, OnBattery, RootConfig, SecretStoreKind,
     SecretStoreSetting,
-    TransfersConfig, CONFIG_VERSION, DEFAULT_FREE_SPACE_RESERVE_GB, FALLBACK_LABEL,
+    TransfersConfig, DEFAULT_FREE_SPACE_RESERVE_GB, FALLBACK_LABEL,
 };
 pub use paths::{AccountPaths, Paths};
 pub use store::{ConfigError, ConfigStore, WriteStanding};
