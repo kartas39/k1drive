@@ -370,9 +370,9 @@ jobs:
   # environment, which admits tags v* alone. It must be the key the packages
   # bring, packaging/repository/k1drive.asc. A dry run takes no environment, and
   # signs with a key made for the run. The site is kept as the Pages artifact:
-  # the install checks install from it, publish takes the release's packages
-  # from it, and deploy publishes it. The releases before are kept too, for the
-  # upgrade check.
+  # the install checks install from it, the upgrade check upgrades from the
+  # release before in it, publish takes the release's packages from it, and
+  # deploy publishes it.
   repository:
     needs: [version, build-rpm]
     runs-on: ubuntu-latest
@@ -455,14 +455,6 @@ jobs:
       - name: Build the repository
         run: sh scripts/build-package-repository.sh site packages earlier
 
-      # Their packages as the release pages have them: the upgrade check starts from the newest.
-      - name: Keep the releases before it, for the upgrade check
-        uses: actions/upload-artifact@v7
-        with:
-          name: earlier-releases
-          path: earlier/
-          if-no-files-found: error
-
       - name: Keep it as the Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
@@ -513,9 +505,10 @@ jobs:
           rm site/artifact.tar
           sh scripts/check-packages.sh site "${{ needs.version.outputs.package_version }}" ${{ matrix.release.only }}
 
-  # The upgrade from the newest release before this one, from its release page's
+  # The upgrade from the newest release before this one, from the site's
   # packages, to this run's packages, while the user's daemon runs, once for
-  # each package manager: never skipped. From KOneDrive, the packages are
+  # each package manager: never skipped, and failed when the site holds no
+  # release before. From KOneDrive, the packages are
   # installed as the release notes say, and the user's settings, folder and
   # sign-in move to K1Drive's names (scripts/check-packages.sh,
   # docs/design/packaging.md §4 and §8). In a container whose first process is
@@ -543,12 +536,6 @@ jobs:
           name: github-pages
           path: site
 
-      - name: Fetch the releases before it
-        uses: actions/download-artifact@v8
-        with:
-          name: earlier-releases
-          path: earlier
-
       - name: Upgrade while the daemon runs
         env:
           IMAGE: ${{ matrix.release.image }}
@@ -556,11 +543,9 @@ jobs:
         run: |
           tar -xf site/artifact.tar -C site
           rm site/artifact.tar
-          from=$(find earlier -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
-          echo "From $from:" && ls "$from"
           sudo podman run -d --name upgrade --systemd=always -v "$PWD:/work:ro" "$IMAGE" \
             sh /work/scripts/check-packages.sh --boot
-          sudo podman exec upgrade sh /work/scripts/check-packages.sh /work/site "$VERSION" --upgrade --from "/work/$from"
+          sudo podman exec upgrade sh /work/scripts/check-packages.sh /work/site "$VERSION" --upgrade
 
   # Only a release (the version job's RELEASE).
   publish:

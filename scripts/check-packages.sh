@@ -9,20 +9,19 @@
 #     scripts/check-packages.sh SITE VERSION --no-kde           # without k1drive-kde: a release
 #                                                               # without KDE Frameworks 6
 #                                                               # (Debian 12)
-#     scripts/check-packages.sh SITE VERSION --upgrade --from DIR
-#                                                               # the upgrade from the release
-#                                                               # whose packages DIR holds, in a
-#                                                               # container booted with systemd
+#     scripts/check-packages.sh SITE VERSION --upgrade          # the upgrade from the release
+#                                                               # before, in a container booted
+#                                                               # with systemd
 #     scripts/check-packages.sh --boot                          # that container's command:
 #                                                               # systemd
 #
 # SITE is the package repository scripts/build-package-repository.sh built, and VERSION the
 # build's packages' version and release, X.Y.Z-1 for a release and X.Y.Z-0 for any other build
-# (docs/releasing.md, "The version"): the repository may hold earlier releases too, and this
-# build's packages are the ones installed. DIR holds the packages of the release before, as its
-# release page has them: KOneDrive's (konedrive*) or K1Drive's (k1drive*); there is always one,
-# and the upgrade is never skipped. The package manager follows /etc/os-release: apt on Debian and
-# Ubuntu, zypper on openSUSE, dnf on Fedora. Each step names what it checks, and the first failure
+# (docs/releasing.md, "The version"): the repository holds the earlier releases too, and this
+# build's packages are the ones installed. The release before is the newest other version in
+# SITE, under KOneDrive's names (konedrive*) or K1Drive's (k1drive*); there is always one, and
+# without one the upgrade fails: it is never skipped. The package manager follows
+# /etc/os-release: apt on Debian and Ubuntu, zypper on openSUSE, dnf on Fedora. Each step names what it checks, and the first failure
 # stops it.
 #
 # The packages bring the repository's configuration, which names the published site
@@ -77,10 +76,11 @@
 #      enabled its unit, neither a mark nor a secret; the window's start at login is turned off;
 #      and the daemon has the account, signed in, with the secret the move carried over.
 #
-# From K1Drive: K1Drive of DIR, from its packages, with its own repository's configuration pointed
-# at SITE, and the user's daemon running; the upgrade to VERSION, as the user guide's (`apt
-# upgrade`, `dnf upgrade`, `zypper update`); K1Drive's packages are VERSION, every file is in the
-# package that holds it, and the daemon runs on the new program: the package scripts restarted it.
+# From K1Drive: K1Drive of the release before, from its packages, with its own repository's
+# configuration pointed at SITE, and the user's daemon running; the upgrade to VERSION, as the
+# user guide's (`apt upgrade`, `dnf upgrade`, `zypper update`); K1Drive's packages are VERSION,
+# every file is in the package that holds it, and the daemon runs on the new program: the
+# package scripts restarted it.
 #
 # Then, either way: a user with no settings, whose start at login starts no daemon, while a call
 # through D-Bus starts it.
@@ -117,34 +117,20 @@ if [ "${1-}" = --boot ]; then
     exec /usr/lib/systemd/systemd
 fi
 
-usage="usage: $0 SITE VERSION [--no-kde | --upgrade --from DIR], or $0 --boot"
+usage="usage: $0 SITE VERSION [--no-kde | --upgrade], or $0 --boot"
 site=$(cd "${1:?$usage}" && pwd)
 version=${2:?$usage}
 shift 2
 kde=yes
 upgrade=no
-from=
 while [ $# -gt 0 ]; do
     case $1 in
         --no-kde) kde=no ;;
         --upgrade) upgrade=yes ;;
-        --from)
-            [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
-            from=$(cd "$2" && pwd)
-            shift
-            ;;
         *) echo "$usage" >&2; exit 2 ;;
     esac
     shift
 done
-if [ "$upgrade" = yes ] && [ -z "$from" ]; then
-    echo "--upgrade needs --from: the packages of the release before; the upgrade is never skipped" >&2
-    exit 2
-fi
-if [ "$upgrade" = no ] && [ -n "$from" ]; then
-    echo "$usage" >&2
-    exit 2
-fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 address=$(cat "$root/packaging/repository/address")
@@ -428,15 +414,22 @@ no_settings() {
 }
 
 if [ "$upgrade" = yes ]; then
+    # The release before: the newest version in the site's pool other than this build's, of
+    # KOneDrive's package or of K1Drive's two, without the plugins.
     case $family in
-        deb) old=$(find "$from" -name "*_$(dpkg --print-architecture).deb" ! -name '*-kde_*' | sort) ;;
-        *) old=$(find "$from" -name "*.$(uname -m).rpm" ! -name '*-kde-*' | sort) ;;
+        deb) pool=$site/deb/pool/main pattern="s/^\(konedrive\|k1drive\|k1drived\)_\(.*\)_$(dpkg --print-architecture)\.deb\$/\2/p" ;;
+        *) pool=$site/rpm pattern="s/^\(konedrive\|k1drive\|k1drived\)-\([0-9].*\)\.$(uname -m)\.rpm\$/\2/p" ;;
     esac
+    previous=$(find "$pool" -maxdepth 1 -type f -printf '%f\n' | sed -n "$pattern" | grep -vxF "$version" | sort -uV | tail -n 1 || true)
+    [ -n "$previous" ] || { echo "$site holds no release before $version for this system; the upgrade is never skipped" >&2; exit 1; }
+    old=$(find "$pool" -maxdepth 1 -type f -printf '%p\n' | while read -r file; do
+        if [ "$(basename "$file" | sed -n "$pattern")" = "$previous" ]; then echo "$file"; fi
+    done | sort)
     case $old in
         */konedrive[_-]*) before=KOneDrive ;;
-        */k1drive*) before=K1Drive ;;
-        *) echo "$from has no package of KOneDrive's or K1Drive's for this system" >&2; exit 1 ;;
+        *) before=K1Drive ;;
     esac
+    echo "the release before: $before $previous"
     # The earlier releases' RPMs are signed with the key the packages bring, which a dry run's
     # site, signed with a key of its own, does not give.
     [ "$family" = deb ] || rpm --import "$key"

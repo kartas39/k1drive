@@ -141,10 +141,10 @@ GnuPG keyring of one secret key, makes the package repository of the packages in
 earlier releases' in `EARLIER`, for the address in `packaging/repository/address`. As root in a
 clean container of a release, `scripts/check-packages.sh SITE VERSION` installs the packages of
 `VERSION`, their version and release such as `0.3.99-0`, from it and checks that they start
-(`--no-kde` on Debian 12). `--upgrade --from DIR` upgrades to them from the release whose packages
-`DIR` holds, as its release page has them, while a user's daemon runs, in a container whose first
-process is systemd: start it with `podman run -d --systemd=always … scripts/check-packages.sh
---boot`, then run the check with `podman exec`, as the release's `upgrade` job does. `scripts/build-appimage.sh target/deb/prebuilt`,
+(`--no-kde` on Debian 12). `--upgrade` upgrades to them from the release before, the newest other
+version in `SITE`, while a user's daemon runs, in a container whose first process is systemd: start
+it with `podman run -d --systemd=always … scripts/check-packages.sh --boot`, then run the check with
+`podman exec`, as the release's `upgrade` job does. `scripts/build-appimage.sh target/deb/prebuilt`,
 in a container of `debian:13`, makes the AppImage of those programs and plugins, and
 `scripts/check-appimage.sh APPIMAGE`, as root in a clean container of `debian:12`, `debian:13` or
 `archlinux`, checks it. Try an AppImage you built in a container too: on your own machine it

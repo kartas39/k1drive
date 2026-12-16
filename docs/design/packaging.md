@@ -128,9 +128,9 @@ systemd does not run, and a command that fails in one user manager stops nothing
 | The removal, not an upgrade | `%preun`, `$1` = 0 | `prerm remove` | in each running user manager: `disable --now k1drived.service`, stop the start at login and the move; then `systemctl --global disable k1drived-login.service` |
 
 Removing `k1drive` or `k1drive-kde` leaves the daemon running. The release checks the upgrade from
-the release before, from its release page's packages, for each package manager, while a user's
-daemon runs; it is never skipped (`scripts/check-packages.sh --upgrade --from`). From KOneDrive's
-0.3.x it is the move of §8.
+the release before, the newest other version in the site under either name, for each package
+manager, while a user's daemon runs; it is never skipped, and fails when the site holds none
+(`scripts/check-packages.sh --upgrade`). From KOneDrive's 0.3.x it is the move of §8.
 
 **An upgrade** takes the folder away while the daemon restarts (F296). Until the new daemon has
 mounted it again, the folder shows only what is on disk and takes no change, and a program that
