@@ -377,13 +377,12 @@ async fn the_list_refuses_the_read_write_token_export_and_nothing_else() {
 
     // A hand edit of the list counts at once, for the export alone.
     let empty = std::fs::read_to_string(store.file()).unwrap();
-    let listed = format!("write_test_drive_ids = [\"7E57AB\", \"\"]\n{empty}");
+    let listed = format!("write_test_drive_ids = [\"7E57AB\"]\n{empty}");
     std::fs::write(store.file(), &listed).unwrap();
     assert!(export_allowed(&store, &test));
     assert!(!export_allowed(&store, &real), "a drive not listed is not exported for");
-    assert!(!export_allowed(&store, &fresh), "an empty entry lets no account without a drive through");
+    assert!(!export_allowed(&store, &fresh), "an account without a drive is not exported for");
     assert!(standing(&real).unwrap().allows_writes() && !standing(&test).unwrap().allows_writes(), "the list changes no mode");
-    // The empty entry names no drive: it is not kept, and is gone at the next write.
     store.set_label(&fresh, "Newer").unwrap();
     let written = std::fs::read_to_string(store.file()).unwrap();
     // Written as the drive id is made: a personal drive's letters in lower case.
@@ -392,6 +391,9 @@ async fn the_list_refuses_the_read_write_token_export_and_nothing_else() {
 
     std::fs::write(store.file(), &empty).unwrap();
     assert!(!export_allowed(&store, &test), "the drive taken off the list by hand");
+    std::fs::write(store.file(), format!("write_test_drive_ids = [\"7E57AB\", \"\"]\n{empty}")).unwrap();
+    assert_eq!(store.write_standing(&real), None, "an empty drive id is a file that cannot be read");
+    assert!(!export_allowed(&store, &test));
     std::fs::write(store.file(), "this is not [toml\n").unwrap();
     assert_eq!(store.write_standing(&real), None, "an unreadable file fails closed");
     assert!(!export_allowed(&store, &test));

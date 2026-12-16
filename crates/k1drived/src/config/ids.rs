@@ -51,14 +51,19 @@ pub(crate) fn is_account_id(text: &str) -> bool {
 
 pub use k1drive_tree::DriveId;
 
-/// `drive_id` of an account as the file has it: a missing key and an empty text are no drive.
-pub(super) fn drive_or_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<DriveId>, D::Error> {
-    Ok(DriveId::new(String::deserialize(deserializer)?))
+/// `drive_id` of an account as the file has it, when it has the key; an empty text is refused.
+pub(super) fn drive<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<DriveId>, D::Error> {
+    drive_of(String::deserialize(deserializer)?).map(Some)
 }
 
-/// `write_test_drive_ids` as the file has it; an empty entry names no drive and is left out.
+/// `write_test_drive_ids` as the file has it; an empty entry is refused.
 pub(super) fn drives<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<DriveId>, D::Error> {
-    Ok(Vec::<String>::deserialize(deserializer)?.into_iter().filter_map(DriveId::new).collect())
+    Vec::<String>::deserialize(deserializer)?.into_iter().map(drive_of).collect()
+}
+
+/// `text` as a drive id, refused when empty.
+fn drive_of<E: serde::de::Error>(text: String) -> Result<DriveId, E> {
+    DriveId::new(text).ok_or_else(|| E::custom("a drive id is empty"))
 }
 
 macro_rules! text_id {

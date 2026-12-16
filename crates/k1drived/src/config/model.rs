@@ -6,7 +6,7 @@ use k1drive_dbus::account_label::{self, LabelProblem, LABEL_MAX_CHARACTERS};
 use k1drive_proxy::proxy_setting::{ProxyAddress, ProxyLogin, ProxyServer, ProxySetting};
 use serde::{Deserialize, Serialize};
 
-use crate::config::ids::{drive_or_none, drives};
+use crate::config::ids::{drive, drives};
 use crate::config::{AccountHold, AccountId, AppRegistration, DriveId};
 
 /// The label of an account added by a sign-in that found no email, or one that cannot be a
@@ -174,7 +174,7 @@ pub struct AccountConfig {
     pub(crate) service: crate::cloud_service::CloudService,
     /// The cloud's drive id: the account's identity, recorded at its first sign-in or its
     /// first read of which drive the token reaches, and never changed. `None` until then.
-    #[serde(default, deserialize_with = "drive_or_none", skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "drive", skip_serializing_if = "Option::is_none")]
     pub drive_id: Option<DriveId>,
     /// The Microsoft account's email as its last sign-in found it: the `login_hint` of a
     /// sign-in that asks for `Files.ReadWrite`. Kept across a sign-out, which
