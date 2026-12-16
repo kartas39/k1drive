@@ -58,6 +58,9 @@ pub struct AccountProperties {
     pub label: String,
     /// The app registration it signs in with.
     pub registration: AppRegistration,
+    /// `AppRegistrationChanges`: how many changes of the app registration went through since the
+    /// daemon started.
+    pub registration_changes: u64,
     pub mode: String,
     pub state: String,
     pub last_error: String,
@@ -77,6 +80,7 @@ impl Default for AccountProperties {
             service: CloudService::default(),
             label: String::new(),
             registration: AppRegistration::default(),
+            registration_changes: 0,
             mode: READ_ONLY.to_owned(),
             state: "signed-out".to_owned(),
             last_error: String::new(),
@@ -249,8 +253,8 @@ pub struct AccountRecord {
     mode_call: u64,
     /// A change of app registration is under way: asked for, or waiting for its sign-in.
     changing_registration: bool,
-    /// The registration the account had when the change under way was asked for.
-    registration_before: AppRegistration,
+    /// `AppRegistrationChanges` when the change under way was asked for.
+    registration_changes_before: u64,
     /// What the last change asked for, until a change goes through: what the dialog that changes
     /// it opens with.
     tried_registration: Option<AppRegistration>,
@@ -306,7 +310,7 @@ impl AccountRecord {
             switching_to: String::new(),
             mode_call: 0,
             changing_registration: false,
-            registration_before: AppRegistration::default(),
+            registration_changes_before: 0,
             tried_registration: None,
             registration_call: 0,
             account_error: String::new(),
@@ -689,6 +693,7 @@ impl AccountRecord {
         take(properties, "Label", &mut account.label);
         take(properties, "ClientId", &mut account.registration.client_id);
         take(properties, "Tenant", &mut account.registration.tenant);
+        take(properties, "AppRegistrationChanges", &mut account.registration_changes);
         take(properties, "Mode", &mut account.mode);
         take(properties, "State", &mut account.state);
         take(properties, "LastError", &mut account.last_error);
@@ -711,12 +716,13 @@ impl AccountRecord {
                 self.end_mode_switch();
             }
         }
-        // A change of app registration ends as the command line's does: the account on another
-        // registration, or LastError saying why not (SetAppRegistration cleared it before it
+        // A change of app registration ends as the command line's does: AppRegistrationChanges
+        // risen — not the registration, which a Google Drive account's sign-in again with another
+        // secret keeps —, or LastError saying why not (SetAppRegistration cleared it before it
         // answered). A sign-out gives it up too; a signed-out account's change keeps waiting.
         if self.registration_sign_in_pending() {
             let refused = has(properties, "LastError") && !self.account.last_error.is_empty();
-            let changed = self.account.registration != self.registration_before;
+            let changed = self.account.registration_changes > self.registration_changes_before;
             let signed_out = previous_state == SIGNED_IN && self.account.state != SIGNED_IN;
             if changed || refused || signed_out {
                 if changed {
@@ -926,7 +932,7 @@ impl AccountRecord {
         }
         let to = to.trimmed();
         self.changing_registration = true;
-        self.registration_before = self.account.registration.clone();
+        self.registration_changes_before = self.account.registration_changes;
         // Kept to open the dialog with once more: without the secret, which is typed again.
         self.tried_registration = Some(AppRegistration { secret: String::new(), ..to.clone() });
         let call = self.registration_call;

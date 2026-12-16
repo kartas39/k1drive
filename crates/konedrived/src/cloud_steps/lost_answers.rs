@@ -165,7 +165,9 @@ fn decide_failed_read(error: CloudError) -> FailedRead {
 /// request names (`found`: the item read, none when the cloud has none there) and what the
 /// store says of what was found. Pure. A new item made with an id the step asked for is
 /// read by that id: found, the request went through, as nothing else has the id; not
-/// found, it did not (`docs/design/google-drive.md` §3.2). Without one, a new item is the
+/// found, it did not (`docs/design/google-drive.md` §3.2). A file found so with another
+/// content than was sent was changed since by another client: never committed as what was
+/// sent, it is `NameHeld`, as a file of the name with another content is. Without one, a new item is the
 /// step's own only when no row is bound to it, a file only when it is not the empty file of
 /// an upload session of this folder besides, and a directory only when it is empty besides
 /// (`child_count` is 0; a count that is not given counts as not empty): the step's own
@@ -191,7 +193,11 @@ pub(crate) fn decide_lost_answer_fate(request: &SentRequest<'_>, item: &ItemVers
         });
     };
     match request {
-        SentRequest::MakeDirectory { requested_id: Some(_), .. } | SentRequest::SendNewFile { requested_id: Some(_), .. } => went_through(found),
+        SentRequest::MakeDirectory { requested_id: Some(_), .. } => went_through(found),
+        SentRequest::SendNewFile { requested_id: Some(_), name, sent_hash, .. } => match has_sent_content(found, sent_hash) {
+            true => went_through(found),
+            false => Ok(name_held(found, name)),
+        },
         SentRequest::MakeDirectory { name, .. } => {
             let is_empty_directory = found.kind == CloudItemKind::Directory && found.child_count == Some(0);
             match is_empty_directory && !is_bound {

@@ -172,17 +172,17 @@ fn read_write_sign_in_page(label: &str, url: &str, service: CloudService) -> Str
 async fn app_registration(daemon: &Daemon, option: Option<&str>, asked: Option<(String, String)>, device_code: bool) -> anyhow::Result<()> {
     let chosen = daemon.chosen(option).await?;
     let (label, tag, service) = (chosen.account.label.clone(), chosen.tag(), chosen.account.service);
-    // Uncached: the wait polls `ClientId`, `Tenant` and `LastError` directly.
+    // Uncached: the wait polls `AppRegistrationChanges` and `LastError` directly.
     let proxy = AccountProxy::builder(&daemon.connection)
         .path(chosen.account.path.clone())?
         .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
         .await?;
-    let before = (proxy.client_id().await?, proxy.tenant().await?);
     let Some((client_id, tenant)) = asked else {
-        print!("{}", registration_shown_text(&tag, &before.0, &before.1));
+        print!("{}", registration_shown_text(&tag, &proxy.client_id().await?, &proxy.tenant().await?));
         return Ok(());
     };
+    let changes_before = proxy.app_registration_changes().await?;
     let explain = |e: zbus::Error| anyhow!(explain_account_error(AccountAction::SetAppRegistration(&label), &e));
     let company = service.company();
     let wait = if service == CloudService::GoogleDrive {
@@ -210,7 +210,7 @@ async fn app_registration(daemon: &Daemon, option: Option<&str>, asked: Option<(
         SIGN_IN_WAIT
     };
     tokio::select! {
-        result = tokio::time::timeout(wait, wait::wait_for_app_registration(&proxy, &before)) => {
+        result = tokio::time::timeout(wait, wait::wait_for_app_registration(&proxy, changes_before)) => {
             result.context("timed out")??;
         }
         _ = tokio::signal::ctrl_c() => {

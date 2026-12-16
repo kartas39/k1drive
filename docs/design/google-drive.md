@@ -528,6 +528,7 @@ The refresh token, as for every account; and for Google the client secret,
 | `Accounts.SignInToService(service, client_id, client_secret, mode) → (sign_in, url)` | new: adds an account of a service whose registration is `OwnOnly`; ends with `SignInFinished`, as `SignIn` |
 | `Account.SetAppRegistrationWithSecret(client_id, client_secret) → sign_in_url` | new: a Google account's app registration changed, by a sign-in that must reach its own drive, as `SetAppRegistration` for Microsoft |
 | `Account.ClientId` | the client ID of a Google account's app registration |
+| `Account.AppRegistrationChanges` (t) | new: how many changes of the app registration went through since the daemon started; a change's caller waits for its rise, as a sign-in again with the same client ID and another secret changes no other property |
 | `Account.QuotaState` | the word `unlimited` (§3.5) |
 | `Folder.Source` | `google-drive` for a Google account's folder |
 | `SignIn`, `SetAppRegistration`, every `…WithDeviceCode` | refused for a Google account, `InvalidArgs` and `Failed`, saying what to call instead |

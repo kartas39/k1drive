@@ -123,6 +123,13 @@ impl Account {
         TENANT.read_from(&self.service.state().get())
     }
 
+    /// How many changes of the app registration went through since the daemon started: a
+    /// client that asked for one tells by its rise that it went through.
+    #[zbus(property)]
+    async fn app_registration_changes(&self) -> u64 {
+        APP_REGISTRATION_CHANGES.read_from(&self.service.state().get())
+    }
+
     /// The mode the account runs in (`docs/design/accounts.md` §10), not only the one `config.toml` asks
     /// for: `LastError` says why the two differ.
     #[zbus(property)]
@@ -237,6 +244,7 @@ crate::dbus::properties::properties! {
     LABEL: String = ACCOUNT, "Label", |s| s.label.clone();
     CLIENT_ID: String = ACCOUNT, "ClientId", |s| s.registration.own_client_id().to_owned();
     TENANT: String = ACCOUNT, "Tenant", |s| s.registration.tenant().as_stored().to_owned();
+    APP_REGISTRATION_CHANGES: u64 = ACCOUNT, "AppRegistrationChanges", |s| s.registration_changes;
     /// `read-only` or `read-write`, as the account runs now (`AccountService::recompute_mode`).
     MODE: String = ACCOUNT, "Mode", |s| s.mode.as_str().to_owned();
     STATE: String = ACCOUNT, "State", |s| s.state.as_str().to_owned();

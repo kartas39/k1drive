@@ -93,7 +93,7 @@
          which ends saying nothing. On success config.toml is written, then
          the new refresh token stored (a secret store that does not take it has
          config.toml written back, a write that can fail too), ClientId and
-         Tenant change, and the account goes on with its folder, files, pins
+         Tenant change, AppRegistrationChanges rises, and the account goes on with its folder, files, pins
          and unsent changes as they were; a signed-out account is signed in,
          and what Microsoft granted decides Mode. Otherwise only LastError
          changes, saying why: another drive, a sign-in that failed or timed
@@ -152,6 +152,12 @@
          stored, empty for common and for a Google Drive account. -->
     <property name="ClientId" type="s" access="read"/>
     <property name="Tenant" type="s" access="read"/>
+    <!-- How many changes of the app registration went through since the
+         daemon started, SetAppRegistrationWithSecret's sign-in again with the
+         same client ID among them, which changes neither ClientId nor
+         Tenant: the caller of a change waits for it to rise, or for
+         LastError. -->
+    <property name="AppRegistrationChanges" type="t" access="read"/>
     <!-- The mode the account runs in: "read-only" | "read-write". It is
          "read-write" only while config.toml says so, and its token carries
          Files.ReadWrite and reaches the drive config.toml records for the

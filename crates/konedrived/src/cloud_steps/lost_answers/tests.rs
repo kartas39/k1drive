@@ -63,8 +63,8 @@ fn a_directory_of_the_name_is_the_steps_own_only_when_it_is_empty_and_no_row_is_
 }
 
 /// A new item made with an id the step asked for is read by that id: whatever has it is
-/// the step's own, bound or not, of any content; nothing with it, and the request did not
-/// go through.
+/// the step's own, bound or not; nothing with it, and the request did not go through. A file
+/// of another content than was sent, changed since by another client, holds the name.
 #[test]
 fn a_new_item_made_with_a_requested_id_is_told_by_that_id() {
     let (parent, item, asked) = (reference("P"), versions(None, None), CloudItemId::new("D"));
@@ -75,7 +75,8 @@ fn a_new_item_made_with_a_requested_id_is_told_by_that_id() {
         (made, None, "did not go through"),
         (made, Some(found(directory(Some(2)), true, false)), "went through"),
         (sent, None, "did not go through"),
-        (sent, Some(found(file(Some("other"), 5, "e", "c", "P", "a.txt"), true, false)), "went through"),
+        (sent, Some(found(file(Some("h"), 5, "e", "c", "P", "a.txt"), true, false)), "went through"),
+        (sent, Some(found(file(Some("other"), 5, "e", "c", "P", "a.txt"), true, false)), "name held"),
     ];
     for (request, found, expected) in cases {
         assert_eq!(fate(&request, &item, found.as_ref()), expected, "{request:?} {found:?}");

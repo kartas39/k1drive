@@ -49,6 +49,10 @@ pub struct AccountSnapshot {
     /// that went through (`AccountService::set_app_registration`). `Account.ClientId` and
     /// `Account.Tenant`.
     pub registration: AppRegistration,
+    /// `Account.AppRegistrationChanges`: how many changes of the app registration went through
+    /// since the daemon started, a sign-in again with the same client ID and another client
+    /// secret among them, which changes nothing else a client sees.
+    pub registration_changes: u64,
     /// `Account.Label`: what the account is called here, as `config.toml` keeps it.
     pub label: String,
     /// The account's service, which never changes: whose words `LastError` says.
@@ -84,6 +88,7 @@ impl Default for AccountSnapshot {
             mode_note: None,
             read_only_wish: None,
             registration: AppRegistration::KOneDrive,
+            registration_changes: 0,
             label: String::new(),
             service: crate::cloud_service::CloudService::OneDrive,
             display_name: String::new(),

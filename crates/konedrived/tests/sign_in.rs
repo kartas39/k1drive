@@ -678,12 +678,16 @@ async fn a_google_drive_account_is_added_with_its_own_client_and_secret() {
     let refused = account.set_mode_with_device_code("read-write", false).await.unwrap_err();
     assert!(refused_as(&refused, "org.konedrive.Error.Failed", "no sign-in with a device code"), "{refused:?}");
 
-    // The same client with another secret signs in again, and the secret is the new one.
+    // The same client with another secret signs in again, and the secret is the new one. The
+    // change's caller sees it by AppRegistrationChanges alone: ClientId stays.
+    let changes_before = account.app_registration_changes().await.unwrap();
     mock_google(&s.server, "google-code-2", "S2", "GRT2").await;
     let url = account.set_app_registration_with_secret(GOOGLE_CLIENT, "S2").await.unwrap();
     assert!(!url.is_empty(), "the client it has, signed in with again");
     assert_eq!(simulate_browser(&url, "code=google-code-2").await.status(), 200);
     eventually("the new secret", || async { secrets(&s) == (Some("GRT2".into()), Some("S2".into())) }).await;
+    eventually("the change counted", || async { account.app_registration_changes().await.unwrap() == changes_before + 1 }).await;
+    assert_eq!(account.client_id().await.unwrap(), GOOGLE_CLIENT);
 
     s.manager.remove(&OwnedObjectPath::try_from(path).unwrap().as_ref()).await.unwrap();
     s.there_are(0).await;

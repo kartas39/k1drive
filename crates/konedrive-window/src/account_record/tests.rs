@@ -551,7 +551,7 @@ fn a_change_of_app_registration_waits_for_its_sign_in() {
     change(&mut record, &own(), Ok("https://x"));
     record.apply(changed(
         konedrive_dbus::ACCOUNT_INTERFACE_NAME,
-        [("ClientId", Value::from(OWN)), ("Tenant", Value::from("contoso.onmicrosoft.com"))],
+        [("ClientId", Value::from(OWN)), ("Tenant", Value::from("contoso.onmicrosoft.com")), ("AppRegistrationChanges", Value::from(1u64))],
     ));
     assert_eq!(record.account.registration, own());
     assert!(!record.changing_registration());
@@ -598,6 +598,26 @@ fn one_sign_in_of_the_account_waits_at_a_time() {
     record.set_mode(READ_ONLY, false);
     record.set_app_registration(&own());
     assert_eq!(record.switching_to, READ_ONLY);
+}
+
+/// A Google Drive account signed in again with the client ID it has and another secret: the
+/// registration the window sees stays, and the change ends when `AppRegistrationChanges` rises.
+#[test]
+fn a_google_drive_accounts_change_to_another_secret_ends_when_the_changes_rise() {
+    let mut record = available();
+    record.account.service = CloudService::GoogleDrive;
+    record.account.registration.client_id = "1-x.apps.googleusercontent.com".into();
+    record.account.registration_changes = 4;
+    let to = AppRegistration { client_id: "1-x.apps.googleusercontent.com".into(), tenant: String::new(), secret: "GOCSPX-new".into() };
+    let call = match record.set_app_registration(&to).calls.as_slice() {
+        [AccountCall::SetAppRegistrationWithSecret { call, .. }] => *call,
+        calls => panic!("{calls:?}"),
+    };
+    record.apply(AccountEvent::AppRegistrationSet { call, answer: Ok("https://accounts.example/x".into()) });
+    assert!(record.registration_sign_in_pending());
+    record.apply(changed(konedrive_dbus::ACCOUNT_INTERFACE_NAME, [("State", Value::from(SIGNED_IN)), ("AppRegistrationChanges", Value::from(5u64))]));
+    assert!(!record.changing_registration());
+    assert!(record.sign_in_url.is_empty());
 }
 
 #[test]

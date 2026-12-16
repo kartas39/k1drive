@@ -205,7 +205,8 @@ pub trait Account {
     /// for KOneDrive's own: the URL of the sign-in with it, empty for the registration the
     /// account has already. Nothing changes until that sign-in reaches the account's own
     /// OneDrive; then [`client_id`](Self::client_id) and [`tenant`](Self::tenant) say the new
-    /// one, and otherwise [`last_error`](Self::last_error) says why not
+    /// one and [`app_registration_changes`](Self::app_registration_changes) rises, and otherwise
+    /// [`last_error`](Self::last_error) says why not
     /// (`dbus/org.konedrive.Account.xml`).
     fn set_app_registration(&self, client_id: &str, tenant: &str) -> zbus::Result<String>;
     /// [`set_app_registration`](Self::set_app_registration), whose sign-in is with a device
@@ -232,6 +233,11 @@ pub trait Account {
     /// The tenant its own app registration signs in at; empty for `common`.
     #[zbus(property)]
     fn tenant(&self) -> zbus::Result<String>;
+    /// How many changes of the app registration went through since the daemon started, a sign-in
+    /// again with the same client ID and another client secret among them: what a change's
+    /// caller waits to see rise.
+    #[zbus(property)]
+    fn app_registration_changes(&self) -> zbus::Result<u64>;
     /// The mode the account runs in: `read-only` or `read-write`.
     #[zbus(property)]
     fn mode(&self) -> zbus::Result<String>;

@@ -27,6 +27,7 @@
 // test: an_upload_reads_the_item_again_before_its_last_part
 // test: a_content_written_into_a_google_document_is_refused
 // test: a_thumbnail_is_fetched_with_the_token_at_the_size_asked
+// test: a_web_page_is_read_with_the_items_id_as_google_answers_only_the_fields_asked
 
 mod answer_error;
 mod item_state;
@@ -505,7 +506,7 @@ impl CloudDrive for GoogleDrive {
     }
 
     async fn read_thumbnail(&self, item: &CloudItemId, size: ThumbnailSize) -> Result<Thumbnail, CloudError> {
-        let found = self.client.get_file_fields(item.as_str(), "thumbnailLink").await.map_err(to_cloud_error)?;
+        let found = self.client.get_file_fields(item.as_str(), "id,thumbnailLink").await.map_err(to_cloud_error)?;
         let Some(link) = found.thumbnail_link.as_deref().and_then(|link| Url::parse(&sized(link, size.pixels)).ok()) else {
             return Ok(Thumbnail::None);
         };
@@ -525,7 +526,7 @@ impl CloudDrive for GoogleDrive {
     }
 
     async fn read_web_page(&self, item: &CloudItemId) -> Result<Option<Url>, CloudError> {
-        let found = self.client.get_file_fields(item.as_str(), "webViewLink").await.map_err(to_cloud_error)?;
+        let found = self.client.get_file_fields(item.as_str(), "id,webViewLink").await.map_err(to_cloud_error)?;
         Ok(found.web_view_link.and_then(|page| Url::parse(&page).ok()))
     }
 

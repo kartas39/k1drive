@@ -53,7 +53,8 @@ impl DriveApiClient {
         self.get_file_fields(id, FILE_FIELDS).await
     }
 
-    /// The file `id` with `fields` alone.
+    /// The file `id` with `fields` alone: Google answers no field not asked for, so `fields`
+    /// names `id`, which a [`FileResource`] has always.
     pub async fn get_file_fields(&self, id: &str, fields: &str) -> Result<FileResource, ApiError> {
         let mut url = self.api_url(&["files", id]);
         url.query_pairs_mut().append_pair("fields", fields);

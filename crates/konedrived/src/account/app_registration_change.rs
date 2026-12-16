@@ -228,6 +228,7 @@ impl AccountService {
         self.record_granted(asked, &tokens.granted(asked));
         self.update_with_mode(|s| {
             s.registration = registration;
+            s.registration_changes += 1;
             s.state = SignInState::SignedIn;
             s.clear_error();
         });

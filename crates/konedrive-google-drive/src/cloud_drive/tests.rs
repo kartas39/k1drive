@@ -383,14 +383,24 @@ async fn a_content_written_into_a_google_document_is_refused() {
 #[tokio::test]
 async fn a_thumbnail_is_fetched_with_the_token_at_the_size_asked() {
     let server = MockServer::start().await;
-    Mock::given(method("GET")).and(path("/drive/v3/files/F")).and(query_param("fields", "thumbnailLink"))
+    Mock::given(method("GET")).and(path("/drive/v3/files/F")).and(query_param("fields", "id,thumbnailLink"))
         .respond_with(ok(json!({ "id": "F", "thumbnailLink": format!("{}/thumb/abc=s220", server.uri()) })))
         .mount(&server).await;
-    Mock::given(method("GET")).and(path("/drive/v3/files/G")).and(query_param("fields", "thumbnailLink")).respond_with(ok(json!({ "id": "G" }))).mount(&server).await;
+    Mock::given(method("GET")).and(path("/drive/v3/files/G")).and(query_param("fields", "id,thumbnailLink")).respond_with(ok(json!({ "id": "G" }))).mount(&server).await;
     Mock::given(method("GET")).and(path("/thumb/abc=s512")).and(header("authorization", "Bearer T")).respond_with(ResponseTemplate::new(200).set_body_bytes(b"png".to_vec())).mount(&server).await;
     let drive = drive(&server);
     assert_eq!(drive.read_thumbnail(&id("F"), ThumbnailSize { pixels: 512 }).await.unwrap(), Thumbnail::Image(b"png".to_vec()));
     assert_eq!(drive.read_thumbnail(&id("G"), ThumbnailSize { pixels: 512 }).await.unwrap(), Thumbnail::None);
     assert_eq!(sized("https://lh3.googleusercontent.com/x", 64), "https://lh3.googleusercontent.com/x=s64");
+}
+
+#[tokio::test]
+async fn a_web_page_is_read_with_the_items_id_as_google_answers_only_the_fields_asked() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/drive/v3/files/F")).and(query_param("fields", "id,webViewLink"))
+        .respond_with(ok(json!({ "id": "F", "webViewLink": "https://drive.google.com/file/d/F/view" })))
+        .mount(&server).await;
+    let page = drive(&server).read_web_page(&id("F")).await.unwrap();
+    assert_eq!(page.map(String::from), Some("https://drive.google.com/file/d/F/view".to_owned()));
 }
 

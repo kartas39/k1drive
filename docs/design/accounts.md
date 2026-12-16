@@ -350,7 +350,10 @@ secret with the new token, the old one put back if that fails ([google-drive.md]
 1. `client_id`, `tenant` and `login_hint` are written to `config.toml`;
 2. the new refresh token is stored; if the Secret Service refuses it, `config.toml` is written
    back;
-3. the account takes the new registration and token.
+3. the account takes the new registration and token, and `Account.AppRegistrationChanges` rises.
+
+The caller of a change waits for that rise, or for `LastError`: not for `ClientId`, which a Google
+Drive account signed in again with the client ID it has and another secret keeps.
 
 A daemon that stops between 1 and 2, or a write back that fails too, leaves the old registration's
 token under the new one: the next start's refresh fails, and signing in again mends it. On success
