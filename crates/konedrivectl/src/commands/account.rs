@@ -179,7 +179,7 @@ async fn app_registration(daemon: &Daemon, option: Option<&str>, asked: Option<(
         .build()
         .await?;
     let Some((client_id, tenant)) = asked else {
-        print!("{}", registration_shown_text(&tag, &proxy.client_id().await?, &proxy.tenant().await?));
+        print!("{}", registration_shown_text(&tag, &proxy.client_id().await?, &proxy.tenant().await?, service));
         return Ok(());
     };
     let changes_before = proxy.app_registration_changes().await?;

@@ -136,8 +136,9 @@ fn a_value_the_daemon_does_not_have_leaves_its_line_out() {
     assert_eq!(super::status_text(&account, true), "Service:    OneDrive\nState:      signed-in\n");
 }
 
-/// An account on its own app registration has its client ID and its tenant in `status`, under
-/// `Overall:`; `common` is said in words. An account on KOneDrive's has neither line.
+/// A OneDrive account on its own app registration has its client ID and its tenant in
+/// `status`, under `Overall:`; `common` is said in words. An account on KOneDrive's has neither
+/// line.
 #[test]
 fn status_shows_an_own_registration_and_nothing_for_konedrives() {
     let account = |client_id: &str, tenant: &str| super::AccountStatus {
@@ -165,21 +166,53 @@ Mode:       read-only
     assert!(!konedrives.contains("Client ID:") && !konedrives.contains("Tenant:"), "{konedrives}");
 }
 
-/// `account app-registration` with no option: the two lines of an own registration, under the
-/// account's label when there are several; KOneDrive's in words.
+/// A Google Drive account has its client ID in `status` and no tenant, which Google has not.
+#[test]
+fn status_shows_a_google_drive_registration_without_a_tenant() {
+    let account = super::AccountStatus {
+        service: CloudService::GoogleDrive,
+        label: Some("ann@gmail.com".into()),
+        state: Some("signed-in".into()),
+        overall: Some(Reason::UpToDate.into()),
+        registration: Some(("1234-abc.apps.googleusercontent.com".into(), String::new())),
+        ..Default::default()
+    };
+    assert_eq!(
+        status_text(&account, true),
+        "Label:      ann@gmail.com
+Service:    Google Drive
+State:      signed-in
+Overall:    ok — up to date
+Client ID:  1234-abc.apps.googleusercontent.com (your own app registration)
+"
+    );
+}
+
+/// `account app-registration` with no option: the two lines of a OneDrive account's own
+/// registration, under the account's label when there are several; KOneDrive's in words.
 #[test]
 fn the_registration_shown_is_status_lines_or_konedrives_own() {
     let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
     assert_eq!(
-        super::registration_shown_text("", id, "consumers"),
+        super::registration_shown_text("", id, "consumers", CloudService::OneDrive),
         "Client ID:  0f8fad5b-d9cb-469f-a165-70867728950e (your own app registration)\nTenant:     consumers\n"
     );
     assert_eq!(
-        super::registration_shown_text("Work: ", id, ""),
+        super::registration_shown_text("Work: ", id, "", CloudService::OneDrive),
         "Work:\nClient ID:  0f8fad5b-d9cb-469f-a165-70867728950e (your own app registration)\n\
          Tenant:     common (any organization and personal accounts)\n"
     );
-    assert_eq!(super::registration_shown_text("Work: ", "", ""), "Work: KOneDrive's own app registration\n");
+    assert_eq!(super::registration_shown_text("Work: ", "", "", CloudService::OneDrive), "Work: KOneDrive's own app registration\n");
+}
+
+/// `account app-registration` with no option, for a Google Drive account: its client ID alone.
+#[test]
+fn the_registration_shown_of_a_google_drive_account_has_no_tenant() {
+    let id = "1234-abc.apps.googleusercontent.com";
+    assert_eq!(
+        super::registration_shown_text("", id, "", CloudService::GoogleDrive),
+        "Client ID:  1234-abc.apps.googleusercontent.com (your own app registration)\n"
+    );
 }
 
 /// The `Overall:` line says the state the daemon decided, in words by its reason; the

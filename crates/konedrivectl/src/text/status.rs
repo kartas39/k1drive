@@ -69,25 +69,30 @@ pub struct AccountStatus {
 }
 
 /// The lines of an account's own app registration, in `status` and `account app-registration`:
-/// its client ID and its tenant (`Account.ClientId`, `Account.Tenant`); nothing for an
-/// account on KOneDrive's, `client_id` empty.
-pub fn registration_lines(client_id: &str, tenant: &str) -> String {
+/// its client ID and, for an account of `service` that has one, its tenant (`Account.ClientId`,
+/// `Account.Tenant`); nothing for an account on KOneDrive's, `client_id` empty. A Google Drive
+/// account has no tenant: its line is left out.
+pub fn registration_lines(client_id: &str, tenant: &str, service: CloudService) -> String {
     if client_id.is_empty() {
         return String::new();
     }
+    let client_id_line = format!("{:<12}{client_id} (your own app registration)\n", "Client ID:");
+    if service == CloudService::GoogleDrive {
+        return client_id_line;
+    }
     let tenant = if tenant.is_empty() { "common (any organization and personal accounts)" } else { tenant };
-    format!("{:<12}{client_id} (your own app registration)\n{:<12}{tenant}\n", "Client ID:", "Tenant:")
+    format!("{client_id_line}{:<12}{tenant}\n", "Tenant:")
 }
 
 /// `account app-registration` with no option: the account's own registration as `status`
 /// says it, under the account's label when there are several (`tag`); for an account on
-/// KOneDrive's, that.
-pub fn registration_shown_text(tag: &str, client_id: &str, tenant: &str) -> String {
+/// KOneDrive's, that. `service` is the account's.
+pub fn registration_shown_text(tag: &str, client_id: &str, tenant: &str, service: CloudService) -> String {
     if client_id.is_empty() {
         return format!("{tag}KOneDrive's own app registration\n");
     }
     let heading = if tag.is_empty() { String::new() } else { format!("{}\n", tag.trim_end()) };
-    format!("{heading}{}", registration_lines(client_id, tenant))
+    format!("{heading}{}", registration_lines(client_id, tenant, service))
 }
 
 /// `account app-registration` asked for the registration the account has already.
@@ -150,7 +155,7 @@ pub fn status_text(status: &AccountStatus, alone: bool) -> String {
         line("Overall:", &overall_text(overall, &status.trouble, status.retry_after, status.service));
     }
     if let Some((client_id, tenant)) = &status.registration {
-        out.push_str(&registration_lines(client_id, tenant));
+        out.push_str(&registration_lines(client_id, tenant, status.service));
     }
     let mut line = |label: &str, value: &str| out.push_str(&format!("{label:<12}{value}\n"));
     if let Some(mode) = &status.mode {
