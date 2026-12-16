@@ -487,15 +487,17 @@ proxy_user_name = "check"
 [[accounts]]
 id = "$account"
 label = "Personal"
+mode = "read-only"
 drive_id = "D1"
 
 [accounts.root]
 path = "$folder"
 id = "R1"
 source = "onedrive"
+baloo_excluded = false
 END
-printf 'path = "%s"\nid = "R1"\nsource = "onedrive"\n' "$folder" >"$HOME/.local/state/konedrive/accounts/$account/folder.toml"
-printf '{"display_name":"Check","email":"check@example.com","quota_used":0,"quota_total":0,"fetched_at":0}\n' \
+printf 'path = "%s"\nid = "R1"\nsource = "onedrive"\nbaloo_excluded = false\n' "$folder" >"$HOME/.local/state/konedrive/accounts/$account/folder.toml"
+printf '{"display_name":"Check","email":"check@example.com","quota_used":0,"quota_total":0,"quota_remaining":0,"quota_state":"","quota_read_at":0,"fetched_at":0,"granted_scopes":"","drive_id":""}\n' \
     >"$HOME/.local/state/konedrive/accounts/$account/account.json"
 printf '[General]\nStartAtLogin=false\n' >"$HOME/.config/konedriverc"
 cat >"$HOME/.local/share/user-places.xbel" <<END

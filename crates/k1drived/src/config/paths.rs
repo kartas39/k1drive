@@ -28,8 +28,7 @@ pub struct AccountPaths {
     pub(crate) folder_record: PathBuf,
 }
 
-/// The tree store's file. Not the name an older k1drive kept its store under: that one
-/// described a folder of placeholders, and is never read.
+/// The tree store's file.
 pub(crate) const TREE_DB: &str = "fuse.sqlite";
 
 /// The file of an account's folder record.

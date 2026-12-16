@@ -118,8 +118,9 @@ baloo_excluded = true
 ```
 
 `service` is the cloud service the account is at: `onedrive` or `google-drive`
-([cloud-services.md](cloud-services.md) §8.1). An account written without it reads as `onedrive`,
-and has it from the next write on. A folder's `source` is its account's `service`. A Google Drive
+([cloud-services.md](cloud-services.md) §8.1). A folder's `source` is its account's `service`.
+`id`, `label`, `mode` and `service` are in every account, and every key of `[accounts.root]` in
+its folder: a file without one is not read. A Google Drive
 account keeps `client_id` and never a `tenant` ([google-drive.md](google-drive.md) §4). The other keys are absent until set (`config/model.rs`), and each
 is described where it is used:
 
@@ -129,10 +130,13 @@ is described where it is used:
 - in an account: `ignore` and `machine_name` ([writes.md](writes.md) §3, §5), `thumbnails`,
   `free_space_reserve_gb` ([pinning.md](pinning.md) §3), `paused_until`, `read_only_wanted`
   ([writes.md](writes.md) §2.3);
-- in `[accounts.root]`: a missing `source` reads as `local`, and such a folder is never brought up.
+- in `[accounts.root]`: a `source` that is not the account's `service` is kept as written, and
+  such a folder is never brought up.
 
-A key this version does not know is ignored, and a new key has its default when it is absent.
-The file is written whole, mode `0600`, so comments and unknown keys are lost at the next write.
+A key this version does not know is ignored. A file an earlier release wrote is made today's
+once, at the start, before it is read (`config/old_config.rs`): the one place that knows an
+earlier format. 0.2.x and 0.3.x wrote no `service`, and their accounts get `onedrive`. The file is
+written whole, mode `0600`, so comments and unknown keys are lost at the next write.
 
 ### 4.2 One owner
 

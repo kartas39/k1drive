@@ -78,8 +78,8 @@ struct Inner {
     config: Config,
     /// Why the file could not be loaded; `Some` means poisoned.
     poisoned: Option<String>,
-    /// Trouble that belongs to no account: the poison, an account not loaded, or a move of
-    /// keys that failed, in the order they came.
+    /// Trouble that belongs to no account: the poison, or an account not loaded, in the
+    /// order they came.
     troubles: Vec<ConfigTrouble>,
 }
 
@@ -103,10 +103,12 @@ pub(super) fn write_config(file: &Path, config: &Config) -> Result<(), ConfigErr
 
 impl ConfigStore {
     /// Loads `paths.config_file` — first step of the daemon's start (`docs/design/accounts.md`
-    /// §3.2). A missing file is an empty configuration and is not written.
+    /// §3.2) —, made today's first if an earlier version wrote it
+    /// ([`old_config`](super::old_config)). A missing file is an empty configuration and is
+    /// not written.
     pub fn open(paths: &Paths) -> Self {
         let file = paths.config_file.clone();
-        let (config, poisoned) = match read(&file).map(Option::unwrap_or_default) {
+        let (config, poisoned) = match super::old_config::make_current(&file).and_then(|()| read(&file)).map(Option::unwrap_or_default) {
             Ok(config) => (config, None),
             Err(e) => {
                 tracing::error!("{e}; no account is loaded, and the file is not written");

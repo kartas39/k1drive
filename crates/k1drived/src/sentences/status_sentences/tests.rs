@@ -27,11 +27,6 @@ fn each_trouble_of_a_folder_names_the_folder_and_what_to_do() {
             "the sync folder is not at /home/u/OneDrive any more: it was moved or deleted, or another folder stands in its \
              place; move the sync folder back, or forget it",
         ),
-        (
-            FolderTrouble::NoRootId { path: path() },
-            "cannot bring up the sync folder /home/u/OneDrive: config.toml does not record its root id, and the folder \
-             carries none that can be read",
-        ),
         (FolderTrouble::RootNotRegistered { path: path(), detail: detail() }, "cannot bring up the sync folder /home/u/OneDrive: disk I/O error"),
         (
             FolderTrouble::UnreadSource { path: path(), written: "dropbox".into() },

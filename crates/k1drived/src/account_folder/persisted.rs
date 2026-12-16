@@ -7,13 +7,13 @@ use super::folder::{Down, Record};
 use super::{SyncError, SyncService};
 use crate::cloud_service::CloudService;
 use crate::config::RootConfig;
-use crate::folder::root::{self, SyncRoot};
+use crate::folder::root::SyncRoot;
 
 /// A root as `config.toml` records it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Persisted {
     pub(crate) path: PathBuf,
-    /// Empty in a config written before the id was recorded.
+    /// The root id the folder carried when it was registered.
     pub(crate) root_id: String,
     /// What `config.toml` has for `source` when it is not the word of the account's service,
     /// `"onedrive"` or `"google-drive"` (a hand edit: `"OneDrive"`; a folder of another kind,
@@ -21,8 +21,7 @@ pub(super) struct Persisted {
     /// ([`Down::UnreadSource`]), and is held for a Forget alone. Written back as it was
     /// read.
     pub(crate) source_as_written: Option<String>,
-    /// Whether this daemon is the one that excluded the root from Baloo; `false` in a
-    /// config written before this existed.
+    /// Whether this daemon is the one that excluded the root from Baloo.
     pub(crate) baloo_excluded: bool,
 }
 
@@ -124,22 +123,14 @@ impl SyncService {
 
     /// The folder `config.toml` records, as the daemon holds it before it is up, and why
     /// it is not up yet.
-    ///
-    /// Its id comes from `config.toml` or, from a config written before the id was
-    /// recorded, from the folder itself.
-    pub(super) async fn recorded(&self, persisted: Persisted) -> (Record, Down) {
-        let found = if root::looks_like_a_root_id(&persisted.root_id) {
-            Some(persisted.root_id.clone())
-        } else {
-            root::recorded_root_id(&persisted.path).await
-        };
+    pub(super) fn recorded(&self, persisted: Persisted) -> (Record, Down) {
         let down = match persisted.source_as_written {
             // Said at once; the folder is held all the same, for a Forget (`SY6`).
             Some(written) => Down::UnreadSource { written },
             None => Down::NotYetUp,
         };
         let record = Record {
-            root: SyncRoot { path: persisted.path, root_id: found.unwrap_or(persisted.root_id) },
+            root: SyncRoot { path: persisted.path, root_id: persisted.root_id },
             baloo: persisted.baloo_excluded,
             kept: super::folder::Kept::default(),
         };

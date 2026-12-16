@@ -5,9 +5,9 @@ use xattr::FileExt;
 
 use super::*;
 
-/// The folder of a record is the directory that carries its root id, or any of ours for a
-/// record with none usable; nothing there, a file, a symbolic link, a directory with another id
-/// or none is not it, and one that cannot be reached is the error.
+/// The folder of a record is the directory that carries its root id; nothing there, a file, a
+/// symbolic link, a directory with another id or none is not it, and one that cannot be reached
+/// is the error.
 #[test]
 fn the_recorded_folder_is_the_directory_that_carries_its_root_id() {
     let dir = tempfile::tempdir().unwrap();
@@ -17,7 +17,7 @@ fn the_recorded_folder_is_the_directory_that_carries_its_root_id() {
     assert!(!is_recorded_folder(&folder, &id).unwrap(), "it carries none");
     File::open(&folder).unwrap().set_xattr(XATTR_ROOT, id.as_bytes()).unwrap();
     assert!(is_recorded_folder(&folder, &id).unwrap());
-    assert!(is_recorded_folder(&folder, "").unwrap(), "a record with no usable id");
+    assert!(!is_recorded_folder(&folder, "").unwrap(), "a record with no id");
     assert!(!is_recorded_folder(&folder, &uuid_v4()).unwrap(), "another id");
     std::os::unix::fs::symlink(&folder, dir.path().join("link")).unwrap();
     std::fs::write(dir.path().join("file"), "").unwrap();

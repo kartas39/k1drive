@@ -69,7 +69,7 @@ async fn sync_anyway_lasts_until_a_source_or_the_holds_settings_change() {
 /// each with its default when absent; an unknown `on_battery` falls back.
 #[test]
 fn settings_read_config_toml_with_their_defaults() {
-    let mut account: AccountConfig = toml::from_str("id = \"a\"\nlabel = \"A\"\n").unwrap();
+    let mut account: AccountConfig = toml::from_str("id = \"a\"\nlabel = \"A\"\nmode = \"read-only\"\nservice = \"onedrive\"\n").unwrap();
     assert_eq!(Settings::of(&account), Settings { thumbnails: true, paused_until: None, free_space_reserve_gb: 10 });
     account.thumbnails = Some(false);
     account.paused_until = Some(0);

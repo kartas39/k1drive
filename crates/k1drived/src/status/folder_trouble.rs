@@ -16,8 +16,6 @@ pub enum FolderTrouble {
     /// The folder recorded is not at its path: it was moved or deleted, or another folder
     /// stands there.
     Moved { path: PathBuf },
-    /// Nothing gives the recorded folder its root id.
-    NoRootId { path: PathBuf },
     /// The folder could not be registered as a root: `detail` is why.
     RootNotRegistered { path: PathBuf, detail: String },
     /// `config.toml` says what the folder shows in a word that is not `"onedrive"`.

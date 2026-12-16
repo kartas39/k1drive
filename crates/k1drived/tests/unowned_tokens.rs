@@ -35,7 +35,7 @@ fn slot(id: &str) -> SecretId {
 fn write_config(dir: &Path, accounts: &[(&str, &str)]) {
     let mut text = String::new();
     for (index, (id, extra)) in accounts.iter().enumerate() {
-        text.push_str(&format!("\n[[accounts]]\nid = \"{id}\"\nlabel = \"Account {index}\"\n{extra}\n"));
+        text.push_str(&format!("\n[[accounts]]\nid = \"{id}\"\nlabel = \"Account {index}\"\nmode = \"read-only\"\nservice = \"onedrive\"\n{extra}\n"));
     }
     std::fs::write(Paths::in_dir(dir).config_file, text).unwrap();
 }
@@ -67,7 +67,7 @@ fn modes(path: &Path) -> (u32, u32) {
 /// Account `id`'s own record of its folder, at `folder` with [`ROOT_ID`].
 fn record_folder(dir: &Path, id: &str, folder: &Path) {
     std::fs::create_dir_all(account_dir(dir, id)).unwrap();
-    let record = format!("path = {:?}\nid = \"{ROOT_ID}\"\nsource = \"onedrive\"\n", folder.display().to_string());
+    let record = format!("path = {:?}\nid = \"{ROOT_ID}\"\nsource = \"onedrive\"\nbaloo_excluded = false\n", folder.display().to_string());
     std::fs::write(account_dir(dir, id).join("folder.toml"), record).unwrap();
 }
 
@@ -260,7 +260,7 @@ async fn the_folder_of_an_account_gone_from_config_is_given_back() {
     // it, which is the same folder.
     std::fs::create_dir(dir.path().join("aux")).unwrap();
     let spelled = dir.path().join("aux/../Kept");
-    write_config(dir.path(), &[(KEPT, &format!("root = {{ path = {:?}, source = \"local\" }}", spelled.display().to_string()))]);
+    write_config(dir.path(), &[(KEPT, &format!("root = {{ path = {:?}, id = \"{ROOT_ID}\", source = \"local\", baloo_excluded = false }}", spelled.display().to_string()))]);
     record_folder(dir.path(), GONE, &given_back);
     record_folder(dir.path(), TAKEN, &kept);
     record_folder(dir.path(), VANISHED, &dir.path().join("Vanished"));

@@ -477,8 +477,9 @@ cloud places, finds the id at that path, and drops a removal whose id the same p
 
 ### 8.1 The service of an account
 
-- **`config.toml`**: `service` in the account's section. Absent reads as `onedrive`, so the files
-  written before need nothing; it is written for every account from the next write on.
+- **`config.toml`**: `service` in the account's section, in every account. The files of 0.2.x and
+  0.3.x have none: the start gives their accounts `onedrive` once, before the file is read
+  ([accounts.md](accounts.md) §4.1).
   `[accounts.root]`'s `source` stays what the folder shows (`onedrive`); a folder whose source is
   not its account's service is never brought up, as a folder of a source the program does not
   know is not.

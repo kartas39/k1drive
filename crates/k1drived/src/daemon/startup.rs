@@ -36,7 +36,7 @@ fn lock_config(config_file: &Path) -> anyhow::Result<nix::fcntl::Flock<std::fs::
 
 /// Starts the daemon's accounts on `builder`'s bus (`docs/design/accounts.md` §3.2):
 ///
-/// 1. `config.toml` loaded, and keys of an older layout moved — refused while another
+/// 1. `config.toml` loaded, an earlier version's made today's first — refused while another
 ///    k1drived holds the bus name, or holds `config.toml.lock`, which is taken before the
 ///    file is read and kept for the life of the process;
 /// 2. every account brought up: its session restored, and the folder `config.toml`

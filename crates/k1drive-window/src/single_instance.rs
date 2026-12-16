@@ -1,7 +1,6 @@
 //! One K1Drive at a time: the first start owns `io.github.kartas39.K1Drive` and serves
-//! `org.freedesktop.Application` (the name and path the Qt window's `KDBusService` took, so that
-//! a Qt window still running from before an upgrade and this one never run together); a second
-//! start asks it to show its window, then exits ([`claim`]).
+//! `org.freedesktop.Application`; a second start asks it to show its window, then exits
+//! ([`claim`]).
 
 use std::collections::HashMap;
 

@@ -139,8 +139,7 @@ impl SyncService {
         if stopped.folder().mount().is_none() {
             self.mark_drive(&root).await;
         }
-        // `config.toml` names what is registered now, and a root recorded without its id
-        // (an old `config.toml`) gets the id its folder carries.
+        // `config.toml` names what is registered now.
         self.remember(&Persisted::of(&root, baloo));
         // What is kept with the folder stays with it: its tree store, its tree lock and
         // its mount.
@@ -180,8 +179,8 @@ impl SyncService {
     }
 
     /// The folder remembers its account's drive once the drive is known
-    /// (`docs/design/accounts.md` §6.3): from its registration on, and at the first
-    /// bring-up of a folder from before multiple accounts.
+    /// (`docs/design/accounts.md` §6.3): from its registration on, or, for a folder
+    /// registered before its account's drive was known, from the first bring-up after.
     async fn mark_drive(&self, root: &SyncRoot) {
         let Some(drive) = self.account_drive() else { return };
         let (marked, shown) = (root.clone(), root.path.display().to_string());
@@ -242,7 +241,7 @@ impl SyncService {
             return;
         };
         self.record_folder(Some(&persisted.to_config(self.wiring.persist.service)));
-        let (record, down) = self.recorded(persisted).await;
+        let (record, down) = self.recorded(persisted);
         stopped.folder_mut().is = Is::Down(record, down);
     }
 
@@ -269,15 +268,9 @@ impl SyncService {
         // is stamped on it or mounted over it: a bring-up never adopts whatever stands
         // there now (an empty directory made where the folder was moved away from would be
         // stamped, mounted and synced against the old tree store). It is the folder
-        // when it carries the id recorded; a record with no usable id takes the id the
-        // directory carries, and none is minted for it.
-        let carried = root::recorded_root_id(&path).await;
-        let stands = if root::looks_like_a_root_id(&record.root.root_id) {
-            (carried.as_deref() != Some(record.root.root_id.as_str())).then(|| FolderTrouble::Moved { path: path.clone() })
-        } else {
-            carried.is_none().then(|| FolderTrouble::NoRootId { path: path.clone() })
-        };
-        if let Some(why) = stands {
+        // when it carries the id recorded.
+        if root::recorded_root_id(&path).await.as_deref() != Some(record.root.root_id.as_str()) {
+            let why = FolderTrouble::Moved { path: path.clone() };
             tracing::error!("{}", why.said(self.service()));
             stopped.folder_mut().is = Is::Down(record, Down::Failed { why });
             return;

@@ -199,58 +199,81 @@ async fn the_proxy_is_a_choice_and_an_address_kept() {
 async fn colliding_accounts_are_held_and_the_file_is_not_rewritten() {
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths::in_dir(dir.path());
-    let text = r#"client_id = ""
-
-[[accounts]]
+    let text = r#"[[accounts]]
 id = "3f9a1c0e5b7d"
 label = "Personal"
+mode = "read-only"
+service = "onedrive"
 drive_id = "D1"
 [accounts.root]
 path = "/home/ann/OneDrive"
 id = "R1"
+source = "onedrive"
+baloo_excluded = false
 
 [[accounts]]
 id = "3f9a1c0e5b7d"
 label = "Same id"
+mode = "read-only"
+service = "onedrive"
 
 [[accounts]]
 id = "000000000002"
 label = "personal"
+mode = "read-only"
+service = "onedrive"
 
 [[accounts]]
 id = "000000000003"
 label = "Same drive"
+mode = "read-only"
+service = "onedrive"
 drive_id = "D1"
 
 [[accounts]]
 id = "000000000004"
 label = "Same root id"
+mode = "read-only"
+service = "onedrive"
 [accounts.root]
 path = "/home/ann/Elsewhere"
 id = "R1"
+source = "onedrive"
+baloo_excluded = false
 
 [[accounts]]
 id = "000000000005"
 label = "Inside"
+mode = "read-only"
+service = "onedrive"
 [accounts.root]
 path = "/home/ann/OneDrive/Family"
 id = "R5"
+source = "onedrive"
+baloo_excluded = false
 
 [[accounts]]
 id = "my-account"
 label = "Not an id"
+mode = "read-only"
+service = "onedrive"
 
 [[accounts]]
 id = "000000000007"
 label = "Fine"
+mode = "read-only"
+service = "onedrive"
 drive_id = "D7"
 [accounts.root]
 path = "/home/ann/OneDrive-Fine"
 id = "R7"
+source = "onedrive"
+baloo_excluded = false
 
 [[accounts]]
 id = "000000000008"
 label = "Google, same drive id as Fine"
+mode = "read-only"
 service = "google-drive"
 drive_id = "D7"
 client_id = "1-a.apps.googleusercontent.com"
@@ -258,6 +281,7 @@ client_id = "1-a.apps.googleusercontent.com"
 [[accounts]]
 id = "000000000009"
 label = "Google with a tenant"
+mode = "read-only"
 service = "google-drive"
 client_id = "1-a.apps.googleusercontent.com"
 tenant = "contoso.com"
@@ -265,6 +289,7 @@ tenant = "contoso.com"
 [[accounts]]
 id = "00000000000a"
 label = "Google with Microsoft's client ID"
+mode = "read-only"
 service = "google-drive"
 client_id = "0f8fad5b-d9cb-469f-a165-70867728950e"
 "#;
@@ -299,8 +324,8 @@ async fn an_unknown_mode_loads_as_read_only() {
     let paths = Paths::in_dir(dir.path());
     std::fs::write(
         &paths.config_file,
-        "[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\nmode = \"read-write-all\"\n\
-         [[accounts]]\nid = \"8c21d07a44e1\"\nlabel = \"Test\"\nmode = \"read-write\"\n",
+        "[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\nmode = \"read-write-all\"\nservice = \"onedrive\"\n\
+         [[accounts]]\nid = \"8c21d07a44e1\"\nlabel = \"Test\"\nmode = \"read-write\"\nservice = \"onedrive\"\n",
     )
     .unwrap();
     let store = open(&paths);
@@ -380,7 +405,7 @@ async fn a_malformed_write_list_lets_nothing_through() {
     let paths = Paths::in_dir(dir.path());
     std::fs::write(
         &paths.config_file,
-        "write_test_drive_ids = \"D1\"\n\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Test\"\nmode = \"read-write\"\ndrive_id = \"D1\"\n",
+        "write_test_drive_ids = \"D1\"\n\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Test\"\nmode = \"read-write\"\nservice = \"onedrive\"\ndrive_id = \"D1\"\n",
     )
     .unwrap();
     let store = open(&paths);
@@ -521,7 +546,7 @@ fn the_registration_keys_are_written_only_for_an_own_registration() {
 fn a_key_this_version_does_not_know_is_read_past_and_goes_at_the_next_write() {
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths::in_dir(dir.path());
-    std::fs::write(&paths.config_file, "config_version = 2\n\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\n").unwrap();
+    std::fs::write(&paths.config_file, "config_version = 2\n\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\nmode = \"read-only\"\nservice = \"onedrive\"\n").unwrap();
     let store = open(&paths);
     assert!(!store.is_poisoned(), "{}", store.last_error());
     assert_eq!(store.snapshot().accounts.iter().map(|a| a.label.as_str()).collect::<Vec<_>>(), ["Personal"]);
@@ -586,7 +611,7 @@ fn keys_this_version_no_longer_has_go_at_the_next_write() {
     let paths = Paths::in_dir(dir.path());
     std::fs::write(
         &paths.config_file,
-        "[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\norigin = \"migrated\"\nlegacy_token = true\nmigrate_files = true\n",
+        "[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\nmode = \"read-only\"\nservice = \"onedrive\"\norigin = \"migrated\"\nlegacy_token = true\nmigrate_files = true\n",
     )
     .unwrap();
     let store = open(&paths);

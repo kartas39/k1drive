@@ -22,12 +22,6 @@ impl ForService for FolderTrouble {
                  move the sync folder back, or forget it",
                 path.display()
             ),
-            FolderTrouble::NoRootId { path } => write!(
-                f,
-                "cannot bring up the sync folder {}: config.toml does not record its root id, and the folder carries none \
-                 that can be read",
-                path.display()
-            ),
             FolderTrouble::RootNotRegistered { path, detail } => write!(f, "cannot bring up the sync folder {}: {detail}", path.display()),
             FolderTrouble::UnreadSource { path, written } => write!(
                 f,

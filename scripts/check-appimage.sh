@@ -312,7 +312,7 @@ refuses() {
 
 step "8. --uninstall refuses while the service has an account"
 mkdir -p "$home/.config/k1drive"
-printf '[[accounts]]\nid = "3f9a1c0e5b7d"\nlabel = "Personal"\n' \
+printf '[[accounts]]\nid = "3f9a1c0e5b7d"\nlabel = "Personal"\nmode = "read-only"\nservice = "onedrive"\n' \
     >"$home/.config/k1drive/config.toml"
 systemctl --user try-restart k1drived.service
 refuses "with an account connected"
@@ -343,7 +343,7 @@ removed() {
 
 step "11. with the packages there, --uninstall removes it, account or not"
 mkdir -p "$home/.config/k1drive"
-printf '[[accounts]]\nid = "3f9a1c0e5b7d"\nlabel = "Personal"\n' \
+printf '[[accounts]]\nid = "3f9a1c0e5b7d"\nlabel = "Personal"\nmode = "read-only"\nservice = "onedrive"\n' \
     >"$home/.config/k1drive/config.toml"
 systemctl --user try-restart k1drived.service
 "$home/.local/bin/k1drivectl" account list | grep -q 3f9a1c0e5b7d ||

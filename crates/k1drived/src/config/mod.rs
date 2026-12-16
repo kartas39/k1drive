@@ -11,7 +11,8 @@
 //! - `store` — [`ConfigStore`];
 //! - `app_registration` — the app registration an account signs in with, and its tenant;
 //! - `atomic` — one file replaced in one step;
-//! - `migrate` — keys that earlier versions kept elsewhere, moved at the start.
+//! - `old_config` — a file an earlier version wrote, made today's at the start: the one
+//!   place that knows an earlier format.
 
 mod app_registration;
 mod atomic;
@@ -19,6 +20,7 @@ mod config_trouble;
 pub(crate) mod folder_record;
 mod ids;
 mod model;
+mod old_config;
 mod paths;
 mod store;
 

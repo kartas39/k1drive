@@ -15,9 +15,7 @@ use crate::clock::unix_now;
 use crate::account::state::{AccountSnapshot, StateHandle};
 
 /// The quota as last read, whoever read it: the one shape it has in the account's state and
-/// in `account.json`, whose keys are the fields' with `quota_` before them. `remaining`,
-/// `state` and the time are missing in a file written before they were kept, which reads as
-/// not read.
+/// in `account.json`, whose keys are the fields' with `quota_` before them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuotaFigures {
     /// `QuotaUsed`; 0 until read.
@@ -27,14 +25,14 @@ pub struct QuotaFigures {
     #[serde(rename = "quota_total")]
     pub total: u64,
     /// `QuotaRemaining`: the cloud's `remaining`, less what went up since.
-    #[serde(default, rename = "quota_remaining")]
+    #[serde(rename = "quota_remaining")]
     pub remaining: u64,
     /// `QuotaState`: `normal`, `nearing`, `critical`, `exceeded` or `unlimited`; empty until
     /// read.
-    #[serde(default, rename = "quota_state")]
+    #[serde(rename = "quota_state")]
     pub state: String,
     /// Unix seconds of the last read; 0 for none. Not on the bus.
-    #[serde(default, rename = "quota_read_at")]
+    #[serde(rename = "quota_read_at")]
     pub read_at: i64,
 }
 

@@ -31,9 +31,8 @@ fn remove_tolerates_a_missing_file() {
 }
 
 /// What is saved loads again, in a directory made for it; and `account.json` as the
-/// installed versions wrote it still loads, with its keys where they were: the newest one
-/// whole, and one from before the remaining space, the state and the time of the read were
-/// kept as a quota not read.
+/// installed versions wrote it still loads, with its keys where they were. A file without one
+/// of them is no cache.
 #[test]
 fn a_saved_file_and_a_file_of_an_installed_version_load() {
     let dir = tempfile::tempdir().unwrap();
@@ -52,7 +51,5 @@ fn a_saved_file_and_a_file_of_an_installed_version_load() {
     assert!(written.contains("\"quota_used\": 1") && written.contains("\"quota_read_at\": 3"), "{written}");
 
     std::fs::write(&file, r#"{"display_name": "Ann", "email": "", "quota_used": 1, "quota_total": 2, "fetched_at": 3}"#).unwrap();
-    let older = load(&file).unwrap();
-    assert_eq!(older.quota, QuotaFigures { used: 1, total: 2, ..QuotaFigures::default() });
-    assert_eq!(older.quota.as_cloud_quota().remaining, None, "not read");
+    assert_eq!(load(&file), None);
 }

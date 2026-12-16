@@ -19,14 +19,12 @@ pub struct AccountInfo {
     /// Unix time in seconds.
     pub fetched_at: u64,
     /// The last token response's `scope` (`docs/design/accounts.md` §10): what decides, at the next start,
-    /// whether a read-write account's refresh may ask for `Files.ReadWrite` again. Missing
-    /// in a file written before it existed, which reads as nothing granted: read-only.
-    #[serde(default)]
+    /// whether a read-write account's refresh may ask for `Files.ReadWrite` again. Empty for
+    /// nothing granted: read-only.
     pub granted_scopes: String,
     /// The drive the account's token was last seen to reach: at the next start the account is
-    /// read-write only if it is the drive `config.toml` records. Missing in an older file,
-    /// which reads as not seen: read-only until it is.
-    #[serde(default)]
+    /// read-write only if it is the drive `config.toml` records. Empty for not seen: read-only
+    /// until it is.
     pub drive_id: String,
 }
 

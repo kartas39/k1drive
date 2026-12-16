@@ -157,8 +157,8 @@ async fn the_hold_settings_are_one_pair_for_every_account() {
     std::fs::write(
         config.path().join("config.toml"),
         "pause_on_metered = false\non_battery = \"pause\"\n\
-         [[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\n\
-         [[accounts]]\nid = \"8c21d07a44e1\"\nlabel = \"Family\"\n",
+         [[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\nmode = \"read-only\"\nservice = \"onedrive\"\n\
+         [[accounts]]\nid = \"8c21d07a44e1\"\nlabel = \"Family\"\nmode = \"read-only\"\nservice = \"onedrive\"\n",
     )
     .unwrap();
     let d = Daemon::start_in(config, tempfile::tempdir().unwrap()).await;
@@ -399,8 +399,8 @@ async fn an_account_whose_id_is_not_one_is_not_loaded_and_last_error_says_so() {
     let (config, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     std::fs::write(
         config.path().join("config.toml"),
-        "[[accounts]]\nid = \"0123456789ab\"\nlabel = \"Personal\"\n\n\
-         [[accounts]]\nid = \"bad\"\nlabel = \"Work\"\n",
+        "[[accounts]]\nid = \"0123456789ab\"\nlabel = \"Personal\"\nmode = \"read-only\"\nservice = \"onedrive\"\n\n\
+         [[accounts]]\nid = \"bad\"\nlabel = \"Work\"\nmode = \"read-only\"\nservice = \"onedrive\"\n",
     )
     .unwrap();
     let d = Daemon::start_in(config, dir).await;

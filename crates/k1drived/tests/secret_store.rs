@@ -29,7 +29,7 @@ const WITH_PROXY: &str =
     "proxy = \"manual\"\nproxy_address = \"http://proxy.example:3128\"\nproxy_user_name = \"ann\"\n";
 
 /// `config.toml` with one account, its secrets in files.
-const WITH_ACCOUNT: &str = "secret_store = \"files\"\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\n";
+const WITH_ACCOUNT: &str = "secret_store = \"files\"\n[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\nmode = \"read-only\"\nservice = \"onedrive\"\n";
 
 /// The manual proxy's password, as the stores keep it.
 fn proxy_password() -> SecretId {
@@ -103,7 +103,7 @@ async fn an_absent_store_holds_the_accounts_until_it_is_there() {
     service.store(&token, "label", "RT1").await.unwrap();
     service.store(&proxy_password(), "label", "secret").await.unwrap();
     files.store(&token, "label", "RT-LEFT").await.unwrap();
-    let config = format!("{WITH_PROXY}[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\n");
+    let config = format!("{WITH_PROXY}[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\nmode = \"read-only\"\nservice = \"onedrive\"\n");
 
     let d = Daemon::start(Some(&config), service.clone(), files.clone()).await;
 
@@ -156,7 +156,7 @@ async fn an_account_with_a_folder_waits_and_shows_what_its_cache_kept() {
     xattr::set(&folder, "user.k1drive.root", ROOT_ID.as_bytes()).unwrap();
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
     let config = format!(
-        "[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\n[accounts.root]\npath = {:?}\nid = \"{ROOT_ID}\"\nsource = \"onedrive\"\n",
+        "[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\nmode = \"read-only\"\nservice = \"onedrive\"\n[accounts.root]\npath = {:?}\nid = \"{ROOT_ID}\"\nsource = \"onedrive\"\nbaloo_excluded = false\n",
         folder.display().to_string()
     );
     std::fs::write(dir.path().join("config.toml"), config).unwrap();
@@ -195,7 +195,7 @@ async fn an_account_with_a_folder_waits_and_shows_what_its_cache_kept() {
 async fn a_switch_to_files_while_waiting_signs_the_accounts_out_and_the_store_later_changes_nothing() {
     let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
     service.set_absent(true);
-    let config = format!("[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\n");
+    let config = format!("[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\nmode = \"read-only\"\nservice = \"onedrive\"\n");
     let d = Daemon::start(Some(&config), service.clone(), files).await;
     let path = d.manager.list().await.unwrap().remove(0);
     let account = d.daemon.manager.account(&path.as_ref()).unwrap();
@@ -342,7 +342,7 @@ async fn a_switch_to_a_secret_service_that_does_not_answer_is_refused() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_start_clears_the_secret_service_not_in_use_of_the_tokens() {
     let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
-    let config = format!("{WITH_PROXY}secret_store = \"files\"\n[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\n");
+    let config = format!("{WITH_PROXY}secret_store = \"files\"\n[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\nmode = \"read-only\"\nservice = \"onedrive\"\n");
     let own = SecretId::AccountToken(AccountId::new(ACCOUNT));
     let elsewhere = SecretId::AccountToken(AccountId::new("c0ffee000000"));
     for (secret, value) in [(&own, "RT-OLD"), (&proxy_password(), "theirs"), (&elsewhere, "RT-ELSEWHERE")] {
@@ -368,7 +368,7 @@ async fn a_start_clears_the_secret_service_not_in_use_of_the_tokens() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_start_clears_the_files_not_in_use_of_everything() {
     let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
-    let config = format!("{WITH_PROXY}[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\n");
+    let config = format!("{WITH_PROXY}[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\nmode = \"read-only\"\nservice = \"onedrive\"\n");
     let before = SecretId::ProxyPassword { address: PROXY.into(), user: "bob".into() };
     for (secret, value) in [(&SecretId::AccountToken(AccountId::new(ACCOUNT)), "RT-OLD"), (&proxy_password(), "0ld"), (&before, "bob's")] {
         files.store(secret, "label", value).await.unwrap();
@@ -389,7 +389,7 @@ async fn a_start_clears_the_files_not_in_use_of_everything() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_secret_store_this_version_does_not_know_touches_neither_store() {
     let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
-    let config = format!("{WITH_PROXY}secret_store = \"file\"\n[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\n");
+    let config = format!("{WITH_PROXY}secret_store = \"file\"\n[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\nmode = \"read-only\"\nservice = \"onedrive\"\n");
     let unowned = SecretId::AccountToken(AccountId::new("c0ffee000000"));
     for store in [&service, &files] {
         for secret in [SecretId::AccountToken(AccountId::new(ACCOUNT)), proxy_password(), unowned.clone()] {

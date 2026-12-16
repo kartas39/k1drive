@@ -699,8 +699,8 @@ impl AccountService {
                     if let Some(info) = &cached {
                         apply_info(s, info);
                         // What the last token was valid for decides whether a read-write
-                        // account's first refresh may ask for Files.ReadWrite again (`docs/design/accounts.md` §10). No
-                        // cache, or one from before it was kept: nothing granted, read-only.
+                        // account's first refresh may ask for Files.ReadWrite again
+                        // (`docs/design/accounts.md` §10). Nothing granted: read-only.
                         s.granted_scopes = info.granted_scopes.clone();
                         // And the drive the token reached, which must be the one
                         // config.toml records.

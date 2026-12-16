@@ -253,7 +253,7 @@ fn a_folder_stopped_on_an_error_says_everything_last_error_says() {
     // A folder that could not be brought up: what the registration ran into.
     let mut s = healthy();
     s.folder.root_state = RootState::Error;
-    s.folder.trouble = Some(FolderTrouble::NoRootId { path: "/home/u/OneDrive".into() });
+    s.folder.trouble = Some(FolderTrouble::Moved { path: "/home/u/OneDrive".into() });
     let stopped = of(&s);
     assert_eq!(stopped.reason, Reason::Stopped);
     assert_eq!(stopped.trouble, published_error(&s));

@@ -168,11 +168,9 @@ pub struct AccountConfig {
     pub id: AccountId,
     /// What people see and type; see [`check_label`]. Nothing on disk is named after it.
     pub(crate) label: String,
-    #[serde(default)]
     pub mode: Mode,
-    /// The cloud service the account is of; absent reads as the cloud, and it is written
-    /// from the next write on.
-    #[serde(default)]
+    /// The cloud service the account is of. A file of 0.2.x or 0.3.x has none, and the start
+    /// writes OneDrive's into it first (`config::old_config`).
     pub(crate) service: crate::cloud_service::CloudService,
     /// The cloud's drive id: the account's identity, recorded at its first sign-in or its
     /// first read of which drive the token reaches, and never changed. `None` until then.
@@ -219,8 +217,7 @@ pub struct AccountConfig {
     pub(crate) free_space_reserve_gb: Option<u64>,
     /// The user asked for read-only while changes were unsent: the account stays read-write
     /// until nothing is unsent and then switches by itself (`account::mode`,
-    /// `keep_read_only_wish`). Absent while no such wish stands, and in every file written
-    /// before the wish was kept: both read as none.
+    /// `keep_read_only_wish`). Absent while no such wish stands.
     #[serde(default, skip_serializing_if = "is_false")]
     pub read_only_wanted: bool,
 }
@@ -345,24 +342,14 @@ fn is_false(value: &bool) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RootConfig {
     pub(crate) path: PathBuf,
-    /// The root id the folder carried when it was registered (`user.k1drive.root`). Empty
-    /// when carried over from a configuration older than it; the folder's own attribute
-    /// stands in for it then.
-    #[serde(default)]
+    /// The root id the folder carried when it was registered (`user.k1drive.root`).
     pub(crate) id: String,
-    /// `"onedrive"`: listed from the account's drive. A missing key reads as `"local"`,
-    /// what an older k1drive wrote for a folder filled by hand; any value but
-    /// `"onedrive"` is kept as it is, and the folder is not brought up (`SyncService`).
-    #[serde(default = "local_source")]
+    /// The account's service as `config.toml` spells it: the folder is listed from its drive.
+    /// Any other value is kept as it is, and the folder is not brought up (`SyncService`).
     pub(crate) source: String,
     /// Whether this daemon excluded the folder from Baloo, so a Forget takes off only an
     /// exclusion it added.
-    #[serde(default)]
     pub(crate) baloo_excluded: bool,
-}
-
-fn local_source() -> String {
-    "local".into()
 }
 
 /// Where the daemon keeps its secrets, the refresh tokens and the manual proxy's password
