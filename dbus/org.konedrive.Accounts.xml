@@ -48,8 +48,8 @@
          own alone, the client ID and the client secret of an OAuth client
          of type Desktop app in Google Cloud, which the account keeps: the
          client ID in config.toml (Account.ClientId), the secret in the
-         secret store with the refresh token, never on the bus or in the
-         log. The sign-in asks for drive.readonly or drive, as mode says;
+         secret store with the refresh token: it comes in this call alone,
+         and is in no property and no log. The sign-in asks for drive.readonly or drive, as mode says;
          Google's page shows the account chooser. It is SignIn in everything
          else: the sign-in's number, one at a time with SignIn's,
          CancelSignIn and SignInFinished. Refused, with nothing started:

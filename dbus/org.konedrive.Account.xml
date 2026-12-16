@@ -119,7 +119,8 @@
          registration is the client ID and the client secret of an OAuth
          client of type Desktop app in Google Cloud, as
          Accounts.SignInToService takes them. The secret goes to the secret
-         store with the new refresh token, never on the bus or in the log;
+         store with the new refresh token: it comes in this call alone, and
+         is in no property and no log;
          a secret store that does not take the token gets the secret before
          back. The same client ID as the account has is signed in with again
          all the same: it gives a secret the secret store does not keep, as
