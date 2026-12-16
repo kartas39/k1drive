@@ -36,15 +36,15 @@ async fn the_token_is_in_the_store_the_configuration_names() {
 }
 
 /// `docs/design/accounts.md` §9.1: a Secret Service whose name nobody owns, and that the bus
-/// cannot start, is not there; the wait for it ends when a program takes the name, and not before.
+/// cannot start, is missing; the wait for it ends when a program takes the name, and not before.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_secret_service_is_waited_for_until_its_name_has_an_owner() {
     let bus = k1drive_dbus::testing::TestBus::start();
     let daemon = bus.connect().await;
-    assert!(!secret_service_is_there(&daemon).await, "no owner, and nothing the bus can start");
+    assert_eq!(secret_service_missing(&daemon).await, Some(Missing::Store), "no owner, and nothing the bus can start");
     let waiting = tokio::spawn({
         let daemon = daemon.clone();
-        async move { wait_for_secret_service(&daemon).await }
+        async move { wait_for_secret_service(&daemon, Missing::Store).await }
     });
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     assert!(!waiting.is_finished(), "nobody owns the name yet");
@@ -53,7 +53,7 @@ async fn the_secret_service_is_waited_for_until_its_name_has_an_owner() {
     let wallet = bus.builder().name(SECRET_SERVICE).unwrap().serve_at(SECRET_SERVICE_PATH, FakeSecretService { default }).unwrap().build().await.unwrap();
 
     tokio::time::timeout(std::time::Duration::from_secs(10), waiting).await.expect("the wait ends").unwrap();
-    assert!(secret_service_is_there(&daemon).await);
+    assert_eq!(secret_service_missing(&daemon).await, None);
     drop(wallet);
 }
 
@@ -78,8 +78,9 @@ impl FakeSecretService {
 }
 
 /// `docs/design/accounts.md` §9.1: a Secret Service whose name has an owner, while its alias
-/// `default` is no collection (`/`), is not there, and `exists` says so rather than "no
-/// secret"; the wait for it ends once a collection made is the default one.
+/// `default` is no collection (`/`), misses only that collection: a wait for the store ends at
+/// once, and `exists` finds no secret, as in a collection that keeps none. The wait for the
+/// collection ends once a collection made is the default one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_secret_service_with_no_default_collection_is_waited_for_until_it_has_one() {
     let bus = k1drive_dbus::testing::TestBus::start();
@@ -87,11 +88,13 @@ async fn a_secret_service_with_no_default_collection_is_waited_for_until_it_has_
     let default = Arc::new(Mutex::new(zbus::zvariant::OwnedObjectPath::try_from("/").unwrap()));
     let wallet = bus.builder().name(SECRET_SERVICE).unwrap().serve_at(SECRET_SERVICE_PATH, FakeSecretService { default: Arc::clone(&default) }).unwrap().build().await.unwrap();
     let token = HashMap::from([("application", "k1drive".to_owned())]);
-    assert!(!secret_service_is_there(&daemon).await, "an owner, and no default collection");
-    assert!(matches!(default_collection_has(&daemon, &token).await, Err(SecretError::Unavailable(_))));
+    assert_eq!(secret_service_missing(&daemon).await, Some(Missing::DefaultCollection), "an owner, and no default collection");
+    assert!(!default_collection_has(&daemon, &token).await.unwrap(), "no collection keeps no secret");
+    let store = std::time::Duration::from_secs(10);
+    tokio::time::timeout(store, wait_for_secret_service(&daemon, Missing::Store)).await.expect("the store is there");
     let waiting = tokio::spawn({
         let daemon = daemon.clone();
-        async move { wait_for_secret_service(&daemon).await }
+        async move { wait_for_secret_service(&daemon, Missing::DefaultCollection).await }
     });
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     assert!(!waiting.is_finished(), "no default collection yet");
@@ -102,12 +105,12 @@ async fn a_secret_service_with_no_default_collection_is_waited_for_until_it_has_
     FakeSecretService::collection_created(made.signal_emitter(), login.as_ref()).await.unwrap();
 
     tokio::time::timeout(std::time::Duration::from_secs(10), waiting).await.expect("the wait ends").unwrap();
-    assert!(secret_service_is_there(&daemon).await);
+    assert_eq!(secret_service_missing(&daemon).await, None);
     assert!(!default_collection_has(&daemon, &token).await.unwrap(), "no item");
 }
 
-/// `docs/design/accounts.md` §9.1: a Secret Service the bus can start, as GNOME Keyring, is
-/// there though nobody owns its name, and asking so starts nothing.
+/// `docs/design/accounts.md` §9.1: a Secret Service the bus can start, as GNOME Keyring, misses
+/// nothing though nobody owns its name, and asking so starts nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_secret_service_the_bus_can_start_is_there_and_the_check_starts_nothing() {
     let dir = tempfile::tempdir().unwrap();
@@ -117,8 +120,8 @@ async fn a_secret_service_the_bus_can_start_is_there_and_the_check_starts_nothin
     let bus = k1drive_dbus::testing::TestBus::start_with_services(dir.path());
     let daemon = bus.connect().await;
 
-    assert!(secret_service_is_there(&daemon).await);
-    tokio::time::timeout(std::time::Duration::from_secs(5), wait_for_secret_service(&daemon)).await.expect("no wait");
+    assert_eq!(secret_service_missing(&daemon).await, None);
+    tokio::time::timeout(std::time::Duration::from_secs(5), wait_for_secret_service(&daemon, Missing::DefaultCollection)).await.expect("no wait");
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     assert!(!started.exists(), "nothing started");
 }

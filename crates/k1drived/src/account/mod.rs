@@ -665,6 +665,27 @@ impl AccountService {
         }
     }
 
+    /// Whether the account was signed in when the daemon last knew: its cache, which a sign-in
+    /// writes and a sign-out removes, is there.
+    pub(crate) fn was_signed_in(&self) -> bool {
+        crate::account::cache::load(&self.cache).is_some()
+    }
+
+    /// The start's, in place of [`startup`](Self::startup), while the Secret Service has no
+    /// default collection, for an account that [`was_signed_in`](Self::was_signed_in): its
+    /// restore waits for the collection that may keep its sign-in, and it is shown signed out
+    /// meanwhile, as with no sign-in kept, with nothing of its cache; the cache stays for the
+    /// restore (`docs/design/accounts.md` §9.1). One that waited for the store itself waits no
+    /// more. A sign-in goes on as for any account signed out.
+    pub(crate) fn defer_restore(&self) {
+        self.state.update(|s| {
+            if s.state == SignInState::WaitingForSecretService {
+                s.state = SignInState::SignedOut;
+                s.clear_account();
+            }
+        });
+    }
+
     /// Restores the session from the secret store (existence check only) and the account cache:
     /// at a start, and when the Secret Service an account waited for is there
     /// ([`wait_for_secret_service`](Self::wait_for_secret_service)), which this ends. Nothing is

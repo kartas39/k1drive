@@ -529,18 +529,27 @@ stays there: the person's own password, in their own wallet, after two failures 
 ### 9.1 Before the wallet
 
 At login the daemon may start before the Secret Service is on the session bus: KWallet's comes
-when the person opens it. So the start asks the store first whether it can be asked
-(`SecretStore::is_there`), and asks nothing else of a store that cannot. Files always can. The
-Secret Service can when `org.freedesktop.secrets` has an owner whose alias `default` is a
-collection, or the bus can start one for it (`ListActivatableNames`, as for GNOME Keyring); none
-of the questions starts it. An owner whose `default` is no collection (`/`) is not there: what
-keeps the sign-ins is not, as KWallet's before any wallet is made. For such a person nothing can
-be signed in until a wallet is made or the secrets are kept in files, and the window and
-`k1drivectl` say so; `SecretStore::exists` answers `Unavailable`, never "no secret". The move from
-KOneDrive, which runs before the daemon, waits for the wallet itself when it has a sign-in to move
-([packaging.md](packaging.md) §8.6).
+when the person opens it. So the start asks the store first what of it is missing
+(`SecretStore::missing`), and asks nothing else of a store that is missing. Files never are. Of
+the Secret Service, none of the questions starts it:
 
-When it cannot (`daemon/manager/secret_service_wait.rs`):
+- **The store**, when `org.freedesktop.secrets` has no owner and the bus cannot start one for it
+  (`ListActivatableNames`, as for GNOME Keyring). One the bus can start is asked nothing more: it
+  makes its default collection when one is first needed.
+- **Its default collection**, when the owner's alias `default` is no collection (`/`), as
+  KWallet's before any wallet is made. Then only the restore of an account that was signed in
+  (its `account.json` is there) waits for the collection that may keep its sign-in. The account is
+  shown signed out meanwhile, as on any start that finds no sign-in kept, with nothing of its
+  cache, and nothing of it is refused. Every other account is restored as at any start, and the
+  rest of the start goes on. A sign-in, a new account's or one of those, goes on as with any store:
+  `SecretStore::exists` finds no secret, and the store makes the collection when the token is
+  stored, with its own prompt. When a collection is the default one, each account signed out
+  with its `account.json` there is restored as at a start.
+
+The move from KOneDrive, which runs before the daemon, waits for the wallet itself when it has a
+sign-in to move ([packaging.md](packaging.md) §8.6).
+
+When the store is missing (`daemon/manager/secret_service_wait.rs`):
 
 - each account loads waiting: `Account.State` is `waiting-for-secret-service`, and
   `Folder.Overall` is `offline` for the reason of the same spelling. Its name, email and quota are
@@ -558,10 +567,12 @@ When it cannot (`daemon/manager/secret_service_wait.rs`):
 
 The daemon waits for the name's owner (`NameOwnerChanged`) and for a collection the owner makes
 or changes (`CollectionCreated`, `CollectionChanged`), which may be its default one now, with no
-bound; it listens first, then asks again at each, so that a change between the two is not missed. When it comes, with no
-restart and under `changing`, each account still waiting is restored as at a start, then the
-proxy's password is read and the clean-ups run. A folder that was up starts syncing, as after a
-sign-in. An account a switch to files signed out meanwhile is left as it is.
+bound; it listens first, then asks again at each, so that a change between the two is not
+missed. When the store comes, with no restart and under `changing`, each account still waiting is
+restored as at a start, then the proxy's password is read and the clean-ups run; a store that
+comes with no default collection defers the restore of the accounts signed in, as above. A
+folder that was up starts syncing, as after a sign-in. An account a switch to files signed out
+meanwhile is left as it is.
 
 ## 10. The mode
 

@@ -10,7 +10,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use k1drive_proxy::http_client::HttpClient;
 
-use crate::account::secret::{RefreshTokenStore, SecretError, SecretId, SecretStore, SecretStores};
+use crate::account::secret::{Missing, RefreshTokenStore, SecretError, SecretId, SecretStore, SecretStores};
 use crate::account::AccountService;
 use crate::config::{ConfigStore, Paths};
 
@@ -39,8 +39,9 @@ pub async fn single_account(
 pub struct SecretMemoryStore {
     items: Mutex<HashMap<SecretId, (String, String)>>,
     locked: Mutex<bool>,
-    /// Whether the store is not there, as a Secret Service whose name has no owner yet.
-    absent: tokio::sync::watch::Sender<bool>,
+    /// What of the store is not there: a Secret Service whose name has no owner yet, or one
+    /// with no default collection yet.
+    missing: tokio::sync::watch::Sender<Option<Missing>>,
 }
 
 impl SecretMemoryStore {
@@ -56,11 +57,13 @@ impl SecretMemoryStore {
         *self.locked.lock().unwrap() = locked;
     }
 
-    /// Simulates a Secret Service that is not on the bus yet, and then is: whether the store
-    /// is there is answered so, and a wait for it ends when it comes. Its other calls answer
-    /// as they would: what is asked of a store that is not there is the test's to see.
-    pub fn set_absent(&self, absent: bool) {
-        self.absent.send_replace(absent);
+    /// Simulates a Secret Service that is not on the bus yet, or has no default collection yet,
+    /// and then is or has: what is missing is answered so, and a wait for it ends when it
+    /// comes. A secret stored while only the default collection is missing makes it, as the
+    /// Secret Service's own does. Its other calls answer as they would: what is asked of a
+    /// store that is not there is the test's to see.
+    pub fn set_missing(&self, missing: Option<Missing>) {
+        self.missing.send_replace(missing);
     }
 
     pub fn current(&self, slot: &SecretId) -> Option<String> {
@@ -95,6 +98,7 @@ impl SecretStore for SecretMemoryStore {
             return Err(SecretError::Locked);
         }
         self.items.lock().unwrap().insert(slot.clone(), (label.to_owned(), secret.to_owned()));
+        self.missing.send_if_modified(|missing| missing.take_if(|missing| *missing == Missing::DefaultCollection).is_some());
         Ok(())
     }
 
@@ -111,12 +115,12 @@ impl SecretStore for SecretMemoryStore {
         self.delete(slot).await
     }
 
-    async fn is_there(&self) -> bool {
-        !*self.absent.borrow()
+    async fn missing(&self) -> Option<Missing> {
+        *self.missing.borrow()
     }
 
-    async fn wait_until_there(&self) {
-        let _ = self.absent.subscribe().wait_for(|absent| !absent).await;
+    async fn wait_for(&self, missing: Missing) {
+        let _ = self.missing.subscribe().wait_for(|now| *now < Some(missing)).await;
     }
 
     /// As the files do: a store in memory is the test's alone.

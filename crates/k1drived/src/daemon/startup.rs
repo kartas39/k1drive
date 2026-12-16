@@ -4,6 +4,7 @@ use std::sync::Arc;
 use k1drive_dbus::{ACCOUNTS_PATH, SERVICE_NAME};
 use zbus::{fdo, Connection};
 
+use crate::account::secret::Missing;
 use crate::config::{ConfigStore, Paths};
 use crate::account_folder::registry::Registry;
 use crate::daemon::manager::{AccountManager, Options};
@@ -76,7 +77,7 @@ pub async fn start_on(
     let mut awaited = manager.secret_store_awaited();
     tokio::spawn(async move {
         // A store waited for is asked for the password once it is there.
-        let _ = awaited.wait_for(|awaited| !awaited).await;
+        let _ = awaited.wait_for(|awaited| *awaited != Some(Missing::Store)).await;
         if let Some(manager) = taking.upgrade() {
             manager.take_proxy_password().await;
         }
@@ -89,7 +90,7 @@ pub async fn start_on(
     let cleaning = Arc::downgrade(&manager);
     let mut awaited = manager.secret_store_awaited();
     tokio::spawn(async move {
-        let _ = awaited.wait_for(|awaited| !awaited).await;
+        let _ = awaited.wait_for(|awaited| *awaited != Some(Missing::Store)).await;
         if let Some(manager) = cleaning.upgrade() {
             // First: the directories of the accounts no one owns name what to delete there too.
             manager.clear_store_not_in_use().await;

@@ -71,14 +71,25 @@ pub trait SecretStore: Send + Sync {
     async fn delete_every_proxy_password(&self) -> Result<(), SecretError> {
         Err(SecretError::Other("other configurations share this store: a proxy password is deleted from it by name only".into()))
     }
-    /// Whether the store can be asked now, with nothing started, unlocked or shown: the start
-    /// asks before it reads any secret (`docs/design/accounts.md` §9.1). Files and a store in
-    /// memory always can.
-    async fn is_there(&self) -> bool {
-        true
+    /// What of the store is not there now, asked with nothing started, unlocked or shown: the
+    /// start asks before it reads any secret (`docs/design/accounts.md` §9.1). `None`: nothing,
+    /// as files and a store in memory always.
+    async fn missing(&self) -> Option<Missing> {
+        None
     }
-    /// Returns once the store can be asked, at once when it can now; no bound.
-    async fn wait_until_there(&self) {}
+    /// Returns once `missing` is there, and what it needs, at once when it is now; no bound.
+    async fn wait_for(&self, _missing: Missing) {}
+}
+
+/// What of the store is not there yet, which the start waits for (`docs/design/accounts.md`
+/// §9.1). Ordered: the store itself is missing what its default collection is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Missing {
+    /// Its default collection, where the sign-ins are kept: an account the store may keep a
+    /// sign-in of waits for it; a sign-in makes it.
+    DefaultCollection,
+    /// The store itself: nothing can be asked of it.
+    Store,
 }
 
 /// The daemon's two stores; `config.toml`'s `secret_store` says which one holds the secrets.
@@ -317,27 +328,30 @@ const SECRET_SERVICE_INTERFACE: &str = "org.freedesktop.Secret.Service";
 /// is, before it counts as there.
 const ALIAS_ANSWER: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Whether the Secret Service can be asked on `connection`: its name has an owner whose alias
-/// `default` is a collection, or the bus can start one for it (`ListActivatableNames`, as for
-/// GNOME Keyring). None of the questions starts it. An owner whose `default` is no collection
-/// (`/`), as KWallet's before any wallet is made, is not there: what keeps the sign-ins is not
-/// (`docs/design/accounts.md` §9.1). A bus or an owner that does not answer counts as there:
-/// the calls that follow say what is wrong.
-pub(crate) async fn secret_service_is_there(connection: &zbus::Connection) -> bool {
-    let Ok(bus) = zbus::fdo::DBusProxy::new(connection).await else { return true };
-    let Ok(name) = zbus::names::BusName::try_from(SECRET_SERVICE) else { return true };
+/// What of the Secret Service on `connection` is not there ([`SecretStore::missing`]), with
+/// nothing started: [`Missing::Store`] when its name has no owner and the bus cannot start one
+/// for it (`ListActivatableNames`, as for GNOME Keyring); [`Missing::DefaultCollection`] when
+/// the owner's alias `default` is no collection (`/`), as KWallet's before any wallet is made
+/// (`docs/design/accounts.md` §9.1). One the bus can start is asked nothing more: it makes its
+/// default collection when one is first needed. A bus or an owner that does not answer counts
+/// as there: the calls that follow say what is wrong.
+pub(crate) async fn secret_service_missing(connection: &zbus::Connection) -> Option<Missing> {
+    let Ok(bus) = zbus::fdo::DBusProxy::new(connection).await else { return None };
+    let Ok(name) = zbus::names::BusName::try_from(SECRET_SERVICE) else { return None };
     if bus.name_has_owner(name).await.unwrap_or(true) {
         let asked = async { oo7::dbus::api::Service::new(connection).await?.read_alias("default").await };
-        return !matches!(tokio::time::timeout(ALIAS_ANSWER, asked).await, Ok(Ok(None)));
+        return matches!(tokio::time::timeout(ALIAS_ANSWER, asked).await, Ok(Ok(None))).then_some(Missing::DefaultCollection);
     }
-    bus.list_activatable_names().await.map_or(true, |names| names.iter().any(|name| name.as_str() == SECRET_SERVICE))
+    let startable = bus.list_activatable_names().await.map_or(true, |names| names.iter().any(|name| name.as_str() == SECRET_SERVICE));
+    (!startable).then_some(Missing::Store)
 }
 
-/// Returns once the Secret Service can be asked on `connection` ([`secret_service_is_there`]).
-/// It listens first, then asks again at each change that may answer it, so that one that came
-/// in between is not missed: an owner taking the name, and a collection the owner made or
-/// changed, which may be its default one now. A bus that cannot be listened to ends the wait.
-pub(crate) async fn wait_for_secret_service(connection: &zbus::Connection) {
+/// Returns once `missing` of the Secret Service on `connection` is there
+/// ([`secret_service_missing`]): the store, or its default collection too. It listens first,
+/// then asks again at each change that may answer it, so that one that came in between is not
+/// missed: an owner taking the name, and a collection the owner made or changed, which may be
+/// its default one now. A bus that cannot be listened to ends the wait.
+pub(crate) async fn wait_for_secret_service(connection: &zbus::Connection, missing: Missing) {
     use futures_util::StreamExt;
     let Ok(bus) = zbus::fdo::DBusProxy::new(connection).await else { return };
     let Ok(owners) = bus.receive_name_owner_changed_with_args(&[(0, SECRET_SERVICE)]).await else { return };
@@ -346,7 +360,7 @@ pub(crate) async fn wait_for_secret_service(connection: &zbus::Connection) {
         return;
     };
     let mut changes = futures_util::stream::select(owners.map(drop), futures_util::stream::select(created.map(drop), changed.map(drop)));
-    while !secret_service_is_there(connection).await {
+    while secret_service_missing(connection).await >= Some(missing) {
         if changes.next().await.is_none() {
             return;
         }
@@ -366,8 +380,7 @@ async fn secret_service_proxy(connection: &zbus::Connection) -> zbus::Result<zbu
 
 /// Whether the default collection of the Secret Service on `connection` has an item with
 /// `attributes`, locked or not, with no unlock asked ([`SecretStore::exists`]). No default
-/// collection: what keeps the sign-ins is not there, which is not "no secret"
-/// (`docs/design/accounts.md` §9.1).
+/// collection keeps no item: the first secret stored makes it (`docs/design/accounts.md` §9.1).
 async fn default_collection_has(connection: &zbus::Connection, attributes: &HashMap<&str, String>) -> Result<bool, SecretError> {
     // Service-level search (unlike `Collection::search_items`) reports locked items too, so
     // presence can be checked without unlocking the store. But it also searches every
@@ -379,7 +392,7 @@ async fn default_collection_has(connection: &zbus::Connection, attributes: &Hash
     // prompting.
     let service = oo7::dbus::api::Service::new(connection).await.map_err(failed)?;
     let Some(default_collection) = service.read_alias("default").await.map_err(failed)? else {
-        return Err(unavailable("the Secret Service has no default collection"));
+        return Ok(false);
     };
     let default_prefix = format!("{}/", default_collection.inner().path());
     let (unlocked, locked) = service.search_items(attributes).await.map_err(failed)?;
@@ -457,18 +470,18 @@ impl SecretStore for SecretServiceStore {
         Ok(())
     }
 
-    /// Its name on the session bus ([`secret_service_is_there`]); with no session bus, the
-    /// calls that follow say so.
-    async fn is_there(&self) -> bool {
+    /// Its name on the session bus, and its default collection ([`secret_service_missing`]);
+    /// with no session bus, the calls that follow say so.
+    async fn missing(&self) -> Option<Missing> {
         match zbus::Connection::session().await {
-            Ok(connection) => secret_service_is_there(&connection).await,
-            Err(_) => true,
+            Ok(connection) => secret_service_missing(&connection).await,
+            Err(_) => None,
         }
     }
 
-    async fn wait_until_there(&self) {
+    async fn wait_for(&self, missing: Missing) {
         if let Ok(connection) = zbus::Connection::session().await {
-            wait_for_secret_service(&connection).await;
+            wait_for_secret_service(&connection, missing).await;
         }
     }
 

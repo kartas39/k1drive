@@ -102,7 +102,7 @@ impl AccountManager {
         self.config.set_secret_store(kind)?;
         self.secret_store_switches.fetch_add(1, Ordering::SeqCst);
         // The accounts that waited for the store left are signed out: none waits any more.
-        self.secret_store_awaited.send_replace(false);
+        self.secret_store_awaited.send_replace(None);
         drop(held);
         let snapshot = self.config.snapshot();
         let manual = snapshot.kept_manual_proxy();

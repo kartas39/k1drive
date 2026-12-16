@@ -21,7 +21,7 @@ use crate::account::account_trouble::SignInFailure;
 use crate::account::attempt::{self, Attempt, BrowserAttempt, DeviceCodeAttempt, SignedIn, UserCode};
 use crate::cloud_service::ForService;
 use crate::account::{claim_new, new_account_access, own_registration, signed_in_sentence, NewAccountAccess, NewAccountRegistration, Refused};
-use crate::account::secret::SecretId;
+use crate::account::secret::{Missing, SecretId};
 use crate::config::{AccountId, AppRegistration, Mode};
 
 /// The sign-ins `Accounts.SignIn` and `Accounts.SignInWithDeviceCode` answered: the number of
@@ -141,8 +141,9 @@ impl AccountManager {
     ) -> Result<(u32, A), ManagerError> {
         // The account could not be written at the end: said before the sign-in is started.
         self.config.check_writable().map_err(|e| ManagerError::Failed(e.to_string()))?;
-        // Nor could its token be stored.
-        if *self.secret_store_awaited.borrow() {
+        // Nor could its token be stored, while the store is not there. One with no default
+        // collection makes it when the token is stored, with its own prompt.
+        if *self.secret_store_awaited.borrow() == Some(Missing::Store) {
             return Err(ManagerError::Failed(crate::account::WAITING_FOR_SECRET_SERVICE.into()));
         }
         let (endpoints, http) = (self.options.endpoints.clone(), self.http.clone());

@@ -19,7 +19,7 @@ use url::Url;
 use crate::account::{AccountError, AccountService, Siblings};
 use sign_in::SignIns;
 use crate::config::{AccountConfig, AccountId, AccountPaths, ConfigError, ConfigStore, ConfigTrouble, OnBattery, Paths};
-use crate::account::secret::{AccountSecrets, SecretStores};
+use crate::account::secret::{AccountSecrets, Missing, SecretStores};
 use crate::desktop::baloo::Baloo;
 use crate::account_folder::menu::{self, Menu};
 use crate::account_folder::registry::Registry;
@@ -201,9 +201,9 @@ pub struct AccountManager {
     newer_release: watch::Sender<Option<NewerRelease>>,
     /// Cancelled when the manager goes, and the check for a newer release with it.
     release_check: CancellationToken,
-    /// Whether the start waits for the secret store `config.toml` names, which was not there
-    /// (`secret_service_wait`).
-    secret_store_awaited: watch::Sender<bool>,
+    /// What of the secret store `config.toml` names the start waits for, which was not there
+    /// (`secret_service_wait`); `None`: nothing.
+    secret_store_awaited: watch::Sender<Option<Missing>>,
 }
 
 impl AccountManager {
@@ -235,7 +235,7 @@ impl AccountManager {
             secret_store_switches: std::sync::atomic::AtomicU64::new(0),
             newer_release: watch::Sender::new(None),
             release_check: CancellationToken::new(),
-            secret_store_awaited: watch::Sender::new(false),
+            secret_store_awaited: watch::Sender::new(None),
         })
     }
 
@@ -316,11 +316,7 @@ impl AccountManager {
                     // Listed before its folder is restored: the folder starts on the hold's
                     // settings every account runs on.
                     self.list(Arc::clone(&account));
-                    if *self.secret_store_awaited.borrow() {
-                        account.account.wait_for_secret_service();
-                    } else {
-                        account.account.startup().await;
-                    }
+                    self.restore_or_wait(&account.account).await;
                     // The folder starts in the mode the account does, before it is restored.
                     follow_mode(&account).await;
                     if let Some(why) = &held {
@@ -420,11 +416,7 @@ impl AccountManager {
                 return Err(ManagerError::Failed(e.to_string()));
             }
         };
-        if *self.secret_store_awaited.borrow() {
-            account.account.wait_for_secret_service();
-        } else {
-            account.account.startup().await;
-        }
+        self.restore_or_wait(&account.account).await;
         follow_mode(&account).await;
         // Listed before it is on the bus: a call on its own objects finds a folder that is
         // one of the daemon's already.

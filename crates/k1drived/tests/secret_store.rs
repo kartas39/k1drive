@@ -14,7 +14,7 @@ use k1drive_dbus::error_name;
 use k1drive_dbus::testing::TestBus;
 use k1drived::cloud_service::ServiceEndpoints;
 use k1drive_proxy::proxy_setting::{ProxyAddress, ProxyLogin, ProxyServer, ProxySetting};
-use k1drived::account::secret::{SecretError, SecretId, SecretStore, SecretStores};
+use k1drived::account::secret::{Missing, SecretError, SecretId, SecretStore, SecretStores};
 use k1drived::account::state::SignInState;
 use k1drived::account::testing::SecretMemoryStore;
 use k1drived::config::AccountId;
@@ -57,14 +57,14 @@ impl Daemon {
         if let Some(config) = config {
             std::fs::write(dir.path().join("config.toml"), config).unwrap();
         }
-        Self::start_in(dir, secret_service, files).await
+        Self::start_in(dir, ServiceEndpoints::real(), secret_service, files).await
     }
 
-    /// The daemon on the files a test prepared in `dir`.
-    async fn start_in(dir: tempfile::TempDir, secret_service: Arc<dyn SecretStore>, files: Arc<dyn SecretStore>) -> Self {
+    /// The daemon on the files a test prepared in `dir`, its services at `endpoints`.
+    async fn start_in(dir: tempfile::TempDir, endpoints: ServiceEndpoints, secret_service: Arc<dyn SecretStore>, files: Arc<dyn SecretStore>) -> Self {
         let bus = TestBus::start();
         let options = k1drived::daemon::manager::Options {
-            endpoints: ServiceEndpoints::real(),
+            endpoints,
             secret_stores: SecretStores { secret_service, files },
             sign_in_timeout: Duration::from_secs(5),
             baloo: k1drived::desktop::baloo::Baloo::disabled,
@@ -98,7 +98,7 @@ const WAITING: &str = "waiting for the system's wallet, where the sign-ins are k
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_absent_store_holds_the_accounts_until_it_is_there() {
     let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
-    service.set_absent(true);
+    service.set_missing(Some(Missing::Store));
     let token = SecretId::AccountToken(AccountId::new(ACCOUNT));
     service.store(&token, "label", "RT1").await.unwrap();
     service.store(&proxy_password(), "label", "secret").await.unwrap();
@@ -127,7 +127,7 @@ async fn an_absent_store_holds_the_accounts_until_it_is_there() {
     assert_eq!(d.daemon.manager.proxy().setting(), through_proxy(""), "the proxy without its password");
     assert_eq!(files.current(&token).as_deref(), Some("RT-LEFT"), "no clean-up while the store is awaited");
 
-    service.set_absent(false);
+    service.set_missing(None);
 
     wait_for(account.account.state(), |s| s.state == SignInState::SignedIn).await;
     let resolver = d.daemon.manager.proxy();
@@ -147,7 +147,7 @@ async fn an_account_with_a_folder_waits_and_shows_what_its_cache_kept() {
     use std::os::unix::fs::PermissionsExt;
     const ROOT_ID: &str = "0b6a1c9e-3f2d-4a8b-9c7e-5d4f3a2b1c0e";
     let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
-    service.set_absent(true);
+    service.set_missing(Some(Missing::Store));
     service.store(&SecretId::AccountToken(AccountId::new(ACCOUNT)), "label", "RT1").await.unwrap();
     let dir = tempfile::tempdir().unwrap();
     // The folder as a stop leaves it: a plain directory without its write bits.
@@ -169,7 +169,7 @@ async fn an_account_with_a_folder_waits_and_shows_what_its_cache_kept() {
     let cache = k1drived::config::Paths::in_dir(dir.path()).account(&AccountId::new(ACCOUNT)).unwrap().account_cache;
     k1drived::account::cache::save(&cache, &info).unwrap();
 
-    let d = Daemon::start_in(dir, service.clone(), files).await;
+    let d = Daemon::start_in(dir, ServiceEndpoints::real(), service.clone(), files).await;
 
     let path = d.manager.list().await.unwrap().remove(0);
     let account = d.daemon.manager.account(&path.as_ref()).unwrap();
@@ -181,11 +181,79 @@ async fn an_account_with_a_folder_waits_and_shows_what_its_cache_kept() {
     assert_eq!(on_folder.path().await.unwrap(), folder.display().to_string());
     assert_eq!(on_folder.overall().await.unwrap(), Reason::WaitingForSecretService.into());
 
-    service.set_absent(false);
+    service.set_missing(None);
 
     wait_for(account.account.state(), |s| s.state == SignInState::SignedIn).await;
     assert_eq!(on_bus.email().await.unwrap(), "ann@outlook.com");
     assert_ne!(on_folder.overall().await.unwrap(), Reason::WaitingForSecretService.into());
+}
+
+/// `config.toml` with the account [`ACCOUNT`], signed in to the drive `D1` before, and the
+/// account `Work`, never signed in.
+const SIGNED_IN_AND_NEVER: &str = "[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Personal\"\nmode = \"read-only\"\nservice = \"onedrive\"\n\
+     drive_id = \"D1\"\n\n[[accounts]]\nid = \"5c2e8b1a7f30\"\nlabel = \"Work\"\nmode = \"read-only\"\nservice = \"onedrive\"\n";
+
+/// A directory with [`SIGNED_IN_AND_NEVER`], and the cache [`ACCOUNT`]'s sign-in left.
+fn signed_in_and_never() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("config.toml"), SIGNED_IN_AND_NEVER).unwrap();
+    let info = k1drived::account::cache::AccountInfo { display_name: "Ann".into(), email: "ann@outlook.com".into(), ..Default::default() };
+    let cache = k1drived::config::Paths::in_dir(dir.path()).account(&AccountId::new(ACCOUNT)).unwrap().account_cache;
+    k1drived::account::cache::save(&cache, &info).unwrap();
+    dir
+}
+
+/// `docs/design/accounts.md` §9.1: a Secret Service with no default collection yet, as KWallet's
+/// before a wallet is made, defers only the restore of an account that was signed in: it is
+/// shown signed out meanwhile, as on any start that finds no sign-in kept, and one never signed
+/// in is signed out as at any start. Once a collection is the default one, with no restart, the
+/// account is signed in with the token kept there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_store_with_no_default_collection_defers_the_restore_of_the_accounts_signed_in() {
+    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
+    // The token is kept where no default collection leads yet, as in a wallet not loaded yet.
+    service.store(&SecretId::AccountToken(AccountId::new(ACCOUNT)), "label", "RT1").await.unwrap();
+    service.set_missing(Some(Missing::DefaultCollection));
+
+    let d = Daemon::start_in(signed_in_and_never(), ServiceEndpoints::real(), service.clone(), files).await;
+
+    let paths = d.manager.list().await.unwrap();
+    let on_bus = AccountProxy::builder(&d._client).path(paths[0].clone()).unwrap().cache_properties(zbus::proxy::CacheProperties::No).build().await.unwrap();
+    let (signed_in, never) = (d.daemon.manager.account(&paths[0].as_ref()).unwrap(), d.daemon.manager.account(&paths[1].as_ref()).unwrap());
+    assert_eq!(on_bus.state().await.unwrap(), "signed-out");
+    assert_eq!(on_bus.email().await.unwrap(), "", "nothing of the cache is shown");
+    assert_eq!(never.account.state().get().state, SignInState::SignedOut);
+
+    service.set_missing(None);
+
+    wait_for(signed_in.account.state(), |s| s.state == SignInState::SignedIn).await;
+    assert_eq!(on_bus.email().await.unwrap(), "ann@outlook.com");
+    assert_eq!(never.account.state().get().state, SignInState::SignedOut, "nothing to restore");
+}
+
+/// `docs/design/accounts.md` §9.1: with no default collection in the Secret Service, a sign-in
+/// is not refused: a new account's begins, and that of an account whose restore waits signs it
+/// in, its token stored as in any store, which makes the collection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_store_with_no_default_collection_lets_a_sign_in_make_it() {
+    let server = wiremock::MockServer::start().await;
+    mock_microsoft(&server).await;
+    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
+    service.set_missing(Some(Missing::DefaultCollection));
+
+    let d = Daemon::start_in(signed_in_and_never(), endpoints(&server), service.clone(), files).await;
+
+    let paths = d.manager.list().await.unwrap();
+    let on_bus = AccountProxy::builder(&d._client).path(paths[0].clone()).unwrap().cache_properties(zbus::proxy::CacheProperties::No).build().await.unwrap();
+    let signed_in = d.daemon.manager.account(&paths[0].as_ref()).unwrap();
+    let (number, _url) = d.manager.sign_in("", "", "read-only").await.unwrap();
+    assert!(d.manager.cancel_sign_in(number).await.unwrap());
+    let url = on_bus.begin_sign_in().await.unwrap();
+    assert_eq!(simulate_browser(&url, "code=good-code").await.status(), 200);
+
+    wait_for(signed_in.account.state(), |s| s.state == SignInState::SignedIn).await;
+    assert_eq!(service.current(&SecretId::AccountToken(AccountId::new(ACCOUNT))).as_deref(), Some("RT1"));
+    assert_eq!(service.missing().await, None, "the token stored made the collection");
 }
 
 /// A switch to the files while the accounts wait for the Secret Service is not refused: it
@@ -194,7 +262,7 @@ async fn an_account_with_a_folder_waits_and_shows_what_its_cache_kept() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_switch_to_files_while_waiting_signs_the_accounts_out_and_the_store_later_changes_nothing() {
     let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
-    service.set_absent(true);
+    service.set_missing(Some(Missing::Store));
     let config = format!("[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\nmode = \"read-only\"\nservice = \"onedrive\"\n");
     let d = Daemon::start(Some(&config), service.clone(), files).await;
     let path = d.manager.list().await.unwrap().remove(0);
@@ -205,7 +273,7 @@ async fn a_switch_to_files_while_waiting_signs_the_accounts_out_and_the_store_la
 
     assert_eq!(account.account.state().get().state, SignInState::SignedOut);
     service.store(&SecretId::AccountToken(AccountId::new(ACCOUNT)), "label", "RT1").await.unwrap();
-    service.set_absent(false);
+    service.set_missing(None);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(account.account.state().get().state, SignInState::SignedOut, "the token in the Secret Service is not read");
 }
@@ -214,7 +282,7 @@ async fn a_switch_to_files_while_waiting_signs_the_accounts_out_and_the_store_la
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_start_on_files_waits_for_no_secret_service() {
     let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
-    service.set_absent(true);
+    service.set_missing(Some(Missing::Store));
     files.store(&SecretId::AccountToken(AccountId::new(ACCOUNT)), "label", "RT1").await.unwrap();
 
     let d = Daemon::start(Some(WITH_ACCOUNT), service, files).await;
