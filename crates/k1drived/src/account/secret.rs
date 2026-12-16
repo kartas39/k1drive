@@ -71,6 +71,14 @@ pub trait SecretStore: Send + Sync {
     async fn delete_every_proxy_password(&self) -> Result<(), SecretError> {
         Err(SecretError::Other("other configurations share this store: a proxy password is deleted from it by name only".into()))
     }
+    /// Whether the store can be asked now, with nothing started, unlocked or shown: the start
+    /// asks before it reads any secret (`docs/design/accounts.md` §9.1). Files and a store in
+    /// memory always can.
+    async fn is_there(&self) -> bool {
+        true
+    }
+    /// Returns once the store can be asked, at once when it can now; no bound.
+    async fn wait_until_there(&self) {}
 }
 
 /// The daemon's two stores; `config.toml`'s `secret_store` says which one holds the secrets.
@@ -297,6 +305,38 @@ fn unavailable(detail: impl std::fmt::Display) -> SecretError {
     ))
 }
 
+/// The Secret Service's name on the session bus.
+const SECRET_SERVICE: &str = "org.freedesktop.secrets";
+
+/// Whether the Secret Service can be asked on `connection`: its name has an owner, or the bus
+/// can start one for it (`ListActivatableNames`, as for GNOME Keyring). Neither question starts
+/// it. A bus that does not answer counts as there: the calls that follow say what is wrong.
+pub(crate) async fn secret_service_is_there(connection: &zbus::Connection) -> bool {
+    let Ok(bus) = zbus::fdo::DBusProxy::new(connection).await else { return true };
+    let Ok(name) = zbus::names::BusName::try_from(SECRET_SERVICE) else { return true };
+    if bus.name_has_owner(name).await.unwrap_or(true) {
+        return true;
+    }
+    bus.list_activatable_names().await.map_or(true, |names| names.iter().any(|name| name.as_str() == SECRET_SERVICE))
+}
+
+/// Returns once the Secret Service can be asked on `connection` ([`secret_service_is_there`]).
+/// It listens for the name's owner first, then asks again, so that a name that came between
+/// the two is not missed. A bus that cannot be listened to ends the wait.
+pub(crate) async fn wait_for_secret_service(connection: &zbus::Connection) {
+    use futures_util::StreamExt;
+    let Ok(bus) = zbus::fdo::DBusProxy::new(connection).await else { return };
+    let Ok(mut owners) = bus.receive_name_owner_changed_with_args(&[(0, SECRET_SERVICE)]).await else { return };
+    if secret_service_is_there(connection).await {
+        return;
+    }
+    while let Some(change) = owners.next().await {
+        if change.args().is_ok_and(|args| args.new_owner().is_some()) {
+            return;
+        }
+    }
+}
+
 /// Whether `error` is the bus's answer that no program owns the Secret Service's name.
 fn no_secret_service(error: &zbus::Error) -> bool {
     match error {
@@ -384,6 +424,21 @@ impl SecretStore for SecretServiceStore {
             item.delete(None).await.map_err(failed)?;
         }
         Ok(())
+    }
+
+    /// Its name on the session bus ([`secret_service_is_there`]); with no session bus, the
+    /// calls that follow say so.
+    async fn is_there(&self) -> bool {
+        match zbus::Connection::session().await {
+            Ok(connection) => secret_service_is_there(&connection).await,
+            Err(_) => true,
+        }
+    }
+
+    async fn wait_until_there(&self) {
+        if let Ok(connection) = zbus::Connection::session().await {
+            wait_for_secret_service(&connection).await;
+        }
     }
 
     /// Asks it for its default collection, as `exists` does: a call that unlocks nothing.

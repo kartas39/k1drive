@@ -19,6 +19,7 @@ impl TokenExport {
     /// An access token of this account that can change nothing, whatever its mode (`docs/design/desktop.md`
     /// §2.11) — never the refresh token.
     async fn read_only(&self) -> std::result::Result<String, Fault> {
+        self.service.refuse_while_waiting().map_err(|why| Fault::refused(Refusal::Failed, why))?;
         match self.service.read_only_token().await {
             Ok(token) => Ok(token),
             Err(k1drive_oauth::token::AuthError::SignedOut) => Err(Fault::refused(Refusal::NotSignedIn, "nobody is signed in")),

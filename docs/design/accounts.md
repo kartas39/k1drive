@@ -440,8 +440,8 @@ The refresh tokens (§4.4) and the manual proxy's password (§12) are kept in on
 `config.toml`'s `secret_store` says (`account/secret.rs`):
 
 - `secret-service`, the default, and what a missing key means: the desktop's own, over the session
-  bus: KWallet, GNOME Keyring. With none on the bus, a sign-in is refused, and why says to switch
-  to files;
+  bus: KWallet, GNOME Keyring. With none on the bus at a start, the accounts wait for it (§9.1),
+  and a sign-in is refused meanwhile, saying to open the wallet or switch to files;
 - `files`: a file for each secret, in the state directory (`account/secret_file_store.rs`): an
   account's token is `accounts/<id>/refresh-token`, and the manual proxy's password is
   `proxy-passwords/<key>`, one file for each login, `<key>` the SHA-256 of the proxy's address
@@ -521,6 +521,33 @@ dropped, though another switch came back to the store it was read from.
 both stores, and keep `accounts/<id>/`, the record of it, until it is gone from both (§4.4, §8.3).
 A proxy password of a login no longer kept that a failed clean-up left in the Secret Service
 stays there: the person's own password, in their own wallet, after two failures in a row.
+
+### 9.1 Before the wallet
+
+At login the daemon may start before the Secret Service is on the session bus: KWallet's comes
+when the person opens it. So the start asks the store first whether it can be asked
+(`SecretStore::is_there`), and asks nothing else of a store that cannot. Files always can. The
+Secret Service can when `org.freedesktop.secrets` has an owner, or the bus can start one for it
+(`ListActivatableNames`, as for GNOME Keyring); neither question starts it.
+
+When it cannot (`daemon/manager/secret_service_wait.rs`):
+
+- each account loads waiting: `Account.State` is `waiting-for-secret-service`, and
+  `Folder.Overall` is `offline` for the reason of the same spelling. Its folder comes up as at any
+  start, the files already on the device there; nothing syncs, as for an account not signed in;
+- a sign-in, a new account's too, a sign-out, a switch of the mode, a change of the app
+  registration, a token export and `Accounts.Remove` are refused: `waiting for the system's
+  wallet, where the sign-ins are kept: open the wallet, or keep the secrets in files (k1drivectl
+  settings secret-store files)`. `Accounts.SetSecretStore` is not: a switch to files signs the
+  accounts out, which ends their wait;
+- the manual proxy's password is not read, and the start's clean-ups (§4.4, "The store not in
+  use") do not run.
+
+The daemon waits for the name's owner (`NameOwnerChanged`), with no bound; it listens first, then
+asks again, so that a name that comes between the two is not missed. When it comes, with no
+restart and under `changing`, each account still waiting is restored as at a start, then the
+proxy's password is read and the clean-ups run. A folder that was up starts syncing, as after a
+sign-in. An account a switch to files signed out meanwhile is left as it is.
 
 ## 10. The mode
 

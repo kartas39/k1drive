@@ -222,6 +222,10 @@ fn the_overall_line_says_the_state_in_words_by_the_reason() {
     let text = |reason: Reason, trouble: &str| super::overall_text(&reason.into(), trouble, 0, CloudService::OneDrive);
     assert_eq!(text(Reason::UpToDate, ""), "ok — up to date");
     assert_eq!(text(Reason::SignedOut, ""), "offline — signed out of OneDrive");
+    assert_eq!(
+        text(Reason::WaitingForSecretService, ""),
+        "offline — waiting for the wallet: open it, or keep the secrets in files (k1drivectl settings secret-store files) and sign in again"
+    );
     assert_eq!(text(Reason::Listing, ""), "syncing — listing your OneDrive");
     assert_eq!(text(Reason::Paused, ""), "paused — you paused syncing");
     assert_eq!(text(Reason::HeldBack, ""), "paused — the account holds back by itself");

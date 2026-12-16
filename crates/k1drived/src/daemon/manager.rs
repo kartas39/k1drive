@@ -201,6 +201,9 @@ pub struct AccountManager {
     newer_release: watch::Sender<Option<NewerRelease>>,
     /// Cancelled when the manager goes, and the check for a newer release with it.
     release_check: CancellationToken,
+    /// Whether the start waits for the secret store `config.toml` names, which was not there
+    /// (`secret_service_wait`).
+    secret_store_awaited: watch::Sender<bool>,
 }
 
 impl AccountManager {
@@ -232,6 +235,7 @@ impl AccountManager {
             secret_store_switches: std::sync::atomic::AtomicU64::new(0),
             newer_release: watch::Sender::new(None),
             release_check: CancellationToken::new(),
+            secret_store_awaited: watch::Sender::new(false),
         })
     }
 
@@ -294,8 +298,9 @@ impl AccountManager {
     }
 
     /// Loads every account `config.toml` holds, in file order (`docs/design/accounts.md` §3.2, step 4):
-    /// the session restored from the secret store and the cache, and its folder taken up, down
-    /// until [`resume_all`](Self::resume_all) brings it up. An account that repeats an earlier one's id, label, drive
+    /// the session restored from the secret store and the cache — or, while the start waits
+    /// for the store ([`await_secret_store`](Self::await_secret_store)), the account waiting
+    /// for it — and its folder taken up, down until [`resume_all`](Self::resume_all) brings it up. An account that repeats an earlier one's id, label, drive
     /// or folder is loaded but held back (§4.2); one whose id cannot name an object or a
     /// directory, or repeats an id, is not loaded at all, and `Accounts.LastError` says so.
     pub(crate) async fn load(&self) {
@@ -311,7 +316,11 @@ impl AccountManager {
                     // Listed before its folder is restored: the folder starts on the hold's
                     // settings every account runs on.
                     self.list(Arc::clone(&account));
-                    account.account.startup().await;
+                    if *self.secret_store_awaited.borrow() {
+                        account.account.wait_for_secret_service();
+                    } else {
+                        account.account.startup().await;
+                    }
                     // The folder starts in the mode the account does, before it is restored.
                     follow_mode(&account).await;
                     if let Some(why) = &held {
@@ -411,7 +420,11 @@ impl AccountManager {
                 return Err(ManagerError::Failed(e.to_string()));
             }
         };
-        account.account.startup().await;
+        if *self.secret_store_awaited.borrow() {
+            account.account.wait_for_secret_service();
+        } else {
+            account.account.startup().await;
+        }
         follow_mode(&account).await;
         // Listed before it is on the bus: a call on its own objects finds a folder that is
         // one of the daemon's already.
@@ -451,13 +464,16 @@ impl AccountManager {
     /// its tree store is gone), and the refusal, under the name
     /// the failure always had, says what was done. Refused before any step, with
     /// `Accounts.LastError`'s sentence, while `config.toml` is poisoned or names a secret store
-    /// this version does not know, whose sign-in could not be deleted (§9).
+    /// this version does not know, whose sign-in could not be deleted (§9), and while the
+    /// account waits for the Secret Service (§9.1).
     pub(crate) async fn remove(&self, path: &ObjectPath<'_>, connection: &Connection) -> Result<(), ManagerError> {
         let _changing = self.changing.lock().await;
         let account = self.account(path).ok_or_else(|| ManagerError::NoAccount(path.to_string()))?;
         if self.config.is_poisoned() || self.config.secret_store().kind().is_none() {
             return Err(ManagerError::Failed(self.config.last_error()));
         }
+        // Its sign-in, in a store that is not there yet, could not be deleted.
+        account.account.refuse_while_waiting().map_err(ManagerError::Failed)?;
         // Retired first, each under its own lock, so that no call on the account's own
         // objects can register a folder or store a sign-in in between: the folder
         // forgotten (a held account's too), then the sign-in.
@@ -793,6 +809,7 @@ fn itself<'a>(folders: &'a [(Arc<Account>, PathBuf)], real: &[Option<PathBuf>], 
 
 mod manual_proxy;
 pub use manual_proxy::ProxyConfiguration;
+mod secret_service_wait;
 mod secret_store_switch;
 pub use secret_store_switch::SecretStoreSwitch;
 mod sign_in;

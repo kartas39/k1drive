@@ -35,6 +35,7 @@ pub fn reason(sign_in: SignInState, s: &SyncSnapshot, downloads: usize) -> Reaso
     match sign_in {
         SignInState::SigningIn => return Reason::SigningIn,
         SignInState::SignedOut => return Reason::SignedOut,
+        SignInState::WaitingForSecretService => return Reason::WaitingForSecretService,
         SignInState::SignedIn => {}
     }
     let state = published_state(s);
@@ -80,11 +81,11 @@ pub fn reason(sign_in: SignInState, s: &SyncSnapshot, downloads: usize) -> Reaso
 
 /// `Folder.SyncReason`: what the folder's sync is doing, the reason that holds when nothing
 /// needs the person: under every [`reason`] of a folder that runs, what needs the person
-/// and trouble included. `None` while the folder does not run: signing in, signed out, no
-/// folder, starting, stopped.
+/// and trouble included. `None` while the folder does not run: signing in, signed out,
+/// waiting for the Secret Service, no folder, starting, stopped.
 pub fn sync_reason(sign_in: SignInState, s: &SyncSnapshot, downloads: usize) -> Option<Reason> {
     match reason(sign_in, s, downloads) {
-        Reason::SigningIn | Reason::SignedOut | Reason::NoFolder | Reason::Starting | Reason::Stopped => None,
+        Reason::SigningIn | Reason::SignedOut | Reason::WaitingForSecretService | Reason::NoFolder | Reason::Starting | Reason::Stopped => None,
         _ => Some(decide_sync_reason(s, downloads)),
     }
 }

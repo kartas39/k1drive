@@ -60,6 +60,7 @@ impl AccountService {
         if self.is_retired() {
             return Err(ModeError::Failed(RETIRED.into()));
         }
+        self.refuse_while_waiting().map_err(ModeError::Failed)?;
         match mode {
             Mode::ReadWrite => self.switch_to_read_write(start).await,
             Mode::ReadOnly => self.switch_to_read_only(force).await.map(|()| None),
@@ -446,6 +447,7 @@ impl AccountService {
     /// (`GET /me/drive`): another than the listed one refuses it
     /// `WritesNotAllowed`, and turns the account read-only.
     pub async fn read_write_token(&self) -> Result<String, ModeError> {
+        self.refuse_while_waiting().map_err(ModeError::Failed)?;
         let Some(drive) = self.exportable_drive() else {
             return Err(ModeError::WritesNotAllowed(EXPORT_NOT_ALLOWED.into()));
         };

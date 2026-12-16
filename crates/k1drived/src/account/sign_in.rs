@@ -174,6 +174,7 @@ impl AccountService {
         start: impl AsyncFnOnce(OAuthClient) -> Result<(Attempt, A), SignInFailure>,
     ) -> Result<A, AccountError> {
         self.may_begin_sign_in()?;
+        self.refuse_while_waiting().map_err(AccountError::Failed)?;
         if self.state.get().state != SignInState::SignedOut {
             return Err(AccountError::Busy);
         }
@@ -305,6 +306,7 @@ impl AccountService {
     /// was signed in stays signed in, as it was. One that was signing in is `signed-out` by
     /// then, its attempt given up: that does not wait for the secret store.
     pub async fn sign_out(&self) -> Result<(), AccountError> {
+        self.refuse_while_waiting().map_err(AccountError::Failed)?;
         let _session = self.give_up_sign_in().await;
         // Takes TokenManager's own lock, so an in-flight access-token refresh commits its
         // rotated refresh token to the secret store before this deletes it.

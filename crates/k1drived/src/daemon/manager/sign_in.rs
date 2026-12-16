@@ -123,7 +123,8 @@ impl AccountManager {
 
     /// A sign-in for a new account with `new`, asking for the scope of `mode`, which
     /// `start` starts: its number, and what `start` gave to tell the user. Refused, with
-    /// nothing started, when `config.toml` cannot be read or `start` cannot start it (the
+    /// nothing started, while the start waits for the Secret Service
+    /// (`docs/design/accounts.md` §9.1), when `config.toml` cannot be read or `start` cannot start it (the
     /// listener cannot be bound, Microsoft gives no device code). One under way is ended as
     /// `cancelled` only once nothing can refuse the new one any more: a refused call ends
     /// nothing. The attempt is started before `changing` is taken: a device code is asked of
@@ -140,6 +141,10 @@ impl AccountManager {
     ) -> Result<(u32, A), ManagerError> {
         // The account could not be written at the end: said before the sign-in is started.
         self.config.check_writable().map_err(|e| ManagerError::Failed(e.to_string()))?;
+        // Nor could its token be stored.
+        if *self.secret_store_awaited.borrow() {
+            return Err(ManagerError::Failed(crate::account::WAITING_FOR_SECRET_SERVICE.into()));
+        }
         let (endpoints, http) = (self.options.endpoints.clone(), self.http.clone());
         let access = new_account_access(new.service, mode);
         let mut oauth = attempt::oauth_client(self.http.clone(), new.service, &self.options.endpoints, &new.registration, access.scope);

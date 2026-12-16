@@ -141,6 +141,9 @@
          first rule that holds, in this order:
            offline  signing-in          the account is signing in
            offline  signed-out          the account is not signed in
+           offline  waiting-for-secret-service
+                                        the account waits for the Secret
+                                        Service, not on the session bus yet
            offline  no-folder           no folder is registered
            syncing  starting            the folder is recorded and not up yet
                                         (State is "waiting")
@@ -172,8 +175,8 @@
          folder's sync is doing, under whatever reason Overall says. One of
          Overall's paused, held-back, throttled, listing, transferring and
          up-to-date, the first that holds in Overall's order; empty while the
-         folder does not run (signing-in, signed-out, no-folder, starting,
-         stopped). Announced the moment it changes, as Overall is. A client
+         folder does not run (signing-in, signed-out,
+         waiting-for-secret-service, no-folder, starting, stopped). Announced the moment it changes, as Overall is. A client
          says it under a reason that needs the person: conflicts during a
          pause. -->
     <property name="SyncReason" type="s" access="read"/>

@@ -165,7 +165,11 @@
          account; otherwise "read-only", with LastError saying why when
          config.toml says read-write. -->
     <property name="Mode" type="s" access="read"/>
-    <!-- signed-out | signing-in | signed-in -->
+    <!-- signed-out | signing-in | signed-in | waiting-for-secret-service:
+         the Secret Service config.toml names was not on the session bus at
+         the start, and the account waits for it (docs/design/accounts.md
+         §9.1). Meanwhile BeginSignIn, SignOut, SetMode, SetAppRegistration
+         and the token export are refused, saying why. -->
     <property name="State" type="s" access="read"/>
     <property name="LastError" type="s" access="read"/>
     <!-- A switch to read-only that waits: the user asked for read-only

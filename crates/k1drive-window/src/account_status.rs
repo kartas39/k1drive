@@ -213,6 +213,14 @@ impl AccountStatus {
             status.text = status.headline.clone();
             status.detail = "Sign in again to go on syncing. The files already on this device stay.".to_owned();
             status.action = Action::SignIn;
+        } else if reason == Some(Reason::WaitingForSecretService) {
+            // Signed in all along: the sign-in comes back by itself, and there is nothing to press.
+            status.headline = "Waiting for the wallet".to_owned();
+            status.text = status.headline.clone();
+            status.detail = "This account's sign-in is kept in the system's wallet, which is not running yet. Syncing goes on by \
+                             itself once the wallet is open. Or keep the secrets in files: k1drivectl settings secret-store files, \
+                             then sign in again."
+                .to_owned();
         } else if reason == Some(Reason::NoFolder) {
             status.headline = format!("No {cloud} folder yet");
             status.text = status.headline.clone();

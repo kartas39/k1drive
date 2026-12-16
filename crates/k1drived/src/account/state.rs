@@ -14,6 +14,11 @@ pub enum SignInState {
     SignedOut,
     SigningIn,
     SignedIn,
+    /// The sign-in is kept in the Secret Service, which is not on the session bus yet: nothing
+    /// of the store is asked until it is, and then the sign-in is restored as at a start
+    /// (`AccountService::startup`). Neither signed in nor out meanwhile: a sign-in, a sign-out,
+    /// a switch of the mode, a change of the app registration and a token export are refused.
+    WaitingForSecretService,
 }
 
 impl SignInState {
@@ -22,6 +27,7 @@ impl SignInState {
             Self::SignedOut => "signed-out",
             Self::SigningIn => "signing-in",
             Self::SignedIn => "signed-in",
+            Self::WaitingForSecretService => "waiting-for-secret-service",
         }
     }
 }

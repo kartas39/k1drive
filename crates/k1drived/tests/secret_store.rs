@@ -8,7 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::*;
-use k1drive_dbus::accounts::AccountsProxy;
+use k1drive_dbus::accounts::{AccountProxy, AccountsProxy, FolderProxy};
+use k1drive_dbus::overall::Reason;
 use k1drive_dbus::error_name;
 use k1drive_dbus::testing::TestBus;
 use k1drived::cloud_service::ServiceEndpoints;
@@ -77,6 +78,95 @@ impl Daemon {
     fn config(&self) -> String {
         std::fs::read_to_string(self.dir.path().join("config.toml")).unwrap()
     }
+}
+
+/// The sentence a call is refused with while the accounts wait for the Secret Service.
+const WAITING: &str = "waiting for the system's wallet, where the sign-ins are kept: open the wallet, or keep the secrets in \
+     files (k1drivectl settings secret-store files)";
+
+/// `docs/design/accounts.md` §9.1: a Secret Service that is not there at the start is asked
+/// nothing until it is. The account waits, and says so (`Account.State`, `Folder.Overall`); a
+/// sign-in, a sign-out, a switch of the mode, a removal and a new account's sign-in are refused
+/// with [`WAITING`]; the proxy goes without its password, and the files, not in use, are not
+/// cleared. When the store comes, with no restart, the account is signed in with the token kept
+/// there, the proxy takes its password, and the start's clean-up runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_absent_store_holds_the_accounts_until_it_is_there() {
+    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
+    service.set_absent(true);
+    let token = SecretId::AccountToken(AccountId::new(ACCOUNT));
+    service.store(&token, "label", "RT1").await.unwrap();
+    service.store(&proxy_password(), "label", "secret").await.unwrap();
+    files.store(&token, "label", "RT-LEFT").await.unwrap();
+    let config = format!("{WITH_PROXY}[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\n");
+
+    let d = Daemon::start(Some(&config), service.clone(), files.clone()).await;
+
+    let path = d.manager.list().await.unwrap().remove(0);
+    let account = d.daemon.manager.account(&path.as_ref()).unwrap();
+    let on_bus = AccountProxy::builder(&d._client).path(path.clone()).unwrap().cache_properties(zbus::proxy::CacheProperties::No).build().await.unwrap();
+    let folder = FolderProxy::builder(&d._client).path(path.clone()).unwrap().cache_properties(zbus::proxy::CacheProperties::No).build().await.unwrap();
+    assert_eq!(on_bus.state().await.unwrap(), "waiting-for-secret-service");
+    assert_eq!(folder.overall().await.unwrap(), Reason::WaitingForSecretService.into());
+    let refusals = [
+        on_bus.begin_sign_in().await.map(drop).unwrap_err(),
+        on_bus.sign_out().await.unwrap_err(),
+        on_bus.set_mode("read-write", false).await.map(drop).unwrap_err(),
+        d.manager.remove(&path.as_ref()).await.unwrap_err(),
+        d.manager.sign_in("", "", "read-only").await.map(drop).unwrap_err(),
+    ];
+    for refused in refusals {
+        assert!(refused.to_string().contains(WAITING), "{refused}");
+    }
+    assert!(d.config().contains(ACCOUNT), "not removed");
+    assert_eq!(d.daemon.manager.proxy().setting(), through_proxy(""), "the proxy without its password");
+    assert_eq!(files.current(&token).as_deref(), Some("RT-LEFT"), "no clean-up while the store is awaited");
+
+    service.set_absent(false);
+
+    wait_for(account.account.state(), |s| s.state == SignInState::SignedIn).await;
+    let resolver = d.daemon.manager.proxy();
+    let taken = through_proxy("secret");
+    tokio::time::timeout(Duration::from_secs(5), resolver.changes().wait_for(|setting| *setting == taken)).await.unwrap().unwrap();
+    let cleared = &files;
+    eventually("the start's clean-up", || async move { cleared.count() == 0 }).await;
+    assert_eq!(on_bus.state().await.unwrap(), "signed-in");
+    assert_ne!(folder.overall().await.unwrap(), Reason::WaitingForSecretService.into());
+}
+
+/// A switch to the files while the accounts wait for the Secret Service is not refused: it
+/// signs them out, which ends their wait, and the Secret Service that comes later changes
+/// nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_switch_to_files_while_waiting_signs_the_accounts_out_and_the_store_later_changes_nothing() {
+    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
+    service.set_absent(true);
+    let config = format!("[[accounts]]\nid = \"{ACCOUNT}\"\nlabel = \"Personal\"\n");
+    let d = Daemon::start(Some(&config), service.clone(), files).await;
+    let path = d.manager.list().await.unwrap().remove(0);
+    let account = d.daemon.manager.account(&path.as_ref()).unwrap();
+    assert_eq!(account.account.state().get().state, SignInState::WaitingForSecretService);
+
+    d.manager.set_secret_store("files").await.unwrap();
+
+    assert_eq!(account.account.state().get().state, SignInState::SignedOut);
+    service.store(&SecretId::AccountToken(AccountId::new(ACCOUNT)), "label", "RT1").await.unwrap();
+    service.set_absent(false);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(account.account.state().get().state, SignInState::SignedOut, "the token in the Secret Service is not read");
+}
+
+/// Files are always there: a start on them waits for nothing, whether a Secret Service is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_on_files_waits_for_no_secret_service() {
+    let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
+    service.set_absent(true);
+    files.store(&SecretId::AccountToken(AccountId::new(ACCOUNT)), "label", "RT1").await.unwrap();
+
+    let d = Daemon::start(Some(WITH_ACCOUNT), service, files).await;
+
+    let path = d.manager.list().await.unwrap().remove(0);
+    assert_eq!(d.daemon.manager.account(&path.as_ref()).unwrap().account.state().get().state, SignInState::SignedIn);
 }
 
 /// A switch of the secret store moves no secret. The store it goes to is cleared first: a locked

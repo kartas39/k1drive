@@ -79,6 +79,7 @@ impl AccountService {
         if self.is_retired() {
             return Err(AccountError::Failed(RETIRED.into()));
         }
+        self.refuse_while_waiting().map_err(AccountError::Failed)?;
         // A registration with a secret is signed in with again all the same: the secret given
         // may be one the secret store does not keep (`NO_CLIENT_SECRET_KEPT`).
         if client_secret.is_none() && self.state.get().registration == registration {

@@ -44,6 +44,9 @@ pub enum Reason {
     SigningIn,
     /// The account is not signed in.
     SignedOut,
+    /// The account's sign-in is kept in the Secret Service, which is not on the session bus
+    /// yet: the daemon waits for it, and restores the sign-in once it is there.
+    WaitingForSecretService,
     /// No folder is registered.
     NoFolder,
     /// OneDrive cannot be reached, and nothing else is wrong; `Folder.Trouble` says it.
@@ -80,9 +83,10 @@ pub enum Reason {
 
 impl Reason {
     /// Every reason.
-    pub const ALL: [Reason; 17] = [
+    pub const ALL: [Reason; 18] = [
         Self::SigningIn,
         Self::SignedOut,
+        Self::WaitingForSecretService,
         Self::NoFolder,
         Self::Unreachable,
         Self::Starting,
@@ -105,6 +109,7 @@ impl Reason {
         match self {
             Self::SigningIn => "signing-in",
             Self::SignedOut => "signed-out",
+            Self::WaitingForSecretService => "waiting-for-secret-service",
             Self::NoFolder => "no-folder",
             Self::Unreachable => "unreachable",
             Self::Starting => "starting",
@@ -131,7 +136,7 @@ impl Reason {
     /// The state an account is in for this reason.
     pub fn state(self) -> State {
         match self {
-            Self::SigningIn | Self::SignedOut | Self::NoFolder | Self::Unreachable => State::Offline,
+            Self::SigningIn | Self::SignedOut | Self::WaitingForSecretService | Self::NoFolder | Self::Unreachable => State::Offline,
             Self::Starting | Self::Listing | Self::Transferring => State::Syncing,
             Self::Stopped
             | Self::Conflicts

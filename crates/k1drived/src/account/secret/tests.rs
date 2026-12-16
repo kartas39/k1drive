@@ -35,6 +35,44 @@ async fn the_token_is_in_the_store_the_configuration_names() {
     assert_eq!((files.current(&own), service.current(&own).as_deref()), (None, Some("RT-1")), "only the store named");
 }
 
+/// `docs/design/accounts.md` §9.1: a Secret Service whose name nobody owns, and that the bus
+/// cannot start, is not there; the wait for it ends when a program takes the name, and not before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_secret_service_is_waited_for_until_its_name_has_an_owner() {
+    let bus = k1drive_dbus::testing::TestBus::start();
+    let daemon = bus.connect().await;
+    assert!(!secret_service_is_there(&daemon).await, "no owner, and nothing the bus can start");
+    let waiting = tokio::spawn({
+        let daemon = daemon.clone();
+        async move { wait_for_secret_service(&daemon).await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(!waiting.is_finished(), "nobody owns the name yet");
+
+    let wallet = bus.builder().name(SECRET_SERVICE).unwrap().build().await.unwrap();
+
+    tokio::time::timeout(std::time::Duration::from_secs(10), waiting).await.expect("the wait ends").unwrap();
+    assert!(secret_service_is_there(&daemon).await);
+    drop(wallet);
+}
+
+/// `docs/design/accounts.md` §9.1: a Secret Service the bus can start, as GNOME Keyring, is
+/// there though nobody owns its name, and asking so starts nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_secret_service_the_bus_can_start_is_there_and_the_check_starts_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let started = dir.path().join("started");
+    let service = format!("[D-BUS Service]\nName={SECRET_SERVICE}\nExec=/usr/bin/touch {}\n", started.display());
+    std::fs::write(dir.path().join("org.freedesktop.secrets.service"), service).unwrap();
+    let bus = k1drive_dbus::testing::TestBus::start_with_services(dir.path());
+    let daemon = bus.connect().await;
+
+    assert!(secret_service_is_there(&daemon).await);
+    tokio::time::timeout(std::time::Duration::from_secs(5), wait_for_secret_service(&daemon)).await.expect("no wait");
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(!started.exists(), "nothing started");
+}
+
 /// Uses the real Secret Service (KWallet) with an `application` of the tests' own.
 /// Run explicitly: `cargo test -p k1drived secret_service_round_trip -- --ignored`
 #[tokio::test]

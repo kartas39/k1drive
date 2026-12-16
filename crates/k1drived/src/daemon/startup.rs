@@ -69,19 +69,27 @@ pub async fn start_on(
     let lock = lock_config(&paths.config_file)?;
     let config = Arc::new(ConfigStore::open(&paths));
     let manager = AccountManager::new(config, paths, options, registry, Some(connection.clone()));
+    // Before anything is read from the secret store: one that is not there yet is waited for.
+    manager.await_secret_store().await;
     // Weak: a daemon that stops meanwhile is not kept for it.
     let taking = Arc::downgrade(&manager);
+    let mut awaited = manager.secret_store_awaited();
     tokio::spawn(async move {
+        // A store waited for is asked for the password once it is there.
+        let _ = awaited.wait_for(|awaited| !awaited).await;
         if let Some(manager) = taking.upgrade() {
             manager.take_proxy_password().await;
         }
     });
     manager.load().await;
+    manager.restore_when_secret_service_is_there();
     serve(&connection, &manager).await?;
     manager.start_release_check();
     // Weak: a daemon that stops meanwhile is not kept for it.
     let cleaning = Arc::downgrade(&manager);
+    let mut awaited = manager.secret_store_awaited();
     tokio::spawn(async move {
+        let _ = awaited.wait_for(|awaited| !awaited).await;
         if let Some(manager) = cleaning.upgrade() {
             // First: the directories of the accounts no one owns name what to delete there too.
             manager.clear_store_not_in_use().await;

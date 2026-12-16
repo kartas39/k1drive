@@ -127,6 +127,12 @@ pub(crate) const EXPORT_NOT_ALLOWED: &str = "a read-write access token is handed
      them";
 
 
+/// Why a call is refused while the accounts wait for the Secret Service
+/// (`SignInState::WaitingForSecretService`): a sign-in, a new account's too, a sign-out, a
+/// switch of the mode, a change of the app registration, a token export and a removal.
+pub(crate) const WAITING_FOR_SECRET_SERVICE: &str = "waiting for the system's wallet, where the sign-ins are kept: open the \
+     wallet, or keep the secrets in files (k1drivectl settings secret-store files)";
+
 /// The drive an account of `service` has, as a sentence names it: "OneDrive drive" (a person's
 /// OneDrive, or an organization's), "Google Drive" (My Drive).
 pub(crate) fn drive_of(service: CloudService) -> &'static str {
@@ -633,14 +639,41 @@ impl AccountService {
         crate::panic::lock(&self.siblings).clone()
     }
 
-    /// Restores the session from the secret store (existence check only) and the account cache.
-    /// Nothing is asked while `config.toml` names a store this version does not know: the
-    /// account stays signed out, and `Accounts.LastError` says why (`docs/design/accounts.md`
-    /// §9).
+    /// The start's, in place of [`startup`](Self::startup), while the Secret Service
+    /// `config.toml` names is not on the bus: the account waits for it, and nothing is asked
+    /// of the store (`SignInState::WaitingForSecretService`, `docs/design/accounts.md` §9.1).
+    /// `startup` ends the wait once the store is there.
+    pub fn wait_for_secret_service(&self) {
+        self.state.update(|s| {
+            if s.state == SignInState::SignedOut {
+                s.state = SignInState::WaitingForSecretService;
+            }
+        });
+    }
+
+    /// Refused while the account waits for the Secret Service: what is asked needs the
+    /// sign-in, which only the store holds. The sentence is the refusal's.
+    pub(crate) fn refuse_while_waiting(&self) -> Result<(), String> {
+        match self.state.get().state {
+            SignInState::WaitingForSecretService => Err(WAITING_FOR_SECRET_SERVICE.to_owned()),
+            _ => Ok(()),
+        }
+    }
+
+    /// Restores the session from the secret store (existence check only) and the account cache:
+    /// at a start, and when the Secret Service an account waited for is there
+    /// ([`wait_for_secret_service`](Self::wait_for_secret_service)), which this ends. Nothing is
+    /// asked while `config.toml` names a store this version does not know: the account stays
+    /// signed out, and `Accounts.LastError` says why (`docs/design/accounts.md` §9).
     pub async fn startup(self: &Arc<Self>) {
         if self.config.secret_store().kind().is_none() {
             return;
         }
+        let ended_wait = |s: &mut AccountSnapshot| {
+            if s.state == SignInState::WaitingForSecretService {
+                s.state = SignInState::SignedOut;
+            }
+        };
         match self.secrets.exists().await {
             Ok(true) => {
                 let cached = crate::account::cache::load(&self.cache);
@@ -652,7 +685,7 @@ impl AccountService {
                 // `SignedIn` by a secret store check that predates it. The cached info is still
                 // published either way, atomically with the (possibly no-op) transition.
                 self.update_with_mode(|s| {
-                    if s.state == SignInState::SignedOut {
+                    if matches!(s.state, SignInState::SignedOut | SignInState::WaitingForSecretService) {
                         s.state = SignInState::SignedIn;
                     }
                     if let Some(info) = &cached {
@@ -669,8 +702,14 @@ impl AccountService {
                 let this = Arc::clone(self);
                 tokio::spawn(async move { this.refresh_account_info().await });
             }
-            Ok(false) => crate::account::cache::remove(&self.cache),
-            Err(e) => self.state.update(|s| s.set_error(AccountTrouble::Token { detail: e.to_string() })),
+            Ok(false) => {
+                crate::account::cache::remove(&self.cache);
+                self.state.update(ended_wait);
+            }
+            Err(e) => self.state.update(|s| {
+                ended_wait(s);
+                s.set_error(AccountTrouble::Token { detail: e.to_string() });
+            }),
         }
     }
 

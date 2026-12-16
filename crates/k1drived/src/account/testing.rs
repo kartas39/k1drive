@@ -39,6 +39,8 @@ pub async fn single_account(
 pub struct SecretMemoryStore {
     items: Mutex<HashMap<SecretId, (String, String)>>,
     locked: Mutex<bool>,
+    /// Whether the store is not there, as a Secret Service whose name has no owner yet.
+    absent: tokio::sync::watch::Sender<bool>,
 }
 
 impl SecretMemoryStore {
@@ -52,6 +54,13 @@ impl SecretMemoryStore {
     /// delete is refused; whether a secret is there is still answered.
     pub fn set_locked(&self, locked: bool) {
         *self.locked.lock().unwrap() = locked;
+    }
+
+    /// Simulates a Secret Service that is not on the bus yet, and then is: whether the store
+    /// is there is answered so, and a wait for it ends when it comes. Its other calls answer
+    /// as they would: what is asked of a store that is not there is the test's to see.
+    pub fn set_absent(&self, absent: bool) {
+        self.absent.send_replace(absent);
     }
 
     pub fn current(&self, slot: &SecretId) -> Option<String> {
@@ -100,6 +109,14 @@ impl SecretStore for SecretMemoryStore {
     /// The same as [`delete`](Self::delete): a store in memory has no prompt to show.
     async fn delete_while_open(&self, slot: &SecretId) -> Result<(), SecretError> {
         self.delete(slot).await
+    }
+
+    async fn is_there(&self) -> bool {
+        !*self.absent.borrow()
+    }
+
+    async fn wait_until_there(&self) {
+        let _ = self.absent.subscribe().wait_for(|absent| !absent).await;
     }
 
     /// As the files do: a store in memory is the test's alone.

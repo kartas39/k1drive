@@ -75,6 +75,7 @@ decides it (`crates/k1drived/src/status/overall.rs`), and the first row that hol
 |---|---|---|
 | `offline` | `signing-in` | The account is signing in |
 | `offline` | `signed-out` | The account is not signed in |
+| `offline` | `waiting-for-secret-service` | The account waits for the Secret Service (`accounts.md` §9.1) |
 | `offline` | `no-folder` | No folder is registered |
 | `syncing` | `starting` | `State` is `waiting` |
 | `warning` | `stopped` | `State` is `error` |
@@ -98,7 +99,7 @@ client shows `offline` by itself.
 `Folder.SyncReason` is the reason that holds when nothing needs the person: what the folder's sync
 is doing, under whatever reason `Overall` says. It is the first of `paused`, `held-back`,
 `throttled`, `listing`, `transferring` and `up-to-date` that holds, in the order above, and empty
-while the folder does not run (the five rows before `conflicts`). The same rules decide it
+while the folder does not run (the six rows before `conflicts`). The same rules decide it
 (`overall::sync_reason`), and it is sent the moment it changes, as `Overall` is.
 
 ### 2.3 `Files`

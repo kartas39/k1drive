@@ -43,10 +43,10 @@ const CONFIG: &str = r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bu
 </busconfig>
 "#;
 
-/// Writes [`CONFIG`] to a file of this bus's own in the temporary directory: one that was
+/// Writes `config` to a file of this bus's own in the temporary directory: one that was
 /// not there (never a file somebody else made, nor a link), readable by its owner only,
 /// under a name nobody can foresee. A name that is taken is passed over for another.
-fn write_config() -> std::path::PathBuf {
+fn write_config(config: &str) -> std::path::PathBuf {
     use std::hash::{BuildHasher, Hasher};
     use std::os::unix::fs::OpenOptionsExt;
     loop {
@@ -55,7 +55,7 @@ fn write_config() -> std::path::PathBuf {
         let path = std::env::temp_dir().join(format!("k1drive-test-bus-{random:016x}.conf"));
         match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
             Ok(mut file) => {
-                file.write_all(CONFIG.as_bytes()).expect("cannot write the test bus's configuration");
+                file.write_all(config.as_bytes()).expect("cannot write the test bus's configuration");
                 return path;
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -71,7 +71,17 @@ pub struct TestBus {
 
 impl TestBus {
     pub fn start() -> Self {
-        let config = write_config();
+        Self::start_on(CONFIG)
+    }
+
+    /// A bus that can start the services `dir`'s `.service` files describe, and no other: the
+    /// test's own, in a directory of its own.
+    pub fn start_with_services(dir: &std::path::Path) -> Self {
+        Self::start_on(&CONFIG.replace("</busconfig>", &format!("  <servicedir>{}</servicedir>\n</busconfig>", dir.display())))
+    }
+
+    fn start_on(config: &str) -> Self {
+        let config = write_config(config);
         let mut child = Command::new("dbus-daemon")
             .arg(format!("--config-file={}", config.display()))
             .args(["--nofork", "--print-address=1"])
