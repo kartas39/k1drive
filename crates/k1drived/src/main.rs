@@ -14,6 +14,8 @@ const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // First: what a burst of transfers frees goes back to the system (`daemon::allocator`).
+    let is_allocator_set = k1drived::daemon::allocator::map_large_allocations();
     // The only argument there is; everything else is ignored, as it always was.
     if std::env::args().nth(1).is_some_and(|arg| arg == "--version" || arg == "-V") {
         use k1drive_dbus::version::{line, COMMIT, VERSION};
@@ -23,6 +25,9 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .init();
+    if !is_allocator_set {
+        tracing::warn!("glibc did not take the threshold of mapped allocations: memory freed after a burst of transfers may stay with the daemon");
+    }
     // Before anything is sent: from now on SIGTERM and SIGINT stop the
     // daemon through `stop`, not by themselves.
     let mut signals = stop::Signals::install()?;
