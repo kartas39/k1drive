@@ -1,8 +1,8 @@
 //! Where a program's log lines go, and how they are written: one line an event, on the standard
 //! error, for the daemon, the window and the VM suite's service (`docs/design/README.md`, "The
-//! log"). No library crate depends on it.
+//! log"). Only the programs' crates depend on it.
 //!
-//! - [`stderr_destination`]: whether the standard error is the journal's stream, a terminal or
+//! - [`stderr_destination`](mod@stderr_destination): whether the standard error is the journal's stream, a terminal or
 //!   anything else;
 //! - [`account_label`]: the account's span, whose label names the account in its lines;
 //! - [`line_format`]: the line, by that destination: with its priority for the journal, with the
