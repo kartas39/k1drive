@@ -537,3 +537,48 @@ async fn the_pool_reaches_its_ceiling_while_there_is_work_beyond_its_slots_and_n
     }
     assert_eq!(pool.size(), START, "nothing ever waited for a slot");
 }
+
+/// An item the plan answers more than once has the last answer: a fault over an
+/// exclusion, an exclusion over a wait, a wait over a step; one with a step alone has its
+/// step's class.
+#[test]
+fn an_item_the_plan_answers_more_than_once_has_its_fault_then_its_exclusion_then_its_wait() {
+    let fixture = ItemFixture::new();
+    let [stepped, waited, excluded, faulted] = ["a", "b", "c", "d"].map(|name| fixture.make_own_file(name, b"x").local_item_id);
+    let step = |item| SyncStep::Cloud(k1drive_tree::CloudStep::SendContent { item: fixture.versions_of(item) });
+    let wait = |item| k1drive_tree::ItemWait { item, reason: WaitReason::RunningStep };
+    let exclusion = |item| k1drive_tree::ItemExclusion { item, reason: k1drive_tree::ExclusionReason::NameIgnored };
+    let fault = k1drive_tree::PlanFault::RowAgainstRules(faulted);
+    let plan = SyncPlan {
+        steps: vec![step(stepped), step(waited), step(excluded), step(faulted)],
+        waits: vec![wait(waited), wait(excluded), wait(faulted)],
+        exclusions: vec![exclusion(excluded), exclusion(faulted)],
+        faults: vec![fault.clone()],
+    };
+    let answers = BTreeMap::from([
+        (stepped, ItemAnswer::Planned(StepClass::Content)),
+        (waited, ItemAnswer::Waiting(WaitReason::RunningStep)),
+        (excluded, ItemAnswer::Excluded(k1drive_tree::ExclusionReason::NameIgnored)),
+        (faulted, ItemAnswer::Fault(fault)),
+    ]);
+    assert_eq!(describe_plan_answers(&plan), answers);
+}
+
+/// A round that makes a plan first gives up the downloads of the files no pin holds any
+/// more; the download of a pinned file goes on.
+#[test]
+fn the_download_of_a_file_no_pin_holds_is_given_up_and_that_of_a_pinned_one_goes_on() {
+    let task_fixture = TaskFixture::new();
+    let (fixture, task) = (&task_fixture.fixture, &task_fixture.task);
+    let directory = fixture.show_cloud_directory("kept");
+    let pinned = fixture.show_cloud_file("kept/a.txt", b"theirs").local_item_id;
+    let unpinned = fixture.show_cloud_file("b.txt", b"theirs too").local_item_id;
+    let cloud_id = directory.cloud_item.as_ref().expect("bound").item_id.as_str().to_owned();
+    fixture.write_rows(move |store| store.set_pin(&cloud_id, true));
+    for item in [pinned, unpinned] {
+        assert!(fixture.running_steps.begin(TaskFixture::running_step(item, StepClass::Download, 0, 6)));
+    }
+    let withdrawal = |item| *fixture.running_steps.watch_withdrawal(item).expect("its step runs").borrow();
+    fixture.runtime().block_on(task.give_up_unpinned_downloads());
+    assert_eq!((withdrawal(unpinned), withdrawal(pinned)), (Some(WithdrawalCause::PinTakenOff), None));
+}

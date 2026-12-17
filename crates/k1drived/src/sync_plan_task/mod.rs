@@ -91,6 +91,8 @@
 // test: a_download_that_would_not_leave_the_free_space_kept_is_held_and_said
 // test: the_pool_reaches_its_ceiling_while_there_is_work_beyond_its_slots_and_not_without
 // test: the_folders_above_a_blocked_item_with_a_mark_are_blocked_and_none_above_one_left_here
+// test: an_item_the_plan_answers_more_than_once_has_its_fault_then_its_exclusion_then_its_wait
+// test: the_download_of_a_file_no_pin_holds_is_given_up_and_that_of_a_pinned_one_goes_on
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -101,24 +103,25 @@ use k1drive_dbus::TransferOutcome;
 use k1drive_cloud::CloudDrive;
 use k1drive_cloud::Quota as CloudQuota;
 use k1drive_cloud::transfer_pool::TransferPool;
-use k1drive_tree::{FolderStep, FullListingCause, LocalItemId, PlanFault, Reason, Store, SyncPlan, SyncStep, WaitReason};
+use k1drive_tree::{FolderStep, FullListingCause, LocalItemId, Reason, Store, SyncPlan, SyncStep, WaitReason};
 use tokio_util::sync::CancellationToken;
 
-use crate::sync_parts::published_plan::{decide_is_shown_blocked, ItemAnswer, PublishedPlan};
+use crate::sync_parts::published_plan::{decide_marks_changed, list_shown_blocked, ItemAnswer, PublishedPlan};
 use crate::sync_parts::running_steps::{RunningStep, RunningSteps, StepClass, WithdrawalCause};
 use crate::sync_parts::step_outcome::{StepFailure, StepObstacle, StepOutcome, StepRefusal};
 use crate::sync_parts::sync_plan_wake::{SyncPlanWake, WakeCause};
 use crate::mount::StartCheckFindings;
 use crate::listing::listing_poller::ListingPollHandle;
 use crate::status::activity::Activity;
-use crate::status::snapshot::{UploadQueueNote, SyncStateHandle};
+use crate::status::snapshot::SyncStateHandle;
 use crate::status::transfer_ends::{Direction, TransferEnd, TransferEnds};
 use crate::sync_parts::cloud_space::CloudSpace;
 use crate::cloud_steps::session_cancellations::SessionCancellations;
 use crate::sync_parts::sending_holds::{SendingHold, SendingHolds};
 
-/// The first filling of a folder: no event per item shown, one at its start and its end.
+/// Whether a pinned file's download leaves the free space the account keeps on disk.
 pub(crate) mod disk_space;
+/// The first filling of a folder: no event per item shown, one at its start and its end.
 pub(crate) mod first_filling;
 /// The failed tries of the steps towards the folder and of the rows, kept for the run.
 pub(crate) mod local_step_tries;
@@ -126,6 +129,8 @@ pub(crate) mod local_step_tries;
 pub(crate) mod listed_uploads;
 /// Whether a pinned file may be missing its content.
 pub(crate) mod missing_pinned_files;
+/// The faults of the plan, each said once, and the full listings they ask for.
+pub(crate) mod plan_faults;
 /// What the daemon tells a plan beside the rows, and what it counts of the plan's reading.
 pub(crate) mod plan_input;
 /// The steps of the rows alone.
@@ -141,6 +146,7 @@ use first_filling::{FirstFilling, FirstFillingFact};
 use listed_uploads::ListedUploads;
 use local_step_tries::{LocalStep, LocalStepTries};
 use missing_pinned_files::MissingPinnedFiles;
+use plan_faults::PlanFaults;
 use plan_input::{DaemonFacts, PlanSettings, PlannedRound};
 use step_choice::StepLimits;
 use step_runners::{RunningFuture, StepRunners};
@@ -262,12 +268,9 @@ pub(crate) struct SyncPlanTask {
     /// How many plans the loop made in this run: what a step is started with, to tell
     /// whether a plan was made while it ran.
     plan_count: AtomicU64,
-    /// The faults of the last plan: what a fault is said once by.
-    told_faults: std::sync::Mutex<Vec<PlanFault>>,
-    /// The items a full listing was asked for (`PlanFault::FullListingNeeded`) that no
-    /// listing ended for since: none is asked for these again. Emptied when a listing
-    /// ended and the store's request has begun.
-    full_listings_asked: std::sync::Mutex<BTreeSet<LocalItemId>>,
+    /// The faults of the last plan, each said once, and the full listings asked for them
+    /// (`PlanFaults`). Changed by the loop alone: with each plan, and when a listing ended.
+    plan_faults: std::sync::Mutex<PlanFaults>,
     /// The task that cancels upload sessions and removes the items uploads left, when one
     /// was started: one at a time, and awaited by the loop before it returns at a stop.
     session_cancellations_task: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -374,7 +377,7 @@ pub(crate) fn decide_next_wake(plan: &SyncPlan, hold_end: Option<i64>, next_quot
 impl SyncPlanTask {
     /// Made by the folder's start (`sync_tasks::start_order::start_sync_tasks`).
     pub fn new(parts: SyncPlanTaskParts) -> Arc<Self> {
-        Arc::new(SyncPlanTask { parts, logged_since_listing_ended: AtomicUsize::new(0), first_filling: FirstFilling::new(), local_step_tries: std::sync::Mutex::new(LocalStepTries::default()), missing_pinned_files: MissingPinnedFiles::new(), ended_steps: std::sync::Mutex::default(), told_faults: std::sync::Mutex::default(), full_listings_asked: std::sync::Mutex::default(), plan_count: AtomicU64::new(0), session_cancellations_task: std::sync::Mutex::new(None), queue_counts: std::sync::Mutex::default(), listed_uploads: std::sync::Mutex::default(), next_cleaning_try: std::sync::Mutex::new(None) })
+        Arc::new(SyncPlanTask { parts, logged_since_listing_ended: AtomicUsize::new(0), first_filling: FirstFilling::new(), local_step_tries: std::sync::Mutex::new(LocalStepTries::default()), missing_pinned_files: MissingPinnedFiles::new(), ended_steps: std::sync::Mutex::default(), plan_faults: std::sync::Mutex::default(), plan_count: AtomicU64::new(0), session_cancellations_task: std::sync::Mutex::new(None), queue_counts: std::sync::Mutex::default(), listed_uploads: std::sync::Mutex::default(), next_cleaning_try: std::sync::Mutex::new(None) })
     }
 
     /// Runs the loop until `stop`, then ends its steps as the module's doc says, and
@@ -573,8 +576,7 @@ impl SyncPlanTask {
             self.logged_since_listing_ended.store(0, Ordering::SeqCst);
             // A request the store still keeps has not begun: the listing that ended is not the one asked for.
             match parts.store.read_items(|items| items.is_full_listing_requested()).await {
-                Ok(false) => crate::panic::lock(&self.full_listings_asked).clear(),
-                Ok(true) => {}
+                Ok(is_full_listing_requested) => crate::panic::lock(&self.plan_faults).note_listing_ended(is_full_listing_requested),
                 Err(error) => tracing::warn!("cannot read whether a full listing is asked for: {error}"),
             }
         }
@@ -600,25 +602,14 @@ impl SyncPlanTask {
     async fn give_up_unpinned_downloads(&self) {
         let parts = &self.parts;
         let downloads: Vec<LocalItemId> = parts.running_steps.list_steps().into_iter().filter(|step| step.class == StepClass::Download).map(|step| step.item).collect();
-        if !downloads.is_empty() {
-            let read = move |items: &k1drive_tree::ItemReader<'_>| {
-                let mut unpinned = BTreeSet::new();
-                for item in downloads {
-                    if !items.is_pinned(item)? {
-                        unpinned.insert(item);
-                    }
+        match read_unpinned_downloads(&parts.store, downloads).await {
+            Ok(unpinned) => {
+                let given_up = parts.running_steps.withdraw_downloads(&unpinned, WithdrawalCause::PinTakenOff);
+                if !given_up.is_empty() {
+                    tracing::info!("{}: {} download(s) of files no pin holds any more are given up", parts.folder.display(), given_up.len());
                 }
-                Ok(unpinned)
-            };
-            match parts.store.read_items(read).await {
-                Ok(unpinned) => {
-                    let given_up = parts.running_steps.withdraw_downloads(&unpinned, WithdrawalCause::PinTakenOff);
-                    if !given_up.is_empty() {
-                        tracing::info!("{}: {} download(s) of files no pin holds any more are given up", parts.folder.display(), given_up.len());
-                    }
-                }
-                Err(error) => tracing::warn!("cannot read which downloads of {} a pin still holds: {error}", parts.folder.display()),
             }
+            Err(error) => tracing::warn!("cannot read which downloads of {} a pin still holds: {error}", parts.folder.display()),
         }
         (parts.step_runners.forget_unpinned_unfinished_files)().await;
     }
@@ -1033,38 +1024,29 @@ impl SyncPlanTask {
         SettledSteps { has_change, is_plan_made_since_start }
     }
 
-    /// Publishes what a plan answered: the answers per item (`PublishedPlan::publish`),
-    /// the folder's counts (`PlannedRound::item_counts`, of the plan's own reading), the
-    /// pinned files still to download (`PinnedFilesReading::find_total`, of the same) and
-    /// note on the bus (through `state`), the faults of the plan in the journal, each
-    /// once. The task is the one owner of the note (`UploadQueueStatus::note`): it writes it
-    /// with every plan, also to none, and nobody else may. For
-    /// `PlanFault::FullListingNeeded` the store is asked for a full listing
-    /// (`ItemStore::request_full_listing`) and then the poller for a cycle
+    /// Publishes what a plan answered: the answers per item (`describe_plan_answers`,
+    /// `PublishedPlan::publish`), the marks that turned with them
+    /// (`published_plan::decide_marks_changed`, and the directories above the items shown
+    /// blocked, `list_shown_blocked`, `find_directories_above_blocked`,
+    /// `PublishedPlan::publish_blocked_below`), the folder's counts
+    /// (`PlannedRound::item_counts`, of the plan's own reading), the pinned files still to
+    /// download (`PinnedFilesReading::find_total`, of the same) and the note
+    /// (`upload_queue::decide_queue_note`) on the bus, in ONE update of `state`; the faults
+    /// of the plan in the journal, each once (`PlanFaults::note_plan`). The task is the one
+    /// owner of the note (`UploadQueueStatus::note`): it writes it with every plan, also to
+    /// none, and nobody else may. For `PlanFault::FullListingNeeded` the store is asked for
+    /// a full listing (`ItemStore::request_full_listing`) and then the poller for a cycle
     /// (`ListingPollHandle::refresh_after_full_listing_request`): once per item until a
-    /// listing asked for it ended, and again when the request failed.
+    /// listing asked for it ended, and again when the request failed
+    /// (`PlanFaults::list_full_listings_to_ask`).
     async fn publish_round(&self, round: &PlannedRound, hold: Option<&SendingHold>) {
         let parts = &self.parts;
         let plan = &round.plan;
-        let mut answers = BTreeMap::new();
-        answers.extend(plan.steps.iter().map(|step| (step.local_item_id(), ItemAnswer::Planned(step_choice::decide_step_class(step)))));
-        answers.extend(plan.waits.iter().map(|wait| (wait.item, ItemAnswer::Waiting(wait.reason.clone()))));
-        answers.extend(plan.exclusions.iter().map(|exclusion| (exclusion.item, ItemAnswer::Excluded(exclusion.reason))));
-        answers.extend(plan.faults.iter().map(|fault| (fault.local_item_id(), ItemAnswer::Fault(fault.clone()))));
+        let answers = describe_plan_answers(plan);
         // What the mark of an item is answered from changes with the answers: the items whose answer turned to or from "blocked" are said to whoever watches the folder.
-        let has_refusal_for_good = |item: &LocalItemId| round.memories.get(item).is_some_and(|memory| memory.refusal.is_some());
-        let answers_before = parts.published_plan.list_answers();
-        let mut marks_changed: Vec<LocalItemId> = answers_before
-            .keys()
-            .chain(answers.keys())
-            .copied()
-            .collect::<BTreeSet<LocalItemId>>()
-            .into_iter()
-            .filter(|item| decide_is_shown_blocked(answers_before.get(item), has_refusal_for_good(item)) != decide_is_shown_blocked(answers.get(item), has_refusal_for_good(item)))
-            .collect();
+        let mut marks_changed = decide_marks_changed(&parts.published_plan.list_answers(), &answers, &round.memories);
         // And a folder's mark says "blocked" by what is below it: the directories above a blocked item turn with it.
-        let blocked: Vec<LocalItemId> = answers.keys().chain(round.memories.keys()).copied().collect::<BTreeSet<LocalItemId>>().into_iter().filter(|item| decide_is_shown_blocked(answers.get(item), has_refusal_for_good(item))).collect();
-        if let Some(blocked_below) = find_directories_above_blocked(&parts.store, blocked).await {
+        if let Some(blocked_below) = find_directories_above_blocked(&parts.store, list_shown_blocked(&answers, &round.memories)).await {
             marks_changed.extend(parts.published_plan.publish_blocked_below(blocked_below));
         }
         parts.published_plan.publish(answers);
@@ -1074,11 +1056,7 @@ impl SyncPlanTask {
         }
         (parts.unsent_count_report)(round.unsent_to_send_count);
 
-        let note = match hold {
-            Some(SendingHold::Throttled { until }) => Some(UploadQueueNote::Throttled(*until)),
-            Some(SendingHold::WritesNotAllowed { reason }) => Some(UploadQueueNote::WritesNotAllowed(reason.clone())),
-            Some(SendingHold::Stopping | SendingHold::SignedOut | SendingHold::FolderReadOnly | SendingHold::Paused { .. } | SendingHold::Unreachable | SendingHold::FirstListingNotEnded) | None => None,
-        };
+        let note = crate::upload_queue::decide_queue_note(hold);
         let counts = round.item_counts;
         parts.state.update_if_changed(|state| {
             // A reading that did not ask the reader of pinned files knows nothing anew: the count stays.
@@ -1092,20 +1070,15 @@ impl SyncPlanTask {
         });
 
         // Each fault once: not one the plan before answered too.
-        let new_faults: Vec<PlanFault> = {
-            let mut told_faults = crate::panic::lock(&self.told_faults);
-            let new_faults = plan.faults.iter().filter(|fault| !told_faults.contains(fault)).cloned().collect();
-            told_faults.clone_from(&plan.faults);
-            new_faults
-        };
+        let new_faults = crate::panic::lock(&self.plan_faults).note_plan(&plan.faults);
         for fault in new_faults {
             tracing::warn!("the sync plan of {} is at fault: {fault:?}", parts.folder.display());
         }
-        let asked = crate::panic::lock(&self.full_listings_asked).clone();
-        for item in plan.faults.iter().filter_map(|fault| if let PlanFault::FullListingNeeded(item) = fault { Some(*item) } else { None }).filter(|item| !asked.contains(item)) {
+        let to_ask = crate::panic::lock(&self.plan_faults).list_full_listings_to_ask(&plan.faults);
+        for item in to_ask {
             match parts.store.call(move |store| store.item_store().request_full_listing(FullListingCause::PlanFault(item))).await {
                 Ok(()) => {
-                    crate::panic::lock(&self.full_listings_asked).insert(item);
+                    crate::panic::lock(&self.plan_faults).note_full_listing_asked(item);
                     parts.poll.refresh_after_full_listing_request();
                 }
                 // Not kept as asked: the next plan that answers the fault asks again.
@@ -1115,6 +1088,36 @@ impl SyncPlanTask {
     }
 }
 
+/// What `plan` answers for each item: a planned step's class
+/// (`step_choice::decide_step_class`), a wait, an exclusion, a fault. An item with more
+/// than one answer has the last of these: a fault over an exclusion, an exclusion over a
+/// wait, a wait over a step. Pure.
+fn describe_plan_answers(plan: &SyncPlan) -> BTreeMap<LocalItemId, ItemAnswer> {
+    let mut answers = BTreeMap::new();
+    answers.extend(plan.steps.iter().map(|step| (step.local_item_id(), ItemAnswer::Planned(step_choice::decide_step_class(step)))));
+    answers.extend(plan.waits.iter().map(|wait| (wait.item, ItemAnswer::Waiting(wait.reason.clone()))));
+    answers.extend(plan.exclusions.iter().map(|exclusion| (exclusion.item, ItemAnswer::Excluded(exclusion.reason))));
+    answers.extend(plan.faults.iter().map(|fault| (fault.local_item_id(), ItemAnswer::Fault(fault.clone()))));
+    answers
+}
+
+/// Which of `downloads`, the items of the running downloads, no pin holds any more, in one
+/// read of the rows (`ItemReader::is_pinned`); none read for none running.
+async fn read_unpinned_downloads(store: &Store, downloads: Vec<LocalItemId>) -> Result<BTreeSet<LocalItemId>, k1drive_tree::TreeError> {
+    if downloads.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let read = move |items: &k1drive_tree::ItemReader<'_>| {
+        let mut unpinned = BTreeSet::new();
+        for item in downloads {
+            if !items.is_pinned(item)? {
+                unpinned.insert(item);
+            }
+        }
+        Ok(unpinned)
+    };
+    store.read_items(read).await
+}
 
 /// The directories above each of `blocked` that the folder shows, is unsent and is not left
 /// here — what a sync mark is shown on (`decide_sync_mark`) —, in one read of the rows; none

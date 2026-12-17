@@ -753,3 +753,24 @@ fn the_properties_are_written_by_the_one_writer_and_emptied_at_a_stop() {
     publish_stopped_queue(&state);
     assert_eq!(state.get().upload_queue, SyncSnapshot::default().upload_queue, "every count 0, no upload, not full, no note");
 }
+
+/// A case per hold, and none.
+#[test]
+fn the_note_is_that_of_a_throttle_or_of_an_account_that_may_not_write() {
+    let refusal = crate::account::state::WritesRefusal::SignInToWrite;
+    let cases = [
+        (None, None),
+        (Some(SendingHold::Throttled { until: 900 }), Some(UploadQueueNote::Throttled(900))),
+        (Some(SendingHold::WritesNotAllowed { reason: refusal.clone() }), Some(UploadQueueNote::WritesNotAllowed(refusal))),
+        (Some(SendingHold::Stopping), None),
+        (Some(SendingHold::SignedOut), None),
+        (Some(SendingHold::FolderReadOnly), None),
+        (Some(SendingHold::Paused { until: Some(900) }), None),
+        (Some(SendingHold::Paused { until: None }), None),
+        (Some(SendingHold::Unreachable), None),
+        (Some(SendingHold::FirstListingNotEnded), None),
+    ];
+    for (hold, note) in cases {
+        assert_eq!(decide_queue_note(hold.as_ref()), note, "{hold:?}");
+    }
+}

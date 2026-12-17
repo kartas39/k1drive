@@ -89,6 +89,7 @@
 // test: the_uploads_are_the_running_steps_that_send_content_under_their_paths
 // test: a_folder_that_shows_all_of_cloud_has_no_row_of_what_is_not_shown
 // test: the_properties_are_written_by_the_one_writer_and_emptied_at_a_stop
+// test: the_note_is_that_of_a_throttle_or_of_an_account_that_may_not_write
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -98,7 +99,7 @@ use k1drive_tree::{ContentVersion, Group, Item, ItemKind, ItemMemory, ItemNotSho
 
 use crate::sync_parts::published_plan::{decide_is_shown_blocked, ItemAnswer};
 use crate::sync_parts::running_steps::{RunningStep, StepClass};
-use crate::status::snapshot::SyncStateHandle;
+use crate::status::snapshot::{SyncStateHandle, UploadQueueNote};
 use crate::sync_parts::cloud_space::CloudSpace;
 use crate::sync_parts::sending_holds::{SendingHold, SendingHolds};
 
@@ -627,6 +628,18 @@ fn describe_kept_back(entry: &UnsentEntry, paths: &BTreeMap<LocalItemId, PathBuf
     let (_, _, reason) = find_kept_back(entry, sending)?;
     let path = paths.get(&entry.item.local_item_id)?;
     Some(KeptBack { path: describe_full_path(folder, path), reason: reason.to_string() })
+}
+
+/// The note of the queue (`SyncSnapshot::upload_queue`'s `note`) under `hold`, the hold
+/// that is shown: a throttle and an account that may not write, each as the note of its
+/// name; none under any other hold and with none. Written by the plan's task with every
+/// plan it publishes, also to none (`SyncPlanTask::publish_round`). Pure.
+pub(crate) fn decide_queue_note(hold: Option<&SendingHold>) -> Option<UploadQueueNote> {
+    match hold {
+        Some(SendingHold::Throttled { until }) => Some(UploadQueueNote::Throttled(*until)),
+        Some(SendingHold::WritesNotAllowed { reason }) => Some(UploadQueueNote::WritesNotAllowed(reason.clone())),
+        Some(SendingHold::Stopping | SendingHold::SignedOut | SendingHold::FolderReadOnly | SendingHold::Paused { .. } | SendingHold::Unreachable | SendingHold::FirstListingNotEnded) | None => None,
+    }
 }
 
 // ---- thin: the sources read ----
