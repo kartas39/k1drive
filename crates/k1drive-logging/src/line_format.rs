@@ -2,12 +2,13 @@
 //! ours that logs:
 //!
 //! ```text
-//! <4>WARN k1drived::listing::live: the notification socket failed: … trying again
-//! 2026-12-16T21:12:28.571559Z WARN k1drived::listing::live: the notification socket failed: …
+//! <4>WARN [kartas39] k1drived::listing::live: the notification socket failed: … trying again
+//! 2026-12-16T21:12:28.571559Z WARN [kartas39] k1drived::listing::live: the notification socket failed: …
 //! ```
 //!
-//! The level word, the target and the message with the event's fields (` name=value`), always;
-//! then, by the [`StderrDestination`]:
+//! The level word, the account's label in brackets when the event is in an account's span
+//! (`account_label`), the target and the message with the event's fields (` name=value`),
+//! always; then, by the [`StderrDestination`]:
 //! - **the journal's stream**: first the level's priority, `<N>`, which journald reads
 //!   (`SyslogLevelPrefix=`), so that `journalctl -p warning` lists the warnings; no time, since the
 //!   journal keeps its own; no colour;
@@ -23,9 +24,9 @@
 //! `log.*` fields `tracing-log` adds.
 //!
 //! **Not native entries.** `tracing-journald` sends an event's message alone as `MESSAGE` and the
-//! fields of its spans as fields of their own, so a span's value cannot be in the text a person
-//! reads: tokio-rs/tracing#2348 (<https://github.com/tokio-rs/tracing/issues/2348>). A line on the
-//! stream needs neither that crate nor the journal's protocol.
+//! fields of its spans as fields of their own, so the account's label cannot be in the text a
+//! person reads: tokio-rs/tracing#2348 (<https://github.com/tokio-rs/tracing/issues/2348>). A line
+//! on the stream needs neither that crate nor the journal's protocol.
 //!
 //! **Tested without the rest:**
 // test: the_journals_line_starts_with_its_priority
@@ -34,6 +35,8 @@
 // test: a_newline_and_a_control_character_stay_on_the_line
 // test: a_log_event_is_written_with_its_own_target
 // test: a_terminal_line_is_coloured
+// test: a_line_in_the_accounts_span_names_its_label
+// test: a_label_recorded_again_is_the_one_named
 
 use std::fmt::{self, Write as _};
 
@@ -45,6 +48,7 @@ use tracing_subscriber::fmt::time::{FormatTime, SystemTime};
 use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields};
 use tracing_subscriber::registry::LookupSpan;
 
+use crate::account_label::AccountLabel;
 use crate::stderr_destination::StderrDestination;
 
 /// The line of every event, for one destination of the standard error.
@@ -64,7 +68,7 @@ where
     S: Subscriber + for<'a> LookupSpan<'a>,
     N: for<'a> FormatFields<'a> + 'static,
 {
-    fn format_event(&self, _context: &FmtContext<'_, S, N>, mut writer: Writer<'_>, event: &Event<'_>) -> fmt::Result {
+    fn format_event(&self, context: &FmtContext<'_, S, N>, mut writer: Writer<'_>, event: &Event<'_>) -> fmt::Result {
         let normalized = event.normalized_metadata();
         let metadata = normalized.as_ref().unwrap_or_else(|| event.metadata());
         let level = *metadata.level();
@@ -82,6 +86,13 @@ where
         writer.write_str(level.as_str())?;
         end_colour(&mut writer, colour)?;
         writer.write_char(' ')?;
+        // The nearest account's span the event is in.
+        let label = context.event_scope().and_then(|mut scope| scope.find_map(|span| span.extensions().get::<AccountLabel>().cloned()));
+        if let Some(AccountLabel(label)) = label {
+            let mut written = String::new();
+            let _ = write!(OneLine(&mut written), "{label}");
+            write!(writer, "[{written}] ")?;
+        }
         start_colour(&mut writer, colour, DIM)?;
         write!(writer, "{}:", metadata.target())?;
         end_colour(&mut writer, colour)?;

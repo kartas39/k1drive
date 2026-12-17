@@ -464,7 +464,7 @@ impl CloudSteps {
         match committed.outcome {
             StepCommitOutcome::Written => {
                 let (content_files, planned, marked) = (Arc::clone(&self.content_files), item.clone(), made);
-                match tokio::task::spawn_blocking(move || content_files.mark_made_directory(&planned, &marked)).await {
+                match crate::task_start::blocking(move || content_files.mark_made_directory(&planned, &marked)).await {
                     Ok(Ok(())) => {}
                     Ok(Err(error)) => tracing::warn!("the directory of item {} is not marked with its item id: {error}", item.local_item_id),
                     Err(error) => tracing::warn!("the marking of the directory of item {} ended: {error}", item.local_item_id),
@@ -478,7 +478,7 @@ impl CloudSteps {
     /// Opens the content `item` sends, off the runtime.
     async fn open_content(&self, item: &ItemVersions) -> Result<Arc<LocalContentFile>, StepOutcome> {
         let (content_files, planned) = (Arc::clone(&self.content_files), item.clone());
-        match tokio::task::spawn_blocking(move || content_files.open_to_send(&planned)).await {
+        match crate::task_start::blocking(move || content_files.open_to_send(&planned)).await {
             Ok(Ok(file)) => Ok(Arc::new(file)),
             Ok(Err(trouble)) => Err(to_outcome(trouble)),
             Err(error) => Err(StepOutcome::Failed(StepFailure::Store { detail: format!("the opening of the content of item {} ended: {error}", item.local_item_id) })),
@@ -489,7 +489,7 @@ impl CloudSteps {
     /// marked, and the bytes counted off the space the cloud has.
     async fn mark_sent_content(&self, item: &ItemVersions, file: &Arc<LocalContentFile>, sent: &SentContent) {
         let (content_files, marked_file, confirmed) = (Arc::clone(&self.content_files), Arc::clone(file), sent.item.clone());
-        match tokio::task::spawn_blocking(move || content_files.mark_sent_file(&marked_file, &confirmed)).await {
+        match crate::task_start::blocking(move || content_files.mark_sent_file(&marked_file, &confirmed)).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::warn!("the file of item {} is not marked as sent: {error}", item.local_item_id),
             Err(error) => tracing::warn!("the marking of the file of item {} ended: {error}", item.local_item_id),

@@ -7,7 +7,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use super::LogFilter;
 
 /// Whether `filter` lets through an event of each target and level, in the order given.
-fn takes(filter: &LogFilter) -> [bool; 8] {
+fn takes(filter: &LogFilter) -> [bool; 9] {
     let subscriber = tracing_subscriber::registry().with(filter.env_filter());
     tracing::subscriber::with_default(subscriber, || {
         [
@@ -19,6 +19,7 @@ fn takes(filter: &LogFilter) -> [bool; 8] {
             tracing::enabled!(target: "wgpu_hal::vulkan", Level::INFO),
             tracing::enabled!(target: "wgpu_core::device", Level::WARN),
             tracing::enabled!(target: "k1drive_panic", Level::ERROR),
+            tracing::span_enabled!(target: "k1drive_account", Level::ERROR),
         ]
     })
 }
@@ -33,8 +34,8 @@ fn an_unset_rust_log_gives_the_default() {
 fn a_rust_log_that_parses_gives_its_directives() {
     let filter = LogFilter::of(Some(OsStr::new("k1drive_onedrive=debug,k1drive_panic=off")));
     assert_eq!(filter, LogFilter::Given("k1drive_onedrive=debug,k1drive_panic=off".into()));
-    // Only what it names, and the panic's line, which it cannot turn off.
-    assert_eq!(takes(&filter), [false, false, true, false, false, false, false, true]);
+    // Only what it names, and the panic's line and the account's span, which it cannot turn off.
+    assert_eq!(takes(&filter), [false, false, true, false, false, false, false, true, true]);
 }
 
 #[test]
@@ -48,5 +49,5 @@ fn an_unreadable_rust_log_gives_the_default_and_why() {
 
 #[test]
 fn the_default_takes_ours_and_fusers_at_info_and_the_rest_at_warn() {
-    assert_eq!(takes(&LogFilter::Default), [true, false, true, true, true, false, true, true]);
+    assert_eq!(takes(&LogFilter::Default), [true, false, true, true, true, false, true, true, true]);
 }

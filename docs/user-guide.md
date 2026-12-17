@@ -479,8 +479,14 @@ open for writing goes up once the program closes it.
 ## Troubleshooting
 
 **See the service's log** with `journalctl --user -u k1drived -f`. Each line names its level, and
-`journalctl --user -u k1drived -p warning` lists the warnings and errors alone. For more detail,
-run `systemctl --user edit k1drived`, add these lines where the editor says, and save:
+`journalctl --user -u k1drived -p warning` lists the warnings and errors alone. A line of an
+account's work names the account by its label, as `k1drivectl account list` shows it:
+`journalctl --user -u k1drived --grep '\[Personal\]'` lists the lines of the account labelled
+`Personal`. The label goes between `\[` and `\]`, with a `\` before any of
+`. + * ? ( ) [ ] { } | ^ $ \` in it (`check@example\.com`). The service's own lines, such as its
+start and stop, a metered connection, the battery and the network, name no account: they are in
+the whole log. For more detail, run `systemctl --user edit k1drived`, add these lines where the
+editor says, and save:
 
 ```
 [Service]

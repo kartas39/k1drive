@@ -231,12 +231,12 @@ log.
 | either, redirected to a file or a pipe; a container's process | that | the time, no colour |
 
 ```
-<4>WARN k1drived::listing::live: the notification socket failed: … trying again
-2026-12-16T21:12:28.571559Z WARN k1drived::listing::live: the notification socket failed: …
+<4>WARN [kartas39] k1drived::listing::live: the notification socket failed: … trying again
+2026-12-16T21:12:28.571559Z WARN [kartas39] k1drived::listing::live: the notification socket failed: …
 ```
 
-- **Always**: the level word, the target (the module path), the message, and the event's fields
-  as ` name=value`. The level word is what shows an error in a log read without the journal's
+- **Always**: the level word, the account's label in brackets on a line of the account's own
+  work, the target (the module path), the message, and the event's fields as ` name=value`. The level word is what shows an error in a log read without the journal's
   priorities: a pasted report, `podman logs`, the window's service log.
 - **One line**: journald makes an entry of each line, so a newline is written as `⏎` and every
   other control character escaped. A backtrace stays one entry.
@@ -262,6 +262,29 @@ protocol, and so there are no journal fields of ours: a line is found by its tex
 `k1drive-logging` decides where the standard error leads from what the process was given, with no
 descriptor in the decision; `init` reads `JOURNAL_STREAM`, `RUST_LOG` and descriptor 2, and sets
 the subscriber and the panic hook. Only the programs depend on it.
+
+**The account.** Each account has a span (`account_span`, target `k1drive_account`, always on),
+made by `AccountService::new` from the account's entry in `config.toml`, with its label as a
+field; its folder (`SyncService`) has the same one. A line in it names the account by its label,
+as a person knows it (`k1drivectl account list`; an email for an account a sign-in added), and
+`SetLabel` records the new label on it. One account's lines are found by their text:
+`journalctl --user -u k1drived --grep '\[kartas39\]'`. The service's own lines (the start and
+the stop, a metered connection, the battery, the network, the release check) name no account.
+A line is in the span in one of three ways:
+
+1. **The entry points.** Every method of `AccountService` and `SyncService` but the private ones
+   runs in a span of its own under the account's (`#[tracing::instrument(parent = &self.span,
+   …)]`), whoever calls it: a bus object, the manager, the registry.
+2. **The starts.** A task or a thread starts in no span unless it is handed one: every start in
+   `k1drived` goes through `task_start`, which hands on the current span. The library crates take
+   no part of ours: the tree store's thread enters the span it is opened in, and the transfer
+   pool's tasks and the sign-in's loopback task are started in the caller's.
+3. **The mount's requests.** fuser answers them on threads of its own. `KernelRequests` keeps the
+   span the mount is served in, and each request enters it. fuser's own answers to the requests
+   left to it name no account.
+
+`scripts/check-structure.sh` holds the first and the third, and that the second has no way
+around it (CONTRIBUTING.md, rule 9).
 
 ## Read next
 

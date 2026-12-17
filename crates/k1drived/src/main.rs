@@ -80,9 +80,9 @@ async fn run() -> anyhow::Result<std::convert::Infallible> {
     let mut tasks = stop::Tasks::default();
     // Every account holds back by itself on a metered connection or on battery, as its
     // settings say (`conditions`). With no system bus it has nothing to follow, and ends.
-    tasks.spawn("the watcher of power and metering", stop::Need::WhileItCan, k1drived::conditions::watch(Arc::clone(&registry)));
+    tasks.keep("the watcher of power and metering", stop::Need::WhileItCan, k1drived::conditions::watch(Arc::clone(&registry)));
     // Every account's folder is brought up to date the moment the network is back.
-    tasks.spawn("the network's watcher", stop::Need::WhileItCan, k1drived::conditions::network::watch(Arc::clone(&registry)));
+    tasks.keep("the network's watcher", stop::Need::WhileItCan, k1drived::conditions::network::watch(Arc::clone(&registry)));
 
     tracing::info!("k1drived ready");
     let connection = daemon.connection;

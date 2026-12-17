@@ -100,7 +100,7 @@ impl Live {
     /// Starts the task; it ends when `cancel` does (the poller's token).
     pub fn start(ctx: LiveContext, timing: Timing, cancel: CancellationToken) -> Self {
         let wake = Arc::new(Notify::new());
-        let task = tokio::spawn(run(ctx, timing, Arc::clone(&wake), cancel));
+        let task = crate::task_start::task(run(ctx, timing, Arc::clone(&wake), cancel));
         Self { wake, task: Some(task) }
     }
 

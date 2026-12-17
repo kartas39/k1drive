@@ -205,13 +205,13 @@ fn to_outcome(trouble: StepTrouble) -> StepOutcome {
 /// `len` bytes of `file` from `offset`, read off the runtime.
 async fn read_fragment(file: &Arc<LocalContentFile>, offset: u64, len: usize) -> Result<Vec<u8>, StepTrouble> {
     let file = Arc::clone(file);
-    tokio::task::spawn_blocking(move || file.read_fragment(offset, len)).await.unwrap_or_else(|error| Err(StepTrouble::Failure(StepFailure::Store { detail: format!("the read of a fragment ended: {error}") })))
+    crate::task_start::blocking(move || file.read_fragment(offset, len)).await.unwrap_or_else(|error| Err(StepTrouble::Failure(StepFailure::Store { detail: format!("the read of a fragment ended: {error}") })))
 }
 
 /// The hash of the whole of `file` by `hasher`, the cloud's, read off the runtime.
 pub(super) async fn hash_content(file: &Arc<LocalContentFile>, hasher: Box<dyn ContentHasher>) -> Result<ContentHash, StepOutcome> {
     let file = Arc::clone(file);
-    let hashed = tokio::task::spawn_blocking(move || file.hash(hasher)).await.unwrap_or_else(|error| Err(StepTrouble::Failure(StepFailure::Store { detail: format!("the hash of a content ended: {error}") })));
+    let hashed = crate::task_start::blocking(move || file.hash(hasher)).await.unwrap_or_else(|error| Err(StepTrouble::Failure(StepFailure::Store { detail: format!("the hash of a content ended: {error}") })));
     hashed.map_err(to_outcome)
 }
 

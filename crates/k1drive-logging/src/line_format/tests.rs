@@ -5,6 +5,7 @@ use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
 
 use super::LineFormat;
+use crate::account_label::{account_span, AccountLabels};
 use crate::stderr_destination::StderrDestination;
 
 /// What the lines were written into.
@@ -34,7 +35,7 @@ impl<'a> MakeWriter<'a> for Buffer {
 fn lines(destination: StderrDestination, colour: bool, write: impl FnOnce()) -> Vec<String> {
     let buffer = Buffer::default();
     let layer = tracing_subscriber::fmt::layer().event_format(LineFormat::new(destination)).with_writer(buffer.clone()).with_ansi(colour);
-    tracing::subscriber::with_default(tracing_subscriber::registry().with(layer), write);
+    tracing::subscriber::with_default(tracing_subscriber::registry().with(AccountLabels).with(layer), write);
     let written = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
     written.lines().map(str::to_owned).collect()
 }
@@ -120,4 +121,37 @@ fn a_terminal_line_is_coloured() {
     let [line] = lines.as_slice() else { panic!("one line: {lines:?}") };
     assert!(line.starts_with("\x1b[2m"), "{line:?}");
     assert!(line.ends_with(" \x1b[33mWARN\x1b[0m \x1b[2mk1drived::daemon:\x1b[0m the cloud throttles"), "{line:?}");
+}
+
+#[test]
+fn a_line_in_the_accounts_span_names_its_label() {
+    let lines = lines(StderrDestination::Journal, false, || {
+        tracing::info!(target: "k1drived::daemon", "k1drived ready");
+        let account = account_span("kartas39");
+        let _account = account.enter();
+        tracing::warn!(target: "k1drive_cloud::transfer_pool", "the transfer pool throttled");
+        let call = tracing::error_span!("set_label");
+        let _call = call.enter();
+        tracing::info!(target: "k1drived::account", "a span inside the account's");
+    });
+    assert_eq!(
+        lines,
+        [
+            "<6>INFO k1drived::daemon: k1drived ready",
+            "<4>WARN [kartas39] k1drive_cloud::transfer_pool: the transfer pool throttled",
+            "<6>INFO [kartas39] k1drived::account: a span inside the account's",
+        ]
+    );
+}
+
+#[test]
+fn a_label_recorded_again_is_the_one_named() {
+    let lines = lines(StderrDestination::Other, false, || {
+        let account = account_span("Personal");
+        account.in_scope(|| tracing::info!(target: "k1drived::account", "before"));
+        account.record("label", "Work");
+        account.in_scope(|| tracing::info!(target: "k1drived::account", "after"));
+    });
+    let named: Vec<&str> = lines.iter().map(|line| line.split_once(' ').unwrap().1).collect();
+    assert_eq!(named, ["INFO [Personal] k1drived::account: before", "INFO [Work] k1drived::account: after"]);
 }

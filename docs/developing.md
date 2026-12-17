@@ -53,11 +53,13 @@ empty folder. `stop` starts the installed daemon again.
 
 ```
 journalctl --user -u k1drived -f
-journalctl --user -u k1drived -p warning   # its warnings and errors alone
+journalctl --user -u k1drived -p warning               # its warnings and errors alone
+journalctl --user -u k1drived --grep '\[Personal\]'    # the account labelled Personal
 ```
 
-Each line names its level and the module it comes from, and the journal keeps it at that
-priority ([design/README.md](design/README.md), "The log"). For debug detail, run
+Each line names its level, the account whose work it is by its label, and the module it comes
+from, and the journal keeps it at that priority ([design/README.md](design/README.md), "The
+log"). For debug detail, run
 `systemctl --user edit k1drived`, add these lines, and run `systemctl --user restart k1drived`.
 Delete the lines the same way when you are done.
 

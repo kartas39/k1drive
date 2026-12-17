@@ -5,9 +5,9 @@
 //! prefix: `k1drive` is `k1drived`, `k1drive_onedrive`, the window's `k1drive`), fuser at `info` for
 //! its lines of a mount, and every other library's warnings and errors alone.
 //!
-//! **Always on**, whatever `RUST_LOG` says: the panic's line (target `k1drive_panic`). `EnvFilter`
-//! turns off a target that no directive names, so `RUST_LOG=k1drive_onedrive=debug` alone would
-//! drop it.
+//! **Always on**, whatever `RUST_LOG` says: the panic's line (target `k1drive_panic`) and the
+//! account's span (`account_label`). `EnvFilter` turns off a target that no directive names, so
+//! `RUST_LOG=k1drive_onedrive=debug` alone would drop them, and its lines would name no account.
 //!
 //! **Tested without the rest:**
 // test: an_unset_rust_log_gives_the_default
@@ -24,7 +24,7 @@ pub const DEFAULT: &str = "warn,k1drive=info,fuser=info";
 
 /// The directives added to every filter, last, so that they win over one of `RUST_LOG`'s for the
 /// same target.
-const ALWAYS: &str = "k1drive_panic=error";
+const ALWAYS: &str = "k1drive_panic=error,k1drive_account=error";
 
 /// What `RUST_LOG` gives.
 #[derive(Debug, PartialEq, Eq)]
