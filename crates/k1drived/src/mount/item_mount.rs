@@ -47,7 +47,7 @@ use k1drive_tree::{DriveId, Store, TreeError};
 use super::access_mode_switch::AccessModeSwitch;
 use super::backing_directory::{remove_write_bits, BackingDirectory};
 use super::fuse_connection::FuseConnection;
-use super::kernel_requests::{InterruptibleReads, KernelRequests};
+use super::kernel_requests::{InterruptibleRequests, KernelRequests};
 use super::item_content_files::ItemContentFiles;
 use super::item_download_states::ItemDownloadStates;
 use super::item_downloader::ItemDownloader;
@@ -156,8 +156,8 @@ struct ServedSession {
     session: fuser::BackgroundSession,
     /// The connection the kernel numbers the mount by, read when it went over the folder.
     fuse_connection: FuseConnection,
-    /// The reads that wait for the cloud on the runtime: aborted at the stop.
-    interruptible_reads: Arc<InterruptibleReads>,
+    /// The requests that wait on the runtime: given up at the stop.
+    interruptible_requests: Arc<InterruptibleRequests>,
 }
 
 /// How many threads answer the kernel's requests of one mount (`docs/design/mount.md` §2.1).
@@ -204,8 +204,8 @@ impl ItemMount {
         let runtime = tokio::runtime::Handle::try_current().map_err(to_io_error)?;
         // Taken before the mount: the daemon's own way to the folder once its path is the mount.
         let own_descriptor = Arc::new(self.backing_directory.clone_descriptor()?);
-        let interruptible_reads = Arc::new(InterruptibleReads::default());
-        let filesystem = KernelRequests::new(kernel_requests, Arc::clone(&self.backing_directory), Arc::clone(&self.access_mode_switch), Arc::clone(&interruptible_reads), runtime);
+        let interruptible_requests = Arc::new(InterruptibleRequests::default());
+        let filesystem = KernelRequests::new(kernel_requests, Arc::clone(&self.backing_directory), Arc::clone(&self.access_mode_switch), Arc::clone(&interruptible_requests), runtime);
         let mut config = fuser::Config::default();
         config.mount_options = vec![fuser::MountOption::FSName("k1drive".into()), fuser::MountOption::Subtype("k1drive".into()), fuser::MountOption::NoSuid, fuser::MountOption::NoDev];
         config.n_threads = Some(SESSION_THREADS);
@@ -224,7 +224,7 @@ impl ItemMount {
         };
         // Kept before anything else can fail: the stop then takes the mount off.
         let fuse_connection = FuseConnection::of_mount_at(folder);
-        *crate::panic::lock(&self.session) = Some(ServedSession { session, fuse_connection, interruptible_reads });
+        *crate::panic::lock(&self.session) = Some(ServedSession { session, fuse_connection, interruptible_requests });
         self.parts_to_stop.inotify_bridge.start(Arc::clone(&self.parts_to_stop.read_connections), Some(Arc::new(notifier)))
     }
 
@@ -251,10 +251,10 @@ impl ItemMount {
         parts.write_operation_thread.stop();
         parts.inotify_bridge.stop();
         parts.downloader.stop();
-        if let Some(ServedSession { session, fuse_connection, interruptible_reads }) = session {
-            // Every read that waits for the cloud is given up, and none is kept from here
-            // on: a read left running would hold the mount's parts, and the store with them.
-            interruptible_reads.stop();
+        if let Some(ServedSession { session, fuse_connection, interruptible_requests }) = session {
+            // Every request that waits on the runtime is given up, and none is kept from here
+            // on: a wait left running would hold the mount's parts, and the store with them.
+            interruptible_requests.stop();
             let folder = self.folder_step_parts.folder.clone();
             // Aborted before the mount is detached: a program that still holds a file of
             // the mount open would otherwise keep the session, and this call, waiting.

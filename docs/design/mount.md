@@ -197,7 +197,11 @@ exceptions of [sync.md](sync.md) §3. `item_kernel_requests.rs` maps each reques
 | write, fsync | mount | into the writer's file | none |
 | release | mount, write | a writer's last close | `ClosedChanged`, `ClosedUnchanged` |
 
-An open with `O_TRUNC` and a truncation to zero download nothing. `fsyncdir` syncs the directory
+An open with `O_TRUNC` and a truncation to zero download nothing. A read, an open to write and a
+truncation that wait on the runtime are kept by the request's number
+(`kernel_requests::InterruptibleRequests`): the kernel's interrupt, sent when the waiting program
+takes a signal, gives the wait up and answers `EINTR`; a download goes on, only its waiter is
+dropped. A program killed while it waits is let go at once. `fsyncdir` syncs the directory
 and the database log. Attributes come from one function (`item_attributes::to_item_attributes`):
 `0644` or `0755`, no write bit when read-only or for a web link, and the backing file's blocks. The kernel caches
 attributes and names for one second.
@@ -234,6 +238,7 @@ The trash is refused so that removals go to OneDrive's recycle bin.
 | `EACCES` | an open to write or a truncation of a web link ([F307](../limitations/F307.md)) |
 | `EPERM` | a rename onto a web link ([F307](../limitations/F307.md)) |
 | `EAGAIN` | OneDrive asks the account to wait (§5.6) |
+| `EINTR` | a wait for OneDrive interrupted by a signal the program takes (§4.1) |
 | `ENOSPC`, `EDQUOT` | out of space |
 | `EIO` | the database or a download failed; a row breaks the rules |
 | `EBADF` | a handle with no file, or that may not write |
@@ -248,7 +253,7 @@ A read through a handle opened not on disk is decided against the row as it is n
 - the content has landed, or is kept from before a writer: read the backing file;
 - a download of that very content is far enough ahead: read its file;
 - otherwise fetch the range from the cloud (`ItemRangeFetcher::fetch_range`, through
-  `CloudDrive::read_content_range`). The kernel's interrupt aborts it.
+  `CloudDrive::read_content_range`). The kernel's interrupt gives it up (§4.1).
 
 An answer that starts elsewhere or ends early fails the read with `EIO`. A file read as ranges holds
 a transfer pool slot like an open, so what a program reads goes before background downloads.
