@@ -88,6 +88,7 @@ use k1drive_tree::{
     ConfirmedItem, ContentHash, ContentVersion, ItemMemory, ItemPlace, ItemVersions, MismatchedItem, MismatchedItemStanding, CloudItemReference, OwnUploadContent, RecordedRequest, RequestRecord, TreeError, UploadSessionRecord,
     UploadSessionAddress, UploadSessionStanding,
 };
+use tokio_util::sync::CancellationToken;
 
 use super::confirmed_item::{to_confirmed_item, to_precondition_of_answer, to_sent_name};
 use super::cloud_refusal::{decide_plain_refusal, decide_read_refusal, decide_refusal, RefusedRequest};
@@ -201,16 +202,20 @@ fn to_outcome(trouble: StepTrouble) -> StepOutcome {
     }
 }
 
-/// `read` of `file`, run off the runtime; a read whose task ended before it answered says so
-/// as the file's other reads do (`ContentNotRead::Ended`).
-async fn read_off_runtime<T: Send + 'static>(file: &Arc<LocalContentFile>, read: impl FnOnce(&LocalContentFile) -> Result<T, StepTrouble> + Send + 'static) -> Result<T, StepTrouble> {
-    let read_file = Arc::clone(file);
-    crate::task_start::blocking(move || read(&read_file)).await.unwrap_or_else(|_| Err(file.to_trouble(ContentNotRead::Ended)))
+/// `read` of `file`, run off the runtime, given a token that the caller's drop cancels — the
+/// step aborted at a stop —, which a hash asks between its reads
+/// (`LocalContentFile::hash_range`); a read whose task ended before it answered says so as the
+/// file's other reads do (`ContentNotRead::Ended`).
+async fn read_off_runtime<T: Send + 'static>(file: &Arc<LocalContentFile>, read: impl FnOnce(&LocalContentFile, &CancellationToken) -> Result<T, StepTrouble> + Send + 'static) -> Result<T, StepTrouble> {
+    let (read_file, stop) = (Arc::clone(file), CancellationToken::new());
+    let reading = stop.clone();
+    let _stop_when_dropped = stop.drop_guard();
+    crate::task_start::blocking(move || read(&read_file, &reading)).await.unwrap_or_else(|_| Err(file.to_trouble(ContentNotRead::Ended)))
 }
 
 /// The hash of the whole of `file` by `hasher`, the cloud's, read off the runtime.
 pub(super) async fn hash_content(file: &Arc<LocalContentFile>, hasher: Box<dyn ContentHasher>) -> Result<ContentHash, StepOutcome> {
-    read_off_runtime(file, move |file| file.hash(hasher)).await.map_err(to_outcome)
+    read_off_runtime(file, move |file, stop| file.hash(hasher, stop)).await.map_err(to_outcome)
 }
 
 /// The session the cloud is asked about, of the session the step memory keeps.
@@ -412,7 +417,7 @@ impl ContentUpload {
     async fn send_empty_content(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>, mut slot: Slot) -> Result<SentContent, SendContentError> {
         let id = item.local_item_id;
         // Still empty and still the planned content: as for any read.
-        read_off_runtime(file, LocalContentFile::check_content).await.map_err(to_outcome)?;
+        read_off_runtime(file, |file, _| file.check_content()).await.map_err(to_outcome)?;
         let sent_hash = self.cloud.drive.content_hasher().finish();
         // A new file is made with an id asked for first, where the service takes one: the record keeps it.
         let requested_id = match target {
@@ -631,7 +636,7 @@ impl ContentUpload {
             };
             if part.end() > hashed {
                 let (from, to) = (hashed, part.end());
-                hasher = match read_off_runtime(file, move |file| file.hash_range(hasher, from, to)).await {
+                hasher = match read_off_runtime(file, move |file, stop| file.hash_range(hasher, from, to, stop)).await {
                     Ok(hasher) => hasher,
                     Err(trouble) => return Err(self.follow_read_trouble(item, trouble).await.into()),
                 };

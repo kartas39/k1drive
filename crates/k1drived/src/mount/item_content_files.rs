@@ -30,6 +30,7 @@
 // test: a_part_not_read_for_a_failed_read_is_the_disks_failure_at_the_files_path
 // test: a_part_not_read_for_a_read_that_ended_is_the_stores_failure
 // test: the_hash_of_the_content_is_the_quickxorhash_of_its_bytes
+// test: a_cancelled_hash_reads_no_further_and_says_it_ended
 // test: a_sent_file_is_marked_with_the_item_id_the_whole_copy_state_and_the_content_tag
 // test: a_file_freed_or_renamed_during_its_upload_is_marked_through_its_descriptor
 // test: a_directory_made_in_cloud_is_marked_with_its_item_id_when_it_is_on_disk
@@ -51,6 +52,7 @@ use std::sync::Arc;
 use k1drive_fs::placeholder::{self, State, XATTR_CONTENT_TAG, XATTR_ITEM_ID, XATTR_STATE};
 use k1drive_cloud::{ContentHasher, ContentNotRead};
 use k1drive_tree::{ConfirmedItem, ContentHash, ContentPresence, ContentVersion, Item, ItemKind, ItemVersions, LocalItemId, TreeError, TreeStore};
+use tokio_util::sync::CancellationToken;
 
 use super::item_handles::ItemHandles;
 use super::place_changes::{decide_open_trouble, OpenAtRowError, PlaceChanges};
@@ -147,11 +149,18 @@ impl LocalContentFile {
     /// `hasher` gone on over the bytes `[from, to)`, read [`HASHED_AT_ONCE`] at a time, with the
     /// file's size and time asked before and after. Blocking; no lock is held. What an upload
     /// hashes the bytes before each part with.
-    pub(crate) fn hash_range(&self, mut hasher: Box<dyn ContentHasher>, from: u64, to: u64) -> Result<Box<dyn ContentHasher>, StepTrouble> {
+    ///
+    /// `stop` is asked before each read: cancelled — the step that asked for the hash was
+    /// stopped — the hash reads no further and ends as a read that ended
+    /// (`ContentNotRead::Ended`), so that no hash outlives its step by more than one read.
+    pub(crate) fn hash_range(&self, mut hasher: Box<dyn ContentHasher>, from: u64, to: u64, stop: &CancellationToken) -> Result<Box<dyn ContentHasher>, StepTrouble> {
         self.check_content()?;
         let mut hashed = from;
         let mut bytes = vec![0; HASHED_AT_ONCE.min(to.saturating_sub(from) as usize)];
         while hashed < to {
+            if stop.is_cancelled() {
+                return Err(self.to_trouble(ContentNotRead::Ended));
+            }
             let wanted = HASHED_AT_ONCE.min((to - hashed) as usize);
             self.file.read_exact_at(&mut bytes[..wanted], hashed).map_err(|error| self.to_trouble(Self::to_content_not_read(&error)))?;
             hasher.update(&bytes[..wanted]);
@@ -161,11 +170,12 @@ impl LocalContentFile {
         Ok(hasher)
     }
 
-    /// The hash of the whole content by `hasher`, the cloud's. Blocking; no lock is held.
-    /// Called by `RowStep::HashLocalContent` and
-    /// by a step that asks whether what the cloud has is what it sent.
-    pub(crate) fn hash(&self, hasher: Box<dyn ContentHasher>) -> Result<ContentHash, StepTrouble> {
-        Ok(self.hash_range(hasher, 0, self.size())?.finish())
+    /// The hash of the whole content by `hasher`, the cloud's, ended by `stop` as
+    /// [`hash_range`](Self::hash_range) is. Blocking; no lock is held. Called by
+    /// `RowStep::HashLocalContent` and by a step that asks whether what the cloud has is what it
+    /// sent.
+    pub(crate) fn hash(&self, hasher: Box<dyn ContentHasher>, stop: &CancellationToken) -> Result<ContentHash, StepTrouble> {
+        Ok(self.hash_range(hasher, 0, self.size(), stop)?.finish())
     }
 }
 

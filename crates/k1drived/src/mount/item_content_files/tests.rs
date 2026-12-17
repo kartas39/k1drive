@@ -1,5 +1,5 @@
 use std::fs;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
@@ -184,7 +184,7 @@ fn a_part_read_after_the_file_changed_says_so() {
     fixture.set_disk_mtime("report.txt", START_TIME + 60);
 
     assert_eq!(opened.read_part(0, 10).err(), Some(ContentNotRead::Changed), "the same size at another time");
-    assert_eq!(opened.hash(Box::new(QuickXor::new())).err(), Some(StepTrouble::Obstacle(StepObstacle::ContentChanged)));
+    assert_eq!(opened.hash(Box::new(QuickXor::new()), &CancellationToken::new()).err(), Some(StepTrouble::Obstacle(StepObstacle::ContentChanged)));
     assert_eq!(opened.check_content().err(), Some(StepTrouble::Obstacle(StepObstacle::ContentChanged)));
 
     fs::write(fixture.disk_path("report.txt"), b"short").expect("the file is written by hand");
@@ -225,14 +225,49 @@ fn the_hash_of_the_content_is_the_quickxorhash_of_its_bytes() {
     let content_files = make_content_files(&fixture);
     let opened = open_to_send(&fixture, &content_files, &ItemVersions::of(&made)).expect("the local content is opened");
 
-    assert_eq!(opened.hash(Box::new(QuickXor::new())).expect("the hash").as_str(), qx(&content));
+    assert_eq!(opened.hash(Box::new(QuickXor::new()), &CancellationToken::new()).expect("the hash").as_str(), qx(&content));
     let split = HASHED_AT_ONCE as u64 + 17;
-    let first = opened.hash_range(Box::new(QuickXor::new()), 0, split).expect("the bytes before");
-    assert_eq!(opened.hash_range(first, split, content.len() as u64).expect("the rest").finish().as_str(), qx(&content), "hashed in two ranges, the same hash");
+    let first = opened.hash_range(Box::new(QuickXor::new()), 0, split, &CancellationToken::new()).expect("the bytes before");
+    assert_eq!(opened.hash_range(first, split, content.len() as u64, &CancellationToken::new()).expect("the rest").finish().as_str(), qx(&content), "hashed in two ranges, the same hash");
 
     let empty = fixture.make_own_file("empty.bin", b"");
     let opened = open_to_send(&fixture, &content_files, &ItemVersions::of(&empty)).expect("an empty content is opened");
-    assert_eq!(opened.hash(Box::new(QuickXor::new())).expect("the hash of nothing").as_str(), qx(b""));
+    assert_eq!(opened.hash(Box::new(QuickXor::new()), &CancellationToken::new()).expect("the hash of nothing").as_str(), qx(b""));
+}
+
+/// A hasher that counts the bytes it takes and cancels `stop` at its first: what a step stopped
+/// while its hash reads looks like.
+struct StoppedAtFirstRead {
+    taken: Arc<AtomicUsize>,
+    stop: CancellationToken,
+}
+
+impl ContentHasher for StoppedAtFirstRead {
+    fn update(&mut self, bytes: &[u8]) {
+        self.taken.fetch_add(bytes.len(), Ordering::SeqCst);
+        self.stop.cancel();
+    }
+    fn finish(&self) -> ContentHash {
+        unreachable!("a cancelled hash is not finished")
+    }
+    fn combine(&mut self, _part: &dyn ContentHasher) {}
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+#[test]
+fn a_cancelled_hash_reads_no_further_and_says_it_ended() {
+    let fixture = ItemFixture::new();
+    let content = vec![7; HASHED_AT_ONCE * 3];
+    let made = fixture.make_own_file("large.bin", &content);
+    let opened = open_to_send(&fixture, &make_content_files(&fixture), &ItemVersions::of(&made)).expect("the local content is opened");
+    let (taken, stop) = (Arc::new(AtomicUsize::new(0)), CancellationToken::new());
+
+    let hashed = opened.hash_range(Box::new(StoppedAtFirstRead { taken: Arc::clone(&taken), stop: stop.clone() }), 0, content.len() as u64, &stop);
+
+    assert!(matches!(hashed.err(), Some(StepTrouble::Failure(StepFailure::Store { .. }))), "it ended as a read that ended");
+    assert_eq!(taken.load(Ordering::SeqCst), HASHED_AT_ONCE, "one read, none after the cancel");
 }
 
 #[test]
