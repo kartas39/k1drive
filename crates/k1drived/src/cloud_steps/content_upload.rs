@@ -4,7 +4,7 @@
 //! session's one part.
 //!
 //! **State owned:** none in memory beyond the one upload it is sending; the session is
-//! the step memory's (`UploadSession`: its address, how far it got, the content being
+//! the step memory's (`UploadSessionRecord`: its address, how far it got, the content being
 //! sent, and for a new file the place its empty file holds).
 //!
 //! **The place of a new file** is said twice, as its two readers have it: to the cloud the
@@ -85,7 +85,7 @@ use std::sync::Arc;
 use k1drive_cloud::transfer_pool::{Class, Size, Slot};
 use k1drive_cloud::{CloudCapabilities, CloudError, CloudItemId, ContentHasher, ContentNotRead, UploadContent, UploadPart, UploadPartAnswer, UploadTarget, WritePrecondition};
 use k1drive_tree::{
-    ConfirmedItem, ContentHash, ContentVersion, ItemMemory, ItemPlace, ItemVersions, MismatchedItem, MismatchedItemStanding, CloudItemReference, OwnUploadContent, RecordedRequest, RequestRecord, TreeError, UploadSession,
+    ConfirmedItem, ContentHash, ContentVersion, ItemMemory, ItemPlace, ItemVersions, MismatchedItem, MismatchedItemStanding, CloudItemReference, OwnUploadContent, RecordedRequest, RequestRecord, TreeError, UploadSessionRecord,
     UploadSessionAddress, UploadSessionStanding,
 };
 
@@ -144,7 +144,7 @@ pub(crate) enum UploadStart {
     Empty,
     /// The step memory holds a session of this very content: it is asked how far it got
     /// and gone on with.
-    Resume(UploadSession),
+    Resume(UploadSessionRecord),
     /// No session of this content: one is opened.
     Open,
 }
@@ -218,7 +218,7 @@ pub(super) async fn hash_content(file: &Arc<LocalContentFile>, hasher: Box<dyn C
 }
 
 /// The session the cloud is asked about, of the session the step memory keeps.
-fn to_cloud_session(session: &UploadSession) -> k1drive_cloud::UploadSession {
+fn to_cloud_session(session: &UploadSessionRecord) -> k1drive_cloud::UploadSession {
     k1drive_cloud::UploadSession { address: session.address.as_str().to_owned(), expires_at: session.expires_at, size: session.content.size() }
 }
 
@@ -329,7 +329,7 @@ impl ContentUpload {
     /// in the order the module says.
     ///
     /// A session of a new file that is gone on with names its own place
-    /// (`UploadSession::empty_file_place`), not the target's: the directory's reference
+    /// (`UploadSessionRecord::empty_file_place`), not the target's: the directory's reference
     /// is read off the row of that place (`ItemReader::find_item`); a directory with no
     /// binding any more gives the session up (`abandon_upload_session`) and a new one is
     /// opened at the target.
@@ -391,7 +391,7 @@ impl ContentUpload {
     /// a new file the place of the session's empty file, the directory by the binding its
     /// row has now. None when that directory has no binding any more, or the session
     /// names no place: the session cannot be gone on with.
-    async fn find_session_target(&self, target: &ContentTarget, session: &UploadSession) -> Result<Option<ContentTarget>, StepOutcome> {
+    async fn find_session_target(&self, target: &ContentTarget, session: &UploadSessionRecord) -> Result<Option<ContentTarget>, StepOutcome> {
         let ContentTarget::NewFile(_) = target else { return Ok(Some(target.clone())) };
         let Some(empty_file_place) = session.empty_file_place.clone() else { return Ok(None) };
         let directory = empty_file_place.parent_local_item_id;
@@ -501,7 +501,7 @@ impl ContentUpload {
     /// content already — its last part went in, and the answer was lost — answers the item,
     /// which is taken as that part's answer: sent with the hash of the whole file, the
     /// session ended.
-    async fn go_on_with_session(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>, mut session: UploadSession) -> Result<SentContent, SendContentError> {
+    async fn go_on_with_session(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>, mut session: UploadSessionRecord) -> Result<SentContent, SendContentError> {
         match self.cloud.drive.read_upload_progress(&to_cloud_session(&session)).await {
             Ok(UploadPartAnswer::More(progress)) => {
                 session.next_offset = progress.next_offset;
@@ -574,7 +574,7 @@ impl ContentUpload {
                 };
             }
         };
-        let session = UploadSession { address: UploadSessionAddress::new(opened.address), expires_at: opened.expires_at, next_offset: 0, content, empty_file_place };
+        let session = UploadSessionRecord { address: UploadSessionAddress::new(opened.address), expires_at: opened.expires_at, next_offset: 0, content, empty_file_place };
         let (kept, unsent_since) = (session.clone(), item.unsent_since);
         match self.write_memory(move |memory| memory.remember_upload_session(id, unsent_since, &kept)).await? {
             UploadSessionStanding::Continued => self.send_parts(item, target, file, session).await,
@@ -615,7 +615,7 @@ impl ContentUpload {
     /// still expects the same offset) is `StepRefusal::Transient`, the session kept; a session
     /// answered gone: [`follow_gone_session`](Self::follow_gone_session); any other refusal keeps
     /// the session for the next try.
-    async fn send_parts(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>, session: UploadSession) -> Result<SentContent, SendContentError> {
+    async fn send_parts(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>, session: UploadSessionRecord) -> Result<SentContent, SendContentError> {
         let id = item.local_item_id;
         let (size, part_size) = (file.size(), self.limits.part_size);
         let (address, cloud_session) = (session.address.clone(), to_cloud_session(&session));
@@ -718,7 +718,7 @@ impl ContentUpload {
     /// which ends its session, or it is gone — is `StepRefusal::ItemChanged`; otherwise
     /// the step answers `StepRefusal::UploadSessionGone`, and its next try opens a new
     /// session.
-    async fn follow_gone_session(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>, session: &UploadSession) -> Result<SentContent, StepOutcome> {
+    async fn follow_gone_session(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>, session: &UploadSessionRecord) -> Result<SentContent, StepOutcome> {
         let (id, ended) = (item.local_item_id, session.address.clone());
         self.write_memory(move |memory| memory.forget_ended_upload_session(id, &ended)).await?;
         let sent_hash = hash_content(file, self.cloud.drive.content_hasher()).await?;

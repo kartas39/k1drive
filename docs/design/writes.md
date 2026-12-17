@@ -201,7 +201,8 @@ No part is held whole: an upload in flight holds a few reads.
 **The order with the step memory**, so a crash at any point loses nothing:
 
 1. for a new file, record the opening (place and time) before the request (§4.4);
-2. record the session's address, content and offset before the first byte;
+2. record the session's address, content and offset before the first byte (`UploadSessionRecord`,
+   the step memory's record of a session under way; the cloud's own is `UploadSession`);
 3. record progress after each part;
 4. the commit forgets the session.
 

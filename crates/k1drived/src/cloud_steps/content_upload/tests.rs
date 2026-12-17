@@ -6,7 +6,7 @@ use k1drive_google_drive::md5_hasher::Md5Hasher;
 use k1drive_google_drive::GoogleDrive;
 use k1drive_onedrive::drive::FRAGMENT_UNIT;
 use k1drive_cloud::transfer_pool::Class;
-use k1drive_tree::{ContentVersion, ItemMemory, ItemPlace, ItemVersions, LocalItemId, CloudStep, UploadSession, UploadSessionAddress};
+use k1drive_tree::{ContentVersion, ItemMemory, ItemPlace, ItemVersions, LocalItemId, CloudStep, UploadSessionRecord, UploadSessionAddress};
 use serde_json::json;
 use wiremock::ResponseTemplate;
 
@@ -28,7 +28,7 @@ fn two_parts() -> Vec<u8> {
 
 #[test]
 fn an_upload_begins_by_the_size_and_the_session_the_step_memory_still_says() {
-    let session = UploadSession { address: UploadSessionAddress::new("https://up/1"), expires_at: None, next_offset: 5, content: ContentVersion::ChangedHere { size: 9, mtime: 1, mtime_nsec: 0, change_count: 1 }, empty_file_place: None };
+    let session = UploadSessionRecord { address: UploadSessionAddress::new("https://up/1"), expires_at: None, next_offset: 5, content: ContentVersion::ChangedHere { size: 9, mtime: 1, mtime_nsec: 0, change_count: 1 }, empty_file_place: None };
     let with_session = ItemMemory { upload_session: Some(session.clone()), ..ItemMemory::default() };
     assert_eq!(decide_upload_start(&ItemMemory::default(), 0), UploadStart::Empty);
     assert_eq!(decide_upload_start(&with_session, 0), UploadStart::Empty, "an empty content is one request, whatever is kept");
