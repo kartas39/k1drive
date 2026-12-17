@@ -36,7 +36,7 @@ remove "$prefix/bin/k1drived"
 remove "$prefix/bin/k1drivectl"
 remove "$prefix/bin/k1drive"
 remove "$config_home/systemd/user/k1drived.service"
-remove "$config_home/systemd/user/k1drived-login.service"
+remove "$data_home/systemd/user/k1drived-login.service"
 remove "$data_home/applications/io.github.kartas39.K1Drive.desktop"
 remove "$config_home/autostart/io.github.kartas39.K1Drive.desktop"
 for size in scalable 16x16 22x22 24x24; do

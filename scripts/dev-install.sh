@@ -16,9 +16,13 @@ cargo build --release --manifest-path "$root/Cargo.toml" -p k1drived -p k1drivec
 install -Dm755 "$root/target/release/k1drived" "$prefix/bin/k1drived"
 install -Dm755 "$root/target/release/k1drivectl" "$prefix/bin/k1drivectl"
 install -Dm644 "$root/packaging/systemd/k1drived.service" "$config_home/systemd/user/k1drived.service"
-# The daemon's start at login, which starts it where there is an account.
-install -Dm644 "$root/packaging/systemd/k1drived-login.service" "$config_home/systemd/user/k1drived-login.service"
-systemctl --user enable k1drived-login.service
+# The daemon's start at login, which starts it where there is an account, in the data folder's
+# units, so that `systemctl --user mask` can turn it off; a mask stays.
+install -Dm644 "$root/packaging/systemd/k1drived-login.service" "$data_home/systemd/user/k1drived-login.service"
+case $(systemctl --user is-enabled k1drived-login.service 2>/dev/null) in
+    masked*) ;;
+    *) systemctl --user enable k1drived-login.service ;;
+esac
 install -Dm644 "$root/packaging/dbus/io.github.kartas39.K1Drive.Daemon.service" "$data_home/dbus-1/services/io.github.kartas39.K1Drive.Daemon.service"
 
 # The window.

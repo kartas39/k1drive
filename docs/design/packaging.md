@@ -103,7 +103,8 @@ takes off the mount it left ([mount.md](mount.md) §8).
 **Turned off for one user:** `systemctl --user mask k1drived-login.service`, which the user guide
 gives. `systemctl --user disable` cannot undo a global enable, whose link is in
 `/etc/systemd/user`: systemd says so, and the unit still runs. A mask leaves D-Bus activation as
-it is.
+it is. The mask is a link of that name in `~/.config/systemd/user`, so the developer install and
+the AppImage put the unit in `~/.local/share/systemd/user`, and never enable a masked one again.
 
 **The window at login.** The `k1drive` package installs
 `/etc/xdg/autostart/io.github.kartas39.K1Drive.desktop`, `Exec=k1drive --background`. The window's
@@ -150,7 +151,7 @@ the package's:
 
 | Developer install | Takes precedence over |
 |---|---|
-| `~/.config/systemd/user/k1drived.service`, `k1drived-login.service` | `/usr/lib/systemd/user/…` |
+| `~/.config/systemd/user/k1drived.service`, `~/.local/share/systemd/user/k1drived-login.service` | `/usr/lib/systemd/user/…` |
 | `~/.local/share/dbus-1/services/io.github.kartas39.K1Drive.Daemon.service` | `/usr/share/dbus-1/services/…` |
 | `~/.local/bin/k1drive*`, ahead on the usual `PATH` | `/usr/bin/k1drive*` |
 | `~/.local/share/applications/io.github.kartas39.K1Drive.desktop` | the package's in `/usr/share` |
@@ -286,12 +287,12 @@ the "continuous" release.
    `Exec=`, quoted and escaped as the Desktop Entry specification says, the start at login kept
    off (`Hidden=true`) where the window had turned it off; the icon under `~/.local/share/icons`;
    and the daemon's start at login, enabled for the user (`systemctl --user enable
-   k1drived-login.service`). `install(1)` writes a new inode, so a program that runs is not
-   hurt. Where `dolphin` is, the plugins go to `~/.local/lib64/plugins/kf6/`, and
-   `~/.config/plasma-workspace/env/k1drive-dolphin.sh`, which Plasma runs at login, adds that
-   folder to `QT_PLUGIN_PATH`. `k1drived` goes last, so an install cut short is done again at the
-   next run. The same version, installed whole, installs nothing: a run then only opens the window,
-   and does not take the folder away.
+   k1drived-login.service`) unless the user masked it (§3). `install(1)` writes a new inode, so a
+   program that runs is not hurt. Where `dolphin` is, the plugins go to
+   `~/.local/lib64/plugins/kf6/`, and `~/.config/plasma-workspace/env/k1drive-dolphin.sh`, which
+   Plasma runs at login, adds that folder to `QT_PLUGIN_PATH`. `k1drived` goes last, so an install
+   cut short is done again at the next run. The same version, installed whole, installs nothing: a
+   run then only opens the window, and does not take the folder away.
 3. At every run, `systemctl --user daemon-reload` and the session bus's `ReloadConfig`: both are
    cheap and change nothing that is current, and a reload an earlier run could not do is done.
    Then, when the running daemon's program (`/proc/<MainPID>/exe`) is not the installed
@@ -338,11 +339,11 @@ and reloads the session's files; a daemon that runs a replaced program is restar
 failed install; `--uninstall` refuses with an account, with a daemon that does not answer or does
 not stop, and says what it could not remove; with the packages there it removes all the same; a run
 after an `--uninstall` that left the programs installs the rest again, and one after a lost plugin
-the plugin; the window's start at login, turned off, stays off when a run writes it again; and
-`--uninstall` leaves no file of the program and disables the daemon's start at login. The job's
-container has no systemd user manager: a `systemctl` of the check stands for it, and runs and stops
-the installed `k1drived` as the unit does. The user manager itself and the AppImage's own FUSE mount
-are not checked there.
+the plugin; the window's start at login, turned off, stays off when a run writes it again, and the
+daemon's, masked, stays masked; and `--uninstall` leaves no file of the program and disables the
+daemon's start at login. The job's container has no systemd user manager: a `systemctl` of the
+check stands for it, and runs and stops the installed `k1drived` as the unit does. The user
+manager itself and the AppImage's own FUSE mount are not checked there.
 
 **What the host needs:** `fuse3`, whose `fusermount3` is setuid and cannot be in the AppImage, and
 which the AppImage's runtime needs too; a systemd user session; a Secret Service, or the daemon's

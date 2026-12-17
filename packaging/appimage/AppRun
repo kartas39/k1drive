@@ -18,10 +18,10 @@
 # A run installs what scripts/dev-install.sh installs, without cargo, and the Dolphin plugins where
 # Dolphin is, when the installed k1drived's version line differs from the AppImage's, or a file
 # of the session is missing. The daemon's start at login is enabled, which starts it where the
-# user has an account, and the window's start at login is the user's own entry, written with the
-# installed program, and turned off (Hidden=true) where the user turned it off. Then the user
-# manager and the bus read the session's files again, a service that runs another program than the
-# installed one is restarted, and the window starts.
+# user has an account, unless the user masked it; the window's start at login is the user's own
+# entry, written with the installed program, and turned off (Hidden=true) where the user turned it
+# off. Then the user manager and the bus read the session's files again, a service that runs
+# another program than the installed one is restarted, and the window starts.
 # Two runs at once take turns. An AppImage started from a file manager has no terminal, so what
 # goes wrong is told as a desktop notification too; the window still starts, and shows that the
 # service is not running.
@@ -33,7 +33,9 @@ data_home=${XDG_DATA_HOME:-$HOME/.local/share}
 own=$APPDIR/usr
 
 unit=$config_home/systemd/user/k1drived.service
-gate=$config_home/systemd/user/k1drived-login.service
+# In the data folder's units: `systemctl --user mask`, which turns it off, links the same name in
+# the config folder's.
+gate=$data_home/systemd/user/k1drived-login.service
 autostart=$config_home/autostart/io.github.kartas39.K1Drive.desktop
 icons=$data_home/icons/hicolor
 icon_sizes="scalable 16x16 22x22 24x24"
@@ -109,6 +111,15 @@ install_icons() {
     done
 }
 
+# The daemon's start at login, enabled, unless the user masked it, the user guide's way to turn it
+# off: a mask stays.
+enable_login() {
+    case $(systemctl --user is-enabled k1drived-login.service 2>/dev/null) in
+        masked*) ;;
+        *) systemctl --user enable k1drived-login.service ;;
+    esac
+}
+
 # What the version of the AppImage holds: the programs, the session's files, and the plugins where
 # Dolphin is. k1drived last: its version line says what is installed, so an install cut short is
 # done again at the next run.
@@ -117,7 +128,7 @@ install_files() {
         install -Dm755 "$own/bin/k1drive" "$prefix/bin/k1drive" &&
         install -Dm644 "$own/share/k1drive/k1drived.service" "$unit" &&
         install -Dm644 "$own/share/k1drive/k1drived-login.service" "$gate" &&
-        systemctl --user enable k1drived-login.service &&
+        enable_login &&
         install -Dm644 "$own/share/k1drive/io.github.kartas39.K1Drive.Daemon.service" "$activation" &&
         write_launcher && write_autostart && install_icons || return 1
     if [ "$dolphin" = yes ]; then
@@ -242,7 +253,7 @@ uninstall() {
         errors+=("$error")
     rmdir "$plugins/kf6/overlayicon" "$plugins/kf6/kfileitemaction" "$plugins/kf6" "$plugins" \
         "$prefix/lib64" "$(dirname "$plugin_env")" "$icons"/*/apps "$icons"/* "$icons" \
-        "$(dirname "$icons")" 2>/dev/null
+        "$(dirname "$icons")" "$(dirname "$gate")" "$(dirname "$(dirname "$gate")")" 2>/dev/null
     systemctl --user daemon-reload 2>/dev/null
     if [ "${#errors[@]}" != 0 ]; then
         tell "K1Drive is not removed completely" "${errors[*]}"
