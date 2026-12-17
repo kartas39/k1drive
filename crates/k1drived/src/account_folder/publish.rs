@@ -1,6 +1,6 @@
 //! What the bus shows of the folder's state, worked out in one place: [`publish`] derives
 //! `Path`, `Source`, `State`, the registration's part of `LastError`, `Writable` and the
-//! [`View`] from a [`Folder`], and nothing else writes them.
+//! [`PublishedFolder`] from a [`Folder`], and nothing else writes them.
 //!
 //! What the folder's sync says of itself (its trouble, its notes, the counters) is beside
 //! this, in the snapshot, written by the parts that run; `status::snapshot` puts the two
@@ -9,7 +9,7 @@
 use crate::cloud_service::ForService;
 use std::sync::Arc;
 
-use super::folder::{Folder, Is, Record, Standing, Sync, SyncView, View, Why};
+use super::folder::{Folder, Is, Record, Standing, Sync, SyncView, PublishedFolder, Why};
 use super::SyncService;
 use crate::status::folder_trouble::FolderTrouble;
 use crate::status::snapshot::{RootState, SyncSnapshot};
@@ -20,7 +20,7 @@ use crate::status::sync_trouble::SyncTrouble;
 pub(super) struct Published {
     /// `Path`: the folder recorded, up or not; empty with none.
     pub(crate) path: String,
-    /// `Source`: `onedrive` while the view has a record, which is while the folder is acted
+    /// `Source`: `onedrive` while the published folder has a record, which is while the folder is acted
     /// on; empty otherwise.
     pub(crate) source: String,
     /// `State`, before the sync has its say (`published_state`).
@@ -31,7 +31,7 @@ pub(super) struct Published {
     pub(crate) writable: bool,
     /// Why the folder's sync could not start: blocking trouble, until one does.
     pub(crate) cannot_start: Option<FolderTrouble>,
-    pub(crate) view: View,
+    pub(crate) published_folder: PublishedFolder,
 }
 
 /// What `folder`, of an account of `service`, comes to. It reads the folder's state, and of
@@ -48,7 +48,7 @@ pub(super) fn publish(folder: &Folder, service: crate::cloud_service::CloudServi
             error: Some(FolderTrouble::HeldBack { hold: hold.clone() }),
             writable: false,
             cannot_start: None,
-            view: View { wanted: folder.wanted, ..View::default() },
+            published_folder: PublishedFolder { wanted: folder.wanted, ..PublishedFolder::default() },
         };
     }
     let sync = match folder.up().map(|up| &up.sync) {
@@ -57,7 +57,7 @@ pub(super) fn publish(folder: &Folder, service: crate::cloud_service::CloudServi
         // cut before it took it out of the state. The stop's token is all a reader takes
         // of the sync itself (whether it runs, and to tell it to stop); what else a reader
         // needs of a running sync — its poll, its holds, its space — is beside it in the
-        // view, and is there exactly while the sync is shown as running.
+        // published folder, and is there exactly while the sync is shown as running.
         Some(Sync::Running(started)) if started.tasks.stop_handle().is_cancelled() => SyncView::Stopped(None),
         Some(Sync::Running(started)) => SyncView::Running(started.tasks.stop_handle()),
         Some(Sync::Stopped(Why::CannotStart(why) | Why::DriveNotKnown(why))) => SyncView::Stopped(Some(why.clone())),
@@ -65,9 +65,9 @@ pub(super) fn publish(folder: &Folder, service: crate::cloud_service::CloudServi
         Some(Sync::Stopped(Why::TakenDown { cause, .. })) => SyncView::Stopped(Some(cause.clone())),
         Some(Sync::Stopped(_)) => SyncView::Stopped(None),
     };
-    // The sync whose handles the view gives: one that runs and was not told to stop, as `sync` says it.
+    // The sync whose handles the published folder gives: one that runs and was not told to stop, as `sync` says it.
     let running = folder.acted_on().and_then(|_| folder.running()).filter(|started| !started.tasks.stop_handle().is_cancelled());
-    let view = |down: Option<String>| View {
+    let published_folder = |down: Option<String>| PublishedFolder {
         record: folder.acted_on().map(Record::bare),
         down,
         wanted: folder.wanted,
@@ -96,16 +96,16 @@ pub(super) fn publish(folder: &Folder, service: crate::cloud_service::CloudServi
     };
     let writable = folder.up().is_some() && folder.mount().is_some_and(|mount| mount.access_mode_switch().is_read_write());
     let source = folder.acted_on().map(|_| service.as_str().to_owned()).unwrap_or_default();
-    Published { path, source, state, error, writable, cannot_start, view: view(down) }
+    Published { path, source, state, error, writable, cannot_start, published_folder: published_folder(down) }
 }
 
 impl SyncService {
-    /// Publishes `folder`: the view for the readers first, then what the bus shows, with
+    /// Publishes `folder`: the published folder for the readers first, then what the bus shows, with
     /// `also` applied in the same update. Called by a [`Stopped`](super::folder::Stopped).
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(super) fn publish(&self, folder: &Folder, also: impl FnOnce(&mut SyncSnapshot)) {
         let published = publish(folder, self.wiring.account_section.service());
-        self.view.send_replace(published.view);
+        self.published_folder.send_replace(published.published_folder);
         self.state.update_if_changed(|s| {
             s.folder.root_path = published.path;
             s.folder.source = published.source;

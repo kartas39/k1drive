@@ -97,13 +97,13 @@ async fn binary_shows_and_changes_the_settings_every_account_shares() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out_text(&out).trim(), "On a metered connection: sync as usual.");
     assert_eq!(out_text(&run(addr, &["settings", "on-metered"])).trim(), "On a metered connection: sync as usual.");
-    assert!(!f.service.hold_settings().pause_on_metered);
+    assert!(!f.service.sync_settings().hold_settings().pause_on_metered);
     assert!(config().contains("pause_on_metered = false"), "{}", config());
 
     assert_eq!(out_text(&run(addr, &["settings", "on-battery"])).trim(), "On battery: pause in power-saver mode.");
     assert_eq!(out_text(&run(addr, &["settings", "on-battery", "pause"])).trim(), "On battery: pause.");
     assert_eq!(out_text(&run(addr, &["settings", "on-battery"])).trim(), "On battery: pause.");
-    assert_eq!(f.service.hold_settings().on_battery, OnBattery::Pause);
+    assert_eq!(f.service.sync_settings().hold_settings().on_battery, OnBattery::Pause);
     assert!(config().contains("on_battery = \"pause\""), "{}", config());
 
     assert_eq!(run(addr, &["settings", "on-battery", "sometimes"]).status.code(), Some(2));

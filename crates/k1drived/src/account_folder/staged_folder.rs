@@ -6,13 +6,13 @@
 //! So a scene is staged in two ways: the folder's state is written as a change of the
 //! folder would leave it ([`stage_folder`]) — a service made with no drive then refuses
 //! every start before anything is opened, which is the refusal the tests of the retries
-//! count on —, and the view the readers of the bus read is published with the handles of a
+//! count on —, and the published folder the readers of the bus read is published with the handles of a
 //! running sync over the leaves of the mount's fixture ([`publish_running_view`]).
 
 use std::path::Path;
 use std::sync::Arc;
 
-use super::folder::{Folder, Is, Kept, Record, Sync, Up, View};
+use super::folder::{Folder, Is, Kept, Record, Sync, Up, PublishedFolder};
 use super::testing::{wiring, ManualClock};
 use super::SyncService;
 use crate::folder::root::SyncRoot;
@@ -55,20 +55,20 @@ pub(super) fn make_kept_parts(fixture: &ItemFixture) -> KeptFolderParts {
     }
 }
 
-/// Publishes the view of a folder whose sync RUNS, over `fixture`'s leaves: the parts, what
-/// holds sending, the space and a poll that counts what it is asked. No task runs behind
-/// it. The count of the cycles the poll was asked for.
-pub(super) fn publish_running_view(service: &SyncService, fixture: &ItemFixture, parts: KeptFolderParts) -> Arc<std::sync::atomic::AtomicUsize> {
+/// Publishes on `published_folder` a folder whose sync RUNS, over `fixture`'s leaves: the
+/// parts, what holds sending, the space and a poll that counts what it is asked. No task runs
+/// behind it. The count of the cycles the poll was asked for.
+pub(super) fn publish_running_view(published_folder: &tokio::sync::watch::Sender<PublishedFolder>, fixture: &ItemFixture, parts: KeptFolderParts) -> Arc<std::sync::atomic::AtomicUsize> {
     let (poll, asked_cycle_count) = fixture.poll_handle();
     let record = make_record(&fixture.folder(), None);
-    service.view.send_replace(View {
+    published_folder.send_replace(PublishedFolder {
         record: Some(record),
         parts: Some(parts),
         poll: Some(poll),
         sending_holds: Some(Arc::clone(&fixture.sending_holds)),
         cloud_space: Some(Arc::clone(&fixture.cloud_space)),
         sync: super::folder::SyncView::Running(tokio_util::sync::CancellationToken::new()),
-        ..View::default()
+        ..PublishedFolder::default()
     });
     asked_cycle_count
 }
@@ -80,9 +80,9 @@ pub(super) async fn read_sync<T>(service: &SyncService, read: impl FnOnce(&Folde
 }
 
 /// Waits until the folder's state is as `is_reached` says, looking again at every publish
-/// of the view: by events, not by time.
+/// of the published folder: by events, not by time.
 pub(super) async fn wait_for_folder(service: &SyncService, mut is_reached: impl FnMut(&Folder) -> bool) {
-    let mut published = service.view.subscribe();
+    let mut published = service.published_folder.subscribe();
     loop {
         published.borrow_and_update();
         if is_reached(&*service.folder.read().await) {
@@ -100,7 +100,7 @@ pub(super) fn make_service_with_drive(fixture: &ItemFixture, drive: k1drive_oned
     let paths = super::SyncPaths { tree_db: fixture.store_path.clone(), thumbnails: None };
     let service = wiring().clock(&clock).cloud(crate::cloud_service::DriveConnection::OneDrive(drive), paths).build();
     // The list the kept mount was built with, by its content: the service's own is another value.
-    *crate::panic::write(&service.ignore) = crate::panic::read(&fixture.ignore).clone();
+    *crate::panic::write(service.sync_settings.ignore_list()) = crate::panic::read(&fixture.ignore).clone();
     (service, clock)
 }
 
@@ -143,7 +143,7 @@ pub(super) async fn end_running_sync(service: &SyncService) {
         let mut stopped = service.change().await;
         stopped.folder_mut().record_mut().and_then(|record| record.kept.parts.take())
     };
-    service.view.send_replace(View::default());
+    service.published_folder.send_replace(PublishedFolder::default());
     crate::task_start::blocking(move || drop(kept)).await.expect("the parts are dropped");
 }
 

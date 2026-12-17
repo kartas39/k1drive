@@ -43,11 +43,11 @@ fn a_stopped_sync_says_its_trouble_where_it_has_one() {
         assert_eq!(published.path, "/home/u/OneDrive");
         assert_eq!(published.error, None, "{said}: the registration ran into nothing");
         assert_eq!(published.cannot_start, trouble, "{said}");
-        assert!(matches!(&published.view.sync, SyncView::Stopped(shown) if *shown == trouble), "{said}");
+        assert!(matches!(&published.published_folder.sync, SyncView::Stopped(shown) if *shown == trouble), "{said}");
         assert!(!published.writable, "{said}: no mount takes changes");
-        assert!(published.view.record.is_some() && published.view.down.is_none(), "{said}");
-        assert_eq!(published.view.wanted, Mode::ReadWrite);
-        assert!(published.view.parts.is_none() && published.view.poll.is_none() && published.view.sending_holds.is_none() && published.view.cloud_space.is_none(), "{said}: nothing of a running sync");
+        assert!(published.published_folder.record.is_some() && published.published_folder.down.is_none(), "{said}");
+        assert_eq!(published.published_folder.wanted, Mode::ReadWrite);
+        assert!(published.published_folder.parts.is_none() && published.published_folder.poll.is_none() && published.published_folder.sending_holds.is_none() && published.published_folder.cloud_space.is_none(), "{said}: nothing of a running sync");
     }
 }
 
@@ -56,17 +56,17 @@ fn a_folder_that_is_absent_or_down_says_so() {
     let record = || make_record(std::path::Path::new("/home/u/OneDrive"), None);
     let absent = publish(&folder_that(Is::Absent), CloudService::OneDrive);
     assert_eq!((absent.state, absent.path.as_str(), absent.error), (RootState::None, "", None));
-    assert!(absent.view.record.is_none() && matches!(absent.view.sync, SyncView::None));
+    assert!(absent.published_folder.record.is_none() && matches!(absent.published_folder.sync, SyncView::None));
 
     let waiting = publish(&folder_that(Is::Down(record(), Down::NotYetUp)), CloudService::OneDrive);
     assert_eq!((waiting.state, waiting.error), (RootState::Waiting, None), "nothing is known to be wrong");
-    assert_eq!(waiting.view.down.as_deref(), Some("it is being brought up"));
+    assert_eq!(waiting.published_folder.down.as_deref(), Some("it is being brought up"));
 
     let moved = FolderTrouble::Moved { path: "/home/u/OneDrive".into() };
     let failed = publish(&folder_that(Is::Down(record(), Down::Failed { why: moved.clone() })), CloudService::OneDrive);
     assert_eq!((failed.state, failed.error.as_ref()), (RootState::Error, Some(&moved)));
-    assert_eq!(failed.view.down, Some(moved.said(CloudService::OneDrive).to_string()));
-    assert!(failed.view.record.is_some(), "a folder that is down is still acted on");
+    assert_eq!(failed.published_folder.down, Some(moved.said(CloudService::OneDrive).to_string()));
+    assert!(failed.published_folder.record.is_some(), "a folder that is down is still acted on");
 
     let unread = publish(&folder_that(Is::Down(record(), Down::UnreadSource { written: "nextcloud".into() })), CloudService::OneDrive);
     assert_eq!(unread.state, RootState::Error);
@@ -74,7 +74,7 @@ fn a_folder_that_is_absent_or_down_says_so() {
 }
 
 /// An account held back says so over whatever its folder is, and nothing acts on the
-/// folder: the view has no record, though the path is shown.
+/// folder: the published folder has no record, though the path is shown.
 #[test]
 fn an_account_held_back_says_why_over_whatever_its_folder_is() {
     let hold = || AccountHold::SameDrive { other: "Home".into(), service: crate::cloud_service::CloudService::OneDrive };
@@ -84,13 +84,13 @@ fn an_account_held_back_says_why_over_whatever_its_folder_is() {
         let published = publish(&folder, CloudService::OneDrive);
         assert_eq!((published.state, published.error), (RootState::Error, Some(FolderTrouble::HeldBack { hold: hold() })));
         assert_eq!(published.path.is_empty(), !has_folder);
-        assert!(published.view.record.is_none() && published.cannot_start.is_none());
-        assert_eq!(published.view.wanted, Mode::ReadWrite);
+        assert!(published.published_folder.record.is_none() && published.cannot_start.is_none());
+        assert_eq!(published.published_folder.wanted, Mode::ReadWrite);
     }
 }
 
-/// `Source` is worked out with `Path`, in the same publication: `onedrive` exactly while the
-/// view has a record, so a client never reads a folder's path with the source of none. An
+/// `Source` is worked out with `Path`, in the same publication: the account's service word exactly
+/// while the published folder has a record, so a client never reads a folder's path with the source of none. An
 /// account held back shows its path, and no source: nothing acts on its folder.
 #[test]
 fn the_source_is_published_with_the_path_while_the_folder_is_acted_on() {
@@ -105,6 +105,6 @@ fn the_source_is_published_with_the_path_while_the_folder_is_acted_on() {
     for (folder, path, source) in cases {
         let published = publish(&folder, CloudService::OneDrive);
         assert_eq!((published.path.as_str(), published.source.as_str()), (path, source));
-        assert_eq!(published.view.record.is_some(), !published.source.is_empty(), "the source and the view's record agree");
+        assert_eq!(published.published_folder.record.is_some(), !published.source.is_empty(), "the source and the view's record agree");
     }
 }

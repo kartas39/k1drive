@@ -181,8 +181,8 @@ async fn end_kept_parts(kept: KeptFolderParts, mount_end: MountEnd) -> TakeDownO
 /// called, AFTER it stopped the sync ([`stop_folder_sync`], whose answer is `kept`).
 ///
 /// Before the call the owner has detached the activity log from the store
-/// (`Activity::detach`) and taken back what it gave the bus and the view (the mount's
-/// `files_interface`, the view's clone of the store): each holds the store open.
+/// (`Activity::detach`) and taken back what it gave the bus and the published folder (the mount's
+/// `files_interface`, the published folder's clone of the store): each holds the store open.
 ///
 /// It says nothing: the sentence the folder shows is the owner's
 /// (`FolderTrouble::TakenDown`, kept as `Why::TakenDown::cause` and

@@ -54,7 +54,7 @@ impl SyncService {
 
     /// How many changes made here are unsent, for the warning before a Forget and a
     /// removal of the account: `ItemReader::count_unsent` through the folder's open store
-    /// (`View::parts`), whether or not its sync runs; for a folder that keeps no open
+    /// (`PublishedFolder::parts`), whether or not its sync runs; for a folder that keeps no open
     /// store (not up, taken down) `sync_tasks::stop_order::count_unsent_of_closed_store`
     /// of its store's file, off the runtime; 0 with no folder. Every unsent change counts,
     /// whatever holds it, also one cloud refused for good and one the check at start
@@ -67,7 +67,7 @@ impl SyncService {
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) async fn count_unsent(&self) -> Result<u64, SyncError> {
         // The open store of the folder, whether or not its sync runs.
-        if let Some(parts) = self.view().parts {
+        if let Some(parts) = self.published_folder().parts {
             let unsent = parts.store.read_items(|reader| reader.count_unsent()).await;
             return unsent.map(|unsent| unsent.count).map_err(|e| SyncError::Store(e.to_string()));
         }
@@ -138,7 +138,7 @@ impl SyncService {
         if retire {
             retire_in(&mut stopped);
         }
-        // Before the store is closed: `config.toml` records no folder, the view and the bus let go of the parts, and
+        // Before the store is closed: `config.toml` records no folder, the published folder and the bus let go of the parts, and
         // the activity log of the store.
         self.forgotten(&stopped).await;
         self.report.space.measure_at(None);
@@ -196,7 +196,7 @@ impl SyncService {
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(super) async fn remove_tree_store(&self) {
         // Its pause goes with it.
-        self.drop_pause().await;
+        self.sync_settings.drop_pause().await;
         let Some(tree_db) = self.sync_paths().map(|paths| paths.tree_db.clone()) else { return };
         if let Err(e) = crate::task_start::blocking(move || remove_tree_files(&tree_db)).await {
             tracing::warn!("the task removing the tree store failed: {e}");
@@ -253,7 +253,7 @@ impl SyncService {
 
     /// The owner's task for a mount that asked for its take-down; nothing when the
     /// service is gone. Inside ONE change of the folder ([`change`](Self::change), which
-    /// stopped the sync and left its parts in `Kept::parts`): the view published without
+    /// stopped the sync and left its parts in `Kept::parts`): the published folder published without
     /// the parts and the activity log detached, then
     /// `sync_tasks::stop_order::take_folder_down` over those parts, taken out of the
     /// record; the folder's sync is `Why::TakenDown` with the sentence of `cause`
@@ -275,7 +275,7 @@ impl SyncService {
                 me.start_again(&mut stopped).await;
                 return;
             };
-            let now = me.clock.now();
+            let now = me.wiring.clock.now();
             let Some(up) = stopped.folder_mut().up_mut() else {
                 // Kept by a folder that is not up: there is no sync to say taken down.
                 drop(crate::task_start::blocking(move || drop(kept)));
@@ -286,7 +286,7 @@ impl SyncService {
             let said = FolderTrouble::TakenDown { path: root.path.clone(), cause };
             tracing::error!("{}", said.said(me.service()));
             up.sync = Sync::Stopped(Why::TakenDown { cause: said.clone(), attempt: tried, next_try_at: None });
-            // Before the store is closed: the view and the bus let go of the parts (the record keeps none now), and
+            // Before the store is closed: the published folder and the bus let go of the parts (the record keeps none now), and
             // the activity log of the store.
             stopped.publish();
             me.let_go_of_activity().await;
@@ -294,7 +294,7 @@ impl SyncService {
             // In a task of its own: a mount is not left half stopped.
             let closed = crate::task_start::task(crate::sync_tasks::stop_order::take_folder_down(kept)).await.unwrap_or(TakeDownOutcome::StoreStillOpen);
             // The next try, by the count; none while somebody still holds the store.
-            let next_try_at = (closed == TakeDownOutcome::StoreClosed).then(|| me.clock.now().saturating_add(decide_retry_wait(tried).as_secs() as i64));
+            let next_try_at = (closed == TakeDownOutcome::StoreClosed).then(|| me.wiring.clock.now().saturating_add(decide_retry_wait(tried).as_secs() as i64));
             if next_try_at.is_none() {
                 tracing::error!("the tree store of {} is still open somewhere: the folder is not started again until K1Drive is", root.path.display());
             }
@@ -362,7 +362,7 @@ impl SyncService {
                 me.start_again(&mut stopped).await;
                 return;
             }
-            let now = me.clock.now();
+            let now = me.wiring.clock.now();
             if let Some(up) = stopped.folder_mut().up_mut() {
                 up.take_down_try = Some(TakeDownTry { attempt: attempt.saturating_add(1), started_at: now });
             }

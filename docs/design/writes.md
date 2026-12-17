@@ -417,7 +417,7 @@ of sleeping (`drive/send.rs`).
 What background work an account runs is decided in one place, `conditions/running.rs`.
 
 **The user's pause** (`Folder.Pause(seconds)`, `Resume`) is stored as `paused_until` in
-`config.toml`, so it survives a restart (`account_folder/pause.rs`). It holds sending, pinned
+`config.toml`, so it survives a restart (`account_folder/sync_settings/pause.rs`). It holds sending, pinned
 downloads, the listing and thumbnails. Opening a file and `Hydrate` go on, and programs can still
 change the folder; their changes wait. An upload stops after its current part and resumes
 later; a request in flight is never cut.

@@ -27,7 +27,7 @@ impl SyncService {
     /// The mode the folder follows now, as last published.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub fn mode(&self) -> Mode {
-        self.view().wanted
+        self.published_folder().wanted
     }
 
     /// Follows the account to `mode`. No task of the folder's sync is stopped for it: the
@@ -150,7 +150,7 @@ impl SyncService {
         // 2: what of the account holds the sending of a running sync. `config.toml` is read off the runtime.
         let standing = self.wiring.account_section.read_write_standing().await;
         let holds = decide_account_holds(snapshot, standing.as_ref());
-        let now = self.clock.now();
+        let now = self.wiring.clock.now();
         // The handles of the running sync, taken under the folder's lock and used without it.
         let (signed_in_again, waits_for_drive) = {
             let folder = self.folder.read().await;
@@ -193,20 +193,20 @@ impl AccountFolder for SyncService {
     /// and forgets the refusals that fit. Nothing with no running sync: its start reads
     /// the quota itself.
     fn quota_read(&self, quota: &k1drive_cloud::Quota) {
-        let view = self.view();
+        let view = self.published_folder();
         // Of a running sync alone: a start reads the quota itself.
         let (Some(cloud_space), Some(parts)) = (view.cloud_space, view.parts) else { return };
-        cloud_space.apply_quota(quota, self.clock.now());
+        cloud_space.apply_quota(quota, self.wiring.clock.now());
         parts.sync_plan_wake.wake(WakeCause::QuotaRead);
     }
 
-    /// Whether a step towards the cloud runs now (`RunningSteps::list_steps` of the view's parts:
+    /// Whether a step towards the cloud runs now (`RunningSteps::list_steps` of the published folder's parts:
     /// one that sends content or metadata), or a restore's request is in flight (the service's
     /// `RestoreRequests`, which a take-down of the folder's mount leaves as it is). It takes no
     /// lock of the folder and waits for nothing.
     fn has_request_in_flight(&self) -> bool {
         self.restore_requests.has_request_in_flight()
-            || self.view().parts.is_some_and(|parts| parts.running_steps.list_steps().iter().any(|step| matches!(step.class, StepClass::Content | StepClass::Metadata)))
+            || self.published_folder().parts.is_some_and(|parts| parts.running_steps.list_steps().iter().any(|step| matches!(step.class, StepClass::Content | StepClass::Metadata)))
     }
 
     /// How many changes made here are unsent and will be sent without the user doing
@@ -219,7 +219,7 @@ impl AccountFolder for SyncService {
     /// for a folder whose store is not open.
     async fn count_unsent_to_send(&self) -> u64 {
         let Some(store) = self.tree_store() else { return 0 };
-        let not_to_send = self.view().parts.map_or(0, |parts| parts.published_plan.count_unsent_not_to_send());
+        let not_to_send = self.published_folder().parts.map_or(0, |parts| parts.published_plan.count_unsent_not_to_send());
         match store.read_items(|reader| reader.count_unsent()).await {
             Ok(unsent) => unsent.count.saturating_sub(not_to_send),
             Err(error) => {

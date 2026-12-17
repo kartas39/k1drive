@@ -106,7 +106,7 @@ async fn an_answer_nobody_waited_for_is_adopted_by_a_task_of_the_service() {
 }
 
 /// The parts a stop left whose caller was cut go into the folder's record, whole, at the
-/// next change, and the readers find them in the view: the mount is still held, and the
+/// next change, and the readers find them in the published folder: the mount is still held, and the
 /// change knows that a sync ran.
 #[test]
 fn the_parts_a_cut_stop_left_are_kept_with_the_folder_at_the_next_change() {
@@ -134,7 +134,7 @@ fn the_parts_a_cut_stop_left_are_kept_with_the_folder_at_the_next_change() {
         assert!(service.tree_store().is_some());
         // The scene's end: the folder's parts go where a thread may be joined.
         let parts = service.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
-        service.view.send_replace(View::default());
+        service.published_folder.send_replace(PublishedFolder::default());
         drop(mount);
         tokio::task::spawn_blocking(move || drop(parts)).await.unwrap();
     });
@@ -222,7 +222,7 @@ fn a_change_of_the_mounts_access_mode_tells_the_desktop_on_the_bus_the_service_w
         assert_eq!(urls, [directory_url(&fixture.folder()), directory_url(&fixture.folder().join("docs"))], "the folder first, then what it shows");
 
         let kept = service.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
-        service.view.send_replace(View::default());
+        service.published_folder.send_replace(PublishedFolder::default());
         tokio::task::spawn_blocking(move || drop((kept, mount))).await.unwrap();
     });
 }

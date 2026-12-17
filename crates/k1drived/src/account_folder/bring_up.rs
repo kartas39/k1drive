@@ -46,7 +46,7 @@ impl SyncService {
     pub async fn register_root(&self, path: &Path) -> Result<(), SyncError> {
         // A folder that is up refuses at once: its sync is not stopped for a call that
         // changes nothing.
-        if self.view().record.is_some() && self.view().down.is_none() {
+        if self.published_folder().record.is_some() && self.published_folder().down.is_none() {
             self.require_sign_in()?;
             return Err(SyncError::AlreadyRegistered);
         }
@@ -223,7 +223,7 @@ impl SyncService {
         drop(stopped);
         // The account's pause, kept in `config.toml`, is shown from the start, whether a
         // sync follows or not.
-        self.show_pause();
+        self.sync_settings.show_pause();
     }
 
     /// [`restore`](Self::restore), inside a change. Every call that changes the

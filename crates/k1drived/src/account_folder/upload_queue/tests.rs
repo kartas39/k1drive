@@ -4,16 +4,16 @@ use std::sync::Arc;
 use k1drive_tree::{Reason, WaitReason};
 
 use super::*;
-use crate::account_folder::folder::{Sync, View, Why};
+use crate::account_folder::folder::{Sync, PublishedFolder, Why};
 use crate::account_folder::staged_folder::{make_kept_parts, make_service, publish_running_view, stage_folder, the_cause};
 use crate::mount::item_fixture::ItemFixture;
 use crate::sync_parts::running_steps::{RunningStep, StepClass};
 
-/// The scene's end: the view and the folder let go of the mount, which is dropped where a
+/// The scene's end: the published folder and the folder let go of the mount, which is dropped where a
 /// thread may be joined.
 async fn end_scene(service: &SyncService, mount: Arc<crate::mount::ItemMount>) {
     let kept = service.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
-    service.view.send_replace(View::default());
+    service.published_folder.send_replace(PublishedFolder::default());
     tokio::task::spawn_blocking(move || drop((kept, mount))).await.unwrap();
 }
 
@@ -32,7 +32,7 @@ fn the_sources_of_a_running_sync_are_the_plans_answers_the_running_steps_and_the
         let (service, _clock) = make_service();
         let kept = make_kept_parts(&fixture);
         let mount = Arc::clone(&kept.mount);
-        publish_running_view(&service, &fixture, kept);
+        publish_running_view(&service.published_folder, &fixture, kept);
 
         let answers = BTreeMap::from([(directory.local_item_id, waiting_for_the_user()), (file.local_item_id, ItemAnswer::Planned(StepClass::Content))]);
         fixture.published_plan.publish(answers.clone());

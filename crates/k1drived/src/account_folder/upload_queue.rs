@@ -61,14 +61,14 @@ impl SyncService {
     /// for a folder that keeps no open store.
     fn read_queue_sources(&self) -> Result<QueueSources, SyncError> {
         let folder = self.require_record()?.root.path;
-        let view = self.view();
-        let Some(parts) = view.parts else { return Err(self.sync_not_running()) };
+        let view = self.published_folder();
+        let Some(parts) = view.parts.clone() else { return Err(view.refuse_without_sync(self.service())) };
         let sources = match (&view.sending_holds, &view.cloud_space) {
             (Some(sending_holds), Some(cloud_space)) => {
                 QueueSources {
                     answers: parts.published_plan.list_answers(),
                     running: parts.running_steps.list_steps(),
-                    conditions: upload_queue::read_queue_conditions(sending_holds, cloud_space, self.clock.now()),
+                    conditions: upload_queue::read_queue_conditions(sending_holds, cloud_space, self.wiring.clock.now()),
                     parts,
                     folder,
                 }

@@ -81,7 +81,7 @@ impl Registry {
         let told = *crate::panic::lock(&self.told);
         {
             let _telling = Telling::begin();
-            account.hold_by(told.hold, told.conditions);
+            account.sync_settings().hold_by(told.hold, told.conditions);
         }
         accounts.push((account.id().clone(), Arc::downgrade(account)));
     }
@@ -158,7 +158,7 @@ impl Registry {
         };
         let _telling = Telling::begin();
         for account in accounts.iter().filter_map(|(_, a)| a.upgrade()) {
-            alone(&account, "taking the hold's settings", || account.hold_by(now.hold, now.conditions));
+            alone(&account, "taking the hold's settings", || account.sync_settings().hold_by(now.hold, now.conditions));
         }
         true
     }

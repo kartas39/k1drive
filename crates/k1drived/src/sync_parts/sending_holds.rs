@@ -201,7 +201,7 @@ impl SendingHolds {
         ends.min()
     }
 
-    /// The account's pause began or ended. Called by `account_folder/pause.rs`.
+    /// The account's pause began or ended. Called by `account_folder/sync_settings/pause.rs`.
     pub(crate) fn set_paused(&self, paused_until: Option<Option<i64>>) {
         self.change(|holds| holds.paused_until = paused_until);
     }

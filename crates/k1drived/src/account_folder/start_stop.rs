@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::account_folder::folder::{Down, Is, Standing, Stopped, Sync, SyncChange, TakeDownTry, Why};
 use crate::account_folder::mode::decide_account_holds;
-use crate::account_folder::pause::decide_paused_until;
+use crate::account_folder::sync_settings::pause::decide_paused_until;
 use crate::account_folder::take_down::decide_retry_wait;
 use crate::account_folder::{SyncError, SyncService};
 use crate::config::DriveId;
@@ -48,7 +48,7 @@ impl SyncService {
         let standing = section.read_write_standing().await;
         let account_holds = decide_account_holds(&snapshot, standing.as_ref());
         let standing_holds = StandingSendingHolds {
-            paused_until: decide_paused_until(self.running.stop()),
+            paused_until: decide_paused_until(self.sync_settings.running().stop()),
             is_signed_out: account_holds.is_signed_out,
             writes_refusal: account_holds.writes_refusal,
         };
@@ -77,12 +77,12 @@ impl SyncService {
             download_after: self.wiring.transfers.download_after,
             tree_lock,
             lease: Lease::on(&self.folder),
-            ignore: Arc::clone(&self.ignore),
+            ignore: Arc::clone(self.sync_settings.ignore_list()),
             state: self.state.clone(),
             quota: self.quota(),
             settings: PlanSettings::of(section.read_machine_name()),
             schedule: Schedule::default(),
-            running: Arc::clone(&self.running),
+            running: Arc::clone(self.sync_settings.running()),
             thumbnail_cache: paths.thumbnails,
             standing_holds,
             clock: Arc::new(move || clock.now()),
@@ -115,7 +115,7 @@ impl SyncService {
         };
         let mount = Arc::clone(&started.mount);
         // The pause as it is now, set again: one that began or ended while the start ran reached no sync.
-        started.tasks.sending_holds().set_paused(decide_paused_until(self.running.stop()));
+        started.tasks.sending_holds().set_paused(decide_paused_until(self.sync_settings.running().stop()));
         match stopped.folder_mut().sync_mut() {
             Some(sync) => *sync = Sync::Running(started),
             // Nothing is up to run it: the start's caller looked a moment ago, under this lock.
@@ -131,14 +131,14 @@ impl SyncService {
         }
         self.show_pins(&mount).await;
         // `Paused` as the account has it, and a timer for a pause that ends.
-        self.show_pause();
+        self.sync_settings.show_pause();
     }
 
     /// A start of the folder at `root` was refused: why its sync does not run, written into the state
     /// ([`decide_refused_sync`]) and published as blocking trouble. The try the start was made as is over.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(super) fn refuse_start(&self, stopped: &mut Stopped<'_>, refusal: StartRefusal, root: &crate::folder::root::SyncRoot) {
-        let now = self.clock.now();
+        let now = self.wiring.clock.now();
         if let Some(up) = stopped.folder_mut().up_mut() {
             let why = decide_refused_sync(&up.sync, up.take_down_try.take(), &refusal, &root.path, now);
             if let Why::CannotStart(said) | Why::DriveNotKnown(said) = &why {
@@ -174,7 +174,7 @@ impl SyncService {
     /// that only waits (for a `source` that can be read), the refusal is `NotUp`, with why.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn refresh(&self) -> Result<(), SyncError> {
-        if self.view().down.is_none() {
+        if self.published_folder().down.is_none() {
             self.require_record()?;
             // A sync that runs is asked, and nothing is stopped for it: every next try is due, the quota is read, and a cycle now.
             // The quota is read by the plan's task alone, for the refresh it is woken with (`SyncTasks::refresh`): one read.
@@ -189,7 +189,7 @@ impl SyncService {
         {
             let mut stopped = self.change().await;
             // The user's try of a folder a fault took down: a try like the owner's own, but for the count.
-            let now = self.clock.now();
+            let now = self.wiring.clock.now();
             if let Some(up) = stopped.folder_mut().up_mut() {
                 if let Sync::Stopped(Why::TakenDown { attempt, .. }) = &up.sync {
                     up.take_down_try = Some(TakeDownTry { attempt: *attempt, started_at: now });
@@ -206,7 +206,7 @@ impl SyncService {
         if self.running().is_some() {
             return Ok(());
         }
-        Err(self.sync_not_running())
+        Err(self.published_folder().refuse_without_sync(self.service()))
     }
 
     /// [`refresh`](Self::refresh), inside its change: the folder looked at again (a Forget
@@ -247,7 +247,7 @@ impl SyncService {
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) fn refresh_now(&self) {
         if self.nudge() {
-            if let Some(parts) = self.view().parts {
+            if let Some(parts) = self.published_folder().parts {
                 parts.sync_plan_wake.wake(WakeCause::SendingHoldChanged);
             }
         }
@@ -257,7 +257,7 @@ impl SyncService {
     /// nudge.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(super) fn nudge(&self) -> bool {
-        match self.view().poll {
+        match self.published_folder().poll {
             Some(poll) => {
                 // The push channel too: tried again at once when the network came back.
                 poll.wake_live();

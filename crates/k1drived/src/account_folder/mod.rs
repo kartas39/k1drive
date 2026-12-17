@@ -12,13 +12,12 @@ pub(crate) mod hydrate;
 pub(crate) mod menu;
 pub(crate) mod mode;
 pub mod upload_queue;
-pub(crate) mod pause;
 pub mod pins;
 mod publish;
 pub(crate) mod queries;
 pub mod registry;
-pub(crate) mod settings;
 pub(crate) mod start_stop;
+pub mod sync_settings;
 pub(crate) mod take_down;
 #[cfg(any(test, feature = "fault-injection"))]
 pub mod testing;
@@ -29,7 +28,6 @@ mod staged_folder;
 #[cfg(test)]
 mod tests;
 
-use crate::cloud_service::ForService;
 use std::sync::Arc;
 
 use tokio::sync::watch;
@@ -39,12 +37,10 @@ use crate::folder::root::{RegisterError, SyncRoot};
 #[cfg(test)]
 use crate::status::snapshot::{published_error, published_state};
 use crate::status::snapshot::{SyncSnapshot, SyncStateHandle};
-use crate::conditions::running;
 use crate::content_source::source;
-use crate::local;
 use crate::listing::listing_cycle;
 
-use folder::{Folder, View};
+use folder::{Folder, PublishedFolder};
 pub use account_section::AccountSection;
 pub use wiring::{Cloud, SyncPaths, Transfers, Wiring};
 
@@ -192,17 +188,14 @@ pub struct SyncService {
     folder: Arc<tokio::sync::RwLock<Folder>>,
     /// The folder as last published ([`publish`]), for the readers that only look and the
     /// synchronous callers. Written by nothing but `publish`.
-    view: watch::Sender<View>,
+    published_folder: watch::Sender<PublishedFolder>,
     /// The activity log, the conflicts, the downloads under way and the
     /// folder's space, shared with the folder's mount and its sync. Its store is a clone of the folder's, attached by
     /// the start that opens it (`sync_tasks::start_order`) and detached before a take-down or a Forget closes it
     /// (`let_go_of_activity`): it stays attached while a stopped sync keeps its parts.
     report: Report,
-    /// The account's ignore list (`docs/design/writes.md` §3), from `config.toml`: the
-    /// folder's mount reads it, `SetIgnorePatterns` changes it.
-    ignore: local::SharedIgnore,
-    /// The pause as it is shown, and the timer that ends a timed one (`pause`).
-    clock: pause::PauseClock,
+    /// The account's sync settings, the pause and the ignore list among them.
+    sync_settings: Arc<sync_settings::SyncSettings>,
     /// The account's transfer pool (`k1drive_cloud::transfer_pool`): every download, upload and
     /// change of an item takes a slot of it. The folder's drive reports into it.
     pool: Arc<k1drive_cloud::transfer_pool::TransferPool>,
@@ -216,9 +209,6 @@ pub struct SyncService {
     /// The large pinned files downloading in parts, and how many streams each has: who is
     /// due the next free large slot of `pool` (`source::parts`).
     parts: Arc<source::Share>,
-    /// What background work runs now (`running`): the one place every reader of the pause
-    /// asks, with the account's settings from `config.toml`.
-    running: Arc<running::Running>,
     /// The daemon's end reached this account (`end_at_daemon_stop`), cancelled before anything of it is waited
     /// for: no sync of its folder is started any more, whoever asks (`start_sync` reads it), and the requests of
     /// a start under way are cut (`FolderStartInput::daemon_end`).
@@ -254,10 +244,7 @@ impl SyncService {
         // What it starts here is the account's too.
         let span = wiring.account.span();
         let _span = span.enter();
-        let settings = wiring.account_section.read_run_settings();
-        let ignore = wiring.account_section.read_ignore_list().shared();
-        let published = settings::folder_settings(&settings, &crate::panic::read(&ignore));
-        let state = SyncStateHandle::new(SyncSnapshot { service: wiring.account_section.service(), settings: published, ..SyncSnapshot::default() });
+        let state = SyncStateHandle::new(SyncSnapshot { service: wiring.account_section.service(), ..SyncSnapshot::default() });
         let pool = k1drive_cloud::transfer_pool::TransferPool::new(k1drive_cloud::transfer_pool::DEFAULT_CEILING);
         let shown = state.clone();
         pool.set_observer(Arc::new(move |throughput| shown.set_throughput(throughput)));
@@ -266,6 +253,8 @@ impl SyncService {
         let reachability = k1drive_cloud::reachability::Reachability::new();
         let drive = wiring.cloud.as_ref().map(|cloud| cloud.connection.open(Arc::clone(&pool), Arc::clone(&reachability)));
         let report = Report::new(state.clone());
+        let published_folder = watch::Sender::new(PublishedFolder::default());
+        let sync_settings = sync_settings::SyncSettings::new(span.clone(), wiring.account_section.clone(), state.clone(), Arc::clone(&pool), published_folder.subscribe(), Arc::clone(&wiring.clock));
         // The pins' downloads go through this very service, which they must
         // not keep alive: a weak reference.
         Arc::new_cyclic(|me: &std::sync::Weak<Self>| Self {
@@ -273,22 +262,12 @@ impl SyncService {
             drive,
             reachability,
             parts: source::Share::new(),
-            ignore,
-            running: Arc::new(running::Running::new(settings, Arc::clone(&wiring.clock))),
-            clock: pause::PauseClock::new(Arc::clone(&wiring.clock), {
-                // The timed pause has run out: shown again, as it is now.
-                let me = me.clone();
-                move || {
-                    if let Some(service) = me.upgrade() {
-                        service.show_pause();
-                    }
-                }
-            }),
+            sync_settings,
             totals: crate::task_start::task(crate::status::totals::run(state.clone(), report.transfers.clone())).abort_handle(),
             report,
             state,
             folder: Arc::new(tokio::sync::RwLock::new(Folder::new())),
-            view: watch::Sender::new(View::default()),
+            published_folder,
             daemon_end: tokio_util::sync::CancellationToken::new(),
             sync_change: folder::SyncChangeTask::default(),
             restore_requests: Arc::new(crate::sync_parts::restore_requests::RestoreRequests::new()),
@@ -308,6 +287,12 @@ impl SyncService {
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub fn account_section(&self) -> &AccountSection {
         &self.wiring.account_section
+    }
+
+    /// The account's sync settings: `Folder`'s settings, its pause and the hold.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub fn sync_settings(&self) -> &Arc<sync_settings::SyncSettings> {
+        &self.sync_settings
     }
 
     /// The daemon's accounts, as their folders see each other.
@@ -396,7 +381,7 @@ impl SyncService {
     /// The folder's mount, as last published: there from the folder's first sync on.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) fn mount(&self) -> Option<Arc<crate::mount::ItemMount>> {
-        self.view.borrow().parts.as_ref().map(|parts| Arc::clone(&parts.mount))
+        self.published_folder.borrow().mount()
     }
 
     /// The daemon is stopping: the ONE call of the daemon's end for this account's
@@ -420,7 +405,7 @@ impl SyncService {
         let record = stopped.folder_mut().record_mut()?;
         let path = record.root.path.clone();
         let kept = record.kept.parts.take()?;
-        // The view lets go of the parts: nothing of the bus reaches a mount that is being stopped.
+        // The published folder lets go of the parts: nothing of the bus reaches a mount that is being stopped.
         stopped.publish();
         // In a task of its own: a caller cut by a second signal leaves it running until the process exits.
         if let Err(error) = crate::task_start::task(crate::sync_tasks::stop_order::end_kept_folder_at_daemon_stop(kept)).await {
@@ -436,29 +421,16 @@ impl SyncService {
         self.state.get().folder.writable
     }
 
-    /// Why a call that needs the folder's sync cannot have it, for a cloud folder
-    /// whose sync does not run: the folder is not up, or its sync could not start, or has
-    /// not started.
-    fn sync_not_running(&self) -> SyncError {
-        let view = self.view();
-        if let Some(why) = view.down {
-            return SyncError::FolderDown(why);
-        }
-        match view.sync {
-            folder::SyncView::Stopped(Some(why)) => SyncError::NotUp(format!("the folder's sync is not running: {}", why.said(self.service()))),
-            _ => SyncError::NotUp("the folder's sync has not started yet".into()),
-        }
-    }
 }
 
 impl Drop for SyncService {
-    /// The view lets go of the running sync's handles: a part of that sync reads the view
+    /// The published folder lets go of the running sync's handles: a part of that sync reads the published folder
     /// (what holds its sending), so left there they would keep each other, and the tree store,
     /// alive after the service. The sync itself goes with the folder's state, which tells
     /// its parts to stop. The totals' task holds the published state, and would count for
     /// nobody.
     fn drop(&mut self) {
         self.totals.abort();
-        self.view.send_replace(View::default());
+        self.published_folder.send_replace(PublishedFolder::default());
     }
 }

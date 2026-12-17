@@ -104,7 +104,7 @@ async fn a_timer_that_finds_the_folder_started_by_the_user_changes_nothing() {
 
     // "Sync now" during the pause: the folder is no longer taken down.
     stage_folder(&service, folder.path(), Sync::Stopped(Why::NotStarted), None).await;
-    let mut published = service.view.subscribe();
+    let mut published = service.published_folder.subscribe();
     published.borrow_and_update();
 
     clock.advance(MINUTE);
@@ -266,7 +266,7 @@ fn what_is_unsent_is_counted_through_the_open_store_of_a_folder_whose_sync_does_
         assert_eq!(service.count_unsent().await.unwrap(), 3, "two new files and a removal");
 
         let kept = service.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
-        service.view.send_replace(crate::account_folder::folder::View::default());
+        service.published_folder.send_replace(crate::account_folder::folder::PublishedFolder::default());
         tokio::task::spawn_blocking(move || drop((kept, mount))).await.unwrap();
     });
 }
@@ -293,7 +293,7 @@ fn a_report_for_a_mount_that_did_not_ask_takes_nothing_down() {
         assert_eq!(service.last_error(), "");
 
         let kept = service.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
-        service.view.send_replace(crate::account_folder::folder::View::default());
+        service.published_folder.send_replace(crate::account_folder::folder::PublishedFolder::default());
         tokio::task::spawn_blocking(move || drop((kept, mount))).await.unwrap();
     });
 }

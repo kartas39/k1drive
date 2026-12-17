@@ -25,7 +25,7 @@ fn a_change_stops_the_running_sync_keeps_its_parts_and_starts_it_again_over_them
         let (service, _clock) = make_service_with_drive(&fixture, graph.client());
         stage_running_sync(&service, &fixture, graph.client()).await;
         let (mount, first_stop) = (service.mount().expect("the folder is mounted"), service.running().expect("its sync runs"));
-        assert!(service.view().poll.is_some() && service.view().sending_holds.is_some());
+        assert!(service.published_folder().poll.is_some() && service.published_folder().sending_holds.is_some());
         {
             let mut stopped = service.change().await;
             assert!(stopped.ran());
@@ -34,7 +34,7 @@ fn a_change_stops_the_running_sync_keeps_its_parts_and_starts_it_again_over_them
             assert!(matches!(stopped.folder().up().map(|up| &up.sync), Some(Sync::Stopped(Why::Interrupted))));
             assert!(stopped.folder().parts().is_some_and(|kept| Arc::ptr_eq(&kept.mount, &mount)), "what the stop left is kept, whole");
             // The readers find the folder's store and mount, and nothing of a running sync.
-            let view = service.view();
+            let view = service.published_folder();
             assert!(view.parts.is_some() && view.poll.is_none() && view.sending_holds.is_none() && view.cloud_space.is_none());
             assert!(matches!(view.sync, SyncView::Stopped(None)));
             assert!(fixture.running_steps.list_steps().is_empty(), "no step is left running");
@@ -44,7 +44,7 @@ fn a_change_stops_the_running_sync_keeps_its_parts_and_starts_it_again_over_them
         }
         let second_stop = service.running().expect("the sync runs again");
         assert!(!second_stop.is_cancelled());
-        assert!(service.view().poll.is_some() && service.view().sending_holds.is_some());
+        assert!(service.published_folder().poll.is_some() && service.published_folder().sending_holds.is_some());
         assert_eq!(service.last_error(), "");
         end_running_sync(&service).await;
         assert!(second_stop.is_cancelled());
@@ -118,7 +118,7 @@ fn the_accounts_state_sets_and_ends_the_holds_of_a_running_sync() {
         let (service, clock) = make_service_with_drive(&fixture, graph.client());
         stage_running_sync(&service, &fixture, graph.client()).await;
         let made = parts(&service);
-        let holds = service.view().sending_holds.expect("the sync runs");
+        let holds = service.published_folder().sending_holds.expect("the sync runs");
         let shown = || holds.find(clock.now());
         // A read-write account of drive d1, as `config.toml` and its state say.
         let section = &made.account_section;
@@ -169,7 +169,7 @@ fn a_running_sync_follows_the_accounts_mode_without_being_stopped() {
         let (service, clock) = make_service_with_drive(&fixture, graph.client());
         stage_running_sync(&service, &fixture, graph.client()).await;
         let (made, mount, stop) = (parts(&service), service.mount().unwrap(), service.running().unwrap());
-        let holds = service.view().sending_holds.unwrap();
+        let holds = service.published_folder().sending_holds.unwrap();
         wait_until("the first listing ended", || !matches!(holds.find(clock.now()), Some(SendingHold::FirstListingNotEnded))).await;
         assert!(mount.access_mode_switch().is_read_write() && service.writable());
 
@@ -208,7 +208,7 @@ fn a_running_sync_holds_what_is_unsent_and_says_that_nothing_is_in_flight() {
         assert_eq!((held.unsent, held.is_request_in_flight), (2, false));
         assert_eq!(service.mode(), Mode::ReadOnly);
         assert!(!mount.access_mode_switch().is_read_write());
-        assert_eq!(service.view().sending_holds.unwrap().find(clock.now()), Some(SendingHold::FolderReadOnly));
+        assert_eq!(service.published_folder().sending_holds.unwrap().find(clock.now()), Some(SendingHold::FolderReadOnly));
         assert_eq!(service.count_unsent_to_send().await, 2, "nothing is dropped");
         assert!(service.running().is_some(), "the sync runs on");
         end_running_sync(&service).await;
@@ -256,7 +256,7 @@ fn the_daemons_end_stops_the_running_sync_and_the_mount_it_kept() {
         assert_eq!(service.end_at_daemon_stop().await, Some(fixture.folder()));
         assert!(stop.is_cancelled());
         assert!(read_sync(&service, |folder| folder.running().is_none() && folder.parts().is_none()).await, "the parts went with the mount's stop");
-        assert!(service.mount().is_none() && service.view().poll.is_none());
+        assert!(service.mount().is_none() && service.published_folder().poll.is_none());
         assert!(fixture.running_steps.list_steps().is_empty());
         // Nothing starts it afterwards.
         assert!(service.refresh().await.is_err());
@@ -265,7 +265,7 @@ fn the_daemons_end_stops_the_running_sync_and_the_mount_it_kept() {
 }
 
 /// A sync that was told to stop is published as stopped, and with none of its handles: a
-/// reader that asks the view for the poll, the holds or the space of a running sync gets
+/// reader that asks the published folder for the poll, the holds or the space of a running sync gets
 /// none, as the sync itself is not shown as running.
 #[test]
 fn a_sync_told_to_stop_is_published_with_none_of_its_handles() {
@@ -276,10 +276,10 @@ fn a_sync_told_to_stop_is_published_with_none_of_its_handles() {
         stage_running_sync(&service, &fixture, graph.client()).await;
         {
             let folder = service.folder.read().await;
-            let running = crate::account_folder::publish::publish(&folder, crate::cloud_service::CloudService::OneDrive).view;
+            let running = crate::account_folder::publish::publish(&folder, crate::cloud_service::CloudService::OneDrive).published_folder;
             assert!(matches!(running.sync, SyncView::Running(_)) && running.poll.is_some() && running.sending_holds.is_some() && running.cloud_space.is_some());
             folder.running().expect("the sync runs").tasks.stop_handle().cancel();
-            let told_to_stop = crate::account_folder::publish::publish(&folder, crate::cloud_service::CloudService::OneDrive).view;
+            let told_to_stop = crate::account_folder::publish::publish(&folder, crate::cloud_service::CloudService::OneDrive).published_folder;
             assert!(matches!(told_to_stop.sync, SyncView::Stopped(None)));
             assert!(told_to_stop.poll.is_none() && told_to_stop.sending_holds.is_none() && told_to_stop.cloud_space.is_none(), "the handles of a sync that is not shown as running");
             assert!(told_to_stop.parts.is_some(), "the parts stay: the store and the mount are the folder's");

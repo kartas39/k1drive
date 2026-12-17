@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::account_folder::folder::{Sync, View, Why};
+use crate::account_folder::folder::{Sync, PublishedFolder, Why};
 use crate::account_folder::staged_folder::{make_kept_parts, make_service, stage_folder};
 use crate::mount::item_fixture::ItemFixture;
 
@@ -146,7 +146,7 @@ fn an_accounts_part_says_each_path_as_the_mount_has_it() {
         assert_eq!(part.free_up_refused, None);
 
         let kept = service.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
-        service.view.send_replace(View::default());
+        service.published_folder.send_replace(PublishedFolder::default());
         tokio::task::spawn_blocking(move || drop((kept, mount))).await.unwrap();
     });
 }

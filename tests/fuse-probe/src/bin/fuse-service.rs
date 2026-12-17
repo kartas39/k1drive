@@ -186,8 +186,8 @@ async fn serve() {
                     .map(|rows| rows.iter().map(|row| format!("{} {}", row.original, row.kept_copy)).collect::<Vec<_>>().join(" | "))
                     .map_err(|e| e.to_string()),
             ),
-            ["pause"] => said(service.pause_syncing(0).await.map(|()| "paused".into()).map_err(|e| e.to_string())),
-            ["resume"] => said(service.resume_syncing().await.map(|()| "resumed".into()).map_err(|e| e.to_string())),
+            ["pause"] => said(service.sync_settings().pause_syncing(0).await.map(|()| "paused".into()).map_err(|e| e.to_string())),
+            ["resume"] => said(service.sync_settings().resume_syncing().await.map(|()| "resumed".into()).map_err(|e| e.to_string())),
             _ => "not a command".into(),
         };
         println!("done {line}: {answer}");

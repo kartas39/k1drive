@@ -10,14 +10,14 @@ impl SyncService {
     /// `Skipped()`: every item not in the folder whose own folder is, as a
     /// full path and a reason.
     ///
-    /// The store is the folder's as last published (`View::parts`), read on its reading
+    /// The store is the folder's as last published (`PublishedFolder::parts`), read on its reading
     /// connection: a Forget waits, with a bound, until every clone of the store is let go
     /// of before it removes the files, this read's among them. Empty for an account with
     /// no folder and for a folder that keeps no open store.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) async fn skipped(&self) -> Result<Vec<(String, String, String, String)>, SyncError> {
         let Some(record) = self.record() else { return Ok(Vec::new()) };
-        let Some(parts) = self.view().parts else { return Ok(Vec::new()) };
+        let Some(parts) = self.published_folder().parts else { return Ok(Vec::new()) };
         // The answers of the last plan, taken before the read; none with no plan published yet.
         let answers = parts.published_plan.list_answers();
         let folder = record.root.path;
@@ -130,6 +130,13 @@ impl SyncService {
         })
         .await
         .unwrap_or_else(|_| NOT_MANAGED.to_owned())
+    }
+
+    /// `MachineName`: what a conflict copy is named after (`docs/design/writes.md` §5):
+    /// `machine_name` in `config.toml`, or the host's name.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub(crate) fn machine_name(&self) -> String {
+        self.wiring.account_section.read_machine_name()
     }
 }
 

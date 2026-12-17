@@ -2,17 +2,17 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::*;
-use crate::account_folder::folder::{Sync, View, Why};
+use crate::account_folder::folder::{Sync, PublishedFolder, Why};
 use crate::account_folder::staged_folder::{end_running_sync, make_kept_parts, make_service, make_service_with_drive, stage_folder, stage_running_sync, the_cause, wait_for_download};
 use crate::sync_tasks::tests::wait_until;
 use crate::mount::DownloadKey;
 use crate::mount::item_fixture::ItemFixture;
 
-/// The scene's end: the view and the folder let go of the mount, which is dropped where a
+/// The scene's end: the published folder and the folder let go of the mount, which is dropped where a
 /// thread may be joined.
 async fn end_scene(service: &SyncService, mount: Arc<ItemMount>) {
     let kept = service.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
-    service.view.send_replace(View::default());
+    service.published_folder.send_replace(PublishedFolder::default());
     tokio::task::spawn_blocking(move || drop((kept, mount))).await.unwrap();
 }
 

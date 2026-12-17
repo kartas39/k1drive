@@ -172,7 +172,7 @@ impl SyncService {
         drop(request);
         // The sync of this folder that runs now has the answer; a folder registered since
         // is another, and is told nothing.
-        let answered = self.view();
+        let answered = self.published_folder();
         let (poll, holds) = match answered.record.as_ref() {
             Some(record) if is_same_folder(&record.root, &folder) => (answered.poll.as_ref(), answered.sending_holds.as_ref()),
             _ => (None, None),
@@ -223,14 +223,14 @@ impl SyncService {
         }
     }
 
-    /// [`decide_restore`] of `file` now, over the folder's view read for it, and dropped
+    /// [`decide_restore`] of `file` now, over the folder as last published, read for it, and dropped
     /// with it: the folder's registration. At the last check `first` is what the first
     /// answered: a folder registered since is another, and its file is not the one that was
     /// checked. `shown` is the file's path, as a refusal says it.
     fn check_restore(&self, first: Option<&SyncRoot>, file: &ItemPathStatus, sync_state: FileSyncState, shown: &str) -> Result<SyncRoot, SyncError> {
-        let view = self.view();
+        let view = self.published_folder();
         let (Some(record), Some(parts), Some(holds), Some(_)) = (view.record.as_ref(), view.parts.as_ref(), view.sending_holds.as_ref(), view.running()) else {
-            return Err(self.sync_not_running());
+            return Err(view.refuse_without_sync(self.service()));
         };
         if first.is_some_and(|first| !is_same_folder(first, &record.root)) {
             return Err(SyncError::ItemChanged(format!("{shown} is in another folder now, registered after its versions were read")));

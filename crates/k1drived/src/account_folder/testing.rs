@@ -9,6 +9,10 @@
 //! The cloud itself is wiremock, or the fake OneDrive (`crate::fake_onedrive`), behind the drive a
 //! test gives [`Builder::cloud`].
 //!
+//! A part of the folder is tested without the rest of it over a `FolderFixture`: a
+//! `config.toml`, a clock and a published folder of the test's own, and the one part made
+//! over them.
+//!
 //! Built for the crate's tests and, with the `fault-injection` feature, for the VM suite.
 
 use std::future::Future;
@@ -21,6 +25,10 @@ use tokio::sync::watch;
 use super::registry::Registry;
 use super::account_section::AccountSection;
 use super::wiring::{Cloud, SyncPaths, Wiring};
+#[cfg(test)]
+use super::folder::PublishedFolder;
+#[cfg(test)]
+use super::sync_settings::SyncSettings;
 use super::SyncService;
 use crate::account::quota::Quota;
 use crate::account::state::{AccountSnapshot, SignInState, StateHandle};
@@ -147,6 +155,60 @@ pub fn make_account_section(file: &Path) -> AccountSection {
     };
     let record = paths.account(&account).map(|paths| paths.folder_record).expect("an account id");
     AccountSection::new(Arc::new(store), account, service, record)
+}
+
+/// A folder's `config.toml`, clock and published folder made for a test, and the one part `P`
+/// made over them ([`with`](Self::with)). The test publishes the folder it wants the part to
+/// read, and resets it to [`PublishedFolder::default`] at its end, letting go of what it held
+/// where a thread may be joined.
+#[cfg(test)]
+pub(in crate::account_folder) struct FolderFixture<P> {
+    pub(in crate::account_folder) part: P,
+    pub(in crate::account_folder) account_section: AccountSection,
+    pub(in crate::account_folder) clock: Arc<ManualClock>,
+    pub(in crate::account_folder) state: crate::status::snapshot::SyncStateHandle,
+    pub(in crate::account_folder) pool: Arc<k1drive_cloud::transfer_pool::TransferPool>,
+    pub(in crate::account_folder) published_folder: watch::Sender<PublishedFolder>,
+    pub(in crate::account_folder) span: tracing::Span,
+    /// The directory of the `config.toml`, kept as long as the fixture.
+    _config: tempfile::TempDir,
+}
+
+#[cfg(test)]
+impl FolderFixture<()> {
+    /// A fixture with no part yet: a `config.toml` with one account in a temporary directory,
+    /// a clock at `staged_folder::START`, and no folder published.
+    pub(in crate::account_folder) fn new() -> Self {
+        let dir = tempfile::tempdir().expect("a temporary directory for config.toml");
+        let account_section = make_account_section(&dir.path().join("config.toml"));
+        let state = crate::status::snapshot::SyncStateHandle::new(crate::status::snapshot::SyncSnapshot { service: account_section.service(), ..Default::default() });
+        Self {
+            part: (),
+            span: k1drive_logging::account_span("Personal"),
+            account_section,
+            clock: ManualClock::at(super::staged_folder::START),
+            state,
+            pool: k1drive_cloud::transfer_pool::TransferPool::new(k1drive_cloud::transfer_pool::DEFAULT_CEILING),
+            published_folder: watch::Sender::new(PublishedFolder::default()),
+            _config: dir,
+        }
+    }
+
+    /// The fixture with the part `make` makes over it.
+    pub(in crate::account_folder) fn with<P>(self, make: impl FnOnce(&Self) -> P) -> FolderFixture<P> {
+        let part = make(&self);
+        let Self { part: (), account_section, clock, state, pool, published_folder, span, _config } = self;
+        FolderFixture { part, account_section, clock, state, pool, published_folder, span, _config }
+    }
+}
+
+/// The account's sync settings over a [`FolderFixture`].
+#[cfg(test)]
+pub(in crate::account_folder) fn make_sync_settings() -> FolderFixture<Arc<SyncSettings>> {
+    FolderFixture::new().with(|base| {
+        let clock = Arc::clone(&base.clock) as Arc<dyn Clock>;
+        SyncSettings::new(base.span.clone(), base.account_section.clone(), base.state.clone(), Arc::clone(&base.pool), base.published_folder.subscribe(), clock)
+    })
 }
 
 /// What a test's service was made with, for the test to act on: found again by

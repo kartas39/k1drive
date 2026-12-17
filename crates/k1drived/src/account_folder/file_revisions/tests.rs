@@ -9,7 +9,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
 use crate::account::state::WritesRefusal;
-use crate::account_folder::folder::View;
+use crate::account_folder::folder::PublishedFolder;
 use crate::account_folder::staged_folder::{end_running_sync, make_kept_parts, make_service_with_drive, publish_running_view, stage_running_sync, START};
 use crate::mount::item_fixture::ItemFixture;
 use crate::sync_parts::running_steps::StepClass;
@@ -75,12 +75,12 @@ fn stage(fixture: &ItemFixture, drive: DriveClient, read_write: bool) -> (Arc<Sy
     if read_write {
         kept.mount.switch_to_read_write().unwrap();
     }
-    let cycles = publish_running_view(&service, fixture, kept);
+    let cycles = publish_running_view(&service.published_folder, fixture, kept);
     (service, cycles)
 }
 
 async fn end(service: &SyncService) {
-    let view = service.view.send_replace(View::default());
+    let view = service.published_folder.send_replace(PublishedFolder::default());
     tokio::task::spawn_blocking(move || drop(view)).await.unwrap();
 }
 
@@ -186,7 +186,7 @@ fn a_restore_is_sent_guarded_by_the_item_tag_read_and_asks_for_a_sync() {
         // The request is counted while the cloud has it, for a switch to read-only to wait for;
         // the folder's mount (and its store with it) is not held meanwhile, for a take-down.
         let restore_requests = Arc::clone(&service.restore_requests);
-        let mount = Arc::clone(&service.view().parts.unwrap().mount);
+        let mount = Arc::clone(&service.published_folder().parts.unwrap().mount);
         let mount_holders = Arc::strong_count(&mount);
         let (requests, held_mount) = (Arc::clone(&restore_requests), Arc::clone(&mount));
         let seen = Arc::new(std::sync::Mutex::new(None));
@@ -252,7 +252,7 @@ fn a_throttle_answered_after_the_sync_was_replaced_holds_the_sync_that_runs_then
         Mock::given(method("POST")).and(path(format!("{route}/versions/1.0/restoreVersion")))
             .respond_with(move |_: &wiremock::Request| {
                 // The sync is replaced while the restore waits for its answer.
-                replaced.view.send_modify(|view| view.sending_holds = Some(Arc::clone(&holds)));
+                replaced.published_folder.send_modify(|view| view.sending_holds = Some(Arc::clone(&holds)));
                 ResponseTemplate::new(429).insert_header("retry-after", "30")
             })
             .expect(1).mount(&graph).await;
@@ -285,7 +285,7 @@ fn an_answer_after_the_mount_was_made_again_asks_the_sync_that_runs_then_for_a_c
             .respond_with(move |_: &wiremock::Request| {
                 // Taken down and mounted again, the folder recorded as it was: parts and a sync of its own.
                 if let Some((poll, parts)) = remade.lock().unwrap().take() {
-                    remounted.view.send_modify(|view| {
+                    remounted.published_folder.send_modify(|view| {
                         view.poll = Some(poll);
                         view.parts = Some(parts);
                     });
@@ -318,7 +318,7 @@ fn an_answer_after_another_folder_was_registered_tells_it_nothing() {
         Mock::given(method("POST")).and(path(format!("{route}/versions/1.0/restoreVersion")))
             .respond_with(move |_: &wiremock::Request| {
                 // The folder is forgotten and another registered, at another place.
-                registered.view.send_modify(|view| {
+                registered.published_folder.send_modify(|view| {
                     view.record = Some(crate::account_folder::staged_folder::make_record(std::path::Path::new("/elsewhere"), None));
                     view.sending_holds = Some(Arc::clone(&holds));
                 });
@@ -355,8 +355,8 @@ fn a_restored_revision_reaches_the_folder_through_the_next_sync() {
             .expect(1).mount(&graph.server).await;
         let (service, _clock) = make_service_with_drive(&fixture, graph.client());
         stage_running_sync(&service, &fixture, graph.client()).await;
-        let parts = service.view().parts.unwrap();
-        let holds = service.view().sending_holds.unwrap();
+        let parts = service.published_folder().parts.unwrap();
+        let holds = service.published_folder().sending_holds.unwrap();
         crate::sync_tasks::tests::wait_until("the folder takes changes and sends them", || {
             parts.mount.access_mode_switch().is_read_write() && !holds.is_held(StepClass::Content, START)
         })

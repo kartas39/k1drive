@@ -69,9 +69,9 @@ fn a_folder_whose_sync_does_not_run_holds_what_is_unsent_by_switching_its_kept_m
         assert!(!service.writable(), "and the bus says so");
         assert_eq!(service.count_unsent_to_send().await, 2);
         // What the last plan answered will not be sent by itself is left out, as in the count the plan reports.
-        service.view().parts.expect("the kept parts").published_plan.publish_unsent_not_to_send_count(1);
+        service.published_folder().parts.expect("the kept parts").published_plan.publish_unsent_not_to_send_count(1);
         assert_eq!(service.count_unsent_to_send().await, 1);
-        service.view().parts.expect("the kept parts").published_plan.publish_unsent_not_to_send_count(5);
+        service.published_folder().parts.expect("the kept parts").published_plan.publish_unsent_not_to_send_count(5);
         assert_eq!(service.count_unsent_to_send().await, 0, "never below nothing");
         end_scene(&service, mount).await;
     });
@@ -89,7 +89,7 @@ fn a_folder_taken_down_under_a_restore_says_its_request_is_in_flight() {
         // As a take-down leaves it: the folder recorded, its sync stopped, no parts kept.
         stage_folder(&service, &fixture.folder(), Sync::Stopped(Why::NotStarted), None).await;
         service.hold_folder().await.set_wanted(Mode::ReadWrite);
-        assert!(service.view().parts.is_none());
+        assert!(service.published_folder().parts.is_none());
 
         assert!(service.hold_unsent_changes().await.is_request_in_flight, "the restore's request");
         assert!(service.has_request_in_flight(), "asked again, as the account does");
@@ -139,7 +139,7 @@ async fn a_folder_that_is_not_up_only_takes_the_mode() {
 }
 
 /// Whether a request that changes the cloud is in flight is read from the running steps of
-/// the view: a step that sends content or metadata is one, a download or a step towards the
+/// the published folder: a step that sends content or metadata is one, a download or a step towards the
 /// folder is none; and from its restore requests: a restore's request is one. It takes no
 /// lock of the folder: asked here while the folder is held.
 #[test]
@@ -150,7 +150,7 @@ fn a_request_is_in_flight_while_a_step_towards_cloud_runs() {
         let (service, _clock) = make_service();
         let kept = make_kept_parts(&fixture);
         let mount = Arc::clone(&kept.mount);
-        publish_running_view(&service, &fixture, kept);
+        publish_running_view(&service.published_folder, &fixture, kept);
         let _door = service.folder.write().await;
         let restore = service.restore_requests.begin();
         assert!(service.has_request_in_flight(), "a restore's request");
@@ -177,7 +177,7 @@ fn a_quota_the_account_read_is_applied_to_the_running_sync_and_wakes_the_plan() 
         let (service, _clock) = make_service();
         let kept = make_kept_parts(&fixture);
         let mount = Arc::clone(&kept.mount);
-        publish_running_view(&service, &fixture, kept);
+        publish_running_view(&service.published_folder, &fixture, kept);
         assert!(!fixture.cloud_space.is_full());
         service.quota_read(&CloudQuota { total: 100, used: 100, remaining: Some(0), state: QuotaState::Exceeded });
         assert!(fixture.cloud_space.is_full(), "who reads the quota applies it");
@@ -186,11 +186,11 @@ fn a_quota_the_account_read_is_applied_to_the_running_sync_and_wakes_the_plan() 
     });
 }
 
-/// The scene's end: the view and the folder let go of the mount, which is dropped where a
+/// The scene's end: the published folder and the folder let go of the mount, which is dropped where a
 /// thread may be joined.
 async fn end_scene(service: &SyncService, mount: Arc<crate::mount::ItemMount>) {
     let kept = service.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
-    service.view.send_replace(crate::account_folder::folder::View::default());
+    service.published_folder.send_replace(crate::account_folder::folder::PublishedFolder::default());
     assert!(read_sync(service, |folder| folder.parts().is_none()).await);
     tokio::task::spawn_blocking(move || drop((kept, mount))).await.unwrap();
 }

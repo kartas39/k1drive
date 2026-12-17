@@ -22,8 +22,7 @@ impl SyncService {
     /// and with why for a folder that is not mounted: it is not up, or its sync never started.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(super) fn require_mount(&self) -> Result<Arc<ItemMount>, SyncError> {
-        self.require_record()?;
-        self.mount().ok_or_else(|| self.sync_not_running())
+        self.published_folder.borrow().require_mount(self.service())
     }
 
     /// Downloads the file at `path` now, and waits for it: the download any read of the file
