@@ -501,7 +501,8 @@ impl ContentUpload {
     /// Asks the cloud how far `session` got and goes on with it. A session that holds the whole
     /// content already — its last part went in, and the answer was lost — answers the item,
     /// which is taken as that part's answer: sent with the hash of the whole file, the
-    /// session ended.
+    /// session ended; a read of the file that fails for that hash is followed as in
+    /// [`send_parts`](Self::send_parts).
     async fn go_on_with_session(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>, mut session: UploadSessionRecord) -> Result<SentContent, SendContentError> {
         match self.cloud.drive.read_upload_progress(&to_cloud_session(&session)).await {
             Ok(UploadPartAnswer::More(progress)) => {
@@ -513,7 +514,12 @@ impl ContentUpload {
                 self.running_steps.tell_progress(item.local_item_id, file.size(), file.size());
                 match to_confirmed_item(&answer, &self.cloud.drive_id) {
                     Ok(made) => {
-                        let sent_hash = hash_content(file, self.cloud.drive.content_hasher()).await?;
+                        let hasher = self.cloud.drive.content_hasher();
+                        let sent_hash = match read_off_runtime(file, move |file, stop| file.hash(hasher, stop)).await {
+                            Ok(hash) => hash,
+                            // A file changed since gives the session up, as on every path ([`follow_read_trouble`](Self::follow_read_trouble)).
+                            Err(trouble) => return Err(self.follow_read_trouble(item, trouble).await.into()),
+                        };
                         Ok(SentContent { item: made, sent_hash, ended_session: Some(session.address), new_file_place: find_new_file_place(target).cloned() })
                     }
                     // The session ended and nothing readable says as what: the item is read.
