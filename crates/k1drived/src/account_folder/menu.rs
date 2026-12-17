@@ -97,7 +97,8 @@ pub struct Menu {
     pub(crate) service: Option<CloudService>,
 }
 
-/// One selected path `Pin` takes, as the menu's rules need it.
+/// One selected path `Pin` takes, as the menu's rules need it: an item the cloud has, since
+/// `Pin` refuses one that is not uploaded yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Taken {
     pub(crate) is_dir: bool,
@@ -105,8 +106,6 @@ pub struct Taken {
     pub(crate) pinned: bool,
     /// A file that is downloaded.
     pub(crate) hydrated: bool,
-    /// It carries an item id: `WebUrl` has a page to ask for.
-    pub(crate) in_cloud: bool,
 }
 
 /// One account's share of a selection.
@@ -144,7 +143,6 @@ impl SyncService {
                 is_dir: status.kind == ItemKind::Directory,
                 pinned: status.is_pinned,
                 hydrated: status.find_state_attribute() == Some(State::Hydrated),
-                in_cloud: true,
             }));
         }
         part.free_up_refused = changed.then_some(FreeUpWhy::NotUploaded);
@@ -181,12 +179,11 @@ pub fn decide(paths: &[String], parts: &[(Vec<usize>, Part)], account_folder: Op
             .map(|(_, service)| service)
             .or(account_folder),
     };
-    // "Open in …" is for one selected path: an item `Pin` takes, which has a page once the
-    // cloud has it, or an account's folder itself.
+    // "Open in …" is for one selected path: an item `Pin` takes, which the cloud has and so
+    // has a page of, or an account's folder itself.
     if let [only] = paths {
         let offer = match taken.as_slice() {
-            [(_, item)] if item.in_cloud => Offer::Enabled,
-            [_] => Offer::Disabled,
+            [_] => Offer::Enabled,
             _ if account_folder.is_some() => Offer::Enabled,
             _ => Offer::Hidden,
         };
@@ -198,8 +195,7 @@ pub fn decide(paths: &[String], parts: &[(Vec<usize>, Part)], account_folder: Op
         // shown yet (`docs/design/google-drive.md` §14, decision 6).
         menu.revision_history = match taken.as_slice() {
             [(_, item)] if item.is_dir || menu.service != Some(CloudService::OneDrive) => Offer::Hidden,
-            [(_, item)] if item.in_cloud => Offer::Enabled,
-            [_] => Offer::Disabled,
+            [_] => Offer::Enabled,
             _ => Offer::Hidden,
         };
     }

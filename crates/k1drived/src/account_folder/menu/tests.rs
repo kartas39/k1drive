@@ -6,7 +6,7 @@ use crate::account_folder::staged_folder::{make_kept_parts, make_service, stage_
 use crate::mount::item_fixture::ItemFixture;
 
 fn taken(is_dir: bool, pinned: bool, hydrated: bool) -> Taken {
-    Taken { is_dir, pinned, hydrated, in_cloud: true }
+    Taken { is_dir, pinned, hydrated }
 }
 
 fn menu_of(paths: &[&str], parts: Vec<(Vec<usize>, Part)>, account_folder: Option<CloudService>) -> Menu {
@@ -60,8 +60,6 @@ fn open_online_is_for_one_path_that_cloud_has_or_an_accounts_folder() {
     let item = taken(false, false, false);
     let one = menu_of(&["/f/a"], vec![(vec![0], part(vec![Some(item)]))], None);
     assert_eq!((one.open_online, one.open_online_path.as_str()), (Offer::Enabled, "/f/a"));
-    let not_yet = menu_of(&["/f/a"], vec![(vec![0], part(vec![Some(Taken { in_cloud: false, ..item })]))], None);
-    assert_eq!(not_yet.open_online, Offer::Disabled);
     let two = menu_of(&["/f/a", "/f/b"], vec![(vec![0, 1], part(vec![Some(item), Some(item)]))], None);
     assert_eq!((two.open_online, two.open_online_path.as_str()), (Offer::Hidden, ""));
     let account_folder = menu_of(&["/f"], vec![], Some(CloudService::OneDrive));
@@ -70,15 +68,13 @@ fn open_online_is_for_one_path_that_cloud_has_or_an_accounts_folder() {
     assert_eq!((nobody.open_online, nobody.free_up, nobody.always_keep), (Offer::Hidden, Offer::Hidden, AlwaysKeep::Hidden));
 }
 
-/// "Version History…" is for one selected file: enabled once the cloud has it; never for a
+/// "Version History…" is for one selected file, which the cloud has; never for a
 /// folder, a selection of several, an account's folder or what no folder shows.
 #[test]
 fn revision_history_is_for_one_file() {
     let file = taken(false, false, false);
     let one = menu_of(&["/f/a"], vec![(vec![0], part(vec![Some(file)]))], None);
     assert_eq!(one.revision_history, Offer::Enabled);
-    let not_yet = menu_of(&["/f/a"], vec![(vec![0], part(vec![Some(Taken { in_cloud: false, ..file })]))], None);
-    assert_eq!(not_yet.revision_history, Offer::Disabled);
     let folder = menu_of(&["/f/d"], vec![(vec![0], part(vec![Some(Taken { is_dir: true, ..file })]))], None);
     let two = menu_of(&["/f/a", "/f/b"], vec![(vec![0, 1], part(vec![Some(file), Some(file)]))], None);
     let account_folder = menu_of(&["/f"], vec![], Some(CloudService::OneDrive));

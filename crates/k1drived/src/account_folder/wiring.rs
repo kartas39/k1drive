@@ -7,17 +7,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use k1drive_cloud::CloudDrive;
-
 use super::registry::Registry;
 use crate::account::FolderAccount;
 use crate::conditions::running::{Clock, SystemClock};
 use crate::config::ConfigStore;
 use crate::desktop::baloo::Baloo;
 use crate::cloud_service::DriveConnection;
-use crate::content_source::cloud_source::CloudSource;
-use crate::content_source::source::ContentSource;
-use crate::listing::listing_poller::Schedule;
 
 /// Where a cloud folder's own files live.
 #[derive(Debug, Clone)]
@@ -69,21 +64,6 @@ impl Default for Transfers {
     }
 }
 
-/// Where a folder's files are filled from.
-pub(crate) trait Sources: Send + Sync {
-    /// The source of a folder that shows `drive`.
-    fn cloud(&self, drive: &Arc<dyn CloudDrive>) -> Arc<dyn ContentSource>;
-}
-
-/// The daemon's source: the drive itself.
-pub(crate) struct RealSources;
-
-impl Sources for RealSources {
-    fn cloud(&self, drive: &Arc<dyn CloudDrive>) -> Arc<dyn ContentSource> {
-        Arc::new(CloudSource::new(Arc::clone(drive)))
-    }
-}
-
 /// Everything one account's folder is made with. Nothing in it is replaced while the
 /// service lives; what does change with the account (its standing, its mode) is told to
 /// the service by a call.
@@ -99,10 +79,7 @@ pub struct Wiring {
     /// Keeps KDE's Baloo indexer out of a fresh account's folder, and lets a forgotten one
     /// back in (`desktop::baloo`). Only `main` gives the real `balooctl6`.
     pub(crate) baloo: Baloo,
-    /// How often a cloud folder is synced.
-    pub(crate) schedule: Schedule,
     pub(crate) transfers: Transfers,
-    pub(crate) sources: Arc<dyn Sources>,
     /// The clock the account's pause is kept by.
     pub(crate) clock: Arc<dyn Clock>,
     /// The bus the desktop's programs are told on to read the folder's directories again
@@ -112,9 +89,8 @@ pub struct Wiring {
 }
 
 impl Wiring {
-    /// The wiring of the daemon for what has only one real answer: the drive as the source,
-    /// the system's clock, the default schedule
-    /// and transfer limits, and no Baloo. The caller sets what its account has.
+    /// The wiring of the daemon for what has only one real answer: the system's clock, the
+    /// default transfer limits, and no Baloo. The caller sets what its account has.
     pub fn new(registry: Arc<Registry>, account: Arc<dyn FolderAccount>, persist: Persist) -> Self {
         Self {
             registry,
@@ -122,9 +98,7 @@ impl Wiring {
             persist,
             cloud: None,
             baloo: Baloo::disabled(),
-            schedule: Schedule::default(),
             transfers: Transfers::default(),
-            sources: Arc::new(RealSources),
             clock: Arc::new(SystemClock),
             desktop_bus: None,
         }

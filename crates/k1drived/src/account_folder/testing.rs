@@ -2,43 +2,31 @@
 //! folder through public calls and what it was made with, never through a field of
 //! [`SyncService`].
 //!
-//! - the account: [`Account`], over a state the test changes, counting what the folder
-//!   tells it;
+//! - the account: [`Account`], over a state the test changes;
 //! - `config.toml`: a temporary one ([`persist`]), or the test's own;
-//! - the content sources: [`Sources`], the real ones until the test puts its own in;
 //! - the clock: [`ManualClock`], moved by hand.
 //!
 //! The cloud itself is wiremock, or the fake OneDrive (`crate::fake_onedrive`), behind the drive a
-//! test gives [`Builder::onedrive`].
+//! test gives [`Builder::cloud`].
 //!
 //! Built for the crate's tests and, with the `fault-injection` feature, for the VM suite.
 
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use async_trait::async_trait;
-use k1drive_cloud::CloudDrive;
 use tokio::sync::watch;
 
 use super::registry::Registry;
-use super::wiring::{self, Cloud, Persist, SyncPaths, Wiring};
+use super::wiring::{Cloud, Persist, SyncPaths, Wiring};
 use super::SyncService;
 use crate::account::quota::Quota;
 use crate::account::state::{AccountSnapshot, SignInState, StateHandle};
 use crate::account::FolderAccount;
 use crate::conditions::running::Clock;
 use crate::config::ConfigStore;
-use crate::desktop::baloo::Baloo;
 use crate::cloud_service::DriveConnection;
-use crate::content_source::cloud_source::CloudSource;
-use crate::content_source::source::{ContentSource, Fetched, SourceError};
-use crate::listing::listing_poller::Schedule;
-
-impl SyncService {
-}
 
 /// The downloads that never ended in a folder served through FUSE: each one's size on disk
 /// and its checkpoint (`ItemFilesInterface::list_unfinished_downloads`); none for a folder
@@ -94,18 +82,16 @@ impl Clock for ManualClock {
 }
 
 /// An account as its folder sees it: a state the test changes ([`state`](Self::state)),
-/// a quota kept in that state, and a count of what the folder told it.
+/// and a quota kept in that state. What the folder tells it goes nowhere.
 pub(crate) struct Account {
     state: StateHandle,
     span: tracing::Span,
-    rechecks: AtomicUsize,
-    drives: Mutex<Vec<String>>,
 }
 
 impl Account {
     /// An account whose state is `state`, labelled `label` in `config.toml`.
     pub(crate) fn over(state: StateHandle, label: &str) -> Arc<Self> {
-        Arc::new(Self { state, span: k1drive_logging::account_span(label), rechecks: AtomicUsize::new(0), drives: Mutex::default() })
+        Arc::new(Self { state, span: k1drive_logging::account_span(label) })
     }
 
     /// A signed-in, read-only account labelled `label`.
@@ -135,13 +121,9 @@ impl FolderAccount for Account {
         Quota::new(self.state.clone(), None)
     }
 
-    fn recheck_mode(&self) {
-        self.rechecks.fetch_add(1, Ordering::SeqCst);
-    }
+    fn recheck_mode(&self) {}
 
-    fn drive_seen(&self, drive: &str) {
-        self.drives.lock().unwrap().push(drive.to_owned());
-    }
+    fn drive_seen(&self, _drive: &str) {}
 
     fn span(&self) -> tracing::Span {
         self.span.clone()
@@ -165,64 +147,6 @@ pub fn persist(file: &Path) -> Persist {
     };
     let record = paths.account(&account).map(|paths| paths.folder_record).expect("an account id");
     Persist { store: Arc::new(store), account, service, record }
-}
-
-/// The content sources of a test: the real ones, until the test puts its own in their
-/// place ([`replace`](Self::replace)) — for every folder made with them, also one whose
-/// source exists already.
-#[derive(Default)]
-pub(crate) struct Sources {
-    instead: Arc<Mutex<Option<Arc<dyn ContentSource>>>>,
-    broken: AtomicBool,
-}
-
-impl Sources {
-}
-
-impl wiring::Sources for Sources {
-    fn cloud(&self, drive: &Arc<dyn CloudDrive>) -> Arc<dyn ContentSource> {
-        assert!(!self.broken.load(Ordering::SeqCst), "broken on purpose");
-        Arc::new(Replaceable { real: Arc::new(CloudSource::new(Arc::clone(drive))), instead: Arc::clone(&self.instead) })
-    }
-}
-
-/// A folder's real source, or what the test put in its place.
-struct Replaceable {
-    real: Arc<dyn ContentSource>,
-    instead: Arc<Mutex<Option<Arc<dyn ContentSource>>>>,
-}
-
-impl Replaceable {
-    fn now(&self) -> Arc<dyn ContentSource> {
-        self.instead.lock().unwrap().clone().unwrap_or_else(|| Arc::clone(&self.real))
-    }
-}
-
-#[async_trait]
-impl ContentSource for Replaceable {
-    async fn fetch(&self, item_id: &str, from: u64, end: Option<u64>) -> Result<Fetched, SourceError> {
-        self.now().fetch(item_id, from, end).await
-    }
-
-    async fn read_range(&self, item_id: &str, from: u64, end: u64) -> Result<Fetched, SourceError> {
-        self.now().read_range(item_id, from, end).await
-    }
-
-    fn forget(&self, item_id: &str) {
-        self.now().forget(item_id);
-    }
-
-    fn progress(&self, done: u64, size: u64) {
-        self.now().progress(done, size);
-    }
-
-    fn content_hasher(&self) -> Box<dyn k1drive_cloud::ContentHasher> {
-        self.now().content_hasher()
-    }
-
-    fn content_hasher_at(&self, offset: u64) -> Option<Box<dyn k1drive_cloud::ContentHasher>> {
-        self.now().content_hasher_at(offset)
-    }
 }
 
 /// What a test's service was made with, for the test to act on: found again by
@@ -251,16 +175,13 @@ pub(crate) fn parts(service: &SyncService) -> Parts {
 
 /// A [`Wiring`] of fakes, part by part; what is not said is: a registry of the service's
 /// own, a signed-in read-only account, a `config.toml` in a temporary directory
-/// of its own, no drive (no folder can be registered), no Baloo, no bus to tell the desktop on, the default schedule, the
-/// real source behind its switch, and the system's clock.
+/// of its own, no drive (no folder can be registered), no Baloo, no bus to tell the desktop on,
+/// and the system's clock.
 #[derive(Default)]
 pub struct Builder {
-    registry: Option<Arc<Registry>>,
     account: Option<StateHandle>,
     persist: Option<Persist>,
     cloud: Option<Cloud>,
-    baloo: Option<Baloo>,
-    schedule: Option<Schedule>,
     clock: Option<Arc<ManualClock>>,
     desktop_bus: Option<zbus::Connection>,
 }
@@ -308,7 +229,7 @@ impl Builder {
     /// The service, made with all of it and added to its registry, as the account manager
     /// adds the daemon's. The tests find what it was made with by `parts`.
     pub fn build(self) -> Arc<SyncService> {
-        let registry = self.registry.unwrap_or_else(Registry::new);
+        let registry = Registry::new();
         let (persist, config) = match self.persist {
             Some(persist) => (persist, None),
             None => {
@@ -322,18 +243,7 @@ impl Builder {
             Some(state) => Account::over(state, &label),
             None => Account::signed_in(&label),
         };
-        let sources = Arc::new(Sources::default());
-        let mut wiring = Wiring {
-            cloud: self.cloud,
-            sources: Arc::clone(&sources) as Arc<dyn wiring::Sources>,
-            ..Wiring::new(Arc::clone(&registry), Arc::clone(&account) as Arc<dyn FolderAccount>, persist.clone())
-        };
-        if let Some(baloo) = self.baloo {
-            wiring.baloo = baloo;
-        }
-        if let Some(schedule) = self.schedule {
-            wiring.schedule = schedule;
-        }
+        let mut wiring = Wiring { cloud: self.cloud, ..Wiring::new(Arc::clone(&registry), Arc::clone(&account) as Arc<dyn FolderAccount>, persist.clone()) };
         wiring.desktop_bus = self.desktop_bus;
         if let Some(clock) = &self.clock {
             wiring.clock = Arc::clone(clock) as Arc<dyn Clock>;

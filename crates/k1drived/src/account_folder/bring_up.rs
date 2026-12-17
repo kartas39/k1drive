@@ -7,6 +7,7 @@
 //! shows the cloud through its mount, which its first sync makes (`start_stop`).
 
 use std::path::Path;
+use std::sync::Arc;
 
 use super::folder::{Down, Folder, Is, Record, Standing, Stopped, Sync, Up, Why};
 use super::persisted::Persisted;
@@ -17,6 +18,8 @@ use crate::cloud_service::CloudService;
 use crate::cloud_service::ForService;
 use crate::account::state::SignInState;
 use crate::folder::root::{self, SyncRoot};
+use crate::content_source::cloud_source::CloudSource;
+use crate::content_source::source::ContentSource;
 
 /// Refuses for an account of `service` that takes no folder now.
 fn check_standing(folder: &Folder, service: CloudService) -> Result<(), SyncError> {
@@ -149,7 +152,7 @@ impl SyncService {
         let mut kept = stopped.folder().record().map(|record| record.kept.clone()).unwrap_or_default();
         if kept.source.is_none() {
             // Files are downloaded from the drive from the folder's first bring-up on.
-            kept.source = self.drive().map(|drive| self.wiring.sources.cloud(drive));
+            kept.source = self.drive().map(|drive| Arc::new(CloudSource::new(Arc::clone(drive))) as Arc<dyn ContentSource>);
         }
         let record = Record { root, baloo, kept };
         stopped.folder_mut().is = Is::Up(Up { record, sync: Sync::Stopped(Why::NotStarted), take_down_try: None });

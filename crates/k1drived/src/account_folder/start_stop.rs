@@ -12,6 +12,7 @@ use crate::account_folder::{SyncError, SyncService};
 use crate::config::DriveId;
 use crate::status::folder_trouble::FolderTrouble;
 use crate::listing::listing_cycle::DriveRecord;
+use crate::listing::listing_poller::Schedule;
 use crate::cloud_steps::content_upload::Limits;
 use crate::sync_parts::lease::Lease;
 use crate::sync_parts::sync_plan_wake::WakeCause;
@@ -82,7 +83,7 @@ impl SyncService {
             state: self.state.clone(),
             quota: self.quota(),
             settings: PlanSettings::of(self.machine_name()),
-            schedule: self.wiring.schedule.clone(),
+            schedule: Schedule::default(),
             running: Arc::clone(&self.running),
             thumbnail_cache: paths.thumbnails,
             standing_holds,
