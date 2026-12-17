@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use k1drive_cloud::{CloudChange, CloudItemKind, ContentHash, ItemTag};
+use k1drive_cloud::{CloudChange, CloudItemKind, ContentHash, ItemTag, UploadProgress};
 use k1drive_oauth::token::StaticToken;
 use k1drive_proxy::http_client::HttpClient;
 use serde_json::{json, Value};

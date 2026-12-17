@@ -1,7 +1,9 @@
 //! Microsoft Graph's upload sessions (`docs/design/writes.md` §4.3): every
 //! non-empty file goes through one, so that a new file carries
-//! `conflictBehavior: fail`, a changed one `If-Match`, and both their time as
-//! `fileSystemInfo`. The caller opens the session
+//! `conflictBehavior: fail`, a changed one `If-Match` — its precondition's
+//! guard of a content ([`if_match`]) — and both their time as
+//! `fileSystemInfo`. The calls take and answer the cloud interface's types
+//! (`UploadTarget`, `UploadSession`, `UploadProgress`). The caller opens the session
 //! ([`DriveClient::create_upload_session`]), persists it before its first
 //! byte, and sends the file as fragments of at most [`FRAGMENT_SIZE`] — one
 //! fragment up to that size — resuming from
@@ -21,14 +23,13 @@
 //!
 //! The upload URL is pre-authenticated: it never gets the account's token
 //! (Microsoft: that can cause a `401`), and, being a credential for that one
-//! file until it expires, it is never logged ([`UploadSession`]'s `Debug`
+//! file until it expires, it is never logged (`UploadSession`'s `Debug`
 //! leaves it out, and so do the errors).
 
-use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use k1drive_cloud::UploadPart;
+use k1drive_cloud::{UploadPart, UploadProgress, UploadSession, UploadTarget, WriteKind};
 use reqwest::header;
 use serde::Deserialize;
 use serde_json::json;
@@ -38,6 +39,7 @@ use super::error::{classify, Kind, Status};
 use k1drive_cloud::timestamps::parse_rfc3339;
 use super::send::{Auth, Bound, Throttle};
 use super::write::{error_from, file_system_info, item_from, ItemChange, WriteError};
+use super::write_guard::if_match;
 use super::{DriveClient, DriveItem, API_TIMEOUT, UPLOAD_REQUEST_TIMEOUT};
 
 /// Microsoft's unit for fragments: every one but the last is a multiple of it.
@@ -54,44 +56,11 @@ const MAX_FRAGMENT: u64 = 60 * 1024 * 1024;
 /// metadata calls' bound rather than a fragment's.
 const SESSION_CALL_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// What an upload goes to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UploadTarget<'a> {
-    /// A new file `name` in the folder `parent_id`, refused with
-    /// [`WriteError::NameExists`] if the name is taken.
-    New { parent_id: &'a str, name: &'a str },
-    /// New content for the item `id`, refused with [`WriteError::Changed`]
-    /// unless its eTag is still `if_match`.
-    Existing { id: &'a str, if_match: &'a str },
-}
-
-/// An open upload session: where its fragments go, and when it expires if
-/// nothing more is sent (Unix seconds).
-#[derive(Clone, PartialEq, Eq)]
-pub struct UploadSession {
-    pub url: String,
-    pub expires: Option<i64>,
-}
-
-impl fmt::Debug for UploadSession {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("UploadSession").field("url", &"<not shown>").field("expires", &self.expires).finish()
-    }
-}
-
-/// Where a session stands: the first byte it still expects, and its expiry,
-/// which every fragment extends (Unix seconds).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SessionProgress {
-    pub next: u64,
-    pub expires: Option<i64>,
-}
-
 /// What a fragment's answer says.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FragmentOutcome {
-    /// More is expected, from `next` on.
-    More(SessionProgress),
+    /// More is expected, from its `next_offset` on.
+    More(UploadProgress),
     /// The last fragment landed: the item as it now is.
     Done(Box<DriveItem>),
 }
@@ -130,11 +99,13 @@ impl DriveClient {
     /// but not the file's size: a personal drive answers `fileSize` with
     /// `400 invalidRequest` (measured on a test account, although Microsoft's
     /// documentation lists it), so a full drive shows itself only when a
-    /// fragment is refused.
-    pub async fn create_upload_session(&self, target: UploadTarget<'_>, modified: i64) -> Result<UploadSession, WriteError> {
-        let (url, item, if_match) = match target {
-            UploadTarget::New { parent_id, name } => (
-                self.child_url(parent_id, name, Some("createUploadSession"))?,
+    /// fragment is refused. The session it answers keeps `size`, for its
+    /// fragments. Graph makes a new file's id itself: an id asked for is not
+    /// sent.
+    pub async fn create_upload_session(&self, target: &UploadTarget, size: u64, modified: i64) -> Result<UploadSession, WriteError> {
+        let (url, item, guard) = match target {
+            UploadTarget::NewFile { parent, name, .. } => (
+                self.child_url(parent.as_str(), name, Some("createUploadSession"))?,
                 json!({
                     "@microsoft.graph.conflictBehavior": "fail",
                     "name": name,
@@ -144,21 +115,21 @@ impl DriveClient {
             ),
             // By id, the only item there is to replace is this one; `If-Match`
             // is the guard. Said explicitly because `fail` is the default.
-            UploadTarget::Existing { id, if_match } => (
-                self.item_url(id, Some("createUploadSession"))?,
+            UploadTarget::Existing { item, precondition } => (
+                self.item_url(item.as_str(), Some("createUploadSession"))?,
                 json!({
                     "@microsoft.graph.conflictBehavior": "replace",
                     "fileSystemInfo": file_system_info(modified),
                 }),
-                Some(if_match),
+                Some(if_match(precondition, WriteKind::Content)),
             ),
         };
         let body = json!({ "item": item });
         let response = self
             .send(&url, Auth::Account, Throttle::Return, Bound::Whole(API_TIMEOUT), |client| {
                 let request = client.post(url.clone()).json(&body);
-                match if_match {
-                    Some(tag) => request.header(header::IF_MATCH, tag),
+                match &guard {
+                    Some(tag) => request.header(header::IF_MATCH, tag.as_str()),
                     None => request,
                 }
             })
@@ -171,12 +142,13 @@ impl DriveClient {
             .await
             .map_err(|e| WriteError::Transient(format!("an unreadable upload session from Graph: {}", e.without_url()).into()))?;
         Ok(UploadSession {
-            url: session.upload_url,
-            expires: session.expiration_date_time.as_deref().and_then(parse_rfc3339),
+            address: session.upload_url,
+            expires_at: session.expiration_date_time.as_deref().and_then(parse_rfc3339),
+            size,
         })
     }
 
-    /// Sends `part`, of a file of `total` bytes, to the session, once. Every
+    /// Sends `part`, of the file of the session's size, to the session, once. Every
     /// fragment but the last must be a multiple of [`FRAGMENT_UNIT`], and each
     /// under 60 MiB; one that is not is refused before anything is sent. Its
     /// bytes are read while they go, each read counted into the pool's upload
@@ -190,10 +162,10 @@ impl DriveClient {
     /// ended (the last fragment went in, the answer lost) is then
     /// [`WriteError::SessionGone`]. A read of the fragment's content that
     /// fails gives the request up before its end: [`WriteError::PartNotRead`].
-    pub async fn send_fragment(&self, session_url: &str, total: u64, part: &UploadPart) -> Result<FragmentOutcome, WriteError> {
-        check_fragment(part, total)?;
-        let url = session_url_of(session_url)?;
-        let range = format!("bytes {}-{}/{total}", part.offset(), part.end() - 1);
+    pub async fn send_fragment(&self, session: &UploadSession, part: &UploadPart) -> Result<FragmentOutcome, WriteError> {
+        check_fragment(part, session.size)?;
+        let url = session_url_of(&session.address)?;
+        let range = format!("bytes {}-{}/{}", part.offset(), part.end() - 1, session.size);
         let response = self
             .send(&url, Auth::Session, Throttle::Return, Bound::Whole(UPLOAD_REQUEST_TIMEOUT), |client| {
                 client
@@ -207,16 +179,16 @@ impl DriveClient {
         match (status.code(), classify(status, "")) {
             (202, _) => progress_from(response)
                 .await
-                .map(|body| FragmentOutcome::More(SessionProgress { next: body.next().unwrap_or(part.end()), expires: body.expires() })),
+                .map(|body| FragmentOutcome::More(UploadProgress { next_offset: body.next().unwrap_or(part.end()), expires_at: body.expires() })),
             (200 | 201, _) => item_from(response).await.map(|item| FragmentOutcome::Done(Box::new(item))),
-            (_, Kind::RangeNotSatisfiable) => self.upload_status(session_url).await.map(FragmentOutcome::More),
+            (_, Kind::RangeNotSatisfiable) => self.upload_status(&session.address).await.map(FragmentOutcome::More),
             (_, kind) if session_ended(kind) => Err(WriteError::SessionGone),
             _ => Err(error_from(response).await),
         }
     }
 
     /// Where a session stands: what to resume from after an interruption.
-    pub async fn upload_status(&self, session_url: &str) -> Result<SessionProgress, WriteError> {
+    pub async fn upload_status(&self, session_url: &str) -> Result<UploadProgress, WriteError> {
         let url = session_url_of(session_url)?;
         let response =
             self.send(&url, Auth::Session, Throttle::Return, Bound::Whole(SESSION_CALL_TIMEOUT), |client| client.get(url.clone())).await?;
@@ -226,7 +198,7 @@ impl DriveClient {
                 let body = progress_from(response).await?;
                 // Nothing missing, yet not completed: it takes no more fragments.
                 let next = body.next().ok_or(WriteError::SessionGone)?;
-                Ok(SessionProgress { next, expires: body.expires() })
+                Ok(UploadProgress { next_offset: next, expires_at: body.expires() })
             }
             (_, kind) if session_ended(kind) => Err(WriteError::SessionGone),
             _ => Err(error_from(response).await),
@@ -251,14 +223,14 @@ impl DriveClient {
     /// is `replace`, or by `If-Match` — then `PATCH` its time. The content is
     /// what matters: a failed `PATCH` is logged and the `PUT`'s answer
     /// returned, leaving OneDrive's own time on the item.
-    pub async fn upload_empty(&self, target: UploadTarget<'_>, modified: i64) -> Result<DriveItem, WriteError> {
-        let (url, if_match) = match target {
-            UploadTarget::New { parent_id, name } => {
-                let mut url = self.child_url(parent_id, name, Some("content"))?;
+    pub async fn upload_empty(&self, target: &UploadTarget, modified: i64) -> Result<DriveItem, WriteError> {
+        let (url, guard) = match target {
+            UploadTarget::NewFile { parent, name, .. } => {
+                let mut url = self.child_url(parent.as_str(), name, Some("content"))?;
                 url.set_query(Some("@microsoft.graph.conflictBehavior=fail"));
                 (url, None)
             }
-            UploadTarget::Existing { id, if_match } => (self.item_url(id, Some("content"))?, Some(if_match)),
+            UploadTarget::Existing { item, precondition } => (self.item_url(item.as_str(), Some("content"))?, Some(if_match(precondition, WriteKind::Content))),
         };
         let response = self
             .send(&url, Auth::Account, Throttle::Return, Bound::Whole(API_TIMEOUT), |client| {
@@ -267,8 +239,8 @@ impl DriveClient {
                     .header(header::CONTENT_TYPE, "application/octet-stream")
                     .header(header::CONTENT_LENGTH, "0")
                     .body(Vec::new());
-                match if_match {
-                    Some(tag) => request.header(header::IF_MATCH, tag),
+                match &guard {
+                    Some(tag) => request.header(header::IF_MATCH, tag.as_str()),
                     None => request,
                 }
             })

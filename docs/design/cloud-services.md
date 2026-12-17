@@ -75,7 +75,7 @@ Each into `k1drive-onedrive`, from where the daemon had it:
   and error code means (the daemon's `graph_refusal`; now `cloud_drive/answer_error.rs`, and the
   daemon reads `CloudError`s in `cloud_steps/cloud_refusal.rs`).
 - How a write is guarded: the choice between eTag and cTag (`decide_guard`,
-  `decide_content_guard`; now `cloud_drive/write_guard.rs`).
+  `decide_content_guard`; now `drive/write_guard.rs`, in Graph's client).
 - The listing's reading of an item: what is a file, a directory, the root, a removal, and which of
   the service's items the folder cannot show (`listing/classify.rs`; now
   `cloud_drive/item_state.rs`; the folder's own rules stay in `listing/folder_placement.rs`).

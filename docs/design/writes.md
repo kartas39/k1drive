@@ -166,9 +166,9 @@ it never carry the account's token, and it is never logged (`k1drive-onedrive/sr
 ### 4.2 The guards
 
 A guard comes from the versions the step was planned from, never from the row at send time: the
-step sends a `WritePrecondition` of them (`cloud_steps/confirmed_item.rs`), and OneDrive's
-implementation makes the `If-Match` of it (`decide_guard`, `k1drive-onedrive`'s
-`cloud_drive/write_guard.rs`). OneDrive accepts an eTag or a cTag in `If-Match`.
+step sends a `WritePrecondition` of them (`cloud_steps/confirmed_item.rs`), and Graph's client
+makes the `If-Match` of it (`if_match`, `k1drive-onedrive`'s `drive/write_guard.rs`): an upload's
+from the `UploadTarget` it is given as it is. OneDrive accepts an eTag or a cTag in `If-Match`.
 
 - **A move or a removal** (`WriteKind::Item`): the planned eTag, else the synced cTag; with
   neither, wait for a listing.
