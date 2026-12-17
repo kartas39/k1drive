@@ -109,12 +109,13 @@ start_bus() {
     rm -f "$fifo"
 }
 
-# GNOME Keyring on the bus $1, unlocked, its keyrings in a directory of its own.
+# GNOME Keyring on the bus $1, unlocked, its keyrings in a directory of its own, whatever the
+# test that starts it has set.
 start_wallet() {
     local home=$work/wallet-$RANDOM
     mkdir -p "$home/run"
     chmod 700 "$home/run"
-    printf test | env HOME="$home" XDG_RUNTIME_DIR="$home/run" DBUS_SESSION_BUS_ADDRESS="$1" \
+    printf test | env HOME="$home" XDG_RUNTIME_DIR="$home/run" XDG_DATA_HOME="$home/data" DBUS_SESSION_BUS_ADDRESS="$1" \
         gnome-keyring-daemon --foreground --unlock --components=secrets >/dev/null 2>&1 &
     pids+=("$!")
     for _ in $(seq 100); do

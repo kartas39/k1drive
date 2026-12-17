@@ -32,10 +32,12 @@ launcher="$data_home/applications/io.github.kartas39.K1Drive.desktop"
 mkdir -p "$(dirname "$launcher")"
 sed "s|^Exec=k1drive\$|Exec=$prefix/bin/k1drive|" "$root/packaging/applications/io.github.kartas39.K1Drive.desktop" >"$launcher"
 grep -qxF "Exec=$prefix/bin/k1drive" "$launcher"
-# The window's start at login, turned off (Hidden=true) where it was turned off in the window.
+# The window's start at login, turned off (Hidden=true) where it was turned off: Hidden=true, as
+# the window writes it, or GNOME's X-GNOME-Autostart-enabled=false.
 autostart="$config_home/autostart/io.github.kartas39.K1Drive.desktop"
 hidden=
-grep -qx 'Hidden=true' "$autostart" 2>/dev/null && hidden='/^\[Desktop Entry\]$/a Hidden=true'
+grep -qx -e 'Hidden=true' -e 'X-GNOME-Autostart-enabled=false' "$autostart" 2>/dev/null &&
+    hidden='/^\[Desktop Entry\]$/a Hidden=true'
 mkdir -p "$(dirname "$autostart")"
 sed -e "s|^Exec=k1drive --background\$|Exec=$prefix/bin/k1drive --background|" -e "$hidden" \
     "$root/packaging/autostart/io.github.kartas39.K1Drive.desktop" >"$autostart.new"

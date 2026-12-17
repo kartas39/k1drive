@@ -88,10 +88,11 @@ write_launcher() {
 }
 
 # The window's start at login, which starts the installed window in the background: turned off
-# (Hidden=true) where the user turned it off in the window, as the user's entry said.
+# (Hidden=true) where the user turned it off, as the user's entry said: Hidden=true, as the window
+# writes it, or GNOME's X-GNOME-Autostart-enabled=false.
 write_autostart() {
     local exec line hidden=no
-    [ -f "$autostart" ] && grep -qx 'Hidden=true' "$autostart" && hidden=yes
+    [ -f "$autostart" ] && grep -qx -e 'Hidden=true' -e 'X-GNOME-Autostart-enabled=false' "$autostart" && hidden=yes
     exec=$(exec_argument "$prefix/bin/k1drive")
     mkdir -p "$(dirname "$autostart")" &&
         while IFS= read -r line; do

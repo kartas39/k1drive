@@ -45,3 +45,15 @@ fn a_file_of_today_and_one_that_is_not_toml_are_not_written() {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
     }
 }
+
+/// One that today's read refuses even with its service, such as a mode it cannot take, stays as
+/// it is, for the read to refuse (`docs/design/accounts.md` §4.2).
+#[test]
+fn a_file_today_s_read_would_refuse_is_not_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("config.toml");
+    let text = OF_0_3.replace("mode = \"read-write\"", "mode = 5");
+    std::fs::write(&file, &text).unwrap();
+    make_current(&file).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+}

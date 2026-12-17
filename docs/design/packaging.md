@@ -160,8 +160,8 @@ the package's:
 | Dolphin plugins installed by hand, with `QT_PLUGIN_PATH` | the `k1drive-kde` plugins |
 
 It enables the daemon's start at login for the user, and writes the window's start at login with
-its program, turned off where the window had turned it off. So the two must not be used
-together. `scripts/dev-uninstall.sh` removes the developer install and
+its program, turned off (`Hidden=true`) where the window, or GNOME's
+`X-GNOME-Autostart-enabled=false`, had turned it off. So the two must not be used together. `scripts/dev-uninstall.sh` removes the developer install and
 keeps the settings, the stores, the refresh tokens and the folders, so the packaged daemon starts
 where the other stopped
 ([developing.md](../developing.md#switching-from-the-developer-install-to-the-packages)).
@@ -285,7 +285,8 @@ the "continuous" release.
    where Dolphin is a plugin, as a repair that failed may leave it, it installs the files of the
    developer install (§5): the launcher entry and the window's start at login with an absolute
    `Exec=`, quoted and escaped as the Desktop Entry specification says, the start at login kept
-   off (`Hidden=true`) where the window had turned it off; the icon under `~/.local/share/icons`;
+   off (`Hidden=true`) where it was turned off, by the window or by GNOME's own key; the icon
+   under `~/.local/share/icons`;
    and the daemon's start at login, enabled for the user (`systemctl --user enable
    k1drived-login.service`) unless the user masked it (§3). `install(1)` writes a new inode, so a
    program that runs is not hurt. Where `dolphin` is, the plugins go to

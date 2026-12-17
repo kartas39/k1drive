@@ -35,7 +35,8 @@
 #  12. --uninstall says which files it could not remove, the activation file among them;
 #  13. a run after an --uninstall that left the programs installs the rest again;
 #  14. where Dolphin is, a run installs a missing plugin again;
-#  15. the window's start at login, turned off, stays off when a run writes its entry again;
+#  15. the window's start at login, turned off by Hidden=true or by GNOME's key, stays off when a
+#      run writes its entry again;
 #  16. the daemon's start at login, masked as the user guide says, stays masked when a run installs
 #      again;
 #  17. --uninstall leaves no file of the program, and disables the daemon's start at login: only
@@ -414,6 +415,13 @@ window_comes_up
 cat "$autostart"
 grep -qx 'Hidden=true' "$autostart" || { echo "the window's start at login is on again" >&2; exit 1; }
 grep -qx "Exec=$home/.local/bin/k1drive --background" "$autostart"
+# As GNOME's own settings may turn it off.
+printf '[Desktop Entry]\nX-GNOME-Autostart-enabled=false\n' >"$autostart"
+rm "$home/.local/share/applications/io.github.kartas39.K1Drive.desktop"
+run --background
+window_comes_up
+grep -qx 'Hidden=true' "$autostart" ||
+    { cat "$autostart"; echo "the window's start at login, turned off by GNOME's key, is on again" >&2; exit 1; }
 
 step "16. the daemon's start at login, masked, stays masked when a run installs again"
 # As `systemctl --user mask k1drived-login.service` masks it.
