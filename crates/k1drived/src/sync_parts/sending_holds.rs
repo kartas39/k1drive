@@ -78,7 +78,7 @@ fn decide_is_held(hold: Option<&SendingHold>, class: StepClass) -> bool {
     match class {
         StepClass::Content | StepClass::Metadata => true,
         StepClass::Download => matches!(hold, SendingHold::Stopping | SendingHold::SignedOut | SendingHold::Paused { .. } | SendingHold::Unreachable),
-        StepClass::Folder | StepClass::Row => false,
+        StepClass::Folder | StepClass::Hash | StepClass::Row => false,
     }
 }
 
@@ -289,7 +289,7 @@ impl SendingHolds {
     /// (`sync_plan_task::step_choice::decide_steps_to_start`).
     pub(crate) fn list_held_classes(&self, now: i64) -> BTreeSet<StepClass> {
         let holds = crate::panic::lock(&self.holds).list(now);
-        let classes = [StepClass::Content, StepClass::Metadata, StepClass::Download, StepClass::Folder, StepClass::Row];
+        let classes = [StepClass::Content, StepClass::Metadata, StepClass::Download, StepClass::Folder, StepClass::Hash, StepClass::Row];
         classes.into_iter().filter(|class| holds.iter().any(|hold| decide_is_held(Some(hold), *class))).collect()
     }
 

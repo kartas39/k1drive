@@ -413,7 +413,9 @@ the steps the last one left; every step is conditional, so an old step is safe.
 
 One step per item. Uploads and pinned downloads share the transfer pool
 ([mount.md](mount.md) §5.6). Every other request to OneDrive goes one at a time
-(`step_choice.rs`). A download starts only if it leaves the free space the account keeps
+(`step_choice.rs`). At most four hashes of a local content run at once (`StepClass::Hash`): each
+holds a blocking thread and a buffer of 1 MiB, and a hash is bound by the disk; one beyond them is
+offered again in the plan's next round, and nothing holds them back. A download starts only if it leaves the free space the account keeps
 (`disk_space.rs`). What holds steps back is in [writes.md](writes.md) §6.1.
 
 ### 8.4 What wakes it
