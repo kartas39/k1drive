@@ -240,7 +240,9 @@ Either way the content is sent again.
 
 **A session given up** (content changed, refused for good, row gone) is queued for cancelling.
 `SessionCancellations` (`cloud_steps/session_cancellations.rs`) sends the cancels, removes
-mismatched items and settles request records (§4.5).
+mismatched items and settles request records (§4.5). One cleaning (`SessionCancellations::clean`)
+does one of each at a time for as long as something goes through; the plan's task runs it as a
+task of its own, one at a time, and its timer takes the next try it answers.
 
 An upload holds a slot of the transfer pool for its whole length ([mount.md](mount.md) §5.6).
 

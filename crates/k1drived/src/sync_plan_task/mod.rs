@@ -528,14 +528,15 @@ impl SyncPlanTask {
     /// read of the quota that is due, or that a refresh asks for
     /// (`CloudSpace::is_own_read_due`; `quota_reader`, `CloudSpace::apply_own_read`, then
     /// `StepMemory::forget_fitting_space_refusals` with what it answers free; a due one
-    /// that failed, or said nothing of the space, is not asked again for a minute); a refresh (`WakeCause::RefreshAsked`:
+    /// that failed, or said nothing of the space, is not asked again for a minute); a
+    /// refresh (`WakeCause::RefreshAsked`:
     /// what the cloud refused as not allowed may be allowed now,
     /// `StepMemory::forget_refusals_for(&Reason::Forbidden)`, then
     /// `StepMemory::clear_next_tries`, and `LocalStepTries::clear_next_tries` of the
     /// task's own); a listing ended (`SendingHolds::set_listing_ended`, the count of
     /// logged events to 0, and the full listings asked for forgotten once the store's
-    /// request has begun). And, when sending is not held: the upload sessions left to
-    /// cancel and the items uploads left are asked for, off the loop
+    /// request has begun). And, when sending is not held: what is left to clean in the
+    /// cloud is cleaned, off the loop
     /// ([`start_session_cancellations`](Self::start_session_cancellations)).
     async fn apply_wake_causes(self: &Arc<Self>, causes: &BTreeSet<WakeCause>, stop: &CancellationToken) {
         let parts = &self.parts;
@@ -622,70 +623,29 @@ impl SyncPlanTask {
         (parts.step_runners.forget_unpinned_unfinished_files)().await;
     }
 
-    /// Cancels the upload sessions left to cancel, removes the items uploads left with
-    /// other content and settles the requests whose answer was never committed
-    /// (`SessionCancellations::cancel_sessions`, `remove_mismatched_items`,
-    /// `settle_request_records`; a record settled wakes the plan,
-    /// `WakeCause::RequestRecordSettled`),
-    /// as a task of its own, one at a time: the loop waits for none of these requests.
-    /// It asks one of each at a time, and goes on until both lists are empty, `stop` came,
-    /// sending is held, or a round got nothing through: what is left then is asked for
-    /// with the next plan. It hears `stop` between two requests, and `run` awaits its end
-    /// before it returns: nothing of it is sent or written after the folder's sync
+    /// Runs a cleaning of what is left in the cloud (`SessionCancellations::clean`: the
+    /// upload sessions left to cancel, the items uploads left with other content, the
+    /// requests whose answer was never committed) as a task of its own, one at a time: the
+    /// loop waits for none of its requests. None starts once `stop` came, while sending is
+    /// held, or while one runs. What it answers is the cleaning's next try, which the timer
+    /// takes; when that time is another than it was, the plan is made again
+    /// (`WakeCause::NextCleaningTryChanged`) so that the timer is set with it. `run` awaits
+    /// its end before it returns: nothing of it is sent or written after the folder's sync
     /// stopped.
     fn start_session_cancellations(self: &Arc<Self>, stop: &CancellationToken) {
-        let is_held = |task: &Self| task.parts.sending_holds.is_held(StepClass::Metadata, (task.parts.clock)());
+        let parts = &self.parts;
         let mut kept_task = crate::panic::lock(&self.session_cancellations_task);
-        if stop.is_cancelled() || is_held(self) || kept_task.as_ref().is_some_and(|task| !task.is_finished()) {
+        if stop.is_cancelled() || parts.sending_holds.is_held(StepClass::Metadata, (parts.clock)()) || kept_task.as_ref().is_some_and(|task| !task.is_finished()) {
             return;
         }
         let (task, stop) = (Arc::clone(self), stop.clone());
         *kept_task = Some(crate::task_start::task(async move {
-            let cancellations = &task.parts.session_cancellations;
-            // The next try of each kind, as its last round answered it.
-            let mut next_tries: [Option<i64>; 3] = [None; 3];
-            while !stop.is_cancelled() && !is_held(&task) {
-                let read = |items: &k1drive_tree::ItemReader<'_>| Ok((!items.list_upload_session_cancellations(1)?.is_empty(), !items.list_mismatched_item_removals(1)?.is_empty(), !items.list_request_records(1)?.is_empty()));
-                let (has_cancellation, has_removal, has_request_record) = match task.parts.store.read_items(read).await {
-                    Ok(left) => left,
-                    Err(error) => {
-                        tracing::warn!("cannot read what uploads left to cancel and to remove: {error}");
-                        break;
-                    }
-                };
-                // One of each at a time, so that the stop is heard between two requests. What failed waits for its next try and is passed over by `SessionCancellations`, which keeps the tries: a round that gets nothing through ends this task, and a later plan starts it again.
-                let mut ask = async |is_asked: bool, kind: usize| {
-                    if !is_asked || stop.is_cancelled() {
-                        return false;
-                    }
-                    let round = match kind {
-                        0 => cancellations.cancel_sessions(1).await,
-                        1 => cancellations.remove_mismatched_items(1).await,
-                        _ => cancellations.settle_request_records(1).await,
-                    };
-                    next_tries[kind] = round.next_try_at;
-                    // A record the cloud refuses to be read for: the listing brings what became of its request.
-                    if round.left_to_listing_count > 0 {
-                        task.parts.poll.refresh();
-                    }
-                    round.done_count > 0
-                };
-                let is_cancelled = ask(has_cancellation, 0).await;
-                let is_removed = ask(has_removal, 1).await;
-                // A request whose answer was never committed is settled by reading the cloud: its item and its destination are busy to the plan until then, so the plan is made again once one is.
-                let is_settled = ask(has_request_record, 2).await;
-                if is_settled {
-                    task.parts.sync_plan_wake.wake(WakeCause::RequestRecordSettled);
-                }
-                if !is_cancelled && !is_removed && !is_settled {
-                    break;
-                }
-            }
+            let parts = &task.parts;
+            let next_cleaning_try = parts.session_cancellations.clean(&parts.sending_holds, &parts.sync_plan_wake, || parts.poll.refresh(), &stop).await;
             // What could not be got through is tried again at its time: the timer takes it with the next plan, which is made now when the time is another than it was set with.
-            let next_cleaning_try = next_tries.into_iter().flatten().min();
             let is_changed = std::mem::replace(&mut *crate::panic::lock(&task.next_cleaning_try), next_cleaning_try) != next_cleaning_try;
             if is_changed && next_cleaning_try.is_some() {
-                task.parts.sync_plan_wake.wake(WakeCause::NextCleaningTryChanged);
+                parts.sync_plan_wake.wake(WakeCause::NextCleaningTryChanged);
             }
         }));
     }
