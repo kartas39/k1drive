@@ -2,15 +2,26 @@
 //! runs its steps and settles what came of each. One per folder, in either access mode
 //! (`docs/design/sync.md` §8).
 //!
-//! **State owned:** the loop, with the steps of the last plan that are not started yet,
-//! the count of events logged since the last listing ended, and the failed tries of the
-//! steps the store keeps no try of — towards the folder, of the rows, towards the cloud
-//! from a row that is not unsent, and a try the store could not be written
-//! ([`LocalStepTries`], which says why they are kept here and not in the store); nothing
-//! a restart must find again: after one, such a step is tried again at once. Everything else has an owner of its own: the steps running
-//! (`RunningSteps`), what holds all sending (`SendingHolds`), whether the cloud is full
-//! (`CloudSpace`), the last plan's answers (`PublishedPlan`) — and the rows and the
-//! step memory, read at each plan.
+//! **State owned:** the loop, and what the loop alone changes. Kept by `run` itself: the
+//! steps of the last plan that are not started yet, the next wake, and when the old
+//! openings of upload sessions were forgotten last. Kept by the task: the steps that ended
+//! and are not settled yet, how many plans were made, the events logged since the last
+//! listing ended, the cleaning of what is left in the cloud while one runs and its next
+//! try, and the uploads `Transfers.Uploads` listed whose end is not told yet
+//! (`upload_queue::listed_uploads::ListedUploads`). And its parts here: the failed tries
+//! of the steps the store keeps no try of — towards the folder, of the rows, towards the
+//! cloud from a row that is not unsent, and a try the store could not be written
+//! ([`LocalStepTries`], which says why they are kept here and not in the store) —, the
+//! first filling ([`FirstFilling`]), whether a pinned file may be missing its content
+//! ([`MissingPinnedFiles`]) and the faults of the plan said ([`PlanFaults`]). Nothing a
+//! restart must find again: after one, such a step is tried again at once.
+//!
+//! Everything else has an owner of its own, which the loop calls at its step of a round:
+//! the steps running (`RunningSteps`), what holds all sending (`SendingHolds`), whether
+//! the cloud is full and when the quota is read next (`CloudSpace`), the last plan's
+//! answers and the marks that turn with them (`PublishedPlan`), the tries of the cleaning
+//! and what one cleaning does (`SessionCancellations`), the queue's status on the bus
+//! (`upload_queue`) — and the rows and the step memory, read at each plan.
 //!
 //! **One round** ([`decide_round`] says which of the three it is):
 //!
@@ -54,9 +65,11 @@
 //!
 //! **What wakes it** (`WakeCause`): a local version written by the mount; a listing's
 //! page written, a listing ended; a step finished; the user's answer; a refresh asked
-//! for; a quota read; what holds all sending changed. And the time: the soonest of the plan's waits until a
+//! for; a quota read; what holds all sending changed; a request record settled; the
+//! cleaning's next try changed. And the time: the soonest of the plan's waits until a
 //! time (the step memory's next tries among them: the plan is told), the end of a
-//! throttle or a timed pause, and the quota's next read.
+//! throttle or a timed pause, the quota's next read (`CloudSpace::find_next_read_try`)
+//! and the cleaning's next try.
 //!
 //! **The stop.** When `stop` comes the loop itself ends its steps and then returns:
 //! `SendingHolds::set_stopping`; `RunningSteps::abort_requests` — the tasks of the steps
@@ -84,7 +97,6 @@
 // test: a_refresh_reads_the_quota_once_and_a_quota_read_by_another_is_not_read_again
 // test: a_refresh_forgets_what_was_not_allowed_and_another_wake_keeps_it
 // test: the_progress_tick_comes_a_second_on_while_a_step_sends_content_and_at_no_other_time
-// test: the_queues_status_is_published_from_the_rows_the_answers_and_the_running_uploads
 // test: the_status_is_published_after_a_plan_and_after_a_settled_round_and_the_marks_once_the_step_is_ended
 // test: the_pinned_files_to_download_are_published_with_the_plan_that_counted_them
 // test: what_a_settlement_wrote_is_announced_and_the_conflicts_counted_again_unless_the_loop_is_stopping
@@ -118,6 +130,8 @@ use crate::status::transfer_ends::{Direction, TransferEnd, TransferEnds};
 use crate::sync_parts::cloud_space::CloudSpace;
 use crate::cloud_steps::session_cancellations::SessionCancellations;
 use crate::sync_parts::sending_holds::{SendingHold, SendingHolds};
+use crate::upload_queue::listed_uploads::ListedUploads;
+use crate::upload_queue::UploadQueueParts;
 
 /// Whether a pinned file's download leaves the free space the account keeps on disk.
 pub(crate) mod disk_space;
@@ -125,8 +139,6 @@ pub(crate) mod disk_space;
 pub(crate) mod first_filling;
 /// The failed tries of the steps towards the folder and of the rows, kept for the run.
 pub(crate) mod local_step_tries;
-/// The uploads listed whose end is not told yet.
-pub(crate) mod listed_uploads;
 /// Whether a pinned file may be missing its content.
 pub(crate) mod missing_pinned_files;
 /// The faults of the plan, each said once, and the full listings they ask for.
@@ -143,7 +155,6 @@ pub(crate) mod step_runners;
 pub(crate) mod step_settlement;
 
 use first_filling::{FirstFilling, FirstFillingFact};
-use listed_uploads::ListedUploads;
 use local_step_tries::{LocalStep, LocalStepTries};
 use missing_pinned_files::MissingPinnedFiles;
 use plan_faults::PlanFaults;
@@ -232,7 +243,7 @@ pub(crate) struct SyncPlanTaskParts {
 }
 
 /// How often the bytes of the uploads that run are published while one runs, in seconds
-/// (`SyncPlanTask::publish_queue_status` on the task's tick).
+/// (`upload_queue::publish_queue_status` on the task's tick).
 const UPLOAD_PROGRESS_PUBLISHED_EVERY: i64 = 1;
 
 /// How long after the old openings of upload sessions were forgotten they are forgotten
@@ -271,17 +282,17 @@ pub(crate) struct SyncPlanTask {
     /// The faults of the last plan, each said once, and the full listings asked for them
     /// (`PlanFaults`). Changed by the loop alone: with each plan, and when a listing ended.
     plan_faults: std::sync::Mutex<PlanFaults>,
-    /// The task that cancels upload sessions and removes the items uploads left, when one
-    /// was started: one at a time, and awaited by the loop before it returns at a stop.
+    /// The task of the cleaning of what is left in the cloud (`SessionCancellations::clean`),
+    /// when one was started: one at a time, and awaited by the loop before it returns at a
+    /// stop.
     session_cancellations_task: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
-    /// The counts of the queue as the task last read and published them: what the tick's
-    /// round, which reads no count, publishes the bytes of the uploads with.
-    queue_counts: std::sync::Mutex<crate::upload_queue::QueueCounts>,
-    /// The uploads `Transfers.Uploads` listed whose end is not told yet.
+    /// The uploads `Transfers.Uploads` listed whose end is not told yet (`ListedUploads`):
+    /// noted as the queue's status is published, taken as their steps are settled or
+    /// aborted. Changed by the loop alone.
     listed_uploads: std::sync::Mutex<ListedUploads>,
-    /// When the soonest next try of what the cleaning task could not get through is due,
-    /// Unix seconds (`CancellationRound::next_try_at` of its last rounds); none when
-    /// nothing waits. Written by that task when it ends, read for the timer.
+    /// When the soonest next try of what the cleaning could not get through is due, Unix
+    /// seconds, as `SessionCancellations::clean` answered last; none when nothing waits.
+    /// Written by the cleaning's task when it ends, read for the timer.
     next_cleaning_try: std::sync::Mutex<Option<i64>>,
 }
 
@@ -348,7 +359,7 @@ pub(crate) fn decide_outcome_of_ended_task(is_cancelled: bool, detail: String) -
 }
 
 /// When the task wakes next only to publish the bytes of the uploads that run
-/// (`SyncPlanTask::publish_queue_status`), Unix seconds: `UPLOAD_PROGRESS_PUBLISHED_EVERY`
+/// (`upload_queue::publish_queue_status`), Unix seconds: `UPLOAD_PROGRESS_PUBLISHED_EVERY`
 /// after `now` while a step of the class `StepClass::Content` runs, else none. A wake at
 /// this time is a round that does not plan: it settles what ended, publishes, and waits
 /// again — unless the plan's own time ([`decide_next_wake`]) was reached too. The loop
@@ -377,7 +388,7 @@ pub(crate) fn decide_next_wake(plan: &SyncPlan, hold_end: Option<i64>, next_quot
 impl SyncPlanTask {
     /// Made by the folder's start (`sync_tasks::start_order::start_sync_tasks`).
     pub fn new(parts: SyncPlanTaskParts) -> Arc<Self> {
-        Arc::new(SyncPlanTask { parts, logged_since_listing_ended: AtomicUsize::new(0), first_filling: FirstFilling::new(), local_step_tries: std::sync::Mutex::new(LocalStepTries::default()), missing_pinned_files: MissingPinnedFiles::new(), ended_steps: std::sync::Mutex::default(), plan_faults: std::sync::Mutex::default(), plan_count: AtomicU64::new(0), session_cancellations_task: std::sync::Mutex::new(None), queue_counts: std::sync::Mutex::default(), listed_uploads: std::sync::Mutex::default(), next_cleaning_try: std::sync::Mutex::new(None) })
+        Arc::new(SyncPlanTask { parts, logged_since_listing_ended: AtomicUsize::new(0), first_filling: FirstFilling::new(), local_step_tries: std::sync::Mutex::new(LocalStepTries::default()), missing_pinned_files: MissingPinnedFiles::new(), ended_steps: std::sync::Mutex::default(), plan_faults: std::sync::Mutex::default(), plan_count: AtomicU64::new(0), session_cancellations_task: std::sync::Mutex::new(None), listed_uploads: std::sync::Mutex::default(), next_cleaning_try: std::sync::Mutex::new(None) })
     }
 
     /// Runs the loop until `stop`, then ends its steps as the module's doc says, and
@@ -407,7 +418,7 @@ impl SyncPlanTask {
             let settled = self.settle_steps(ended).await;
             // The one writer of the queue's status: after every round that settled a step, after every plan, and at the tick.
             if has_settled_steps {
-                self.publish_queue_status(true).await;
+                crate::upload_queue::publish_queue_status(&self.upload_queue_parts(), &self.listed_uploads, true).await;
             }
             let mut has_made_plan = false;
             match decide_round(&causes, settled, steps_left_to_start.len()) {
@@ -429,7 +440,7 @@ impl SyncPlanTask {
                             let plan = &round.plan;
                             tracing::debug!("a plan was made of {} items: {} step(s), {} wait(s), {} exclusion(s), {} fault(s)", round.input.items.len(), plan.steps.len(), plan.waits.len(), plan.exclusions.len(), plan.faults.len());
                             self.publish_round(&round, parts.sending_holds.find(now).as_ref()).await;
-                            self.publish_queue_status(true).await;
+                            crate::upload_queue::publish_queue_status(&self.upload_queue_parts(), &self.listed_uploads, true).await;
                             // A read of the quota that was due and failed is tried again after a wait, not at once.
                             // The steps the last plan left are replaced by this plan's.
                             let next_quota_read = parts.cloud_space.find_next_read_try(now);
@@ -467,7 +478,7 @@ impl SyncPlanTask {
                 if !is_tick_alone {
                     break waited;
                 }
-                self.publish_queue_status(false).await;
+                crate::upload_queue::publish_queue_status(&self.upload_queue_parts(), &self.listed_uploads, false).await;
             };
             match waited {
                 Some(given) => causes = given,
@@ -652,47 +663,13 @@ impl SyncPlanTask {
         }
     }
 
-    /// Publishes what the properties of the bus say of the queue
-    /// (`upload_queue::publish_queue_status`), from ONE `Store::read_items` with the
-    /// published answers and the running steps taken before it
-    /// (`upload_queue::read_queue_totals`, `count_queue`, `read_running_upload_paths`,
-    /// `describe_running_uploads`), `read_queue_conditions` taken before the read too.
-    /// With `is_counts_read` false only the bytes of the running uploads are published,
-    /// with the counts as they were last read: the tick's round, which reads no row but
-    /// the paths of the uploads. The task is the ONE writer of these fields. Called by
-    /// the loop after every plan it published, after every round in which a step was
-    /// settled, and at the tick ([`decide_progress_tick`]); a read that fails is a warning
-    /// and publishes nothing.
-    async fn publish_queue_status(&self, is_counts_read: bool) {
+    /// The parts the queue's status is published from and into
+    /// (`upload_queue::publish_queue_status`), now: the task's own. It publishes with every
+    /// plan, after every round in which a step was settled, and at the tick
+    /// ([`decide_progress_tick`]), and is the ONE publisher of these fields.
+    fn upload_queue_parts(&self) -> UploadQueueParts<'_> {
         let parts = &self.parts;
-        let conditions = crate::upload_queue::read_queue_conditions(&parts.sending_holds, &parts.cloud_space, (parts.clock)());
-        let answers = parts.published_plan.list_answers();
-        let running = parts.running_steps.list_steps();
-        let read = {
-            let running = running.clone();
-            move |items: &k1drive_tree::ItemReader<'_>| {
-                let totals = if is_counts_read { Some(crate::upload_queue::read_queue_totals(items, &answers, &running)?) } else { None };
-                Ok((totals, crate::upload_queue::read_running_upload_paths(items, &running)?))
-            }
-        };
-        let (totals, upload_paths) = match parts.store.read_items(read).await {
-            Ok(read) => read,
-            Err(error) => {
-                tracing::warn!("cannot read the upload queue of {}: {error}", parts.folder.display());
-                return;
-            }
-        };
-        let counts = {
-            let mut queue_counts = crate::panic::lock(&self.queue_counts);
-            if let Some(totals) = totals {
-                *queue_counts = crate::upload_queue::count_queue(&totals, &conditions);
-            }
-            *queue_counts
-        };
-        // The bytes are those the steps said before the read: a step that began since is published with the next round.
-        let uploads = crate::upload_queue::describe_running_uploads(&running, &upload_paths, &parts.folder);
-        crate::panic::lock(&self.listed_uploads).note(&uploads, &running);
-        crate::upload_queue::publish_queue_status(&parts.state, counts, uploads, conditions.is_cloud_full);
+        UploadQueueParts { store: &parts.store, state: &parts.state, sending_holds: &parts.sending_holds, cloud_space: &parts.cloud_space, published_plan: &parts.published_plan, running_steps: &parts.running_steps, folder: &parts.folder, now: (parts.clock)() }
     }
 
     /// Announces what a round's settlement wrote and changed: each event written

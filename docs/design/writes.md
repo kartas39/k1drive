@@ -328,7 +328,7 @@ and what its settlement keeps): `failed` for what only the user ends — a refus
 too big, OneDrive full; `retry` for what passes — the network, a lock, a change while sent, a file
 open for writing, OneDrive's wait; `stopped` for a pause, a sign-out, the item changed here, or its
 name taken in OneDrive ([desktop.md](desktop.md) §2.1). The plan's task keeps each upload the list
-had until its end is told (`sync_plan_task::listed_uploads`): one whose file was removed meanwhile,
+had until its end is told (`upload_queue::listed_uploads`): one whose file was removed meanwhile,
 which the list drops, ends under the path it was listed with last, and one a stop aborts ends
 `stopped` at the abort, for no outcome of its step is settled. What the plan waits on decides:
 a refusal the store keeps ends `failed`, and one the row does not say any more (the item changed
@@ -452,6 +452,10 @@ hold.
 
 What the bus says of what waits is a pure function of the plan's last answer (`PublishedPlan`),
 the step memory and the holds (`upload_queue/mod.rs`). Nothing keeps a running sum.
+`upload_queue::publish_queue_status` writes the counts, `QuotaFull` and `Transfers.Uploads`; the
+plan's task calls it after each plan, after each round that settled a step, and every second
+while an upload runs. The note is set by the plan's round from the hold that is shown and cleared
+at the stop.
 
 `UploadQueue.Changes` lists each unsent item, oldest first, with its kind (`mkdir`, `create`,
 `update`, `move`, `delete`) and a state, the first that holds (`decide_queue_state`):
