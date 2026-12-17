@@ -359,6 +359,9 @@ impl Run {
         let item = loop {
             let end = (next + FRAGMENT_SIZE).min(total);
             match self.drive.send_fragment(&session, &part_of(&content, next, end)).await {
+                Ok(FragmentOutcome::More(progress)) if progress.next_offset >= total => {
+                    return Fail(format!("the service asks for bytes after the end: from {} of {total}", progress.next_offset))
+                }
                 Ok(FragmentOutcome::More(progress)) if progress.next_offset == end => next = end,
                 Ok(FragmentOutcome::More(progress)) => return Fail(format!("after bytes up to {end} OneDrive expects {}", progress.next_offset)),
                 Ok(FragmentOutcome::Done(item)) if end == total => break *item,
