@@ -54,7 +54,8 @@ flowchart LR
   entries to the context menu.
 
 The clients share `k1drive-dbus` (the bus names, and the rules of an account's label and of an
-app registration) and `k1drive-text` (the sentences). Every connection to the network is the
+app registration) and `k1drive-text` (the sentences). The daemon and the window write their log
+through `k1drive-logging` ([The log](#the-log)). Every connection to the network is the
 daemon's, through `k1drive-proxy` ([accounts.md](accounts.md) §12): the clients make none. The
 contract is `dbus/*.xml`. Each source file opens with a `//!` comment that says what it holds.
 
@@ -215,6 +216,52 @@ schema in `crates/k1drive-tree/src/schema.rs`.
 | `meta` | Schema version, drive, the rule of names, the listing under way and its change cursor, counters |
 
 Triggers keep `unsent_since` and the per-folder counts for emblems, so no writer can forget them.
+
+## The log
+
+`k1drived`, the window and the VM suite's service write one line an event on their standard
+error, through `k1drive-logging`. `k1drivectl` writes for the person at the terminal and has no
+log.
+
+| Started by | Its standard error leads to | Written as |
+|---|---|---|
+| `k1drived`: its unit, D-Bus activation, the window's **Start** | the journal's stream of `k1drived.service` | `<N>`, no time |
+| the window: the desktop's autostart or launcher | the journal's stream of its unit, `app-io.github.kartas39.K1Drive@….service` | `<N>`, no time |
+| either, in a terminal | the terminal | the time, in colour unless `NO_COLOR` |
+| either, redirected to a file or a pipe; a container's process | that | the time, no colour |
+
+```
+<4>WARN k1drived::listing::live: the notification socket failed: … trying again
+2026-12-16T21:12:28.571559Z WARN k1drived::listing::live: the notification socket failed: …
+```
+
+- **Always**: the level word, the target (the module path), the message, and the event's fields
+  as ` name=value`. The level word is what shows an error in a log read without the journal's
+  priorities: a pasted report, `podman logs`, the window's service log.
+- **One line**: journald makes an entry of each line, so a newline is written as `⏎` and every
+  other control character escaped. A backtrace stays one entry.
+- **On the journal's stream**: the line starts with its priority, `<3>` error, `<4>` warn, `<6>`
+  info, `<7>` debug and trace, which journald reads (`SyslogLevelPrefix=`), so
+  `journalctl -p warning` lists the warnings and errors; no time, since the journal keeps its own.
+  The standard error is that stream only when its device and inode are those `JOURNAL_STREAM`
+  names (`systemd.exec(5)`): a process started in a terminal inherits the variable from its
+  terminal emulator's unit.
+- **The filter**: `warn,k1drive=info,fuser=info`, every crate of ours at `info` (a target matches
+  as a prefix), fuser's lines of a mount, and every other library's warnings. `RUST_LOG` replaces
+  it; one that cannot be read gives the default and a warning.
+- **A panic** is one line at `error` (target `k1drive_panic`, always on, whatever `RUST_LOG`
+  says), with its backtrace when `RUST_BACKTRACE` asks for one. A place that catches it and goes on
+  writes its own line too: what stops because of it.
+
+**Not native entries.** `tracing-journald` sends an event's message alone as `MESSAGE`, and a
+span's fields as journal fields of their own, so what a span carries cannot be in the text a person
+reads: tokio-rs/tracing#2348. A line on the stream needs neither that crate nor the journal's
+protocol, and so there are no journal fields of ours: a line is found by its text
+(`journalctl --grep`).
+
+`k1drive-logging` decides where the standard error leads from what the process was given, with no
+descriptor in the decision; `init` reads `JOURNAL_STREAM`, `RUST_LOG` and descriptor 2, and sets
+the subscriber and the panic hook. Only the programs depend on it.
 
 ## Read next
 
