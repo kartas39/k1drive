@@ -14,7 +14,7 @@
 //! **Answers for:** an abandoned session's empty file not holding a name for days; and
 //! a session that cannot be cancelled now neither being asked with every plan nor keeping
 //! those behind it from being asked; what one cleaning does, and when it is to be tried
-//! again ([`SessionCancellations::clean`], which the plan's task runs, one at a time).
+//! again (`SessionCancellations::clean`, which the plan's task runs, one at a time).
 //!
 //! **Tested without the rest**, against the fixture's fake OneDrive:
 // test: a_session_to_cancel_is_cancelled_and_forgotten

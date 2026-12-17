@@ -8,11 +8,11 @@ fn item(number: i64) -> LocalItemId {
 fn a_fault_is_said_once_while_the_plans_answer_it_and_again_after_it_went_away() {
     let mut faults = PlanFaults::default();
     let (against_rules, no_free_name) = (PlanFault::RowAgainstRules(item(1)), PlanFault::NoFreeName(item(2)));
-    assert_eq!(faults.note_plan(&[against_rules.clone()]), [against_rules.clone()]);
-    assert_eq!(faults.note_plan(&[against_rules.clone(), no_free_name.clone()]), [no_free_name.clone()], "the one said before is not said again");
-    assert_eq!(faults.note_plan(&[no_free_name.clone()]), []);
+    assert_eq!(faults.note_plan(std::slice::from_ref(&against_rules)), vec![against_rules.clone()]);
+    assert_eq!(faults.note_plan(&[against_rules, no_free_name.clone()]), vec![no_free_name.clone()], "the one said before is not said again");
+    assert_eq!(faults.note_plan(std::slice::from_ref(&no_free_name)), []);
     assert_eq!(faults.note_plan(&[]), []);
-    assert_eq!(faults.note_plan(&[no_free_name.clone()]), [no_free_name], "it went away and came back");
+    assert_eq!(faults.note_plan(std::slice::from_ref(&no_free_name)), [no_free_name], "it went away and came back");
 }
 
 #[test]

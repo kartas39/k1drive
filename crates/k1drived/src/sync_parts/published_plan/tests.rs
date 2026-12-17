@@ -92,7 +92,7 @@ fn the_directories_with_a_blocked_item_below_are_replaced_and_those_that_turned_
 /// What the steps remember of `item`: a refusal for good when `is_refused`, else nothing
 /// that blocks it.
 fn memory(item: LocalItemId, is_refused: bool) -> (LocalItemId, ItemMemory) {
-    let refusal = is_refused.then(|| k1drive_tree::Refusal { reason: Reason::Forbidden, version: k1drive_tree::RefusedVersion::Removal });
+    let refusal = is_refused.then_some(k1drive_tree::Refusal { reason: Reason::Forbidden, version: k1drive_tree::RefusedVersion::Removal });
     (item, ItemMemory { refusal, ..ItemMemory::default() })
 }
 
