@@ -1,20 +1,23 @@
 #!/bin/sh
 # Moves what KOneDrive left for this user to K1Drive's names, before K1Drive's daemon starts
 # (docs/design/packaging.md §8, "The move from KOneDrive"). k1drive-move-from-konedrive.service
-# runs it as the user, once in each life of the user's service manager: a run with nothing to
-# move does nothing, and a run cut off anywhere is done whole by the next one.
+# runs it as the user, once in each life of the user's service manager, and only while there is
+# something to move: KOneDrive's configuration, its window's settings or entry, or a move begun
+# and not finished, which $XDG_CONFIG_HOME/k1drive/move-from-konedrive marks from step 3 until
+# step 9 ends it. A run cut off anywhere is done whole by the next one.
 #
 #   1. KOneDrive's daemon is not running: its unit is stopped, and one started by hand stops
 #      the move;
 #   2. KOneDrive's window is ended;
-#   3. the configuration and the state directories take the new names;
+#   3. the configuration and the state directories take the new names, the configuration with the
+#      mark of a move begun;
 #   4. konedriverc becomes k1driverc;
 #   5. the choice of start at login is kept (packaging.md §8.5);
 #   6. the Places entries take the new tag;
 #   7. the links that enabled KOneDrive's unit by hand go;
 #   8. each folder's marks take the new names;
 #   9. the secrets in the Secret Service take the new application, last, since they may wait for
-#      the wallet.
+#      the wallet; then the mark goes.
 #
 # What it writes goes to its unit's journal. A line that says why the move stopped begins with
 # <3>, a warning with <4> (journald's SyslogLevelPrefix=), so that
@@ -38,13 +41,20 @@ warn() {
     echo "<4>$*"
 }
 
-# The value of the key $1 in the TOML file $2: a basic or a literal string on one line, as the
-# toml crate writes it. Nothing when the key is not there; a failure for a value this does not
-# read, such as a basic string with an escape.
+# The value of the key $1 in the TOML file $2: a string on one line, as the toml crate writes it:
+# basic or literal, and multi-line basic or literal ("""…""", '''…''') for one that holds both
+# quotes, or a single quote and a backslash. Nothing when the key is not there; a failure for a
+# value this does not read, such as a basic string with an escape.
 toml_string() {
     sed -n "s/^$1 *= *//p" "$2" | {
         IFS= read -r value || exit 0
         case $value in
+            \'\'\'*\'\'\') value=${value#\'\'\'} && printf '%s\n' "${value%\'\'\'}" ;;
+            \"\"\"*\"\"\")
+                value=${value#\"\"\"} && value=${value%\"\"\"}
+                case $value in *\\*) exit 1 ;; esac
+                printf '%s\n' "$value"
+                ;;
             \'*\') value=${value#\'} && printf '%s\n' "${value%\'}" ;;
             \"*\")
                 value=${value#\"} && value=${value%\"}
@@ -73,7 +83,9 @@ if pkill -u "$(id -u)" -x konedrive; then
 fi
 
 # 3. The two directories, each by one rename within its parent. Both there is a downgrade's or a
-# copy by hand: neither is deleted on a guess.
+# copy by hand: neither is deleted on a guess. The configuration takes with it the mark of a move
+# begun, which keeps the move running at each start until step 9 ends it.
+pending=$config/move-from-konedrive
 move_directory() {
     if [ -e "$1" ] && [ -e "$2" ]; then
         warn "$1 is left as it is: $2 is there already."
@@ -82,6 +94,9 @@ move_directory() {
         echo "Renamed $1 to $2."
     fi
 }
+if [ -d "$config_home/konedrive" ] && [ ! -e "$config" ]; then
+    : >"$config_home/konedrive/move-from-konedrive" || fail "$config_home/konedrive could not be written"
+fi
 move_directory "$config_home/konedrive" "$config"
 move_directory "$state_home/konedrive" "$state"
 
@@ -149,13 +164,16 @@ has_old_root() {
 for record in "$state"/accounts/*/folder.toml; do
     [ -f "$record" ] || continue
     folder=$(toml_string path "$record") || fail "the folder's path in $record could not be read"
-    if [ -z "$folder" ] || [ ! -d "$folder" ] || ! has_old_root "$folder"; then
-        continue
-    fi
-    echo "Moving the marks of $folder."
+    [ -n "$folder" ] || continue
+    # A mount of KOneDrive's left over it, a dead daemon's since step 1 allows no live one, answers
+    # nothing: it is taken off before the folder is looked at.
     if findmnt -n -M "$folder" -t fuse.konedrive >/dev/null 2>&1; then
         fusermount3 -u -z "$folder" || fail "KOneDrive's mount at $folder could not be taken off"
     fi
+    if [ ! -d "$folder" ] || ! has_old_root "$folder"; then
+        continue
+    fi
+    echo "Moving the marks of $folder."
     find "$folder" -xdev ! -type l -exec chmod u+w {} + || fail "the write bits of $folder could not be given"
     dump=$(find "$folder" -xdev -print0 | xargs -0 -r getfattr -h --absolute-names -d -m '^user\.konedrive\.' -e hex) ||
         fail "the marks of $folder could not be read"
@@ -178,7 +196,10 @@ done
 # 9. The secrets: this configuration's, by name, never searched for. Each account's token and
 # its app registration's secret, and the manual proxy's password, in the default collection,
 # under the new application. The secret goes through a pipe alone, from secret-tool to
-# secret-tool, never through an argument, a variable or a file.
+# secret-tool, never through an argument, a variable or a file. Only in a move begun (step 3),
+# whose mark goes once no secret is left for a later run: a start after it asks nothing of the
+# wallet, and never stores an old secret over one K1Drive changed since.
+[ -e "$pending" ] || exit 0
 service=org.freedesktop.secrets
 secrets=/org/freedesktop/secrets
 on_bus() {
@@ -189,10 +210,12 @@ secret_service_is_there() {
         on_bus call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ListActivatableNames | grep -q "\"$service\""
 }
 # The paths of the items in the default collection with the old attributes "$@", one a line,
-# locked or not. Asking for them unlocks nothing.
+# locked or not; a failure when the wallet does not answer. Asking for them unlocks nothing.
 old_items() {
-    on_bus call "$service" "$secrets" org.freedesktop.Secret.Service SearchItems 'a{ss}' $(($# / 2 + 1)) application konedrive "$@" |
-        grep -o '"[^"]*"' | tr -d '"' | grep -F "$collection/"
+    found=$(on_bus call "$service" "$secrets" org.freedesktop.Secret.Service SearchItems 'a{ss}' $(($# / 2 + 1)) application konedrive "$@") ||
+        return 1
+    printf '%s\n' "$found" | grep -o '"[^"]*"' | tr -d '"' | grep -F "$collection/"
+    return 0
 }
 
 # What the daemon will look for there: the store is the Secret Service, and an account has its
@@ -212,13 +235,22 @@ if [ "$store" = secret-service ]; then
     [ -n "$proxy_address" ] && [ -n "$proxy_user" ] && expected=yes
 fi
 
-# Moves the secret whose attributes are "$@" (without application). Says whether it may stay
-# where it is for a later run, as one not expected does.
+# Moves the secret whose attributes are "$@" (without application). One that is not expected may
+# stay where it is for a later run, which $left says.
+left=no
 move_secret() {
-    items=$(old_items "$@")
+    if ! items=$(old_items "$@"); then
+        if [ "$expected" = yes ]; then
+            fail "the wallet did not say whether it holds a sign-in of KOneDrive's ($*): K1Drive tries again at its next start"
+        fi
+        warn "A secret of KOneDrive's, if the wallet holds one, stays there until the next login: $*."
+        left=yes
+        return 0
+    fi
     [ -n "$items" ] || return 0
     if [ "$expected" = no ] && [ "$(on_bus get-property "$service" "$collection" org.freedesktop.Secret.Collection Locked)" != "b false" ]; then
         warn "A secret of KOneDrive's stays in the locked wallet until the next login: $*."
+        left=yes
         return 0
     fi
     item=$(printf '%s\n' "$items" | head -n 1)
@@ -237,6 +269,7 @@ move_secret() {
                 fail "the wallet did not give a sign-in of KOneDrive's ($*): K1Drive waits for the wallet, and tries again at its next start"
             fi
             warn "A secret of KOneDrive's stays where it is until the next login: $*."
+            left=yes
             return 0
             ;;
     esac
@@ -285,5 +318,8 @@ if [ -n "$secret_ids" ] || [ -n "$proxy_user" ]; then
     if [ -n "$proxy_address" ] && [ -n "$proxy_user" ]; then
         move_secret kind proxy-password proxy "$proxy_address" user "$proxy_user"
     fi
+fi
+if [ "$left" = no ]; then
+    rm -f -- "$pending" || fail "$pending could not be removed"
 fi
 exit 0

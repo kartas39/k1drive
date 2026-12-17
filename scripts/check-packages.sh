@@ -74,7 +74,8 @@
 #   6. for the user, the move ran, the daemon runs, and nothing of KOneDrive's names is left in the
 #      home: neither its directories nor its files, neither the Places entry's tag nor a link that
 #      enabled its unit, neither a mark nor a secret; the window's start at login is turned off;
-#      and the daemon has the account, signed in, with the secret the move carried over.
+#      and the daemon has the account, signed in, with the secret the move carried over; a start
+#      after it, as at the next login, runs no move.
 #
 # From K1Drive: K1Drive of the release before, from its packages, with its own repository's
 # configuration pointed at SITE, and the user's daemon running; the upgrade to VERSION, as the
@@ -592,6 +593,13 @@ EOF
         { echo "the window's start at login is not turned off" >&2; exit 1; }
     signed_in k1drivectl "K1Drive's daemon"
     echo "nothing of KOneDrive's names is left in $home, and the account is signed in"
+    # A later start, as at the next login: the move is done, so its unit runs nothing.
+    as_user stop k1drived.service k1drive-move-from-konedrive.service
+    as_user start k1drived.service
+    [ "$(as_user show -p ConditionResult --value k1drive-move-from-konedrive.service)" = no ] ||
+        { echo "the move ran again at a start after it was done" >&2; exit 1; }
+    wait_active k1drived.service
+    echo "a start after the move runs no move"
 
     no_settings 7
     echo

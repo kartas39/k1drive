@@ -10,8 +10,9 @@
 # is GNOME Keyring on a session bus of the test's own, which starts nothing by itself. The
 # programs that reach out of the test's home are stand-ins in a directory first on PATH:
 # systemctl, pgrep, pkill, findmnt and fusermount3 do what a case says and write down how they
-# were called, and sleep waits a moment, so that the script's waits take no time. Nothing of the
-# machine's is touched: the release workflow's runner and a container run it alike.
+# were called, busctl fails a search of the wallet where a case says so, and sleep waits a moment,
+# so that the script's waits take no time. Nothing of the machine's is touched: the release
+# workflow's runner and a container run it alike.
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -31,7 +32,8 @@ if ! setfattr -n user.k1drive.test -v 1 "$work" 2>/dev/null; then
 fi
 
 # The stand-ins. Each case's directory holds what they read: running (a process name a line),
-# mounts (a path a line), and calls, where they write.
+# mounts (a path a line), search-fails, and calls, where they write. A dead mount hides what is
+# under it: the folder's entries are at <path>.under-the-mount until fusermount3 takes it off.
 bin=$work/bin
 mkdir -p "$bin"
 cat >"$bin/systemctl" <<'EOF'
@@ -62,6 +64,17 @@ EOF
 cat >"$bin/fusermount3" <<'EOF'
 #!/bin/sh
 echo "fusermount3 $*" >>"$K1DRIVE_TEST_MOVE_CASE/calls"
+for path; do :; done
+grep -vxF -- "$path" "$K1DRIVE_TEST_MOVE_CASE/mounts" >"$K1DRIVE_TEST_MOVE_CASE/mounts.new"
+mv "$K1DRIVE_TEST_MOVE_CASE/mounts.new" "$K1DRIVE_TEST_MOVE_CASE/mounts"
+[ ! -e "$path.under-the-mount" ] || mv -T -- "$path.under-the-mount" "$path"
+EOF
+cat >"$bin/busctl" <<EOF
+#!/bin/sh
+case " \$* " in
+    *" SearchItems "*) [ ! -e "\${K1DRIVE_TEST_MOVE_CASE:-/nonexistent}/search-fails" ] || exit 1 ;;
+esac
+exec $(command -v busctl) "\$@"
 EOF
 cat >"$bin/sleep" <<'EOF'
 #!/bin/sh
@@ -239,6 +252,7 @@ check "it succeeds" is "$status" 0
 check "the configuration moved" test -f "$c/config/k1drive/config.toml" -a -f "$c/config/k1drive/config.toml.lock"
 check "the state moved" is "$(cat "$c/state/k1drive/accounts/$ACCOUNT/fuse.sqlite")" store
 check "no old name is left" test ! -e "$c/config/konedrive" -a ! -e "$c/state/konedrive"
+check "the mark of the move is gone at its end" test ! -e "$c/config/k1drive/move-from-konedrive"
 end
 
 failed_before=$failed
@@ -250,6 +264,7 @@ move
 check "it succeeds" is "$status" 0
 check "it warns, naming the old one" said "<4>$c/config/konedrive is left as it is"
 check "both stay as they were" is "$(cat "$c/config/konedrive/config.toml") $(cat "$c/config/k1drive/config.toml")" "old new"
+check "no move is marked begun" test ! -e "$c/config/k1drive/move-from-konedrive" -a ! -e "$c/config/konedrive/move-from-konedrive"
 end
 
 # 4. The window's settings move; an old copy beside new ones goes.
@@ -324,7 +339,7 @@ end
 
 # 8. Each folder's marks take the new names, with their values, on every entry, the folder's
 # own too; none of the old is left, and the modes are as they were. A folder done is not walked
-# again. A dead mount of KOneDrive's over the folder is taken off first.
+# again. A dead mount of KOneDrive's over the folder, which hides it, is taken off first.
 failed_before=$failed
 begin the_marks_take_the_new_names
 folder="$c/One Drive"
@@ -344,6 +359,7 @@ find "$folder" -type f -exec chmod 0444 {} +
 find "$folder" -type d -exec chmod 0555 {} +
 expected_marks=$(marks "$folder" konedrive | sed 's/^user\.konedrive\./user.k1drive./')
 expected_modes=$(modes "$folder")
+mv -T "$folder" "$folder.under-the-mount"
 echo "$folder" >"$c/mounts"
 move
 check "it succeeds" is "$status" 0
@@ -355,14 +371,21 @@ move
 check "a folder done is not walked again" is "$(cat "$c/out")" ""
 end
 
+# A folder's path in each form the toml crate writes on one line: literal for one with a double
+# quote or a backslash, multi-line basic for one with both quotes, multi-line literal for one with
+# a single quote and a backslash.
 failed_before=$failed
-begin a_folder_path_in_a_literal_string_is_read
-folder="$c/it's here"
-mkdir -p "$folder" "$c/state/k1drive/accounts/$ACCOUNT"
-printf "path = '%s'\n" "$folder" >"$c/state/k1drive/accounts/$ACCOUNT/folder.toml"
-setfattr -n user.konedrive.root -v ROOT "$folder"
-move
-check "its mark moved" is "$(getfattr -h --only-values -n user.k1drive.root "$folder" 2>/dev/null)" ROOT
+for row in "literal|it's here|'|'" 'multi_line_basic|say "hi", it'"'"'s|"""|"""' \
+    "multi_line_literal|it's a\\b|'''|'''"; do
+    IFS='|' read -r form name open close <<<"$row"
+    begin "a_folder_path_in_a_${form}_string_is_read"
+    folder="$c/$name"
+    mkdir -p "$folder" "$c/state/k1drive/accounts/$ACCOUNT"
+    printf 'path = %s%s%s\n' "$open" "$folder" "$close" >"$c/state/k1drive/accounts/$ACCOUNT/folder.toml"
+    setfattr -n user.konedrive.root -v ROOT "$folder"
+    move
+    check "its mark moved" is "$(getfattr -h --only-values -n user.k1drive.root "$folder" 2>/dev/null)" ROOT
+done
 end
 
 # 9. The secrets. Expected ones, the store being the Secret Service and the account having its
@@ -370,9 +393,9 @@ end
 # application, byte for byte, under labels that say K1Drive; the old items go.
 failed_before=$failed
 begin the_secrets_take_the_new_application
-mkdir -p "$c/config/k1drive" "$c/state/k1drive/accounts/$ACCOUNT"
-printf 'proxy = "manual"\nproxy_address = "http://proxy.example:3128"\nproxy_user_name = "ann b"\n' >"$c/config/k1drive/config.toml"
-echo '{}' >"$c/state/k1drive/accounts/$ACCOUNT/account.json"
+mkdir -p "$c/config/konedrive" "$c/state/konedrive/accounts/$ACCOUNT"
+printf 'proxy = "manual"\nproxy_address = "http://proxy.example:3128"\nproxy_user_name = "ann b"\n' >"$c/config/konedrive/config.toml"
+echo '{}' >"$c/state/konedrive/accounts/$ACCOUNT/account.json"
 token=(kind account-refresh-token account "$ACCOUNT")
 client=(kind account-client-secret account "$ACCOUNT")
 proxy=(kind proxy-password proxy http://proxy.example:3128 user "ann b")
@@ -389,9 +412,60 @@ check "the proxy's password moved" is "$(secret-tool lookup application k1drive 
 check "the labels say K1Drive" is "$(labels application k1drive | sort)" "$(printf '{"type":"s","data":"%s"}\n' \
     "K1Drive: ann@example.com" "K1Drive: ann@example.com (app registration's secret)" "K1Drive: the proxy's password" | sort)"
 check "no old item is left" is "$(labels application konedrive)" ""
+check "the mark of the move is gone" test ! -e "$c/config/k1drive/move-from-konedrive"
 move
 check "a second run moves nothing" is "$(cat "$c/out")" ""
 end
+
+# A move done: a start asks nothing of the wallet, even with none on the bus and a sign-in that
+# the store keeps; nor stores an old secret left in it over the one K1Drive keeps.
+failed_before=$failed
+begin a_move_done_asks_nothing_of_the_wallet
+start_bus
+export DBUS_SESSION_BUS_ADDRESS=$bus
+mkdir -p "$c/config/k1drive" "$c/state/k1drive/accounts/$ACCOUNT"
+echo '{}' >"$c/state/k1drive/accounts/$ACCOUNT/account.json"
+move
+check "it ends at once" is "$status" 0
+check "it waits for no wallet" is "$(cat "$c/out")" ""
+begin a_move_done_leaves_the_secret_k1drive_keeps
+mkdir -p "$c/config/k1drive" "$c/state/k1drive/accounts/$ACCOUNT"
+echo '{}' >"$c/state/k1drive/accounts/$ACCOUNT/account.json"
+printf old | secret-tool store --label="KOneDrive: ann@example.com" application konedrive "${token[@]}"
+printf new | secret-tool store --label="K1Drive: ann@example.com" application k1drive "${token[@]}"
+move
+check "it succeeds" is "$status" 0
+check "K1Drive's secret stays" is "$(secret-tool lookup application k1drive "${token[@]}")" new
+end
+
+# A wallet that does not say which items it holds: with a sign-in expected the move stops and
+# tries again at the next start; with nothing expected it warns, and the move stays begun.
+failed_before=$failed
+for row in "a_sign_in_expected:1" "nothing_expected:0"; do
+    IFS=: read -r name expected_status <<<"$row"
+    begin "a_failed_search_with_${name}"
+    mkdir -p "$c/config/k1drive" "$c/state/k1drive/accounts/$ACCOUNT"
+    : >"$c/config/k1drive/move-from-konedrive"
+    if [ "$expected_status" = 1 ]; then
+        echo '{}' >"$c/state/k1drive/accounts/$ACCOUNT/account.json"
+    else
+        echo 'secret_store = "files"' >"$c/config/k1drive/config.toml"
+    fi
+    printf token | secret-tool store --label="KOneDrive: ann@example.com" application konedrive "${token[@]}"
+    : >"$c/search-fails"
+    move
+    rm "$c/search-fails"
+    check "its status is $expected_status" is "$status" "$expected_status"
+    if [ "$expected_status" = 1 ]; then
+        check "it says why, as a failure" said "<3>The move from KOneDrive stopped: the wallet did not say whether it holds a sign-in"
+    else
+        check "it warns" said "<4>A secret of KOneDrive's, if the wallet holds one, stays there until the next login"
+    fi
+    check "the old item stays" is "$(labels application konedrive)" '{"type":"s","data":"KOneDrive: ann@example.com"}'
+    check "the move stays begun" test -e "$c/config/k1drive/move-from-konedrive"
+done
+end
+
 
 # A Secret Service that is not there: with nothing expected the move ends; with a sign-in
 # expected it waits, with no bound, and goes on when the wallet comes.
@@ -399,13 +473,16 @@ failed_before=$failed
 begin no_wallet_and_nothing_expected
 start_bus
 export DBUS_SESSION_BUS_ADDRESS=$bus
-mkdir -p "$c/state/k1drive/accounts/$ACCOUNT"
+mkdir -p "$c/config/k1drive" "$c/state/k1drive/accounts/$ACCOUNT"
+: >"$c/config/k1drive/move-from-konedrive"
 move
 check "it ends at once" is "$status" 0
+check "the move stays begun" test -e "$c/config/k1drive/move-from-konedrive"
 begin a_wallet_that_is_not_there_yet_is_waited_for
 start_bus
 export DBUS_SESSION_BUS_ADDRESS=$bus
-mkdir -p "$c/state/k1drive/accounts/$ACCOUNT"
+mkdir -p "$c/config/k1drive" "$c/state/k1drive/accounts/$ACCOUNT"
+: >"$c/config/k1drive/move-from-konedrive"
 echo '{}' >"$c/state/k1drive/accounts/$ACCOUNT/account.json"
 sh "$script" >"$c/out" 2>&1 &
 waiting=$!
@@ -428,7 +505,8 @@ begin a_locked_wallet_with_a_sign_in_expected_stops_the_move
 start_bus
 start_wallet "$bus"
 export DBUS_SESSION_BUS_ADDRESS=$bus
-mkdir -p "$c/state/k1drive/accounts/$ACCOUNT"
+mkdir -p "$c/config/k1drive" "$c/state/k1drive/accounts/$ACCOUNT"
+: >"$c/config/k1drive/move-from-konedrive"
 echo '{}' >"$c/state/k1drive/accounts/$ACCOUNT/account.json"
 printf token | secret-tool store --label="KOneDrive: ann@example.com" application konedrive "${token[@]}"
 busctl --user call org.freedesktop.secrets /org/freedesktop/secrets org.freedesktop.Secret.Service \
@@ -438,6 +516,7 @@ check "it fails" is "$status" 1
 check "it says why, as a failure" said "<3>The move from KOneDrive stopped: the wallet did not give a sign-in of KOneDrive's"
 check "the old item stays" is "$(labels application konedrive)" '{"type":"s","data":"KOneDrive: ann@example.com"}'
 check "no new item is left" is "$(labels application k1drive)" ""
+check "the move stays begun" test -e "$c/config/k1drive/move-from-konedrive"
 end
 
 failed_before=$failed
@@ -445,11 +524,13 @@ begin a_locked_wallet_with_nothing_expected_keeps_the_secret_for_later
 # The wallet of the test before, locked, with its item.
 export DBUS_SESSION_BUS_ADDRESS=$bus
 mkdir -p "$c/config/k1drive" "$c/state/k1drive/accounts/$ACCOUNT"
+: >"$c/config/k1drive/move-from-konedrive"
 echo 'secret_store = "files"' >"$c/config/k1drive/config.toml"
 move
 check "it succeeds" is "$status" 0
 check "it warns" said "<4>A secret of KOneDrive's stays in the locked wallet until the next login"
 check "the old item stays" is "$(labels application konedrive)" '{"type":"s","data":"KOneDrive: ann@example.com"}'
+check "the move stays begun" test -e "$c/config/k1drive/move-from-konedrive"
 end
 
 echo

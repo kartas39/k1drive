@@ -365,7 +365,7 @@ only:
 | File | What it is |
 |---|---|
 | `/usr/lib/k1drive/move-from-konedrive` | The script, POSIX `sh` (§8.4) |
-| `k1drive-move-from-konedrive.service` | One-shot, runs the script as the user; `RemainAfterExit=yes`, so it runs once in each life of the user's manager, and a run that failed runs again at the daemon's next start; `TimeoutStartSec=infinity`, since it may wait for the wallet (§8.6) |
+| `k1drive-move-from-konedrive.service` | One-shot, runs the script as the user, only while there is something to move (§8.7); `RemainAfterExit=yes`, so it runs once in each life of the user's manager, and a run that failed runs again at the daemon's next start; `TimeoutStartSec=infinity`, since it may wait for the wallet (§8.6) |
 | `k1drived.service.d/move-from-konedrive.conf` | `Requires=` and `After=` the move: every way the daemon starts (§3) moves first |
 | `k1drived-login.service.d/move-from-konedrive.conf` | `ConditionPathExists=\|%E/konedrive/config.toml`: KOneDrive's settings, not moved yet, start the daemon at login too |
 
@@ -413,7 +413,9 @@ neither, and can run again after a cut:
    take the name `k1drive` by one rename within its parent, never a copy. `config.toml` and its
    lock move with the first; the stores, `account.json`, `folder.toml`, the secrets kept in files
    and the proxy's passwords with the second. Where both names are there, which only a downgrade
-   or a copy by hand makes, neither is touched, and a warning names the old one.
+   or a copy by hand makes, neither is touched, and a warning names the old one. Before its
+   rename, the configuration gets the mark of a move begun, `move-from-konedrive`, which moves
+   with it (§8.7).
 4. **`konedriverc`** becomes `k1driverc`; where both are there, the old one goes.
 5. **Start at login** keeps the person's choice (§8.5).
 6. **Places.** In `$XDG_DATA_HOME/user-places.xbel` the tag `konedrive-account` becomes
@@ -423,16 +425,17 @@ neither, and can run again after a cut:
    go. Its unit is gone, and the start at login of §3 starts the daemon instead.
 8. **Each folder's marks** (`user.konedrive.*`, [mount.md](mount.md) §3.5) take the new names,
    `user.k1drive.*`, with their values. The folders are the `path` of each
-   `accounts/<id>/folder.toml` in the state directory. A folder is done once its root carries no
-   `user.konedrive.root`. For one not done: a mount of KOneDrive's left over it, a dead daemon's
-   since step 1 allows no live one, is taken off (`fusermount3 -u -z`); the owner's write bits are
-   given to every entry, since without a mount over the folder each is read-only and even the owner
-   writes no attribute without them; over the folder's own file system, following no link,
-   `getfattr` dumps the old marks, `sed` renames them and `setfattr --restore` writes them; the old
-   ones are removed, the root's `root` last; a mark of the old names left fails the move; and the
-   write bits are taken again. In a Fedora 44 container, 100 000 files in 1000 directories took
-   11.3 s, once.
-9. **The secrets** in the Secret Service, last, since they may wait (§8.6).
+   `accounts/<id>/folder.toml` in the state directory. A mount of KOneDrive's left over a folder, a
+   dead daemon's since step 1 allows no live one, answers nothing: it is taken off first
+   (`fusermount3 -u -z`). A folder is done once its root carries no `user.konedrive.root`. For one
+   not done: the owner's write bits are given to every entry, since without a mount over the
+   folder each is read-only and even the owner writes no attribute without them; over the folder's
+   own file system, following no link, `getfattr` dumps the old marks, `sed` renames them and
+   `setfattr --restore` writes them; the old ones are removed, the root's `root` last; a mark of
+   the old names left fails the move; and the write bits are taken again. In a Fedora 44
+   container, 100 000 files in 1000 directories took 11.3 s, once.
+9. **The secrets** in the Secret Service, last, since they may wait (§8.6); then the mark of the
+   move goes.
 
 What it writes goes to its unit's journal. A line that says why the move stopped begins with `<3>`,
 a warning with `<4>` (journald's `SyslogLevelPrefix=`), so that `journalctl --user -u
@@ -458,7 +461,10 @@ Then the key goes, and last the old entry, so a run cut off reads the same choic
 
 The daemon reads its secrets from the default collection, by the attributes it names, and an
 account with no item under the new names is signed out at the daemon's start. So a sign-in not
-moved before the daemon starts is lost, and the daemon must not start while one waits.
+moved before the daemon starts is lost, and the daemon must not start while one waits. The step
+runs only in a move begun, with the mark of step 3; the mark goes once no secret is left for a
+later run, so that no start after the move asks anything of the wallet, and none stores an old
+secret, left behind, over one K1Drive has changed since.
 
 **What is expected there** is read from files: the store in `config.toml` is the Secret Service
 (`secret_store` absent or `secret-service`), and an account has `accounts/<id>/account.json`, which
@@ -485,11 +491,20 @@ new item, and then deletes the old.
 - The collection locked: with something expected the script waits up to 60 s, with no prompt, for
   the login to open it; then the first lookup shows the wallet's own prompt, as the daemon's first
   token refresh did. With nothing expected, the items stay for a later run, with a warning.
-- A lookup that fails, the prompt dismissed or no display: for an expected item the move fails and
-  the daemon does not start; its next start tries again. An item not expected stays, with a
-  warning.
+- A search for the items that fails, a lookup that fails, the prompt dismissed or no display: for
+  an expected item the move fails and the daemon does not start; its next start tries again. An
+  item not expected stays, with a warning, and so does the mark.
 
 ### 8.7 Cut off, and run again
+
+The move's unit runs only while there is something to move: `ConditionPathExists=|` on
+KOneDrive's configuration directory (`%E/konedrive`), its window's settings (`%E/konedriverc`),
+its entry of start at login (`%E/autostart/org.konedrive.KOneDrive.desktop`), and the mark of a
+move begun, `%E/k1drive/move-from-konedrive`. Step 3 writes the mark into the old configuration
+directory before renaming it, so a cut after the rename still finds it; the end of step 9 removes
+it. Any other start of the daemon runs nothing: no script, no wait for the wallet. A folder whose
+file system is not there during the move keeps its old marks, and the daemon refuses it until
+`/usr/lib/k1drive/move-from-konedrive` is run by hand.
 
 | Cut off during | The next run |
 |---|---|
@@ -499,7 +514,7 @@ new item, and then deletes the old.
 | Places | finds the old file whole, or the new one |
 | a folder's marks | finds the root's old `root` mark, and walks the folder again |
 | a secret's store and deletion | finds both items: stores the same again, deletes the old |
-| the script, anywhere | the move unit failed: the daemon's next start runs it again |
+| the script, anywhere | the move unit failed, and the old configuration or the mark is there: the daemon's next start runs it again |
 
 ### 8.8 What a person sees
 
