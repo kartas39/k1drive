@@ -460,10 +460,14 @@ record.
 
 ### 8.2 The stop
 
-`ItemMount::stop` runs once: the write-operation thread stops, then the bridge; downloads and reads
-waiting for OneDrive are aborted with `EIO`; the FUSE connection is aborted so a program holding a
-file cannot block the unmount; the mount is taken off; and the write bits are removed from the
-folder on disk. A program that held a file gets an error ([F296](../limitations/F296.md)).
+`ItemMount::stop` runs once: the write-operation thread stops, then the bridge; downloads are
+aborted, and the requests waiting on the runtime are answered `EIO`; the FUSE connection is aborted,
+so that a program holding a file cannot keep the session, and the store with it, past the stop; the
+mount, which fuser leaves over the folder once its connection is gone, is taken off, found by the
+connection's device (`FuseConnection::take_off_dead_mount`, `fusermount3 -u -z`); the session is
+waited for; and the write bits are removed from the folder on disk. A program that held a file gets
+an error ([F296](../limitations/F296.md)). No start follows a Forget, a take-down whose store stays
+open, or a package's removal: the stop itself gives the folder back.
 
 The daemon's stop (`daemon/stop.rs`) cuts every request in flight at once ([sync.md](sync.md) §8.5),
 lets the store's writes under way finish, and then stops each folder's mount so. It waits for that
