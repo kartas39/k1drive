@@ -18,6 +18,11 @@ fn client(server: &MockServer) -> DriveClient {
     DriveClient::new(base, Arc::new(StaticToken::new("T")), &HttpClient::direct())
 }
 
+/// The `length` bytes from `offset` of a file whose content is `content`.
+fn part_of(content: Vec<u8>, offset: u64, length: u64) -> UploadPart {
+    UploadPart::new(Arc::new(bytes::Bytes::from(content)), offset, length).expect("a part of some bytes")
+}
+
 #[tokio::test]
 async fn a_new_file_is_one_session_and_its_put_goes_without_the_token() {
     let graph = MockServer::start().await;
@@ -39,13 +44,16 @@ async fn a_new_file_is_one_session_and_its_put_goes_without_the_token() {
     let target = UploadTarget::New { parent_id: "P!1", name: "a b#.txt" };
     let drive = client(&graph);
     let session = drive.create_upload_session(target, MAY_1).await.unwrap();
-    let ChunkOutcome::Done(item) = drive.upload_chunk(&session.url, 0, 5, b"hello".to_vec()).await.unwrap() else {
+    let FragmentOutcome::Done(item) = drive.send_fragment(&session.url, 5, &part_of(b"hello".to_vec(), 0, 5)).await.unwrap() else {
         panic!("one fragment is the whole file")
     };
     assert_eq!(item.id, "N");
     let sent = up.received_requests().await.unwrap();
     assert_eq!(sent[0].body, b"hello");
     assert!(sent[0].headers.get("authorization").is_none(), "the upload URL never gets the token");
+    let lengths: Vec<_> = sent[0].headers.get_all("content-length").iter().collect();
+    assert_eq!(lengths, ["5"], "a streamed body says its length");
+    assert!(sent[0].headers.get("transfer-encoding").is_none(), "and is not chunked");
 }
 
 #[tokio::test]
@@ -102,13 +110,16 @@ async fn a_big_file_goes_in_fragments_and_the_last_answers_the_item() {
         .mount(&up).await;
     let drive = client(&up);
     let url = format!("{}/up/s3", up.uri());
-    let first = drive.upload_chunk(&url, 0, total, vec![1; FRAGMENT_UNIT as usize]).await.unwrap();
-    assert_eq!(first, ChunkOutcome::More(SessionProgress { next: FRAGMENT_UNIT, expires: Some(MAY_1 + 86_400) }));
-    let ChunkOutcome::Done(item) = drive.upload_chunk(&url, FRAGMENT_UNIT, total, vec![2; 10]).await.unwrap() else {
+    let content: Vec<u8> = [vec![1; FRAGMENT_UNIT as usize], vec![2; 10]].concat();
+    let first = drive.send_fragment(&url, total, &part_of(content.clone(), 0, FRAGMENT_UNIT)).await.unwrap();
+    assert_eq!(first, FragmentOutcome::More(SessionProgress { next: FRAGMENT_UNIT, expires: Some(MAY_1 + 86_400) }));
+    let FragmentOutcome::Done(item) = drive.send_fragment(&url, total, &part_of(content.clone(), FRAGMENT_UNIT, 10)).await.unwrap() else {
         panic!("the last fragment answers the item")
     };
     assert_eq!(item.size, Some(total));
-    let misaligned = drive.upload_chunk(&url, 0, total, vec![0; 1000]).await.unwrap_err();
+    let sent = up.received_requests().await.unwrap();
+    assert_eq!((sent[0].body.as_slice(), sent[1].body.as_slice()), (&content[..FRAGMENT_UNIT as usize], &content[FRAGMENT_UNIT as usize..]));
+    let misaligned = drive.send_fragment(&url, total, &part_of(content, 0, 1000)).await.unwrap_err();
     assert!(matches!(misaligned, WriteError::Failed(_)), "{misaligned:?}");
     assert_eq!(up.received_requests().await.unwrap().len(), 2, "a misaligned fragment is never sent");
 }
@@ -128,8 +139,8 @@ async fn an_interrupted_upload_resumes_from_the_next_expected_range() {
     let url = format!("{}/up/s4", up.uri());
     let resumed = SessionProgress { next: 655_360, expires: Some(MAY_1 + 86_400) };
     assert_eq!(drive.upload_status(&url).await.unwrap(), resumed);
-    let again = drive.upload_chunk(&url, 0, 1_000_000, vec![0; FRAGMENT_UNIT as usize]).await.unwrap();
-    assert_eq!(again, ChunkOutcome::More(resumed));
+    let again = drive.send_fragment(&url, 1_000_000, &part_of(vec![0; 1_000_000], 0, FRAGMENT_UNIT)).await.unwrap();
+    assert_eq!(again, FragmentOutcome::More(resumed));
 }
 
 #[tokio::test]
@@ -139,44 +150,25 @@ async fn an_ended_session_is_session_gone_and_cancelling_it_is_done() {
     Mock::given(method("DELETE")).and(path("/up/s5")).respond_with(ResponseTemplate::new(404)).mount(&up).await;
     let drive = client(&up);
     let url = format!("{}/up/s5", up.uri());
-    let err = drive.upload_chunk(&url, 0, 10, vec![0; 10]).await.unwrap_err();
+    let err = drive.send_fragment(&url, 10, &part_of(vec![0; 10], 0, 10)).await.unwrap_err();
     assert!(matches!(err, WriteError::SessionGone), "{err:?}");
     drive.cancel_upload(&url).await.unwrap();
 }
 
-/// A fragment refused `429` goes again to the same session once
-/// the session says it still expects it; refused every time, the refusal
-/// comes back after the policy's attempts and the session is left open.
+/// A fragment is sent once: refused for now (`429`, `503`) it is that refusal, with no answer
+/// it is `Transient`; neither asks the session anything nor cancels it, which the caller keeps.
 #[tokio::test]
-async fn a_throttled_fragment_goes_again_to_the_same_session() {
-    let up = MockServer::start().await;
-    Mock::given(method("PUT")).and(path("/up/s6"))
-        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "1"))
-        .up_to_n_times(1)
-        .mount(&up).await;
-    Mock::given(method("PUT")).and(path("/up/s6"))
-        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id": "T", "size": 5})))
-        .mount(&up).await;
-    Mock::given(method("GET")).and(path("/up/s6"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"nextExpectedRanges": ["0-"]})))
-        .mount(&up).await;
-    let drive = client(&up).with_retry(RetryPolicy { attempts: 3, default_wait: Duration::from_millis(5), max_wait: Duration::from_millis(20) });
-    let url = format!("{}/up/s6", up.uri());
-    let ChunkOutcome::Done(item) = drive.upload_chunk(&url, 0, 5, b"hello".to_vec()).await.unwrap() else {
-        panic!("the fragment went in the second time")
-    };
-    assert_eq!(item.id, "T");
-    let sent: Vec<String> = up.received_requests().await.unwrap().iter().map(|r| r.method.to_string()).collect();
-    assert_eq!(sent, ["PUT", "GET", "PUT"], "asked where the session stands, then sent again");
-
-    let refusing = MockServer::start().await;
-    Mock::given(method("PUT")).respond_with(ResponseTemplate::new(503)).mount(&refusing).await;
-    Mock::given(method("GET"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"nextExpectedRanges": ["0-"]})))
-        .mount(&refusing).await;
-    let drive = client(&refusing).with_retry(RetryPolicy { attempts: 2, default_wait: Duration::from_millis(5), max_wait: Duration::from_millis(20) });
-    let err = drive.upload_chunk(&format!("{}/up/s7", refusing.uri()), 0, 5, b"hello".to_vec()).await.unwrap_err();
-    assert!(matches!(err, WriteError::Throttled { .. }), "{err:?}");
-    let methods: Vec<String> = refusing.received_requests().await.unwrap().iter().map(|r| r.method.to_string()).collect();
-    assert_eq!(methods, ["PUT", "GET", "PUT"], "two sends in all, and no cancel");
+async fn a_fragment_refused_for_now_is_sent_once_and_its_session_left_open() {
+    for status in [429, 503] {
+        let up = MockServer::start().await;
+        Mock::given(method("PUT")).and(path("/up/s6")).respond_with(ResponseTemplate::new(status).insert_header("Retry-After", "1")).mount(&up).await;
+        let drive = client(&up).with_retry(RetryPolicy { attempts: 3, default_wait: Duration::from_millis(5), max_wait: Duration::from_millis(20) });
+        let err = drive.send_fragment(&format!("{}/up/s6", up.uri()), 5, &part_of(b"hello".to_vec(), 0, 5)).await.unwrap_err();
+        assert!(matches!(err, WriteError::Throttled { .. }), "{status}: {err:?}");
+        let methods: Vec<String> = up.received_requests().await.unwrap().iter().map(|r| r.method.to_string()).collect();
+        assert_eq!(methods, ["PUT"], "{status}: one send, no status read, no cancel");
+    }
+    let drive = DriveClient::new(Url::parse("http://127.0.0.1:9/").unwrap(), Arc::new(StaticToken::new("T")), &HttpClient::direct());
+    let lost = drive.send_fragment(&super::super::tests::dropping_url().await, 5, &part_of(b"hello".to_vec(), 0, 5)).await.unwrap_err();
+    assert!(matches!(lost, WriteError::Transient(_)), "{lost:?}");
 }

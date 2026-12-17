@@ -104,9 +104,9 @@ pub struct UploadSession {
     pub address: String,
     /// When the service ends the session by itself, Unix seconds, where it said.
     pub expires_at: Option<i64>,
-    /// The size of the content the session sends, where the caller knows it: Google Drive's
-    /// question of where a session stands names it.
-    pub size: Option<u64>,
+    /// The size of the content the session sends: Google Drive's question of where a session
+    /// stands names it.
+    pub size: u64,
 }
 
 impl std::fmt::Debug for UploadSession {

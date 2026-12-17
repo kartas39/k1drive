@@ -197,10 +197,11 @@ async fn an_upload_goes_by_parts_and_says_where_the_session_stands() {
     let target = UploadTarget::NewFile { parent: id("R"), name: "a.bin".into(), requested_id: None };
     let opened = drive.open_upload(&target, size, 0).await.unwrap();
     assert_eq!(opened.address, session);
-    let first = drive.send_upload_part(&target, &opened, 0, size, Bytes::from(vec![7; unit as usize])).await.unwrap();
+    let content: Arc<dyn k1drive_cloud::UploadContent> = Arc::new(bytes::Bytes::from([vec![7; unit as usize], b"c".to_vec()].concat()));
+    let first = drive.send_upload_part(&target, &opened, &UploadPart::new(Arc::clone(&content), 0, unit).unwrap()).await.unwrap();
     assert_eq!(first, UploadPartAnswer::More(UploadProgress { next_offset: unit, expires_at: Some(4_070_995_200) }));
     assert_eq!(drive.read_upload_progress(&opened).await.unwrap(), UploadPartAnswer::More(UploadProgress { next_offset: unit, expires_at: None }));
-    let UploadPartAnswer::Done(state) = drive.send_upload_part(&target, &opened, unit, size, Bytes::from_static(b"c")).await.unwrap() else { panic!("not done") };
+    let UploadPartAnswer::Done(state) = drive.send_upload_part(&target, &opened, &UploadPart::new(content, unit, 1).unwrap()).await.unwrap() else { panic!("not done") };
     assert_eq!(state.item.item_id, id("A"));
 }
 

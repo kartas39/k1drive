@@ -20,7 +20,7 @@ use url::Url;
 
 use super::guard::{GoogleGuard, FOLDER};
 use super::sign_in::{self, AppRegistration};
-use crate::checks::{show, Outcome};
+use crate::checks::{part_of, show, Outcome};
 use crate::harness::Api;
 use Outcome::{Fail, Manual, Pass};
 
@@ -181,14 +181,14 @@ impl Run {
 
     async fn upload_in_parts(&self) -> Outcome {
         const UNIT: usize = 256 * 1024;
-        let bytes: Vec<u8> = (0..UNIT + 1000).map(|n| (n % 251) as u8).collect();
+        let bytes: Bytes = (0..UNIT + 1000).map(|n| (n % 251) as u8).collect();
         let size = bytes.len() as u64;
         let target = UploadTarget::NewFile { parent: id(&self.folder), name: "parts.bin".into(), requested_id: None };
         let session = step!("opening a session", self.drive.open_upload(&target, size, T0 + 6).await);
-        let first = step!("the first part", self.drive.send_upload_part(&target, &session, 0, size, Bytes::copy_from_slice(&bytes[..UNIT])).await);
+        let first = step!("the first part", self.drive.send_upload_part(&target, &session, &part_of(&bytes, 0, UNIT as u64)).await);
         let UploadPartAnswer::More(progress) = first else { return Fail("the first part made the file".into()) };
         let UploadPartAnswer::More(asked) = step!("the session's progress", self.drive.read_upload_progress(&session).await) else { return Fail("the session answered a file before its last part".into()) };
-        let last = step!("the last part", self.drive.send_upload_part(&target, &session, UNIT as u64, size, Bytes::copy_from_slice(&bytes[UNIT..])).await);
+        let last = step!("the last part", self.drive.send_upload_part(&target, &session, &part_of(&bytes, UNIT as u64, size)).await);
         let UploadPartAnswer::Done(made) = last else { return Fail("the last part did not make the file".into()) };
         let hash = made.content.as_ref().and_then(|content| content.hash.clone());
         // A lost answer of the last part is read from the session.
@@ -275,7 +275,7 @@ impl Run {
     async fn binary_extras(&self) -> Outcome {
         let target = UploadTarget::NewFile { parent: id(&self.folder), name: "pixel.png".into(), requested_id: None };
         let session = step!("opening a session", self.drive.open_upload(&target, PNG.len() as u64, T0 + 12).await);
-        let sent = step!("sending the PNG", self.drive.send_upload_part(&target, &session, 0, PNG.len() as u64, Bytes::from_static(PNG)).await);
+        let sent = step!("sending the PNG", self.drive.send_upload_part(&target, &session, &part_of(&Bytes::from_static(PNG), 0, PNG.len() as u64)).await);
         let UploadPartAnswer::Done(made) = sent else { return Fail("the one part did not make the file".into()) };
         let (_, raw) = step!("reading its extras", self.raw(made.item.item_id.as_str(), "sha256Checksum,thumbnailLink,hasThumbnail").await);
         Manual(format!("sha256Checksum {}; thumbnailLink {} (hasThumbnail {}; a thumbnail may come later)", raw["sha256Checksum"], raw["thumbnailLink"], raw["hasThumbnail"]))

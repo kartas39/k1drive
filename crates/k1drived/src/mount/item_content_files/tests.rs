@@ -68,8 +68,8 @@ fn the_content_is_opened_at_the_path_of_the_local_version() {
     let opened = open_to_send(&fixture, &content_files, &ItemVersions::of(&made)).expect("the local content is opened");
 
     assert_eq!(opened.size(), 10);
-    assert_eq!(opened.read_fragment(0, 10).expect("the whole content"), b"the report");
-    assert_eq!(opened.read_fragment(4, 6).expect("a fragment"), b"report");
+    assert_eq!(opened.read_part(0, 10).expect("the whole content"), b"the report");
+    assert_eq!(opened.read_part(4, 6).expect("a part"), b"report");
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn a_file_renamed_twice_between_the_row_and_the_open_is_still_the_rows_file() {
         let mut opened_count = 0;
         while is_exchanging.load(Ordering::SeqCst) || opened_count == 0 {
             let opened = open_to_send(&fixture, &content_files, &planned).expect("the first file is opened, wherever it is");
-            assert_eq!(opened.read_fragment(0, 14).expect("its content"), b"the first file", "the file opened is the row's, never the other item's");
+            assert_eq!(opened.read_part(0, 14).expect("its content"), b"the first file", "the file opened is the row's, never the other item's");
             opened_count += 1;
         }
     });
@@ -174,7 +174,7 @@ fn a_file_a_program_holds_open_for_writing_is_not_opened() {
 }
 
 #[test]
-fn a_fragment_read_after_the_file_changed_says_so() {
+fn a_part_read_after_the_file_changed_says_so() {
     let fixture = ItemFixture::new();
     let made = fixture.make_own_file("report.txt", b"the report");
     let content_files = make_content_files(&fixture);
@@ -183,12 +183,37 @@ fn a_fragment_read_after_the_file_changed_says_so() {
     fs::write(fixture.disk_path("report.txt"), b"THE REPORT").expect("the file is written by hand");
     fixture.set_disk_mtime("report.txt", START_TIME + 60);
 
-    assert_eq!(opened.read_fragment(0, 10).err(), Some(StepTrouble::Obstacle(StepObstacle::ContentChanged)), "the same size at another time");
+    assert_eq!(opened.read_part(0, 10).err(), Some(ContentNotRead::Changed), "the same size at another time");
     assert_eq!(opened.hash(Box::new(QuickXor::new())).err(), Some(StepTrouble::Obstacle(StepObstacle::ContentChanged)));
+    assert_eq!(opened.check_content().err(), Some(StepTrouble::Obstacle(StepObstacle::ContentChanged)));
 
     fs::write(fixture.disk_path("report.txt"), b"short").expect("the file is written by hand");
     fixture.set_disk_mtime("report.txt", START_TIME);
-    assert_eq!(opened.read_fragment(0, 10).err(), Some(StepTrouble::Obstacle(StepObstacle::ContentChanged)), "shorter than its content");
+    assert_eq!(opened.read_part(0, 10).err(), Some(ContentNotRead::Changed), "shorter than its content");
+}
+
+/// The file `report.txt`, made here and opened to send.
+fn open_report(fixture: &ItemFixture) -> LocalContentFile {
+    let made = fixture.make_own_file("report.txt", b"the report");
+    open_to_send(fixture, &make_content_files(fixture), &ItemVersions::of(&made)).expect("the local content is opened")
+}
+
+#[test]
+fn a_part_not_read_for_a_change_is_the_changed_content() {
+    let fixture = ItemFixture::new();
+    assert_eq!(open_report(&fixture).to_trouble(ContentNotRead::Changed), StepTrouble::Obstacle(StepObstacle::ContentChanged));
+}
+
+#[test]
+fn a_part_not_read_for_a_failed_read_is_the_disks_failure_at_the_files_path() {
+    let fixture = ItemFixture::new();
+    assert_eq!(open_report(&fixture).to_trouble(ContentNotRead::Failed { errno: libc::EIO }), StepTrouble::Failure(StepFailure::Disk { errno: libc::EIO, path: PathBuf::from("report.txt") }));
+}
+
+#[test]
+fn a_part_not_read_for_a_read_that_ended_is_the_stores_failure() {
+    let fixture = ItemFixture::new();
+    assert!(matches!(open_report(&fixture).to_trouble(ContentNotRead::Ended), StepTrouble::Failure(StepFailure::Store { .. })));
 }
 
 #[test]
@@ -201,6 +226,9 @@ fn the_hash_of_the_content_is_the_quickxorhash_of_its_bytes() {
     let opened = open_to_send(&fixture, &content_files, &ItemVersions::of(&made)).expect("the local content is opened");
 
     assert_eq!(opened.hash(Box::new(QuickXor::new())).expect("the hash").as_str(), qx(&content));
+    let split = HASHED_AT_ONCE as u64 + 17;
+    let first = opened.hash_range(Box::new(QuickXor::new()), 0, split).expect("the bytes before");
+    assert_eq!(opened.hash_range(first, split, content.len() as u64).expect("the rest").finish().as_str(), qx(&content), "hashed in two ranges, the same hash");
 
     let empty = fixture.make_own_file("empty.bin", b"");
     let opened = open_to_send(&fixture, &content_files, &ItemVersions::of(&empty)).expect("an empty content is opened");

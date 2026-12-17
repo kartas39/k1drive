@@ -28,7 +28,7 @@ pub use error::{Detail, DriveError, Status};
 pub use item::DriveItem;
 pub use revisions::FileRevision;
 pub use send::RetryPolicy;
-pub use upload::{ChunkOutcome, SessionProgress, UploadSession, UploadTarget, CHUNK_SIZE, FRAGMENT_UNIT};
+pub use upload::{FragmentOutcome, SessionProgress, UploadSession, UploadTarget, FRAGMENT_SIZE, FRAGMENT_UNIT};
 pub use write::{ItemChange, WriteError};
 
 use error::{classify, graph_error, Kind};

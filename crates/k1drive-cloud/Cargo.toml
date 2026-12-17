@@ -6,13 +6,15 @@ license.workspace = true
 publish = false
 
 [features]
-# Test-only: `TransferPool::starting_at`, `try_acquire` and `large_held`. The daemon's tests
-# turn it on; never enable it in a build that ships.
+# Test-only: `TransferPool::starting_at`, `try_acquire` and `large_held`; the counting allocator
+# and the upload sink of the services' tests of what a part holds. The daemon's and the services'
+# tests turn it on; never enable it in a build that ships.
 testing = []
 
 [dependencies]
 async-trait.workspace = true
 bytes.workspace = true
+futures-util.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
@@ -20,7 +22,6 @@ tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-futures-util.workspace = true
 # Tests only: the paused clock of the transfer pool's tests.
 tokio = { workspace = true, features = ["test-util"] }
 

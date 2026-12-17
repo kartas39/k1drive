@@ -38,15 +38,14 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use bytes::Bytes;
 use k1drive_cloud::{
     ByteRange, ByteRanges, CaseOnlyRename, ChangeCursor, ChangeFeedFrom, ChangePage, ChangePageEnd, CloudCapabilities, CloudDrive, CloudError, CloudIdentity, CloudItemId, CloudItemState, ContentHasher,
     ContentRead, ContentTag, DriveId, FileRevision, HashKind, ItemMove, NameFold, NameRefusal, NameRule, PushChannel, PushChannelOffer, Quota, QuotaState, RevisionId, Thumbnail, ThumbnailSize,
-    UnfinishedUpload, UploadPartAnswer, UploadProgress, UploadSession, UploadTarget, WriteKind, WritePrecondition,
+    UnfinishedUpload, UploadPart, UploadPartAnswer, UploadProgress, UploadSession, UploadTarget, WriteKind, WritePrecondition,
 };
 use url::Url;
 
-use crate::drive::{self, ChunkOutcome, DeltaFrom, DeltaNext, DriveClient, DriveError, DriveItem, ItemChange, Status, CHUNK_SIZE};
+use crate::drive::{self, DeltaFrom, DeltaNext, DriveClient, DriveError, DriveItem, FragmentOutcome, ItemChange, Status, FRAGMENT_SIZE};
 use crate::quickxor::QuickXor;
 use answer_error::{read_error, write_error};
 use item_state::{to_change, to_item_state};
@@ -61,7 +60,7 @@ static CAPABILITIES: CloudCapabilities = CloudCapabilities {
     push_channel: PushChannelOffer::Offered,
     byte_ranges: ByteRanges::Served,
     case_only_rename: CaseOnlyRename::Direct,
-    upload_part_size: CHUNK_SIZE,
+    upload_part_size: FRAGMENT_SIZE,
 };
 
 /// How long a download address is used before a new one is asked for. Graph's last about an
@@ -265,15 +264,15 @@ impl CloudDrive for OneDrive {
     async fn open_upload(&self, target: &UploadTarget, size: u64, mtime: i64) -> Result<UploadSession, CloudError> {
         let guard = guard_of(target);
         let opened = self.client.create_upload_session(to_graph_target(target, &guard), mtime).await.map_err(write_error)?;
-        Ok(UploadSession { address: opened.url, expires_at: opened.expires, size: Some(size) })
+        Ok(UploadSession { address: opened.url, expires_at: opened.expires, size })
     }
 
     /// The session holds the target's precondition by itself: OneDrive refuses the last part into
     /// an item whose content changed since the session opened (`docs/design/writes.md` §4.3).
-    async fn send_upload_part(&self, _target: &UploadTarget, session: &UploadSession, offset: u64, size: u64, part: Bytes) -> Result<UploadPartAnswer, CloudError> {
-        match self.client.upload_chunk(&session.address, offset, size, part.to_vec()).await.map_err(write_error)? {
-            ChunkOutcome::More(progress) => Ok(UploadPartAnswer::More(UploadProgress { next_offset: progress.next, expires_at: progress.expires })),
-            ChunkOutcome::Done(answer) => Ok(UploadPartAnswer::Done(Box::new(self.written_state(&answer).await?))),
+    async fn send_upload_part(&self, _target: &UploadTarget, session: &UploadSession, part: &UploadPart) -> Result<UploadPartAnswer, CloudError> {
+        match self.client.send_fragment(&session.address, session.size, part).await.map_err(write_error)? {
+            FragmentOutcome::More(progress) => Ok(UploadPartAnswer::More(UploadProgress { next_offset: progress.next, expires_at: progress.expires })),
+            FragmentOutcome::Done(answer) => Ok(UploadPartAnswer::Done(Box::new(self.written_state(&answer).await?))),
         }
     }
 
@@ -284,8 +283,8 @@ impl CloudDrive for OneDrive {
         Ok(UploadPartAnswer::More(UploadProgress { next_offset: progress.next, expires_at: progress.expires }))
     }
 
-    async fn cancel_upload(&self, session: &UploadSession) -> Result<(), CloudError> {
-        self.client.cancel_upload(&session.address).await.map_err(write_error)
+    async fn cancel_upload(&self, address: &str) -> Result<(), CloudError> {
+        self.client.cancel_upload(address).await.map_err(write_error)
     }
 
     async fn move_item(&self, item: &CloudItemId, to: &ItemMove, precondition: &WritePrecondition) -> Result<CloudItemState, CloudError> {
