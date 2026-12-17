@@ -21,9 +21,8 @@
 //! - [`reachability`]: whether the service answers the account's requests.
 //! - [`timestamps`]: the times an answer carries, as text.
 //!
-//! What only tests need (a pool that starts at a given size; `counting_allocator` and
-//! `upload_sink`, with which a service's test measures what a part holds while it is sent) is
-//! built with the feature `testing`, and in this crate's own tests.
+//! What only tests need (a pool that starts at a given size) is built with the feature
+//! `testing`, and in this crate's own tests.
 
 pub mod change_feed;
 pub mod cloud_capabilities;
@@ -40,11 +39,6 @@ pub mod reachability;
 pub mod timestamps;
 pub mod transfer_pool;
 pub mod upload_part;
-
-#[cfg(feature = "testing")]
-pub mod counting_allocator;
-#[cfg(feature = "testing")]
-pub mod upload_sink;
 
 pub use change_feed::{ChangeCursor, ChangeFeedFrom, ChangePage, ChangePageEnd, CloudChange};
 pub use cloud_capabilities::{ByteRanges, CaseOnlyRename, CloudCapabilities, HashKind, NameFold, NameRule, PushChannelOffer, UnfinishedUpload};

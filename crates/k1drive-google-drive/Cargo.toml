@@ -23,8 +23,6 @@ tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-# Tests only: the counting allocator and the upload sink of the test of what a part holds.
-k1drive-cloud = { path = "../k1drive-cloud", features = ["testing"] }
 # Tests only: the paused clock of the throttling tests.
 tokio = { workspace = true, features = ["test-util"] }
 wiremock.workspace = true

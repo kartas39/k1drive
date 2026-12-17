@@ -26,8 +26,6 @@ url.workspace = true
 [dev-dependencies]
 # Tests only: an answer made in memory, whose body stops coming.
 http.workspace = true
-# Tests only: the counting allocator and the upload sink of the test of what a part holds.
-k1drive-cloud = { path = "../k1drive-cloud", features = ["testing"] }
 # Tests only: a direct client, and the small proxies the socket's test goes through.
 k1drive-proxy = { path = "../k1drive-proxy", features = ["testing"] }
 # Tests only: the paused clock of the socket's tests.
