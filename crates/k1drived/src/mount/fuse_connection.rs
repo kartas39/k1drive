@@ -37,10 +37,10 @@ pub(super) enum DeadMount {
     StillListed { said: String },
 }
 
-/// The kernel's table of this process's mounts, with each mount's device; empty when it
-/// cannot be read.
-fn read_mountinfo() -> String {
-    fs::read_to_string("/proc/self/mountinfo").unwrap_or_default()
+/// The kernel's table of this process's mounts, with each mount's device, as bytes: a path in
+/// it is written as it is on disk, not always UTF-8. Empty when it cannot be read.
+fn read_mountinfo() -> Vec<u8> {
+    fs::read("/proc/self/mountinfo").unwrap_or_default()
 }
 
 /// The connection of one mount: its number, which is the minor number of the device the
@@ -69,14 +69,14 @@ impl FuseConnection {
 
     /// Whether `mountinfo`, the kernel's table of mounts (`/proc/self/mountinfo`), lists a
     /// mount of this connection: one whose device, the third field, is `0:<number>`. Pure.
-    fn is_listed_in(&self, mountinfo: &str) -> bool {
+    fn is_listed_in(&self, mountinfo: &[u8]) -> bool {
         let device = format!("0:{}", self.number);
-        mountinfo.lines().any(|line| line.split(' ').nth(2) == Some(device.as_str()))
+        mountinfo.split(|&byte| byte == b'\n').any(|line| line.split(|&byte| byte == b' ').nth(2) == Some(device.as_bytes()))
     }
 
     /// What came of the take-off, by the table read after `fusermount3`, which said `said`.
     /// Pure.
-    fn decide_dead_mount(&self, mountinfo_after: &str, said: String) -> DeadMount {
+    fn decide_dead_mount(&self, mountinfo_after: &[u8], said: String) -> DeadMount {
         if self.is_listed_in(mountinfo_after) {
             DeadMount::StillListed { said }
         } else {
