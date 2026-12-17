@@ -18,7 +18,7 @@
 pub const MAPPED_FROM: usize = 128 * 1024;
 
 /// Sets glibc's threshold of mapped allocations to [`MAPPED_FROM`]: whether glibc took it.
-/// Called first by `main`, before the threads of the program allocate.
+/// Called first by `main`, before the runtime and its threads start.
 pub fn map_large_allocations() -> bool {
     // SAFETY: `mallopt` sets one parameter of glibc's allocator, under its own lock; it takes no pointer.
     unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, MAPPED_FROM as libc::c_int) == 1 }
