@@ -8,7 +8,7 @@
 //! **Answers for:** one function of `ItemKernelRequests` per request, and its answer
 //! turned into the kernel's reply; and the requests that file leaves here (init, statfs,
 //! access, interrupt, symlink, link, setxattr, removexattr, copy_file_range, lseek, ioctl,
-//! poll, fallocate). The kernel's numbers come in fuser's types and are the mount's own from
+//! poll, fallocate, statx, tmpfile). The kernel's numbers come in fuser's types and are the mount's own from
 //! the first line on: a node id is a local item id, a file handle an [`Fh`], the caller's id
 //! the id of its thread (by which the inotify bridge's own requests are told).
 //!
@@ -26,8 +26,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fuser::{
-    AccessFlags, BsdFileFlags, CopyFileRangeFlags, Errno, FileAttr, FileHandle, FileType, Filesystem, FopenFlags, Generation, INodeNo, InitFlags, IoctlFlags, KernelConfig, LockOwner, OpenFlags, PollEvents, PollFlags, PollNotifier, RenameFlags, ReplyAttr, ReplyCreate, ReplyData, ReplyDirectory, ReplyDirectoryPlus,
-    ReplyEmpty, ReplyEntry, ReplyIoctl, ReplyLseek, ReplyOpen, ReplyPoll, ReplyStatfs, ReplyWrite, ReplyXattr, Request, TimeOrNow, WriteFlags,
+    AccessFlags, BsdFileFlags, CopyFileRangeFlags, Errno, FileAttr, FileHandle, FileType, Filesystem, FopenFlags, Generation, INodeNo, InitFlags, IoctlFlags, KernelConfig, LockOwner, OpenFlags, Owner, PollEvents, PollFlags, PollNotifier, RenameFlags, ReplyAttr, ReplyCreate, ReplyData, ReplyDirectory,
+    ReplyDirectoryPlus, ReplyEmpty, ReplyEntry, ReplyIoctl, ReplyLseek, ReplyOpen, ReplyPoll, ReplyStatfs, ReplyStatx, ReplyWrite, ReplyXattr, Request, StatxMask, TimeOrNow, WriteFlags,
 };
 use k1drive_tree::{Item, ItemKind};
 use tokio::task::AbortHandle;
@@ -261,7 +261,9 @@ impl Filesystem for KernelRequests {
         let _span = self.span.enter();
         let _ = config.set_max_readahead(1 << 20);
         // The truncate to nothing comes with the open: a file that is not downloaded and is
-        // overwritten whole is never downloaded first.
+        // overwritten whole is never downloaded first. `FUSE_HANDLE_KILLPRIV_V2` is not taken:
+        // no mode here has a set-id bit (`item_attributes::to_shown_mode`), so the
+        // `kill_suid_gid` of open, create and setattr is always false, and ignored.
         let _ = config.add_capabilities(InitFlags::FUSE_DO_READDIRPLUS | InitFlags::FUSE_READDIRPLUS_AUTO | InitFlags::FUSE_PARALLEL_DIROPS | InitFlags::FUSE_ATOMIC_O_TRUNC);
         Ok(())
     }
@@ -282,12 +284,13 @@ impl Filesystem for KernelRequests {
         }
     }
 
-    fn interrupt(&self, _req: &Request, unique: fuser::RequestId) {
+    fn interrupt(&self, _req: &Request, unique: fuser::RequestId) -> Result<(), Errno> {
         let _span = self.span.enter();
         self.interruptible_reads.interrupt(unique.0);
+        Ok(())
     }
 
-    fn open(&self, _req: &Request, ino: INodeNo, flags: OpenFlags, reply: ReplyOpen) {
+    fn open(&self, _req: &Request, ino: INodeNo, flags: OpenFlags, _kill_suid_gid: bool, reply: ReplyOpen) {
         let _span = self.span.enter();
         let node = to_local_item_id(ino);
         // Opening to write is a change of the folder.
@@ -479,7 +482,7 @@ impl Filesystem for KernelRequests {
         }
     }
 
-    fn setattr(&self, req: &Request, ino: INodeNo, mode: Option<u32>, _uid: Option<u32>, _gid: Option<u32>, size: Option<u64>, _atime: Option<TimeOrNow>, mtime: Option<TimeOrNow>, _ctime: Option<SystemTime>, fh: Option<FileHandle>, _crtime: Option<SystemTime>, _chgtime: Option<SystemTime>, _bkuptime: Option<SystemTime>, _flags: Option<BsdFileFlags>, reply: ReplyAttr) {
+    fn setattr(&self, req: &Request, ino: INodeNo, mode: Option<u32>, _uid: Option<u32>, _gid: Option<u32>, size: Option<u64>, _atime: Option<TimeOrNow>, mtime: Option<TimeOrNow>, _ctime: Option<SystemTime>, fh: Option<FileHandle>, _crtime: Option<SystemTime>, _chgtime: Option<SystemTime>, _bkuptime: Option<SystemTime>, _flags: Option<BsdFileFlags>, _kill_suid_gid: bool, reply: ReplyAttr) {
         let _span = self.span.enter();
         let (node, fh) = (to_local_item_id(ino), fh.map(to_fh));
         match (size, mtime, mode) {
@@ -505,13 +508,13 @@ impl Filesystem for KernelRequests {
         }
     }
 
-    fn mkdir(&self, req: &Request, parent: INodeNo, name: &OsStr, _mode: u32, _umask: u32, reply: ReplyEntry) {
+    fn mkdir(&self, req: &Request, parent: INodeNo, name: &OsStr, _mode: u32, _umask: u32, _owner: Owner, reply: ReplyEntry) {
         let _span = self.span.enter();
         self.requests.queue_make(to_local_item_id(parent), name, MadeKind::Directory, false, req.pid(), reply_to_made_entry(reply))
     }
 
     /// Only a regular file is made: nothing else has a place in the cloud.
-    fn mknod(&self, req: &Request, parent: INodeNo, name: &OsStr, mode: u32, _umask: u32, _rdev: u32, reply: ReplyEntry) {
+    fn mknod(&self, req: &Request, parent: INodeNo, name: &OsStr, mode: u32, _umask: u32, _rdev: u32, _owner: Owner, reply: ReplyEntry) {
         let _span = self.span.enter();
         if mode & libc::S_IFMT != libc::S_IFREG {
             return reply.error(self.refuse_unsupported(Errno::EPERM));
@@ -519,13 +522,13 @@ impl Filesystem for KernelRequests {
         self.requests.queue_make(to_local_item_id(parent), name, MadeKind::File, has_executable_bit(mode), req.pid(), reply_to_made_entry(reply))
     }
 
-    fn create(&self, req: &Request, parent: INodeNo, name: &OsStr, mode: u32, _umask: u32, _flags: i32, reply: ReplyCreate) {
+    fn create(&self, req: &Request, parent: INodeNo, name: &OsStr, mode: u32, _umask: u32, _flags: i32, _kill_suid_gid: bool, _owner: Owner, reply: ReplyCreate) {
         let _span = self.span.enter();
         self.requests.queue_make(to_local_item_id(parent), name, MadeKind::FileOpenedForWriting, has_executable_bit(mode), req.pid(), reply_to_created(reply))
     }
 
     /// A symbolic link has nothing the cloud could hold: none is made.
-    fn symlink(&self, _req: &Request, _parent: INodeNo, _name: &OsStr, _target: &Path, reply: ReplyEntry) {
+    fn symlink(&self, _req: &Request, _parent: INodeNo, _name: &OsStr, _target: &Path, _owner: Owner, reply: ReplyEntry) {
         let _span = self.span.enter();
         reply.error(self.refuse_unsupported(Errno::EPERM));
     }
@@ -547,7 +550,7 @@ impl Filesystem for KernelRequests {
         self.requests.queue_remove(to_local_item_id(parent), name, ItemKind::Directory, req.pid(), reply_to_done(reply))
     }
 
-    fn rename(&self, _req: &Request, parent: INodeNo, name: &OsStr, newparent: INodeNo, newname: &OsStr, flags: RenameFlags, reply: ReplyEmpty) {
+    fn rename(&self, _req: &Request, parent: INodeNo, name: &OsStr, newparent: INodeNo, newname: &OsStr, flags: RenameFlags, _owner: Option<Owner>, reply: ReplyEmpty) {
         let _span = self.span.enter();
         self.requests.queue_rename(to_local_item_id(parent), name, to_local_item_id(newparent), newname, to_rename_mode(flags), reply_to_done(reply))
     }
@@ -581,6 +584,21 @@ impl Filesystem for KernelRequests {
     /// it of a file whose blocks are fewer than its size, as a file that is not downloaded).
     /// After `ENOSYS` the kernel asks no seek of this mount again.
     fn lseek(&self, _req: &Request, _ino: INodeNo, _fh: FileHandle, _offset: i64, _whence: i32, reply: ReplyLseek) {
+        let _span = self.span.enter();
+        reply.error(Errno::ENOSYS);
+    }
+
+    /// A file here has no time of its making: after `ENOSYS` the kernel answers every statx of
+    /// this mount from getattr by itself, as for a filesystem with no statx of its own, and
+    /// says the birth time is not known (`stat` asks it).
+    fn statx(&self, _req: &Request, _ino: INodeNo, _fh: Option<FileHandle>, _flags: u32, _mask: StatxMask, reply: ReplyStatx) {
+        let _span = self.span.enter();
+        reply.error(Errno::ENOSYS);
+    }
+
+    /// A file with no name has no place in the cloud: after `ENOSYS` the kernel answers every
+    /// open with `O_TMPFILE` of this mount `EOPNOTSUPP` by itself.
+    fn tmpfile(&self, _req: &Request, _parent: INodeNo, _mode: u32, _umask: u32, _flags: i32, _kill_suid_gid: bool, _owner: Owner, reply: ReplyCreate) {
         let _span = self.span.enter();
         reply.error(Errno::ENOSYS);
     }

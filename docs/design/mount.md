@@ -213,7 +213,8 @@ removed or saved over while open is answered from the handle's own file.
 | statfs | the backing filesystem's space; names up to 255 bytes |
 | access | `EROFS` for a write when read-only; allowed otherwise |
 | ioctl | `ENOTTY` |
-| poll, fallocate, copy_file_range, lseek | `ENOSYS`: the kernel does it itself |
+| poll, fallocate, copy_file_range, lseek, statx | `ENOSYS`: the kernel does it itself (statx from getattr, with no birth time) |
+| tmpfile (`O_TMPFILE`) | `ENOSYS`: the kernel answers `EOPNOTSUPP` |
 | symlink, link, special files | `EPERM` ([F300](../limitations/F300.md)) |
 | setxattr, removexattr | `ENOTSUP` ([F300](../limitations/F300.md)) |
 | rename with `RENAME_EXCHANGE` | `EINVAL` |
