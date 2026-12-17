@@ -202,13 +202,13 @@ function span_kept(file, number, line) {
             instrumented = 1
             return
         }
-        if (line ~ /^    pub(\([a-z]+\))? (async )?fn [a-z_][a-z_0-9]*(<[^>]*>)?\((&self|&mut self|self)[,:)]/ && !instrumented)
+        if (line ~ /^    pub(\([^)]*\))? (async )?fn [a-z_][a-z_0-9]*(<[^>]*>)?\((&self|&mut self|self)[,:)]/ && !instrumented)
             not_in_span(file, number, "a method of AccountService or SyncService outside the account span")
-        if (line ~ /^    pub(\([a-z]+\))? (async )?fn [a-z_][a-z_0-9]*(<[^>]*>)?\($/) {
+        if (line ~ /^    pub(\([^)]*\))? (async )?fn [a-z_][a-z_0-9]*(<[^>]*>)?\($/) {
             receiver_next = 1
             return
         }
-        if (line ~ /^    (pub(\([a-z]+\))? )?(async )?fn /)
+        if (line ~ /^    (pub(\([^)]*\))? )?(async )?fn /)
             instrumented = 0
         return
     }

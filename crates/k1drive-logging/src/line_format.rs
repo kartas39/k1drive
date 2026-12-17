@@ -2,8 +2,8 @@
 //! ours that logs:
 //!
 //! ```text
-//! <4>WARN [kartas39] k1drived::listing::live: the notification socket failed: … trying again
-//! 2026-12-16T21:12:28.571559Z WARN [kartas39] k1drived::listing::live: the notification socket failed: …
+//! <4>WARN [kartas39] k1drive_cloud::transfer_pool: transfer pool throttled: 8 -> 4
+//! 2026-12-16T21:12:28.571559Z WARN [kartas39] k1drive_cloud::transfer_pool: transfer pool throttled: 8 -> 4
 //! ```
 //!
 //! The level word, the account's label in brackets when the event is in an account's span
