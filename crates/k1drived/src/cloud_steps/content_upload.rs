@@ -90,7 +90,7 @@ use k1drive_tree::{
 use super::confirmed_item::{to_confirmed_item, to_precondition_of_answer, to_sent_name};
 use super::cloud_refusal::{decide_plain_refusal, decide_read_refusal, decide_refusal, RefusedRequest};
 use super::lost_answers::{FailedRead, LostAnswerFate, LostAnswers, SentRequest};
-use super::CloudAccess;
+use super::{fail_store, CloudAccess};
 use crate::mount::LocalContentFile;
 use crate::sync_parts::cloud_space::CloudSpace;
 use crate::sync_parts::running_steps::{RunningSteps, StepClass};
@@ -189,10 +189,6 @@ impl From<StepOutcome> for SendContentError {
     fn from(outcome: StepOutcome) -> Self {
         SendContentError::Outcome(outcome)
     }
-}
-
-fn fail_store(error: TreeError) -> StepOutcome {
-    StepOutcome::Failed(StepFailure::Store { detail: error.to_string() })
 }
 
 fn to_outcome(trouble: StepTrouble) -> StepOutcome {
@@ -611,7 +607,7 @@ impl ContentUpload {
         loop {
             self.running_steps.tell_progress(id, next, size);
             if let Some(outcome) = self.find_stop() {
-                tracing::info!("the upload of item {id} stops at {next} of {size} bytes; its session is kept");
+                tracing::debug!("the upload of item {id} stops at {next} of {size} bytes; its session is kept");
                 return Err(outcome.into());
             }
             if next >= size {

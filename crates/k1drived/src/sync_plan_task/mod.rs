@@ -1027,7 +1027,9 @@ impl SyncPlanTask {
         for (step, outcome) in &ended {
             tracing::debug!("a step ended: {} of item {}: {}", step_choice::find_step_name(step), step.local_item_id(), step_settlement::describe_outcome(outcome));
             match outcome {
-                StepOutcome::NotRun(obstacle @ (StepObstacle::ContentChanged | StepObstacle::BackingFileMissing | StepObstacle::PlaceHeldOnDisk { .. })) => {
+                // The file changed while it was sent: the plan sends it again.
+                StepOutcome::NotRun(StepObstacle::ContentChanged) => tracing::debug!("a step of item {} did not run: the file changed while it was sent", step.local_item_id()),
+                StepOutcome::NotRun(obstacle @ (StepObstacle::BackingFileMissing | StepObstacle::PlaceHeldOnDisk { .. })) => {
                     tracing::warn!("a step of item {} did not run: {obstacle:?}", step.local_item_id());
                 }
                 StepOutcome::Failed(failure) => tracing::warn!("a step of item {} failed: {failure:?}", step.local_item_id()),

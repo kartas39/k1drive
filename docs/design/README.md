@@ -231,13 +231,14 @@ log.
 | either, redirected to a file or a pipe; a container's process | that | the time, no colour |
 
 ```
-<4>WARN [kartas39] k1drived::listing::live: the notification socket failed: … trying again
-2026-12-16T21:12:28.571559Z WARN [kartas39] k1drived::listing::live: the notification socket failed: …
+<4>WARN [kartas39] k1drive_cloud::transfer_pool: transfer pool throttled: 8 -> 4
+2026-12-16T21:12:28.571559Z WARN [kartas39] k1drive_cloud::transfer_pool: transfer pool throttled: 8 -> 4
 ```
 
 - **Always**: the level word, the account's label in brackets on a line of the account's own
-  work, the target (the module path), the message, and the event's fields as ` name=value`. The level word is what shows an error in a log read without the journal's
-  priorities: a pasted report, `podman logs`, the window's service log.
+  work, the target (the module path), the message, and the event's fields as ` name=value`. The
+  level word is what shows an error in a log read without the journal's priorities: a pasted
+  report, `podman logs`, the window's service log.
 - **One line**: journald makes an entry of each line, so a newline is written as `⏎` and every
   other control character escaped. A backtrace stays one entry.
 - **On the journal's stream**: the line starts with its priority, `<3>` error, `<4>` warn, `<6>`
@@ -285,6 +286,19 @@ A line is in the span in one of three ways:
 
 `scripts/check-structure.sh` holds the first and the third, and that the second has no way
 around it (CONTRIBUTING.md, rule 9).
+
+**The levels.** A line's level says what a person does with it:
+
+- `error`: something went wrong and needs a person or a fix: a folder stops syncing, the
+  configuration cannot be used, a store, a disk or a task fails, an invariant does not hold, a
+  panic. An item the person removed meanwhile is not a failure: its step has nothing left to do.
+- `warn`: something unusual that the daemon handled itself: the cloud throttles, a request is
+  tried again, a fallback is taken, a value of `config.toml` is out of range and clamped.
+- `info`: what a person wants to read later: the start and the stop, an account added or
+  removed, a folder mounted, a sync begun and ended, a pause, a mode switched, the machine
+  metered, a connection the service ended and that opens again.
+- `debug`: what follows one request or one item in its normal course: each range read, a step
+  put off because its file changed, a step of an item that is gone, each upload's stop.
 
 ## Read next
 

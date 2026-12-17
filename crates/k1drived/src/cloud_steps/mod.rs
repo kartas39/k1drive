@@ -75,6 +75,12 @@
 //! by the plan's task from the answer (`sync_plan_task::step_settlement`), not
 //! here: one place counts tries.
 //!
+//! **An item removed meanwhile.** A write of the store refused because the item, or the
+//! directory it is sent into, has no row any more (`RowRefusalReason::ItemGone`,
+//! `NoDirectory`: the person removed it while the step ran) is no failure: the step ends
+//! `StepOutcome::RowsChanged(CycleWanted)`, and a listing cycle brings whatever it sent
+//! before ([`fail_store`]).
+//!
 //! Each function names the call of `CloudDrive` it sends its request with.
 //!
 //! **Tested without the rest**, over the fixture (`mount::item_fixture`: its store, its
@@ -103,6 +109,7 @@
 // test: a_move_to_where_the_rows_say_cloud_has_the_item_sends_nothing
 // test: a_step_that_names_an_item_of_another_drive_sends_nothing
 // test: a_directorys_removal_is_not_sent_once_the_rows_say_cloud_has_more_in_it
+// test: a_write_refused_for_an_item_removed_meanwhile_ends_the_step_as_rows_changed
 // A `CloudError::ItemChanged` is answered `ItemChanged` and waits for a listing to write the
 // item's tags (`SendContent`, `SendMove`, `SendFileRemoval`). That is enough where a change the
 // item's tag alone says is listed too; which tag a write is checked against is the service's
@@ -115,7 +122,7 @@ use std::sync::Arc;
 
 use k1drive_cloud::transfer_pool::{Class, TransferPool};
 use k1drive_cloud::{CloudDrive, CloudError, CloudItemId, ItemMove, WriteKind, WritePrecondition};
-use k1drive_tree::{ActivityKind, ConfirmedItem, ItemPlace, ItemVersions, LocalItemId, CloudItemReference, CloudStep, RecordedRequest, RequestRecord, StepCommitOutcome, Store, TemporaryName, TreeError, TreeStore};
+use k1drive_tree::{ActivityKind, ConfirmedItem, ItemPlace, ItemVersions, LocalItemId, CloudItemReference, CloudStep, RecordedRequest, RequestRecord, RowRefusal, RowRefusalReason, StepCommitOutcome, Store, TemporaryName, TreeError, TreeStore};
 
 use crate::mount::{ItemContentFiles, LocalContentFile};
 use crate::sync_parts::cloud_space::CloudSpace;
@@ -177,8 +184,14 @@ struct CommittedStep {
 /// to commit (none for a removal that went through), or the step's outcome.
 type RequestAnswer = Result<Option<ConfirmedItem>, StepOutcome>;
 
+/// What an error of the store leaves a step towards the cloud: the rows changed, for a
+/// write refused because the item or the directory it is sent into has no row any more;
+/// `StepFailure::Store` otherwise.
 fn fail_store(error: TreeError) -> StepOutcome {
-    StepOutcome::Failed(StepFailure::Store { detail: error.to_string() })
+    match error {
+        TreeError::Refused(RowRefusal { reason: RowRefusalReason::ItemGone | RowRefusalReason::NoDirectory, .. }) => StepOutcome::RowsChanged(RowsChangedFollowUp::CycleWanted),
+        error => StepOutcome::Failed(StepFailure::Store { detail: error.to_string() }),
+    }
 }
 
 fn to_outcome(trouble: StepTrouble) -> StepOutcome {
