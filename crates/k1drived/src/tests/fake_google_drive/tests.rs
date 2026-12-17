@@ -119,11 +119,11 @@ async fn an_upload_session_makes_its_file_at_the_last_part_and_answers_a_status_
     let first = drive.send_upload_part(&target, &session, 0, 6, Bytes::from_static(b"abc")).await.unwrap();
     assert!(matches!(first, UploadPartAnswer::More(progress) if progress.next_offset == 3));
     assert_eq!(fake.with(|drive| drive.paths()), Vec::<String>::new(), "no file before the last part");
-    assert_eq!(drive.read_upload_progress(&session).await.unwrap().next_offset, 3);
+    assert!(matches!(drive.read_upload_progress(&session).await.unwrap(), UploadPartAnswer::More(progress) if progress.next_offset == 3));
 
     let UploadPartAnswer::Done(made) = drive.send_upload_part(&target, &session, 3, 6, Bytes::from_static(b"def")).await.unwrap() else { panic!("the last part makes the file") };
     assert_eq!((made.name.as_str(), made.content.as_ref().map(|content| content.mtime)), ("big.bin", Some(1_700_000_600)));
-    assert_eq!(drive.read_upload_progress(&session).await.unwrap().next_offset, 6, "a lost answer of the last part is read from the session");
+    assert_eq!(drive.read_upload_progress(&session).await.unwrap(), UploadPartAnswer::Done(made.clone()), "a lost answer of the last part is read from the session");
     assert_eq!(content_of(drive.as_ref(), &made.item.item_id, ByteRange::WHOLE).await, b"abcdef");
 
     fake.with(|drive| drive.expire_sessions());

@@ -208,7 +208,9 @@ so the hash sent is that of the bytes here. A file changed meanwhile ends the se
 **A fragment refused for now** (`429`, `503`, a dropped connection) is retried on the same session
 (`DriveClient::upload_chunk`). **A session that ended** (`404`, `410`, `401`, `403` from its URL)
 is forgotten. If OneDrive has the content by its hash, the upload is committed; otherwise the next
-try opens a new session.
+try opens a new session. **A session whose last fragment went in**, its answer lost, is gone in
+OneDrive and followed so; Google Drive's answers the file it made when asked where it stands, and
+that answer is taken as the last fragment's (`go_on_with_session`), checked as below.
 
 OneDrive refuses the last fragment into an item whose content changed since the session opened, and
 accepts it after a rename. So the upload does not read the remote item before its last fragment:

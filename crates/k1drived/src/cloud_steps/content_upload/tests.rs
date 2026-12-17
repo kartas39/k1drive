@@ -2,6 +2,8 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
+use k1drive_google_drive::md5_hasher::Md5Hasher;
+use k1drive_google_drive::GoogleDrive;
 use k1drive_onedrive::drive::FRAGMENT_UNIT;
 use k1drive_cloud::transfer_pool::Class;
 use k1drive_tree::{ContentVersion, ItemMemory, ItemPlace, ItemVersions, LocalItemId, CloudStep, UploadSession, UploadSessionAddress};
@@ -10,6 +12,7 @@ use wiremock::ResponseTemplate;
 
 use super::*;
 use crate::mount::item_fixture::ItemFixture;
+use crate::fake_google_drive::FakeGoogleDrive;
 use crate::cloud_steps::tests::StepsFolder;
 use crate::sync_parts::step_outcome::{RowsChangedFollowUp, StepObstacle, StepOutcome, StepRefusal};
 
@@ -272,6 +275,34 @@ async fn a_session_found_gone_whose_content_is_in_cloud_is_the_upload_that_went_
         assert_eq!((folder.count("PUT", "upload/"), folder.count("POST", "createUploadSession"), cloud_content(&folder, "a.txt")), (1, 1, Some(content)));
         assert!(folder.fixture.find_item(step.item().local_item_id).is_some_and(|row| row.unsent_since.is_none() && row.cloud_item.is_some()));
     }
+}
+
+/// The last fragment went in and its answer was lost, over the fake Google Drive, whose session
+/// keeps answering the file it made: the next try takes that answer as the fragment's, and
+/// makes no second file of the name. Run with no runner: the fixture's drive is not Google's.
+#[tokio::test]
+async fn a_session_whose_last_fragment_went_in_is_the_upload_that_went_through() {
+    let content = bytes(1000);
+    let fixture = ItemFixture::new();
+    let item = fixture.versions_of(fixture.make_own_file("a.txt", &content).local_item_id);
+    fixture.sending_holds.set_listing_ended();
+    let google = FakeGoogleDrive::start().await;
+    let client = google.client();
+    let access = CloudAccess { pool: Arc::clone(client.pool()), drive: Arc::new(GoogleDrive::new(client)), drive_id: fixture.drive_id(), store: fixture.store.clone(), clock: fixture.clock() };
+    let lost_answers = LostAnswers::new(access.clone(), Arc::clone(&fixture.tree_lock));
+    let upload = ContentUpload::new(access, lost_answers, Arc::clone(&fixture.sending_holds), Arc::clone(&fixture.cloud_space), Arc::clone(&fixture.running_steps), Limits { chunk: FRAGMENT_UNIT });
+    let file = Arc::new(fixture.make_content_files().open_to_send(&item).expect("the file to send"));
+    let target = ContentTarget::NewFile(NewFilePlace { parent: StepsFolder::root(), name: "a.txt".into() });
+    google.with(|drive| drive.lose_answers("PUT", "upload_id", 1));
+
+    let lost = upload.send_content(&item, &target, &file).await;
+    assert!(matches!(lost, Err(SendContentError::Outcome(StepOutcome::Refused(StepRefusal::Transient { .. })))), "{lost:?}");
+    let id = item.local_item_id;
+    assert!(fixture.read_rows(move |items| items.find_item_memory(id)).upload_session.is_some(), "the session is kept");
+
+    let sent = upload.send_content(&item, &target, &file).await.expect("the upload that went through");
+    assert_eq!((sent.item.name.to_str(), &sent.sent_hash, sent.ended_session.is_some()), (Some("a.txt"), &Md5Hasher::of(&content), true));
+    assert_eq!((google.with(|drive| drive.paths()), google.with(|drive| drive.count("POST", "uploadType=resumable"))), (vec!["a.txt".to_owned()], 1), "no second file, no second session");
 }
 
 /// An answer of the last fragment as the cloud would give it for an item `id` that holds

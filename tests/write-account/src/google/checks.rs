@@ -90,7 +90,7 @@ impl Run {
         check!("a name's Unicode is kept as sent", self.unicode_kept());
         check!("an empty file sent whole has the MD5 of no bytes; one made of metadata alone", self.empty_files());
         check!("modifiedTime is kept as sent", self.time_kept());
-        check!("an upload in parts: 308 with Range, the progress, then the file and its MD5", self.upload_in_parts());
+        check!("an upload in parts: 308 with Range, the progress, then the file and its MD5, and the file again from the session", self.upload_in_parts());
         check!("an open session holds no name; what its DELETE does", self.session_holds_nothing());
         check!("a second create with a taken id answers 409, and GoogleDrive reads it as made", self.taken_id());
         check!("a move and a rename in one PATCH", self.move_and_rename());
@@ -187,13 +187,16 @@ impl Run {
         let session = step!("opening a session", self.drive.open_upload(&target, size, T0 + 6).await);
         let first = step!("the first part", self.drive.send_upload_part(&target, &session, 0, size, Bytes::copy_from_slice(&bytes[..UNIT])).await);
         let UploadPartAnswer::More(progress) = first else { return Fail("the first part made the file".into()) };
-        let asked = step!("the session's progress", self.drive.read_upload_progress(&session).await);
+        let UploadPartAnswer::More(asked) = step!("the session's progress", self.drive.read_upload_progress(&session).await) else { return Fail("the session answered a file before its last part".into()) };
         let last = step!("the last part", self.drive.send_upload_part(&target, &session, UNIT as u64, size, Bytes::copy_from_slice(&bytes[UNIT..])).await);
         let UploadPartAnswer::Done(made) = last else { return Fail("the last part did not make the file".into()) };
         let hash = made.content.as_ref().and_then(|content| content.hash.clone());
-        match (progress.next_offset, asked.next_offset, hash == Some(Md5Hasher::of(&bytes))) {
-            (next, again, true) if next == UNIT as u64 && again == next => Pass(format!("{size} bytes in two parts; the MD5 is the content's")),
-            (next, again, matches) => Fail(format!("next offset {next}, asked again {again}, MD5 matches: {matches}")),
+        // A lost answer of the last part is read from the session.
+        let ended = step!("the session's progress after its last part", self.drive.read_upload_progress(&session).await);
+        let answers_the_file = matches!(&ended, UploadPartAnswer::Done(file) if file.item.item_id == made.item.item_id);
+        match (progress.next_offset, asked.next_offset, hash == Some(Md5Hasher::of(&bytes)), answers_the_file) {
+            (next, again, true, true) if next == UNIT as u64 && again == next => Pass(format!("{size} bytes in two parts; the MD5 is the content's; the session answers the file after its last part")),
+            (next, again, matches, answers) => Fail(format!("next offset {next}, asked again {again}, MD5 matches: {matches}, the session answers the file after its last part: {answers}")),
         }
     }
 
@@ -204,7 +207,8 @@ impl Run {
         let http = reqwest::Client::new();
         let deleted = step!("the session's DELETE", http.delete(&session.address).send().await.map_err(|e| e.without_url().to_string())).status().as_u16();
         let after = match self.drive.read_upload_progress(&session).await {
-            Ok(progress) => format!("goes on at {}", progress.next_offset),
+            Ok(UploadPartAnswer::More(progress)) => format!("goes on at {}", progress.next_offset),
+            Ok(UploadPartAnswer::Done(file)) => format!("answers the file {}", file.item.item_id.as_str()),
             Err(error) => format!("answers {error:?}"),
         };
         let holds = if held.is_some() { "an item of its name is there" } else { "no item of its name" };

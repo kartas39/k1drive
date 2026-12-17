@@ -454,13 +454,13 @@ impl CloudDrive for GoogleDrive {
         }
     }
 
-    /// A session that has the whole content stands at its end.
-    async fn read_upload_progress(&self, session: &UploadSession) -> Result<UploadProgress, CloudError> {
-        let next_offset = match self.client.session_status(&session.address, session.size).await.map_err(session_error)? {
-            SessionAnswer::More { next_offset } => next_offset,
-            SessionAnswer::Done(file) => file.size.or(session.size).unwrap_or(0),
-        };
-        Ok(UploadProgress { next_offset, expires_at: session.expires_at })
+    /// A session that has the whole content answers the file it made or changed, as its last
+    /// part does.
+    async fn read_upload_progress(&self, session: &UploadSession) -> Result<UploadPartAnswer, CloudError> {
+        match self.client.session_status(&session.address, session.size).await.map_err(session_error)? {
+            SessionAnswer::More { next_offset } => Ok(UploadPartAnswer::More(UploadProgress { next_offset, expires_at: session.expires_at })),
+            SessionAnswer::Done(file) => Ok(UploadPartAnswer::Done(Box::new(self.written_state(&file).await?))),
+        }
     }
 
     /// Google documents no cancel, and a session holds nothing: it ends after a week.

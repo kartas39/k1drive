@@ -159,7 +159,7 @@ pub trait CloudDrive: Send + Sync {
     async fn send_empty_file(&self, target: &UploadTarget, mtime: i64) -> Result<CloudItemState, CloudError>;
     async fn open_upload(&self, target: &UploadTarget, size: u64, mtime: i64) -> Result<UploadSession, CloudError>;
     async fn send_upload_part(&self, target: &UploadTarget, session: &UploadSession, offset: u64, size: u64, part: Bytes) -> Result<UploadPartAnswer, CloudError>;
-    async fn read_upload_progress(&self, session: &UploadSession) -> Result<UploadProgress, CloudError>;
+    async fn read_upload_progress(&self, session: &UploadSession) -> Result<UploadPartAnswer, CloudError>;
     async fn cancel_upload(&self, session: &UploadSession) -> Result<(), CloudError>;
     async fn move_item(&self, item: &CloudItemId, to: &ItemMove, precondition: &WritePrecondition) -> Result<CloudItemState, CloudError>;
     async fn remove_item(&self, item: &CloudItemId, precondition: &WritePrecondition) -> Result<(), CloudError>;
@@ -219,7 +219,7 @@ of an item read after a lost answer instead of comparing tags itself.
 | `WriteKind` | what a write guarded by a precondition writes: a content, or the item |
 | `UploadSession` | the session's address, as text, and when it expires |
 | `UploadProgress` | the offset the session expects next, and when it expires |
-| `UploadPartAnswer` | `More(UploadProgress)`, or `Done(CloudItemState)` |
+| `UploadPartAnswer` | `More(UploadProgress)`, or `Done(CloudItemState)`: a part's answer, and a session's read (`read_upload_progress`), where a session whose last part went in answers its item (Google Drive; OneDrive's is gone by then) |
 | `ItemMove` | a new name, a new parent, a time: any of them |
 | `CloudIdentity` | who signed in: a name to show and an address; the drive is `read_drive_id`'s |
 | `Quota` | total, used, remaining where the service says it, and `QuotaState` (`normal`, `nearing`, `critical`, `exceeded`, `unlimited`, or not said) |

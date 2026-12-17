@@ -277,9 +277,11 @@ impl CloudDrive for OneDrive {
         }
     }
 
-    async fn read_upload_progress(&self, session: &UploadSession) -> Result<UploadProgress, CloudError> {
+    /// Never `Done`: OneDrive ends a session at its last part, and a session ended is gone
+    /// (`UploadSessionEnded`).
+    async fn read_upload_progress(&self, session: &UploadSession) -> Result<UploadPartAnswer, CloudError> {
         let progress = self.client.upload_status(&session.address).await.map_err(write_error)?;
-        Ok(UploadProgress { next_offset: progress.next, expires_at: progress.expires })
+        Ok(UploadPartAnswer::More(UploadProgress { next_offset: progress.next, expires_at: progress.expires }))
     }
 
     async fn cancel_upload(&self, session: &UploadSession) -> Result<(), CloudError> {

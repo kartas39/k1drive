@@ -22,7 +22,7 @@ use crate::cloud_item::{CloudItemId, CloudItemState, DriveId};
 use crate::content_read::{ByteRange, ContentHasher, ContentRead};
 use crate::drive_account::{CloudIdentity, Quota};
 use crate::item_extras::{FileRevision, PushChannel, RevisionId, Thumbnail, ThumbnailSize};
-use crate::item_write::{ItemMove, UploadPartAnswer, UploadProgress, UploadSession, UploadTarget, WriteKind, WritePrecondition};
+use crate::item_write::{ItemMove, UploadPartAnswer, UploadSession, UploadTarget, WriteKind, WritePrecondition};
 use crate::name_refusal::NameRefusal;
 
 /// One drive at a service. Each write answers the item as the service has it after it.
@@ -81,8 +81,9 @@ pub trait CloudDrive: Send + Sync {
     /// service that holds a write to its precondition by a read reads the item by it just
     /// before the last part (Google Drive); one that holds it in the request needs it not.
     async fn send_upload_part(&self, target: &UploadTarget, session: &UploadSession, offset: u64, size: u64, part: Bytes) -> Result<UploadPartAnswer, CloudError>;
-    /// Where the session stands.
-    async fn read_upload_progress(&self, session: &UploadSession) -> Result<UploadProgress, CloudError>;
+    /// Where the session stands: the offset it expects next, or the item when it holds the
+    /// whole content already (its last part went in, and the answer to it was lost).
+    async fn read_upload_progress(&self, session: &UploadSession) -> Result<UploadPartAnswer, CloudError>;
     async fn cancel_upload(&self, session: &UploadSession) -> Result<(), CloudError>;
     async fn move_item(&self, item: &CloudItemId, to: &ItemMove, precondition: &WritePrecondition) -> Result<CloudItemState, CloudError>;
     async fn remove_item(&self, item: &CloudItemId, precondition: &WritePrecondition) -> Result<(), CloudError>;

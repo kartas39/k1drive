@@ -123,7 +123,7 @@ pub struct UploadProgress {
     pub expires_at: Option<i64>,
 }
 
-/// What the service answered a part of an upload.
+/// What the service answered a part of an upload, or a read of where its session stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UploadPartAnswer {
     /// The session wants more.

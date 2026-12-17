@@ -46,7 +46,8 @@
 //! its end; an empty file's slot is let go with its one request. A read of `LostAnswers`
 //! takes a `Class::Metadata` slot of its own.
 //!
-//! **Tested without the rest**, against the fixture's fake OneDrive:
+//! **Tested without the rest**, against the fixture's fake OneDrive, and a session's whole
+//! content gone on with against the fake Google Drive:
 // test: an_empty_file_is_sent_by_one_request_and_opens_no_session
 // test: an_opening_is_kept_before_the_request_and_the_session_before_its_first_byte
 // test: an_opening_whose_request_was_answered_for_certain_is_settled_and_one_whose_answer_was_lost_stays
@@ -56,6 +57,7 @@
 // test: a_full_cloud_between_two_fragments_keeps_the_session
 // test: a_file_changed_between_two_fragments_abandons_the_session
 // test: a_session_found_gone_whose_content_is_in_cloud_is_the_upload_that_went_through
+// test: a_session_whose_last_fragment_went_in_is_the_upload_that_went_through
 // test: a_session_found_gone_otherwise_is_forgotten_and_said
 // test: an_answer_with_another_hash_for_a_new_file_is_remembered_and_its_removal_asked
 // test: an_answer_with_another_hash_for_an_existing_item_keeps_the_fact_of_the_own_upload
@@ -495,13 +497,27 @@ impl ContentUpload {
         }
     }
 
-    /// Asks the cloud how far `session` got and goes on with it.
+    /// Asks the cloud how far `session` got and goes on with it. A session that holds the whole
+    /// content already — its last fragment went in, and the answer was lost — answers the item,
+    /// which is taken as that fragment's answer: sent with the hash of the whole file, the
+    /// session ended.
     async fn go_on_with_session(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>, mut session: UploadSession) -> Result<SentContent, SendContentError> {
         match self.cloud.drive.read_upload_progress(&to_cloud_session(&session)).await {
-            Ok(progress) => {
+            Ok(UploadPartAnswer::More(progress)) => {
                 session.next_offset = progress.next_offset;
                 session.expires_at = progress.expires_at.or(session.expires_at);
                 self.send_fragments(item, target, file, session).await
+            }
+            Ok(UploadPartAnswer::Done(answer)) => {
+                self.running_steps.tell_progress(item.local_item_id, file.size(), file.size());
+                match to_confirmed_item(&answer, &self.cloud.drive_id) {
+                    Ok(made) => {
+                        let sent_hash = hash_content(file, self.cloud.drive.content_hasher()).await?;
+                        Ok(SentContent { item: made, sent_hash, ended_session: Some(session.address), new_file_place: find_new_file_place(target).cloned() })
+                    }
+                    // The session ended and nothing readable says as what: the item is read.
+                    Err(_) => Ok(self.follow_gone_session(item, target, file, &session).await?),
+                }
             }
             Err(CloudError::UploadSessionEnded) => Ok(self.follow_gone_session(item, target, file, &session).await?),
             Err(error) => {
@@ -521,7 +537,7 @@ impl ContentUpload {
         let id = item.local_item_id;
         let Some(content) = item.local.as_ref().and_then(|local| local.content.clone()) else { return Err(StepOutcome::NotRun(StepObstacle::ContentChanged).into()) };
         // Google makes the file of a session at its last part, whose lost answer the session
-        // kept answers (`read_upload_progress`): no id is asked for it.
+        // kept answers (`read_upload_progress`, `go_on_with_session`): no id is asked for it.
         let upload_target = self.to_upload_target(item, target, None)?;
         // The place as the step memory names it: the directory of the item's local place, under the name sent.
         let empty_file_place = match target {
