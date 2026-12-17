@@ -34,7 +34,7 @@ impl UploadContentFile {
 impl UploadContent for UploadContentFile {
     async fn read(&self, offset: u64, len: usize) -> Result<Bytes, ContentNotRead> {
         let file = Arc::clone(&self.file);
-        match tokio::task::spawn_blocking(move || file.read_part(offset, len)).await {
+        match crate::task_start::blocking(move || file.read_part(offset, len)).await {
             Ok(read) => read.map(Bytes::from),
             Err(_) => Err(ContentNotRead::Ended),
         }

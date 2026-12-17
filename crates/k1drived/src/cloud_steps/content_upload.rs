@@ -93,7 +93,7 @@ use super::confirmed_item::{to_confirmed_item, to_precondition_of_answer, to_sen
 use super::cloud_refusal::{decide_plain_refusal, decide_read_refusal, decide_refusal, RefusedRequest};
 use super::lost_answers::{FailedRead, LostAnswerFate, LostAnswers, SentRequest};
 use super::upload_content_file::UploadContentFile;
-use super::CloudAccess;
+use super::{fail_store, CloudAccess};
 use crate::mount::LocalContentFile;
 use crate::sync_parts::cloud_space::CloudSpace;
 use crate::sync_parts::running_steps::{RunningSteps, StepClass};
@@ -194,10 +194,6 @@ impl From<StepOutcome> for SendContentError {
     }
 }
 
-fn fail_store(error: TreeError) -> StepOutcome {
-    StepOutcome::Failed(StepFailure::Store { detail: error.to_string() })
-}
-
 fn to_outcome(trouble: StepTrouble) -> StepOutcome {
     match trouble {
         StepTrouble::Obstacle(obstacle) => StepOutcome::NotRun(obstacle),
@@ -209,7 +205,7 @@ fn to_outcome(trouble: StepTrouble) -> StepOutcome {
 /// as the file's other reads do (`ContentNotRead::Ended`).
 async fn read_off_runtime<T: Send + 'static>(file: &Arc<LocalContentFile>, read: impl FnOnce(&LocalContentFile) -> Result<T, StepTrouble> + Send + 'static) -> Result<T, StepTrouble> {
     let read_file = Arc::clone(file);
-    tokio::task::spawn_blocking(move || read(&read_file)).await.unwrap_or_else(|_| Err(file.to_trouble(ContentNotRead::Ended)))
+    crate::task_start::blocking(move || read(&read_file)).await.unwrap_or_else(|_| Err(file.to_trouble(ContentNotRead::Ended)))
 }
 
 /// The hash of the whole of `file` by `hasher`, the cloud's, read off the runtime.
@@ -625,7 +621,7 @@ impl ContentUpload {
         loop {
             self.running_steps.tell_progress(id, next, size);
             if let Some(outcome) = self.find_stop() {
-                tracing::info!("the upload of item {id} stops at {next} of {size} bytes; its session is kept");
+                tracing::debug!("the upload of item {id} stops at {next} of {size} bytes; its session is kept");
                 return Err(outcome.into());
             }
             // No part is left where the session expects bytes at or past the file's end.
