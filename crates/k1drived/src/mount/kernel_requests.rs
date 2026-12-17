@@ -8,9 +8,10 @@
 //! **Answers for:** one function of `ItemKernelRequests` per request, and its answer
 //! turned into the kernel's reply; and the requests that file leaves here (init, statfs,
 //! access, interrupt, symlink, link, setxattr, removexattr, copy_file_range, lseek, ioctl,
-//! poll, fallocate, statx, tmpfile). The kernel's numbers come in fuser's types and are the mount's own from
-//! the first line on: a node id is a local item id, a file handle an [`Fh`], the caller's id
-//! the id of its thread (by which the inotify bridge's own requests are told).
+//! poll, fallocate, statx, tmpfile). The kernel's numbers come in fuser's types and are the
+//! mount's own from the first line on: a node id is a local item id, a file handle an
+//! [`Fh`], the caller's id the id of its thread (by which the inotify bridge's own requests
+//! are told).
 //!
 //! A reply that goes to the write-operation thread is moved into a closure ([`ReplyTo`]);
 //! dropped unanswered — the thread stopped — it answers the kernel an error by itself. One
@@ -38,8 +39,8 @@ use super::access_mode_switch::AccessModeSwitch;
 use super::backing_directory::BackingDirectory;
 use super::errno::{to_errno, THROTTLE_WAIT_ERRNO};
 use super::item_attributes::{has_executable_bit, to_local_item_id, to_node_id};
-use super::item_handles::Fh;
 use super::item_downloader::ItemToDownload;
+use super::item_handles::Fh;
 use super::item_kernel_requests::{ItemKernelRequests, ATTRIBUTE_LIFETIME, LookupAnswer, MadeEntry, OpenedFile, RangeToFetch, ReadAnswer, ReplyTo};
 use super::item_write_operations::{FileToFill, MadeKind, RenameMode};
 

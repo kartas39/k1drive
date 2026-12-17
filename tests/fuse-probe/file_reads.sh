@@ -137,7 +137,7 @@ open(sys.argv[2], 'wb').write(start + rest)" "$F/big.bin" "$SRC/got" &
 # kernel's cache, whose wait the kernel lets a killed program out of by itself; `dd iflag=direct`
 # asks the mount for every read, and the kernel's interrupt gives that read up, its fetch with it:
 # the file is not downloaded by it. A signal the program handles gives the read up as well, with
-# EINTR, and the program reads again: `dd` prints where it is at SIGUSR1, and goes on.
+# EINTR, and the program reads again: `dd` takes SIGUSR1, which asks it where it is, and goes on.
 reader_killed_while_it_waits_for_onedrive_is_let_go_at_once() {
     begin_folder
     seed_file C R cached.txt 'slow to arrive'

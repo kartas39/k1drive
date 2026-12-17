@@ -40,8 +40,8 @@
 //!   given up by the kernel's interrupt and the mount's stop
 //!   (`kernel_requests::InterruptibleRequests`), and the reply is answered with what it
 //!   gave, so that none of fuser's threads is held for a fetch and no worker of the
-//!   runtime reads through `ReadConnections` or sleeps on a place change. A read of a backing file, the hot path, never leaves the
-//!   mount's thread;
+//!   runtime reads through `ReadConnections` or sleeps on a place change. A read of a
+//!   backing file, the hot path, never leaves the mount's thread;
 //! - *what goes to the write-operation thread* (make, remove, rename, the writers'
 //!   opens, truncate, the time, a writer's release): queued as one job with the reply
 //!   moved into the job (`ReplyTo`);
