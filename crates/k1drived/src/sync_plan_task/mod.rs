@@ -113,7 +113,7 @@ use crate::listing::listing_poller::ListingPollHandle;
 use crate::status::activity::Activity;
 use crate::status::snapshot::{UploadQueueNote, SyncStateHandle};
 use crate::status::transfer_ends::{Direction, TransferEnd, TransferEnds};
-use crate::sync_parts::cloud_space::{CloudSpace, SpaceChange};
+use crate::sync_parts::cloud_space::CloudSpace;
 use crate::cloud_steps::session_cancellations::SessionCancellations;
 use crate::sync_parts::sending_holds::{SendingHold, SendingHolds};
 
@@ -171,11 +171,11 @@ pub(crate) struct SyncPlanTaskParts {
     /// Unix seconds: the account's clock.
     pub(crate) clock: Arc<dyn Fn() -> i64 + Send + Sync>,
     /// Reads the account's quota from the cloud (`CloudDrive::read_quota`); `None` when it
-    /// could not be read. Asked when the quota's next read is due
-    /// (`CloudSpace::find_next_read`) and for a refresh the user asked for
-    /// (`WakeCause::RefreshAsked`: the ONE read of a refresh, nobody else reads for it),
-    /// and what it answers is applied by the task (`CloudSpace::apply_quota`). On
-    /// `WakeCause::QuotaRead` it is NOT asked: another read the quota and applied it.
+    /// could not be read. Asked when `CloudSpace::is_own_read_due` says so: the quota's
+    /// next read is due, or a refresh the user asked for (`WakeCause::RefreshAsked`: the
+    /// ONE read of a refresh, nobody else reads for it); what it answers is given to
+    /// `CloudSpace::apply_own_read`. On `WakeCause::QuotaRead` it is NOT asked: another
+    /// read the quota and applied it.
     pub(crate) quota_reader: Arc<dyn Fn() -> RunningFuture<Option<CloudQuota>> + Send + Sync>,
     /// The folder's drive, asked by each plan which names it refuses
     /// (`plan_input::find_name_refusal`).
@@ -217,7 +217,7 @@ pub(crate) struct SyncPlanTaskParts {
     /// not block.
     pub(crate) local_space_kick: Arc<dyn Fn() + Send + Sync>,
     /// Measures what the filesystem the backing directory is on has free for the daemon,
-    /// in bytes (`ItemMount::measure_free_space`); `None` when it cannot be measured.
+    /// in bytes (`ItemMount::free_space_reader`); `None` when it cannot be measured.
     /// Asked each time the downloads of a plan are chosen (`disk_space`).
     pub(crate) free_space_reader: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     /// Reads how much of that free space the downloads of pinned files leave, in bytes:
@@ -233,8 +233,8 @@ const UPLOAD_PROGRESS_PUBLISHED_EVERY: i64 = 1;
 /// again, in seconds: once a day.
 const OLD_OPENINGS_FORGOTTEN_EVERY: i64 = 24 * 60 * 60;
 
-/// How long the task waits before it reads again what it could not read: the store for
-/// a plan, the quota that was due. Seconds.
+/// How long the task waits before it reads the store for a plan again after a read that
+/// failed, in seconds. (The quota's own wait is `CloudSpace`'s.)
 const READ_RETRY_WAIT: i64 = 60;
 
 /// The plan's task of one folder. It holds its parts and runs the loop; what each part
@@ -268,10 +268,6 @@ pub(crate) struct SyncPlanTask {
     /// listing ended for since: none is asked for these again. Emptied when a listing
     /// ended and the store's request has begun.
     full_listings_asked: std::sync::Mutex<BTreeSet<LocalItemId>>,
-    /// When the read of the quota that was due failed last, or answered nothing of the
-    /// space, Unix seconds: it is not asked again before `READ_RETRY_WAIT` passed. None
-    /// once a read said something of the space.
-    quota_read_failed_at: std::sync::Mutex<Option<i64>>,
     /// The task that cancels upload sessions and removes the items uploads left, when one
     /// was started: one at a time, and awaited by the loop before it returns at a stop.
     session_cancellations_task: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -378,7 +374,7 @@ pub(crate) fn decide_next_wake(plan: &SyncPlan, hold_end: Option<i64>, next_quot
 impl SyncPlanTask {
     /// Made by the folder's start (`sync_tasks::start_order::start_sync_tasks`).
     pub fn new(parts: SyncPlanTaskParts) -> Arc<Self> {
-        Arc::new(SyncPlanTask { parts, logged_since_listing_ended: AtomicUsize::new(0), first_filling: FirstFilling::new(), local_step_tries: std::sync::Mutex::new(LocalStepTries::default()), missing_pinned_files: MissingPinnedFiles::new(), ended_steps: std::sync::Mutex::default(), told_faults: std::sync::Mutex::default(), full_listings_asked: std::sync::Mutex::default(), plan_count: AtomicU64::new(0), quota_read_failed_at: std::sync::Mutex::new(None), session_cancellations_task: std::sync::Mutex::new(None), queue_counts: std::sync::Mutex::default(), listed_uploads: std::sync::Mutex::default(), next_cleaning_try: std::sync::Mutex::new(None) })
+        Arc::new(SyncPlanTask { parts, logged_since_listing_ended: AtomicUsize::new(0), first_filling: FirstFilling::new(), local_step_tries: std::sync::Mutex::new(LocalStepTries::default()), missing_pinned_files: MissingPinnedFiles::new(), ended_steps: std::sync::Mutex::default(), told_faults: std::sync::Mutex::default(), full_listings_asked: std::sync::Mutex::default(), plan_count: AtomicU64::new(0), session_cancellations_task: std::sync::Mutex::new(None), queue_counts: std::sync::Mutex::default(), listed_uploads: std::sync::Mutex::default(), next_cleaning_try: std::sync::Mutex::new(None) })
     }
 
     /// Runs the loop until `stop`, then ends its steps as the module's doc says, and
@@ -433,7 +429,7 @@ impl SyncPlanTask {
                             self.publish_queue_status(true).await;
                             // A read of the quota that was due and failed is tried again after a wait, not at once.
                             // The steps the last plan left are replaced by this plan's.
-                            let next_quota_read = parts.cloud_space.find_next_read().map(|at| if at > now { at } else { now.saturating_add(READ_RETRY_WAIT) });
+                            let next_quota_read = parts.cloud_space.find_next_read_try(now);
                             let next_cleaning_try = *crate::panic::lock(&self.next_cleaning_try);
                             next_wake = decide_next_wake(&round.plan, parts.sending_holds.find_end(now), next_quota_read, next_cleaning_try, now);
                             steps_left_to_start = self.start_steps(round.plan.steps, now);
@@ -528,11 +524,11 @@ impl SyncPlanTask {
         }
     }
 
-    /// Applies what a wake's causes ask before the plan is made: a read of the quota that
-    /// is due, or that a refresh asks for (`cloud_space::decide_is_quota_read`;
-    /// `quota_reader`, `CloudSpace::apply_quota`, then
-    /// `StepMemory::forget_fitting_space_refusals`; a due one that failed, or said nothing of
-    /// the space, is not asked again before `READ_RETRY_WAIT` passed); a refresh (`WakeCause::RefreshAsked`:
+    /// Applies what a wake's causes ask before the plan is made, each through its owner: a
+    /// read of the quota that is due, or that a refresh asks for
+    /// (`CloudSpace::is_own_read_due`; `quota_reader`, `CloudSpace::apply_own_read`, then
+    /// `StepMemory::forget_fitting_space_refusals` with what it answers free; a due one
+    /// that failed, or said nothing of the space, is not asked again for a minute); a refresh (`WakeCause::RefreshAsked`:
     /// what the cloud refused as not allowed may be allowed now,
     /// `StepMemory::forget_refusals_for(&Reason::Forbidden)`, then
     /// `StepMemory::clear_next_tries`, and `LocalStepTries::clear_next_tries` of the
@@ -553,13 +549,9 @@ impl SyncPlanTask {
             }
         }
         let is_refresh_asked = causes.contains(&WakeCause::RefreshAsked);
-        let last_failed_read_at = *crate::panic::lock(&self.quota_read_failed_at);
-        if crate::sync_parts::cloud_space::decide_is_quota_read(is_refresh_asked, parts.cloud_space.find_next_read(), last_failed_read_at, READ_RETRY_WAIT, now) {
-            let change = (parts.quota_reader)().await.map(|quota| parts.cloud_space.apply_quota(&quota, now));
-            // A read that says nothing of the space leaves the read due, as one that failed: neither is asked again at once.
-            let is_space_known = change.is_some_and(|change| change != SpaceChange::NotKnown);
-            *crate::panic::lock(&self.quota_read_failed_at) = (!is_space_known).then_some(now);
-            if let Some(SpaceChange::HasSpace { free_space, .. }) = change {
+        if parts.cloud_space.is_own_read_due(is_refresh_asked, now) {
+            let quota = (parts.quota_reader)().await;
+            if let Some(free_space) = parts.cloud_space.apply_own_read(quota.as_ref(), now) {
                 if let Err(error) = parts.store.call(move |store| store.step_memory().forget_fitting_space_refusals(free_space)).await {
                     tracing::warn!("cannot forget the refusals for lack of space that fit now: {error}");
                 }

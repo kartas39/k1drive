@@ -345,7 +345,9 @@ could not keep, kept so as `index-error`.
   `507` to one of those is a failed try, retried.
 
 The quota is read again while OneDrive is full or a file is too big, on a refresh, and at the
-folder's start, since "full" is not kept across a restart.
+folder's start, since "full" is not kept across a restart. `CloudSpace` decides when the plan's
+task reads it itself, and waits a minute after such a read that failed
+(`CloudSpace::is_own_read_due`).
 
 ## 5. Conflicts
 
