@@ -465,8 +465,7 @@ The daemon reads its secrets from the default collection, by the attributes it n
 account with no item under the new names is signed out at the daemon's start. So a sign-in not
 moved before the daemon starts is lost, and the daemon must not start while one waits. The step
 runs only in a move begun, with the mark of step 3; the mark goes once no secret is left for a
-later run, so that no start after the move asks anything of the wallet, and none stores an old
-secret, left behind, over one K1Drive has changed since.
+later run, so that no start after the move asks anything of the wallet.
 
 **What is expected there** is read from files: the store in `config.toml` is the Secret Service
 (`secret_store` absent or `secret-service`), and an account has `accounts/<id>/account.json`, which
@@ -482,8 +481,8 @@ in the default collection under `application=konedrive`:
    other attributes the same: byte for byte, never through an argument, a variable or a file;
 3. the old item is deleted.
 
-A cut between the store and the deletion stores the same again at the next run, which replaces the
-new item, and then deletes the old.
+An item found also under `application=k1drive`, stored by a run before whose deletion was cut or
+failed, or by K1Drive since, is never replaced by the old one: only the old item is deleted.
 
 **A wallet that is not there or not open:**
 

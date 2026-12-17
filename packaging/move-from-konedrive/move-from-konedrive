@@ -209,10 +209,13 @@ secret_service_is_there() {
     [ "$(on_bus call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus NameHasOwner s "$service")" = "b true" ] ||
         on_bus call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ListActivatableNames | grep -q "\"$service\""
 }
-# The paths of the items in the default collection with the old attributes "$@", one a line,
-# locked or not; a failure when the wallet does not answer. Asking for them unlocks nothing.
-old_items() {
-    found=$(on_bus call "$service" "$secrets" org.freedesktop.Secret.Service SearchItems 'a{ss}' $(($# / 2 + 1)) application konedrive "$@") ||
+# The paths of the items in the default collection of the application $1 with the attributes
+# "$2"..., one a line, locked or not; a failure when the wallet does not answer. Asking for them
+# unlocks nothing.
+items_of() {
+    application=$1
+    shift
+    found=$(on_bus call "$service" "$secrets" org.freedesktop.Secret.Service SearchItems 'a{ss}' $(($# / 2 + 1)) application "$application" "$@") ||
         return 1
     printf '%s\n' "$found" | grep -o '"[^"]*"' | tr -d '"' | grep -F "$collection/"
     return 0
@@ -235,11 +238,21 @@ if [ "$store" = secret-service ]; then
     [ -n "$proxy_address" ] && [ -n "$proxy_user" ] && expected=yes
 fi
 
+# Deletes the old items $items of the secret "$@"; one that stays is said.
+delete_old_items() {
+    for item in $items; do
+        prompt=$(on_bus call "$service" "$item" org.freedesktop.Secret.Item Delete)
+        [ "$prompt" = 'o "/"' ] || warn "The old copy of a secret of KOneDrive's is left in the wallet: $*."
+    done
+}
+
 # Moves the secret whose attributes are "$@" (without application). One that is not expected may
-# stay where it is for a later run, which $left says.
+# stay where it is for a later run, which $left says. One K1Drive has under its own name already,
+# stored by a run before whose old copy stayed, or by K1Drive since, is never replaced: only the
+# old copy goes.
 left=no
 move_secret() {
-    if ! items=$(old_items "$@"); then
+    if ! items=$(items_of konedrive "$@") || ! own=$(items_of k1drive "$@"); then
         if [ "$expected" = yes ]; then
             fail "the wallet did not say whether it holds a sign-in of KOneDrive's ($*): K1Drive tries again at its next start"
         fi
@@ -248,6 +261,11 @@ move_secret() {
         return 0
     fi
     [ -n "$items" ] || return 0
+    if [ -n "$own" ]; then
+        delete_old_items "$@"
+        echo "Kept K1Drive's own secret, and removed KOneDrive's: $*."
+        return 0
+    fi
     if [ "$expected" = no ] && [ "$(on_bus get-property "$service" "$collection" org.freedesktop.Secret.Collection Locked)" != "b false" ]; then
         warn "A secret of KOneDrive's stays in the locked wallet until the next login: $*."
         left=yes
@@ -273,10 +291,7 @@ move_secret() {
             return 0
             ;;
     esac
-    for item in $items; do
-        prompt=$(on_bus call "$service" "$item" org.freedesktop.Secret.Item Delete)
-        [ "$prompt" = 'o "/"' ] || warn "The old copy of a secret of KOneDrive's is left in the wallet: $*."
-    done
+    delete_old_items "$@"
     echo "Moved a secret: $*."
 }
 

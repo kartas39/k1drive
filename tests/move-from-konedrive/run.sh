@@ -439,6 +439,22 @@ check "it succeeds" is "$status" 0
 check "K1Drive's secret stays" is "$(secret-tool lookup application k1drive "${token[@]}")" new
 end
 
+# In a move begun, a secret K1Drive has already, stored by a run before whose old copy stayed or
+# by K1Drive since, is not replaced by the old one: the old copy only goes.
+failed_before=$failed
+begin a_secret_k1drive_has_is_not_replaced_by_the_old_one
+mkdir -p "$c/config/k1drive" "$c/state/k1drive/accounts/$ACCOUNT"
+: >"$c/config/k1drive/move-from-konedrive"
+echo '{}' >"$c/state/k1drive/accounts/$ACCOUNT/account.json"
+printf old | secret-tool store --label="KOneDrive: ann@example.com" application konedrive "${token[@]}"
+printf new | secret-tool store --label="K1Drive: ann@example.com" application k1drive "${token[@]}"
+move
+check "it succeeds" is "$status" 0
+check "K1Drive's secret stays" is "$(secret-tool lookup application k1drive "${token[@]}")" new
+check "the old copy goes" is "$(labels application konedrive)" ""
+check "the move is done" test ! -e "$c/config/k1drive/move-from-konedrive"
+end
+
 # A wallet that does not say which items it holds: with a sign-in expected the move stops and
 # tries again at the next start; with nothing expected it warns, and the move stays begun.
 failed_before=$failed
