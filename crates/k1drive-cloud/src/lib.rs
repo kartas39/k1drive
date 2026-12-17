@@ -21,8 +21,8 @@
 //! - [`reachability`]: whether the service answers the account's requests.
 //! - [`timestamps`]: the times an answer carries, as text.
 //!
-//! What only tests need (a pool that starts at a given size; [`counting_allocator`] and
-//! [`upload_sink`], with which a service's test measures what a part holds while it is sent) is
+//! What only tests need (a pool that starts at a given size; `counting_allocator` and
+//! `upload_sink`, with which a service's test measures what a part holds while it is sent) is
 //! built with the feature `testing`, and in this crate's own tests.
 
 pub mod change_feed;
