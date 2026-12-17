@@ -3,6 +3,7 @@
 //! `crate::account`/`crate::dbus` uses for `Account`). There is one `SyncService` per
 //! account; the list of them is the daemon's, in `registry.rs`.
 
+pub mod account_section;
 pub(crate) mod bring_up;
 pub(crate) mod file_revisions;
 mod folder;
@@ -12,7 +13,6 @@ pub(crate) mod menu;
 pub(crate) mod mode;
 pub mod upload_queue;
 pub(crate) mod pause;
-mod persisted;
 pub mod pins;
 mod publish;
 pub(crate) mod queries;
@@ -45,7 +45,8 @@ use crate::local;
 use crate::listing::listing_cycle;
 
 use folder::{Folder, View};
-pub use wiring::{Cloud, Persist, SyncPaths, Transfers, Wiring};
+pub use account_section::AccountSection;
+pub use wiring::{Cloud, SyncPaths, Transfers, Wiring};
 
 // --- the folder's interfaces' own half of the work ------------------------
 //
@@ -243,7 +244,7 @@ impl SyncService {
     /// The account's service, which never changes.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) fn service(&self) -> crate::cloud_service::CloudService {
-        self.wiring.persist.service
+        self.wiring.account_section.service()
     }
 
     /// One account's folder, made with `wiring`, on a tokio runtime: its totals are counted
@@ -253,10 +254,10 @@ impl SyncService {
         // What it starts here is the account's too.
         let span = wiring.account.span();
         let _span = span.enter();
-        let settings = wiring.persist.store.account(&wiring.persist.account).map(|a| running::Settings::of(&a)).unwrap_or_default();
-        let ignore = settings::configured_ignore(&wiring.persist);
+        let settings = wiring.account_section.read_run_settings();
+        let ignore = wiring.account_section.read_ignore_list().shared();
         let published = settings::folder_settings(&settings, &crate::panic::read(&ignore));
-        let state = SyncStateHandle::new(SyncSnapshot { service: wiring.persist.service, settings: published, ..SyncSnapshot::default() });
+        let state = SyncStateHandle::new(SyncSnapshot { service: wiring.account_section.service(), settings: published, ..SyncSnapshot::default() });
         let pool = k1drive_cloud::transfer_pool::TransferPool::new(k1drive_cloud::transfer_pool::DEFAULT_CEILING);
         let shown = state.clone();
         pool.set_observer(Arc::new(move |throughput| shown.set_throughput(throughput)));
@@ -300,7 +301,13 @@ impl SyncService {
     /// The account this is the folder of.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub fn id(&self) -> &crate::config::AccountId {
-        &self.wiring.persist.account
+        self.wiring.account_section.account_id()
+    }
+
+    /// The account's section of `config.toml`, and its own record of its folder.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub fn account_section(&self) -> &AccountSection {
+        &self.wiring.account_section
     }
 
     /// The daemon's accounts, as their folders see each other.
@@ -352,18 +359,12 @@ impl SyncService {
         &self.report
     }
 
-    /// The drive `config.toml` records for this account, if it records one.
-    fn account_drive(&self) -> Option<String> {
-        let persist = &self.wiring.persist;
-        persist.store.account(&persist.account).and_then(|a| a.drive_id).map(|drive| drive.into_string())
-    }
-
     /// Every folder this account holds or records: the one it acts on, and
     /// the one `config.toml` names (held back, or being registered).
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(super) fn folders(&self) -> Vec<std::path::PathBuf> {
         let mut folders: Vec<std::path::PathBuf> = self.record().map(|record| record.root.path).into_iter().collect();
-        folders.extend(self.persisted_root().map(|p| p.path));
+        folders.extend(self.wiring.account_section.read_root().map(|root| root.path));
         folders
     }
 

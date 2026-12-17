@@ -11,7 +11,6 @@ use crate::account_folder::take_down::decide_retry_wait;
 use crate::account_folder::{SyncError, SyncService};
 use crate::config::DriveId;
 use crate::status::folder_trouble::FolderTrouble;
-use crate::listing::listing_cycle::DriveRecord;
 use crate::listing::listing_poller::Schedule;
 use crate::cloud_steps::content_upload::Limits;
 use crate::sync_parts::lease::Lease;
@@ -45,17 +44,16 @@ impl SyncService {
         // What stands of the account now: its sign-in and whether it may write, by the function the watcher of the
         // account sets them by afterwards; `config.toml` is read off the runtime.
         let snapshot = self.wiring.account.snapshot();
-        let persist = self.wiring.persist.clone();
-        let standing = crate::task_start::blocking(move || persist.store.write_standing(&persist.account)).await.ok().flatten();
+        let section = &self.wiring.account_section;
+        let standing = section.read_write_standing().await;
         let account_holds = decide_account_holds(&snapshot, standing.as_ref());
         let standing_holds = StandingSendingHolds {
             paused_until: decide_paused_until(self.running.stop()),
             is_signed_out: account_holds.is_signed_out,
             writes_refusal: account_holds.writes_refusal,
         };
-        let persist = self.wiring.persist.clone();
-        let recorded_drive = persist.store.account(&persist.account).and_then(|account| account.drive_id);
-        let drive_record = DriveRecord { store: persist.store, account: persist.account, recorded: recorded_drive.clone().map(|drive| drive.into_string()) };
+        let recorded_drive = section.read_drive();
+        let drive_record = section.make_drive_record(recorded_drive.as_ref());
         let (clock, account) = (Arc::clone(&self.wiring.clock), Arc::clone(&self.wiring.account));
         // The parts the stopped sync kept, whole: the start has them, or gives them back.
         let kept = stopped.folder_mut().record_mut().and_then(|record| record.kept.parts.take());
@@ -82,7 +80,7 @@ impl SyncService {
             ignore: Arc::clone(&self.ignore),
             state: self.state.clone(),
             quota: self.quota(),
-            settings: PlanSettings::of(self.machine_name()),
+            settings: PlanSettings::of(section.read_machine_name()),
             schedule: Schedule::default(),
             running: Arc::clone(&self.running),
             thumbnail_cache: paths.thumbnails,

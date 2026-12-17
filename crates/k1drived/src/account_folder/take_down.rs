@@ -126,9 +126,9 @@ impl SyncService {
         // the start's clean-up give back a folder forgotten long before, should the account leave
         // `config.toml`. One that cannot go refuses the Forget before anything is changed, and the
         // sync the change stopped runs again.
-        if let Err(e) = crate::config::folder_record::write(&self.wiring.persist.record, None) {
+        if let Err(e) = self.wiring.account_section.remove_folder_record() {
             self.start_again(&mut stopped).await;
-            return Err(SyncError::Config(e));
+            return Err(e);
         }
         // The folder is gone from the state, and with it everything kept with it — and the try after a take-down
         // that waited: its timer finds no folder taken down. The copy of the record this call holds has the parts
@@ -169,7 +169,7 @@ impl SyncService {
     /// it and its sync is cleared in one update, so that nothing is ever published about a
     /// folder that is no longer registered.
     async fn forgotten(&self, stopped: &Stopped<'_>) {
-        self.persist_or_log(None);
+        self.wiring.account_section.save_root_or_log(None);
         stopped.publish_with(|s| {
             s.cycle.listing = false;
             s.cycle.items_listed = 0;

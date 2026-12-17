@@ -201,9 +201,10 @@ async fn a_retirement_forgets_the_folder_and_takes_no_registration_afterwards() 
 async fn a_forget_takes_the_accounts_own_record_of_its_folder_with_it() {
     let (service, _clock) = make_service();
     let folder = tempfile::tempdir().unwrap();
-    let record = service.wiring.persist.record.clone();
+    let section = service.account_section();
+    let record = section.folder_record_path().to_owned();
     let root = crate::folder::root::SyncRoot { path: folder.path().to_owned(), root_id: "root-id".into() };
-    service.save_root(Some(&crate::account_folder::persisted::Persisted::of(&root, true))).unwrap();
+    section.save_root(Some(&section.make_root_config(&root, true))).unwrap();
     let recorded = crate::config::folder_record::read(&record).unwrap().map(|root| (root.path, root.baloo_excluded));
     assert_eq!(recorded, Some((folder.path().to_owned(), true)));
 
@@ -223,9 +224,10 @@ async fn a_forget_whose_record_cannot_go_is_refused_and_changes_nothing() {
     use std::os::unix::fs::PermissionsExt;
     let (service, _clock) = make_service();
     let folder = tempfile::tempdir().unwrap();
-    let record = service.wiring.persist.record.clone();
+    let section = service.account_section();
+    let record = section.folder_record_path().to_owned();
     let root = crate::folder::root::SyncRoot { path: folder.path().to_owned(), root_id: "root-id".into() };
-    service.save_root(Some(&crate::account_folder::persisted::Persisted::of(&root, false))).unwrap();
+    section.save_root(Some(&section.make_root_config(&root, false))).unwrap();
     stage_folder(&service, folder.path(), Sync::Stopped(Why::CannotStart(store_failed())), None).await;
     let directory = record.parent().unwrap().to_owned();
     std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o555)).unwrap();
@@ -235,7 +237,7 @@ async fn a_forget_whose_record_cannot_go_is_refused_and_changes_nothing() {
     assert!(matches!(refused, Err(SyncError::Config(_))), "{refused:?}");
     assert!(service.root().is_some(), "the folder stays registered");
     assert!(record.exists());
-    assert!(service.persisted_root().is_some(), "and recorded in config.toml");
+    assert!(section.read_root().is_some(), "and recorded in config.toml");
 }
 
 #[tokio::test]

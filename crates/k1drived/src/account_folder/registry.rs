@@ -201,7 +201,7 @@ impl Registry {
             let nests = other.folders().iter().any(|folder| {
                 resolved.starts_with(folder) || folder.starts_with(&resolved) || (here.is_some() && identity(folder) == here)
             });
-            nests.then(|| other.label())
+            nests.then(|| other.account_section().read_label())
         })
     }
 }

@@ -3,7 +3,7 @@
 //! [`SyncService`].
 //!
 //! - the account: [`Account`], over a state the test changes;
-//! - `config.toml`: a temporary one ([`persist`]), or the test's own;
+//! - `config.toml`: a temporary one ([`make_account_section`]), or the test's own;
 //! - the clock: [`ManualClock`], moved by hand.
 //!
 //! The cloud itself is wiremock, or the fake OneDrive (`crate::fake_onedrive`), behind the drive a
@@ -19,7 +19,8 @@ use std::sync::{Arc, Mutex, Weak};
 use tokio::sync::watch;
 
 use super::registry::Registry;
-use super::wiring::{Cloud, Persist, SyncPaths, Wiring};
+use super::account_section::AccountSection;
+use super::wiring::{Cloud, SyncPaths, Wiring};
 use super::SyncService;
 use crate::account::quota::Quota;
 use crate::account::state::{AccountSnapshot, SignInState, StateHandle};
@@ -130,11 +131,10 @@ impl FolderAccount for Account {
     }
 }
 
-/// Where a service persists its folder: the one account of the `config.toml` at `file`
-/// (added when there is none), in a store opened from the file — as each start opens it.
-/// A file that cannot be read makes a store that refuses every write, as the daemon's
-/// does.
-pub fn persist(file: &Path) -> Persist {
+/// The section of the one account of the `config.toml` at `file` (added when there is none),
+/// in a store opened from the file, as each start opens it. A file that cannot be read makes
+/// a store that refuses every write, as the daemon's does.
+pub fn make_account_section(file: &Path) -> AccountSection {
     assert_eq!(file.file_name().and_then(|n| n.to_str()), Some("config.toml"));
     let paths = crate::config::Paths::in_dir(file.parent().unwrap());
     let store = ConfigStore::open(&paths);
@@ -146,7 +146,7 @@ pub fn persist(file: &Path) -> Persist {
         ),
     };
     let record = paths.account(&account).map(|paths| paths.folder_record).expect("an account id");
-    Persist { store: Arc::new(store), account, service, record }
+    AccountSection::new(Arc::new(store), account, service, record)
 }
 
 /// What a test's service was made with, for the test to act on: found again by
@@ -157,7 +157,7 @@ pub(crate) struct Parts {
     #[cfg(test)]
     pub(crate) account: Arc<Account>,
     #[cfg(test)]
-    pub(crate) persist: Persist,
+    pub(crate) account_section: AccountSection,
     /// The directory of a `config.toml` made for the service, kept as long as its parts.
     _config: Option<Arc<tempfile::TempDir>>,
 }
@@ -180,7 +180,7 @@ pub(crate) fn parts(service: &SyncService) -> Parts {
 #[derive(Default)]
 pub struct Builder {
     account: Option<StateHandle>,
-    persist: Option<Persist>,
+    account_section: Option<AccountSection>,
     cloud: Option<Cloud>,
     clock: Option<Arc<ManualClock>>,
     desktop_bus: Option<zbus::Connection>,
@@ -199,9 +199,10 @@ impl Builder {
         self
     }
 
-    /// The service records its folder there: a restart is another service on the same.
-    pub fn persist(mut self, persist: Persist) -> Self {
-        self.persist = Some(persist);
+    /// The service records its folder in this section: a restart is another service on the
+    /// same.
+    pub fn account_section(mut self, section: AccountSection) -> Self {
+        self.account_section = Some(section);
         self
     }
 
@@ -230,20 +231,20 @@ impl Builder {
     /// adds the daemon's. The tests find what it was made with by `parts`.
     pub fn build(self) -> Arc<SyncService> {
         let registry = Registry::new();
-        let (persist, config) = match self.persist {
-            Some(persist) => (persist, None),
+        let (account_section, config) = match self.account_section {
+            Some(section) => (section, None),
             None => {
                 let dir = tempfile::tempdir().expect("a temporary directory for config.toml");
-                (persist(&dir.path().join("config.toml")), Some(Arc::new(dir)))
+                (make_account_section(&dir.path().join("config.toml")), Some(Arc::new(dir)))
             }
         };
-        // The account's span, from its entry in `config.toml`, as the daemon's.
-        let label = persist.store.account(&persist.account).map(|account| account.label).unwrap_or_default();
+        // The account's span, from its section of `config.toml`, as the daemon's.
+        let label = account_section.store().account(account_section.account_id()).map(|account| account.label).unwrap_or_default();
         let account = match self.account {
             Some(state) => Account::over(state, &label),
             None => Account::signed_in(&label),
         };
-        let mut wiring = Wiring { cloud: self.cloud, ..Wiring::new(Arc::clone(&registry), Arc::clone(&account) as Arc<dyn FolderAccount>, persist.clone()) };
+        let mut wiring = Wiring { cloud: self.cloud, ..Wiring::new(Arc::clone(&registry), Arc::clone(&account) as Arc<dyn FolderAccount>, account_section.clone()) };
         wiring.desktop_bus = self.desktop_bus;
         if let Some(clock) = &self.clock {
             wiring.clock = Arc::clone(clock) as Arc<dyn Clock>;
@@ -254,7 +255,7 @@ impl Builder {
             #[cfg(test)]
             account,
             #[cfg(test)]
-            persist,
+            account_section,
             _config: config,
         };
         let mut made = MADE.lock().unwrap();

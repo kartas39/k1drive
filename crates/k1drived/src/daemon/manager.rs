@@ -26,7 +26,7 @@ use crate::account_folder::registry::Registry;
 use crate::conditions::running::HoldSettings;
 use crate::daemon::build_version::BuildVersion;
 use crate::daemon::release_check::{self, NewerRelease};
-use crate::account_folder::{Cloud, Persist, SyncError, SyncPaths, SyncService, Transfers, Wiring};
+use crate::account_folder::{AccountSection, Cloud, SyncError, SyncPaths, SyncService, Transfers, Wiring};
 
 /// How every request of the service names it: to the cloud, and to GitHub for a new version.
 const USER_AGENT: &str = concat!("k1drive/", env!("CARGO_PKG_VERSION"));
@@ -349,12 +349,7 @@ impl AccountManager {
             &self.http,
         );
         self.siblings.add(&account);
-        let persist = Persist {
-            store: Arc::clone(&self.config),
-            account: entry.id.clone(),
-            service: entry.service,
-            record: paths.folder_record.clone(),
-        };
+        let account_section = AccountSection::new(Arc::clone(&self.config), entry.id.clone(), entry.service, paths.folder_record.clone());
         let config = self.config.snapshot();
         // The folder asks its account for the sign-in, the one quota, the mode
         // worked out again when the folder finds that the account may not write, and tells it
@@ -373,7 +368,7 @@ impl AccountManager {
             baloo: (self.options.baloo)(),
             desktop_bus: self.desktop_bus.clone(),
             transfers: Transfers { ceiling: config.transfer_ceiling(), large: config.transfer_large(), download_after: config.download_after() },
-            ..Wiring::new(Arc::clone(&self.registry), Arc::clone(&account) as Arc<dyn crate::account::FolderAccount>, persist)
+            ..Wiring::new(Arc::clone(&self.registry), Arc::clone(&account) as Arc<dyn crate::account::FolderAccount>, account_section)
         });
         // A switch to read-only asks the folder what waits to be uploaded (`docs/design/writes.md` §2.3).
         let uploads: std::sync::Weak<SyncService> = Arc::downgrade(&sync);

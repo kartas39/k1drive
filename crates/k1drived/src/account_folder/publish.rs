@@ -104,7 +104,7 @@ impl SyncService {
     /// `also` applied in the same update. Called by a [`Stopped`](super::folder::Stopped).
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(super) fn publish(&self, folder: &Folder, also: impl FnOnce(&mut SyncSnapshot)) {
-        let published = publish(folder, self.wiring.persist.service);
+        let published = publish(folder, self.wiring.account_section.service());
         self.view.send_replace(published.view);
         self.state.update_if_changed(|s| {
             s.folder.root_path = published.path;

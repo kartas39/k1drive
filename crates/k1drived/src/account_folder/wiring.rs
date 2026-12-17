@@ -7,10 +7,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use super::account_section::AccountSection;
 use super::registry::Registry;
 use crate::account::FolderAccount;
 use crate::conditions::running::{Clock, SystemClock};
-use crate::config::ConfigStore;
 use crate::desktop::baloo::Baloo;
 use crate::cloud_service::DriveConnection;
 
@@ -21,21 +21,6 @@ pub struct SyncPaths {
     /// The freedesktop thumbnail cache. `None` runs no thumbnail
     /// filler at all.
     pub thumbnails: Option<PathBuf>,
-}
-
-/// Where a folder is recorded so that it survives a restart: its account's
-/// `[accounts.root]` in `config.toml`, written only through the daemon's one
-/// [`ConfigStore`]. The account's own settings are read and written there too.
-#[derive(Clone)]
-pub struct Persist {
-    pub store: Arc<ConfigStore>,
-    /// The account's id.
-    pub account: crate::config::AccountId,
-    /// The account's service, whose word `config.toml` keeps as the folder's `source`.
-    pub service: crate::cloud_service::CloudService,
-    /// The account's own record of its folder, kept as `config.toml`'s
-    /// (`crate::config::folder_record`).
-    pub record: std::path::PathBuf,
 }
 
 /// The drive a folder registered while signed in shows, as the folder opens it, and where
@@ -72,8 +57,8 @@ pub struct Wiring {
     pub(crate) registry: Arc<Registry>,
     /// The folder's account: its sign-in, its quota, and what the folder tells it.
     pub(crate) account: Arc<dyn FolderAccount>,
-    /// The account's entry in `config.toml`.
-    pub(crate) persist: Persist,
+    /// The account's section of `config.toml`, and its own record of its folder.
+    pub(crate) account_section: AccountSection,
     /// `None`: the account has no drive, and no folder can be registered for it.
     pub(crate) cloud: Option<Cloud>,
     /// Keeps KDE's Baloo indexer out of a fresh account's folder, and lets a forgotten one
@@ -91,11 +76,11 @@ pub struct Wiring {
 impl Wiring {
     /// The wiring of the daemon for what has only one real answer: the system's clock, the
     /// default transfer limits, and no Baloo. The caller sets what its account has.
-    pub fn new(registry: Arc<Registry>, account: Arc<dyn FolderAccount>, persist: Persist) -> Self {
+    pub fn new(registry: Arc<Registry>, account: Arc<dyn FolderAccount>, account_section: AccountSection) -> Self {
         Self {
             registry,
             account,
-            persist,
+            account_section,
             cloud: None,
             baloo: Baloo::disabled(),
             transfers: Transfers::default(),

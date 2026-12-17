@@ -10,8 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::folder::{Down, Folder, Is, Record, Standing, Stopped, Sync, Up, Why};
-use super::persisted::Persisted;
-use crate::config::AccountHold;
+use crate::config::{AccountHold, DriveId, RootConfig};
 use crate::status::folder_trouble::FolderTrouble;
 use super::{SyncError, SyncService};
 use crate::cloud_service::CloudService;
@@ -98,14 +97,6 @@ impl SyncService {
         }
     }
 
-    /// The account's label, as `config.toml` has it — for a refusal that
-    /// names it.
-    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) fn label(&self) -> String {
-        let persist = &self.wiring.persist;
-        persist.store.account(&persist.account).map(|account| account.label).unwrap_or_else(|| "another account".into())
-    }
-
     /// `docs/design/accounts.md` §7.1, refusal 2: a root is bound to the signed-in drive, so there has to be one.
     fn require_sign_in(&self) -> Result<(), SyncError> {
         if self.wiring.account.snapshot().state != SignInState::SignedIn {
@@ -125,7 +116,7 @@ impl SyncService {
         // empty — so it is refused unless the drive is this account's, or
         // the folder is empty: then there is nothing to adopt, and the stale
         // drive comes off (Remove, then Add, on the same folder).
-        match root::drive_of(path, self.account_drive()).await {
+        match root::drive_of(path, self.wiring.account_section.read_drive().map(DriveId::into_string)).await {
             root::DriveOf::Free => {}
             root::DriveOf::Stale(_) => root::forget_drive(path).await,
             root::DriveOf::Foreign(_) => return Err(SyncError::ForeignFolder),
@@ -146,7 +137,8 @@ impl SyncService {
             self.mark_drive(&root).await;
         }
         // `config.toml` names what is registered now.
-        self.remember(&Persisted::of(&root, baloo));
+        let section = &self.wiring.account_section;
+        section.save_root_if_changed(&section.make_root_config(&root, baloo));
         // What is kept with the folder stays with it: its tree store, its tree lock and
         // its mount.
         let mut kept = stopped.folder().record().map(|record| record.kept.clone()).unwrap_or_default();
@@ -174,7 +166,7 @@ impl SyncService {
     /// recorded; or Baloo came later. It only ever adds. Whether this daemon is the one
     /// that excluded it.
     async fn keep_out_of_baloo(&self, root: &SyncRoot, fresh: bool) -> bool {
-        if !fresh && self.persisted_root().is_some_and(|p| p.baloo_excluded) {
+        if !fresh && self.wiring.account_section.read_root().is_some_and(|root| root.baloo_excluded) {
             return true;
         }
         if self.wiring.baloo.is_excluded(&root.path).await {
@@ -188,7 +180,7 @@ impl SyncService {
     /// (`docs/design/accounts.md` §6.3): from its registration on, or, for a folder
     /// registered before its account's drive was known, from the first bring-up after.
     async fn mark_drive(&self, root: &SyncRoot) {
-        let Some(drive) = self.account_drive() else { return };
+        let Some(drive) = self.wiring.account_section.read_drive().map(DriveId::into_string) else { return };
         let (marked, shown) = (root.clone(), root.path.display().to_string());
         match crate::task_start::blocking(move || root::mark_drive(&marked, &drive)).await {
             Ok(Ok(_)) => {}
@@ -245,13 +237,28 @@ impl SyncService {
         }
         // The account's own record says what `config.toml` does: a folder recorded before that
         // record was kept, or one edited or taken out by hand meanwhile, is recorded at the start.
-        let Some(persisted) = self.persisted_root() else {
-            self.record_folder(None);
+        let section = &self.wiring.account_section;
+        let Some(recorded) = section.read_root() else {
+            section.save_folder_record(None);
             return;
         };
-        self.record_folder(Some(&persisted.to_config(self.wiring.persist.service)));
-        let (record, down) = self.recorded(persisted);
+        section.save_folder_record(Some(&recorded));
+        let (record, down) = self.recorded(recorded);
         stopped.folder_mut().is = Is::Down(record, down);
+    }
+
+    /// The folder `config.toml` records (`root`), as the daemon holds it before it is up,
+    /// and why it is not up yet.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub(super) fn recorded(&self, root: RootConfig) -> (Record, Down) {
+        let down = match self.wiring.account_section.find_unread_source(&root) {
+            // Said at once; the folder is held all the same, for a Forget
+            // (`docs/design/cloud-services.md` §8.1).
+            Some(written) => Down::UnreadSource { written },
+            None => Down::NotYetUp,
+        };
+        let record = Record { root: SyncRoot { path: root.path, root_id: root.id }, baloo: root.baloo_excluded, kept: super::folder::Kept::default() };
+        (record, down)
     }
 
     /// Brings the recorded folder up, or up again. When that fails the folder is down,
@@ -303,8 +310,9 @@ impl SyncService {
     /// records the folder, leaves it down.
     fn source_brought_back(&self, is: &Is) -> Result<(), Down> {
         let Is::Down(record, Down::UnreadSource { written }) = is else { return Ok(()) };
-        match self.persisted_root_now() {
-            Some(Some(now)) => match now.source_as_written {
+        let section = &self.wiring.account_section;
+        match section.read_root_now() {
+            Some(Some(now)) => match section.find_unread_source(&now) {
                 Some(written) => Err(Down::UnreadSource { written }),
                 None => Ok(()),
             },

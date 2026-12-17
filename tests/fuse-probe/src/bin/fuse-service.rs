@@ -75,9 +75,9 @@ async fn serve() {
     let paths = SyncPaths { tree_db: state.join("fuse.sqlite"), thumbnails: None };
     // The folder is recorded in a `config.toml` that stays: a second run finds it there, as a
     // daemon started again does, and brings it up, in the mode recorded with it.
-    let persist = testing::persist(&state.join("config.toml"));
+    let section = testing::make_account_section(&state.join("config.toml"));
     let record_mode = |mode: Mode| {
-        let recorded = persist.store.update_account(&persist.account, |account| {
+        let recorded = section.store().update_account(section.account_id(), |account| {
             account.mode = mode;
             account.drive_id = DriveId::new(fake_drive);
             Ok::<_, ConfigError>(())
@@ -87,7 +87,7 @@ async fn serve() {
     if arguments.iter().any(|a| a == "--read-write") {
         record_mode(Mode::ReadWrite);
     }
-    let mode = persist.store.account(&persist.account).map_or(Mode::ReadOnly, |account| account.mode);
+    let mode = section.store().account(section.account_id()).map_or(Mode::ReadOnly, |account| account.mode);
     // What a read-write account needs to be allowed to write, besides `config.toml`: a sign-in that
     // allows changes, last seen to reach the drive recorded.
     let account = StateHandle::new(AccountSnapshot {
@@ -97,7 +97,7 @@ async fn serve() {
         live_drive: fake_drive.into(),
         ..AccountSnapshot::default()
     });
-    let service = testing::wiring().account(account.clone()).persist(persist.clone()).cloud(connection, paths).build();
+    let service = testing::wiring().account(account.clone()).account_section(section.clone()).cloud(connection, paths).build();
     // The folder takes the account's mode before it is brought up, as the accounts manager
     // has it.
     service.follow_mode(mode).await;

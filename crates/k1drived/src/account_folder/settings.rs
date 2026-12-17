@@ -4,17 +4,10 @@
 
 use std::sync::Arc;
 
-use super::{Persist, SyncError, SyncService};
+use super::{SyncError, SyncService};
 use crate::conditions::running::Settings;
-use crate::config::ConfigError;
-use crate::local::{IgnoreList, SharedIgnore};
+use crate::local::IgnoreList;
 use crate::status::snapshot::FolderSettings;
-
-/// The ignore list `config.toml` gives the account, or the defaults.
-pub(super) fn configured_ignore(persist: &Persist) -> SharedIgnore {
-    let account = persist.store.account(&persist.account);
-    IgnoreList::configured(account.as_ref().and_then(|a| a.ignore.as_deref())).shared()
-}
 
 /// What is published of `run` and `ignore` (`Folder.Thumbnails`, `FreeSpaceReserve`,
 /// `IgnorePatterns`).
@@ -42,29 +35,13 @@ impl SyncService {
         // that is refused changes nothing, here or on the bus. One change at a time
         // ([`Running::changing`]), so two calls at once leave the file and memory the same.
         // Only what changed is written.
-        let (running, persist) = (Arc::clone(&self.running), self.wiring.persist.clone());
+        let (running, section) = (Arc::clone(&self.running), self.wiring.account_section.clone());
         crate::task_start::blocking(move || {
             let _one = running.changing();
             let before = running.settings();
             let mut after = before;
             change(&mut after);
-            persist
-                .store
-                .update_account(&persist.account, |a| {
-                    if after.thumbnails != before.thumbnails {
-                        a.thumbnails = Some(after.thumbnails);
-                    }
-                    if after.free_space_reserve_gb != before.free_space_reserve_gb {
-                        a.free_space_reserve_gb = Some(after.free_space_reserve_gb);
-                    }
-                    // By the file, not by memory: a timed pause that ran out is gone from
-                    // memory and still written there.
-                    if a.paused_until != after.paused_until {
-                        a.paused_until = after.paused_until;
-                    }
-                    Ok::<_, ConfigError>(())
-                })
-                .map_err(|e| SyncError::Config(format!("cannot write config.toml: {e}")))?;
+            section.save_run_settings(&before, &after)?;
             running.change(|s| *s = after);
             Ok::<_, SyncError>(())
         })
@@ -105,17 +82,10 @@ impl SyncService {
         }
         // `config.toml` and the list the mount reads change together, under the
         // list's own lock: two calls at once leave both the same (the upload queue on the bus).
-        let (shared, persist) = (Arc::clone(&self.ignore), self.wiring.persist.clone());
+        let (shared, section) = (Arc::clone(&self.ignore), self.wiring.account_section.clone());
         crate::task_start::blocking(move || {
             let mut list = crate::panic::write(&shared);
-            let kept = unique.clone();
-            persist
-                .store
-                .update_account(&persist.account, |a| {
-                    a.ignore = Some(kept);
-                    Ok::<_, ConfigError>(())
-                })
-                .map_err(|e| SyncError::Config(format!("cannot write config.toml: {e}")))?;
+            section.save_ignore_list(unique.clone())?;
             *list = IgnoreList::new(unique);
             Ok::<(), SyncError>(())
         })
@@ -136,12 +106,6 @@ impl SyncService {
     /// `machine_name` in `config.toml`, or the host's name.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) fn machine_name(&self) -> String {
-        let persist = &self.wiring.persist;
-        let configured = persist.store.account(&persist.account).map(|a| a.machine_name).unwrap_or_default();
-        if configured.is_empty() {
-            crate::local::machine_name::default_machine_name()
-        } else {
-            crate::local::machine_name::machine_name(&configured)
-        }
+        self.wiring.account_section.read_machine_name()
     }
 }

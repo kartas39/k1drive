@@ -66,7 +66,7 @@ fn a_forget_refused_for_its_record_starts_the_running_sync_again() {
         let (service, _clock) = make_service_with_drive(&fixture, graph.client());
         stage_running_sync(&service, &fixture, graph.client()).await;
         let first_stop = service.running().expect("its sync runs");
-        let record = service.wiring.persist.record.clone();
+        let record = service.account_section().folder_record_path().to_owned();
         let directory = record.parent().unwrap().to_owned();
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::write(&record, "path = \"/home/u/OneDrive\"\n").unwrap();
@@ -121,10 +121,11 @@ fn the_accounts_state_sets_and_ends_the_holds_of_a_running_sync() {
         let holds = service.view().sending_holds.expect("the sync runs");
         let shown = || holds.find(clock.now());
         // A read-write account of drive d1, as `config.toml` and its state say.
-        made.persist.store.record_drive(&made.persist.account, &crate::config::DriveId::new("d1").unwrap()).unwrap();
-        made.persist
-            .store
-            .update_account(&made.persist.account, |account| {
+        let section = &made.account_section;
+        section.store().record_drive(section.account_id(), &crate::config::DriveId::new("d1").unwrap()).unwrap();
+        section
+            .store()
+            .update_account(section.account_id(), |account| {
                 account.mode = Mode::ReadWrite;
                 Ok::<_, ConfigError>(())
             })

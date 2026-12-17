@@ -191,14 +191,8 @@ impl SyncService {
     /// folder's then, shown and ended like any other.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(super) async fn drop_pause(&self) {
-        let persist = self.wiring.persist.clone();
-        let written = crate::task_start::blocking(move || {
-            persist.store.update_account(&persist.account, |a| {
-                a.paused_until = None;
-                Ok::<_, crate::config::ConfigError>(())
-            })
-        })
-        .await;
+        let section = self.wiring.account_section.clone();
+        let written = crate::task_start::blocking(move || section.clear_pause()).await;
         match written {
             Ok(Ok(())) => {}
             Ok(Err(e)) => tracing::warn!("the forgotten folder's pause stays in config.toml: {e}"),
