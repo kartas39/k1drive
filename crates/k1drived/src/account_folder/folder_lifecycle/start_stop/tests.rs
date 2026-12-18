@@ -4,7 +4,8 @@ use std::path::Path;
 
 
 use super::*;
-use crate::account_folder::staged_folder::{make_service, read_sync, stage_folder, START, the_cause};
+use crate::account_folder::folder_lifecycle::staged_folder::{make_folder_lifecycle, read_sync, stage_folder, START, the_cause};
+use crate::account_folder::testing::read_last_error;
 use crate::account_folder::SyncError;
 
 const FOLDER: &str = "/home/u/OneDrive";
@@ -68,36 +69,36 @@ fn any_other_refusal_of_a_folder_that_was_not_taken_down_is_said_with_its_cause(
 /// refusal says the cause.
 #[tokio::test]
 async fn a_refresh_of_a_taken_down_folder_that_is_refused_leaves_it_as_it_was() {
-    let (service, _clock) = make_service();
+    let lifecycle = make_folder_lifecycle();
     let folder = tempfile::tempdir().unwrap();
-    stage_folder(&service, folder.path(), taken_down(2, Some(START + 1800)), None).await;
-    let refused = service.refresh().await.unwrap_err();
+    stage_folder(&lifecycle.part, folder.path(), taken_down(2, Some(START + 1800)), None).await;
+    let refused = lifecycle.part.refresh().await.unwrap_err();
     assert!(matches!(&refused, SyncError::NotUp(why) if why.contains("the cause")), "{refused:?}");
-    let (sync, take_down_try) = read_sync(&service, |folder| {
+    let (sync, take_down_try) = read_sync(&lifecycle.part, |folder| {
         let up = folder.up().expect("the folder is up");
         (matches!(&up.sync, Sync::Stopped(Why::TakenDown { cause, attempt: 2, next_try_at: Some(due) }) if *cause == the_cause() && *due == START + 1800), up.take_down_try)
     })
     .await;
     assert!(sync, "the count and the next try are as they were");
     assert_eq!(take_down_try, None, "the user's try is over");
-    assert_eq!(service.last_error(), the_cause().said(CloudService::OneDrive).to_string(), "the trouble shown is the take-down's cause");
+    assert_eq!(read_last_error(&lifecycle.state), the_cause().said(CloudService::OneDrive).to_string(), "the trouble shown is the take-down's cause");
 }
 
 /// A start that is refused says why as the folder's blocking trouble, and `Refresh()`
 /// answers it.
 #[tokio::test]
 async fn a_refused_start_is_the_folders_trouble_and_the_refusal_of_a_refresh() {
-    let (service, _clock) = make_service();
+    let lifecycle = make_folder_lifecycle();
     let folder = tempfile::tempdir().unwrap();
-    stage_folder(&service, folder.path(), Sync::Stopped(Why::NotStarted), None).await;
-    let refused = service.refresh().await.unwrap_err();
+    stage_folder(&lifecycle.part, folder.path(), Sync::Stopped(Why::NotStarted), None).await;
+    let refused = lifecycle.part.refresh().await.unwrap_err();
     assert!(matches!(&refused, SyncError::NotUp(why) if why.contains("no drive is configured")), "{refused:?}");
-    assert!(service.last_error().contains("no drive is configured"), "{}", service.last_error());
-    assert!(read_sync(&service, |folder| matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::CannotStart(_))))).await);
+    assert!(read_last_error(&lifecycle.state).contains("no drive is configured"), "{}", read_last_error(&lifecycle.state));
+    assert!(read_sync(&lifecycle.part, |folder| matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::CannotStart(_))))).await);
 }
 
 #[tokio::test]
 async fn a_refresh_with_no_folder_is_refused() {
-    let (service, _clock) = make_service();
-    assert!(matches!(service.refresh().await, Err(SyncError::NoRoot)));
+    let lifecycle = make_folder_lifecycle();
+    assert!(matches!(lifecycle.part.refresh().await, Err(SyncError::NoRoot)));
 }

@@ -14,7 +14,7 @@ use std::sync::{Arc, Weak};
 use tokio::sync::watch;
 
 use super::folder::{Standing, Sync, Why};
-use super::SyncService;
+use super::FolderLifecycle;
 use crate::account::state::{AccountSnapshot, SignInState, WritesRefusal};
 use crate::account::{decide_writes_refusal, HeldUnsentChanges, AccountFolder};
 use crate::config::{Mode, WriteStanding};
@@ -23,8 +23,9 @@ use crate::sync_parts::sync_plan_wake::WakeCause;
 use crate::sync_parts::running_steps::StepClass;
 use crate::sync_tasks::access_mode_change::{self, StepsTowardsCloud};
 
-impl SyncService {
+impl FolderLifecycle {
     /// The mode the folder follows now, as last published.
+    #[cfg(any(test, feature = "testing", feature = "fault-injection"))]
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub fn mode(&self) -> Mode {
         self.published_folder().wanted
@@ -124,7 +125,7 @@ pub fn decide_account_holds(snapshot: &AccountSnapshot, standing: Option<&WriteS
     }
 }
 
-impl SyncService {
+impl FolderLifecycle {
     /// The account's state changed to `snapshot`: what the folder does about it, all of
     /// it here. In this order:
     ///
@@ -144,7 +145,7 @@ impl SyncService {
     ///
     /// Called by [`watch_account`] and by nobody else.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) async fn follow_account(&self, snapshot: &AccountSnapshot) {
+    pub(in crate::account_folder) async fn follow_account(&self, snapshot: &AccountSnapshot) {
         // 1: the mode.
         self.follow_mode(snapshot.mode).await;
         // 2: what of the account holds the sending of a running sync. `config.toml` is read off the runtime.
@@ -186,16 +187,16 @@ impl SyncService {
 }
 
 #[async_trait::async_trait]
-impl AccountFolder for SyncService {
+impl AccountFolder for FolderLifecycle {
     /// `RefreshInfo` read the quota: applied to the running sync's `CloudSpace`
     /// (`apply_quota(quota, now)`: who reads the quota applies it), and then the plan's
     /// task woken (`WakeCause::QuotaRead`), which takes what is free from `CloudSpace`
     /// and forgets the refusals that fit. Nothing with no running sync: its start reads
     /// the quota itself.
     fn quota_read(&self, quota: &k1drive_cloud::Quota) {
-        let view = self.published_folder();
+        let published = self.published_folder();
         // Of a running sync alone: a start reads the quota itself.
-        let (Some(cloud_space), Some(parts)) = (view.cloud_space, view.parts) else { return };
+        let (Some(cloud_space), Some(parts)) = (published.cloud_space, published.parts) else { return };
         cloud_space.apply_quota(quota, self.wiring.clock.now());
         parts.sync_plan_wake.wake(WakeCause::QuotaRead);
     }
@@ -218,8 +219,9 @@ impl AccountFolder for SyncService {
     /// refused for good, left by the check at start). 0 for an account with no folder and
     /// for a folder whose store is not open.
     async fn count_unsent_to_send(&self) -> u64 {
-        let Some(store) = self.tree_store() else { return 0 };
-        let not_to_send = self.published_folder().parts.map_or(0, |parts| parts.published_plan.count_unsent_not_to_send());
+        let published = self.published_folder();
+        let Some(store) = published.store() else { return 0 };
+        let not_to_send = published.parts.map_or(0, |parts| parts.published_plan.count_unsent_not_to_send());
         match store.read_items(|reader| reader.count_unsent()).await {
             Ok(unsent) => unsent.count.saturating_sub(not_to_send),
             Err(error) => {
@@ -231,8 +233,8 @@ impl AccountFolder for SyncService {
 
     /// The account switches to read-only now (forced, or with nothing unsent): the
     /// folder turns read-only here, in this call, rather than when it follows its
-    /// account ([`SyncService::follow_mode`], which then finds it turned) —
-    /// inside [`hold_folder`](SyncService::hold_folder), `sync_tasks::access_mode_change::switch_to_read_only` over the parts of the running
+    /// account ([`FolderLifecycle::follow_mode`], which then finds it turned) —
+    /// inside [`hold_folder`](FolderLifecycle::hold_folder), `sync_tasks::access_mode_change::switch_to_read_only` over the parts of the running
     /// sync, which answers only when the folder takes no change, sends nothing and no
     /// step towards the cloud runs; `wanted` set to read-only in the same change of the
     /// folder's state. The account gives its token up after this returned. Nothing is
@@ -288,11 +290,11 @@ impl AccountFolder for SyncService {
 
 /// The owner's watcher of the account, for as long as both exist: at every change of the
 /// account's state (`FolderAccount::changes`) it has the folder follow it
-/// ([`SyncService::follow_account`]) — its mode, its sign-out, whether it may write, and
+/// ([`FolderLifecycle::follow_account`]) — its mode, its sign-out, whether it may write, and
 /// a drive that came to be known. The ONE task of the folder that watches the account;
 /// the accounts manager starts one per account, once the folder has taken the mode the
 /// account started in.
-pub async fn watch_account(mut account: watch::Receiver<AccountSnapshot>, sync: Weak<SyncService>) {
+pub async fn watch_account(mut account: watch::Receiver<AccountSnapshot>, sync: Weak<FolderLifecycle>) {
     loop {
         let snapshot = account.borrow_and_update().clone();
         let Some(service) = sync.upgrade() else { return };

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::account_folder::folder::{Sync, Why};
-use crate::account_folder::staged_folder::{end_published_folder, make_kept_parts, publish_folder};
+use crate::account_folder::folder_lifecycle::folder::{Sync, Why};
+use crate::account_folder::folder_lifecycle::staged_folder::{end_published_folder, make_kept_parts, publish_folder};
 use crate::account_folder::testing::make_file_calls;
 use crate::mount::item_fixture::ItemFixture;
 

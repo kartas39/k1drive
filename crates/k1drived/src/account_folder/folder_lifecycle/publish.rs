@@ -10,14 +10,14 @@ use crate::cloud_service::ForService;
 use std::sync::Arc;
 
 use super::folder::{Folder, Is, Record, Standing, Sync, SyncView, PublishedFolder, Why};
-use super::SyncService;
+use super::FolderLifecycle;
 use crate::status::folder_trouble::FolderTrouble;
 use crate::status::snapshot::{RootState, SyncSnapshot};
 use crate::status::sync_trouble::SyncTrouble;
 
 /// What a folder's state comes to on the bus, and for the readers.
 #[derive(Clone)]
-pub(super) struct Published {
+pub(in crate::account_folder) struct Published {
     /// `Path`: the folder recorded, up or not; empty with none.
     pub(crate) path: String,
     /// `Source`: `onedrive` while the published folder has a record, which is while the folder is acted
@@ -36,7 +36,7 @@ pub(super) struct Published {
 
 /// What `folder`, of an account of `service`, comes to. It reads the folder's state, and of
 /// its mount whether it takes changes now.
-pub(super) fn publish(folder: &Folder, service: crate::cloud_service::CloudService) -> Published {
+pub(in crate::account_folder) fn publish(folder: &Folder, service: crate::cloud_service::CloudService) -> Published {
     let path = folder.record().map(|record| record.root.path.display().to_string()).unwrap_or_default();
     // An account held back says so over whatever its folder is: nothing acts on the
     // folder but a Forget.
@@ -48,7 +48,11 @@ pub(super) fn publish(folder: &Folder, service: crate::cloud_service::CloudServi
             error: Some(FolderTrouble::HeldBack { hold: hold.clone() }),
             writable: false,
             cannot_start: None,
-            published_folder: PublishedFolder { wanted: folder.wanted, ..PublishedFolder::default() },
+            published_folder: PublishedFolder {
+                #[cfg(any(test, feature = "testing", feature = "fault-injection"))]
+                wanted: folder.wanted,
+                ..PublishedFolder::default()
+            },
         };
     }
     let sync = match folder.up().map(|up| &up.sync) {
@@ -70,6 +74,7 @@ pub(super) fn publish(folder: &Folder, service: crate::cloud_service::CloudServi
     let published_folder = |down: Option<String>| PublishedFolder {
         record: folder.acted_on().map(Record::bare),
         down,
+        #[cfg(any(test, feature = "testing", feature = "fault-injection"))]
         wanted: folder.wanted,
         parts: folder.acted_on().and_then(|_| folder.parts()),
         // Of a running sync alone: with none the queue's answers say them as not known.
@@ -99,11 +104,11 @@ pub(super) fn publish(folder: &Folder, service: crate::cloud_service::CloudServi
     Published { path, source, state, error, writable, cannot_start, published_folder: published_folder(down) }
 }
 
-impl SyncService {
+impl FolderLifecycle {
     /// Publishes `folder`: the published folder for the readers first, then what the bus shows, with
     /// `also` applied in the same update. Called by a [`Stopped`](super::folder::Stopped).
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) fn publish(&self, folder: &Folder, also: impl FnOnce(&mut SyncSnapshot)) {
+    pub(in crate::account_folder) fn publish(&self, folder: &Folder, also: impl FnOnce(&mut SyncSnapshot)) {
         let published = publish(folder, self.wiring.account_section.service());
         self.published_folder.send_replace(published.published_folder);
         self.state.update_if_changed(|s| {

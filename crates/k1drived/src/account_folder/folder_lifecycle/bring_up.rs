@@ -1,8 +1,8 @@
 //! Bringing a folder up: a new registration (`Register`), the folder `config.toml` records
-//! taken up at the start ([`SyncService::restore`]), and a folder brought up, or back up
-//! ([`SyncService::resume`]).
+//! taken up at the start ([`FolderLifecycle::restore`]), and a folder brought up, or back up
+//! ([`FolderLifecycle::resume`]).
 //!
-//! Each is one change of the folder's state ([`SyncService::change`]): what `Folder` was,
+//! Each is one change of the folder's state ([`FolderLifecycle::change`]): what `Folder` was,
 //! what it is now, and the sync started that the new state needs. A folder that is up
 //! shows the cloud through its mount, which its first sync makes (`start_stop`).
 
@@ -12,7 +12,8 @@ use std::sync::Arc;
 use super::folder::{Down, Folder, Is, Record, Standing, Stopped, Sync, Up, Why};
 use crate::config::{AccountHold, DriveId, RootConfig};
 use crate::status::folder_trouble::FolderTrouble;
-use super::{SyncError, SyncService};
+use super::FolderLifecycle;
+use crate::account_folder::SyncError;
 use crate::cloud_service::CloudService;
 use crate::cloud_service::ForService;
 use crate::account::state::SignInState;
@@ -37,7 +38,7 @@ fn check_absent(folder: &Folder) -> Result<(), SyncError> {
     }
 }
 
-impl SyncService {
+impl FolderLifecycle {
     /// Binds an empty (or previously-registered) folder to the account, and brings it up.
     ///
     /// Refused before anything is touched when nobody is signed in, when the daemon was
@@ -194,7 +195,7 @@ impl SyncService {
     ///
     /// Called once at startup, for every account in turn.
     ///
-    /// The sign-in gate `RegisterRoot` applies is deliberately not applied
+    /// The sign-in gate `Register` applies is deliberately not applied
     /// here. This is not a new registration but the return of one made
     /// earlier: the folder is mounted and shows its names whoever is signed in, and its
     /// sync says what it lacks.
@@ -231,7 +232,7 @@ impl SyncService {
     /// say — before the root `config.toml` records has been looked at, whichever of them
     /// reaches a freshly started daemon first.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) async fn restore_in(&self, stopped: &mut Stopped<'_>) {
+    pub(in crate::account_folder) async fn restore_in(&self, stopped: &mut Stopped<'_>) {
         if !matches!(stopped.folder().is, Is::Absent) || matches!(stopped.folder().standing, Standing::Retiring { .. }) {
             return;
         }
@@ -250,7 +251,7 @@ impl SyncService {
     /// The folder `config.toml` records (`root`), as the daemon holds it before it is up,
     /// and why it is not up yet.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) fn recorded(&self, root: RootConfig) -> (Record, Down) {
+    pub(in crate::account_folder) fn recorded(&self, root: RootConfig) -> (Record, Down) {
         let down = match self.wiring.account_section.find_unread_source(&root) {
             // Said at once; the folder is held all the same, for a Forget
             // (`docs/design/cloud-services.md` §8.1).
@@ -264,7 +265,7 @@ impl SyncService {
     /// Brings the recorded folder up, or up again. When that fails the folder is down,
     /// and says why; it is tried again at the next start, and by `Refresh()`.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) async fn bring_up(&self, stopped: &mut Stopped<'_>) {
+    pub(in crate::account_folder) async fn bring_up(&self, stopped: &mut Stopped<'_>) {
         let Some(record) = stopped.folder().record().cloned() else { return };
         if let Err(down) = self.source_brought_back(&stopped.folder().is) {
             if let Some(trouble) = down.trouble(&record.root) {
@@ -302,7 +303,7 @@ impl SyncService {
         }
     }
 
-    /// Whether a folder brought back shows the cloud (`SY6`). One that is up, or recorded
+    /// Whether a folder brought back shows the cloud (`docs/design/cloud-services.md` §8.1). One that is up, or recorded
     /// with a `source` that was read, does. A folder held with a `source` that could not
     /// be read never comes up on a guess: `config.toml` says — the file as it is now, read
     /// again, so that a word corrected while the daemon runs counts — and a word that is
@@ -329,9 +330,12 @@ impl SyncService {
 
     /// The sync the change stopped runs again, when the folder is still up.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) async fn start_again(&self, stopped: &mut Stopped<'_>) {
+    pub(in crate::account_folder) async fn start_again(&self, stopped: &mut Stopped<'_>) {
         if stopped.ran() {
             self.start_sync(stopped).await;
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

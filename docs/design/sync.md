@@ -473,7 +473,7 @@ taken down, or forgotten (`forget_folder` gives the backing directory its write 
 
 When the mount asks to be taken down ([mount.md](mount.md) §8.1), the owner takes the folder down
 and restarts it from scratch after a growing pause, so the start-up check runs
-(`account_folder/take_down.rs`).
+(`account_folder/folder_lifecycle/take_down.rs`).
 
 ## 10. How it is tested
 

@@ -3,13 +3,13 @@
 //!
 //! **State owned:** the poller, the plan's task with the handle of its loop, the
 //! thumbnail filler, and the token that stops them all. No task of the sync watches the
-//! account: the owner's one watcher does (`account_folder::mode::watch_account`), and sets
+//! account: the owner's one watcher does (`account_folder::folder_lifecycle::mode::watch_account`), and sets
 //! and releases what the account holds through [`SyncTasks`].
 //! [`SyncTasks`] holds them and hands out the things others ask of a running sync (what
 //! holds sending, the poll, the wake, the stop's token); what each task does is its own.
 //! A folder has every task in either access mode: a read-only folder too.
 //!
-//! **Who owns a folder's start and stop:** the owner of the folder's state — `SyncService`,
+//! **Who owns a folder's start and stop:** the owner of the folder's state — `FolderLifecycle`,
 //! inside a change of the folder, which holds the folder's write lock. It calls
 //! `start_order::start_folder_sync` with everything a start needs, keeps the answer
 //! (`StartedFolder`) in the folder's state, and ends it with `stop_order::stop_folder_sync`

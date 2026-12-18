@@ -4,8 +4,8 @@ use std::sync::Arc;
 use k1drive_tree::{Reason, WaitReason};
 
 use super::*;
-use crate::account_folder::folder::{Down, Folder, Is, Sync, Why};
-use crate::account_folder::staged_folder::{end_published_folder, make_kept_parts, make_record, publish_folder, publish_running_view, the_cause};
+use crate::account_folder::folder_lifecycle::folder::{Down, Folder, Is, Sync, Why};
+use crate::account_folder::folder_lifecycle::staged_folder::{end_published_folder, make_kept_parts, make_record, publish_folder, publish_running_view, the_cause};
 use crate::account_folder::testing::make_unsynced_items;
 use crate::folder::root::SyncRoot;
 use crate::mount::item_fixture::ItemFixture;
@@ -133,7 +133,7 @@ fn a_recorded_folder_missing_from_config_toml_counts_the_unsent_changes_of_its_c
         let items = make_unsynced_items(Some(fixture.store_path.clone()));
         let mut folder = Folder::new();
         folder.is = Is::Down(make_record(&fixture.folder(), None), Down::NotYetUp);
-        items.published_folder.send_replace(crate::account_folder::publish::publish(&folder, items.account_section.service()).published_folder);
+        items.published_folder.send_replace(crate::account_folder::folder_lifecycle::publish::publish(&folder, items.account_section.service()).published_folder);
         assert!(items.account_section.read_root().is_none());
         assert_eq!(items.part.count_unsent().await.unwrap(), 1, "the new file");
     });

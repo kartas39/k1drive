@@ -4,9 +4,9 @@ use k1drive_proxy::http_client::HttpClient;
 
 use crate::account::state::{AccountSnapshot, SignInState, WritesRefusal};
 use crate::account::AccountFolder;
-use crate::account_folder::folder::{Sync, SyncView, Why};
-use crate::account_folder::staged_folder::{end_running_sync, make_service_with_drive, read_sync, stage_running_sync};
-use crate::account_folder::testing::parts;
+use crate::account_folder::folder_lifecycle::folder::{Sync, SyncView, Why};
+use crate::account_folder::folder_lifecycle::staged_folder::{end_running_sync, make_folder_lifecycle_with_drive, read_sync, stage_running_sync};
+use crate::account_folder::testing::read_last_error;
 use crate::conditions::running::Clock;
 use crate::config::{ConfigError, Mode};
 use crate::mount::item_fixture::ItemFixture;
@@ -22,31 +22,31 @@ fn a_change_stops_the_running_sync_keeps_its_parts_and_starts_it_again_over_them
     let fixture = ItemFixture::new();
     fixture.runtime().block_on(async {
         let graph = fixture.start_fake_onedrive().await;
-        let (service, _clock) = make_service_with_drive(&fixture, graph.client());
-        stage_running_sync(&service, &fixture, graph.client()).await;
-        let (mount, first_stop) = (service.published_folder().mount().expect("the folder is mounted"), service.running().expect("its sync runs"));
-        assert!(service.published_folder().poll.is_some() && service.published_folder().sending_holds.is_some());
+        let lifecycle = make_folder_lifecycle_with_drive(&fixture, graph.client());
+        stage_running_sync(&lifecycle.part, &fixture, graph.client()).await;
+        let (mount, first_stop) = (lifecycle.part.published_folder().mount().expect("the folder is mounted"), lifecycle.part.published_folder().running().cloned().expect("its sync runs"));
+        assert!(lifecycle.part.published_folder().poll.is_some() && lifecycle.part.published_folder().sending_holds.is_some());
         {
-            let mut stopped = service.change().await;
+            let mut stopped = lifecycle.part.change().await;
             assert!(stopped.ran());
             assert!(first_stop.is_cancelled(), "the sync was told to stop");
             assert!(stopped.folder().running().is_none());
             assert!(matches!(stopped.folder().up().map(|up| &up.sync), Some(Sync::Stopped(Why::Interrupted))));
             assert!(stopped.folder().parts().is_some_and(|kept| Arc::ptr_eq(&kept.mount, &mount)), "what the stop left is kept, whole");
             // The readers find the folder's store and mount, and nothing of a running sync.
-            let view = service.published_folder();
+            let view = lifecycle.part.published_folder();
             assert!(view.parts.is_some() && view.poll.is_none() && view.sending_holds.is_none() && view.cloud_space.is_none());
             assert!(matches!(view.sync, SyncView::Stopped(None)));
             assert!(fixture.running_steps.list_steps().is_empty(), "no step is left running");
 
-            service.start_again(&mut stopped).await;
+            lifecycle.part.start_again(&mut stopped).await;
             assert!(stopped.folder().running().is_some_and(|started| Arc::ptr_eq(&started.mount, &mount)), "started over the parts it kept");
         }
-        let second_stop = service.running().expect("the sync runs again");
+        let second_stop = lifecycle.part.published_folder().running().cloned().expect("the sync runs again");
         assert!(!second_stop.is_cancelled());
-        assert!(service.published_folder().poll.is_some() && service.published_folder().sending_holds.is_some());
-        assert_eq!(service.last_error(), "");
-        end_running_sync(&service).await;
+        assert!(lifecycle.part.published_folder().poll.is_some() && lifecycle.part.published_folder().sending_holds.is_some());
+        assert_eq!(read_last_error(&lifecycle.state), "");
+        end_running_sync(&lifecycle.part).await;
         assert!(second_stop.is_cancelled());
     });
 }
@@ -63,22 +63,22 @@ fn a_forget_refused_for_its_record_starts_the_running_sync_again() {
     let fixture = ItemFixture::new();
     fixture.runtime().block_on(async {
         let graph = fixture.start_fake_onedrive().await;
-        let (service, _clock) = make_service_with_drive(&fixture, graph.client());
-        stage_running_sync(&service, &fixture, graph.client()).await;
-        let first_stop = service.running().expect("its sync runs");
-        let record = service.account_section().folder_record_path().to_owned();
+        let lifecycle = make_folder_lifecycle_with_drive(&fixture, graph.client());
+        stage_running_sync(&lifecycle.part, &fixture, graph.client()).await;
+        let first_stop = lifecycle.part.published_folder().running().cloned().expect("its sync runs");
+        let record = lifecycle.account_section.folder_record_path().to_owned();
         let directory = record.parent().unwrap().to_owned();
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::write(&record, "path = \"/home/u/OneDrive\"\n").unwrap();
         std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o555)).unwrap();
 
-        let refused = service.unregister_root().await;
+        let refused = lifecycle.part.unregister_root().await;
         std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(matches!(refused, Err(crate::account_folder::SyncError::Config(_))), "{refused:?}");
         assert!(first_stop.is_cancelled(), "the change stopped it");
-        let second_stop = service.running().expect("the sync runs again");
+        let second_stop = lifecycle.part.published_folder().running().cloned().expect("the sync runs again");
         assert!(!second_stop.is_cancelled());
-        end_running_sync(&service).await;
+        end_running_sync(&lifecycle.part).await;
     });
 }
 
@@ -89,21 +89,21 @@ fn a_refresh_asks_the_running_sync_and_stops_nothing() {
     let fixture = ItemFixture::new();
     fixture.runtime().block_on(async {
         let graph = fixture.start_fake_onedrive().await;
-        let (service, _clock) = make_service_with_drive(&fixture, graph.client());
-        stage_running_sync(&service, &fixture, graph.client()).await;
-        let stop = service.running().expect("the sync runs");
+        let lifecycle = make_folder_lifecycle_with_drive(&fixture, graph.client());
+        stage_running_sync(&lifecycle.part, &fixture, graph.client()).await;
+        let stop = lifecycle.part.published_folder().running().cloned().expect("the sync runs");
         // The first cycle of the start has ended.
         wait_until("the first listing ended", || graph.with(|cloud| cloud.count("GET", "delta")) >= 1).await;
         let (cycles, quota_reads) = (graph.with(|cloud| cloud.count("GET", "delta")), graph.with(|cloud| cloud.quota_reads()));
 
-        service.refresh().await.expect("a sync runs");
+        lifecycle.part.refresh().await.expect("a sync runs");
         assert!(!stop.is_cancelled(), "the sync was not stopped for it");
-        assert!(service.running().is_some());
+        assert!(lifecycle.part.published_folder().running().cloned().is_some());
         // By the plan's task, which the refresh woke: the one reader of a running sync's quota.
         wait_until("the quota read for the refresh", || graph.with(|cloud| cloud.quota_reads()) > quota_reads).await;
         wait_until("the cycle the refresh asked for", || graph.with(|cloud| cloud.count("GET", "delta")) > cycles).await;
         assert_eq!(graph.with(|cloud| cloud.quota_reads()), quota_reads + 1, "the quota is read once for one refresh, and by none but the task");
-        end_running_sync(&service).await;
+        end_running_sync(&lifecycle.part).await;
     });
 }
 
@@ -115,13 +115,13 @@ fn the_accounts_state_sets_and_ends_the_holds_of_a_running_sync() {
     let fixture = ItemFixture::new();
     fixture.runtime().block_on(async {
         let graph = fixture.start_fake_onedrive().await;
-        let (service, clock) = make_service_with_drive(&fixture, graph.client());
-        stage_running_sync(&service, &fixture, graph.client()).await;
-        let made = parts(&service);
-        let holds = service.published_folder().sending_holds.expect("the sync runs");
+        let lifecycle = make_folder_lifecycle_with_drive(&fixture, graph.client());
+        let clock = Arc::clone(&lifecycle.clock);
+        stage_running_sync(&lifecycle.part, &fixture, graph.client()).await;
+        let holds = lifecycle.part.published_folder().sending_holds.expect("the sync runs");
         let shown = || holds.find(clock.now());
         // A read-write account of drive d1, as `config.toml` and its state say.
-        let section = &made.account_section;
+        let section = &lifecycle.account_section;
         section.store().record_drive(section.account_id(), &crate::config::DriveId::new("d1").unwrap()).unwrap();
         section
             .store()
@@ -131,30 +131,30 @@ fn the_accounts_state_sets_and_ends_the_holds_of_a_running_sync() {
             })
             .unwrap();
         let read_write = AccountSnapshot { state: SignInState::SignedIn, mode: Mode::ReadWrite, granted_scopes: "Files.ReadWrite".into(), live_drive: "d1".into(), ..AccountSnapshot::default() };
-        made.account.state().update(|s| *s = read_write.clone());
-        service.follow_account(&read_write).await;
+        lifecycle.account.state().update(|s| *s = read_write.clone());
+        lifecycle.part.follow_account(&read_write).await;
         assert!(!matches!(shown(), Some(SendingHold::SignedOut | SendingHold::WritesNotAllowed { .. })), "{:?}", shown());
 
         let signed_out = AccountSnapshot { state: SignInState::SignedOut, ..read_write.clone() };
-        made.account.state().update(|s| *s = signed_out.clone());
-        service.follow_account(&signed_out).await;
+        lifecycle.account.state().update(|s| *s = signed_out.clone());
+        lifecycle.part.follow_account(&signed_out).await;
         assert_eq!(shown(), Some(SendingHold::SignedOut));
-        assert!(service.running().is_some(), "no task is stopped for a sign-out");
+        assert!(lifecycle.part.published_folder().running().cloned().is_some(), "no task is stopped for a sign-out");
 
-        made.account.state().update(|s| *s = read_write.clone());
-        service.follow_account(&read_write).await;
+        lifecycle.account.state().update(|s| *s = read_write.clone());
+        lifecycle.part.follow_account(&read_write).await;
         assert!(!matches!(shown(), Some(SendingHold::SignedOut)), "the sign-in ended the hold: {:?}", shown());
 
         // The token was seen to reach another drive: the account may not write, and the folder says why.
         let other_drive = AccountSnapshot { live_drive: "d9".into(), ..read_write.clone() };
-        made.account.state().update(|s| *s = other_drive.clone());
-        service.follow_account(&other_drive).await;
+        lifecycle.account.state().update(|s| *s = other_drive.clone());
+        lifecycle.part.follow_account(&other_drive).await;
         assert!(matches!(shown(), Some(SendingHold::WritesNotAllowed { reason: WritesRefusal::DriveMismatch { live, .. } }) if live == "d9"), "{:?}", shown());
 
-        made.account.state().update(|s| *s = read_write.clone());
-        service.follow_account(&read_write).await;
+        lifecycle.account.state().update(|s| *s = read_write.clone());
+        lifecycle.part.follow_account(&read_write).await;
         assert!(!matches!(shown(), Some(SendingHold::WritesNotAllowed { .. })), "{:?}", shown());
-        end_running_sync(&service).await;
+        end_running_sync(&lifecycle.part).await;
     });
 }
 
@@ -166,26 +166,27 @@ fn a_running_sync_follows_the_accounts_mode_without_being_stopped() {
     let fixture = ItemFixture::new();
     fixture.runtime().block_on(async {
         let graph = fixture.start_fake_onedrive().await;
-        let (service, clock) = make_service_with_drive(&fixture, graph.client());
-        stage_running_sync(&service, &fixture, graph.client()).await;
-        let (made, mount, stop) = (parts(&service), service.published_folder().mount().unwrap(), service.running().unwrap());
-        let holds = service.published_folder().sending_holds.unwrap();
+        let lifecycle = make_folder_lifecycle_with_drive(&fixture, graph.client());
+        let clock = Arc::clone(&lifecycle.clock);
+        stage_running_sync(&lifecycle.part, &fixture, graph.client()).await;
+        let (mount, stop) = (lifecycle.part.published_folder().mount().unwrap(), lifecycle.part.published_folder().running().cloned().unwrap());
+        let holds = lifecycle.part.published_folder().sending_holds.unwrap();
         wait_until("the first listing ended", || !matches!(holds.find(clock.now()), Some(SendingHold::FirstListingNotEnded))).await;
-        assert!(mount.access_mode_switch().is_read_write() && service.writable());
+        assert!(mount.access_mode_switch().is_read_write() && lifecycle.part.writable());
 
         // The account says read-only (its state's default mode).
-        service.follow_mode(Mode::ReadOnly).await;
-        assert_eq!(service.mode(), Mode::ReadOnly);
-        assert!(!mount.access_mode_switch().is_read_write() && !service.writable());
+        lifecycle.part.follow_mode(Mode::ReadOnly).await;
+        assert_eq!(lifecycle.part.mode(), Mode::ReadOnly);
+        assert!(!mount.access_mode_switch().is_read_write() && !lifecycle.part.writable());
         assert_eq!(holds.find(clock.now()), Some(SendingHold::FolderReadOnly));
 
-        made.account.state().update(|s| s.mode = Mode::ReadWrite);
-        service.follow_mode(Mode::ReadWrite).await;
-        assert_eq!(service.mode(), Mode::ReadWrite);
-        assert!(mount.access_mode_switch().is_read_write() && service.writable());
+        lifecycle.account.state().update(|s| s.mode = Mode::ReadWrite);
+        lifecycle.part.follow_mode(Mode::ReadWrite).await;
+        assert_eq!(lifecycle.part.mode(), Mode::ReadWrite);
+        assert!(mount.access_mode_switch().is_read_write() && lifecycle.part.writable());
         assert_eq!(holds.find(clock.now()), None);
         assert!(!stop.is_cancelled(), "the same sync ran through both switches");
-        end_running_sync(&service).await;
+        end_running_sync(&lifecycle.part).await;
     });
 }
 
@@ -198,20 +199,21 @@ fn a_running_sync_holds_what_is_unsent_and_says_that_nothing_is_in_flight() {
         // A drive that answers nothing: the first listing never ends, so nothing is sent and what is unsent stays.
         let nowhere = k1drive_onedrive::drive::DriveClient::new(url::Url::parse("http://127.0.0.1:9/").unwrap(), Arc::new(k1drive_oauth::token::StaticToken::new("T")), &HttpClient::direct())
             .with_retry(k1drive_onedrive::drive::RetryPolicy { attempts: 1, default_wait: std::time::Duration::from_millis(5), max_wait: std::time::Duration::from_millis(5) });
-        let (service, clock) = make_service_with_drive(&fixture, nowhere.clone());
-        stage_running_sync(&service, &fixture, nowhere).await;
-        let mount = service.published_folder().mount().unwrap();
+        let lifecycle = make_folder_lifecycle_with_drive(&fixture, nowhere.clone());
+        let clock = Arc::clone(&lifecycle.clock);
+        stage_running_sync(&lifecycle.part, &fixture, nowhere).await;
+        let mount = lifecycle.part.published_folder().mount().unwrap();
         fixture.make_own_file("a.txt", b"one");
         fixture.make_own_file("b.txt", b"two");
 
-        let held = service.hold_unsent_changes().await;
+        let held = lifecycle.part.hold_unsent_changes().await;
         assert_eq!((held.unsent, held.is_request_in_flight), (2, false));
-        assert_eq!(service.mode(), Mode::ReadOnly);
+        assert_eq!(lifecycle.part.mode(), Mode::ReadOnly);
         assert!(!mount.access_mode_switch().is_read_write());
-        assert_eq!(service.published_folder().sending_holds.unwrap().find(clock.now()), Some(SendingHold::FolderReadOnly));
-        assert_eq!(service.count_unsent_to_send().await, 2, "nothing is dropped");
-        assert!(service.running().is_some(), "the sync runs on");
-        end_running_sync(&service).await;
+        assert_eq!(lifecycle.part.published_folder().sending_holds.unwrap().find(clock.now()), Some(SendingHold::FolderReadOnly));
+        assert_eq!(lifecycle.part.count_unsent_to_send().await, 2, "nothing is dropped");
+        assert!(lifecycle.part.published_folder().running().cloned().is_some(), "the sync runs on");
+        end_running_sync(&lifecycle.part).await;
     });
 }
 
@@ -226,18 +228,18 @@ fn a_step_that_outlasts_the_switchs_wait_is_said_as_a_request_in_flight() {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build().unwrap();
     runtime.block_on(async {
         let graph = fixture.start_fake_onedrive().await;
-        let (service, _clock) = make_service_with_drive(&fixture, graph.client());
-        stage_running_sync(&service, &fixture, graph.client()).await;
+        let lifecycle = make_folder_lifecycle_with_drive(&fixture, graph.client());
+        stage_running_sync(&lifecycle.part, &fixture, graph.client()).await;
         // An upload that hangs: a step towards the cloud that does not end.
         assert!(fixture.running_steps.begin(RunningStep { id: 0, class: StepClass::Content, item: file.local_item_id, other_items: Vec::new(), destination: None, sent: 1, total: 7 }));
 
-        let held = service.hold_unsent_changes().await;
+        let held = lifecycle.part.hold_unsent_changes().await;
         assert!(held.is_request_in_flight, "the wait ran out with the step still running");
-        assert_eq!(service.mode(), Mode::ReadOnly, "the folder holds all the same");
-        assert!(service.has_request_in_flight());
+        assert_eq!(lifecycle.part.mode(), Mode::ReadOnly, "the folder holds all the same");
+        assert!(lifecycle.part.has_request_in_flight());
         fixture.running_steps.end(file.local_item_id);
-        assert!(!service.has_request_in_flight());
-        end_running_sync(&service).await;
+        assert!(!lifecycle.part.has_request_in_flight());
+        end_running_sync(&lifecycle.part).await;
     });
 }
 
@@ -249,18 +251,18 @@ fn the_daemons_end_stops_the_running_sync_and_the_mount_it_kept() {
     let fixture = ItemFixture::new();
     fixture.runtime().block_on(async {
         let graph = fixture.start_fake_onedrive().await;
-        let (service, _clock) = make_service_with_drive(&fixture, graph.client());
-        stage_running_sync(&service, &fixture, graph.client()).await;
-        let stop = service.running().unwrap();
+        let lifecycle = make_folder_lifecycle_with_drive(&fixture, graph.client());
+        stage_running_sync(&lifecycle.part, &fixture, graph.client()).await;
+        let stop = lifecycle.part.published_folder().running().cloned().unwrap();
 
-        assert_eq!(service.end_at_daemon_stop().await, Some(fixture.folder()));
+        assert_eq!(lifecycle.part.end_at_daemon_stop().await, Some(fixture.folder()));
         assert!(stop.is_cancelled());
-        assert!(read_sync(&service, |folder| folder.running().is_none() && folder.parts().is_none()).await, "the parts went with the mount's stop");
-        assert!(service.published_folder().mount().is_none() && service.published_folder().poll.is_none());
+        assert!(read_sync(&lifecycle.part, |folder| folder.running().is_none() && folder.parts().is_none()).await, "the parts went with the mount's stop");
+        assert!(lifecycle.part.published_folder().mount().is_none() && lifecycle.part.published_folder().poll.is_none());
         assert!(fixture.running_steps.list_steps().is_empty());
         // Nothing starts it afterwards.
-        assert!(service.refresh().await.is_err());
-        assert!(read_sync(&service, |folder| folder.running().is_none()).await);
+        assert!(lifecycle.part.refresh().await.is_err());
+        assert!(read_sync(&lifecycle.part, |folder| folder.running().is_none()).await);
     });
 }
 
@@ -272,18 +274,18 @@ fn a_sync_told_to_stop_is_published_with_none_of_its_handles() {
     let fixture = ItemFixture::new();
     fixture.runtime().block_on(async {
         let graph = fixture.start_fake_onedrive().await;
-        let (service, _clock) = make_service_with_drive(&fixture, graph.client());
-        stage_running_sync(&service, &fixture, graph.client()).await;
+        let lifecycle = make_folder_lifecycle_with_drive(&fixture, graph.client());
+        stage_running_sync(&lifecycle.part, &fixture, graph.client()).await;
         {
-            let folder = service.folder.read().await;
-            let running = crate::account_folder::publish::publish(&folder, crate::cloud_service::CloudService::OneDrive).published_folder;
+            let folder = lifecycle.part.folder.read().await;
+            let running = crate::account_folder::folder_lifecycle::publish::publish(&folder, crate::cloud_service::CloudService::OneDrive).published_folder;
             assert!(matches!(running.sync, SyncView::Running(_)) && running.poll.is_some() && running.sending_holds.is_some() && running.cloud_space.is_some());
             folder.running().expect("the sync runs").tasks.stop_handle().cancel();
-            let told_to_stop = crate::account_folder::publish::publish(&folder, crate::cloud_service::CloudService::OneDrive).published_folder;
+            let told_to_stop = crate::account_folder::folder_lifecycle::publish::publish(&folder, crate::cloud_service::CloudService::OneDrive).published_folder;
             assert!(matches!(told_to_stop.sync, SyncView::Stopped(None)));
             assert!(told_to_stop.poll.is_none() && told_to_stop.sending_holds.is_none() && told_to_stop.cloud_space.is_none(), "the handles of a sync that is not shown as running");
             assert!(told_to_stop.parts.is_some(), "the parts stay: the store and the mount are the folder's");
         }
-        end_running_sync(&service).await;
+        end_running_sync(&lifecycle.part).await;
     });
 }

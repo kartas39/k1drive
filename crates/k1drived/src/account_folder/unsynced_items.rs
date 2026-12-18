@@ -18,7 +18,7 @@ use k1drive_tree::LocalItemId;
 use tokio::sync::watch;
 
 use super::account_section::AccountSection;
-use super::folder::{collect_folders, PublishedFolder};
+use super::folder_lifecycle::folder::{collect_folders, PublishedFolder};
 use super::SyncError;
 use crate::conditions::running::Clock;
 use crate::sync_parts::published_plan::ItemAnswer;

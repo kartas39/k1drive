@@ -2,8 +2,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::*;
-use crate::account_folder::folder::{Sync, Why};
-use crate::account_folder::staged_folder::{end_published_folder, end_running_sync, make_kept_parts, make_service_with_drive, publish_folder, stage_running_sync, wait_for_download};
+use crate::account_folder::folder_lifecycle::folder::{Sync, Why};
+use crate::account_folder::folder_lifecycle::staged_folder::{end_published_folder, end_running_sync, make_kept_parts, make_service_with_drive, publish_folder, stage_running_sync, wait_for_download};
 use crate::account_folder::testing::make_file_calls;
 use crate::sync_tasks::tests::wait_until;
 use crate::mount::item_fixture::ItemFixture;
@@ -136,17 +136,17 @@ fn a_free_up_of_a_file_the_pin_alone_was_downloading_leaves_it_not_on_disk() {
     fixture.runtime().block_on(async {
         let graph = fixture.start_fake_onedrive().await;
         let (service, _clock) = make_service_with_drive(&fixture, graph.client());
-        stage_running_sync(&service, &fixture, graph.client()).await;
+        stage_running_sync(service.folder_lifecycle(), &fixture, graph.client()).await;
         service.file_calls().pin(&[path.clone()]).await.unwrap();
         wait_until("the plan's download fetches", || source.list_fetches().iter().any(|fetch| fetch.cloud_item_id == cloud_id)).await;
 
         let freed = service.file_calls().free_up(&[path.clone()]).await.unwrap();
         assert_eq!((freed.files, freed.bytes, freed.pinned), (0, 0, 0));
-        wait_for_download(&service, &path, false).await;
+        wait_for_download(service.folder_lifecycle(), &path, false).await;
         // The step given up ends at once, and the plan's loop settles it.
         wait_until("the plan settled the step it gave up", || !fixture.running_steps.has_running_step(pinned.local_item_id)).await;
         // The file the download was written into is not kept for a pin that is gone: its space is given back.
-        let mount = service.published_folder().mount().expect("the folder is mounted");
+        let mount = service.folder_lifecycle().published_folder().mount().expect("the folder is mounted");
         let given_back = tokio::time::timeout(std::time::Duration::from_secs(10), async {
             while !mount.files_interface().list_unfinished_downloads().await.expect("the unfinished downloads").is_empty() {
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
@@ -159,6 +159,6 @@ fn a_free_up_of_a_file_the_pin_alone_was_downloading_leaves_it_not_on_disk() {
         assert_eq!(fixture.read_disk_file("big.iso"), None);
         assert_eq!(fixture.find_item(pinned.local_item_id).unwrap().content_presence, k1drive_tree::ContentPresence::NotOnDisk);
         assert_eq!(service.state().get().local.pinned_count, 0, "the pin came off");
-        end_running_sync(&service).await;
+        end_running_sync(service.folder_lifecycle()).await;
     });
 }

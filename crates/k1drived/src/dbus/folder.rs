@@ -20,15 +20,15 @@ impl Folder {
 #[interface(name = "io.github.kartas39.K1Drive.Folder")]
 impl Folder {
     async fn register(&self, path: &str) -> Result<()> {
-        Ok(self.service.register_root(Path::new(path)).await?)
+        Ok(self.service.folder_lifecycle().register_root(Path::new(path)).await?)
     }
 
     async fn unregister(&self) -> Result<()> {
-        Ok(self.service.unregister_root().await?)
+        Ok(self.service.folder_lifecycle().unregister_root().await?)
     }
 
     async fn refresh(&self) -> Result<()> {
-        Ok(self.service.refresh().await?)
+        Ok(self.service.folder_lifecycle().refresh().await?)
     }
 
     async fn skipped(&self) -> Result<Vec<(String, String, String, String)>> {

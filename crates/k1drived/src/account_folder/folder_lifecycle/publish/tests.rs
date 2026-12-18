@@ -1,8 +1,8 @@
 use crate::cloud_service::ForService;
 use super::*;
 use crate::cloud_service::CloudService;
-use crate::account_folder::folder::{Down, Up};
-use crate::account_folder::staged_folder::make_record;
+use crate::account_folder::folder_lifecycle::folder::{Down, Up};
+use crate::account_folder::folder_lifecycle::staged_folder::make_record;
 use crate::config::{AccountHold, Mode};
 use crate::status::folder_trouble::{FolderTrouble, TakeDownCause};
 

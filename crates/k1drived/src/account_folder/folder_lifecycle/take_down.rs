@@ -8,11 +8,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::folder::{Down, Is, Standing, Stopped, Sync, TakeDownTry, Why};
-use super::{SyncError, SyncService};
+use super::FolderLifecycle;
+use crate::account_folder::SyncError;
 use crate::status::folder_trouble::FolderTrouble;
 use crate::sync_tasks::stop_order::TakeDownOutcome;
 
-impl SyncService {
+impl FolderLifecycle {
     /// Takes a retirement back, for an `Accounts.Remove` whose
     /// later steps failed: the account stays, so it registers a folder again.
     /// The folder it had is not brought back: it is forgotten, and its tree store is
@@ -45,7 +46,7 @@ impl SyncService {
     /// asks for it accepts that the unsent files stay only here, as plain local files —
     /// also a change the cloud refused for good. The warning is the caller's, BEFORE it
     /// calls: the window and `k1drivectl` read how many changes are unsent
-    /// ([`UnsyncedItems::count_unsent`](super::UnsyncedItems::count_unsent)) and show "N changes were not sent to
+    /// ([`UnsyncedItems::count_unsent`](crate::account_folder::UnsyncedItems::count_unsent)) and show "N changes were not sent to
     /// the cloud and will stay only on this computer".
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn unregister_root(&self) -> Result<(), SyncError> {
@@ -163,7 +164,7 @@ impl SyncService {
     /// folder forgotten earlier when a new one is registered. Inside a change, once
     /// the folder is absent: no sync holds the store, and the change has let go of its own.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) async fn remove_tree_store(&self) {
+    pub(in crate::account_folder) async fn remove_tree_store(&self) {
         // Its pause goes with it.
         self.sync_settings.drop_pause().await;
         let Some(tree_db) = self.sync_paths().map(|paths| paths.tree_db.clone()) else { return };
@@ -175,13 +176,13 @@ impl SyncService {
 
 /// How long a start of a folder must stay up for the count of the tries after a
 /// take-down to start over.
-pub(super) const STAYED_UP_AFTER: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+pub(in crate::account_folder) const STAYED_UP_AFTER: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 /// How long the owner waits before it starts a folder again by itself after a fault took
 /// its mount down, by how many such starts were tried since one stayed up: 1 minute
 /// before the first (`attempt` 0), 5 minutes before the second, 30 before the third, and
 /// an hour before every later one. Pure.
-pub(super) fn decide_retry_wait(attempt: u32) -> std::time::Duration {
+pub(in crate::account_folder) fn decide_retry_wait(attempt: u32) -> std::time::Duration {
     let minutes = match attempt {
         0 => 1,
         1 => 5,
@@ -198,20 +199,20 @@ pub(super) fn decide_retry_wait(attempt: u32) -> std::time::Duration {
 // test: a_folder_taken_down_for_the_first_time_is_tried_as_the_first
 // test: a_try_that_was_taken_down_again_soon_is_followed_by_the_next
 // test: a_try_that_stayed_up_starts_the_count_over
-pub(super) fn decide_take_down_attempt(last: Option<super::folder::TakeDownTry>, now: i64) -> u32 {
+pub(in crate::account_folder) fn decide_take_down_attempt(last: Option<super::folder::TakeDownTry>, now: i64) -> u32 {
     match last {
         Some(tried) if now.saturating_sub(tried.started_at) < STAYED_UP_AFTER.as_secs() as i64 => tried.attempt.saturating_add(1),
         _ => 1,
     }
 }
 
-impl SyncService {
+impl FolderLifecycle {
     /// Who the folder's mount tells that it must be taken down: what a start is given as
     /// `FolderStartInput::take_down_report`. Called from the write-operation thread, it
     /// never blocks: it spawns [`take_folder_down_for_fault`](Self::take_folder_down_for_fault)
     /// on the service's runtime, with a weak reference to the service.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) fn take_down_report(self: &Arc<Self>) -> crate::mount::TakeDownReport {
+    pub(in crate::account_folder) fn take_down_report(self: &Arc<Self>) -> crate::mount::TakeDownReport {
         let service = Arc::downgrade(self);
         // The service's runtime, taken now: the report is called on the mount's write-operation thread, which has none.
         let runtime = tokio::runtime::Handle::current();
@@ -233,7 +234,7 @@ impl SyncService {
     /// directories again, which show the backing directory now
     /// (`desktop::dirnotify::read_again` of `mount::list_directories`). Then the wait:
     /// [`retry_after_take_down`](Self::retry_after_take_down).
-    pub(super) async fn take_folder_down_for_fault(service: std::sync::Weak<Self>, cause: crate::mount::TakeDownCause) {
+    pub(in crate::account_folder) async fn take_folder_down_for_fault(service: std::sync::Weak<Self>, cause: crate::mount::TakeDownCause) {
         let is_tried_again = {
             let Some(me) = service.upgrade() else { return };
             let mut stopped = me.change().await;
@@ -299,7 +300,7 @@ impl SyncService {
     /// time comes: a `Refresh()` started it, it was forgotten, or the daemon stops. The
     /// one timer of a taken-down folder; across its wait it holds no strong reference to
     /// the service, and ends when the service is gone.
-    pub(super) async fn retry_after_take_down(service: std::sync::Weak<Self>) {
+    pub(in crate::account_folder) async fn retry_after_take_down(service: std::sync::Weak<Self>) {
         loop {
             // The try that is waited for; no strong reference to the service is held across the wait.
             let (clock, attempt, due_at) = {

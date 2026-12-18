@@ -11,7 +11,7 @@ use k1drive_cloud::transfer_pool::TransferPool;
 use tokio::sync::watch;
 
 use super::account_section::AccountSection;
-use super::folder::PublishedFolder;
+use super::folder_lifecycle::folder::PublishedFolder;
 use super::SyncError;
 use crate::conditions::running::{Clock, Running, Settings};
 use crate::local::{IgnoreList, SharedIgnore};

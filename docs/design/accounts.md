@@ -285,7 +285,7 @@ not.
 
 ### 7.1 Register
 
-`Folder.Register(path)` binds a folder to the account (`account_folder/bring_up.rs`). It is
+`Folder.Register(path)` binds a folder to the account (`account_folder/folder_lifecycle/bring_up.rs`). It is
 refused, before anything is touched, in this order:
 
 1. the account is held back, or being removed: `Failed`;

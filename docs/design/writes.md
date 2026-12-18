@@ -40,7 +40,7 @@ For the folder, the mode is two facts with one owner each:
 
 `sync_tasks/access_mode_change.rs` switches both together, without stopping any task.
 The hold `WritesNotAllowed` stands while a read-write account cannot write after all:
-`account_folder/mode.rs` (`decide_account_holds`) applies the account's own rule
+`account_folder/folder_lifecycle/mode.rs` (`decide_account_holds`) applies the account's own rule
 (`decide_writes_refusal`, [accounts.md](accounts.md) §10) to `config.toml` as the folder reads it,
 at its start and at every change of the account's state, and to the grant and drive the account's
 state holds. The folder has no rule of its own, so the reason it gives is the one `LastError`

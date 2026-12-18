@@ -2,8 +2,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::*;
-use crate::account_folder::folder::{Sync, Why};
-use crate::account_folder::staged_folder::{end_published_folder, end_running_sync, make_kept_parts, make_service_with_drive, publish_folder, stage_running_sync, the_cause, wait_for_download};
+use crate::account_folder::folder_lifecycle::folder::{Sync, Why};
+use crate::account_folder::folder_lifecycle::staged_folder::{end_published_folder, end_running_sync, make_kept_parts, make_service_with_drive, publish_folder, stage_running_sync, the_cause, wait_for_download};
 use crate::account_folder::testing::make_file_calls;
 use crate::sync_tasks::tests::wait_until;
 use crate::mount::DownloadKey;
@@ -122,8 +122,8 @@ fn an_unpin_stops_the_pinned_download_and_a_download_a_program_asked_for_too_goe
     fixture.runtime().block_on(async {
         let graph = fixture.start_fake_onedrive().await;
         let (service, _clock) = make_service_with_drive(&fixture, graph.client());
-        stage_running_sync(&service, &fixture, graph.client()).await;
-        let mount = service.published_folder().mount().expect("the folder is mounted");
+        stage_running_sync(service.folder_lifecycle(), &fixture, graph.client()).await;
+        let mount = service.folder_lifecycle().published_folder().mount().expect("the folder is mounted");
         // A program asks for one of them first; the plan's download of it joins that one.
         let hydrate = {
             let (mount, path) = (Arc::clone(&mount), asked_path.clone());
@@ -134,14 +134,14 @@ fn an_unpin_stops_the_pinned_download_and_a_download_a_program_asked_for_too_goe
         assert_eq!(service.file_calls().pin(&[alone_path.clone(), asked_path.clone()]).await.unwrap(), 2);
         wait_until("both are downloaded for the pin", || [&alone, &asked].iter().all(|row| fixture.running_steps.has_running_step(row.local_item_id))).await;
         // While a program's download runs, no download of the plan takes a slot of the pool.
-        wait_for_download(&service, &alone_path, true).await;
+        wait_for_download(service.folder_lifecycle(), &alone_path, true).await;
         let asked_key = DownloadKey { item: asked.local_item_id, content: asked.local.as_ref().and_then(|local| local.content.clone()).expect("a file the folder shows") };
         let download_states = mount.folder_step_parts().download_states;
         wait_until("the plan's asking joined the program's download", || download_states.count_waiters(&asked_key) == 2).await;
 
         assert_eq!(service.file_calls().unpin(&[alone_path.clone(), asked_path.clone()]).await.unwrap(), 2);
         wait_until("the plan gave its downloads up", || [&alone, &asked].iter().all(|row| !fixture.running_steps.has_running_step(row.local_item_id))).await;
-        wait_for_download(&service, &alone_path, false).await;
+        wait_for_download(service.folder_lifecycle(), &alone_path, false).await;
         assert!(mount.files_interface().find_path_status(&asked_path).await.unwrap().is_downloading, "a program asked for it too: it goes on");
         for row in [&alone, &asked] {
             source.let_go(&cloud_id(row));
@@ -154,6 +154,6 @@ fn an_unpin_stops_the_pinned_download_and_a_download_a_program_asked_for_too_goe
         assert_eq!(fixture.read_disk_file("alone.bin"), None);
         assert_eq!(fixture.find_item(alone.local_item_id).unwrap().content_presence, k1drive_tree::ContentPresence::NotOnDisk);
         assert_eq!(fetch_count(&alone), 0, "it waited at the pool, and nothing asks for it any more");
-        end_running_sync(&service).await;
+        end_running_sync(service.folder_lifecycle()).await;
     });
 }

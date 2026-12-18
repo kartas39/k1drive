@@ -14,7 +14,7 @@ use crate::conditions::running::{Clock, SystemClock};
 use crate::desktop::baloo::Baloo;
 use crate::cloud_service::DriveConnection;
 
-/// Where a cloud folder's own files live.
+/// Where the folder's own files live.
 #[derive(Debug, Clone)]
 pub struct SyncPaths {
     pub tree_db: PathBuf,

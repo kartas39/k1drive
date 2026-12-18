@@ -1,5 +1,5 @@
 //! What an account's folder is, as a type ([`Folder`]), and the one way to change it
-//! ([`SyncService::change`]).
+//! ([`FolderLifecycle::change`]).
 //!
 //! The state lives inside the lock that guards it: whoever changes which folder is
 //! registered, how, in which mode, or whether the account takes a folder at all holds a
@@ -10,7 +10,7 @@
 //!
 //! What runs for a folder that is up is part of the state too
 //! ([`Up::sync`], [`Sync`]): its sync is started only by a
-//! holder of a `Stopped`, and stopped by [`SyncService::change`], which takes it out of
+//! holder of a `Stopped`, and stopped by [`FolderLifecycle::change`], which takes it out of
 //! the state. So there is no sync without a folder that is up, and no
 //! tree store open for a folder that is forgotten.
 
@@ -23,7 +23,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::sync_tasks::start_order::{KeptFolderParts, RefusedStart, StartedFolder};
 
-use super::{SyncError, SyncService};
+use super::FolderLifecycle;
+use crate::account_folder::SyncError;
 use crate::cloud_service::{CloudService, ForService};
 use crate::config::{AccountHold, Mode, RootConfig};
 use crate::status::folder_trouble::FolderTrouble;
@@ -33,7 +34,7 @@ use crate::content_source::source::ContentSource;
 
 /// An account's folder: whether the account takes one, the mode it is to follow, and what
 /// it is now.
-pub(super) struct Folder {
+pub(in crate::account_folder) struct Folder {
     pub(crate) standing: Standing,
     /// The account's mode as the folder follows it (`docs/design/writes.md` §2.1):
     /// a read-only folder's mount takes no change, a read-write one's does.
@@ -43,7 +44,7 @@ pub(super) struct Folder {
 
 /// Whether the account takes a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Standing {
+pub(in crate::account_folder) enum Standing {
     Active,
     /// `config.toml` gives the account what an earlier account has (`docs/design/accounts.md` §4.2): its
     /// folder is not brought up and no registration is made. Why.
@@ -55,7 +56,7 @@ pub(super) enum Standing {
 }
 
 /// What the folder is now.
-pub(super) enum Is {
+pub(in crate::account_folder) enum Is {
     /// The account has no folder.
     Absent,
     /// A folder is recorded and not up: no sync runs for it.
@@ -66,7 +67,7 @@ pub(super) enum Is {
 
 /// A folder as the daemon holds it, up or not: what `config.toml` records of it.
 #[derive(Debug, Clone)]
-pub(super) struct Record {
+pub(in crate::account_folder) struct Record {
     pub(crate) root: SyncRoot,
     /// Whether *this daemon* excluded the folder from Baloo, so that a Forget takes
     /// exactly that exclusion off again.
@@ -80,9 +81,10 @@ pub(super) struct Record {
 /// is down still shows its names, still says what waits to be uploaded and whether it is
 /// paused.
 #[derive(Clone, Default)]
-pub(super) struct Kept {
+pub(in crate::account_folder) struct Kept {
     /// Where the folder's files are downloaded from: the drive, from its first bring-up
-    /// on (`None` when the daemon was given no drive).
+    /// on. `None` before that first bring-up, in a bare record (`Record::bare`), and when
+    /// the daemon was given no drive.
     pub(crate) source: Option<Arc<dyn ContentSource>>,
     /// The folder's tree lock (`docs/design/mount.md` §2.3): every job of the mount's
     /// write-operation thread runs under it, and so does the commit of a step towards
@@ -117,11 +119,12 @@ impl Record {
 
 /// Why a recorded folder is not up.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Down {
+pub(in crate::account_folder) enum Down {
     /// Recorded, and not brought up yet in this run of the daemon.
     NotYetUp,
-    /// `config.toml` says what the folder shows in a word that is not `"onedrive"`
-    /// (`written`): it is never brought up on a guess (`SY6`).
+    /// `config.toml` says what the folder shows in a word that is not the account's
+    /// service's (`written`): it is never brought up on a guess
+    /// (`docs/design/cloud-services.md` §8.1).
     UnreadSource { written: String },
     /// A bring-up failed: why.
     Failed { why: FolderTrouble },
@@ -148,17 +151,17 @@ impl Down {
     }
 }
 
-/// Whether the sync of a cloud folder that is up runs. A running sync is what the
+/// Whether the sync of the folder that is up runs. A running sync is what the
 /// start answered (`sync_tasks::start_order::StartedFolder`), held whole; a stopped one
 /// left its parts in the folder's record (`Kept::parts`, `KeptFolderParts`).
-pub(super) enum Sync {
+pub(in crate::account_folder) enum Sync {
     Stopped(Why),
     Running(Box<StartedFolder>),
 }
 
-/// Why a cloud folder's sync does not run.
+/// Why the folder's sync does not run.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Why {
+pub(in crate::account_folder) enum Why {
     /// Nothing has started it yet: the folder came up a moment ago.
     NotStarted,
     /// A change of the folder stopped it and has not started it again: the change is
@@ -184,7 +187,7 @@ pub(super) enum Why {
 }
 
 /// A folder that is up.
-pub(super) struct Up {
+pub(in crate::account_folder) struct Up {
     pub(crate) record: Record,
     pub(crate) sync: Sync,
     /// For a sync that was started after a fault took the folder's mount down — by the
@@ -200,7 +203,7 @@ pub(super) struct Up {
 
 /// A start of the folder that the owner made by itself after a take-down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct TakeDownTry {
+pub(in crate::account_folder) struct TakeDownTry {
     /// How many such starts were made since one stayed up, this one counted: 1 for the
     /// first.
     pub(crate) attempt: u32,
@@ -321,7 +324,9 @@ pub(in crate::account_folder) struct PublishedFolder {
     /// Why the recorded folder is not up, when it is not: what `LastError` says, or what
     /// it waits for.
     pub(crate) down: Option<String>,
-    /// The mode the folder follows.
+    /// The mode the folder follows, for the tests and the VM suite to read
+    /// ([`FolderLifecycle::mode`]).
+    #[cfg(any(test, feature = "testing", feature = "fault-injection"))]
     pub(crate) wanted: Mode,
     /// The parts of the folder's sync, running or stopped ([`Folder::parts`]), held as
     /// the one type they are: the store, the mount (with its `Files` interface), the
@@ -415,8 +420,8 @@ impl PublishedFolder {
 ///
 /// Dropped, it publishes the state. A function that starts a part which reads the
 /// [`PublishedFolder`] publishes first ([`publish`](Self::publish)).
-pub(super) struct Stopped<'a> {
-    service: &'a SyncService,
+pub(in crate::account_folder) struct Stopped<'a> {
+    lifecycle: &'a FolderLifecycle,
     folder: RwLockWriteGuard<'a, Folder>,
     ran: bool,
     /// Whether the folder's mount took changes when the change began.
@@ -445,7 +450,7 @@ impl<'a> Stopped<'a> {
     /// came, or shows other modes now.
     pub(crate) fn read_again(&mut self) {
         self.told = true;
-        self.service.tell_desktop_to_read_folder_again(&self.folder);
+        self.lifecycle.tell_desktop_to_read_folder_again(&self.folder);
     }
 
     /// Whether the folder's mount takes changes now.
@@ -455,13 +460,13 @@ impl<'a> Stopped<'a> {
 
     /// Publishes the state as it is now.
     pub(crate) fn publish(&self) {
-        self.service.publish(&self.folder, |_| {});
+        self.lifecycle.publish(&self.folder, |_| {});
     }
 
     /// [`publish`](Self::publish), with `also` applied in the same update of what the bus
     /// shows, so that nothing is published in between.
     pub fn publish_with(&self, also: impl FnOnce(&mut crate::status::snapshot::SyncSnapshot)) {
-        self.service.publish(&self.folder, also);
+        self.lifecycle.publish(&self.folder, also);
     }
 }
 
@@ -489,7 +494,7 @@ impl Stopped<'_> {
 }
 
 /// What a start or a stop of the folder's sync answered.
-pub(super) enum SyncChange {
+pub(in crate::account_folder) enum SyncChange {
     /// `stop_order::stop_folder_sync`'s answer.
     Stopped(KeptFolderParts),
     /// `start_order::start_folder_sync`'s answers.
@@ -504,10 +509,10 @@ pub(super) enum SyncChange {
 /// somebody takes it. A start and a stop are never cut (`sync_tasks`' module doc): the
 /// caller that is cut leaves the task running, the task leaves its answer here, and the
 /// next change of the folder waits for the task and takes the answer
-/// ([`SyncService::change`]). Only a holder of the folder's write lock runs one, and it
+/// ([`FolderLifecycle::change`]). Only a holder of the folder's write lock runs one, and it
 /// waits first: one task at a time.
 #[derive(Default)]
-pub(super) struct SyncChangeTask {
+pub(in crate::account_folder) struct SyncChangeTask {
     gate: Arc<tokio::sync::Mutex<()>>,
     left: Arc<std::sync::Mutex<Option<SyncChange>>>,
 }
@@ -525,7 +530,7 @@ impl SyncChangeTask {
     ///
     /// `adopt` is run when this call is cut while it waits, and never otherwise: it takes
     /// the answer into the folder's state without waiting for the next change of the
-    /// folder to come by itself ([`SyncService::adopt_left_sync_change`]). Until then a
+    /// folder to come by itself ([`FolderLifecycle::adopt_left_sync_change`]). Until then a
     /// sync that was started runs outside the state and the published folder, where nothing of the
     /// account reaches it.
     pub(crate) async fn run(&self, work: impl std::future::Future<Output = SyncChange> + Send + 'static, adopt: impl FnOnce() + Send + 'static) -> Option<SyncChange> {
@@ -578,8 +583,8 @@ impl Drop for CutWaiter {
 /// Dropped, it publishes the state as a `Stopped` does: `Writable`, the published folder, and the
 /// desktop told to read the folder again when the folder takes changes where it took
 /// none, or the other way round.
-pub(super) struct HeldFolder<'a> {
-    service: &'a SyncService,
+pub(in crate::account_folder) struct HeldFolder<'a> {
+    lifecycle: &'a FolderLifecycle,
     folder: RwLockWriteGuard<'a, Folder>,
     /// Whether the folder's mount took changes when the lock was taken.
     was_writable: bool,
@@ -602,20 +607,20 @@ impl Drop for HeldFolder<'_> {
         // read it again, as a `Stopped` does: the modes its mount shows are others.
         let is_writable = self.folder.mount().is_some_and(|mount| mount.access_mode_switch().is_read_write());
         if is_writable != self.was_writable {
-            self.service.tell_desktop_to_read_folder_again(&self.folder);
+            self.lifecycle.tell_desktop_to_read_folder_again(&self.folder);
         }
-        self.service.publish(&self.folder, |_| {});
+        self.lifecycle.publish(&self.folder, |_| {});
     }
 }
 
-impl SyncService {
+impl FolderLifecycle {
     /// The second door ([`HeldFolder`]): takes the folder's state for writing and leaves
     /// its sync running. Nothing is told to stop.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) async fn hold_folder(&self) -> HeldFolder<'_> {
+    pub(in crate::account_folder) async fn hold_folder(&self) -> HeldFolder<'_> {
         let folder = self.folder.write().await;
         let was_writable = folder.mount().is_some_and(|mount| mount.access_mode_switch().is_read_write());
-        HeldFolder { service: self, folder, was_writable }
+        HeldFolder { lifecycle: self, folder, was_writable }
     }
 
     /// The one door to changing the folder: tells the folder's sync to stop, takes the
@@ -633,18 +638,18 @@ impl SyncService {
     /// mount, still served — goes into the folder's record, whole (`Kept::parts`): the
     /// folder shows its names while no sync runs, and the next start is given them back.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) async fn change(&self) -> Stopped<'_> {
+    pub(in crate::account_folder) async fn change(&self) -> Stopped<'_> {
         // Told to stop, and gone from the published folder in the same breath: from here on no reader takes the sync for
         // running, also when this change is cut before it has the lock. The token is cancelled BEFORE the lock is
         // waited for: a step towards the folder that waits for the folder's lease then ends unrun, and the stop
         // awaited below, under the lock, waits for no step that waits for this very lock.
-        self.published_folder.send_if_modified(|view| match &view.sync {
+        self.published_folder.send_if_modified(|published| match &published.sync {
             SyncView::Running(stop) => {
                 stop.cancel();
-                view.sync = SyncView::Stopped(None);
-                view.poll = None;
-                view.sending_holds = None;
-                view.cloud_space = None;
+                published.sync = SyncView::Stopped(None);
+                published.poll = None;
+                published.sending_holds = None;
+                published.cloud_space = None;
                 true
             }
             _ => false,
@@ -652,7 +657,7 @@ impl SyncService {
         let folder = self.folder.write().await;
         let was_writable = folder.mount().is_some_and(|mount| mount.access_mode_switch().is_read_write());
         // Dropped from here on, the change publishes what it leaves.
-        let mut stopped = Stopped { service: self, folder, ran: false, was_writable, told: false };
+        let mut stopped = Stopped { lifecycle: self, folder, ran: false, was_writable, told: false };
         // What a start or a stop left whose caller was cut before it ended: waited for here, under the lock, and taken
         // into the state as that caller would have taken it.
         let mut running = None;
@@ -700,7 +705,7 @@ impl SyncService {
     /// into the state — and starts again what ran, so that the folder is as the cut caller found it. By a weak
     /// reference: nothing when the service is gone, or no runtime is left to run it.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) fn adopt_left_sync_change(&self) -> impl FnOnce() + Send + 'static {
+    pub(in crate::account_folder) fn adopt_left_sync_change(&self) -> impl FnOnce() + Send + 'static {
         let (service, runtime) = (self.me.clone(), tokio::runtime::Handle::try_current());
         move || {
             let Ok(runtime) = runtime else { return };
@@ -723,31 +728,8 @@ impl SyncService {
 
     /// What the folder is, as last published.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) fn published_folder(&self) -> PublishedFolder {
+    pub(in crate::account_folder) fn published_folder(&self) -> PublishedFolder {
         self.published_folder.borrow().clone()
-    }
-
-    /// The folder this account's calls act on, up or not.
-    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) fn record(&self) -> Option<Record> {
-        self.published_folder.borrow().record.clone()
-    }
-
-    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) fn require_record(&self) -> Result<Record, super::SyncError> {
-        self.published_folder.borrow().require_record()
-    }
-
-    /// The sync running now, as far as a reader may reach it: the token that stops it.
-    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) fn running(&self) -> Option<CancellationToken> {
-        self.published_folder.borrow().running().cloned()
-    }
-
-    /// The tree store of the recorded folder, as last published.
-    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) fn tree_store(&self) -> Option<Store> {
-        self.published_folder.borrow().store()
     }
 }
 

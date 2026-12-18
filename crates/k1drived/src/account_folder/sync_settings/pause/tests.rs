@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use crate::account_folder::staged_folder::START;
+use crate::account_folder::folder_lifecycle::staged_folder::START;
 use crate::conditions::running::Clock;
 
 /// What stops the account's work, as the sending of a folder's sync is held by it: the
@@ -28,8 +28,8 @@ fn a_pause_until_resumed_and_a_hold_have_no_end_and_a_timed_pause_has_its_own() 
 /// asked for a cycle each time, since nothing else wakes the poller after an untimed pause.
 #[test]
 fn a_pause_holds_the_sending_of_a_running_sync_and_a_resume_ends_the_hold() {
-    use crate::account_folder::folder::PublishedFolder;
-    use crate::account_folder::staged_folder::{make_kept_parts, publish_running_view};
+    use crate::account_folder::folder_lifecycle::folder::PublishedFolder;
+    use crate::account_folder::folder_lifecycle::staged_folder::{make_kept_parts, publish_running_view};
     use crate::account_folder::testing::make_sync_settings;
     use crate::mount::item_fixture::ItemFixture;
     use crate::sync_parts::sending_holds::SendingHold;

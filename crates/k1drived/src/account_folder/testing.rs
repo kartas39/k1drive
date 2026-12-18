@@ -10,8 +10,8 @@
 //! test gives [`Builder::cloud`].
 //!
 //! A part of the folder is tested without the rest of it over a `FolderFixture`: a
-//! `config.toml`, a clock and a published folder of the test's own, and the one part made
-//! over them.
+//! `config.toml`, an account, a clock and a published folder of the test's own, and the one
+//! part made over them.
 //!
 //! Built for the crate's tests and, with the `fault-injection` feature, for the VM suite.
 
@@ -26,11 +26,11 @@ use super::registry::Registry;
 use super::account_section::AccountSection;
 use super::wiring::{Cloud, SyncPaths, Wiring};
 #[cfg(test)]
-use super::folder::PublishedFolder;
+use super::folder_lifecycle::folder::PublishedFolder;
 #[cfg(test)]
 use super::sync_settings::SyncSettings;
 #[cfg(test)]
-use super::{FileCalls, FolderActivity, UnsyncedItems};
+use super::{FileCalls, FolderActivity, FolderLifecycle, UnsyncedItems};
 use super::SyncService;
 use crate::account::quota::Quota;
 use crate::account::state::{AccountSnapshot, SignInState, StateHandle};
@@ -49,7 +49,7 @@ use crate::cloud_service::DriveConnection;
 /// download states keep — a running download's file that is not whole, and the file kept
 /// of a failed one —, each with its size on disk and the checkpoint written on it.
 pub async fn staged(service: &SyncService) -> Vec<(u64, Option<u64>)> {
-    let Some(mount) = service.published_folder().mount() else { return Vec::new() };
+    let Some(mount) = service.folder_lifecycle().published_folder().mount() else { return Vec::new() };
     let unfinished = mount.files_interface().list_unfinished_downloads().await.unwrap_or_default();
     unfinished.into_iter().map(|(_, bytes_on_disk, checkpoint)| (bytes_on_disk, checkpoint)).collect()
 }
@@ -159,14 +159,17 @@ pub fn make_account_section(file: &Path) -> AccountSection {
     AccountSection::new(Arc::new(store), account, service, record)
 }
 
-/// A folder's `config.toml`, clock, report and published folder made for a test, and the one
-/// part `P` made over them ([`with`](Self::with)). The test publishes the folder it wants the part to
+/// A folder's `config.toml`, account, clock, report and published folder made for a test, and
+/// the one part `P` made over them ([`with`](Self::with)), or the lifecycle
+/// ([`with_folder_lifecycle`](Self::with_folder_lifecycle)). The test publishes the folder it wants the part to
 /// read, and resets it to [`PublishedFolder::default`] at its end, letting go of what it held
 /// where a thread may be joined.
 #[cfg(test)]
 pub(in crate::account_folder) struct FolderFixture<P> {
     pub(in crate::account_folder) part: P,
     pub(in crate::account_folder) account_section: AccountSection,
+    /// The account the folder is of: signed in, read-only, as the test changes it.
+    pub(in crate::account_folder) account: Arc<Account>,
     pub(in crate::account_folder) clock: Arc<ManualClock>,
     pub(in crate::account_folder) state: crate::status::snapshot::SyncStateHandle,
     pub(in crate::account_folder) pool: Arc<k1drive_cloud::transfer_pool::TransferPool>,
@@ -180,8 +183,8 @@ pub(in crate::account_folder) struct FolderFixture<P> {
 #[cfg(test)]
 impl FolderFixture<()> {
     /// A fixture with no part yet: a `config.toml` with one account in a temporary directory,
-    /// a clock at `staged_folder::START`, a report over the fixture's state, and no folder
-    /// published.
+    /// that account signed in, a clock at `staged_folder::START`, a report over the fixture's
+    /// state, and no folder published.
     pub(in crate::account_folder) fn new() -> Self {
         let dir = tempfile::tempdir().expect("a temporary directory for config.toml");
         let account_section = make_account_section(&dir.path().join("config.toml"));
@@ -190,7 +193,8 @@ impl FolderFixture<()> {
             part: (),
             span: k1drive_logging::account_span("Personal"),
             account_section,
-            clock: ManualClock::at(super::staged_folder::START),
+            account: Account::signed_in("Personal"),
+            clock: ManualClock::at(super::folder_lifecycle::staged_folder::START),
             report: crate::status::report::Report::new(state.clone()),
             state,
             pool: k1drive_cloud::transfer_pool::TransferPool::new(k1drive_cloud::transfer_pool::DEFAULT_CEILING),
@@ -202,9 +206,48 @@ impl FolderFixture<()> {
     /// The fixture with the part `make` makes over it.
     pub(in crate::account_folder) fn with<P>(self, make: impl FnOnce(&Self) -> P) -> FolderFixture<P> {
         let part = make(&self);
-        let Self { part: (), account_section, clock, state, pool, report, published_folder, span, _config } = self;
-        FolderFixture { part, account_section, clock, state, pool, report, published_folder, span, _config }
+        let Self { part: (), account_section, account, clock, state, pool, report, published_folder, span, _config } = self;
+        FolderFixture { part, account_section, account, clock, state, pool, report, published_folder, span, _config }
     }
+
+    /// The fixture with the folder's lifecycle over it, made as `SyncService::new` makes it:
+    /// a registry of its own, the fixture's account, the account's real sync settings, no
+    /// Baloo; its folder shows `cloud` (none: no folder can be registered, every start is
+    /// refused before anything is opened), and the desktop is told on `desktop_bus`.
+    pub(in crate::account_folder) fn with_folder_lifecycle(self, cloud: Option<Cloud>, desktop_bus: Option<zbus::Connection>) -> FolderFixture<Arc<FolderLifecycle>> {
+        self.with(|base| {
+            let mut wiring = Wiring { cloud, ..Wiring::new(Registry::new(), Arc::clone(&base.account) as Arc<dyn FolderAccount>, base.account_section.clone()) };
+            wiring.desktop_bus = desktop_bus;
+            wiring.clock = Arc::clone(&base.clock) as Arc<dyn Clock>;
+            let reachability = k1drive_cloud::reachability::Reachability::new();
+            let drive = wiring.cloud.as_ref().map(|cloud| cloud.connection.open(Arc::clone(&base.pool), Arc::clone(&reachability)));
+            let sync_settings = SyncSettings::new(base.span.clone(), base.account_section.clone(), base.state.clone(), Arc::clone(&base.pool), base.published_folder.subscribe(), Arc::clone(&wiring.clock));
+            FolderLifecycle::new(super::folder_lifecycle::FolderLifecycleInput {
+                span: base.span.clone(),
+                wiring,
+                state: base.state.clone(),
+                report: base.report.clone(),
+                sync_settings,
+                pool: Arc::clone(&base.pool),
+                drive,
+                reachability,
+                published_folder: base.published_folder.clone(),
+                restore_requests: Arc::new(crate::sync_parts::restore_requests::RestoreRequests::new()),
+            })
+        })
+    }
+}
+
+/// `RootState` as `state` publishes it ([`published_state`](crate::status::snapshot::published_state)).
+#[cfg(test)]
+pub(crate) fn read_root_state(state: &crate::status::snapshot::SyncStateHandle) -> String {
+    crate::status::snapshot::published_state(&state.get()).to_owned()
+}
+
+/// `LastError` as `state` publishes it ([`published_error`](crate::status::snapshot::published_error)).
+#[cfg(test)]
+pub(crate) fn read_last_error(state: &crate::status::snapshot::SyncStateHandle) -> String {
+    crate::status::snapshot::published_error(&state.get())
 }
 
 /// The account's sync settings over a [`FolderFixture`].
@@ -250,41 +293,20 @@ pub(in crate::account_folder) fn make_folder_activity() -> FolderFixture<FolderA
     FolderFixture::new().with(|base| FolderActivity::new(base.span.clone(), base.account_section.clone(), base.report.clone()))
 }
 
-/// What a test's service was made with, for the test to act on: found again by
-/// `parts`, in the tests.
-#[derive(Clone)]
-pub(crate) struct Parts {
-    /// Read by this crate's tests alone.
-    #[cfg(test)]
-    pub(crate) account: Arc<Account>,
-    #[cfg(test)]
-    pub(crate) account_section: AccountSection,
-    /// The directory of a `config.toml` made for the service, kept as long as its parts.
-    _config: Option<Arc<tempfile::TempDir>>,
-}
-
-/// Every service made here that still lives, with its parts.
-static MADE: Mutex<Vec<(Weak<SyncService>, Parts)>> = Mutex::new(Vec::new());
-
-/// What `service` was made with. It was made by [`Builder::build`].
-#[cfg(test)]
-pub(crate) fn parts(service: &SyncService) -> Parts {
-    let made = MADE.lock().unwrap();
-    let found = made.iter().find(|(made, _)| std::ptr::eq(made.as_ptr(), service));
-    found.map(|(_, parts)| parts.clone()).expect("the service was made by account_folder::testing")
-}
+/// Every service made here that still lives, with the directory of the `config.toml` made
+/// for it, kept as long as the service.
+static MADE: Mutex<Vec<(Weak<SyncService>, Option<tempfile::TempDir>)>> = Mutex::new(Vec::new());
 
 /// A [`Wiring`] of fakes, part by part; what is not said is: a registry of the service's
 /// own, a signed-in read-only account, a `config.toml` in a temporary directory
 /// of its own, no drive (no folder can be registered), no Baloo, no bus to tell the desktop on,
-/// and the system's clock.
+/// and the system's clock. The tests of one part make it over a [`FolderFixture`] instead.
 #[derive(Default)]
 pub struct Builder {
     account: Option<StateHandle>,
     account_section: Option<AccountSection>,
     cloud: Option<Cloud>,
     clock: Option<Arc<ManualClock>>,
-    desktop_bus: Option<zbus::Connection>,
 }
 
 /// Starts a [`Builder`].
@@ -320,23 +342,15 @@ impl Builder {
         self
     }
 
-    /// The desktop's programs are told on `connection`, a private bus of the test's: without
-    /// it the service tells the desktop nothing.
-    #[cfg(test)]
-    pub(crate) fn desktop_bus(mut self, connection: zbus::Connection) -> Self {
-        self.desktop_bus = Some(connection);
-        self
-    }
-
     /// The service, made with all of it and added to its registry, as the account manager
-    /// adds the daemon's. The tests find what it was made with by `parts`.
+    /// adds the daemon's.
     pub fn build(self) -> Arc<SyncService> {
         let registry = Registry::new();
         let (account_section, config) = match self.account_section {
             Some(section) => (section, None),
             None => {
                 let dir = tempfile::tempdir().expect("a temporary directory for config.toml");
-                (make_account_section(&dir.path().join("config.toml")), Some(Arc::new(dir)))
+                (make_account_section(&dir.path().join("config.toml")), Some(dir))
             }
         };
         // The account's span, from its section of `config.toml`, as the daemon's.
@@ -345,23 +359,15 @@ impl Builder {
             Some(state) => Account::over(state, &label),
             None => Account::signed_in(&label),
         };
-        let mut wiring = Wiring { cloud: self.cloud, ..Wiring::new(Arc::clone(&registry), Arc::clone(&account) as Arc<dyn FolderAccount>, account_section.clone()) };
-        wiring.desktop_bus = self.desktop_bus;
+        let mut wiring = Wiring { cloud: self.cloud, ..Wiring::new(Arc::clone(&registry), account as Arc<dyn FolderAccount>, account_section) };
         if let Some(clock) = &self.clock {
             wiring.clock = Arc::clone(clock) as Arc<dyn Clock>;
         }
         let service = SyncService::new(wiring);
         registry.add(&service);
-        let parts = Parts {
-            #[cfg(test)]
-            account,
-            #[cfg(test)]
-            account_section,
-            _config: config,
-        };
         let mut made = MADE.lock().unwrap();
         made.retain(|(service, _)| service.strong_count() > 0);
-        made.push((Arc::downgrade(&service), parts));
+        made.push((Arc::downgrade(&service), config));
         service
     }
 }

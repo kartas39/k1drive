@@ -9,7 +9,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
 use crate::account::state::WritesRefusal;
-use crate::account_folder::staged_folder::{end_published_folder, end_running_sync, make_kept_parts, make_service_with_drive, publish_running_view, stage_running_sync, START};
+use crate::account_folder::folder_lifecycle::staged_folder::{end_published_folder, end_running_sync, make_kept_parts, make_service_with_drive, publish_running_view, stage_running_sync, START};
 use crate::account_folder::testing::{make_file_calls, FolderFixture};
 use crate::mount::item_fixture::ItemFixture;
 use crate::sync_parts::running_steps::StepClass;
@@ -319,7 +319,7 @@ fn an_answer_after_another_folder_was_registered_tells_it_nothing() {
             .respond_with(move |_: &wiremock::Request| {
                 // The folder is forgotten and another registered, at another place.
                 registered.send_modify(|view| {
-                    view.record = Some(crate::account_folder::staged_folder::make_record(std::path::Path::new("/elsewhere"), None));
+                    view.record = Some(crate::account_folder::folder_lifecycle::staged_folder::make_record(std::path::Path::new("/elsewhere"), None));
                     view.sending_holds = Some(Arc::clone(&holds));
                 });
                 ResponseTemplate::new(429).insert_header("retry-after", "30")
@@ -354,9 +354,9 @@ fn a_restored_revision_reaches_the_folder_through_the_next_sync() {
             })
             .expect(1).mount(&graph.server).await;
         let (service, _clock) = make_service_with_drive(&fixture, graph.client());
-        stage_running_sync(&service, &fixture, graph.client()).await;
-        let parts = service.published_folder().parts.unwrap();
-        let holds = service.published_folder().sending_holds.unwrap();
+        stage_running_sync(service.folder_lifecycle(), &fixture, graph.client()).await;
+        let parts = service.folder_lifecycle().published_folder().parts.unwrap();
+        let holds = service.folder_lifecycle().published_folder().sending_holds.unwrap();
         crate::sync_tasks::tests::wait_until("the folder takes changes and sends them", || {
             parts.mount.access_mode_switch().is_read_write() && !holds.is_held(StepClass::Content, START)
         })
@@ -373,6 +373,6 @@ fn a_restored_revision_reaches_the_folder_through_the_next_sync() {
         })
         .await;
         assert!(!file_path.exists());
-        end_running_sync(&service).await;
+        end_running_sync(service.folder_lifecycle()).await;
     });
 }

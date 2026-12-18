@@ -4,7 +4,7 @@ use std::sync::Arc;
 use futures_util::FutureExt;
 
 use super::*;
-use crate::account_folder::staged_folder::{make_kept_parts, make_service, read_sync, stage_folder, wait_for_folder, the_cause};
+use crate::account_folder::folder_lifecycle::staged_folder::{make_folder_lifecycle, make_kept_parts, read_sync, stage_folder, wait_for_folder, the_cause};
 use crate::conditions::running::Clock;
 use crate::mount::item_fixture::ItemFixture;
 use crate::sync_tasks::start_order::StartRefusal;
@@ -68,12 +68,12 @@ async fn a_start_that_panics_answers_nothing_and_frees_the_gate() {
 /// start's own caller would have said it.
 #[tokio::test]
 async fn the_next_change_says_a_refusal_that_a_cut_start_left() {
-    let (service, _clock) = make_service();
+    let lifecycle = make_folder_lifecycle();
     let folder = tempfile::tempdir().unwrap();
-    stage_folder(&service, folder.path(), Sync::Stopped(Why::NotStarted), None).await;
-    assert!(service.sync_change.run(async { refused(StartRefusal::DriveNotKnown) }, || {}).now_or_never().is_none());
+    stage_folder(&lifecycle.part, folder.path(), Sync::Stopped(Why::NotStarted), None).await;
+    assert!(lifecycle.part.sync_change.run(async { refused(StartRefusal::DriveNotKnown) }, || {}).now_or_never().is_none());
 
-    let stopped = service.change().await;
+    let stopped = lifecycle.part.change().await;
     assert!(matches!(stopped.folder().up().map(|up| &up.sync), Some(Sync::Stopped(Why::DriveNotKnown(_)))));
     assert!(!stopped.ran(), "a start that was refused left nothing running");
 }
@@ -82,13 +82,14 @@ async fn the_next_change_says_a_refusal_that_a_cut_start_left() {
 /// try, and the folder stays taken down with its cause.
 #[tokio::test]
 async fn a_refusal_left_by_a_cut_try_after_a_take_down_is_counted_and_keeps_the_cause() {
-    let (service, clock) = make_service();
+    let lifecycle = make_folder_lifecycle();
+    let clock = Arc::clone(&lifecycle.clock);
     let folder = tempfile::tempdir().unwrap();
-    stage_folder(&service, folder.path(), Sync::Stopped(Why::TakenDown { cause: the_cause(), attempt: 1, next_try_at: Some(clock.now()) }), None).await;
-    service.folder.write().await.up_mut().unwrap().take_down_try = Some(TakeDownTry { attempt: 2, started_at: clock.now() });
-    assert!(service.sync_change.run(async { refused(StartRefusal::Mount("no".into())) }, || {}).now_or_never().is_none());
+    stage_folder(&lifecycle.part, folder.path(), Sync::Stopped(Why::TakenDown { cause: the_cause(), attempt: 1, next_try_at: Some(clock.now()) }), None).await;
+    lifecycle.part.folder.write().await.up_mut().unwrap().take_down_try = Some(TakeDownTry { attempt: 2, started_at: clock.now() });
+    assert!(lifecycle.part.sync_change.run(async { refused(StartRefusal::Mount("no".into())) }, || {}).now_or_never().is_none());
 
-    let stopped = service.change().await;
+    let stopped = lifecycle.part.change().await;
     let up = stopped.folder().up().unwrap();
     assert!(matches!(&up.sync, Sync::Stopped(Why::TakenDown { cause, attempt: 2, next_try_at: Some(due) }) if *cause == the_cause() && *due == clock.now() + 30 * 60), "counted, and the next try due");
     assert_eq!(up.take_down_try, None);
@@ -98,11 +99,11 @@ async fn a_refusal_left_by_a_cut_try_after_a_take_down_is_counted_and_keeps_the_
 /// nobody calling it.
 #[tokio::test]
 async fn an_answer_nobody_waited_for_is_adopted_by_a_task_of_the_service() {
-    let (service, _clock) = make_service();
+    let lifecycle = make_folder_lifecycle();
     let folder = tempfile::tempdir().unwrap();
-    stage_folder(&service, folder.path(), Sync::Stopped(Why::NotStarted), None).await;
-    assert!(service.sync_change.run(async { refused(StartRefusal::DriveNotKnown) }, service.adopt_left_sync_change()).now_or_never().is_none());
-    wait_for_folder(&service, |folder| matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::DriveNotKnown(_))))).await;
+    stage_folder(&lifecycle.part, folder.path(), Sync::Stopped(Why::NotStarted), None).await;
+    assert!(lifecycle.part.sync_change.run(async { refused(StartRefusal::DriveNotKnown) }, lifecycle.part.adopt_left_sync_change()).now_or_never().is_none());
+    wait_for_folder(&lifecycle.part, |folder| matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::DriveNotKnown(_))))).await;
 }
 
 /// The parts a stop left whose caller was cut go into the folder's record, whole, at the
@@ -112,8 +113,8 @@ async fn an_answer_nobody_waited_for_is_adopted_by_a_task_of_the_service() {
 fn the_parts_a_cut_stop_left_are_kept_with_the_folder_at_the_next_change() {
     let fixture = ItemFixture::new();
     fixture.runtime().block_on(async {
-        let (service, _clock) = make_service();
-        stage_folder(&service, &fixture.folder(), Sync::Stopped(Why::Interrupted), None).await;
+        let lifecycle = make_folder_lifecycle();
+        stage_folder(&lifecycle.part, &fixture.folder(), Sync::Stopped(Why::Interrupted), None).await;
         let kept = make_kept_parts(&fixture);
         let mount = Arc::clone(&kept.mount);
         // The stop answers only once its caller was cut: on this runtime of several threads it could answer first.
@@ -122,19 +123,19 @@ fn the_parts_a_cut_stop_left_are_kept_with_the_folder_at_the_next_change() {
             let _ = may_go_on.await;
             SyncChange::Stopped(kept)
         };
-        assert!(service.sync_change.run(stop, || {}).now_or_never().is_none());
+        assert!(lifecycle.part.sync_change.run(stop, || {}).now_or_never().is_none());
         go_on.send(()).unwrap();
         {
-            let stopped = service.change().await;
+            let stopped = lifecycle.part.change().await;
             assert!(stopped.ran(), "the sync that was stopped is one the change starts again");
             let parts = stopped.folder().parts().expect("the parts are in the record");
             assert!(Arc::ptr_eq(&parts.mount, &mount), "the very mount the stop answered");
         }
-        assert!(service.published_folder().mount().is_some_and(|published| Arc::ptr_eq(&published, &mount)), "and the view has it");
-        assert!(service.tree_store().is_some());
+        assert!(lifecycle.part.published_folder().mount().is_some_and(|published| Arc::ptr_eq(&published, &mount)), "and the view has it");
+        assert!(lifecycle.part.published_folder().store().is_some());
         // The scene's end: the folder's parts go where a thread may be joined.
-        let parts = service.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
-        service.published_folder.send_replace(PublishedFolder::default());
+        let parts = lifecycle.part.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
+        lifecycle.part.published_folder.send_replace(PublishedFolder::default());
         drop(mount);
         tokio::task::spawn_blocking(move || drop(parts)).await.unwrap();
     });
@@ -144,12 +145,12 @@ fn the_parts_a_cut_stop_left_are_kept_with_the_folder_at_the_next_change() {
 /// folder afterwards: a `Refresh()` leaves the sync as it was, not even refused.
 #[tokio::test]
 async fn nothing_starts_a_folder_after_the_daemons_end_reached_its_account() {
-    let (service, _clock) = make_service();
+    let lifecycle = make_folder_lifecycle();
     let folder = tempfile::tempdir().unwrap();
-    stage_folder(&service, folder.path(), Sync::Stopped(Why::NotStarted), None).await;
-    service.end_at_daemon_stop().await;
-    assert!(service.refresh().await.is_err());
-    assert!(read_sync(&service, |folder| matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::NotStarted)))).await, "no start was tried");
+    stage_folder(&lifecycle.part, folder.path(), Sync::Stopped(Why::NotStarted), None).await;
+    lifecycle.part.end_at_daemon_stop().await;
+    assert!(lifecycle.part.refresh().await.is_err());
+    assert!(read_sync(&lifecycle.part, |folder| matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::NotStarted)))).await, "no start was tried");
 }
 
 /// The mark stands also when the call of the daemon's end is cut before it has the folder's
@@ -157,26 +158,26 @@ async fn nothing_starts_a_folder_after_the_daemons_end_reached_its_account() {
 /// afterwards starts nothing.
 #[tokio::test]
 async fn the_daemons_end_cut_before_it_has_the_lock_still_keeps_the_folder_from_starting() {
-    let (service, _clock) = make_service();
+    let lifecycle = make_folder_lifecycle();
     let folder = tempfile::tempdir().unwrap();
-    stage_folder(&service, folder.path(), Sync::Stopped(Why::NotStarted), None).await;
+    stage_folder(&lifecycle.part, folder.path(), Sync::Stopped(Why::NotStarted), None).await;
     {
-        let _held = service.folder.read().await;
-        assert!(service.end_at_daemon_stop().now_or_never().is_none(), "it waits for the lock, and is cut");
+        let _held = lifecycle.part.folder.read().await;
+        assert!(lifecycle.part.end_at_daemon_stop().now_or_never().is_none(), "it waits for the lock, and is cut");
     }
-    assert!(service.refresh().await.is_err());
-    assert!(read_sync(&service, |folder| matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::NotStarted)))).await);
+    assert!(lifecycle.part.refresh().await.is_err());
+    assert!(read_sync(&lifecycle.part, |folder| matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::NotStarted)))).await);
 }
 
 #[tokio::test]
 async fn the_second_door_changes_the_wanted_mode_and_publishes_it() {
-    let (service, _clock) = make_service();
+    let lifecycle = make_folder_lifecycle();
     let folder = tempfile::tempdir().unwrap();
-    stage_folder(&service, folder.path(), Sync::Stopped(Why::NotStarted), None).await;
-    assert_eq!(service.mode(), crate::config::Mode::ReadOnly);
-    service.hold_folder().await.set_wanted(crate::config::Mode::ReadWrite);
-    assert_eq!(service.mode(), crate::config::Mode::ReadWrite, "published when the door is let go of");
-    assert!(read_sync(&service, |folder| matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::NotStarted)))).await, "the sync is not touched");
+    stage_folder(&lifecycle.part, folder.path(), Sync::Stopped(Why::NotStarted), None).await;
+    assert_eq!(lifecycle.part.mode(), crate::config::Mode::ReadOnly);
+    lifecycle.part.hold_folder().await.set_wanted(crate::config::Mode::ReadWrite);
+    assert_eq!(lifecycle.part.mode(), crate::config::Mode::ReadWrite, "published when the door is let go of");
+    assert!(read_sync(&lifecycle.part, |folder| matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::NotStarted)))).await, "the sync is not touched");
 }
 
 /// The file URL of a directory as `desktop::dirnotify` says it: no slash at its end.
@@ -186,10 +187,10 @@ fn directory_url(directory: &std::path::Path) -> String {
 
 /// A change that leaves the folder's mount taking changes where it took none has the
 /// desktop's programs read the folder's directories again: `FilesAdded` of
-/// `org.kde.KDirNotify` for the folder and each directory it shows, on the bus the service
+/// `org.kde.KDirNotify` for the folder and each directory it shows, on the bus the lifecycle
 /// was made with — here a private one, which another connection of it listens on.
 #[test]
-fn a_change_of_the_mounts_access_mode_tells_the_desktop_on_the_bus_the_service_was_given() {
+fn a_change_of_the_mounts_access_mode_tells_the_desktop_on_the_bus_the_lifecycle_was_given() {
     use futures_util::StreamExt;
 
     let bus = k1drive_dbus::testing::TestBus::start();
@@ -200,16 +201,15 @@ fn a_change_of_the_mounts_access_mode_tells_the_desktop_on_the_bus_the_service_w
         let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface("org.kde.KDirNotify").unwrap().member("FilesAdded").unwrap().build();
         let mut told = zbus::MessageStream::for_match_rule(rule, &listener, None).await.unwrap();
 
-        let clock = crate::account_folder::testing::ManualClock::at(crate::account_folder::staged_folder::START);
-        let service = crate::account_folder::testing::wiring().clock(&clock).desktop_bus(bus.connect().await).build();
+        let lifecycle = crate::account_folder::testing::FolderFixture::new().with_folder_lifecycle(None, Some(bus.connect().await));
         let kept = make_kept_parts(&fixture);
         let mount = Arc::clone(&kept.mount);
-        stage_folder(&service, &fixture.folder(), Sync::Stopped(Why::NotStarted), Some(kept)).await;
+        stage_folder(&lifecycle.part, &fixture.folder(), Sync::Stopped(Why::NotStarted), Some(kept)).await;
         assert!(!mount.access_mode_switch().is_read_write());
 
         // The account turned read-write: the kept mount is switched, behind the second door.
-        crate::account_folder::testing::parts(&service).account.state().update(|s| s.mode = crate::config::Mode::ReadWrite);
-        service.follow_mode(crate::config::Mode::ReadWrite).await;
+        lifecycle.account.state().update(|s| s.mode = crate::config::Mode::ReadWrite);
+        lifecycle.part.follow_mode(crate::config::Mode::ReadWrite).await;
         assert!(mount.access_mode_switch().is_read_write());
 
         let mut urls = Vec::new();
@@ -221,8 +221,8 @@ fn a_change_of_the_mounts_access_mode_tells_the_desktop_on_the_bus_the_service_w
         }
         assert_eq!(urls, [directory_url(&fixture.folder()), directory_url(&fixture.folder().join("docs"))], "the folder first, then what it shows");
 
-        let kept = service.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
-        service.published_folder.send_replace(PublishedFolder::default());
+        let kept = lifecycle.part.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
+        lifecycle.part.published_folder.send_replace(PublishedFolder::default());
         tokio::task::spawn_blocking(move || drop((kept, mount))).await.unwrap();
     });
 }

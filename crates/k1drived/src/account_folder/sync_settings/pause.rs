@@ -97,11 +97,11 @@ impl SyncSettings {
             // Over the handles of the published folder: this is not async and holds no lock of the folder. The plan is woken by the
             // hold; the listing is asked for a cycle, since the poller looks at the pause itself only at its interval,
             // and after an untimed pause nothing else wakes it.
-            let view = self.read_published_folder();
-            if let Some(sending_holds) = &view.sending_holds {
+            let published = self.read_published_folder();
+            if let Some(sending_holds) = &published.sending_holds {
                 sending_holds.set_paused(decide_paused_until(self.running.stop()));
             }
-            if let Some(poll) = &view.poll {
+            if let Some(poll) = &published.poll {
                 poll.refresh();
                 // The notification socket too: closed while the account's background work stops, it looks at the
                 // pause again only once a minute by itself.

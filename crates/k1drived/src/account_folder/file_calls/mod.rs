@@ -14,7 +14,7 @@ use k1drive_cloud::CloudDrive;
 use tokio::sync::watch;
 
 use super::account_section::AccountSection;
-use super::folder::{PublishedFolder, Record};
+use super::folder_lifecycle::folder::{PublishedFolder, Record};
 use super::SyncError;
 use crate::cloud_service::CloudService;
 use crate::conditions::running::Clock;

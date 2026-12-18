@@ -1,14 +1,15 @@
-//! An account's folder's sync started ([`SyncService::start_sync`]) and asked for a cycle
+//! An account's folder's sync started ([`FolderLifecycle::start_sync`]) and asked for a cycle
 //! (`Refresh()`, the network back). How it starts and stops is `crate::sync_tasks`'.
 
 use crate::cloud_service::ForService;
 use std::sync::Arc;
 
-use crate::account_folder::folder::{Down, Is, Standing, Stopped, Sync, SyncChange, TakeDownTry, Why};
-use crate::account_folder::mode::decide_account_holds;
+use crate::account_folder::folder_lifecycle::folder::{Down, Is, Standing, Stopped, Sync, SyncChange, TakeDownTry, Why};
+use crate::account_folder::folder_lifecycle::mode::decide_account_holds;
 use crate::account_folder::sync_settings::pause::decide_paused_until;
-use crate::account_folder::take_down::decide_retry_wait;
-use crate::account_folder::{SyncError, SyncService};
+use crate::account_folder::folder_lifecycle::take_down::decide_retry_wait;
+use super::FolderLifecycle;
+use crate::account_folder::SyncError;
 use crate::config::DriveId;
 use crate::status::folder_trouble::FolderTrouble;
 use crate::listing::listing_poller::Schedule;
@@ -18,7 +19,7 @@ use crate::sync_parts::sync_plan_wake::WakeCause;
 use crate::sync_plan_task::plan_input::PlanSettings;
 use crate::sync_tasks::start_order::{start_folder_sync, FolderStartInput, StandingSendingHolds, StartRefusal};
 
-impl SyncService {
+impl FolderLifecycle {
     /// Starts the sync of the folder that is up now; nothing for a folder that is not up. Inside a change of the
     /// folder's state, so that no Forget can come in between, and none runs: the change
     /// stopped it.
@@ -26,7 +27,7 @@ impl SyncService {
     /// The start itself is `sync_tasks::start_order::start_folder_sync`'s, stage by stage; what
     /// it answers is put into the state, from where only a change takes it out.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) async fn start_sync(&self, stopped: &mut Stopped<'_>) {
+    pub(in crate::account_folder) async fn start_sync(&self, stopped: &mut Stopped<'_>) {
         debug_assert!(stopped.folder().running().is_none(), "a sync runs inside a change");
         // The daemon's end reached the account: its folder's mount is stopped, or about to be, and nothing mounts it again.
         if self.daemon_end.is_cancelled() {
@@ -137,7 +138,7 @@ impl SyncService {
     /// A start of the folder at `root` was refused: why its sync does not run, written into the state
     /// ([`decide_refused_sync`]) and published as blocking trouble. The try the start was made as is over.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) fn refuse_start(&self, stopped: &mut Stopped<'_>, refusal: StartRefusal, root: &crate::folder::root::SyncRoot) {
+    pub(in crate::account_folder) fn refuse_start(&self, stopped: &mut Stopped<'_>, refusal: StartRefusal, root: &crate::folder::root::SyncRoot) {
         let now = self.wiring.clock.now();
         if let Some(up) = stopped.folder_mut().up_mut() {
             let why = decide_refused_sync(&up.sync, up.take_down_try.take(), &refusal, &root.path, now);
@@ -154,7 +155,7 @@ impl SyncService {
     /// it again. Only where no sync can start meanwhile: inside a change of the folder's
     /// state.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) async fn let_go_of_activity(&self) {
+    pub(in crate::account_folder) async fn let_go_of_activity(&self) {
         self.report.space.stop();
         let report = self.report.clone();
         if let Err(e) = crate::task_start::blocking(move || report.activity.detach()).await {
@@ -171,11 +172,12 @@ impl SyncService {
     ///
     /// A folder that is down because a bring-up failed is brought up here: this is the way
     /// back that does not wait for the next start. When that fails too, and for a folder
-    /// that only waits (for a `source` that can be read), the refusal is `NotUp`, with why.
+    /// that only waits, the refusal is `NotUp`, with why.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn refresh(&self) -> Result<(), SyncError> {
-        if self.published_folder().down.is_none() {
-            self.require_record()?;
+        let published = self.published_folder();
+        if published.down.is_none() {
+            published.require_record()?;
             // A sync that runs is asked, and nothing is stopped for it: every next try is due, the quota is read, and a cycle now.
             // The quota is read by the plan's task alone, for the refresh it is woken with (`SyncTasks::refresh`): one read.
             let is_asked = {
@@ -203,10 +205,11 @@ impl SyncService {
             refreshed?;
         }
         // The sync this refresh started read the quota before its first plan: nothing is read again.
-        if self.running().is_some() {
+        let published = self.published_folder();
+        if published.running().is_some() {
             return Ok(());
         }
-        Err(self.published_folder().refuse_without_sync(self.service()))
+        Err(published.refuse_without_sync(self.service()))
     }
 
     /// [`refresh`](Self::refresh), inside its change: the folder looked at again (a Forget
@@ -242,7 +245,7 @@ impl SyncService {
         Ok(())
     }
 
-    /// A cycle now, if a cloud folder is syncing (the network came back); the plan's
+    /// A cycle now, if the folder is syncing (the network came back); the plan's
     /// task is woken too.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) fn refresh_now(&self) {
@@ -256,7 +259,7 @@ impl SyncService {
     /// [`refresh_now`](Self::refresh_now); whether a sync was running to
     /// nudge.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) fn nudge(&self) -> bool {
+    pub(in crate::account_folder) fn nudge(&self) -> bool {
         match self.published_folder().poll {
             Some(poll) => {
                 // The push channel too: tried again at once when the network came back.
