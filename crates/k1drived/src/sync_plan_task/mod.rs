@@ -68,8 +68,10 @@
 //! for; a quota read; what holds all sending changed; a request record settled; the
 //! cleaning's next try changed. And the time: the soonest of the plan's waits until a
 //! time (the step memory's next tries among them: the plan is told), the end of a
-//! throttle or a timed pause, the quota's next read (`CloudSpace::find_next_read_try`)
-//! and the cleaning's next try.
+//! throttle or a timed pause, the quota's next read (`CloudSpace::find_next_read_try`),
+//! the cleaning's next try, and, while a download waits for space on the disk, a minute
+//! after the plan (`disk_space::SPACE_CHECKED_EVERY`): nothing else says that space was
+//! freed.
 //!
 //! **The stop.** When `stop` comes the loop itself ends its steps and then returns:
 //! `SendingHolds::set_stopping`; `RunningSteps::abort_requests` — the tasks of the steps

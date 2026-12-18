@@ -458,9 +458,11 @@ limit holds across a restart of the sync. A download starts only if it leaves th
 `SyncPlanWake` collects the causes (`WakeCause`): a row written, a listing page, a finished step,
 a pin, a refresh, a quota read, a hold changed, a request record settled, the cleaning's next try
 changed. The loop also wakes at the soonest of these times: a plan's next timed wait, the end of a
-hold, the quota's next read (`CloudSpace::find_next_read_try`), and the cleaning's next try. While
-an upload runs, it also wakes every second to publish its bytes. The folder's start makes the wake
-before the mount, so write operations can use it from their first job.
+hold, the quota's next read (`CloudSpace::find_next_read_try`), the cleaning's next try, and, while
+a download waits for space on the disk, a minute after the plan (`disk_space::SPACE_CHECKED_EVERY`):
+nothing else says that space was freed. While an upload runs, it also wakes every second to
+publish its bytes. The folder's start makes the wake before the mount, so write operations can use
+it from their first job.
 
 ### 8.5 The stop
 
