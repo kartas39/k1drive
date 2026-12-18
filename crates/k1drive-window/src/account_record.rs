@@ -418,8 +418,23 @@ impl AccountRecord {
     }
 
     /// The daemon left the bus: nothing it said moves any more, and a sign-in, a mode switch or
-    /// a change of app registration under way is gone with it.
+    /// a change of app registration under way is gone with it. One the window asked for, asked
+    /// or waiting in the browser, is said on the account's error line, to be asked again once
+    /// the service runs.
     pub fn service_gone(&mut self) {
+        let stopped = if self.beginning_sign_in || self.browser_sign_in() == Some(BrowserSignIn::Again) {
+            Some("The sign-in stopped: the K1Drive service stopped. Sign in again.")
+        } else if self.switching_to == READ_WRITE {
+            Some("The switch to two-way sync stopped: the K1Drive service stopped. Turn it on again.")
+        } else if self.changing_registration {
+            Some("The app registration was not changed: the K1Drive service stopped. Change it again.")
+        } else {
+            None
+        };
+        if let Some(stopped) = stopped {
+            self.account_error = stopped.to_owned();
+        }
+        self.beginning_sign_in = false;
         self.account_available = false;
         self.mode_call += 1;
         self.end_mode_switch();
@@ -546,6 +561,11 @@ impl AccountRecord {
                 if let Err(error) = answer {
                     self.account_error = error;
                 }
+                Effects::none()
+            }
+            // The answer of a service that has left since: its sign-in went with it, and is said.
+            AccountEvent::SignInUrl(_) if !self.account_available => {
+                self.beginning_sign_in = false;
                 Effects::none()
             }
             AccountEvent::SignInUrl(answer) => match answer {

@@ -274,6 +274,35 @@ fn the_service_gone_ends_a_switch() {
     record.set_mode(READ_WRITE, false);
     record.service_gone();
     assert!(record.switching_to.is_empty());
+    assert_eq!(record.account_error, "The switch to two-way sync stopped: the K1Drive service stopped. Turn it on again.");
+}
+
+/// Sign In Again, asked or waiting in the browser, ends with the service, and says so; the
+/// page of a service that has left is dropped, opens nothing and shows no card, and Sign In
+/// Again can be asked again.
+#[test]
+fn the_service_gone_ends_a_sign_in_and_says_so() {
+    let said = "The sign-in stopped: the K1Drive service stopped. Sign in again.";
+    let mut record = available();
+    record.sign_in();
+    record.apply(AccountEvent::SignInUrl(Ok("https://login".into())));
+    assert_eq!(record.browser_sign_in(), Some(BrowserSignIn::Again));
+    record.service_gone();
+    assert_eq!((record.browser_sign_in(), record.account_error.as_str()), (None, said));
+
+    let mut record = available();
+    record.sign_in();
+    record.service_gone();
+    assert_eq!(record.account_error, said);
+    assert_eq!(record.apply(AccountEvent::SignInUrl(Ok("https://login".into()))), Effects::default());
+    assert_eq!((record.browser_sign_in(), record.account_error.as_str()), (None, said));
+    record.account_available = true;
+    assert_eq!(record.sign_in().calls, vec![AccountCall::BeginSignIn]);
+
+    // Nothing asked: nothing said.
+    let mut record = available();
+    record.service_gone();
+    assert_eq!(record.account_error, "");
 }
 
 #[test]
@@ -644,4 +673,5 @@ fn the_service_gone_ends_a_change_of_app_registration() {
     record.service_gone();
     assert!(!record.changing_registration());
     assert!(record.sign_in_url.is_empty());
+    assert_eq!(record.account_error, "The app registration was not changed: the K1Drive service stopped. Change it again.");
 }

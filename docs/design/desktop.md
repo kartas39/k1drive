@@ -295,8 +295,12 @@ what to do when the company refuses it. Open Browser Again opens the sign-in's p
 Copy Sign-In Link copies it, once the service gave it; Cancel, or Escape, ends the wait at once,
 whatever the service answers. Nothing else is pressed, and the tray or a notification only brings
 the window forward. The wait ends with the sign-in: signed in, refused, cancelled, or the service
-leaving the bus. A sign-in asked for elsewhere, by `k1drivectl`, holds nothing up: the window
-shows it as the account's state, Signing in…, with Cancel on Status.
+leaving the bus. The service gone, a sign-in the window asked for, asked or waiting, is said to
+have stopped, to be asked again once the service runs: on the adding page, or on the account's
+error line. Nothing survives a restart of the service, which alone listens for the browser's
+return; a page that comes after the service left is dropped, and opens nothing. A sign-in asked
+for elsewhere, by `k1drivectl`, holds nothing up: the window shows it as the account's state,
+Signing in…, with Cancel on Status.
 
 **Before loss.** Use Another Folder and Disconnect always ask first. The question says how many
 items are waiting to be sent (`UploadQueue.UnsentCount`: new or changed files and folders,
