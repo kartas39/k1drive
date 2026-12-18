@@ -106,6 +106,7 @@ pub enum Action {
 
     RefreshAccountInfo,
     SetTwoWay(bool),
+    AllowAllFiles,
     SwitchToReadOnlyNow,
     KeepTwoWay,
     SetThumbnails(bool),
@@ -872,6 +873,7 @@ impl App {
 
             Action::RefreshAccountInfo => self.on_current(&mut commands, AccountRecord::refresh_account_info),
             Action::SetTwoWay(on) => self.on_current(&mut commands, |record| record.set_mode(if on { READ_WRITE } else { READ_ONLY }, false)),
+            Action::AllowAllFiles => self.on_current(&mut commands, AccountRecord::ask_all_files_consent),
             Action::SwitchToReadOnlyNow => self.on_current(&mut commands, |record| record.set_mode(READ_ONLY, true)),
             Action::KeepTwoWay => self.on_current(&mut commands, |record| record.set_mode(READ_WRITE, false)),
             Action::SetThumbnails(on) => self.on_current(&mut commands, |record| record.set_thumbnails(on)),

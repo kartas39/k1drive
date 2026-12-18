@@ -4,7 +4,10 @@
 use k1drive_dbus::overall::Reason;
 
 use crate::account_list::AccountList;
-use crate::account_record::{AccountRecord, FREE_SPACE_RESERVE_LIMIT, READ_ONLY, READ_WRITE, SIGNED_IN, SIGNING_IN, WAITING_FOR_SECRET_SERVICE};
+use crate::account_record::{
+    AccountRecord, ALL_FILES_GIVEN, ALL_FILES_NOT_GIVEN, FREE_SPACE_RESERVE_LIMIT, READ_ONLY, READ_WRITE, SIGNED_IN, SIGNING_IN,
+    WAITING_FOR_SECRET_SERVICE,
+};
 use crate::account_status::plural;
 use crate::app_registration;
 use crate::{folder_text, AccountSettingsData, AppSettingsData, SignInData};
@@ -67,9 +70,13 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
     } else {
         "Switching to read-only…".to_owned()
     };
-    // One sign-in of the account at a time: no other while a change of app registration is
-    // asked for or waits.
-    let changing_registration = record.changing_registration();
+    // One sign-in of the account at a time: no other while a change of app registration or the
+    // consent to reach all files is asked for or waits.
+    let changing_registration = record.changing_registration() || record.asking_all_files();
+    // The consent to reach all files, of an organization's account alone: a personal account and
+    // a Google Drive account reach the files shared with them already.
+    let all_files_given = account.all_files_consent == ALL_FILES_GIVEN;
+    let all_files_shown = signed_in && (all_files_given || account.all_files_consent == ALL_FILES_NOT_GIVEN);
     // While the account waits for the Secret Service, the service refuses what needs its
     // sign-in, a change of app registration and a removal among them.
     let waiting = account.state == WAITING_FOR_SECRET_SERVICE;
@@ -90,6 +97,15 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
         email: account.email.as_str().into(),
         registration: app_registration::line(&account.registration, account.service).into(),
         change_registration_enabled: !changing_registration && !toward_two_way && account.state != SIGNING_IN && !waiting,
+        all_files_shown,
+        all_files_given,
+        all_files_description: if all_files_given {
+            "K1Drive can reach files shared with you and your organization's libraries."
+        } else {
+            "Only this account's own files. Your organization's administrator may have to approve more."
+        }
+        .into(),
+        allow_all_files_enabled: !changing_registration && !toward_two_way && !toward_read_only,
         two_way: shown,
         two_way_description: two_way_description.into(),
         two_way_enabled: signed_in && !toward_two_way && !toward_read_only && !changing_registration,

@@ -138,6 +138,12 @@ pub fn browser_wait_text(wait: &BrowserWait) -> (String, String) {
                  registration the account has."
             ),
         ),
+        BrowserSignIn::AllFiles => (
+            "Allow Access in Your Browser",
+            "K1Drive waits until you allow it, in your browser, to reach the files shared with you and your organization's \
+             libraries. Cancel keeps this account to its own files."
+                .to_owned(),
+        ),
     };
     let text = if wait.own_registration { format!("{text} {}", own_registration_hint(wait.service)) } else { text };
     (title.to_owned(), text)

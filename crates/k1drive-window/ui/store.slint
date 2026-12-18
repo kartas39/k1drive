@@ -252,6 +252,11 @@ export struct AccountSettingsData {
     // The app registration it signs in with, in words; and its change.
     registration: string,
     change-registration-enabled: bool,
+    // The consent to reach all files: shown for an organization's account alone.
+    all-files-shown: bool,
+    all-files-given: bool,
+    all-files-description: string,
+    allow-all-files-enabled: bool,
 
     // What the switch shows: the mode asked for while a switch is under way.
     two-way: bool,
@@ -400,6 +405,7 @@ export global Store {
     // Account Settings.
     callback refresh-account-info();
     callback set-two-way(bool);
+    callback allow-all-files();
     callback switch-to-read-only-now();
     callback keep-two-way();
     callback set-thumbnails(bool);

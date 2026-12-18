@@ -324,6 +324,15 @@ fn the_window_waits_for_a_sign_in_in_the_browser() {
     assert_eq!(calls(&app.action(Action::CancelSignIn, now)), vec![AccountCall::CancelSignIn]);
     assert_eq!(kind(&app), None);
 
+    // The consent to reach all files.
+    let commands = app.action(Action::AllowAllFiles, now);
+    let [AccountCall::BeginAllFilesConsent { call }] = &calls(&commands)[..] else { panic!("{commands:?}") };
+    told(&mut app, AccountEvent::AllFilesConsentBegun { call: *call, answer: Ok(url.into()) });
+    assert_eq!(kind(&app), Some(BrowserSignIn::AllFiles));
+    blocked(&mut app);
+    assert_eq!(calls(&app.action(Action::CancelSignIn, now)), vec![AccountCall::CancelSignIn]);
+    assert_eq!(kind(&app), None);
+
     // The service gone: its sign-in with it.
     app.action(Action::SignInAgain, now);
     told(&mut app, AccountEvent::SignInUrl(Ok(url.into())));
@@ -442,6 +451,7 @@ fn the_window_waits_for_the_open_folder_dialog() {
         Action::DismissConflict(text()),
         Action::RefreshAccountInfo,
         Action::SetTwoWay(false),
+        Action::AllowAllFiles,
         Action::SwitchToReadOnlyNow,
         Action::KeepTwoWay,
         Action::SetThumbnails(false),

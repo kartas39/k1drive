@@ -107,4 +107,11 @@ fn the_card_of_a_sign_in_says_what_it_waits_for_and_what_cancel_leaves() {
     assert!(text.ends_with("see “Your own app registration” in the user guide, then Cancel."));
     let (_, text) = browser_wait_text(&wait(BrowserSignIn::Adding, CloudService::OneDrive, true));
     assert!(text.ends_with("then Cancel."), "an adding with the user's own registration");
+    let (title, text) = browser_wait_text(&wait(BrowserSignIn::AllFiles, CloudService::OneDrive, false));
+    assert_eq!(title, "Allow Access in Your Browser");
+    assert_eq!(
+        text,
+        "K1Drive waits until you allow it, in your browser, to reach the files shared with you and your organization's libraries. \
+         Cancel keeps this account to its own files."
+    );
 }

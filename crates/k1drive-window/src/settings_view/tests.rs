@@ -170,3 +170,35 @@ fn the_app_registration_and_its_change() {
     assert!(!account_settings(&list, list.record(PATH), "/home/u").change_registration_enabled);
 }
 
+/// The consent to reach all files, of an organization's account alone: what it reaches, and Allow
+/// Access while it is not given and no other sign-in of the account is under way.
+#[test]
+fn the_files_shared_with_an_organizations_account() {
+    let mut list = list();
+    for consent in ["", "not-needed"] {
+        list.record_mut(PATH).unwrap().account.all_files_consent = consent.into();
+        assert!(!account_settings(&list, list.record(PATH), "/home/u").all_files_shown, "{consent:?}");
+    }
+    list.record_mut(PATH).unwrap().account.all_files_consent = ALL_FILES_NOT_GIVEN.into();
+    let data = account_settings(&list, list.record(PATH), "/home/u");
+    assert!(data.all_files_shown && !data.all_files_given && data.allow_all_files_enabled);
+    assert_eq!(data.all_files_description, "Only this account's own files. Your organization's administrator may have to approve more.");
+
+    list.record_mut(PATH).unwrap().ask_all_files_consent();
+    let data = account_settings(&list, list.record(PATH), "/home/u");
+    assert!(!data.allow_all_files_enabled && !data.change_registration_enabled && !data.two_way_enabled);
+    list.record_mut(PATH).unwrap().sign_in_url = "https://login".into();
+
+    let record = list.record_mut(PATH).unwrap();
+    record.cancel_sign_in();
+    record.switching_to = READ_WRITE.into();
+    assert!(!account_settings(&list, list.record(PATH), "/home/u").allow_all_files_enabled, "not while a switch waits");
+    let record = list.record_mut(PATH).unwrap();
+    record.switching_to.clear();
+    record.account.all_files_consent = ALL_FILES_GIVEN.into();
+    let data = account_settings(&list, list.record(PATH), "/home/u");
+    assert!(data.all_files_shown && data.all_files_given);
+    assert_eq!(data.all_files_description, "K1Drive can reach files shared with you and your organization's libraries.");
+    list.record_mut(PATH).unwrap().account.state = "signed-out".into();
+    assert!(!account_settings(&list, list.record(PATH), "/home/u").all_files_shown, "signed out: not shown");
+}

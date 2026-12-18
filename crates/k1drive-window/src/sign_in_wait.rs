@@ -38,6 +38,9 @@ pub enum BrowserSignIn {
     TwoWay,
     /// A change of app registration.
     Registration,
+    /// The consent to reach all files: the files shared with the account and its organization's
+    /// libraries.
+    AllFiles,
 }
 
 /// Whether the service on the bus is this window's build.

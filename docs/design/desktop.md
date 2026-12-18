@@ -13,7 +13,8 @@ notifications, thumbnails, Baloo and the Dolphin plugins. The daemon's own work 
 - **The daemon decides, the clients say it.** A client turns `Folder.Overall` (§2.2) into words and
   an icon, and matches a refusal by its error name, never its message (§2.4).
 - **Codes cross the bus.** Their sentences are written once (§2.6).
-- **Every feature has a command-line path.**
+- **Every action has a command-line path.** `k1drivectl` manages; a view of the window has no
+  command of its own.
 
 ## 2. The D-Bus API
 
@@ -287,8 +288,8 @@ While the portal's dialog is open, over the window or on its own, the window is 
 smoke that says so: it takes no action but Type the Path Instead, and the tray or a notification
 shows no other account.
 
-**A sign-in in the browser.** An adding, Sign In Again, a switch to two-way sync and a change of
-app registration wait for the user in the browser. While one the window asked for waits, the
+**A sign-in in the browser.** An adding, Sign In Again, a switch to two-way sync, a change of app
+registration and the consent to reach all files wait for the user in the browser. While one the window asked for waits, the
 window is modal under a card (`app::BrowserWait`, `SignInWaitDialog`): what the sign-in is for,
 the company in what it asks, what Cancel leaves, and, for an app registration of the user's own,
 what to do when the company refuses it. Open Browser Again opens the sign-in's page once more and
@@ -307,6 +308,15 @@ items are waiting to be sent (`UploadQueue.UnsentCount`: new or changed files an
 renames, deletions), live: the text is built again at every change, and while the question is
 open `UnsentCount` is read again when the upload queue changes, one read at a time; a count that
 cannot be read leaves the one said. The card of a folder that stopped says the same.
+
+**The consent to reach all files.** Account Settings' Account card has a row "Files shared with
+you" while `Account.AllFilesConsent` is `not-given` or `given`: an organization's account, never one
+that needs none ([account-drives.md](account-drives.md) §4.5). Not given, its **Allow Access…**
+calls `BeginAllFilesConsent` and opens the page it answers; the consent then waits under the
+window's card, as a change of app registration does, until `AllFilesConsent` reads `given`,
+`LastError` says why not, or the account is signed out. One sign-in of the account at a time: while
+it waits, Change… and Two-way sync wait too, and either of them asked for gives it up. `k1drivectl
+account consent` is its command (§3); nothing else of it is shown on the command line.
 
 **Versions.** The sidebar shows the window's version and commit, and says to restart the service
 when the daemon's `Version` or `Commit` differ: it names the daemon's version, or its commit when
