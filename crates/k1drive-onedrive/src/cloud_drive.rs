@@ -152,13 +152,14 @@ impl CloudDrive for OneDrive {
         precondition.is_met_by(found, kind)
     }
 
-    /// `GET /me`, and the `driveType` of the account's own drive beside it, whatever drive this
-    /// is: the kind of account (`docs/design/account-drives.md` §2.1). A type that cannot be read,
-    /// or one of no account, says no kind; who signed in is read all the same.
+    /// `GET /me`, then the `driveType` of the account's own drive, whatever drive this is: the
+    /// kind of account (`docs/design/account-drives.md` §2.1). A type that cannot be read, or one
+    /// of no account, says no kind; who signed in is read all the same. After `/me`, not beside
+    /// it: a `/me` that fails sends no other request, so none goes on to renew a rejected token
+    /// once the account was signed out.
     async fn read_identity(&self) -> Result<CloudIdentity, CloudError> {
-        let (me, drive_type) = tokio::join!(self.client.me(), self.client.own_drive_type());
-        let me = me.map_err(read_error)?;
-        let kind = drive_type.ok().and_then(|drive_type| account_kind_of(&drive_type));
+        let me = self.client.me().await.map_err(read_error)?;
+        let kind = self.client.own_drive_type().await.ok().and_then(|drive_type| account_kind_of(&drive_type));
         Ok(CloudIdentity { display_name: me.display_name, address: me.email, kind })
     }
 

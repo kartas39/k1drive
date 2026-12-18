@@ -1,8 +1,8 @@
 //! The drives one folder sends requests to (`docs/design/account-drives.md` §3): the account's
 //! own, and any other its token reaches that the folder opened. Every request that names a cloud
-//! item takes the drive of that item's binding ([`of`](CloudDrives::of)); what is the own
+//! item takes the drive of that item's binding ([`of`](crate::cloud_drives::CloudDrives::of)); what is the own
 //! drive's (the listing, the drive's check, the push channel, the drive's own web page) takes
-//! [`own`](CloudDrives::own).
+//! [`own`](crate::cloud_drives::CloudDrives::own).
 //!
 //! **State owned:** the drives opened besides the own one, by their id: added by
 //! `CloudDrives::open` alone, never removed while the folder lives. Every one is opened from the

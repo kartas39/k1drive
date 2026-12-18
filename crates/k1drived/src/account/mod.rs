@@ -533,15 +533,14 @@ impl AccountService {
         access_scopes(self.service)
     }
 
-    /// Works out the mode the account runs in (`docs/design/accounts.md` §10); publishes it, says in
-    /// `LastError` why an account runs read-only against `config.toml` — or holds more than
-    /// it asked for —, works out the consent to reach all files for that mode
-    /// (`all_files_consent::decide_all_files_consent`), and makes every refresh ask for that
-    /// mode's scope, with the wider permission where the grant has the consent
-    /// (`docs/design/account-drives.md` §4.3). A read-write account
-    /// whose token lost `Files.ReadWrite` asks for `Files.Read`: a subset of what it was
-    /// granted, which Microsoft never refuses, where asking for more than the grant would
-    /// fail as `invalid_grant` and sign the account out. Read-write needs all of:
+    /// Works out the mode the account runs in (`docs/design/accounts.md` §10) and the consent to
+    /// reach all files for that mode (`all_files_consent::decide_all_files_consent`); publishes
+    /// both, says in `LastError` why an account runs read-only against `config.toml` — or holds
+    /// more than it asked for — and makes every refresh ask for that mode's scope, with the wider
+    /// permission where the grant has the consent (`docs/design/account-drives.md` §4.3). A
+    /// read-write account whose token lost `Files.ReadWrite` asks for `Files.Read`: a subset of
+    /// what it was granted, which Microsoft never refuses, where asking for more than the grant
+    /// would fail as `invalid_grant` and sign the account out. Read-write needs all of:
     ///
     /// - `config.toml` saying read-write;
     /// - a drive recorded for the account, as the file says now;
@@ -594,7 +593,8 @@ impl AccountService {
             s.set_mode_note(why);
             s.all_files_consent = all_files_consent::decide_all_files_consent(scopes, s.account_kind, s.mode, &s.granted_scopes);
         });
-        // A refresh asks for the consent to reach all files only where the grant has it: never more than was granted.
+        // The consent to reach all files is asked only where the grant has it: never more than
+        // was granted.
         let now = self.state.get();
         self.tokens.set_scope(scopes.for_grant(now.mode == Mode::ReadWrite, now.all_files_consent == all_files_consent::AllFilesConsent::Given));
     }

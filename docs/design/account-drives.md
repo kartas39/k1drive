@@ -87,8 +87,10 @@ reaches".
 
 **The kind of account.** `CloudIdentity` (`k1drive-cloud`'s `drive_account`) gains `kind:
 Option<AccountKind>`, `AccountKind` being `Personal` or `Organization` (a work or school
-account), where the service says it. OneDrive's `read_identity` asks `GET /me` and, beside it,
-`GET me/drive?$select=driveType`, the account's own drive whatever the client's address:
+account), where the service says it. OneDrive's `read_identity` asks `GET /me` and, once it answered,
+`GET me/drive?$select=driveType`, the account's own drive whatever the client's address (after it,
+not beside it: a `/me` that fails sends no other request, so a rejected token is renewed no more
+often than before):
 `personal` is `Personal`, `business` `Organization`, any other word says nothing. Google Drive's
 says nothing: no scope of it needs a consent of its own.
 
