@@ -106,6 +106,7 @@
 // test: a_record_whose_request_never_left_goes_and_the_step_is_sent_again
 // test: a_directory_of_the_name_that_no_row_is_bound_to_is_adopted_only_when_it_is_empty
 // test: a_move_whose_name_is_taken_answers_the_holder_as_cloud_spells_it
+// test: a_web_links_move_to_a_taken_name_answers_the_holder_of_the_name_the_cloud_stores
 // test: a_move_to_where_the_rows_say_cloud_has_the_item_sends_nothing
 // test: a_step_that_names_an_item_of_another_drive_sends_nothing
 // test: a_step_about_a_drive_the_folder_opened_goes_to_it_and_nothing_moves_across_drives
@@ -682,7 +683,8 @@ impl CloudSteps {
     /// is there already, an answer lost and the rows merged since —: the item is read (`read_item`)
     /// and committed as it is. An item with no guard is `StepFailure::AnswerUnreadable`. Answer:
     /// the item's state as a `ConfirmedItem`: the name the cloud stored. `NameTaken`: `NameTaken`
-    /// with the holder's name as the cloud spells it (`NameHolders::find_holder_name`) and the
+    /// with the holder's name as the cloud spells it (`NameHolders::find_holder_name`, of the
+    /// name the cloud stores: a web link's without its extension) and the
     /// place the step memory names (the directory of the place of `item.local`, under `name`);
     /// `Transient` when nothing holds the name by now. `ItemChanged`: the item is read once
     /// (`LostAnswers::read_request_outcome` with `SentRequest::SendMove`): there already under the
@@ -708,11 +710,14 @@ impl CloudSteps {
             Ok(cloud_name) => cloud_name,
             Err(refusal) => return StepOutcome::Refused(refusal),
         };
-        let bound = parent.clone();
-        let parent_row = match self.cloud.store.read_items(move |items| Ok(items.find_bound_item(&bound)?.map(|row| row.local_item_id))).await {
-            Ok(parent_row) => parent_row,
+        let (bound, moved_item) = (parent.clone(), item.local_item_id);
+        let read = self.cloud.store.read_items(move |items| Ok((items.find_bound_item(&bound)?.map(|row| row.local_item_id), items.find_item(moved_item)?.and_then(|row| row.cloud_web_link_extension))));
+        let (parent_row, web_link_extension) = match read.await {
+            Ok(read) => read,
             Err(error) => return fail_store(error),
         };
+        // The name the cloud stores: a web link's without its extension, as the drive sends it.
+        let stored_name = web_link_extension.as_deref().map_or(cloud_name, |extension| k1drive_cloud::web_link::strip_extension(cloud_name, extension));
         let cloud_place = item.cloud.as_ref().and_then(|cloud| cloud.place.as_ref());
         let is_name_other = cloud_place.is_none_or(|place| place.name != name);
         let is_directory_other = match (cloud_place, parent_row) {
@@ -751,7 +756,7 @@ impl CloudSteps {
                 },
                 Err(error) => match decide_refusal(&error) {
                     RefusedRequest::NameExists => {
-                        let outcome = match self.name_holders.find_holder_name(parent, name).await {
+                        let outcome = match self.name_holders.find_holder_name(parent, OsStr::new(stored_name)).await {
                             Ok(Some(holder_name)) => describe_name_taken(item, name, holder_name),
                             Ok(None) => StepOutcome::Refused(StepRefusal::Transient { detail: "nothing holds the name the item is moved to in the cloud any more".to_owned() }),
                             Err(outcome) => outcome,

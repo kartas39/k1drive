@@ -123,7 +123,10 @@ fn notebook_link(notebook: &str, parent: &str, name: &str) -> CloudChange {
 #[test]
 fn under_onedrives_rule_a_web_link_is_numbered_and_the_file_of_its_name_keeps_it() {
     let mut store = listed_store();
-    write(&mut store, &[notebook_link("N", "R", "Notes"), file("H", "R", "Notes.onenote.html", "1"), notebook_link("P", "R", "Plans"), file("Q", "R", "plans.ONENOTE.html", "1")]);
+    write(
+        &mut store,
+        &[notebook_link("N", "R", "Notes"), file("H", "R", "Notes.onenote.html", "1"), notebook_link("P", "R", "Plans"), file("Q", "R", "plans.ONENOTE.html", "1"), file("Z", "R", "diary.ONENOTE.html", "1"), notebook_link("D", "R", "Diary")],
+    );
     assert_eq!(cloud_place(&mut store, "N#link"), Some(place(ROOT, "Notes.onenote.html")), "no number while the listing goes on");
 
     end_listing(&mut store, &[]);
@@ -131,4 +134,6 @@ fn under_onedrives_rule_a_web_link_is_numbered_and_the_file_of_its_name_keeps_it
     assert_eq!((cloud_place(&mut store, "N#link"), number(&mut store, "N#link")), (Some(place(ROOT, "Notes (2).onenote.html")), Some(2)), "the link holds none");
     assert_eq!(cloud_place(&mut store, "P#link"), Some(place(ROOT, "Plans (2).onenote.html")), "a name as OneDrive compares names");
     assert_eq!(cloud_place(&mut store, "Q"), Some(place(ROOT, "plans.ONENOTE.html")));
+    assert_eq!(cloud_place(&mut store, "D#link"), Some(place(ROOT, "Diary (2).onenote.html")), "of its own name, the file listed first");
+    assert_eq!(cloud_place(&mut store, "Z"), Some(place(ROOT, "diary.ONENOTE.html")));
 }

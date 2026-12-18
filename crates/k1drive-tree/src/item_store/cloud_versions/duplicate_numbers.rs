@@ -65,26 +65,28 @@ pub(super) fn give_duplicate_numbers(tx: &Transaction<'_>) -> Result<(), TreeErr
 }
 
 /// Every holder of the cloud's name `place` that does not keep it, under the drive's `rule`
-/// ([`decide_numbered`]), is shown under a number.
+/// ([`decide_numbered`]), is shown under a number, put into its own cloud name: under a rule
+/// of one item per name the holders' names may differ by case.
 fn number_second_holders(tx: &Transaction<'_>, place: &ItemPlace, rule: NameRule) -> Result<(), TreeError> {
     let directory = place.parent_local_item_id;
     let holders = list_children_in_cloud_with_folded_name(tx, directory, &FoldedName::of(&place.name, rule))?;
     let numbered = decide_numbered(&holders, place, rule);
     for holder in holders.into_iter().enumerate().filter(|(at, _)| numbered.contains(at)).map(|(_, holder)| holder) {
         let id = holder.local_item_id;
+        let name = cloud_place(&holder).map_or_else(|| place.name.clone(), |own| own.name.clone());
         let is_taken = |candidate: &std::ffi::OsStr| -> bool {
             let is_shown = find_item_at(tx, directory, candidate).map(|item| item.is_some_and(|item| item.local_item_id != id));
             let is_in_cloud = list_children_in_cloud_with_folded_name(tx, directory, &FoldedName::of(candidate, rule)).map(|items| !items.is_empty());
             // A name whose rows cannot be read is taken: the next number is tried.
             is_shown.unwrap_or(true) || is_in_cloud.unwrap_or(true)
         };
-        let Some(number) = find_free_number(&place.name, holder.cloud_web_link_extension.as_deref(), is_taken) else {
-            tracing::warn!("no duplicate number is free in directory {directory} for item {} of the name {:?}", holder.local_item_id, place.name);
+        let Some(number) = find_free_number(&name, holder.cloud_web_link_extension.as_deref(), is_taken) else {
+            tracing::warn!("no duplicate number is free in directory {directory} for item {} of the name {:?}", holder.local_item_id, name);
             continue;
         };
         let mut row = holder;
         if let Some(cloud) = row.cloud.as_mut() {
-            cloud.place = Some(ItemPlace { parent_local_item_id: directory, name: show_with_number(&place.name, row.cloud_web_link_extension.as_deref(), number) });
+            cloud.place = Some(ItemPlace { parent_local_item_id: directory, name: show_with_number(&name, row.cloud_web_link_extension.as_deref(), number) });
         }
         row.duplicate_number = Some(number);
         write_item(tx, &row)?;
