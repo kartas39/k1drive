@@ -17,7 +17,8 @@ fn the_consent_stands_by_the_service_the_kind_the_mode_and_the_grant() {
         // An organization's account, by its mode and grant.
         (&MICROSOFT, organization, Mode::ReadOnly, SCOPES, AllFilesConsent::NotGiven),
         (&MICROSOFT, organization, Mode::ReadOnly, ALL_FILES_SCOPES, AllFilesConsent::Given),
-        (&MICROSOFT, organization, Mode::ReadOnly, ALL_FILES_READ_WRITE_SCOPES, AllFilesConsent::Given),
+        // Not a wider permission than the mode's: a refresh asks for the mode's own.
+        (&MICROSOFT, organization, Mode::ReadOnly, ALL_FILES_READ_WRITE_SCOPES, AllFilesConsent::NotGiven),
         (&MICROSOFT, organization, Mode::ReadWrite, READ_WRITE_SCOPES, AllFilesConsent::NotGiven),
         (&MICROSOFT, organization, Mode::ReadWrite, "Files.Read.All Files.ReadWrite User.Read offline_access", AllFilesConsent::NotGiven),
         (&MICROSOFT, organization, Mode::ReadWrite, ALL_FILES_READ_WRITE_SCOPES, AllFilesConsent::Given),

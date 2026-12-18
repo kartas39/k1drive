@@ -59,7 +59,8 @@ fn the_consent_to_reach_all_files_is_read_from_every_wider_permission_of_the_mod
     for (granted, read_only, read_write) in [
         ("Files.Read.All User.Read offline_access", true, false),
         ("https://graph.microsoft.com/files.read.all https://graph.microsoft.com/User.Read", true, false),
-        ("Files.ReadWrite.All User.Read", true, true),
+        ("Files.ReadWrite.All User.Read", false, true),
+        ("Files.Read.All Files.ReadWrite.All User.Read", true, true),
         ("Files.Read Files.ReadWrite User.Read offline_access", false, false),
         ("Files.Read.All.Other", false, false),
         ("", false, false),

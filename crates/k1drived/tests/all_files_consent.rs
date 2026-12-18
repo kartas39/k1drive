@@ -307,12 +307,13 @@ async fn the_kind_and_the_grant_kept_decide_the_consent_at_a_start() {
 }
 
 /// A read-only account's refresh answered with a token that can write, consent Microsoft still
-/// holds from when the account was read-write (F66): the token is used to read only, and the
-/// consent to reach all files that answer names is given all the same, so the next refresh asks
-/// for `Files.Read.All` and the person is not asked it again.
+/// holds from when the account was read-write, beside the consent to reach all files given
+/// read-only (F66): the token is used to read only, and the consent that answer names is given
+/// all the same, so the next refresh asks for `Files.Read.All` and the person is not asked it
+/// again.
 #[tokio::test]
-async fn a_consent_held_from_writes_is_given_to_a_read_only_account() {
-    const HELD: &str = "Files.ReadWrite Files.ReadWrite.All User.Read offline_access";
+async fn a_consent_held_beside_writes_is_given_to_a_read_only_account() {
+    const HELD: &str = "Files.ReadWrite Files.Read.All User.Read offline_access";
     let server = MockServer::start().await;
     mock_microsoft(&server).await;
     // Mounted before `mock_consent`'s: the first of a priority answers.

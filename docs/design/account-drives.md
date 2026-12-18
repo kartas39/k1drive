@@ -191,7 +191,7 @@ reading of a granted scope:
 |---|---|
 | `read_only` | `Files.Read.All User.Read offline_access` |
 | `read_write` | `Files.ReadWrite.All User.Read offline_access` |
-| `is_granted(granted, read_write)` | whether `granted` names every `.All` permission of that mode's scope, a `….Read.All` also by its `….ReadWrite.All`, in any case, with or without the resource |
+| `is_granted(granted, read_write)` | whether `granted` names every `.All` permission of that mode's scope, each itself (not a `….Read.All` by its `….ReadWrite.All`: a refresh asks it, and one never consented may be refused, which signs the account out), in any case, with or without the resource |
 
 `for_grant(read_write, is_all_files_granted)` joins `for_mode(read_write)`: the mode's scope, or
 its all-files scope; a sign-in still asks `for_mode`'s. The two strings are written by one macro
@@ -216,7 +216,9 @@ consent stands.
 
 `decide_all_files_consent(scopes, kind, mode, granted) -> AllFilesConsent` is the one rule, pure,
 with a test per case. A read-write account granted `Files.Read.All` alone is `NotGiven`: what it
-asks for is `Files.ReadWrite.All`.
+asks for is `Files.ReadWrite.All`; and a read-only account granted `Files.ReadWrite.All` alone, as
+after the switch to read-only of an account given it read-write: its refresh would ask
+`Files.Read.All`, never consented. So a switch of mode may leave the consent to be asked again.
 
 - **State.** The kind is kept in `account.json` (`account_kind`) and in the account's state
   (`AccountSnapshot::account_kind`), written by `refresh_account_info` (which every start and
@@ -307,7 +309,7 @@ The account keeps syncing through all of it, with the token it has.
   identity's kind from each `driveType`. The own drive's tests stand unchanged. `DriveAddress`'s
   path of each case, alone.
 - **`k1drive-oauth` and the services' `sign_in`**: each mode and grant asks its scope;
-  `is_granted` of each spelling and each mode, `ReadWrite.All` reading as `Read.All`.
+  `is_granted` of each spelling and each mode, `ReadWrite.All` never reading as `Read.All`.
 - **`k1drived`**:
   - `DriveConnection`: two drives opened from one connection share the pool (a `429` with
     `Retry-After` from one holds the other's next request) and the reachability; `open_alone`

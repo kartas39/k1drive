@@ -61,17 +61,16 @@ pub const ALL_FILES_SCOPES: &str = all_files_scope!("Files.Read.All");
 pub const ALL_FILES_READ_WRITE_SCOPES: &str = all_files_scope!("Files.ReadWrite.All");
 
 /// Whether a token valid for `scope` has the consent to reach all files for the mode
-/// `read_write` says: it names every permission ending in `.All` of that mode's scope, in any
-/// case, with or without the resource, a `….Read.All` also by its `….ReadWrite.All`. A
-/// read-write account granted `Files.Read.All` alone has not: it asks for
-/// `Files.ReadWrite.All`.
+/// `read_write` says: it names every permission ending in `.All` of that mode's scope, each
+/// itself, in any case, with or without the resource. Itself, not a wider one: every refresh asks
+/// for it once given, and a permission never consented, `Files.Read.All` where only
+/// `Files.ReadWrite.All` was, may be refused, which signs the account out. So a read-only account
+/// granted `Files.ReadWrite.All` alone has not given it, nor a read-write one granted
+/// `Files.Read.All` alone.
 pub fn is_all_files_granted(scope: &str, read_write: bool) -> bool {
     let asked = if read_write { ALL_FILES_READ_WRITE_SCOPES } else { ALL_FILES_SCOPES };
     let mut wider = asked.split_whitespace().filter(|permission| permission.ends_with(".All"));
-    wider.all(|wanted| {
-        let writing = wanted.replace(".Read.All", ".ReadWrite.All");
-        permissions(scope).any(|p| p.eq_ignore_ascii_case(wanted) || p.eq_ignore_ascii_case(&writing))
-    })
+    wider.all(|wanted| permissions(scope).any(|p| p.eq_ignore_ascii_case(wanted)))
 }
 
 /// The scope an account signs in and refreshes with: `read_write` says whether its mode is

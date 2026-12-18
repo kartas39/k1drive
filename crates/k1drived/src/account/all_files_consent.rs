@@ -43,8 +43,9 @@ impl AllFilesConsent {
 
 /// Where the consent of an account of the service of `scopes` stands, by the account's `kind`
 /// (`None` while not read), the `mode` it runs in and what its last token was `granted`. Pure:
-/// the one rule of it. A read-write account granted `Files.Read.All` alone has not given it:
-/// it asks for `Files.ReadWrite.All`.
+/// the one rule of it. Given is the mode's own permission, which every refresh then asks: a
+/// read-write account granted `Files.Read.All` alone has not given it, nor a read-only one
+/// granted `Files.ReadWrite.All` alone.
 pub(crate) fn decide_all_files_consent(scopes: &AccessScopes, kind: Option<AccountKind>, mode: Mode, granted: &str) -> AllFilesConsent {
     let Some(all_files) = &scopes.all_files else { return AllFilesConsent::NotNeeded };
     match kind {
