@@ -11,7 +11,9 @@
 //! (`crate::drive`), the state it makes of an answer (`item_state`), its error
 //! (`answer_error`), and the notification socket (`notification_channel`). An expired
 //! download address is asked again once, by each read; a thumbnail Graph will not make at
-//! 512 pixels is asked at its own size `large`.
+//! 512 pixels is asked at its own size `large`. A OneNote notebook's web link (`web_link`) is
+//! an item no answer of Graph's names: each operation on it is done on its notebook, and its
+//! content, made of the notebook's page, is never written.
 //!
 //! **Tested without the rest**, against wiremock, an operation each:
 // test: the_drive_and_who_signed_in_are_read_from_graph
@@ -26,12 +28,15 @@
 // test: a_thumbnail_refused_at_512_pixels_is_asked_at_graphs_large_size
 // test: a_files_revisions_are_listed_and_one_is_restored_guarded
 // test: an_items_page_and_the_roots_are_each_one_request
+// test: a_notebooks_link_is_read_moved_and_removed_as_its_notebook
+// test: a_notebooks_link_takes_no_content_and_has_no_revisions
 // test: the_kind_of_account_is_its_own_drives_type
 // test: a_drive_by_its_id_is_asked_under_its_own_address
 
 mod answer_error;
 mod item_state;
 mod notification_channel;
+mod web_link;
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -49,8 +54,9 @@ use url::Url;
 use crate::drive::{self, if_match, DeltaFrom, DeltaNext, DriveAddress, DriveClient, DriveError, DriveItem, FragmentOutcome, ItemChange, Status, FRAGMENT_SIZE};
 use crate::quickxor::QuickXor;
 use answer_error::{read_error, write_error};
-use item_state::{to_change, to_item_state};
+use item_state::{to_changes, to_item_state};
 use notification_channel::NotificationChannel;
+use web_link::NamedItem;
 
 /// What OneDrive declares (`docs/design/cloud-services.md` §4).
 static CAPABILITIES: CloudCapabilities = CloudCapabilities {
@@ -69,6 +75,9 @@ const ADDRESS_KEPT: Duration = Duration::from_secs(30 * 60);
 
 /// Graph's size of a thumbnail asked by its pixels: one that fits in a square of them.
 const THUMBNAIL_FALLBACK: &str = "large";
+
+/// Why a content is not written into a notebook's web link.
+const NOTEBOOK_CONTENT_REFUSAL: &str = "a OneNote notebook has no content of its own to replace: it is shown here as a link to its page";
 
 /// One OneDrive drive the account's token reaches: its own, which Graph's client reaches as
 /// `me/drive`, or another by its id (`drives/{id}`, `docs/design/account-drives.md` §2.1).
@@ -107,13 +116,34 @@ impl OneDrive {
         to_item_state(answer, own.as_ref()).map_err(CloudError::Transient)
     }
 
-    /// The item `id` as a read sees it: removed is not there.
-    async fn read_state(&self, found: DriveItem) -> Result<CloudItemState, CloudError> {
+    /// The item `found` as a read sees it: removed is not there.
+    async fn read_state(&self, found: &DriveItem) -> Result<CloudItemState, CloudError> {
         if found.deleted.is_some() {
             return Err(CloudError::NotFound);
         }
-        let own = self.known_drive(names_no_drive(&found)).await?;
-        to_item_state(&found, own.as_ref()).map_err(CloudError::Failed)
+        let own = self.known_drive(names_no_drive(found)).await?;
+        to_item_state(found, own.as_ref()).map_err(CloudError::Failed)
+    }
+
+    /// The web link of the notebook `found` as a read sees it: the link of a notebook removed,
+    /// or of an item that is no notebook of the drive's own, is not there.
+    async fn read_link_state(&self, found: &DriveItem) -> Result<CloudItemState, CloudError> {
+        if !web_link::has_link(found) {
+            return Err(CloudError::NotFound);
+        }
+        let state = self.read_state(found).await?;
+        Ok(web_link::link_state_of(&state, found))
+    }
+
+    /// The bytes in `range` of the web link of the notebook `notebook`, read afresh: a web link
+    /// to its page, as its listing gives it.
+    async fn read_link_content(&self, notebook: &str, range: ByteRange) -> Result<ContentRead, CloudError> {
+        let found = self.client.item(notebook).await.map_err(content_error)?;
+        let page = found.web_url.as_deref().filter(|page| !page.is_empty());
+        match (found.deleted.is_none() && web_link::has_link(&found), page) {
+            (true, Some(page)) => Ok(k1drive_cloud::web_link::read(page, range, found.mtime(), &mut QuickXor::new())),
+            _ => Err(CloudError::NotFound),
+        }
     }
 
     /// The file `id`, read afresh: what its content is, and where it is downloaded from.
@@ -184,7 +214,7 @@ impl CloudDrive for OneDrive {
         };
         let page = self.client.delta(&from).await.map_err(read_error)?;
         let own = self.known_drive(page.items.iter().any(|item| item.deleted.is_none() && names_no_drive(item))).await?;
-        let changes = page.items.iter().map(|item| to_change(item, own.as_ref())).collect::<Result<_, _>>().map_err(CloudError::Failed)?;
+        let changes = page.items.iter().map(|item| to_changes(item, own.as_ref())).collect::<Result<Vec<_>, _>>().map_err(CloudError::Failed)?.into_iter().flatten().collect();
         let end = match page.next {
             DeltaNext::Page(link) => ChangePageEnd::NextPage(ChangeCursor::new(link)),
             DeltaNext::Done(link) => ChangePageEnd::UpToDate(ChangeCursor::new(link)),
@@ -193,13 +223,15 @@ impl CloudDrive for OneDrive {
     }
 
     async fn read_item(&self, item: &CloudItemId) -> Result<CloudItemState, CloudError> {
-        let found = self.client.item(item.as_str()).await.map_err(read_error)?;
-        self.read_state(found).await
+        match web_link::named(item) {
+            NamedItem::Graph(id) => self.read_state(&self.client.item(id).await.map_err(read_error)?).await,
+            NamedItem::NotebookLink { notebook } => self.read_link_state(&self.client.item(notebook).await.map_err(read_error)?).await,
+        }
     }
 
     async fn read_child(&self, parent: &CloudItemId, name: &str) -> Result<Option<CloudItemState>, CloudError> {
         match self.client.child(parent.as_str(), name).await {
-            Ok(found) => match self.read_state(found).await {
+            Ok(found) => match self.read_state(&found).await {
                 Err(CloudError::NotFound) => Ok(None),
                 read => read.map(Some),
             },
@@ -209,6 +241,9 @@ impl CloudDrive for OneDrive {
     }
 
     async fn read_content(&self, item: &CloudItemId, range: ByteRange) -> Result<ContentRead, CloudError> {
+        if let NamedItem::NotebookLink { notebook } = web_link::named(item) {
+            return self.read_link_content(notebook, range).await;
+        }
         let mut is_fresh_address = false;
         loop {
             let (found, address) = self.read_file(item.as_str()).await?;
@@ -231,6 +266,9 @@ impl CloudDrive for OneDrive {
     }
 
     async fn read_content_range(&self, item: &CloudItemId, range: ByteRange) -> Result<ContentRead, CloudError> {
+        if let NamedItem::NotebookLink { notebook } = web_link::named(item) {
+            return self.read_link_content(notebook, range).await;
+        }
         let id = item.as_str();
         let remembered = || crate::lock(&self.addresses).get(id).filter(|(_, since)| since.elapsed() < ADDRESS_KEPT).map(|(address, _)| address.clone());
         // The remembered address first; when it does not serve, a fresh one, once.
@@ -268,17 +306,20 @@ impl CloudDrive for OneDrive {
     }
 
     async fn send_empty_file(&self, target: &UploadTarget, mtime: i64) -> Result<CloudItemState, CloudError> {
+        refuse_notebook_content(target)?;
         let sent = self.client.upload_empty(target, mtime).await.map_err(write_error)?;
         self.written_state(&sent).await
     }
 
     async fn open_upload(&self, target: &UploadTarget, size: u64, mtime: i64) -> Result<UploadSession, CloudError> {
+        refuse_notebook_content(target)?;
         self.client.create_upload_session(target, size, mtime).await.map_err(write_error)
     }
 
     /// The session holds the target's precondition by itself: OneDrive refuses the last part into
     /// an item whose content changed since the session opened (`docs/design/writes.md` §4.3).
-    async fn send_upload_part(&self, _target: &UploadTarget, session: &UploadSession, part: &UploadPart) -> Result<UploadPartAnswer, CloudError> {
+    async fn send_upload_part(&self, target: &UploadTarget, session: &UploadSession, part: &UploadPart) -> Result<UploadPartAnswer, CloudError> {
+        refuse_notebook_content(target)?;
         match self.client.send_fragment(session, part).await.map_err(write_error)? {
             FragmentOutcome::More(progress) => Ok(UploadPartAnswer::More(progress)),
             FragmentOutcome::Done(answer) => Ok(UploadPartAnswer::Done(Box::new(self.written_state(&answer).await?))),
@@ -295,21 +336,40 @@ impl CloudDrive for OneDrive {
         self.client.cancel_upload(address).await.map_err(write_error)
     }
 
+    /// A notebook's web link moves its notebook, under the name sent without the link's
+    /// extension, and answers as the link.
     async fn move_item(&self, item: &CloudItemId, to: &ItemMove, precondition: &WritePrecondition) -> Result<CloudItemState, CloudError> {
-        let change = ItemChange { name: to.name.as_deref(), parent_id: to.parent.as_ref().map(CloudItemId::as_str), modified: to.mtime };
-        let moved = self.client.update_item(item.as_str(), &if_match(precondition, WriteKind::Item), &change).await.map_err(write_error)?;
-        self.written_state(&moved).await
+        let named = web_link::named(item);
+        let (id, name) = match named {
+            NamedItem::Graph(id) => (id, to.name.as_deref()),
+            NamedItem::NotebookLink { notebook } => (notebook, to.name.as_deref().map(|name| k1drive_cloud::web_link::strip_extension(name, web_link::EXTENSION))),
+        };
+        let change = ItemChange { name, parent_id: to.parent.as_ref().map(CloudItemId::as_str), modified: to.mtime };
+        let moved = self.client.update_item(id, &if_match(precondition, WriteKind::Item), &change).await.map_err(write_error)?;
+        let state = self.written_state(&moved).await?;
+        Ok(match named {
+            NamedItem::Graph(_) => state,
+            NamedItem::NotebookLink { .. } => web_link::link_state_of(&state, &moved),
+        })
     }
 
+    /// A notebook's web link removes its notebook, with all it holds.
     async fn remove_item(&self, item: &CloudItemId, precondition: &WritePrecondition) -> Result<(), CloudError> {
-        self.client.delete_item(item.as_str(), &if_match(precondition, WriteKind::Item)).await.map_err(write_error)
+        let id = match web_link::named(item) {
+            NamedItem::Graph(id) | NamedItem::NotebookLink { notebook: id } => id,
+        };
+        self.client.delete_item(id, &if_match(precondition, WriteKind::Item)).await.map_err(write_error)
     }
 
     async fn remove_directory(&self, item: &CloudItemId) -> Result<(), CloudError> {
         self.client.delete_folder(item.as_str()).await.map_err(write_error)
     }
 
+    /// A notebook's web link has none.
     async fn read_thumbnail(&self, item: &CloudItemId, size: ThumbnailSize) -> Result<Thumbnail, CloudError> {
+        if let NamedItem::NotebookLink { .. } = web_link::named(item) {
+            return Ok(Thumbnail::None);
+        }
         let pixels = format!("c{0}x{0}", size.pixels);
         let mut answer = self.client.thumbnail(item.as_str(), &pixels).await;
         // Graph answers 406 at a size it will not make for some items: its own size, scaled
@@ -324,17 +384,28 @@ impl CloudDrive for OneDrive {
         }
     }
 
+    /// A notebook's web link has none: its notebook is no file.
     async fn list_revisions(&self, item: &CloudItemId) -> Result<Vec<FileRevision>, CloudError> {
+        if let NamedItem::NotebookLink { .. } = web_link::named(item) {
+            return Err(CloudError::Unsupported);
+        }
         let revisions = self.client.list_revisions(item.as_str()).await.map_err(read_error)?;
         Ok(revisions.into_iter().map(|revision| FileRevision { id: RevisionId::new(revision.id), modified_at: revision.modified_at, modified_by: revision.modified_by, size: revision.size }).collect())
     }
 
     async fn restore_revision(&self, item: &CloudItemId, revision: &RevisionId, precondition: &WritePrecondition) -> Result<(), CloudError> {
+        if let NamedItem::NotebookLink { .. } = web_link::named(item) {
+            return Err(CloudError::Unsupported);
+        }
         self.client.restore_revision(item.as_str(), revision.as_str(), &if_match(precondition, WriteKind::Item)).await.map_err(write_error)
     }
 
+    /// A notebook's web link opens its notebook's page.
     async fn read_web_page(&self, item: &CloudItemId) -> Result<Option<Url>, CloudError> {
-        let found = self.client.item(item.as_str()).await.map_err(read_error)?;
+        let id = match web_link::named(item) {
+            NamedItem::Graph(id) | NamedItem::NotebookLink { notebook: id } => id,
+        };
+        let found = self.client.item(id).await.map_err(read_error)?;
         Ok(web_page_of(found))
     }
 
@@ -362,6 +433,15 @@ fn account_kind_of(drive_type: &str) -> Option<AccountKind> {
 /// The page `item`'s answer gives, `None` for none or one that is no address.
 fn web_page_of(item: DriveItem) -> Option<Url> {
     item.web_url.filter(|address| !address.is_empty()).and_then(|address| Url::parse(&address).ok())
+}
+
+/// `Refused` for a content sent into a notebook's web link, which has none of its own: no
+/// request is made.
+fn refuse_notebook_content(target: &UploadTarget) -> Result<(), CloudError> {
+    match target {
+        UploadTarget::Existing { item, .. } if matches!(web_link::named(item), NamedItem::NotebookLink { .. }) => Err(CloudError::Refused(NOTEBOOK_CONTENT_REFUSAL.into())),
+        _ => Ok(()),
+    }
 }
 
 /// Whether `item`'s answer names no drive it is in: the root's, and an answer of a write.

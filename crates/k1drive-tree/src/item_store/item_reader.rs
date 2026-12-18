@@ -37,10 +37,12 @@
 // test: the_shown_files_below_a_directory_are_read_at_any_depth_and_bounded
 // test: the_counts_tell_what_cloud_has_what_is_shown_and_what_cannot_be_shown
 // test: of_what_cannot_be_shown_the_top_item_of_each_part_is_listed_with_its_reason
+// test: a_notebooks_directory_is_shown_by_its_link_and_neither_listed_nor_counted_as_not_shown
 // test: the_unsent_total_leaves_out_what_is_left_here_and_sums_the_local_content
 // test: the_path_of_an_item_the_folder_does_not_show_is_that_of_its_synced_place
 // test: what_cloud_has_below_a_directory_that_was_never_shown_is_told_from_what_was_removed_here
 // test: an_item_an_upload_left_below_a_directory_is_none_the_folder_never_showed
+// test: below_a_directory_a_notebook_is_never_shown_as_its_link_is
 // test: an_item_not_shown_is_found_at_its_name_as_cloud_compares_names
 // test: the_shown_directories_are_read_the_root_first_bounded_and_past_rows_with_no_path
 use std::ffi::OsStr;
@@ -52,12 +54,19 @@ use super::item_row::{self, item_from, left_here, name_value, CONTENT_COLUMNS, I
 use super::{find_folder_visibility, find_path, is_ignored, list_rows_up_in_cloud, refuse};
 use crate::model::{FolderVisibility, Item, ItemKind, LocalItemId, CloudItemId, CloudItemReference, Placement, SkipReason};
 use crate::step_memory::find_mismatched_item;
+use crate::sync_plan::leave_out_shown_by_links;
 use crate::{FoldedName, ListingUnderWay, Store, TreeError, TreeStore, MAX_CHAIN};
 
 /// SQL for "the row's own placement says the folder cannot show the item". The index
 /// `items_not_placed` holds these rows, and a query finds them by it when it asks in these
 /// words.
 pub(crate) const NOT_PLACED: &str = "placement != 'placed'";
+
+/// SQL for "the row is a OneNote notebook's own directory" (`SkipReason::OneNote`): the folder
+/// shows the notebook by its web link, a row of its own, so that neither the list of what the
+/// folder cannot show nor its count names the directory, nor what is below it. Asked with
+/// [`NOT_PLACED`], so that the index `items_not_placed` serves it.
+pub(crate) const SHOWN_BY_ITS_LINK: &str = "placement = 'skipped:onenote'";
 
 /// The rows of `items`, read and never written: borrowed from a store, for one question or
 /// one job. Who may make one: anyone with a `&TreeStore`; the mount's threads make theirs
@@ -340,7 +349,9 @@ impl ItemReader<'_> {
     /// unsent, and is none of these: the last `rmdir` of an `rm -r` finds none.
     /// `CannotBeShown` when one of them is an item the folder cannot show
     /// (`find_folder_visibility`), else `NotShownYet` when there is any, else `Nothing`.
-    /// By the cloud places, as `list_below_in_cloud`. Called by the mount's `rmdir`,
+    /// A OneNote notebook and what is in it are none of these: its web link, a row beside it,
+    /// stands for them, as in the plan's decision of the directory's removal
+    /// (`leave_out_shown_by_links`). By the cloud places, as `list_below_in_cloud`. Called by the mount's `rmdir`,
     /// in the job that reads its case: a directory for which this is not `Nothing` is not
     /// removed here (`ENOTEMPTY`).
     ///
@@ -352,7 +363,7 @@ impl ItemReader<'_> {
     /// answer `ENOTEMPTY`.
     pub fn find_cloud_items_never_shown_below(&self, directory: LocalItemId) -> Result<ItemsNeverShown, TreeError> {
         let mut never_shown = ItemsNeverShown::Nothing;
-        for row in item_row::list_below_in_cloud(self.conn(), directory)? {
+        for row in leave_out_shown_by_links(&item_row::list_below_in_cloud(self.conn(), directory)?) {
             // What the folder shows, and what the two sides agreed on (removed here, the removal unsent), was shown.
             if row.local.is_some() || row.synced_place.is_some() || row.synced_content.is_some() {
                 continue;
@@ -444,15 +455,20 @@ impl ItemReader<'_> {
     /// pins with the sizes of what they hold. Called after a listing's page is written and
     /// after a step's commit, for the folder's counts on the bus. Three counts, each over
     /// an index; `cannot_be_shown` walks the rows below each item whose own placement says
-    /// so, each item once, and `pinned_bytes` the rows below each pin.
+    /// so, each item once, and leaves out a OneNote notebook's directory and all below it
+    /// ([`SHOWN_BY_ITS_LINK`]); `pinned_bytes` walks the rows below each pin.
     pub fn count_items(&self) -> Result<ItemCounts, TreeError> {
         let count = |sql: &str| -> Result<u64, TreeError> { Ok(self.conn().prepare_cached(sql)?.query_row([], |row| row.get::<_, i64>(0))?.max(0) as u64) };
         let cannot_be_shown = format!(
             "WITH RECURSIVE hidden(id) AS (
                  SELECT local_item_id FROM items INDEXED BY items_not_placed WHERE {NOT_PLACED} AND cloud_parent_id IS NOT NULL
                  UNION
-                 SELECT child.local_item_id FROM hidden JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = hidden.id)
-             SELECT COUNT(*) FROM hidden"
+                 SELECT child.local_item_id FROM hidden JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = hidden.id),
+             in_notebook(id) AS (
+                 SELECT local_item_id FROM items INDEXED BY items_not_placed WHERE {NOT_PLACED} AND {SHOWN_BY_ITS_LINK} AND cloud_parent_id IS NOT NULL
+                 UNION
+                 SELECT child.local_item_id FROM in_notebook JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = in_notebook.id)
+             SELECT COUNT(*) FROM hidden WHERE id NOT IN (SELECT id FROM in_notebook)"
         );
         Ok(ItemCounts {
             in_cloud: count("SELECT COUNT(*) FROM items INDEXED BY items_cloud_place WHERE cloud_parent_id IS NOT NULL")?,
@@ -468,9 +484,11 @@ impl ItemReader<'_> {
     /// Whether one of them is still on this computer, and what keeps it, is the plan's
     /// answer for the item, which the caller adds. An item is a top one when no directory
     /// above it in the cloud, as far as the rows go, cannot be shown by itself; its path is
-    /// as far as the rows go too, while a listing has not said the rest.
+    /// as far as the rows go too, while a listing has not said the rest. A OneNote notebook's
+    /// directory is none: its web link shows it ([`SHOWN_BY_ITS_LINK`]), and what is below it
+    /// is then no top either.
     pub fn list_items_not_shown(&self, after: Option<LocalItemId>, limit: usize) -> Result<Vec<ItemNotShown>, TreeError> {
-        let sql = format!("SELECT {ITEM_COLUMNS} FROM items INDEXED BY items_not_placed WHERE {NOT_PLACED} AND cloud_parent_id IS NOT NULL AND local_item_id > ?1 ORDER BY local_item_id LIMIT ?2");
+        let sql = format!("SELECT {ITEM_COLUMNS} FROM items INDEXED BY items_not_placed WHERE {NOT_PLACED} AND NOT ({SHOWN_BY_ITS_LINK}) AND cloud_parent_id IS NOT NULL AND local_item_id > ?1 ORDER BY local_item_id LIMIT ?2");
         let mut not_shown = Vec::new();
         let mut after = after;
         // The rows that cannot be shown by themselves, a bounded number at a time, until

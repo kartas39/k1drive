@@ -15,6 +15,11 @@
 //! function is asked by the plan, by the step before its request leaves and by the step's commit
 //! ([`ItemStore::can_directory_removal_be_sent`](crate::ItemStore::can_directory_removal_be_sent)).
 //!
+//! A OneNote notebook and all that is in it are shown by the notebook's web link, a row beside
+//! it, and so are not asked of: the link stands for them ([`leave_out_shown_by_links`]). An
+//! `rm -r` of a directory that holds a notebook's link removes the directory in the cloud, and the
+//! notebook with it; and the mount's `rmdir` asks the same of what was never shown.
+//!
 //! While the removal of a directory is still to be sent, nothing the cloud has below it,
 //! and the folder does not show, has a removal or any other step of its own: it waits for
 //! the directory, the outermost of those removed in one another.
@@ -23,6 +28,7 @@
 //! holds is the user's own, it stays, gives up its binding and is sent again. A directory
 //! that has a binding and that no listing told of gives its binding up in the same order.
 
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 
 use super::item_decision::{find_hold, ItemAnswers, ItemCase, ItemDecision, LocalPlaceAvailability, CloudContentOrigin, Overruling};
@@ -30,7 +36,7 @@ use super::side_change::{ContentChange, SideChange};
 use super::plan_items::PlanItems;
 use super::sync_step::{FolderStep, ItemVersions, RowStep, SyncStep};
 use super::WaitReason;
-use crate::model::{Item, ItemKind, ItemPlace, LocalItemId};
+use crate::model::{Item, ItemKind, ItemPlace, LocalItemId, Placement, SkipReason};
 
 /// Whether `item` is a directory that was removed here and that the cloud has.
 pub(crate) fn is_directory_removed_here(item: &Item) -> bool {
@@ -108,6 +114,30 @@ impl ItemBelowRemovedDirectory {
     }
 }
 
+/// The rows of `below`, all the rows say the cloud has below a directory, but for those a web
+/// link of their own shows: a OneNote notebook's directory (`SkipReason::OneNote`, as
+/// `SHOWN_BY_ITS_LINK` asks in SQL) and all that is below it, which the folder shows as the
+/// notebook's link alone (`docs/design/cloud-services.md` §6.4.1). The link is a row beside the
+/// notebook, among `below`, and stands for them: shown, removed here or never shown, as the link
+/// is; a removal of the directory takes them with it. In the order given.
+pub(crate) fn leave_out_shown_by_links<R: Borrow<Item>>(below: &[R]) -> Vec<&Item> {
+    let rows = || below.iter().map(Borrow::borrow);
+    let mut shown_by_links: HashSet<LocalItemId> = rows().filter(|row| row.placement == Placement::Skipped(SkipReason::OneNote)).map(|row| row.local_item_id).collect();
+    let directory_of = |row: &Item| row.cloud.as_ref().and_then(|cloud| cloud.place.as_ref()).map(|place| place.parent_local_item_id);
+    // A level of what is in the notebooks a round; no more rounds than rows.
+    for _ in 0..below.len() {
+        let found: Vec<LocalItemId> = rows()
+            .filter(|row| !shown_by_links.contains(&row.local_item_id) && directory_of(row).is_some_and(|directory| shown_by_links.contains(&directory)))
+            .map(|row| row.local_item_id)
+            .collect();
+        if found.is_empty() {
+            break;
+        }
+        shown_by_links.extend(found);
+    }
+    rows().filter(|row| !shown_by_links.contains(&row.local_item_id)).collect()
+}
+
 /// What becomes of the removal of a directory that was removed here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DirectoryRemovalOutcome {
@@ -167,11 +197,17 @@ pub(crate) fn list_below_removed_directories(cases: &[ItemCase<'_>], items: &Pla
     let held: HashSet<LocalItemId> = cases.iter().filter(|case| find_hold(case).is_some()).map(|case| case.item.local_item_id).collect();
     let left_by_uploads: HashSet<LocalItemId> = cases.iter().filter(|case| case.is_left_by_upload).map(|case| case.item.local_item_id).collect();
     let own_upload_contents: HashSet<LocalItemId> = cases.iter().filter(|case| case.cloud_content_origin == CloudContentOrigin::OwnUpload).map(|case| case.item.local_item_id).collect();
-    let describe = |below: LocalItemId| Some(ItemBelowRemovedDirectory::of(items.find(below)?, held.contains(&below), left_by_uploads.contains(&below), own_upload_contents.contains(&below)));
+    let describe = |row: &Item| {
+        let below = row.local_item_id;
+        ItemBelowRemovedDirectory::of(row, held.contains(&below), left_by_uploads.contains(&below), own_upload_contents.contains(&below))
+    };
     cases
         .iter()
         .filter(|case| is_directory_removed_here(case.item))
-        .map(|case| (case.item.local_item_id, items.list_below_in_cloud(case.item.local_item_id).into_iter().filter_map(describe).collect()))
+        .map(|case| {
+            let rows: Vec<&Item> = items.list_below_in_cloud(case.item.local_item_id).into_iter().filter_map(|below| items.find(below)).collect();
+            (case.item.local_item_id, leave_out_shown_by_links(&rows).into_iter().map(describe).collect())
+        })
         .collect()
 }
 

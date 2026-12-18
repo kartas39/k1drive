@@ -91,7 +91,7 @@ fn the_activity_says_why_a_directory_was_not_removed_or_a_name_cannot_be_used_he
     let taken = activity_text(&[event("name-taken-in-onedrive", "/r/Documents/IT", "onenote")], CloudService::OneDrive);
     assert!(
         taken.trim_end().ends_with(
-            "name-taken-in-onedrive  /r/Documents/IT  (cannot be used here: OneDrive has an item of this name that cannot be shown on this computer. A OneNote notebook, which is not a file. Rename it in OneDrive to use the name.)"
+            "name-taken-in-onedrive  /r/Documents/IT  (cannot be used here: OneDrive has an item of this name that cannot be shown on this computer. A OneNote notebook, shown here as a link: its name and .onenote.html. Rename it in OneDrive to use the name.)"
         ),
         "{taken}"
     );

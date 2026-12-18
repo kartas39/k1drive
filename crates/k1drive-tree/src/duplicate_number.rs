@@ -7,7 +7,8 @@
 //! all), and is written by the writers of a cloud name alone
 //! ([`item_store`](crate::item_store)'s `item_row` and `cloud_versions`).
 //!
-//! **Answers for:** how a name is shown with a number ([`show_with_number`]); whether a
+//! **Answers for:** how a name is shown with a number ([`show_with_number`]), and the name a
+//! row is shown under a number from ([`cloud_name_before_number`]); whether a
 //! row keeps its number when the cloud names it again ([`keep_number`]): while the cloud's
 //! name stays, so a path does not change under the person when the other item goes, and not
 //! once it changed; and which number an item is given: the first from 2 whose shown name is
@@ -15,6 +16,7 @@
 //!
 //! **Tested without the rest:**
 // test: a_number_stands_before_the_last_dot_and_before_a_web_links_extension
+// test: the_name_before_a_number_is_the_name_it_was_shown_from
 // test: a_name_too_long_for_its_number_is_cut_between_two_letters
 // test: a_row_keeps_its_number_while_the_clouds_name_stays_and_loses_it_when_it_changes
 // test: the_number_given_is_the_first_whose_name_is_free
@@ -23,6 +25,8 @@ use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
 use k1drive_fs::directory_entry_name::NAME_MAX;
+
+use crate::model::Item;
 
 /// The first number an item is shown under: the first holder of a name is shown as it is.
 pub(crate) const FIRST_NUMBER: u32 = 2;
@@ -37,13 +41,7 @@ const NUMBER_TRIES: u32 = 1000;
 /// What stands before the mark is cut, between two letters, so that the name is that of a
 /// directory entry. Pure.
 pub(crate) fn show_with_number(name: &OsStr, extension: Option<&str>, number: u32) -> OsString {
-    let name = name.as_bytes();
-    let extension = extension.map(str::as_bytes).filter(|extension| name.len() > extension.len() && name.ends_with(extension)).unwrap_or_default();
-    let (before_extension, extension) = name.split_at(name.len() - extension.len());
-    let (stem, last_part) = match before_extension.iter().rposition(|byte| *byte == b'.') {
-        Some(dot) if dot > 0 => before_extension.split_at(dot),
-        _ => (before_extension, &[][..]),
-    };
+    let (stem, last_part, extension) = split_at_mark(name, extension);
     let mark = format!(" ({number})");
     let mut kept = stem.len().min(NAME_MAX.saturating_sub(mark.len() + last_part.len() + extension.len()));
     // Not inside a letter of UTF-8: its later bytes begin with the bits 10.
@@ -51,6 +49,42 @@ pub(crate) fn show_with_number(name: &OsStr, extension: Option<&str>, number: u3
         kept -= 1;
     }
     OsString::from_vec([&stem[..kept], mark.as_bytes(), last_part, extension].concat())
+}
+
+/// `name` in three, where [`show_with_number`] puts a mark: what stands before it, the last
+/// part from the last dot, and the web link extension `extension` the name ends with. Pure.
+fn split_at_mark<'a>(name: &'a OsStr, extension: Option<&str>) -> (&'a [u8], &'a [u8], &'a [u8]) {
+    let name = name.as_bytes();
+    let extension = extension.map(str::as_bytes).filter(|extension| name.len() > extension.len() && name.ends_with(extension)).unwrap_or_default();
+    let (before_extension, extension) = name.split_at(name.len() - extension.len());
+    let (stem, last_part) = match before_extension.iter().rposition(|byte| *byte == b'.') {
+        Some(dot) if dot > 0 => before_extension.split_at(dot),
+        _ => (before_extension, &[][..]),
+    };
+    (stem, last_part, extension)
+}
+
+/// The name `shown` is shown under `number` from: `shown` without the mark ` (number)`
+/// [`show_with_number`] put in it, and `shown` itself where the mark is not there. Of a name
+/// cut for its mark, what was kept of it. Pure.
+fn name_before_number(shown: &OsStr, extension: Option<&str>, number: u32) -> OsString {
+    let (stem, last_part, extension) = split_at_mark(shown, extension);
+    match stem.strip_suffix(format!(" ({number})").as_bytes()) {
+        Some(kept) => OsString::from_vec([kept, last_part, extension].concat()),
+        None => shown.to_owned(),
+    }
+}
+
+/// The name the cloud has `row`'s item under in its directory, as the folder shows it but under
+/// no number: the cloud's version's name without the mark of the row's number, with the web
+/// link extension of a web link. What a number is chosen from, and what the cloud keeps when
+/// a move sends no name. `None` for a row the cloud has no place of. Pure.
+pub fn cloud_name_before_number(row: &Item) -> Option<OsString> {
+    let shown = &row.cloud.as_ref()?.place.as_ref()?.name;
+    Some(match row.duplicate_number {
+        Some(number) => name_before_number(shown, row.cloud_web_link_extension.as_deref(), number),
+        None => shown.clone(),
+    })
 }
 
 /// The number a row keeps when the cloud names its item `name` from now on: the one it had

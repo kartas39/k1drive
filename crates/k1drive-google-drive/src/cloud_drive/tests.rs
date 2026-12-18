@@ -275,7 +275,7 @@ async fn a_content_is_read_with_its_hash_and_a_web_links_is_made_here() {
     let read = drive.read_content(&id("F"), ByteRange { from: 1, end: None }).await.unwrap();
     assert_eq!((read.served_from, read.size, read.content_tag.clone(), read.hash.clone()), (1, Some(3), Some(ContentTag::new("R1")), Some(ContentHash::new("900150983cd24fb0d6963f7d28e17f72"))));
     assert_eq!(read_all(read).await, b"bc");
-    let page = web_link::bytes_of("https://docs.google.com/spreadsheets/d/S/edit");
+    let page = k1drive_cloud::web_link::bytes_of("https://docs.google.com/spreadsheets/d/S/edit");
     let link = drive.read_content(&id("S"), ByteRange { from: 0, end: None }).await.unwrap();
     assert_eq!((link.size, link.hash.clone()), (Some(page.len() as u64), Some(Md5Hasher::of(&page))));
     assert_eq!(read_all(link).await, page);

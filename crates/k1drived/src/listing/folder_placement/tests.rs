@@ -67,7 +67,7 @@ mod listed_into_items {
 
     use k1drive_cloud::{ChangeCursor, ChangeFeedFrom, ChangePageEnd, CloudDrive};
     use k1drive_onedrive::OneDrive;
-    use k1drive_tree::{CloudChange, ContentVersion, FolderVisibility, ItemKind, ListedChangeOutcome, ListingUnderWay, Placement, SkipReason, TreeStore};
+    use k1drive_tree::{CloudChange, CloudItemKind, ContentVersion, FolderVisibility, ItemKind, ListedChangeOutcome, ListingUnderWay, Placement, SkipReason, TreeStore};
 
     use super::{place_in_folder, reference};
     use crate::fake_onedrive::{FakeGraph, FakeItem, ROOT};
@@ -125,15 +125,26 @@ mod listed_into_items {
     }
 
     #[test]
-    fn a_notebook_the_fake_onedrive_lists_is_not_placed_as_a_onenote_notebook() {
+    fn a_notebook_the_fake_onedrive_lists_is_a_directory_not_placed_and_a_web_link_placed() {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         runtime.block_on(async {
             let graph = FakeGraph::start().await;
             graph.with(|cloud| cloud.add_notebook("N", ROOT, "IT"));
             let page = drive(&graph).read_changes(&ChangeFeedFrom::Beginning).await.unwrap();
-            let notebook = page.changes.into_iter().map(place_in_folder).find(|change| change.item_id().as_str() == "N").unwrap();
-            let CloudChange::Present(state) = notebook else { panic!("not an item the drive has") };
-            assert_eq!((state.name.as_str(), state.parent.map(|parent| parent.item_id), state.placement), ("IT", Some(reference(ROOT).item_id), Placement::Skipped(SkipReason::OneNote)));
+            let changes: Vec<CloudChange> = page.changes.into_iter().map(place_in_folder).collect();
+            let state_of = |id: &str| match changes.iter().find(|change| change.item_id().as_str() == id) {
+                Some(CloudChange::Present(state)) => state.clone(),
+                other => panic!("{id}: {other:?}"),
+            };
+            let notebook = state_of("N");
+            assert_eq!((notebook.name.as_str(), notebook.kind, notebook.parent.map(|parent| parent.item_id)), ("IT", CloudItemKind::Directory, Some(reference(ROOT).item_id)));
+            assert_eq!(notebook.placement, Placement::Skipped(SkipReason::OneNote));
+            let link = state_of("N#link");
+            assert_eq!((k1drive_tree::name_in_store_of(&link).to_str(), link.kind, link.placement), (Some("IT.onenote.html"), CloudItemKind::File, Placement::Placed));
+            assert_eq!(link.parent.map(|parent| parent.item_id), Some(reference(ROOT).item_id), "beside the notebook");
+            for inside in ["NS", "NG", "NGS", "NB", "NBS"] {
+                assert!(state_of(inside).parent.is_some(), "{inside} is listed, below the notebook");
+            }
         });
     }
 

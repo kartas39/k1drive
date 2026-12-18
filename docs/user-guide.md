@@ -456,8 +456,11 @@ open for writing goes up once the program closes it.
   folder. Run backups as yourself. [F301](limitations/F301.md)
 - **Moving a file to another account's folder is slow.** It downloads, goes to the first
   account's recycle bin, and uploads to the other as a new file. [F124](limitations/F124.md)
-- **Something in OneDrive is not in the folder**: the Personal Vault, OneNote notebooks, folders
-  shared with you, very long names. Issues lists them. Use OneDrive on the web.
+- **Something in OneDrive is not in the folder**: the Personal Vault, folders shared with you,
+  very long names. Issues lists them. Use OneDrive on the web. [P7](limitations/P7.md)
+- **A OneNote notebook is a file, `Notes.onenote.html`, that opens in the browser, and refuses
+  changes.** It is a link to the notebook in OneNote for the web: its sections stay in OneDrive.
+  Edit it there; rename, move or delete it here as any file, and the notebook follows.
   [P7](limitations/P7.md)
 - **A folder that looks empty will not delete: "Directory not empty".** It holds something the
   folder cannot show. Delete it on the web. [F299](limitations/F299.md)

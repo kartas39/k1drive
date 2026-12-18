@@ -29,7 +29,7 @@ says "not documented"; it is measured with that service's piece, never assumed.
 | Content hash | QuickXorHash | `md5Checksum`, `sha1Checksum`, `sha256Checksum` | `content_hash`: SHA-256 of 4 MiB blocks | `sha1` |
 | Tag of the content | cTag | `headRevisionId` (binary files) | `rev` | the file version's id |
 | Tag of the whole item | eTag | `version`, rising with every change | none | etag |
-| Items with no content | OneNote notebooks (`package`) | Docs, Sheets, Slides: exported, at most 10 MB | Paper (`is_downloadable` false): exported | none documented; Box Notes are not excepted from download |
+| Items with no content | OneNote notebooks (`package` of type `oneNote`): a folder of sections without hashes (measured, §6.4) | Docs, Sheets, Slides: exported, at most 10 MB | Paper (`is_downloadable` false): exported | none documented; Box Notes are not excepted from download |
 | Byte ranges | yes | yes (`alt=media`) | not in the reference | yes |
 | Resumable upload | upload session; a new file's session holds its name ([F172](../limitations/F172.md)) | resumable session, one week; holds no name (measured) | upload session, 48 hours; holding not documented | chunked, from 20 MB, 7 days; `409 name_temporarily_reserved` exists |
 | Told of changes | notification socket | `changes.watch`: only to an HTTPS address with a valid certificate | `list_folder/longpoll` | long poll at `OPTIONS /events`' server |
@@ -201,6 +201,7 @@ of an item read after a lost answer instead of comparing tags itself.
 | Type | Holds |
 |---|---|
 | `CloudItemReference` | `DriveId` and `CloudItemId`: one item at the service. Was `OneDriveItemReference` |
+| `CloudItemId` | the id of an item as its implementation gives it: the service's own id, or one the implementation makes for an item it shows that the service has not (OneDrive's notebook link, §6.4), which every call of the drive takes as it takes the service's. Never parsed outside its implementation |
 | `CloudItemState` | an item at one moment: its reference, parent's reference (none for the root), name as the service stores it, kind (file or directory), a file's `CloudContent`, its `ItemTag`, its `Placement`, and where the answer says them, a directory's count of children and when the item was made |
 | `CloudContent` | size, time, `Option<ContentHash>`, `Option<ContentTag>`, MIME type |
 | `ItemTag` | the service's tag of the whole item, which any change of it moves: OneDrive's eTag |
@@ -338,9 +339,9 @@ Three differences between the services are no capability of the common code, on 
   commit writes only if the rows still hold them (`item_store/step_commit.rs`). What differs is a
   moment in which another client's change can be overwritten; it is a limit of that service,
   written with its piece (§6.3).
-- **Documents with no content.** The implementation gives them as items the folder cannot show,
-  as OneDrive's OneNote notebooks are now: the plan reads their placement (`FolderVisibility`).
-  Showing them is a decision of the Google Drive piece (§6.4).
+- **Documents with no content.** The implementation gives each as a web link, a read-only HTML
+  file that opens its page (§6.4); an item that has no page is one the folder cannot show, and the
+  plan reads its placement (`FolderVisibility`).
 - **A feed of events.** Box's implementation turns its events into item states (§6.1); the
   interface gives states only.
 
@@ -449,9 +450,77 @@ lost answer is settled by reading that id: [google-drive.md](google-drive.md) §
 
 ### 6.4 Documents with no content
 
-Google Docs, Sheets and Slides have no bytes. Each is shown as a web link, a read-only HTML file
-that opens its page (`Budget.gsheet.html`): [google-drive.md](google-drive.md) §5,
-[F307](../limitations/F307.md). Dropbox Paper's form is a decision of the Dropbox piece.
+An item the service holds with no bytes of its own is shown as a web link: a read-only HTML file
+that opens its page, named the item's name and an extension of its kind. The file, its content and
+what a local action does are one for every service ([google-drive.md](google-drive.md) §5.1,
+§5.3); `k1drive_cloud::web_link` makes its bytes, its content (their size and their hash, by the
+drive's own `HashKind`) and its reads, and takes the extension off a name sent back. Each
+implementation decides which of its items are web links and gives their states with
+`web_link_extension`.
+
+| Service | Items | Extension | Page |
+|---|---|---|---|
+| Google Drive | every item that is no folder and has no `md5Checksum` | `.gdoc.html`, `.gsheet.html`, … ([google-drive.md](google-drive.md) §5) | `webViewLink` |
+| OneDrive | an own OneNote notebook | `.onenote.html` | `webUrl` |
+| Dropbox | Paper: a decision of its piece | | |
+
+#### 6.4.1 OneDrive: a OneNote notebook
+
+**What Graph gives** (measured on a personal account, 2026-12-18, a notebook made in OneNote for
+the web): the notebook is one item with both a `package` facet of type `oneNote` and a `folder`
+facet with its `childCount`, an `eTag`, no `cTag`, a `size` that is the sum of what is in it, and
+a `webUrl` of the form `https://onedrive.live.com/personal/<cid>/_layouts/15/doc.aspx?resid=…&cid=…`,
+which opens it in OneNote for the web. What is in it are ordinary items with no mark of the
+notebook: `Open Notebook.onetoc2` (`application/octet-stream`), a section `.one` for each section
+(`application/msonenote`), a folder for each section group and `OneNote_RecycleBin`, each file with
+`hashes: {}`. The delta lists the notebook and then what is in it, by `parentReference.id`.
+
+**Two items.** `OneDrive` gives a notebook as two states, every time Graph gives it:
+
+- **the notebook**, a directory, `Skipped(OneNote)`, with everything in it below it as Graph lists
+  it: the store keeps their rows, as it keeps the Personal Vault's, and none of them is shown;
+- **its link**, a file beside it: the id `<notebook id>#link` (`#` is never in a Graph id, and
+  `item_url` sends it as `%23`, so the id names nothing at Graph), the notebook's name and parent,
+  `web_link_extension` `.onenote.html`, the notebook's `eTag` as its `ItemTag`, and as its content
+  the HTML of the notebook's `webUrl` with the notebook's time. A notebook without a `webUrl` has
+  a link the folder cannot show (`Skipped(Unsupported)`).
+
+A notebook that is removed (`deleted` in the delta) gives the removal of both ids; the store takes
+a removal of an id it does not hold as nothing.
+
+**Every call on the link** is a call on the notebook: `read_item` and the reads of its content
+read the notebook and give the link's state or its bytes; `move_item` takes `.onenote.html` off
+the name and sends the rename or the move to the notebook with its `If-Match`; `remove_item`
+deletes the notebook, which goes to the recycle bin with everything in it; `read_web_page` is the
+notebook's `webUrl`. An upload to it, an empty file sent to it and a part of one are `Refused`,
+with no request: Microsoft says only OneNote writes a notebook (MS-FSSHTTP). It has no thumbnail
+and no revisions (`Unsupported`), and the menu does not show Version History… for it.
+
+**The name.** The notebook holds its name in the folder: a directory or file made here at that
+name is refused (`EEXIST`, [F304](../limitations/F304.md)). Its link is named `<name>.onenote.html`,
+which the store folds apart from `<name>`. A file of the link's name beside it in OneDrive, which
+Graph allows as a name of its own, makes the link the second holder: it is shown numbered,
+`Notes (2).onenote.html`, and the file keeps its name ([google-drive.md](google-drive.md) §6.2).
+The number is chosen from the link's own name, whose case may differ from the file's. A link
+holds its numbered name by the number alone: a file or a notebook's link that comes under it as
+its own name takes it, and the link is given the next number of its own name, `Notes (3).onenote.html`.
+A move of a numbered link that sends no name keeps the notebook's own name in OneDrive; when that
+name is taken where it goes, the holder is looked for under it.
+
+**What a person sees.** The link alone: no directory of the notebook is on the disk or in
+Dolphin, and Can't Be Shown lists neither the notebook nor what is in it, nor counts them.
+
+**A directory that holds it.** The notebook and what is in it are left out of what a directory
+removed here is decided from, by the plan, the step, its commit and the mount's `rmdir`
+(`leave_out_shown_by_links`): the link stands for them. An `rm -r` that removed the link sends one
+removal of the directory, which takes the notebook with it; a link not shown yet, or one the
+folder cannot show, keeps the directory as any such item does ([F299](../limitations/F299.md)).
+
+**A store of version 35 or before** holds the notebook's row with no link; the change to 36 asks
+for one full listing when it holds one, which brings the links. A full listing under way when the
+store was stopped is begun anew instead of gone on with, for its pages before named notebooks
+without their links: the full listing asked for is the first to end, and the hold on sending at
+start lasts until then, so no directory removal is sent while a notebook in it has no link.
 
 ### 6.5 Dropbox: a removal names a path
 

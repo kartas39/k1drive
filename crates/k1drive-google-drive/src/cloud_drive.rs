@@ -245,13 +245,8 @@ impl GoogleDrive {
 
     /// The bytes of `file`'s web link in `range`, as a content read.
     fn web_link_read(file: &FileResource, state: &CloudItemState, range: ByteRange) -> ContentRead {
-        let bytes = web_link::bytes_of(file.web_view_link.as_deref().unwrap_or_default());
-        let size = bytes.len() as u64;
-        let from = range.from.min(size);
-        let end = range.end.unwrap_or(size).clamp(from, size);
-        let hash = Some(Md5Hasher::of(&bytes));
-        let part = bytes[from as usize..end as usize].to_vec();
-        ContentRead { served_from: from, size: Some(size), mtime: state.content.as_ref().map_or(0, |content| content.mtime), content_tag: None, hash, stream: Box::new(std::io::Cursor::new(part)) }
+        let mtime = state.content.as_ref().map_or(0, |content| content.mtime);
+        k1drive_cloud::web_link::read(file.web_view_link.as_deref().unwrap_or_default(), range, mtime, &mut Md5Hasher::new())
     }
 
     /// The metadata of a content sent at `mtime`.
@@ -473,7 +468,7 @@ impl CloudDrive for GoogleDrive {
         let (found, state) = self.read_before_write(item, precondition, WriteKind::Item).await?;
         let mut metadata = Map::new();
         if let Some(name) = &to.name {
-            let sent = state.web_link_extension.as_deref().map_or(name.as_str(), |extension| web_link::strip_extension(name, extension));
+            let sent = state.web_link_extension.as_deref().map_or(name.as_str(), |extension| k1drive_cloud::web_link::strip_extension(name, extension));
             metadata.insert("name".into(), json!(sent));
         }
         if let Some(mtime) = to.mtime {

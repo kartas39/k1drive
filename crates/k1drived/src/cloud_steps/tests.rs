@@ -530,6 +530,78 @@ async fn a_move_whose_name_is_taken_answers_the_holder_as_cloud_spells_it() {
     assert_eq!(folder.records(), []);
 }
 
+/// A OneNote notebook's web link renamed to `Taken.onenote.html` beside a directory `Taken`: the
+/// notebook's name `Taken` is taken in OneDrive, and its holder is found under that name, so
+/// the step answers `NameTaken`, not a failure that is tried again for good.
+#[tokio::test]
+async fn a_web_links_move_to_a_taken_name_answers_the_holder_of_the_name_the_cloud_stores() {
+    use k1drive_tree::{CloudChange, CloudContent, CloudItemKind, CloudItemState, Placement, SkipReason};
+    let fixture = ItemFixture::new();
+    let state = |id: &str, kind: CloudItemKind, placement: Placement| CloudItemState {
+        item: ItemFixture::cloud_reference_of(id),
+        parent: Some(ItemFixture::cloud_reference_of("")),
+        name: "Notes".into(),
+        kind,
+        content: (kind == CloudItemKind::File).then(|| CloudContent { size: 120, mtime: 1000, hash: Some("h-page".into()), content_tag: None, mime: Some("text/html".into()) }),
+        item_tag: Some("e-N".into()),
+        placement,
+        child_count: None,
+        created_at: None,
+        web_link_extension: (kind == CloudItemKind::File).then(|| ".onenote.html".to_owned()),
+    };
+    fixture.write_listing(vec![
+        CloudChange::Present(state("Notes", CloudItemKind::Directory, Placement::Skipped(SkipReason::OneNote))),
+        CloudChange::Present(state("Notes#link", CloudItemKind::File, Placement::Placed)),
+    ]);
+    let listed = fixture.read_rows(|reader| reader.find_bound_item(&ItemFixture::cloud_reference_of("Notes#link"))).expect("the link's row");
+    let link = fixture.show_listed_item(&listed);
+    fixture.show_cloud_directory("Taken");
+    let moved = fixture.move_here(link.local_item_id, "Taken.onenote.html");
+    let step = CloudStep::SendMove { item: fixture.versions_of(moved.local_item_id), parent: StepsFolder::root(), name: "Taken.onenote.html".into() };
+    let place = moved.local.as_ref().and_then(|local| local.place.clone()).expect("a local place");
+    let folder = StepsFolder::start(fixture).await;
+    assert_eq!(folder.run(step).await, StepOutcome::Refused(StepRefusal::NameTaken { place, holder_name: "Taken".into() }));
+    assert_eq!(folder.graph.with(|cloud| cloud.count("PATCH", "items/Notes")), 1, "the notebook, under its name without the extension");
+}
+
+/// A OneNote notebook's web link shown under a number, `Notes (2).onenote.html` beside a file
+/// `Notes.onenote.html`, moved under that name into a directory that holds a directory
+/// `Notes`: the move sends no name, the notebook keeps its own, `Notes`, which is taken there,
+/// and its holder is found under it.
+#[tokio::test]
+async fn a_numbered_web_links_move_into_a_directory_that_holds_its_name_answers_the_holder() {
+    use k1drive_tree::{CloudChange, CloudContent, CloudItemKind, CloudItemState, Placement, SkipReason};
+    let fixture = ItemFixture::new();
+    fixture.show_cloud_directory("D");
+    let state = |id: &str, name: &str, kind: CloudItemKind, placement: Placement, extension: Option<&str>| CloudItemState {
+        item: ItemFixture::cloud_reference_of(id),
+        parent: Some(ItemFixture::cloud_reference_of("D")),
+        name: name.into(),
+        kind,
+        content: (kind == CloudItemKind::File).then(|| CloudContent { size: 120, mtime: 1000, hash: Some(format!("h-{id}").into()), content_tag: None, mime: Some("text/html".into()) }),
+        item_tag: Some(format!("e-{}", id.trim_end_matches("#link")).into()),
+        placement,
+        child_count: None,
+        created_at: None,
+        web_link_extension: extension.map(str::to_owned),
+    };
+    fixture.write_listing(vec![
+        CloudChange::Present(state("D!Notes.onenote.html", "Notes.onenote.html", CloudItemKind::File, Placement::Placed, None)),
+        CloudChange::Present(state("NB", "Notes", CloudItemKind::Directory, Placement::Skipped(SkipReason::OneNote), None)),
+        CloudChange::Present(state("NB#link", "Notes", CloudItemKind::File, Placement::Placed, Some(".onenote.html"))),
+    ]);
+    let listed = fixture.read_rows(|reader| reader.find_bound_item(&ItemFixture::cloud_reference_of("NB#link"))).expect("the link's row");
+    assert_eq!(listed.duplicate_number, Some(2), "the file holds the name");
+    let link = fixture.show_listed_item(&listed);
+    fixture.show_cloud_directory("Notes");
+    let moved = fixture.move_here(link.local_item_id, "Notes (2).onenote.html");
+    let step = CloudStep::SendMove { item: fixture.versions_of(moved.local_item_id), parent: StepsFolder::root(), name: "Notes (2).onenote.html".into() };
+    let place = moved.local.as_ref().and_then(|local| local.place.clone()).expect("a local place");
+    let folder = StepsFolder::start(fixture).await;
+    assert_eq!(folder.run(step).await, StepOutcome::Refused(StepRefusal::NameTaken { place, holder_name: "Notes".into() }));
+    assert_eq!(folder.graph.with(|cloud| cloud.count("PATCH", "items/NB")), 1, "the notebook, moved with no name");
+}
+
 /// A 412 of a move whose earlier request went through: the item is there already under
 /// the place sent, and is adopted.
 #[tokio::test]

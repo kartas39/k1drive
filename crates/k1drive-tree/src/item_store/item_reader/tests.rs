@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::item_store::tests::listed_drive::{listed_directory, listed_file, listed_gone, not_placed, reference, store_with_listed_root, write_listing_of_changes};
-use crate::item_store::tests::shown_items::{bound, row, show_listed_directory, show_listed_file, store_in_file_with_listed_root};
+use crate::item_store::tests::shown_items::{bound, row, show, show_listed_directory, show_listed_file, store_in_file_with_listed_root};
 use crate::item_store::tests::{made, make_directory, make_file, place};
 use crate::item_store::apply_change;
-use crate::model::{ContentPresence, ContentVersion, ItemKind, LocalVersionChange, SkipReason};
+use crate::model::{CloudChange, CloudItemState, ContentPresence, ContentVersion, ItemKind, LocalVersionChange, Placement, SkipReason};
 use crate::sync_plan::ItemVersions;
 use crate::StepCommitOutcome;
 
@@ -302,6 +302,75 @@ fn of_what_cannot_be_shown_the_top_item_of_each_part_is_listed_with_its_reason()
     assert_eq!(reader.list_items_not_shown(None, 1).unwrap(), listed[..1]);
     assert_eq!(reader.list_items_not_shown(Some(vault.local_item_id), 10).unwrap(), listed[1..]);
     assert_eq!(reader.list_items_not_shown(Some(notes.local_item_id), 10).unwrap(), []);
+}
+
+/// `change`, of a OneNote notebook's own directory, which the folder shows by its web link.
+fn notebook_directory(change: CloudChange) -> CloudChange {
+    match change {
+        CloudChange::Present(state) => CloudChange::Present(CloudItemState { placement: Placement::Skipped(SkipReason::OneNote), ..state }),
+        other => other,
+    }
+}
+
+/// The web link of the notebook `notebook`, beside it under its `name`.
+fn notebook_link(notebook: &str, parent: &str, name: &str) -> CloudChange {
+    let CloudChange::Present(mut state) = listed_file(&format!("{notebook}#link"), parent, name, (120, "h-page"), &format!("e-{notebook}")) else { unreachable!() };
+    state.web_link_extension = Some(".onenote.html".to_owned());
+    CloudChange::Present(state)
+}
+
+#[test]
+fn a_notebooks_directory_is_shown_by_its_link_and_neither_listed_nor_counted_as_not_shown() {
+    let mut store = store_with_listed_root();
+    let a = show_listed_directory(&mut store, "A", "R", "a");
+    write_listing_of_changes(
+        &mut store,
+        &[
+            notebook_directory(listed_directory("NB", "A", "Notes", "e-NB")),
+            listed_file("S", "NB", "Untitled Section.one", (3, "h1"), "e-S"),
+            listed_directory("G", "NB", "Group", "e-G"),
+            not_placed(listed_file("GS", "G", "odd.one", (3, "h2"), "e-GS")),
+            notebook_link("NB", "A", "Notes"),
+            not_placed(listed_directory("V", "R", "vault", "e-V")),
+            listed_file("VF", "V", "inside", (3, "h3"), "e-VF"),
+        ],
+    );
+    let (notebook, vault) = (bound(&mut store, "NB"), bound(&mut store, "V"));
+    let items = store.item_store();
+    let reader = items.reader();
+    let counts = reader.count_items().unwrap();
+    assert_eq!((counts.in_cloud, counts.cannot_be_shown), (8, 2), "the vault and what is in it; nothing of the notebook's");
+    assert_eq!(reader.list_items_not_shown(None, 10).unwrap(), [ItemNotShown { item: vault, cloud_path: PathBuf::from("vault"), reason: SkipReason::Unsupported }]);
+    let holders = reader.list_items_not_shown_at(a, &FoldedName::of(OsStr::new("NOTES"), crate::folded_name::ONEDRIVES)).unwrap();
+    assert_eq!(ids(&holders), [notebook.local_item_id], "the notebook holds its name in OneDrive (F304)");
+    assert_eq!(crate::model::encode_placement(Placement::Skipped(SkipReason::OneNote)), "skipped:onenote", "the words SHOWN_BY_ITS_LINK asks");
+}
+
+/// A notebook below a directory is never shown as its web link is: what is in the notebook is
+/// none of what `rmdir` asks of, and the link decides as any file does.
+#[test]
+fn below_a_directory_a_notebook_is_never_shown_as_its_link_is() {
+    let mut store = store_with_listed_root();
+    let a = show_listed_directory(&mut store, "A", "R", "a");
+    write_listing_of_changes(
+        &mut store,
+        &[
+            notebook_directory(listed_directory("NB", "A", "Notes", "e-NB")),
+            listed_file("S", "NB", "Untitled Section.one", (3, "h1"), "e-S"),
+            listed_directory("G", "NB", "Group", "e-G"),
+            listed_file("GS", "G", "Inside.one", (3, "h2"), "e-GS"),
+        ],
+    );
+    assert_eq!(never_shown_below(&mut store, a), ItemsNeverShown::Nothing, "the notebook alone, of a store whose listing has not brought its link");
+    write_listing_of_changes(&mut store, &[notebook_link("NB", "A", "Notes")]);
+    assert_eq!(never_shown_below(&mut store, a), ItemsNeverShown::NotShownYet, "its link, not shown yet");
+    let link = show(&mut store, "NB#link");
+    remove(&mut store, link);
+    assert_eq!(never_shown_below(&mut store, a), ItemsNeverShown::Nothing, "its link, shown and removed here: the rmdir of an rm -r finds nothing");
+    let mut store = store_with_listed_root();
+    let a = show_listed_directory(&mut store, "A", "R", "a");
+    write_listing_of_changes(&mut store, &[notebook_directory(listed_directory("NB", "A", "Notes", "e-NB")), not_placed(notebook_link("NB", "A", "Notes"))]);
+    assert_eq!(never_shown_below(&mut store, a), ItemsNeverShown::CannotBeShown, "a link the folder cannot show, of a notebook with no page");
 }
 
 #[test]
