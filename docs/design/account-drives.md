@@ -80,8 +80,8 @@ own drive.
 
 **`OneDrive`** (`cloud_drive.rs`) of a `ById` client knows its drive from the start: `drive_id` is
 set when it is made, so `known_drive` makes no request. `read_drive_id` still asks Graph
-(`drives/{id}?$select=id`): that one request tells whether the token reaches the drive (`403` is
-`CloudError::Forbidden`, as any refusal). `read_quota` is that drive's quota. Its capabilities are
+(`drives/{id}?$select=id`): that one request tells whether the token reaches the drive (a `403`
+is `CloudError::Failed`, as any read's refusal). `read_quota` is that drive's quota. Its capabilities are
 the own drive's. "The account's own" in the type's comment becomes "one drive the account's token
 reaches".
 
@@ -118,13 +118,15 @@ drives: its pool and reachability are never asked for.
 
 | | |
 |---|---|
-| State | the own drive (today's `drive`) and its id; the drives opened since, by `DriveId`, behind a `Mutex`; the account's `DriveConnection` they are opened from |
-| Changed by | `open` alone, which adds a drive; nothing is removed while the folder lives |
-| Answers | `own()`; `of(&DriveId)`: the drive opened for that id, else the own drive; `open(DriveId) -> Option<…>`: opens it once (`DriveConnection::open_drive`) and answers it, the own drive for the own id, `None` where the service opens no other drive; `is_reached(&DriveId)`: the own drive or one opened |
-| Tested alone | `of` before and after `open`; a second `open` answers the same drive; Google's `open` is `None`; a drive opened reports into the account's pool (a `429` with `Retry-After` from it holds the own drive's next request) |
+| State | the own drive (today's `drive`, `DriveConnection::open`); the drives opened since, by `DriveId`, behind a `Mutex`, shared by every clone |
+| Changed by | `open(&DriveConnection, DriveId)` alone, which adds a drive; nothing is removed while the folder lives |
+| Answers | `own()`; `of(&DriveId)`: the drive opened for that id, else the own drive; `open`: opens it once (`DriveConnection::open_drive`) and answers it, `None` where the service opens no other drive; `is_opened(&DriveId)` |
+| Tested alone | `of` before and after `open`; a second `open` answers the same drive; Google's `open` is `None`. That a drive opened reports into the account's pool is `DriveConnection`'s test (a `429` from it narrows the pool the own drive takes its slots from) |
 
 It is made where the folder opens its drive today (`account_folder/mod.rs`), from the account's
-connection, and takes the place of `drive` in every part that names a cloud item:
+connection, and takes the place of `drive` in every part that names a cloud item. `CloudAccess`
+(`cloud_steps/mod.rs`) gains `drive_of(&CloudItemReference)`, `own_drive()` and `is_reached(&DriveId)`
+(the own drive's id, or a drive opened):
 
 - **Item requests take `drives.of(&reference.drive_id)`**, where `reference` is the item's binding
   (the row's `CloudItemReference`, or the step's `ItemVersions` and `parent`): the cloud steps
@@ -132,24 +134,31 @@ connection, and takes the place of `drive` in every part that names a cloud item
   `made_items.rs`, `lost_answers.rs`), `sync_plan_task/row_steps.rs` and `plan_input.rs`, the
   content source (`content_source/cloud_source.rs`: `ContentSource` takes the item's reference
   where it took its id), the file calls (`account_folder/file_calls/`: `mod.rs`,
-  `file_revisions.rs`) and thumbnails (`desktop/thumbs.rs`). About 40 calls. `cancel_upload` names
-  a session, no item: it takes the drive the upload was opened on. `refuse_name`,
-  `content_hasher` and `meets_precondition` are the service's and are asked of the drive the
-  item is in, as every other call.
+  `file_revisions.rs`) and thumbnails (`desktop/thumbs.rs`). About 40 calls. An upload goes to the
+  drive of its target: the new file's directory, or the item. A read of a lost answer goes to the
+  drive of what it reads (the directory a new item was made in, else the item), and what it finds
+  is referenced in that drive. `refuse_name`, `content_hasher` and `meets_precondition` are the
+  service's and are asked of the drive the item is in, where a step has one.
 - **What is the own drive's keeps `drives.own()`**: the listing (`listing/listing_cycle.rs`,
   `listing/live.rs`, `listing/listing_poller.rs`), the drive's check at start
-  (`sync_tasks/start_order.rs`), the folder's bring-up (`folder_lifecycle/bring_up.rs`), the push
-  channel, `read_root_web_page`, and the account's own questions (`account/`, which keeps its
-  `open_alone` drive).
+  (`sync_tasks/start_order.rs`), the quota (`quota_reader`, and the read after a refusal for space,
+  `CloudSpace::refuse_for_space`: the account's space), the push channel, `read_root_web_page`,
+  and the account's own questions (`account/`, which keeps its `open_alone` drive). The service's
+  questions where no item names a drive keep it too: the plan's check of a name
+  (`plan_input::find_name_refusal`) and the hash of a local content (`row_steps.rs`).
+  `cancel_upload` names a session by its whole address, which the client of any drive of the
+  service cancels: the own drive's.
 - **A step about another drive.** `CloudAccess::check_drive` (`cloud_steps/mod.rs`) refuses today a
-  reference of another drive than the folder's. It accepts a reference of a drive `is_reached`;
-  `to_confirmed_item` (`cloud_steps/confirmed_item.rs`) keeps an answer's reference in its own
-  drive. A step whose item and new parent are of two drives (a move) is refused the same way:
-  Graph moves nothing across drives.
+  reference of another drive than the folder's. It accepts a reference of a drive `is_reached`,
+  and so do the upload's checks (`content_upload.rs`) and the clean-up of what an upload left
+  (`session_cancellations.rs`); `to_confirmed_item` (`cloud_steps/confirmed_item.rs`) keeps an
+  answer's reference in its own drive. A move whose item and new parent are of two drives is
+  refused (`AnswerUnreadable`, nothing sent): Graph moves nothing across drives.
 
 **Nothing changes while no drive is opened**: `of` answers the own drive for every id, which is
 what every request reaches today, and the steps refuse what they refuse today. In this piece
-nothing calls `open` but tests; #51 opens a shared folder's drive, #70 opens a library's.
+nothing calls `open` but tests, and it is `#[cfg(test)]` (`scripts/check-dead-code.sh`); #51
+opens a shared folder's drive, #70 opens a library's.
 
 ## 4. The consent to reach all files
 
