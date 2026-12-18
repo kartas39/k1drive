@@ -305,3 +305,47 @@ async fn the_kind_and_the_grant_kept_decide_the_consent_at_a_start() {
     assert_eq!(kept.account_kind, "organization", "kept when the service says none");
     assert_eq!(svc.state().get().account_kind, Some(k1drive_cloud::AccountKind::Organization));
 }
+
+/// A read-only account's refresh answered with a token that can write, consent Microsoft still
+/// holds from when the account was read-write (F66): the token is used to read only, and the
+/// consent to reach all files that answer names is given all the same, so the next refresh asks
+/// for `Files.Read.All` and the person is not asked it again.
+#[tokio::test]
+async fn a_consent_held_from_writes_is_given_to_a_read_only_account() {
+    const HELD: &str = "Files.ReadWrite Files.ReadWrite.All User.Read offline_access";
+    let server = MockServer::start().await;
+    mock_microsoft(&server).await;
+    // Mounted before `mock_consent`'s: the first of a priority answers.
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .and(body_string_contains("grant_type=refresh_token"))
+        .and(body_string_contains("scope=Files.Read+User.Read"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"access_token": "AT-RO", "expires_in": 3600, "scope": HELD})))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    mock_consent(&server, "business").await;
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::in_dir(dir.path());
+    let config = ConfigStore::open(&paths);
+    let id = config.add_account("Work").unwrap().id;
+    config.record_drive(&id, &DriveId::new("D1").unwrap()).unwrap();
+    let info = AccountInfo {
+        email: "test@outlook.com".into(),
+        granted_scopes: READ_ONLY.into(),
+        drive_id: "D1".into(),
+        account_kind: "organization".into(),
+        ..AccountInfo::default()
+    };
+    k1drived::account::cache::save(&paths.account(&id).unwrap().account_cache, &info).unwrap();
+    let svc = single_account(dir.path(), endpoints(&server), Arc::new(RefreshTokenMemoryStore::with_token("RT0")), Duration::from_secs(5)).await.unwrap();
+    svc.startup().await;
+    assert_eq!(svc.state().get().all_files_consent, AllFilesConsent::NotGiven, "the grant kept has it not");
+
+    let s = wait_for(svc.state(), |s| s.all_files_consent == AllFilesConsent::Given).await;
+    assert_eq!((s.mode, s.granted_scopes.as_str(), s.wider_grant.as_str()), (k1drived::config::Mode::ReadOnly, READ_ONLY, HELD), "used to read only");
+    svc.tokens().invalidate().await;
+    svc.tokens().access_token().await.unwrap();
+    let asked = refreshes(&server).await;
+    assert_eq!((asked.first().map(String::as_str), asked.last().map(String::as_str)), (Some(READ_ONLY), Some(ALL_FILES)), "the next refresh asks for it");
+}

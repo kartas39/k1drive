@@ -222,7 +222,10 @@ asks for is `Files.ReadWrite.All`.
   (`AccountSnapshot::account_kind`), written by `refresh_account_info` (which every start and
   sign-in runs) from `CloudIdentity::kind`; a read that does not say it keeps the kind kept, and a
   sign-out keeps it too: the account is the same one. The consent is worked out with the mode (`update_with_mode`), from the
-  kind, the mode and `granted_scopes`, and published as `AccountSnapshot::all_files_consent`.
+  kind, the mode and what Microsoft holds: `granted_scopes`, or, where a read-only request was
+  answered with a token that can write, that answer (`wider_grant`): its token is used to read
+  only, but the consent it names is held all the same. It is published as
+  `AccountSnapshot::all_files_consent`.
   Only the account changes them.
 - **The scope a refresh asks** is `for_grant(mode == ReadWrite, consent == Given)`, set where the
   mode's is set today (`update_with_mode`). A new account's sign-in, signing in again and the

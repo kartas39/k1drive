@@ -591,7 +591,11 @@ impl AccountService {
             // The note takes the place of what `LastError` said; with no reason left, only
             // the note goes, and an error said since stays.
             s.set_mode_note(why);
-            s.all_files_consent = all_files_consent::decide_all_files_consent(scopes, s.account_kind, s.mode, &s.granted_scopes);
+            // What Microsoft holds: a read-only request answered with a token that can write
+            // (`record_granted`) keeps the consent that answer names, though its token is used to
+            // read only.
+            let held = if s.wider_grant.is_empty() { &s.granted_scopes } else { &s.wider_grant };
+            s.all_files_consent = all_files_consent::decide_all_files_consent(scopes, s.account_kind, s.mode, held);
         });
         // The consent to reach all files is asked only where the grant has it: never more than
         // was granted.
