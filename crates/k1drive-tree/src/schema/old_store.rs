@@ -62,7 +62,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension};
 
 use super::{at_version, cloud_indexes, COLUMNS_OF_35, SCHEMA_VERSION};
-use crate::item_store::{ask_full_listing, count_below_anew, counts_below_schema, FullListingCause, COUNTS_BELOW_COLUMNS, COUNTS_BELOW_TRIGGERS, NOT_PLACED, SHOWN_BY_ITS_LINK};
+use crate::item_store::{ask_full_listing, count_below_anew, counts_below_schema, forget_next_page_of_full_listing, FullListingCause, COUNTS_BELOW_COLUMNS, COUNTS_BELOW_TRIGGERS, NOT_PLACED, SHOWN_BY_ITS_LINK};
 use crate::{meta, TreeError};
 
 /// The versions before this build's: those a store is brought from in place ([`migrate`]).
@@ -173,14 +173,18 @@ fn migrate(conn: &Connection, stored: &StoredVersion) -> Result<(), TreeError> {
 }
 
 /// Version 36's step in the store behind `tx`: a full listing, when a row is a OneNote
-/// notebook's directory, which brings the notebook's web link.
+/// notebook's directory, which brings the notebook's web link. It is the first to end: a full
+/// listing under way is begun anew, for the pages it read before named notebooks without
+/// their links, and the hold on sending at start lasts until the first listing ends; so no
+/// removal of a directory is sent while a notebook in it has no link to stand for it.
 fn ask_notebook_links_for_36(tx: &Connection) -> Result<(), TreeError> {
     let sql = format!("SELECT EXISTS (SELECT 1 FROM items INDEXED BY items_not_placed WHERE {NOT_PLACED} AND {SHOWN_BY_ITS_LINK})");
     let has_notebook: bool = tx.query_row(&sql, [], |row| row.get(0))?;
-    match has_notebook {
-        true => ask_full_listing(tx, FullListingCause::NotebooksWithoutLinks),
-        false => Ok(()),
+    if !has_notebook {
+        return Ok(());
     }
+    forget_next_page_of_full_listing(tx)?;
+    ask_full_listing(tx, FullListingCause::NotebooksWithoutLinks)
 }
 
 /// The columns of what each directory counts below it that the store behind `tx` lacks,

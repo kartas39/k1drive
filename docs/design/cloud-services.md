@@ -501,6 +501,11 @@ name is refused (`EEXIST`, [F304](../limitations/F304.md)). Its link is named `<
 which the store folds apart from `<name>`. A file of the link's name beside it in OneDrive, which
 Graph allows as a name of its own, makes the link the second holder: it is shown numbered,
 `Notes (2).onenote.html`, and the file keeps its name ([google-drive.md](google-drive.md) §6.2).
+The number is chosen from the link's own name, whose case may differ from the file's. A link
+holds its numbered name by the number alone: a file or a notebook's link that comes under it as
+its own name takes it, and the link is given the next number of its own name, `Notes (3).onenote.html`.
+A move of a numbered link that sends no name keeps the notebook's own name in OneDrive; when that
+name is taken where it goes, the holder is looked for under it.
 
 **What a person sees.** The link alone: no directory of the notebook is on the disk or in
 Dolphin, and Can't Be Shown lists neither the notebook nor what is in it, nor counts them.
@@ -512,7 +517,10 @@ removal of the directory, which takes the notebook with it; a link not shown yet
 folder cannot show, keeps the directory as any such item does ([F299](../limitations/F299.md)).
 
 **A store of version 35 or before** holds the notebook's row with no link; the change to 36 asks
-for one full listing when it holds one, which brings the links.
+for one full listing when it holds one, which brings the links. A full listing under way when the
+store was stopped is begun anew instead of gone on with, for its pages before named notebooks
+without their links: the full listing asked for is the first to end, and the hold on sending at
+start lasts until then, so no directory removal is sent while a notebook in it has no link.
 
 ### 6.5 Dropbox: a removal names a path
 

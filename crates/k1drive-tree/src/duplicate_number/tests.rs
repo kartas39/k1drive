@@ -1,6 +1,6 @@
 use std::ffi::{OsStr, OsString};
 
-use super::{find_free_number, keep_number, show_with_number};
+use super::{find_free_number, keep_number, name_before_number, show_with_number};
 
 fn shown(name: &str, extension: Option<&str>, number: u32) -> OsString {
     show_with_number(OsStr::new(name), extension, number)
@@ -16,6 +16,16 @@ fn a_number_stands_before_the_last_dot_and_before_a_web_links_extension() {
     assert_eq!(shown("v1.2.gdoc.html", Some(".gdoc.html"), 2), "v1 (2).2.gdoc.html");
     // An extension the name does not end with is no extension of it.
     assert_eq!(shown("Notes.txt", Some(".gdoc.html"), 2), "Notes (2).txt");
+}
+
+#[test]
+fn the_name_before_a_number_is_the_name_it_was_shown_from() {
+    for (name, extension) in [("Report.docx", None), ("archive.tar.gz", None), (".bashrc", None), ("Makefile", None), ("Notes.onenote.html", Some(".onenote.html")), ("v1.2.gdoc.html", Some(".gdoc.html"))] {
+        assert_eq!(name_before_number(&shown(name, extension, 12), extension, 12), name, "{name}");
+    }
+    // A name the mark of the number is not in is its own.
+    assert_eq!(name_before_number(OsStr::new("Notes (2).onenote.html"), Some(".onenote.html"), 3), "Notes (2).onenote.html");
+    assert_eq!(name_before_number(OsStr::new("Report.docx"), None, 2), "Report.docx");
 }
 
 #[test]

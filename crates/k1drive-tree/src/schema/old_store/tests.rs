@@ -257,6 +257,32 @@ fn a_store_before_36_that_holds_a_notebook_asks_for_one_full_listing() {
     }
 }
 
+/// A store before 36 that holds a OneNote notebook, stopped during a full listing: the
+/// listing is begun anew, for its pages before named the notebook without its link, and the
+/// full listing asked for is the first to end.
+#[test]
+fn a_store_before_36_stopped_during_a_full_listing_begins_it_anew() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_path(&dir);
+    let mut store = store_in_file_with_listed_root(&path);
+    let notebook = crate::model::CloudItemState {
+        placement: crate::model::Placement::Skipped(crate::model::SkipReason::OneNote),
+        ..crate::item_store::tests::listed_drive::listed_state("NB", Some("R"), "Notes", None, "e-NB")
+    };
+    let listing = store.item_store().begin_full_listing().unwrap();
+    let page_end = crate::model::ChangePageEnd::NextPage(crate::model::ChangeCursor::new("page-2"));
+    store.item_store().write_listed_changes(listing.id, &[crate::model::CloudChange::Present(notebook)], listing.began_at_count, &page_end).unwrap();
+    assert!(store.item_store().find_listing_under_way().unwrap().and_then(|listing| listing.next_page).is_some(), "a full listing under way, with its next page");
+    drop(store);
+    set_stored_version(&path, "35");
+
+    let (mut store, origin) = TreeStore::open_with_origin(&path).unwrap();
+    assert_eq!(origin, StoreOrigin::Kept);
+    let under_way = store.item_store().find_listing_under_way().unwrap().expect("the full listing is still under way");
+    assert_eq!((under_way.kind, under_way.next_page), (crate::ListingKind::Full, None), "no next page: the next cycle begins a full listing anew");
+    assert!(store.meta("full_listing_requested").unwrap().is_some(), "and the one asked for is that one");
+}
+
 #[test]
 fn a_store_of_an_unknown_version_is_rebuilt() {
     assert_eq!(decide_old_store(&StoredVersion::Version("99".to_owned())), OldStoreDecision::Rebuild, "a newer daemon's");

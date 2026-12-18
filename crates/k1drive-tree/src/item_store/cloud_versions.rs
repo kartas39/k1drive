@@ -127,6 +127,7 @@ pub(super) use confirmed_cloud_version::{confirm_cloud_version, read_confirmatio
 pub use listed_change::{ListedChangeOutcome, ListedChangeRefusal};
 use listed_change::{decide_listed_item, decide_listed_removal, decide_listed_root, is_listed_parent_outdated, ListedItem};
 pub use listing_under_way::{ListingId, ListingKind, ListingUnderWay};
+pub(crate) use listing_under_way::forget_next_page_of_full_listing;
 use listing_under_way::{decide_page_end, LeftToReadAgain, PageEnd, PageProgress};
 
 impl ItemStore<'_> {
