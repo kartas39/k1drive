@@ -5,8 +5,12 @@
 //!
 //! **When.** At the end of a listing, in its last page's transaction, and never while one is
 //! under way: a swap of two names split over two pages reads as two holders of one name
-//! for a moment, and a number given then would stay. Under OneDrive's rule two items of one
-//! name are rows a full listing mends, and none is given.
+//! for a moment, and a number given then would stay.
+//!
+//! **Under a rule of one item per name** (OneDrive's) two items of one name are rows a full
+//! listing mends, and neither is given a number; but a web link is shown under a name no item
+//! of the cloud holds (a OneNote notebook's, `docs/design/cloud-services.md` §6.4): a file of
+//! that name beside it keeps the name, and the web link is shown under a number.
 //!
 //! **Which.** A second holder can only have come where what the cloud has is not what the
 //! two sides agree on: the names of the rows `items_changed_in_cloud` holds are the ones
@@ -22,6 +26,7 @@
 // test: the_item_the_folder_shows_keeps_its_name_and_the_one_that_comes_is_numbered
 // test: a_number_stays_when_the_other_item_goes_and_goes_when_the_name_changes
 // test: under_onedrives_rule_no_number_is_given
+// test: under_onedrives_rule_a_web_link_is_numbered_and_the_file_of_its_name_keeps_it
 // test: an_item_shown_here_under_a_number_is_given_that_number
 
 use std::collections::BTreeSet;
@@ -44,9 +49,7 @@ fn cloud_place(item: &Item) -> Option<&ItemPlace> {
 
 /// Gives the numbers ([`self`]) in the store behind `tx`, whose listing ends.
 pub(super) fn give_duplicate_numbers(tx: &Transaction<'_>) -> Result<(), TreeError> {
-    if meta::name_rule(tx)? != NameRule::NotUnique {
-        return Ok(());
-    }
+    let rule = meta::name_rule(tx)?;
     let mut asked: BTreeSet<(LocalItemId, OsString)> = BTreeSet::new();
     let mut after = None;
     loop {
@@ -55,28 +58,23 @@ pub(super) fn give_duplicate_numbers(tx: &Transaction<'_>) -> Result<(), TreeErr
         after = Some(last.local_item_id);
         for place in changed.iter().filter_map(cloud_place) {
             if asked.insert((place.parent_local_item_id, place.name.clone())) {
-                number_second_holders(tx, place)?;
+                number_second_holders(tx, place, rule)?;
             }
         }
     }
 }
 
-/// Every holder of the cloud's name `place` but the one that keeps it is shown under a
-/// number.
-fn number_second_holders(tx: &Transaction<'_>, place: &ItemPlace) -> Result<(), TreeError> {
+/// Every holder of the cloud's name `place` that does not keep it, under the drive's `rule`
+/// ([`decide_numbered`]), is shown under a number.
+fn number_second_holders(tx: &Transaction<'_>, place: &ItemPlace, rule: NameRule) -> Result<(), TreeError> {
     let directory = place.parent_local_item_id;
-    let holders = list_children_in_cloud_with_folded_name(tx, directory, &FoldedName::of(&place.name, NameRule::NotUnique))?;
-    if holders.len() < 2 {
-        return Ok(());
-    }
-    let is_shown_there = |holder: &Item| holder.local.as_ref().and_then(|local| local.place.as_ref()) == Some(place);
-    let is_agreed_there = |holder: &Item| holder.synced_place.as_ref() == Some(place);
-    let keeper = holders.iter().position(is_shown_there).or_else(|| holders.iter().position(is_agreed_there)).unwrap_or(0);
-    for holder in holders.into_iter().enumerate().filter(|(at, _)| *at != keeper).map(|(_, holder)| holder) {
+    let holders = list_children_in_cloud_with_folded_name(tx, directory, &FoldedName::of(&place.name, rule))?;
+    let numbered = decide_numbered(&holders, place, rule);
+    for holder in holders.into_iter().enumerate().filter(|(at, _)| numbered.contains(at)).map(|(_, holder)| holder) {
         let id = holder.local_item_id;
         let is_taken = |candidate: &std::ffi::OsStr| -> bool {
             let is_shown = find_item_at(tx, directory, candidate).map(|item| item.is_some_and(|item| item.local_item_id != id));
-            let is_in_cloud = list_children_in_cloud_with_folded_name(tx, directory, &FoldedName::of(candidate, NameRule::NotUnique)).map(|items| !items.is_empty());
+            let is_in_cloud = list_children_in_cloud_with_folded_name(tx, directory, &FoldedName::of(candidate, rule)).map(|items| !items.is_empty());
             // A name whose rows cannot be read is taken: the next number is tried.
             is_shown.unwrap_or(true) || is_in_cloud.unwrap_or(true)
         };
@@ -92,4 +90,25 @@ fn number_second_holders(tx: &Transaction<'_>, place: &ItemPlace) -> Result<(), 
         write_item(tx, &row)?;
     }
     Ok(())
+}
+
+/// Which of `holders`, the rows the cloud has under the name of `place`, are shown under a
+/// number, by where they stand in it. Under `NameRule::NotUnique` all but the one that keeps
+/// the name: the one the folder shows there, else the one the two sides agree is there, else
+/// the first. Under a rule of one item per name, the web links, while another holder is no web
+/// link; none else, for two items of one name are rows a full listing mends.
+fn decide_numbered(holders: &[Item], place: &ItemPlace, rule: NameRule) -> Vec<usize> {
+    if holders.len() < 2 {
+        return Vec::new();
+    }
+    match rule {
+        NameRule::NotUnique => {
+            let is_shown_there = |holder: &Item| holder.local.as_ref().and_then(|local| local.place.as_ref()) == Some(place);
+            let is_agreed_there = |holder: &Item| holder.synced_place.as_ref() == Some(place);
+            let keeper = holders.iter().position(is_shown_there).or_else(|| holders.iter().position(is_agreed_there)).unwrap_or(0);
+            (0..holders.len()).filter(|at| *at != keeper).collect()
+        }
+        NameRule::Unique(_) if holders.iter().all(Item::is_web_link) => Vec::new(),
+        NameRule::Unique(_) => (0..holders.len()).filter(|at| holders[*at].is_web_link()).collect(),
+    }
 }

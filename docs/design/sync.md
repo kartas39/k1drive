@@ -281,7 +281,9 @@ every relation proves the plan always moves forward (`sync_plan/tests/enumeratio
   and none of it changed since. Otherwise only the local copy goes, and each removed item below is
   decided alone ([F299](../limitations/F299.md)). The plan, the step and the commit ask one
   function, `ItemStore::can_directory_removal_be_sent`. Why: an unguarded removal takes all of
-  OneDrive's directory.
+  OneDrive's directory. A OneNote notebook and what is in it are not asked of: its web link,
+  shown and removed here, stands for them (`leave_out_shown_by_links`,
+  [cloud-services.md](cloud-services.md) §6.4.1).
 - **A directory OneDrive removed that holds the user's items**: the clean items go, then the
   directory and the user's items are sent again ([F255](../limitations/F255.md)).
 - **The name of an item the folder cannot show**: the mount refuses that name here

@@ -111,3 +111,24 @@ fn under_onedrives_rule_no_number_is_given() {
     end_listing(&mut store, &[]);
     assert_eq!((cloud_place(&mut store, "B"), number(&mut store, "B")), (Some(place(ROOT, "a")), None));
 }
+
+/// The web link of the OneNote notebook `notebook`, as OneDrive's drive gives it: in `parent`
+/// under the notebook's `name`.
+fn notebook_link(notebook: &str, parent: &str, name: &str) -> CloudChange {
+    let CloudChange::Present(mut state) = file(&format!("{notebook}#link"), parent, name, "page") else { unreachable!() };
+    state.web_link_extension = Some(".onenote.html".to_owned());
+    CloudChange::Present(state)
+}
+
+#[test]
+fn under_onedrives_rule_a_web_link_is_numbered_and_the_file_of_its_name_keeps_it() {
+    let mut store = listed_store();
+    write(&mut store, &[notebook_link("N", "R", "Notes"), file("H", "R", "Notes.onenote.html", "1"), notebook_link("P", "R", "Plans"), file("Q", "R", "plans.ONENOTE.html", "1")]);
+    assert_eq!(cloud_place(&mut store, "N#link"), Some(place(ROOT, "Notes.onenote.html")), "no number while the listing goes on");
+
+    end_listing(&mut store, &[]);
+    assert_eq!((cloud_place(&mut store, "H"), number(&mut store, "H")), (Some(place(ROOT, "Notes.onenote.html")), None), "the file holds the name in OneDrive");
+    assert_eq!((cloud_place(&mut store, "N#link"), number(&mut store, "N#link")), (Some(place(ROOT, "Notes (2).onenote.html")), Some(2)), "the link holds none");
+    assert_eq!(cloud_place(&mut store, "P#link"), Some(place(ROOT, "Plans (2).onenote.html")), "a name as OneDrive compares names");
+    assert_eq!(cloud_place(&mut store, "Q"), Some(place(ROOT, "plans.ONENOTE.html")));
+}

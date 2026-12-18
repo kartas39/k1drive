@@ -357,6 +357,9 @@ Decided: each Google Doc, Sheet and Slide is shown as a file that opens its page
 This piece applies the same to every Google item without bytes but a folder: Forms, Drawings, My
 Maps, Sites, Apps Script, shortcuts, whose page is their target's, and the rest (§14, decision 3).
 
+The file, its content and what a local action does are the same for OneDrive's OneNote notebooks,
+whose web link is made by the same code (`k1drive_cloud::web_link`): cloud-services.md §6.4.
+
 **What is a web link**, by one rule: an item that is no folder and has no `md5Checksum`. Google
 gives that checksum for "files with binary content" and only for them, so the rule needs no list
 of Google's types and takes the types Google adds; that it holds is measured (§10).
@@ -509,6 +512,9 @@ columns are added; nothing is lost.
 | `request_records` | `requested_item_id TEXT` | the id a new item of one request is made with (§3.2) |
 
 A store of version 34 has OneDrive's rows only, so its folded names are right as they are.
+
+Version 36 adds nothing to the columns: a store of 35 or before that holds a OneNote notebook asks
+for one full listing, which brings the notebook's web link (cloud-services.md §6.4.1).
 
 ### 7.2 `config.toml`
 

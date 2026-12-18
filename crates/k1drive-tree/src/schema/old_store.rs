@@ -9,7 +9,8 @@
 //! this build's is rebuilt, as one that was lost is, but for the versions just before,
 //! which are brought to this build's in place where the change between them adds, renames
 //! or makes an index anew — a rebuild loses the pins and the activity log, which an added
-//! column, a renamed one or an index made from the rows is no reason for.
+//! column, a renamed one, an index made from the rows or a full listing asked for is no
+//! reason for.
 //! The cases, by what the file says of itself:
 //!
 //! - *this build's version*: used as it is.
@@ -22,6 +23,10 @@
 //!
 //! **The migration steps**, in one transaction:
 //!
+//! - version 36 changes no table: a OneNote notebook is shown by a web link of its own from
+//!   then on, which a listing of changes brings only with the notebook's next change. A store
+//!   that holds a notebook's directory (a row placed `skipped:onenote`) asks for one full
+//!   listing ([`FullListingCause::NotebooksWithoutLinks`](crate::FullListingCause::NotebooksWithoutLinks)); any other store is used as it is;
 //! - version 35 adds the columns [`COLUMNS_OF_35`] of `items` and `request_records`, for
 //!   Google Drive: the duplicate number and the web link extension of a cloud name, and the
 //!   id a new item was asked to be made with, to a store of version 31, 33 or 34. A
@@ -43,6 +48,7 @@
 // test: a_store_of_todays_version_is_used
 // test: a_store_of_an_older_version_is_rebuilt_and_never_migrated
 // test: a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held
+// test: a_store_before_36_that_holds_a_notebook_asks_for_one_full_listing
 // test: a_column_of_a_store_before_34_is_named_as_the_clouds_and_any_other_keeps_its_name
 // test: a_store_of_an_unknown_version_is_rebuilt
 // test: a_file_that_is_no_database_is_rebuilt
@@ -56,11 +62,11 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension};
 
 use super::{at_version, cloud_indexes, COLUMNS_OF_35, SCHEMA_VERSION};
-use crate::item_store::{count_below_anew, counts_below_schema, COUNTS_BELOW_COLUMNS, COUNTS_BELOW_TRIGGERS};
+use crate::item_store::{ask_full_listing, count_below_anew, counts_below_schema, FullListingCause, COUNTS_BELOW_COLUMNS, COUNTS_BELOW_TRIGGERS, NOT_PLACED, SHOWN_BY_ITS_LINK};
 use crate::{meta, TreeError};
 
 /// The versions before this build's: those a store is brought from in place ([`migrate`]).
-const MIGRATED_VERSIONS: [&str; 3] = ["31", "33", "34"];
+const MIGRATED_VERSIONS: [&str; 4] = ["31", "33", "34", "35"];
 
 /// The indexes of `items` whose names said `onedrive` before version 34, dropped by
 /// [`migrate`] and made anew under today's names (`schema::cloud_indexes`).
@@ -143,19 +149,38 @@ pub fn decide_old_store(stored: &StoredVersion) -> OldStoreDecision {
 
 /// Brings the store behind `conn`, which is of `stored`, one of [`MIGRATED_VERSIONS`], to
 /// this build's version: before 34, version 34's renames ([`rename_for_34`]) and the counts
-/// below each directory ([`count_below_for_33`]); then version 35's columns
-/// ([`COLUMNS_OF_35`]). One transaction with the version's number: a crash or an error
-/// leaves the store at the version it had.
+/// below each directory ([`count_below_for_33`]); before 35, version 35's columns
+/// ([`COLUMNS_OF_35`]); then version 36's full listing where a notebook is
+/// ([`ask_notebook_links_for_36`]). One transaction with the version's number: a crash or an
+/// error leaves the store at the version it had.
 fn migrate(conn: &Connection, stored: &StoredVersion) -> Result<(), TreeError> {
-    let is_before_34 = !matches!(stored, StoredVersion::Version(version) if version == "34");
+    let version = match stored {
+        StoredVersion::Version(version) => version.as_str(),
+        _ => "",
+    };
+    let (is_before_34, is_before_35) = (!matches!(version, "34" | "35"), version != "35");
     at_version(conn, SCHEMA_VERSION, |tx| {
         if is_before_34 {
             rename_for_34(tx)?;
             count_below_for_33(tx)?;
         }
-        let columns: String = COLUMNS_OF_35.iter().map(|(table, column)| format!("ALTER TABLE {table} ADD COLUMN {column};")).collect();
-        Ok(tx.execute_batch(&columns)?)
+        if is_before_35 {
+            let columns: String = COLUMNS_OF_35.iter().map(|(table, column)| format!("ALTER TABLE {table} ADD COLUMN {column};")).collect();
+            tx.execute_batch(&columns)?;
+        }
+        ask_notebook_links_for_36(tx)
     })
+}
+
+/// Version 36's step in the store behind `tx`: a full listing, when a row is a OneNote
+/// notebook's directory, which brings the notebook's web link.
+fn ask_notebook_links_for_36(tx: &Connection) -> Result<(), TreeError> {
+    let sql = format!("SELECT EXISTS (SELECT 1 FROM items INDEXED BY items_not_placed WHERE {NOT_PLACED} AND {SHOWN_BY_ITS_LINK})");
+    let has_notebook: bool = tx.query_row(&sql, [], |row| row.get(0))?;
+    match has_notebook {
+        true => ask_full_listing(tx, FullListingCause::NotebooksWithoutLinks),
+        false => Ok(()),
+    }
 }
 
 /// The columns of what each directory counts below it that the store behind `tx` lacks,

@@ -238,7 +238,7 @@ fn a_directory_that_holds_what_cannot_be_shown_is_not_removed_and_the_user_is_to
     let mut announced = activity.subscribe();
     for directory in ["docs", "more"] {
         fixture.show_cloud_directory(directory);
-        fixture.list_cloud_file_not_placed(&format!("{directory}/notes.one"), b"a notebook", k1drive_tree::SkipReason::OneNote);
+        fixture.list_cloud_file_not_placed(&format!("{directory}/shared.txt"), b"shared with me", k1drive_tree::SkipReason::Shared);
     }
     fixture.show_cloud_file("docs/shown.txt", b"shown");
     let docs = fixture.folder().join("docs").display().to_string();

@@ -26,7 +26,7 @@ pub use old_store::{decide_old_store, find_stored_version, OldStoreDecision, Sto
 /// A change of what a table holds, a column, an index, a trigger or a
 /// stored word is a new version and a new step: nothing is added to a store
 /// outside one.
-pub const SCHEMA_VERSION: &str = "35";
+pub const SCHEMA_VERSION: &str = "36";
 
 /// The columns version 35 added, each with its table, as the table is made with it and as
 /// a store of a version before is given it (`old_store`): of `items`, the duplicate number

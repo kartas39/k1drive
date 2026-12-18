@@ -53,6 +53,22 @@ fn a_directory_the_folder_cannot_show_removed_here_is_not_removed_from_cloud_wit
     assert_eq!((answer(&given, 4), answer(&given, 8)), (Answer::Exclusion(ExclusionReason::CannotBeShown), Answer::Exclusion(ExclusionReason::CannotBeShown)));
 }
 
+/// A OneNote notebook is shown by its web link alone (`docs/design/cloud-services.md` §6.4.1):
+/// an `rm -r` of the directory that holds it removes the link here, and the directory's
+/// removal is sent for the link, the notebook and what is in it going with it in the cloud. A
+/// link not shown yet is what the folder never showed, as any item.
+#[test]
+fn a_directory_removed_with_a_notebooks_link_is_one_removal_that_takes_the_notebook() {
+    let notebook = Item { placement: Placement::Skipped(crate::model::SkipReason::OneNote), ..listed(3, ItemKind::Directory, id(2), "Notes") };
+    let link = |item: Item| Item { cloud_web_link_extension: Some(".onenote.html".to_owned()), ..item };
+    let rows = |link: Item| vec![removed_here(synced_directory(2, ROOT, "d")), notebook.clone(), listed(4, ItemKind::File, id(3), "Untitled Section.one"), listed(5, ItemKind::Directory, id(3), "Group"), listed(6, ItemKind::File, id(5), "Inside.one"), link];
+    let given = cannot_be_shown(input(rows(link(removed_here(synced_file(7, id(2), "Notes.onenote.html"))))), &[3, 4, 5, 6]);
+    assert_eq!(answer(&given, 2), cloud_step(CloudStep::SendDirectoryRemoval { item: versions(&given, 2), below: vec![versions(&given, 7)] }));
+    assert_eq!(answer(&given, 7), waits_for(2));
+    let given = cannot_be_shown(input(rows(link(listed(7, ItemKind::File, id(2), "Notes.onenote.html")))), &[3, 4, 5, 6]);
+    assert_eq!(answer(&given, 2), forgets(&given, 2));
+}
+
 /// Directories removed in one another, and the cloud made a file in the inner one: neither
 /// removal is sent. Both forget — the outer one first, the inner one in the plan after —,
 /// and each file the user removed is a removal of its own where no directory above it is

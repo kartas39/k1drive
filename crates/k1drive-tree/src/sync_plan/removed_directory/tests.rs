@@ -122,3 +122,23 @@ fn an_item_below_a_removed_directory_is_told_by_what_an_upload_left() {
         assert_eq!(ItemBelowRemovedDirectory::of(row, is_held_back, is_left_by_upload, is_content_own_upload), is, "{what}");
     }
 }
+
+/// Of what is below a removed directory, a OneNote notebook and all in it are left out at any
+/// depth, its link and every other row kept, in their order.
+#[test]
+fn a_notebook_and_all_in_it_are_left_out_for_its_link() {
+    let notebook = Item { placement: crate::model::Placement::Skipped(crate::model::SkipReason::OneNote), ..listed(3, ItemKind::Directory, id(2), "Notes") };
+    let vault = Item { placement: crate::model::Placement::Skipped(crate::model::SkipReason::PersonalVault), ..listed(8, ItemKind::Directory, id(2), "Vault") };
+    let rows = [
+        listed(6, ItemKind::File, id(5), "Inside.one"),
+        removed_here(synced_file(7, id(2), "Notes.onenote.html")),
+        notebook,
+        listed(5, ItemKind::Directory, id(3), "Group"),
+        listed(4, ItemKind::File, id(3), "Untitled Section.one"),
+        vault,
+        listed(9, ItemKind::File, id(8), "inside"),
+    ];
+    let kept: Vec<LocalItemId> = leave_out_shown_by_links(&rows).into_iter().map(|row| row.local_item_id).collect();
+    assert_eq!(kept, [id(7), id(8), id(9)], "what another reason keeps out is asked as before");
+    assert_eq!(leave_out_shown_by_links::<Item>(&[]).len(), 0);
+}
