@@ -191,11 +191,12 @@ reading of a granted scope:
 | `read_write` | `Files.ReadWrite.All User.Read offline_access` |
 | `is_granted(granted, read_write)` | whether `granted` names every `.All` permission of that mode's scope, a `….Read.All` also by its `….ReadWrite.All`, in any case, with or without the resource |
 
-`for_mode(read_write)` becomes `for_grant(read_write, is_all_files_granted)`: the mode's scope, or
-its all-files scope. The two strings are written from one list of the wider permissions
-(`ALL_FILES_PERMISSIONS`), so adding `Sites.Read.All` there, as #70's measurements may ask, is one
-line; a grant of before then lacks it, so `is_granted` reads it as not given, the refresh asks the
-mode's scope as before, and the person is asked the consent again.
+`for_grant(read_write, is_all_files_granted)` joins `for_mode(read_write)`: the mode's scope, or
+its all-files scope; a sign-in still asks `for_mode`'s. The two strings are written by one macro
+(`all_files_scope!`) that puts the permissions both modes ask beside the mode's `Files….All`, so
+adding `Sites.Read.All` there, as #70's measurements may ask, is one line. `is_granted` reads every
+`.All` permission of the mode's string from the grant, so a grant of before then lacks it, the
+refresh asks the mode's scope as before, and the person is asked the consent again.
 
 `grants_writes` and `is_read_only` already read the `.All` permissions.
 
@@ -209,15 +210,16 @@ consent stands.
 | `NotNeeded` | a service with no `all_files` (Google Drive), or a OneDrive account whose kind is `Personal` |
 | `NotGiven` | a OneDrive account of an organization whose grant does not have it for the mode it runs in |
 | `Given` | a OneDrive account of an organization whose grant has it for that mode |
-| `NotKnown` | a OneDrive account whose kind has not been read yet: it is read at every start and sign-in (§2.1) |
+| `NotKnown` | a OneDrive account whose kind has not been read yet: it is read at every start and sign-in (§2.1); the consent is refused meanwhile, as it could not be told given |
 
 `decide_all_files_consent(scopes, kind, mode, granted) -> AllFilesConsent` is the one rule, pure,
 with a test per case. A read-write account granted `Files.Read.All` alone is `NotGiven`: what it
 asks for is `Files.ReadWrite.All`.
 
 - **State.** The kind is kept in `account.json` (`account_kind`) and in the account's state
-  (`AccountSnapshot::account_kind`), written by `refresh_account_info` and by a sign-in, from
-  `CloudIdentity::kind`. The consent is worked out with the mode (`update_with_mode`), from the
+  (`AccountSnapshot::account_kind`), written by `refresh_account_info` (which every start and
+  sign-in runs) from `CloudIdentity::kind`; a read that does not say it keeps the kind kept, and a
+  sign-out keeps it too: the account is the same one. The consent is worked out with the mode (`update_with_mode`), from the
   kind, the mode and `granted_scopes`, and published as `AccountSnapshot::all_files_consent`.
   Only the account changes them.
 - **The scope a refresh asks** is `for_grant(mode == ReadWrite, consent == Given)`, set where the
@@ -238,7 +240,8 @@ refused. The consent is the same, with another scope and another commit, so the 
 | Scope asked | `Files.ReadWrite User.Read offline_access` | the mode's all-files scope (§4.2) |
 | Granted when | `grants_writes` | `AllFilesScopes::is_granted` for the mode |
 | Commit | grant and drive recorded, `mode = "read-write"` written, the mode worked out again | grant and drive recorded, the mode and the consent worked out again; nothing in `config.toml` |
-| Not needed when | the account is read-write | the consent is `NotNeeded` or `Given` |
+| Not needed when | the account is read-write | the consent is `NotNeeded` or `Given`; refused while `NotKnown` |
+| Pinned to the account | yes (`Files.ReadWrite` asked) | yes (`authorize_url` pins the all-files scope too) |
 
 The sign-in, its generation and its cancel, the check that the token reaches the account's own
 drive, the refresh token stored and the token cached under the refresh lock move from `mode.rs`
@@ -252,7 +255,12 @@ Why a consent did not go through, in `LastError`:
 | Case | Sentence |
 |---|---|
 | Refused in the browser or on the device (`access_denied`, a code declined), or a token without it | "Microsoft did not give K1Drive access to files shared with you and your organization's libraries. If it said "Need admin approval", your organization's administrator must approve K1Drive first. Nothing changed: the account syncs as before." |
-| Another account signed in, the token not stored, the browser not answering in time, a cancel | as the switch to read-write says them, with "allowing access to all files" in place of "switching to read-write" |
+| The browser or the code timed out: Microsoft's "Need admin approval" page goes no further, so this is what a person who met it sees | "Timed out waiting for the sign-in. If it said "Need admin approval", your organization's administrator must approve K1Drive first. Nothing changed: the account syncs as before." |
+| Another account signed in, the token not stored, `config.toml` unreadable, any other failure of the sign-in | as the switch to read-write says them, the tail "the account stays read-only." becoming "nothing changed: the account syncs as before." |
+| A cancel | nothing, as for every sign-in |
+
+The browser's page says what any sign-in refused there says ("Access was denied in the browser.");
+`LastError`, which the command line and the window show, says the sentence above.
 
 The account keeps syncing through all of it, with the token it has.
 
@@ -266,16 +274,18 @@ The account keeps syncing through all of it, with the token it has.
     `CancelSignIn`, as any other.
 - **`k1drivectl account consent [--device-code]`**, for the account `--account` names: begins the
   consent, prints the sign-in page's address and opens it as `account mode read-write` does, waits
-  for `AllFilesConsent` to read `given` or for `LastError`, and says which: "allowed: <account>
-  reaches files shared with it and its organization's libraries", or the sentence of §4.4 with
-  exit status 1. Where none is needed it says so and changes nothing. It is an action; nothing new
+  for `AllFilesConsent` to read `given` or for `LastError`, and says which: "Allowed: K1Drive
+  reaches the files shared with this account and its organization's libraries.", or the sentence
+  of §4.4 with exit status 1. Where none is needed it says so ("Already allowed: …" or "Nothing to
+  allow: …") and changes nothing; refused, it says why ("cannot allow access to all files for
+  <account>: …", with `login` for one not signed in). It is an action; nothing new
   is shown by `status` or `account list` (`desktop.md` §1: a view has no command).
 - **The window**, Account Settings, the Account card: a row "Files shared with you" while the
   consent is `not-given` or `given`, never for one that needs none:
   - `given`: "K1Drive can reach files shared with you and your organization's libraries.";
   - `not-given`: "Only this account's own files. Your organization's administrator may have to
     approve more." with a button **Allow Access…**, enabled when no other sign-in of the account
-    waits;
+    is under way (and, while it is, no other is offered: Change… and Two-way sync wait for it);
   - while its sign-in waits: "Waiting for you to allow access in your browser…", **Copy Sign-In
     Link** and **Cancel**, as for a change of app registration;
   - refused: `LastError` at the top of the page, as for the switch to read-write, and the row

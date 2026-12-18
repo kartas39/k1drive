@@ -435,6 +435,7 @@ async fn startup_restores_session_from_secret_store_and_cache() {
             fetched_at: 0,
             granted_scopes: String::new(),
             drive_id: String::new(),
+            account_kind: String::new(),
         },
     )
     .unwrap();
