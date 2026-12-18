@@ -69,7 +69,8 @@ pub(in crate::account_folder) fn publish(folder: &Folder, service: crate::cloud_
         Some(Sync::Stopped(Why::TakenDown { cause, .. })) => SyncView::Stopped(Some(cause.clone())),
         Some(Sync::Stopped(_)) => SyncView::Stopped(None),
     };
-    // The sync whose handles the published folder gives: one that runs and was not told to stop, as `sync` says it.
+    // The sync whose handles the published folder gives: one that runs and was not told to stop, as
+    // `sync` says it.
     let running = folder.acted_on().and_then(|_| folder.running()).filter(|started| !started.tasks.stop_handle().is_cancelled());
     let published_folder = |down: Option<String>| PublishedFolder {
         record: folder.acted_on().map(Record::bare),

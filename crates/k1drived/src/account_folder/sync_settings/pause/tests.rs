@@ -57,7 +57,8 @@ fn a_pause_holds_the_sending_of_a_running_sync_and_a_resume_ends_the_hold() {
         assert_eq!(paused(clock.now()), None);
         assert_eq!(asked_cycle_count.load(Ordering::SeqCst), 3, "a cycle is asked for at every change of the pause");
 
-        // The scene's end: the published folder lets go of the mount, which is dropped where a thread may be joined.
+        // The scene's end: the published folder lets go of the mount, which is dropped where a
+        // thread may be joined.
         settings.published_folder.send_replace(PublishedFolder::default());
         tokio::task::spawn_blocking(move || drop(mount)).await.unwrap();
     });

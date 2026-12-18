@@ -545,8 +545,9 @@ impl AccountService {
     /// - its last token carrying `Files.ReadWrite`.
     ///
     /// Which of them fails is [`decide_writes_refusal`]'s to say, the one rule of it: said in
-    /// `LastError` while the account is signed in. The folder holds its sending by the same
-    /// rule, with `config.toml` as it reads it (`crate::account_folder::folder_lifecycle::mode::decide_account_holds`).
+    /// `LastError` while the account is signed in. The folder holds its sending by the same rule,
+    /// with `config.toml` as it reads it
+    /// (`crate::account_folder::folder_lifecycle::mode::decide_account_holds`).
     ///
     /// Called whenever one of them may have changed, the folder finding that the
     /// account may not write included ([`FolderAccount::recheck_mode`]). The folder follows

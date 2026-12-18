@@ -120,7 +120,7 @@ pub struct FolderSettings {
 }
 
 /// The folder's registration, worked out from the folder's state in one place
-/// (`account_folder::publish`).
+/// (`account_folder::folder_lifecycle::publish`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FolderStatus {
     pub root_path: String,

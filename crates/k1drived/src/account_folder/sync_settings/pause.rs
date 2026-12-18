@@ -94,9 +94,10 @@ impl SyncSettings {
             paused
         });
         if changed {
-            // Over the handles of the published folder: this is not async and holds no lock of the folder. The plan is woken by the
-            // hold; the listing is asked for a cycle, since the poller looks at the pause itself only at its interval,
-            // and after an untimed pause nothing else wakes it.
+            // Over the handles of the published folder: this is not async and holds no lock of the
+            // folder. The plan is woken by the hold; the listing is asked for a cycle, since the
+            // poller looks at the pause itself only at its interval, and after an untimed pause
+            // nothing else wakes it.
             let published = self.read_published_folder();
             if let Some(sending_holds) = &published.sending_holds {
                 sending_holds.set_paused(decide_paused_until(self.running.stop()));

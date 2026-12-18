@@ -98,7 +98,7 @@ impl Drop for PauseClock {
 ///
 /// Whoever is told looks at the same clock, so it finds the pause over too and shows that.
 /// A pause still shown, and still over, after it was said to have run out has nobody left
-/// to show it (the service is going): the timer ends, and the next pause shown starts
+/// to show it (the settings are going): the timer ends, and the next pause shown starts
 /// another.
 async fn keep_time(shared: Arc<Shared>) {
     loop {

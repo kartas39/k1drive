@@ -159,11 +159,11 @@ pub fn make_account_section(file: &Path) -> AccountSection {
     AccountSection::new(Arc::new(store), account, service, record)
 }
 
-/// A folder's `config.toml`, account, clock, report and published folder made for a test, and
-/// the one part `P` made over them ([`with`](Self::with)), or the lifecycle
-/// ([`with_folder_lifecycle`](Self::with_folder_lifecycle)). The test publishes the folder it wants the part to
-/// read, and resets it to [`PublishedFolder::default`] at its end, letting go of what it held
-/// where a thread may be joined.
+/// A folder's `config.toml`, account, clock, report and published folder made for a test, and the
+/// one part `P` made over them ([`with`](Self::with)), or the lifecycle
+/// ([`with_folder_lifecycle`](Self::with_folder_lifecycle)). The test publishes the folder it wants
+/// the part to read, and resets it to [`PublishedFolder::default`] at its end, letting go of what
+/// it held where a thread may be joined.
 #[cfg(test)]
 pub(in crate::account_folder) struct FolderFixture<P> {
     pub(in crate::account_folder) part: P,

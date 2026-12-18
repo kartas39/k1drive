@@ -639,10 +639,11 @@ impl FolderLifecycle {
     /// folder shows its names while no sync runs, and the next start is given them back.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(in crate::account_folder) async fn change(&self) -> Stopped<'_> {
-        // Told to stop, and gone from the published folder in the same breath: from here on no reader takes the sync for
-        // running, also when this change is cut before it has the lock. The token is cancelled BEFORE the lock is
-        // waited for: a step towards the folder that waits for the folder's lease then ends unrun, and the stop
-        // awaited below, under the lock, waits for no step that waits for this very lock.
+        // Told to stop, and gone from the published folder in the same breath: from here on no
+        // reader takes the sync for running, also when this change is cut before it has the lock.
+        // The token is cancelled BEFORE the lock is waited for: a step towards the folder that
+        // waits for the folder's lease then ends unrun, and the stop awaited below, under the lock,
+        // waits for no step that waits for this very lock.
         self.published_folder.send_if_modified(|published| match &published.sync {
             SyncView::Running(stop) => {
                 stop.cancel();
@@ -700,25 +701,26 @@ impl FolderLifecycle {
         stopped
     }
 
-    /// What a start or a stop is given to run when its caller is cut (`SyncChangeTask::run`): a task of the
-    /// service's own makes one change of the folder — which waits for the start or the stop, takes its answer
-    /// into the state — and starts again what ran, so that the folder is as the cut caller found it. By a weak
-    /// reference: nothing when the service is gone, or no runtime is left to run it.
+    /// What a start or a stop is given to run when its caller is cut (`SyncChangeTask::run`): a task of
+    /// the lifecycle's own makes one change of the folder — which waits for the start or the stop,
+    /// takes its answer into the state — and starts again what ran, so that the folder is as the cut
+    /// caller found it. By a weak reference: nothing when the lifecycle is gone, or no runtime is left
+    /// to run it.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(in crate::account_folder) fn adopt_left_sync_change(&self) -> impl FnOnce() + Send + 'static {
-        let (service, runtime) = (self.me.clone(), tokio::runtime::Handle::try_current());
+        let (lifecycle, runtime) = (self.me.clone(), tokio::runtime::Handle::try_current());
         move || {
             let Ok(runtime) = runtime else { return };
             crate::task_start::task_on(&runtime, async move {
-                let Some(service) = service.upgrade() else { return };
-                let mut stopped = service.change().await;
-                service.start_again(&mut stopped).await;
+                let Some(lifecycle) = lifecycle.upgrade() else { return };
+                let mut stopped = lifecycle.change().await;
+                lifecycle.start_again(&mut stopped).await;
             });
         }
     }
 
     /// Tells the desktop's programs to read the directories `folder` shows again, in a task of its own, on the
-    /// bus the service was made with (`Wiring::desktop_bus`); nothing with none, and nothing for a folder that
+    /// bus the lifecycle was made with (`Wiring::desktop_bus`); nothing with none, and nothing for a folder that
     /// keeps no open store to read its directories from.
     fn tell_desktop_to_read_folder_again(&self, folder: &Folder) {
         if let (Some(desktop_bus), Some(store), Some(record)) = (self.wiring.desktop_bus.clone(), folder.store(), folder.record()) {

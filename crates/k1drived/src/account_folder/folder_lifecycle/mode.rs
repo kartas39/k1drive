@@ -201,10 +201,10 @@ impl AccountFolder for FolderLifecycle {
         parts.sync_plan_wake.wake(WakeCause::QuotaRead);
     }
 
-    /// Whether a step towards the cloud runs now (`RunningSteps::list_steps` of the published folder's parts:
-    /// one that sends content or metadata), or a restore's request is in flight (the service's
-    /// `RestoreRequests`, which a take-down of the folder's mount leaves as it is). It takes no
-    /// lock of the folder and waits for nothing.
+    /// Whether a step towards the cloud runs now (`RunningSteps::list_steps` of the published
+    /// folder's parts: one that sends content or metadata), or a restore's request is in flight
+    /// (the account's `RestoreRequests`, which a take-down of the folder's mount leaves as it is).
+    /// It takes no lock of the folder and waits for nothing.
     fn has_request_in_flight(&self) -> bool {
         self.restore_requests.has_request_in_flight()
             || self.published_folder().parts.is_some_and(|parts| parts.running_steps.list_steps().iter().any(|step| matches!(step.class, StepClass::Content | StepClass::Metadata)))
@@ -231,22 +231,22 @@ impl AccountFolder for FolderLifecycle {
         }
     }
 
-    /// The account switches to read-only now (forced, or with nothing unsent): the
-    /// folder turns read-only here, in this call, rather than when it follows its
-    /// account ([`FolderLifecycle::follow_mode`], which then finds it turned) —
-    /// inside [`hold_folder`](FolderLifecycle::hold_folder), `sync_tasks::access_mode_change::switch_to_read_only` over the parts of the running
-    /// sync, which answers only when the folder takes no change, sends nothing and no
-    /// step towards the cloud runs; `wanted` set to read-only in the same change of the
-    /// folder's state. The account gives its token up after this returned. Nothing is
-    /// dropped: what is unsent stays in the rows and is sent when the folder is
-    /// read-write again. Answers how many changes stay unsent
-    /// (`ItemReader::count_unsent`, read after the switch), and whether a step towards
-    /// the cloud still ran when the switch's bounded wait for them ended
-    /// (`StepsTowardsCloud::StillRunning`): the account then keeps its token and asks
-    /// again — the switch made once more changes nothing and waits anew. For a folder
-    /// whose sync does not run there is nothing to hold and no step in flight: only
-    /// `wanted` changes, and the next start applies it before its first plan; a restore's
-    /// request sent before the sync stopped is answered as in flight, from the service's count.
+    /// The account switches to read-only now (forced, or with nothing unsent): the folder turns
+    /// read-only here, in this call, rather than when it follows its account
+    /// ([`FolderLifecycle::follow_mode`], which then finds it turned) — inside
+    /// [`hold_folder`](FolderLifecycle::hold_folder),
+    /// `sync_tasks::access_mode_change::switch_to_read_only` over the parts of the running sync,
+    /// which answers only when the folder takes no change, sends nothing and no step towards the
+    /// cloud runs; `wanted` set to read-only in the same change of the folder's state. The account
+    /// gives its token up after this returned. Nothing is dropped: what is unsent stays in the rows
+    /// and is sent when the folder is read-write again. Answers how many changes stay unsent
+    /// (`ItemReader::count_unsent`, read after the switch), and whether a step towards the cloud
+    /// still ran when the switch's bounded wait for them ended (`StepsTowardsCloud::StillRunning`):
+    /// the account then keeps its token and asks again — the switch made once more changes nothing
+    /// and waits anew. For a folder whose sync does not run there is nothing to hold and no step in
+    /// flight: only `wanted` changes, and the next start applies it before its first plan; a
+    /// restore's request sent before the sync stopped is answered as in flight, from the account's
+    /// count.
     async fn hold_unsent_changes(&self) -> HeldUnsentChanges {
         let (store, is_request_in_flight) = {
             let mut held = self.hold_folder().await;
@@ -263,7 +263,7 @@ impl AccountFolder for FolderLifecycle {
                     }
                 },
                 // No sync, so no step; the mount a stopped sync keeps, still served, takes no change from here on. A
-                // restore's request sent before the sync stopped may still be in flight: the service counts it.
+                // restore's request sent before the sync stopped may still be in flight: the account's count has it.
                 None => {
                     if let Some(mount) = held.folder().mount() {
                         switch_kept_mount(mount, Mode::ReadOnly).await;
@@ -297,9 +297,9 @@ impl AccountFolder for FolderLifecycle {
 pub async fn watch_account(mut account: watch::Receiver<AccountSnapshot>, sync: Weak<FolderLifecycle>) {
     loop {
         let snapshot = account.borrow_and_update().clone();
-        let Some(service) = sync.upgrade() else { return };
-        service.follow_account(&snapshot).await;
-        drop(service);
+        let Some(lifecycle) = sync.upgrade() else { return };
+        lifecycle.follow_account(&snapshot).await;
+        drop(lifecycle);
         if account.changed().await.is_err() {
             return;
         }

@@ -252,7 +252,7 @@ fn a_throttle_answered_after_the_sync_was_replaced_holds_the_sync_that_runs_then
         Mock::given(method("POST")).and(path(format!("{route}/versions/1.0/restoreVersion")))
             .respond_with(move |_: &wiremock::Request| {
                 // The sync is replaced while the restore waits for its answer.
-                replaced.send_modify(|view| view.sending_holds = Some(Arc::clone(&holds)));
+                replaced.send_modify(|published| published.sending_holds = Some(Arc::clone(&holds)));
                 ResponseTemplate::new(429).insert_header("retry-after", "30")
             })
             .expect(1).mount(&graph).await;
@@ -285,9 +285,9 @@ fn an_answer_after_the_mount_was_made_again_asks_the_sync_that_runs_then_for_a_c
             .respond_with(move |_: &wiremock::Request| {
                 // Taken down and mounted again, the folder recorded as it was: parts and a sync of its own.
                 if let Some((poll, parts)) = remade.lock().unwrap().take() {
-                    remounted.send_modify(|view| {
-                        view.poll = Some(poll);
-                        view.parts = Some(parts);
+                    remounted.send_modify(|published| {
+                        published.poll = Some(poll);
+                        published.parts = Some(parts);
                     });
                 }
                 ResponseTemplate::new(204)
@@ -318,9 +318,9 @@ fn an_answer_after_another_folder_was_registered_tells_it_nothing() {
         Mock::given(method("POST")).and(path(format!("{route}/versions/1.0/restoreVersion")))
             .respond_with(move |_: &wiremock::Request| {
                 // The folder is forgotten and another registered, at another place.
-                registered.send_modify(|view| {
-                    view.record = Some(crate::account_folder::folder_lifecycle::staged_folder::make_record(std::path::Path::new("/elsewhere"), None));
-                    view.sending_holds = Some(Arc::clone(&holds));
+                registered.send_modify(|published| {
+                    published.record = Some(crate::account_folder::folder_lifecycle::staged_folder::make_record(std::path::Path::new("/elsewhere"), None));
+                    published.sending_holds = Some(Arc::clone(&holds));
                 });
                 ResponseTemplate::new(429).insert_header("retry-after", "30")
             })

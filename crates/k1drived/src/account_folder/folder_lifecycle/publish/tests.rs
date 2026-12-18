@@ -90,8 +90,8 @@ fn an_account_held_back_says_why_over_whatever_its_folder_is() {
 }
 
 /// `Source` is worked out with `Path`, in the same publication: the account's service word exactly
-/// while the published folder has a record, so a client never reads a folder's path with the source of none. An
-/// account held back shows its path, and no source: nothing acts on its folder.
+/// while the published folder has a record, so a client never reads a folder's path with the source
+/// of none. An account held back shows its path, and no source: nothing acts on its folder.
 #[test]
 fn the_source_is_published_with_the_path_while_the_folder_is_acted_on() {
     let record = || make_record(std::path::Path::new("/home/u/OneDrive"), None);
@@ -105,6 +105,6 @@ fn the_source_is_published_with_the_path_while_the_folder_is_acted_on() {
     for (folder, path, source) in cases {
         let published = publish(&folder, CloudService::OneDrive);
         assert_eq!((published.path.as_str(), published.source.as_str()), (path, source));
-        assert_eq!(published.published_folder.record.is_some(), !published.source.is_empty(), "the source and the view's record agree");
+        assert_eq!(published.published_folder.record.is_some(), !published.source.is_empty(), "the source and the published folder's record agree");
     }
 }

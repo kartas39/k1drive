@@ -91,8 +91,8 @@ pub struct FolderLifecycle {
     /// The start or the stop of the folder's sync that runs now, and what it left when its caller was cut
     /// ([`folder::SyncChangeTask`]).
     sync_change: folder::SyncChangeTask,
-    /// The lifecycle itself: a start gives the mount the report of its take-down, which reaches the lifecycle by a
-    /// weak reference (`take_down_report`). Weak: it keeps nothing alive.
+    /// The lifecycle itself: a start gives the mount the report of its take-down, which reaches the
+    /// lifecycle by a weak reference (`take_down_report`). Weak: it keeps nothing alive.
     me: Weak<FolderLifecycle>,
     /// The restores of a file's version whose request is in flight, which `FileCalls`
     /// begins: made once for the account's life. The switch to read-only waits for them,
@@ -120,8 +120,9 @@ impl FolderLifecycle {
     /// registration brings one.
     pub(in crate::account_folder) fn new(input: FolderLifecycleInput) -> Arc<Self> {
         let FolderLifecycleInput { span, wiring, state, report, sync_settings, pool, drive, reachability, published_folder, restore_requests } = input;
-        // The pins' downloads and the mount's take-down report go through this very
-        // lifecycle, which they must not keep alive: a weak reference.
+        // `me` lets a method of `&self` hand the lifecycle on: to the mount's take-down report
+        // and to the adoption of a cut change by a weak reference, which keeps nothing alive;
+        // to a Forget's task for as long as it runs.
         Arc::new_cyclic(|me: &Weak<Self>| Self {
             span,
             wiring,
@@ -179,7 +180,9 @@ impl FolderLifecycle {
     /// the one `config.toml` names (held back, or being registered).
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(in crate::account_folder) fn folders(&self) -> Vec<PathBuf> {
-        folder::collect_folders(self.published_folder.borrow().record.as_ref(), self.wiring.account_section.read_root().as_ref())
+        // The record is taken out first: the published folder is not held while `config.toml` is read.
+        let record = self.published_folder.borrow().record.clone();
+        folder::collect_folders(record.as_ref(), self.wiring.account_section.read_root().as_ref())
     }
 
     /// The folder this account acts on, up or not; none without one.
@@ -215,7 +218,8 @@ impl FolderLifecycle {
         let record = stopped.folder_mut().record_mut()?;
         let path = record.root.path.clone();
         let kept = record.kept.parts.take()?;
-        // The published folder lets go of the parts: nothing of the bus reaches a mount that is being stopped.
+        // The published folder lets go of the parts: nothing of the bus reaches a mount that is
+        // being stopped.
         stopped.publish();
         // In a task of its own: a caller cut by a second signal leaves it running until the process exits.
         if let Err(error) = crate::task_start::task(crate::sync_tasks::stop_order::end_kept_folder_at_daemon_stop(kept)).await {
@@ -234,10 +238,10 @@ impl FolderLifecycle {
 }
 
 impl Drop for FolderLifecycle {
-    /// The published folder lets go of the running sync's handles: a part of that sync reads the published folder
-    /// (what holds its sending), so left there they would keep each other, and the tree store,
-    /// alive after the lifecycle. The sync itself goes with the folder's state, which tells
-    /// its parts to stop.
+    /// The published folder lets go of the running sync's handles: a part of that sync reads the
+    /// published folder (what holds its sending), so left there they would keep each other, and the
+    /// tree store, alive after the lifecycle. The sync itself goes with the folder's state, which
+    /// tells its parts to stop.
     fn drop(&mut self) {
         self.published_folder.send_replace(PublishedFolder::default());
     }

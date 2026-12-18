@@ -13,7 +13,10 @@ async fn a_restore_shows_the_pause_config_toml_keeps_for_the_folder_it_takes_up(
     let root = SyncRoot { path: folder.path().to_owned(), root_id: "root-id".into() };
     base.account_section.save_root(Some(&base.account_section.make_root_config(&root, false))).unwrap();
     let paused_until = START + 3600;
-    base.account_section.store().update_account(base.account_section.account_id(), |account| Ok::<_, ConfigError>(account.paused_until = Some(paused_until))).unwrap();
+    base.account_section.store().update_account(base.account_section.account_id(), |account| {
+        account.paused_until = Some(paused_until);
+        Ok::<_, ConfigError>(())
+    }).unwrap();
     let lifecycle = base.with_folder_lifecycle(None, None);
 
     lifecycle.part.restore().await;

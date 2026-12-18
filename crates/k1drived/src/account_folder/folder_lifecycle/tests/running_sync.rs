@@ -34,9 +34,9 @@ fn a_change_stops_the_running_sync_keeps_its_parts_and_starts_it_again_over_them
             assert!(matches!(stopped.folder().up().map(|up| &up.sync), Some(Sync::Stopped(Why::Interrupted))));
             assert!(stopped.folder().parts().is_some_and(|kept| Arc::ptr_eq(&kept.mount, &mount)), "what the stop left is kept, whole");
             // The readers find the folder's store and mount, and nothing of a running sync.
-            let view = lifecycle.part.published_folder();
-            assert!(view.parts.is_some() && view.poll.is_none() && view.sending_holds.is_none() && view.cloud_space.is_none());
-            assert!(matches!(view.sync, SyncView::Stopped(None)));
+            let published = lifecycle.part.published_folder();
+            assert!(published.parts.is_some() && published.poll.is_none() && published.sending_holds.is_none() && published.cloud_space.is_none());
+            assert!(matches!(published.sync, SyncView::Stopped(None)));
             assert!(fixture.running_steps.list_steps().is_empty(), "no step is left running");
 
             lifecycle.part.start_again(&mut stopped).await;

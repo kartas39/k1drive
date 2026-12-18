@@ -83,9 +83,9 @@ fn there(path: &str) -> bool {
 /// thread; with memory alone nothing blocks.
 ///
 /// An event is kept only while its path is inside the folder registered now
-/// (`SyncSnapshot::folder`'s `root_path`): a download that ends after its folder was
-/// forgotten — `Hydrate` does not hold the folder's lock (`FolderLifecycle`'s `folder`) — records nothing,
-/// in memory or in the next folder's store.
+/// (`SyncSnapshot::folder`'s `root_path`): a download that ends after its folder was forgotten —
+/// `Hydrate` does not hold the folder's lock (`FolderLifecycle`'s `folder`) — records nothing, in
+/// memory or in the next folder's store.
 pub struct Activity {
     backing: Mutex<Backing>,
     /// The kept copy's path the last [`prune`](Self::prune) stopped at.

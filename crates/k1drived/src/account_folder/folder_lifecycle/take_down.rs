@@ -108,8 +108,8 @@ impl FolderLifecycle {
         if retire {
             retire_in(&mut stopped);
         }
-        // Before the store is closed: `config.toml` records no folder, the published folder and the bus let go of the parts, and
-        // the activity log of the store.
+        // Before the store is closed: `config.toml` records no folder, the published folder and the
+        // bus let go of the parts, and the activity log of the store.
         self.forgotten(&stopped).await;
         self.report.space.measure_at(None);
         let closed = match kept.parts {
@@ -210,20 +210,20 @@ impl FolderLifecycle {
     /// Who the folder's mount tells that it must be taken down: what a start is given as
     /// `FolderStartInput::take_down_report`. Called from the write-operation thread, it
     /// never blocks: it spawns [`take_folder_down_for_fault`](Self::take_folder_down_for_fault)
-    /// on the service's runtime, with a weak reference to the service.
+    /// on the lifecycle's runtime, with a weak reference to the lifecycle.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(in crate::account_folder) fn take_down_report(self: &Arc<Self>) -> crate::mount::TakeDownReport {
-        let service = Arc::downgrade(self);
-        // The service's runtime, taken now: the report is called on the mount's write-operation thread, which has none.
+        let lifecycle = Arc::downgrade(self);
+        // The lifecycle's runtime, taken now: the report is called on the mount's write-operation thread, which has none.
         let runtime = tokio::runtime::Handle::current();
         Arc::new(move |cause| {
-            crate::task_start::task_on(&runtime, Self::take_folder_down_for_fault(service.clone(), cause));
+            crate::task_start::task_on(&runtime, Self::take_folder_down_for_fault(lifecycle.clone(), cause));
         })
     }
 
     /// The owner's task for a mount that asked for its take-down; nothing when the
-    /// service is gone. Inside ONE change of the folder ([`change`](Self::change), which
-    /// stopped the sync and left its parts in `Kept::parts`): the published folder published without
+    /// lifecycle is gone. Inside ONE change of the folder ([`change`](Self::change), which
+    /// stopped the sync and left its parts in `Kept::parts`): the folder published without
     /// the parts and the activity log detached, then
     /// `sync_tasks::stop_order::take_folder_down` over those parts, taken out of the
     /// record; the folder's sync is `Why::TakenDown` with the sentence of `cause`
@@ -234,9 +234,9 @@ impl FolderLifecycle {
     /// directories again, which show the backing directory now
     /// (`desktop::dirnotify::read_again` of `mount::list_directories`). Then the wait:
     /// [`retry_after_take_down`](Self::retry_after_take_down).
-    pub(in crate::account_folder) async fn take_folder_down_for_fault(service: std::sync::Weak<Self>, cause: crate::mount::TakeDownCause) {
+    pub(in crate::account_folder) async fn take_folder_down_for_fault(lifecycle: std::sync::Weak<Self>, cause: crate::mount::TakeDownCause) {
         let is_tried_again = {
-            let Some(me) = service.upgrade() else { return };
+            let Some(me) = lifecycle.upgrade() else { return };
             let mut stopped = me.change().await;
             // The mount that asked: the one the stopped sync kept. A report of a mount that is the folder's no more
             // (forgotten, taken down already, the daemon at its end) takes nothing down.
@@ -256,8 +256,8 @@ impl FolderLifecycle {
             let said = FolderTrouble::TakenDown { path: root.path.clone(), cause };
             tracing::error!("{}", said.said(me.service()));
             up.sync = Sync::Stopped(Why::TakenDown { cause: said.clone(), attempt: tried, next_try_at: None });
-            // Before the store is closed: the published folder and the bus let go of the parts (the record keeps none now), and
-            // the activity log of the store.
+            // Before the store is closed: the published folder and the bus let go of the parts (the
+            // record keeps none now), and the activity log of the store.
             stopped.publish();
             me.let_go_of_activity().await;
             me.report.space.measure_at(None);
@@ -284,7 +284,7 @@ impl FolderLifecycle {
             next_try_at.is_some()
         };
         if is_tried_again {
-            Self::retry_after_take_down(service).await;
+            Self::retry_after_take_down(lifecycle).await;
         }
     }
 
@@ -299,12 +299,12 @@ impl FolderLifecycle {
     /// start when the folder is no longer `Why::TakenDown` with this attempt when the
     /// time comes: a `Refresh()` started it, it was forgotten, or the daemon stops. The
     /// one timer of a taken-down folder; across its wait it holds no strong reference to
-    /// the service, and ends when the service is gone.
-    pub(in crate::account_folder) async fn retry_after_take_down(service: std::sync::Weak<Self>) {
+    /// the lifecycle, and ends when the lifecycle is gone.
+    pub(in crate::account_folder) async fn retry_after_take_down(lifecycle: std::sync::Weak<Self>) {
         loop {
-            // The try that is waited for; no strong reference to the service is held across the wait.
+            // The try that is waited for; no strong reference to the lifecycle is held across the wait.
             let (clock, attempt, due_at) = {
-                let Some(me) = service.upgrade() else { return };
+                let Some(me) = lifecycle.upgrade() else { return };
                 let folder = me.folder.read().await;
                 match folder.up().map(|up| &up.sync) {
                     Some(Sync::Stopped(Why::TakenDown { attempt, next_try_at: Some(due_at), .. })) => (Arc::clone(&me.wiring.clock), *attempt, *due_at),
@@ -315,7 +315,7 @@ impl FolderLifecycle {
             while clock.now() < due_at {
                 clock.sleep_until(due_at).await;
             }
-            let Some(me) = service.upgrade() else { return };
+            let Some(me) = lifecycle.upgrade() else { return };
             // Still the try that was waited for: a `Refresh()` that started the folder, a Forget and the daemon's end
             // leave another state, and a folder taken down again since has a timer of its own. Looked at under a read
             // of the folder first: a timer that finds another state stops nothing.

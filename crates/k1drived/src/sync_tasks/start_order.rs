@@ -128,11 +128,10 @@ use crate::cloud_steps::content_upload::Limits;
 /// `stop_order::stop_folder_sync`, given back by a start that is refused, and ended by
 /// `stop_order::take_folder_down` or `stop_order::forget_folder`.
 ///
-/// The ONE type of what a stopped sync keeps: the owner of the folder's state holds this
-/// very value between a stop and the next start (`account_folder::folder_lifecycle::folder::Kept::parts`),
-/// never its fields apart, and gives it back as `FolderStartInput::kept`. A clone shares
-/// every part (each is a handle); the owner drops every clone before a take-down or a
-/// Forget closes the store.
+/// The ONE type of what a stopped sync keeps: the owner of the folder's state holds this very value
+/// between a stop and the next start (`account_folder::folder_lifecycle::folder::Kept::parts`),
+/// never its fields apart, and gives it back as `FolderStartInput::kept`. A clone shares every part
+/// (each is a handle); the owner drops every clone before a take-down or a Forget closes the store.
 #[derive(Clone)]
 pub(crate) struct KeptFolderParts {
     pub(crate) store: Store,

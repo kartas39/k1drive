@@ -63,6 +63,9 @@ fn a_dismissed_conflict_comes_off_the_list_and_another_path_is_refused_by_name()
 fn the_machine_name_is_the_one_config_toml_gives() {
     let activity = make_folder_activity();
     let section = &activity.account_section;
-    section.store().update_account(section.account_id(), |account| Ok::<_, crate::config::ConfigError>(account.machine_name = "Laptop".into())).unwrap();
+    section.store().update_account(section.account_id(), |account| {
+        account.machine_name = "Laptop".into();
+        Ok::<_, crate::config::ConfigError>(())
+    }).unwrap();
     assert_eq!(activity.part.machine_name(), "Laptop");
 }

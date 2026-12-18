@@ -131,7 +131,7 @@ fn the_parts_a_cut_stop_left_are_kept_with_the_folder_at_the_next_change() {
             let parts = stopped.folder().parts().expect("the parts are in the record");
             assert!(Arc::ptr_eq(&parts.mount, &mount), "the very mount the stop answered");
         }
-        assert!(lifecycle.part.published_folder().mount().is_some_and(|published| Arc::ptr_eq(&published, &mount)), "and the view has it");
+        assert!(lifecycle.part.published_folder().mount().is_some_and(|published| Arc::ptr_eq(&published, &mount)), "and the published folder has it");
         assert!(lifecycle.part.published_folder().store().is_some());
         // The scene's end: the folder's parts go where a thread may be joined.
         let parts = lifecycle.part.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
