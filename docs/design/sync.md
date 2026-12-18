@@ -440,10 +440,10 @@ pin holds any more.
 
 ### 9.1 Who owns them
 
-`SyncService` (`account_folder/`), one per account, starts and stops a folder while holding the
-folder's write lock. No task of the sync starts or takes down a folder. `SyncTasks` holds the
-poller, the plan's task, the thumbnail filler and the stop token. A switch of access mode does not
-stop the tasks.
+`FolderLifecycle` (`account_folder/folder_lifecycle/`), one per account, starts and stops a
+folder while holding the folder's write lock ([accounts.md](accounts.md) §7.3). No task of the
+sync starts or takes down a folder. `SyncTasks` holds the poller, the plan's task, the thumbnail
+filler and the stop token. A switch of access mode does not stop the tasks.
 
 ### 9.2 The start
 
