@@ -54,6 +54,30 @@ fn a_question_that_leaves_the_folder_says_first_what_is_not_uploaded() {
     assert_eq!(dialog_text("freeUp", list.record(FIRST), ""), "", "a dialog whose words are all its own");
 }
 
+/// While the question before leaving the folder is open, it says what is uploading, as Status
+/// says it, and says it no more once the uploads end: its text is built again at every change.
+#[test]
+fn a_question_that_leaves_the_folder_says_what_is_uploading_now() {
+    let mut list = list(&[FIRST]);
+    let record = list.record_mut(FIRST).unwrap();
+    record.folder.path = "/home/u/OneDrive".into();
+    record.unsent.insert(UnsentPurpose::Prompt, 3);
+    record.transfers.upload_left_count = 3;
+    record.transfers.upload_left_bytes = 2048;
+    record.transfers.upload_time_left = 90;
+    let question = "You choose an empty folder, and your OneDrive moves there";
+    let text = dialog_text("anotherFolder", list.record(FIRST), "");
+    let first = "3 changes made here are not uploaded yet: they stay on this device only, as plain files.\nUploading now: 3 changes left · 2.00 KiB · about 2 min\n\n";
+    assert!(text.starts_with(first), "{text}");
+    let record = list.record_mut(FIRST).unwrap();
+    record.transfers.upload_left_count = 0;
+    record.transfers.upload_left_bytes = 0;
+    record.transfers.upload_time_left = 0;
+    record.unsent.insert(UnsentPurpose::Prompt, 0);
+    let text = dialog_text("anotherFolder", list.record(FIRST), "");
+    assert!(text.starts_with(question), "{text}");
+}
+
 #[test]
 fn unpin_all_says_how_much_stays_downloaded() {
     let mut list = list(&[FIRST]);

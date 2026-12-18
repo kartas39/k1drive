@@ -266,18 +266,31 @@ account's (`CloudService::name`, `company`): the company in what a sign-in says,
 the rest. One that adds nothing says why, and Try Again calls `SignIn` again with the same
 registration and mode (`FailedSignIn`); a `SignIn` refused by a service of another build is said
 to need a restart of the service, not in the call's D-Bus words. The folder comes from the desktop's FileChooser portal. Without one, or with no
-answer in 5 s, the window takes a typed path. Before `Folder.Register`, `folder_choice::check` (a
-`FolderCheck`) refuses a folder that is missing, not empty, or in an account's folder. A message
-of the window's own says first what to choose instead, then what is wrong with this folder
-(`folder_choice::refusal`); its Choose Another Folder… asks the portal again, and nothing opens by
-itself. The message shows the window, which asks for the user's attention when it is not the
-active one: with no click, it has no token to take the focus with. While the portal's dialog is
-open, over the window or on its own, the window is modal, under a smoke that says so: it takes no
-action but Type the Path Instead, and the tray or a notification shows no other account. A typed
-path is refused under its field.
+answer in 5 s, the window takes a typed path: trimmed, `~` the home folder, and nothing else done
+to it. The window looks at no folder: whether one can be the account's is the daemon's to say
+([accounts.md](accounts.md) §7.1), and the window sends it to `Folder.Register`, or, in place of a
+folder the account has (Use Another Folder, or one that stopped), to `Folder.Unregister` and then
+`Folder.Register`. Until the answer comes, through both steps, the window is modal: the portal's
+smoke stays, saying the folder is being set up, or the typed dialog stays open, its field and
+buttons taking nothing, with "Setting up ~/X…" under the field (`app::FolderWait`). The account
+leaving the list ends the waiting, and so does the daemon leaving the bus, which answers the call
+with an error. `folder_choice::answer` says the answer in the window's words, by the refusal's
+name, as `k1drivectl` does: one about the folder (`NotEmpty`, `ForeignFolder`, `Overlaps`,
+`Unsupported`, and `InvalidArgs` for a typed path that is not a full one) in a message of the
+window's own, which says first what to choose instead, then what is wrong with this folder, or
+under the typed field; any other on the account's error line. The message's Choose Another
+Folder… asks the portal again, and nothing opens by itself. The message shows the window, which
+asks for the user's attention when it is not the active one: with no click, it has no token to
+take the focus with. An `Unregister` refused ends the change with the old folder kept; a
+`Register` refused after it leaves the account with no folder, and the next pick is a `Register`.
+While the portal's dialog is open, over the window or on its own, the window is modal too, under a
+smoke that says so: it takes no action but Type the Path Instead, and the tray or a notification
+shows no other account.
 
-**Before loss.** Forgetting a folder and removing an account read `UploadQueue.UnsentCount`, and
-warn when changes are unsent.
+**Before loss.** Use Another Folder and Disconnect always ask first. The question says how many
+changes are not uploaded (`UploadQueue.UnsentCount`) and, while uploads run, the Status page's
+upload line, live: the text is built again at every change, and `UnsentCount` is read again when
+the upload queue changes while the question is open.
 
 **Versions.** The sidebar shows the window's version and commit, and says to restart the service
 when the daemon's `Version` or `Commit` differ: it names the daemon's version, or its commit when

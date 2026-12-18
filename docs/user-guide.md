@@ -332,7 +332,8 @@ Kerberos are not supported.
 On Account Settings, **Use Another Folder…** moves the account to a new empty folder.
 **Disconnect This Account…** also signs the account out and forgets it here. Either way, the old
 folder keeps the downloaded files and your own, as plain files. Nothing in the cloud is deleted.
-Changes not uploaded yet stay only on this computer, and the window says how many first.
+Changes not uploaded yet stay only on this computer: the window asks first, and says how many,
+and how the uploads still running go. The old folder can be chosen again only once it is empty.
 
 ## Dolphin
 

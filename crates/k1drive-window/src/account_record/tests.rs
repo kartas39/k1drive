@@ -238,7 +238,7 @@ fn a_switch_needing_no_sign_in_ends_once_read_again() {
 fn a_refused_switch_says_why() {
     let mut record = available();
     record.set_mode(READ_WRITE, false);
-    let error = CallError { name: "io.github.kartas39.K1Drive.Error.NotSignedIn".into(), message: "no".into() };
+    let error = CallError { name: "io.github.kartas39.K1Drive.Error.NotSignedIn".into(), message: "no".into(), values: Default::default() };
     record.apply(AccountEvent::ModeSet { call: 1, mode: READ_WRITE.into(), answer: Err(error) });
     assert!(record.switching_to.is_empty());
     assert!(record.account_error.starts_with("This account is not signed in."));
@@ -278,10 +278,10 @@ fn the_service_gone_ends_a_switch() {
 
 #[test]
 fn modes_refused_otherwise_name_the_mode_and_the_message() {
-    let error = CallError { name: "io.github.kartas39.K1Drive.Error.Failed".into(), message: "no drive".into() };
+    let error = CallError { name: "io.github.kartas39.K1Drive.Error.Failed".into(), message: "no drive".into(), values: Default::default() };
     assert_eq!(mode_refusal_text(READ_WRITE, &error, CloudService::OneDrive), "Two-way sync was not turned on: no drive");
     assert_eq!(mode_refusal_text(READ_ONLY, &error, CloudService::OneDrive), "Read-only was not turned on: no drive");
-    let error = CallError { name: "io.github.kartas39.K1Drive.Error.ModeNotGranted".into(), message: String::new() };
+    let error = CallError { name: "io.github.kartas39.K1Drive.Error.ModeNotGranted".into(), message: String::new(), values: Default::default() };
     assert!(mode_refusal_text(READ_WRITE, &error, CloudService::OneDrive).starts_with("This account's sign-in does not allow"));
 }
 

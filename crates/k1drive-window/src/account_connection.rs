@@ -7,6 +7,7 @@
 //! `FreeUpSpace`, `SetIgnorePatterns`), as the Qt window made them without a timeout.
 
 use k1drive_dbus::accounts::{AccountProxy, ActivityLogProxy, ConflictsProxy, FilesProxy, FolderProxy, UploadQueueProxy};
+use k1drive_dbus::RefusalValues;
 use k1drive_dbus::rows::{Conflict, Event, FreedSpace, KeptBackFiles, KeptBackReason, NotInFolder};
 use zbus::proxy::CacheProperties;
 use zbus::zvariant::OwnedObjectPath;
@@ -84,16 +85,22 @@ pub enum AccountCall {
     UnpinAll(String),
 }
 
-/// A refused call: the D-Bus error's name and message.
+/// A refused call: the D-Bus error's name, its message, and the values a client words its
+/// own sentence from (`docs/design/desktop.md` §2.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallError {
     pub name: String,
     pub message: String,
+    pub values: RefusalValues,
 }
 
 impl CallError {
     pub fn of(error: &zbus::Error) -> Self {
-        Self { name: k1drive_dbus::error_name(error).unwrap_or_default().to_owned(), message: error_text(error) }
+        Self {
+            name: k1drive_dbus::error_name(error).unwrap_or_default().to_owned(),
+            message: error_text(error),
+            values: RefusalValues::from_error(error),
+        }
     }
 }
 
@@ -120,6 +127,9 @@ pub enum AccountEvent {
     SyncCallDone(Result<(), String>),
     /// `Unregister` answered; `register` is the folder to register next.
     Unregistered { register: String, answer: Result<(), String> },
+    /// `Register` of `folder` answered: the window decides what it says of it
+    /// (`folder_choice::answer`).
+    FolderRegistered { folder: String, answer: Result<(), CallError> },
     Skipped(Result<Vec<NotInFolder>, String>),
     UnsentCount(UnsentPurpose, u64),
     Recent(Result<Vec<Event>, String>),
@@ -210,7 +220,8 @@ impl AccountCall {
                 ),
             },
             Self::Register(folder_path) => {
-                AccountEvent::SyncCallDone(text(async { folder(unlimited, path).await?.register(&folder_path).await }.await))
+                let answer = async { folder(unlimited, path).await?.register(&folder_path).await }.await;
+                AccountEvent::FolderRegistered { folder: folder_path, answer: answer.map_err(|error| CallError::of(&error)) }
             }
             Self::Unregister { register } => {
                 let answer = text(async { folder(unlimited, path).await?.unregister().await }.await);

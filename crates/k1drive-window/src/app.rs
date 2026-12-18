@@ -9,12 +9,12 @@ use k1drive_dbus::overall::Reason;
 use k1drive_text::CloudService;
 use zbus::zvariant::OwnedObjectPath;
 
-use crate::account_connection::{AccountEvent, UnsentPurpose};
+use crate::account_connection::{AccountEvent, CallError, UnsentPurpose};
 use crate::account_list::{AccountList, ListEffects};
 use crate::account_record::{AccountRecord, Effects, READ_ONLY, READ_WRITE};
 use crate::app_registration::{self, AppRegistration};
 use crate::daemon_connection::{Call, Event, ManualProxy};
-use crate::folder_choice::FolderRefusal;
+use crate::folder_choice::{FolderAnswer, FolderRefusal};
 use crate::settings_view::{DesktopSettings, ON_BATTERY, PROXY};
 use crate::notifier::{Notice, Notifier};
 use crate::transfer_jobs::{Direction, JobCommand, JobIds, TransferEnd, TransferJobs};
@@ -180,6 +180,26 @@ struct FolderDialog {
     over_window: bool,
 }
 
+/// A folder sent to the service to be an account's, while its answer is awaited: the window
+/// is modal until it comes, through both steps of a change of folder (`Unregister`, then
+/// `Register`). The account, the folder, whether it takes the place of the one the account
+/// had, and where a refusal is said. Only [`App`] changes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FolderWait {
+    account: OwnedObjectPath,
+    folder: String,
+    replace: bool,
+    place: RefusalPlace,
+}
+
+/// Where a folder the service refused is said: in the window's own message, for one the
+/// desktop's dialog picked, or under the field it was typed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RefusalPlace {
+    Message,
+    Field,
+}
+
 /// Starting the K1Drive service from the window.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ServiceStart {
@@ -216,6 +236,8 @@ pub struct App {
     pub section_request: i32,
     /// The dialog that picks a folder: one at a time.
     folder_dialog: Option<FolderDialog>,
+    /// The folder the service is asked to take, until it answers: one at a time.
+    folder_wait: Option<FolderWait>,
     pub desktop: DesktopSettings,
     pub service: ServiceStart,
     pub home: String,
@@ -239,6 +261,7 @@ impl App {
             section: String::new(),
             section_request: 0,
             folder_dialog: None,
+            folder_wait: None,
             desktop,
             service: ServiceStart::default(),
             home,
@@ -342,10 +365,24 @@ impl App {
                 let effects = self.list.apply_daemon(event);
                 self.list_effects(effects, &mut commands);
             }
+            Message::Bus(Event::Account(path, AccountEvent::FolderRegistered { folder, answer })) => {
+                self.folder_registered(&path, &folder, &answer, &mut commands);
+            }
             Message::Bus(Event::Account(path, event)) => {
                 let (added, ended) = match &event {
                     AccountEvent::ActivityAdded(added) => (Some(added.clone()), None),
                     AccountEvent::TransferEnded(ended) => (None, Some(ended.clone())),
+                    // The old folder stays: the change ends, and the record says why.
+                    AccountEvent::Unregistered { answer: Err(_), .. } => {
+                        self.end_folder_wait(&path);
+                        (None, None)
+                    }
+                    // What is left unsent may change while the question before leaving the
+                    // folder is open: it says what is true now.
+                    AccountEvent::Changed { interface, .. } if interface == k1drive_dbus::UPLOAD_QUEUE_INTERFACE_NAME => {
+                        self.read_unsent_again(&path, &mut commands);
+                        (None, None)
+                    }
                     _ => (None, None),
                 };
                 let effects = self.list.apply_account(&path, event);
@@ -366,9 +403,7 @@ impl App {
             Message::FolderPicked(folder) => {
                 let dialog = self.folder_dialog.take();
                 if let (Some(dialog), Some(folder)) = (dialog, folder) {
-                    if let Err(refusal) = self.folder_picked(&dialog.account, dialog.replace, folder, &mut commands) {
-                        self.refuse_folder(dialog.account, dialog.replace, refusal, &mut commands);
-                    }
+                    self.folder_picked(dialog.account, dialog.replace, folder, RefusalPlace::Message, &mut commands);
                 }
             }
             Message::NoFolderChooser => {
@@ -531,8 +566,8 @@ impl App {
         self.dialog = Some(Dialog { kind: kind.to_owned(), account: Some(account), refusal, ..Dialog::default() });
     }
 
-    /// A folder typed: as one picked, once it is a full path; `~` is the home folder. The dialog
-    /// stays open while the folder is refused, with what is wrong under its field.
+    /// A folder typed: as one picked; `~` is the home folder. The dialog stays open while the
+    /// service answers, and while the folder is refused, with what is wrong under its field.
     fn folder_typed(&mut self, typed: &str, commands: &mut Vec<Command>) {
         let Some(Dialog { kind, account: Some(account), .. }) = self.dialog.take() else { return };
         let replace = kind == TYPED_ANOTHER_FOLDER;
@@ -541,12 +576,8 @@ impl App {
             Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("{}{rest}", self.home),
             _ => typed.to_owned(),
         };
-        if !folder.starts_with('/') {
-            let refusal = FolderRefusal { title: "Type a Full Path", reason: "Type the folder's full path, from / or ~.".to_owned() };
-            self.type_folder(account, replace, Some(refusal));
-        } else if let Err(refusal) = self.folder_picked(&account, replace, folder, commands) {
-            self.type_folder(account, replace, Some(refusal));
-        }
+        self.type_folder(account.clone(), replace, None);
+        self.folder_picked(account, replace, folder, RefusalPlace::Field, commands);
     }
 
     /// The desktop's dialog that picks a folder stands over the window, as its parent.
@@ -563,7 +594,15 @@ impl App {
     /// A dialog stands over the window, its own or the desktop's: nothing under it can be
     /// pressed, and a click in the tray or on a notification only brings the window forward.
     pub fn dialog_over_window(&self) -> bool {
-        self.dialog.is_some() || self.folder_dialog_open()
+        self.dialog.is_some() || self.folder_dialog_open() || self.folder_wait.is_some()
+    }
+
+    /// The folder the service is asked to take, written from `~`, while its answer is
+    /// awaited; and whether that is said on the smoke the desktop's dialog left, rather
+    /// than under the field it was typed in.
+    pub fn folder_set_up(&self) -> Option<(String, bool)> {
+        let wait = self.folder_wait.as_ref()?;
+        Some((crate::folder_text::text(&wait.folder, &self.home), wait.place == RefusalPlace::Message))
     }
 
     fn effects(&mut self, path: &OwnedObjectPath, effects: Effects, commands: &mut Vec<Command>) {
@@ -585,38 +624,66 @@ impl App {
         self.effects(path, effects, commands);
     }
 
-    /// The folder picked for `account`, in place of the one it has when `replace`: `Err` with
-    /// what the window says of a folder that cannot be.
-    fn folder_picked(
-        &mut self,
-        account: &OwnedObjectPath,
-        replace: bool,
-        folder: String,
-        commands: &mut Vec<Command>,
-    ) -> Result<(), FolderRefusal> {
-        // The path checked is the path registered: the daemon opens it as it is written, and a
-        // typed one may say `..` past a folder that is not there.
-        let folder = folder_choice::clean(&folder);
-        let Some(record) = self.list.record(account.as_str()) else { return Ok(()) };
+    /// The folder picked or typed for `account`, in place of the one it has when `replace`,
+    /// sent to the service as it is: whether it can be the account's is the service's to say
+    /// (`folder_choice`). The window waits for the answer, which is said at `place`.
+    fn folder_picked(&mut self, account: OwnedObjectPath, replace: bool, folder: String, place: RefusalPlace, commands: &mut Vec<Command>) {
+        let Some(record) = self.list.record(account.as_str()) else { return };
         let has_folder = !record.folder.path.is_empty();
         // Forgotten once another is picked: a folder that stopped, and the one Use Another Folder
-        // leaves. Neither can be the one picked, which would forget it; Try Again is for that.
+        // leaves. The same one picked is forgotten too, and taken again only empty.
         let forget = has_folder && (replace || record.folder.overall_reason == Some(Reason::Stopped));
-        let own = forget.then_some(record.folder.path.as_str());
-        let taken: Vec<String> = self
-            .list
-            .records()
-            .iter()
-            .filter(|other| other.path != *account && !other.folder.path.is_empty())
-            .map(|other| other.folder.path.clone())
-            .collect();
-        if let Some(refusal) = folder_choice::refusal(folder_choice::check(&folder, own, &taken), &folder, &self.home) {
-            return Err(refusal);
+        // Any other folder, registered while the dialog was open, stays: the service refuses
+        // another, and the error line says so.
+        let sent = folder.clone();
+        self.on_account(&account, commands, |record| if forget { record.move_to(sent) } else { record.register(sent) });
+        self.folder_wait = Some(FolderWait { account, folder, replace, place });
+    }
+
+    /// The service answered `Register` of `folder` for `account`: the waiting ends, and the
+    /// answer is said where the folder was picked or typed (`folder_choice::answer`). An
+    /// answer the window did not wait for, which only a closed account leaves, says a failure
+    /// on the error line.
+    fn folder_registered(&mut self, account: &OwnedObjectPath, folder: &str, answer: &Result<(), CallError>, commands: &mut Vec<Command>) {
+        let wait = self.folder_wait.take_if(|wait| wait.account == *account);
+        let typed = wait.as_ref().is_some_and(|wait| wait.place == RefusalPlace::Field);
+        if typed {
+            self.dialog = None;
         }
-        // Forgotten first. Any other folder that works, registered while the dialog was open,
-        // stays: the daemon refuses another, and the error says so.
-        self.on_account(account, commands, |record| if forget { record.move_to(folder) } else { record.register(folder) });
-        Ok(())
+        match (folder_choice::answer(answer, folder, &self.home), wait) {
+            (FolderAnswer::Taken, _) => {}
+            (FolderAnswer::Refused(refusal), Some(wait)) => match wait.place {
+                RefusalPlace::Field => self.type_folder(wait.account, wait.replace, Some(refusal)),
+                RefusalPlace::Message => self.refuse_folder(wait.account, wait.replace, refusal, commands),
+            },
+            (FolderAnswer::Refused(FolderRefusal { reason, .. }), None) | (FolderAnswer::Failed(reason), _) => {
+                if let Some(record) = self.list.record_mut(account.as_str()) {
+                    record.sync_error = reason;
+                }
+            }
+        }
+    }
+
+    /// The change of folder of `account` ended before its `Register`: the waiting ends with it,
+    /// and the dialog it was typed in closes.
+    fn end_folder_wait(&mut self, account: &OwnedObjectPath) {
+        if let Some(wait) = self.folder_wait.take_if(|wait| wait.account == *account) {
+            if wait.place == RefusalPlace::Field {
+                self.dialog = None;
+            }
+        }
+    }
+
+    /// How many changes are not uploaded, read again for the question before Use Another
+    /// Folder or Disconnect, while it is open for `account`: the count it shows stays what it
+    /// was until the answer, rather than 0.
+    fn read_unsent_again(&mut self, account: &OwnedObjectPath, commands: &mut Vec<Command>) {
+        let asks = self.dialog.as_ref().is_some_and(|dialog| {
+            dialog.account.as_ref() == Some(account) && matches!(dialog.kind.as_str(), "anotherFolder" | "disconnect")
+        });
+        if asks {
+            self.on_account(account, commands, |record| record.read_unsent_again(UnsentPurpose::Prompt));
+        }
     }
 
     /// Takes what the user did.
@@ -626,6 +693,11 @@ impl App {
         // Type the Path Instead is all there is to press, and no other account, page or adding
         // takes the place of the one it picks for.
         if self.folder_dialog_open() && action != Action::TypeFolderInstead {
+            return commands;
+        }
+        // Then the service, setting the folder up: nothing is pressed until it answers, under the
+        // smoke or in the dialog it was typed in.
+        if self.folder_wait.is_some() {
             return commands;
         }
         match action {
@@ -949,6 +1021,10 @@ impl App {
             self.show_page(self.page);
         }
         let current = self.current_path();
+        // An account gone: its folder awaits no answer.
+        if self.folder_wait.as_ref().is_some_and(|wait| self.list.record(wait.account.as_str()).is_none()) {
+            self.folder_wait = None;
+        }
         // Another account shown, or this one gone: not the question asked.
         if self.dialog.as_ref().is_some_and(|dialog| dialog.account.is_some() && dialog.account != current) {
             self.dialog = None;

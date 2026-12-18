@@ -125,8 +125,8 @@ pub(crate) enum AccountCmd {
     },
     /// Remove an account: forget its folder, sign it out, delete its token and cached data
     ///
-    /// Asks only when changes were not sent to the cloud: they stay only on this computer
-    /// (`--yes` skips the question). Deleted: the refresh token, a Google Drive account's client
+    /// Asks first, and says how many changes were not sent to the cloud when any: they stay
+    /// only on this computer (`--yes` skips the question). Deleted: the refresh token, a Google Drive account's client
     /// secret, the cached name and quota, the list of the cloud's items, the activity and the
     /// conflicts list. Kept: what the folder holds on
     /// this computer — the files that were downloaded and your own (a file that was never
@@ -274,8 +274,9 @@ pub(crate) enum FolderCmd {
     Register { path: String },
     /// Forget the account's folder (local files are left as they are)
     ///
-    /// Changes that were not sent to the cloud stay only on this computer: with any, it
-    /// says how many and asks whether to go on.
+    /// Asks first: the folder stays as plain files, and is registered again only empty.
+    /// Changes that were not sent to the cloud stay only on this computer: with any, it says
+    /// how many.
     Forget {
         /// Do not ask: go on also with changes that were not sent
         #[arg(long)]

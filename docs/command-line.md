@@ -32,8 +32,8 @@ k1drivectl login --device-code                # sign in with a code, on any devi
 - `account add` needs `--mode`: `read-only`, or `read-write` for two-way sync. The sign-in asks
   Microsoft or Google for that permission alone. `account mode` changes it later.
 - `account remove` forgets the folder, signs the account out, and deletes its token, a Google
-  Drive's client secret, and its data on this computer. The folder keeps the downloaded files and your own. If changes were not
-  uploaded, it says how many and asks first. `--yes` skips the question.
+  Drive's client secret, and its data on this computer. The folder keeps the downloaded files and your own. It asks first,
+  and says how many changes were not uploaded, if any. `--yes` skips the question.
 - Over SSH or without a browser here, add `--device-code` to `account add`, `login`,
   `account mode read-write` or `account app-registration`. The command prints a code and an
   address: open the address on any device, such as a phone, enter the code and sign in. The command
@@ -77,8 +77,13 @@ nothing to say is left out.
 When OneDrive asks K1Drive to wait, `status` and `sync status` say so, with the time left.
 Until then, a file that is not downloaded cannot be read, and `sync hydrate` is refused.
 
-`sync forget` leaves the folder a plain folder. Changes not uploaded stay in it as plain files.
-If there are any, it says how many and asks first. `--yes` skips the question.
+`sync register` takes an empty folder, and the service decides whether it can be the account's: one
+with files in it is refused, an account's forgotten folder too, and a path where nothing is says
+so.
+
+`sync forget` leaves the folder a plain folder. Changes not uploaded stay in it as plain files. It
+asks first, and says how many changes were not uploaded, if any. `--yes` skips the question. The
+folder is registered again only once it is empty.
 
 ## Files
 
@@ -217,6 +222,6 @@ k1drived-login.service` turns it off ([the user guide](user-guide.md#at-login)).
 ## For scripts
 
 When the service refuses a command, `k1drivectl` says why and what to do, and exits non-zero.
-`sync forget` and `account remove` ask a question when changes were not uploaded. Without a
-terminal to ask on, they fail unless given `--yes`. Answered "no", they change nothing and exit
+`sync forget` and `account remove` always ask a question. Without a terminal to ask on, they fail
+unless given `--yes`. Answered "no", they change nothing and exit
 with status 1.

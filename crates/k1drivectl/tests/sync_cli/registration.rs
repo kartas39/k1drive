@@ -37,3 +37,20 @@ async fn binary_register_of_a_symlink_is_refused_not_resolved() {
     );
 }
 
+
+/// `sync register` looks at nothing of the folder: whether it is there is the daemon's to
+/// say, in its own words, "no such folder". A folder in a directory that is not there
+/// either reaches it, made absolute against the working directory.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn binary_register_of_a_folder_that_is_not_there_is_answered_by_the_daemon() {
+    // Refused before anything is mounted.
+    let (f, _graph) = harness_onedrive().await;
+    let addr = f._bus.address();
+    for missing in [f.dir.path().join("Missing"), f.dir.path().join("No").join("Missing")] {
+        let out = run(addr, &["sync", "register", missing.to_str().unwrap()]);
+        assert!(!out.status.success(), "{out:?}");
+        let told = err_text(&out);
+        assert!(told.contains(missing.to_str().unwrap()) && told.contains("cannot be used as the sync folder: no such folder"), "{told}");
+        assert!(!told.contains("no such path"), "the command looked at the folder itself: {told}");
+    }
+}

@@ -44,6 +44,7 @@ impl View {
         let record = list.current();
         let presence = Presence::of(list);
         let refusal = app.dialog.as_ref().and_then(|dialog| dialog.refusal.as_ref());
+        let folder_set_up = app.folder_set_up();
         let dialog_text = match &app.dialog {
             // A folder refused, picked or typed: what is wrong with it.
             Some(Dialog { refusal: Some(refusal), .. }) => refusal.reason.clone(),
@@ -77,13 +78,15 @@ impl View {
             google_app_page: app_registration::GOOGLE_APP_PAGE.into(),
             dialog: match &app.dialog {
                 Some(dialog) => dialog.kind.as_str(),
-                None if app.folder_dialog_open() => "chooseFolder",
+                // The desktop's dialog open, or the folder it picked set up by the service.
+                None if app.folder_dialog_open() || folder_set_up.as_ref().is_some_and(|(_, on_smoke)| *on_smoke) => "chooseFolder",
                 None => "",
             }
             .into(),
             dialog_account: dialog_index.map_or(-1, |index| index as i32),
             dialog_title: refusal.map(|refusal| refusal.title).unwrap_or_default().into(),
             dialog_text: dialog_text.into(),
+            setting_up_folder: folder_set_up.map(|(folder, _)| folder).unwrap_or_default().into(),
             rename_name: record.map(|record| record.account.label.as_str()).unwrap_or_default().into(),
             registration_client_id: record.map(|record| record.registration_to_edit().client_id.as_str()).unwrap_or_default().into(),
             registration_tenant: record.map(|record| record.registration_to_edit().tenant.as_str()).unwrap_or_default().into(),

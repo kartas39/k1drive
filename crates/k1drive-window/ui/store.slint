@@ -74,7 +74,8 @@ export struct WindowData {
     // registration), typedFolder or
     // typedAnotherFolder (a folder typed, with no dialog of the desktop), refusedFolder or
     // refusedAnotherFolder (a folder picked that cannot be the account's); or chooseFolder, while
-    // the desktop's dialog that picks a folder is open, over the window or on its own; or none.
+    // the desktop's dialog that picks a folder is open, over the window or on its own, and while
+    // the service sets up the folder it picked; or none.
     dialog: string,
     // The account the dialog is about, at its place in the accounts; or -1.
     dialog-account: int,
@@ -85,6 +86,10 @@ export struct WindowData {
     // what it holds and what is not uploaded; the service's log for serviceLog; what is wrong with
     // a folder picked or typed that cannot be the account's.
     dialog-text: string,
+    // The folder the service is asked to take as the account's, written from `~`, while its
+    // answer is awaited: on chooseFolder's card, or under the field of typedFolder and
+    // typedAnotherFolder, which take nothing until it comes; empty otherwise.
+    setting-up-folder: string,
     // Rename's name when it opened.
     rename-name: string,
     // What Change App Registration opens with: what the last change asked for, until a change

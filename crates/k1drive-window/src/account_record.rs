@@ -591,6 +591,9 @@ impl AccountRecord {
                 }
                 Effects::none()
             }
+            // What the window says of the answer is the App's (`App::folder_registered`), where the
+            // folder was picked or typed: it never comes here.
+            AccountEvent::FolderRegistered { .. } => Effects::none(),
             AccountEvent::Unregistered { register, answer } => match answer {
                 Err(error) => {
                     self.sync_error = error;
@@ -961,7 +964,7 @@ impl AccountRecord {
         Effects::call(call)
     }
 
-    /// Registers `folder`, which exists by now.
+    /// Registers `folder`: whether it can be the account's is the service's to say.
     pub fn register(&mut self, folder: String) -> Effects {
         self.sync_call(AccountCall::Register(folder))
     }
@@ -974,6 +977,12 @@ impl AccountRecord {
     /// Reads how many changes are not uploaded, for `purpose`; 0 until it answers.
     pub fn read_unsent(&mut self, purpose: UnsentPurpose) -> Effects {
         self.unsent.insert(purpose, 0);
+        Effects::call(AccountCall::UnsentCount(purpose))
+    }
+
+    /// Reads again how many changes are not uploaded, for `purpose`, while what was read is
+    /// shown: it stays until the answer.
+    pub fn read_unsent_again(&self, purpose: UnsentPurpose) -> Effects {
         Effects::call(AccountCall::UnsentCount(purpose))
     }
 

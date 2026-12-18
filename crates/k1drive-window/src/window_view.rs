@@ -88,18 +88,42 @@ pub fn unpin_question(record: &AccountRecord) -> String {
 }
 
 /// A question whose answer leaves the folder behind: first how many changes made here are not
-/// uploaded, then the question.
+/// uploaded, and what is uploading now, as Status says it; then the question. Built again at
+/// every change, so that both say what is true while the question is open.
 fn unsent_first(record: &AccountRecord, question: String) -> String {
     let unsent = record.unsent.get(&UnsentPurpose::Prompt).copied().unwrap_or(0);
-    if unsent == 0 {
+    let mut first = Vec::new();
+    if unsent > 0 {
+        first.push(plural(
+            unsent,
+            "1 change made here is not uploaded yet: it stays on this device only, as a plain file.",
+            "%1 changes made here are not uploaded yet: they stay on this device only, as plain files.",
+        ));
+    }
+    if let Some(uploading) = uploading_now(record) {
+        first.push(uploading);
+    }
+    if first.is_empty() {
         return question;
     }
-    let first = plural(
-        unsent,
-        "1 change made here is not uploaded yet: it stays on this device only, as a plain file.",
-        "%1 changes made here are not uploaded yet: they stay on this device only, as plain files.",
-    );
-    format!("{first}\n\n{question}")
+    format!("{}\n\n{question}", first.join("\n"))
+}
+
+/// What is uploading now, in Status's words: "Uploading now: 3 changes left · 12.4 MB · about
+/// 2 min"; `None` when nothing is left to upload.
+fn uploading_now(record: &AccountRecord) -> Option<String> {
+    let transfers = &record.transfers;
+    if transfers.upload_left_count == 0 {
+        return None;
+    }
+    let mut left = vec![plural(u64::from(transfers.upload_left_count), "1 change left", "%1 changes left")];
+    if transfers.upload_left_bytes > 0 {
+        left.push(data_size::text(transfers.upload_left_bytes));
+    }
+    if transfers.upload_time_left > 0 {
+        left.push(crate::status_view::time_left_text(transfers.upload_time_left));
+    }
+    Some(format!("Uploading now: {}", left.join(" · ")))
 }
 
 /// What the dialog `kind`, asked about `record`, says of it; empty for a dialog whose words are
