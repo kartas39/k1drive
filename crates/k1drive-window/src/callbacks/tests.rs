@@ -528,15 +528,16 @@ fn an_account_is_added_with_an_app_registration_typed_in_its_dialog() {
         live.app.borrow_mut().message(message, std::time::Instant::now());
     };
     told(DaemonEvent::SignInStarted { attempt: 1, answer: Ok((3, "https://login".into())) });
-    live.act(Action::CancelAdd);
+    live.act(Action::CancelSignIn);
     told(DaemonEvent::SignInCancelled { number: 3, answer: Err("gone".into()) });
     live.act(Action::AddWithOwnApplication);
     assert_eq!(field(&window, "Application (client) ID").accessible_value().unwrap_or_default(), OWN);
     assert_eq!(field(&window, "Directory (tenant) ID").accessible_value().unwrap_or_default(), "consumers");
 }
 
-/// Account Settings: the app registration in words, Change… to another, and the wait for its
-/// sign-in with Cancel.
+/// Account Settings: the app registration in words, Change… to another, and the card over the
+/// window while its sign-in waits in the browser: Open Browser Again and Copy Sign-In Link take
+/// its page, nothing under the card is pressed, and Cancel ends the wait.
 #[test]
 fn the_app_registration_is_changed_from_account_settings() {
     let mut app = one_account();
@@ -555,10 +556,17 @@ fn the_app_registration_is_changed_from_account_settings() {
     let commands = live.app.borrow_mut().message(crate::app::Message::Bus(crate::daemon_connection::Event::Account(path, answer)), std::time::Instant::now());
     assert!(commands.contains(&crate::app::Command::OpenUrl("https://login".into())));
     live.show();
-    assert!(!labelled(&window, "Waiting for you to sign in with the new app registration in your browser…").is_empty());
+    assert!(!labelled(&window, "Sign In with the New App Registration").is_empty());
+    assert!(!labelled(&window, "Browser closed, or no page opened? Open Browser Again opens the sign-in page once more, or copy its link and open it in any browser.").is_empty());
+    click(&window, "Open Browser Again");
+    click(&window, "Copy Sign-In Link");
+    click(&window, "Change…");
+    use crate::app::Command;
+    assert_eq!(*live.commands.borrow(), [Command::OpenUrl("https://login".into()), Command::Copy("https://login".into())]);
+    live.commands.borrow_mut().clear();
     click(&window, "Cancel");
     assert_eq!(live.calls(), [account_call(crate::account_connection::AccountCall::CancelSignIn)]);
-    assert!(labelled(&window, "Waiting for you to sign in with the new app registration in your browser…").is_empty());
+    assert!(labelled(&window, "Sign In with the New App Registration").is_empty());
 }
 
 const GOOGLE_CLIENT: &str = "1234-abc.apps.googleusercontent.com";
@@ -598,7 +606,7 @@ fn a_google_drive_is_added_with_its_client_id_and_secret() {
         live.app.borrow_mut().message(message, std::time::Instant::now());
     };
     told(DaemonEvent::SignInStarted { attempt: 1, answer: Ok((3, "https://accounts.google.com".into())) });
-    live.act(Action::CancelAdd);
+    live.act(Action::CancelSignIn);
     told(DaemonEvent::SignInCancelled { number: 3, answer: Err("gone".into()) });
     live.act(Action::AddGoogleDrive);
     assert_eq!(field(&window, "Client ID").accessible_value().unwrap_or_default(), GOOGLE_CLIENT);
@@ -1086,19 +1094,26 @@ fn type_the_path_instead_is_pressed_from_the_keyboard() {
 fn a_dialogs_buttons_stay_in_the_least_window() {
     let (window, live) = live(one_account());
     window.window().set_size(slint::LogicalSize::new(320.0, 320.0));
-    for (opening, accept) in [(Action::AddWithOwnApplication, "Next"), (Action::AddGoogleDrive, "Next"), (Action::AddAccount, "Sign In…")] {
-        live.act(Action::CloseDialog);
-        live.act(opening);
-        live.show();
-        for label in [accept, "Cancel"] {
+    let in_window = |labels: [&str; 2]| {
+        for label in labels {
             let button = labelled(&window, label)
                 .into_iter()
                 .find(|element| element.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button))
                 .unwrap_or_else(|| panic!("no {label} button"));
             let (top, bottom) = (button.absolute_position().y, button.absolute_position().y + button.size().height);
-            assert!(top >= 0.0 && bottom <= 320.0, "{label} is at {top}..{bottom}");
+            let (left, right) = (button.absolute_position().x, button.absolute_position().x + button.size().width);
+            assert!(top >= 0.0 && bottom <= 320.0 && left >= 0.0 && right <= 320.0, "{label} is at {left}..{right} × {top}..{bottom}");
         }
+    };
+    for (opening, accept) in [(Action::AddWithOwnApplication, "Next"), (Action::AddGoogleDrive, "Next"), (Action::AddAccount, "Sign In…")] {
+        live.act(Action::CloseDialog);
+        live.act(opening);
+        live.show();
+        in_window([accept, "Cancel"]);
     }
+    // The card of the sign-in that Sign In… started.
+    live.act(Action::AddInMode(READ_ONLY.into()));
+    in_window(["Open Browser Again", "Cancel"]);
 }
 
 /// The cards take the page's width, however wide the window is.
@@ -1154,5 +1169,5 @@ fn a_failed_sign_in_offers_to_try_again() {
         mode: READ_ONLY.into(),
     });
     assert_eq!(live.calls(), [again]);
-    assert!(!labelled(&window, "Waiting for you to sign in in your browser…").is_empty());
+    assert!(!labelled(&window, "Sign In in Your Browser").is_empty());
 }

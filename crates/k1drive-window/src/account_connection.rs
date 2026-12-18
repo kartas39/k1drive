@@ -131,7 +131,8 @@ pub enum AccountEvent {
     /// (`folder_choice::answer`).
     FolderRegistered { folder: String, answer: Result<(), CallError> },
     Skipped(Result<Vec<NotInFolder>, String>),
-    UnsentCount(UnsentPurpose, u64),
+    /// `UploadQueue.UnsentCount` answered for `purpose`; `None` when it could not be read.
+    UnsentCount(UnsentPurpose, Option<u64>),
     Recent(Result<Vec<Event>, String>),
     Conflicts(Result<Vec<Conflict>, String>),
     Dismissed(Result<(), String>),
@@ -244,7 +245,7 @@ impl AccountCall {
             }
             Self::UnsentCount(purpose) => {
                 let count = async { queue(limited, path).await?.unsent_count().await }.await;
-                AccountEvent::UnsentCount(purpose, count.unwrap_or(0))
+                AccountEvent::UnsentCount(purpose, count.ok())
             }
             Self::Recent => AccountEvent::Recent(text(async { activity(limited, path).await?.recent(ACTIVITY_ROWS).await }.await)),
             Self::Conflicts => AccountEvent::Conflicts(text(async { conflicts(limited, path).await?.list().await }.await)),

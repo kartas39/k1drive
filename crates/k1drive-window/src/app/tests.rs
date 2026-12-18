@@ -229,7 +229,7 @@ fn try_again_asks_the_failed_sign_in_again() {
     assert_eq!(app.dialog, None);
     assert!(app.list.failed_sign_in.is_none());
     // Nothing failed: nothing to ask again.
-    app.action(Action::CancelAdd, Instant::now());
+    app.action(Action::CancelSignIn, Instant::now());
     assert!(app.action(Action::RetrySignIn, Instant::now()).is_empty());
 }
 
@@ -238,12 +238,98 @@ fn a_sign_in_given_up_goes_back_to_status() {
     let mut app = app(&[FIRST]);
     app.action(Action::AddAccount, Instant::now());
     app.message(Message::Bus(Event::Daemon(DaemonEvent::SignInStarted { attempt: 1, answer: Ok((3, "https://login".into())) })), Instant::now());
-    app.action(Action::CancelAdd, Instant::now());
+    app.action(Action::CancelSignIn, Instant::now());
     app.message(Message::Bus(Event::Daemon(DaemonEvent::SignInCancelled { number: 3, answer: Err("gone".into()) })), Instant::now());
     assert_eq!(app.page, STATUS);
     // The next question asked on Status stays open: the page was already Status.
     app.action(Action::AddWithOwnApplication, Instant::now());
     assert_eq!(app.dialog.as_ref().map(|dialog| dialog.kind.as_str()), Some(OWN_APPLICATION));
+}
+
+/// A sign-in the window asked for, waiting in the browser, makes the window modal under its
+/// card: an adding, Sign In Again, a switch to two-way sync and a change of app registration.
+/// The card's buttons alone act, on the sign-in's page once the service gave it, and the tray
+/// or a notification shows no other account. Cancel ends the wait at once; the service leaving
+/// ends it too.
+#[test]
+fn the_window_waits_for_a_sign_in_in_the_browser() {
+    let url = "https://login";
+    let now = Instant::now();
+    let blocked = |app: &mut App| {
+        let others = [
+            Action::ShowPage(ISSUES.into()),
+            Action::SelectAccount(1),
+            Action::AddAccount,
+            Action::SignInAgain,
+            Action::SetTwoWay(false),
+            Action::OpenDialog("rename".into()),
+            Action::SignOut,
+            Action::Quit,
+        ];
+        for action in others {
+            assert!(app.action(action.clone(), now).is_empty(), "{action:?}");
+        }
+        assert!(app.show_account(Some(&path(SECOND)), "history", now).is_empty());
+        assert_eq!((app.current_path(), app.dialog.is_none()), (Some(path(FIRST)), true));
+        assert!(app.dialog_over_window());
+    };
+    let told = |app: &mut App, event: AccountEvent| app.message(Message::Bus(Event::Account(path(FIRST), event)), now);
+    let kind = |app: &App| app.browser_wait().map(|wait| wait.kind);
+
+    // An adding: the card from Sign In…, and its page once SignIn answers.
+    let mut app = app(&[FIRST, SECOND]);
+    app.action(Action::AddAccount, now);
+    app.action(Action::AddInMode(READ_ONLY.into()), now);
+    assert_eq!(app.browser_wait().map(|wait| (wait.kind, wait.url)), Some((BrowserSignIn::Adding, String::new())));
+    assert!(app.action(Action::OpenSignInPage, now).is_empty() && app.action(Action::CopySignInLink, now).is_empty());
+    blocked(&mut app);
+    app.message(Message::Bus(Event::Daemon(DaemonEvent::SignInStarted { attempt: 1, answer: Ok((3, url.into())) })), now);
+    assert_eq!(app.action(Action::OpenSignInPage, now), vec![Command::OpenUrl(url.into())]);
+    assert_eq!(app.action(Action::CopySignInLink, now), vec![Command::Copy(url.into())]);
+    assert_eq!(app.action(Action::CancelSignIn, now), vec![Command::Call(Call::Daemon(DaemonCall::CancelSignIn { number: 3 }))]);
+    let cancelled = DaemonEvent::SignInFinished {
+        number: 3,
+        outcome: k1drive_dbus::sign_in::CANCELLED.into(),
+        message: String::new(),
+        account: String::new(),
+    };
+    app.message(Message::Bus(Event::Daemon(cancelled)), now);
+    assert_eq!(kind(&app), None);
+
+    // Sign In Again.
+    app.action(Action::SignInAgain, now);
+    told(&mut app, AccountEvent::SignInUrl(Ok(url.into())));
+    assert_eq!(kind(&app), Some(BrowserSignIn::Again));
+    blocked(&mut app);
+    assert_eq!(app.action(Action::CopySignInLink, now), vec![Command::Copy(url.into())]);
+    assert_eq!(calls(&app.action(Action::CancelSignIn, now)), vec![AccountCall::CancelSignIn]);
+    assert_eq!(kind(&app), None, "ended at once, whatever the service answers");
+
+    // A switch to two-way sync.
+    let commands = app.action(Action::SetTwoWay(true), now);
+    let [AccountCall::SetMode { call, .. }] = &calls(&commands)[..] else { panic!("{commands:?}") };
+    told(&mut app, AccountEvent::ModeSet { call: *call, mode: READ_WRITE.into(), answer: Ok(url.into()) });
+    assert_eq!(kind(&app), Some(BrowserSignIn::TwoWay));
+    blocked(&mut app);
+    assert_eq!(calls(&app.action(Action::CancelSignIn, now)), vec![AccountCall::CancelSignIn]);
+    assert_eq!(kind(&app), None);
+
+    // A change of app registration, to the user's own: the company may refuse it.
+    app.action(Action::OpenDialog(APP_REGISTRATION.into()), now);
+    let commands = app.action(Action::RegistrationAccepted(own("organizations")), now);
+    let [AccountCall::SetAppRegistration { call, .. }] = &calls(&commands)[..] else { panic!("{commands:?}") };
+    told(&mut app, AccountEvent::AppRegistrationSet { call: *call, answer: Ok(url.into()) });
+    assert_eq!(app.browser_wait().map(|wait| (wait.kind, wait.own_registration)), Some((BrowserSignIn::Registration, true)));
+    blocked(&mut app);
+    assert_eq!(calls(&app.action(Action::CancelSignIn, now)), vec![AccountCall::CancelSignIn]);
+    assert_eq!(kind(&app), None);
+
+    // The service gone: its sign-in with it.
+    app.action(Action::SignInAgain, now);
+    told(&mut app, AccountEvent::SignInUrl(Ok(url.into())));
+    assert_eq!(kind(&app), Some(BrowserSignIn::Again));
+    app.message(Message::Bus(Event::Daemon(DaemonEvent::OwnerChanged(false))), now);
+    assert_eq!(kind(&app), None);
 }
 
 /// A folder picked is the service's to take: the window sends it as it is and waits for the
@@ -343,6 +429,7 @@ fn the_window_waits_for_the_open_folder_dialog() {
         Action::SignInAgain,
         Action::CancelSignIn,
         Action::CopySignInLink,
+        Action::OpenSignInPage,
         Action::StartService,
         Action::ShowServiceLog,
         Action::ToggleHistory,
@@ -355,8 +442,6 @@ fn the_window_waits_for_the_open_folder_dialog() {
         Action::DismissConflict(text()),
         Action::RefreshAccountInfo,
         Action::SetTwoWay(false),
-        Action::CancelModeSwitch,
-        Action::CancelRegistrationChange,
         Action::SwitchToReadOnlyNow,
         Action::KeepTwoWay,
         Action::SetThumbnails(false),
@@ -375,8 +460,6 @@ fn the_window_waits_for_the_open_folder_dialog() {
         Action::SaveManualProxy(Default::default()),
         Action::CancelManualProxy,
         Action::Quit,
-        Action::CancelAdd,
-        Action::CopyAddLink,
     ];
     let desktop = app.desktop.clone();
     for action in every {
@@ -527,20 +610,21 @@ fn the_folder_is_typed_instead_of_a_dialog_that_never_shows() {
     assert_eq!(app.dialog.as_ref().map(|dialog| dialog.kind.as_str()), Some(TYPED_FOLDER));
 }
 
-/// An account whose sign-in started before the dialog opened is added while it is open: the one
-/// dialog picks the folder of the account asked for last, the one added, now shown.
+/// While an adding waits in the browser no folder is chosen: the dialog that picks one opens
+/// once the account is added, for it, now shown. An answer of a dialog no longer open is
+/// nobody's.
 #[test]
-fn one_dialog_picks_a_folder_for_the_account_asked_last() {
+fn the_folder_of_an_account_added_is_chosen_once_its_sign_in_ends() {
     let mut app = app(&[FIRST]);
     app.action(Action::AddAccount, Instant::now());
     app.action(Action::AddInMode(READ_WRITE.into()), Instant::now());
     app.message(Message::Bus(Event::Daemon(DaemonEvent::SignInStarted { attempt: 1, answer: Ok((3, "https://login".into())) })), Instant::now());
-    assert_eq!(app.action(Action::ChooseFolder, Instant::now()), vec![Command::ChooseFolder]);
+    assert!(app.action(Action::ChooseFolder, Instant::now()).is_empty());
     app.message(
         Message::Bus(Event::Daemon(DaemonEvent::SignInFinished { number: 3, outcome: "signed-in".into(), message: String::new(), account: SECOND.into() })),
         Instant::now(),
     );
-    assert!(!app.message(listed(&[FIRST, SECOND]), Instant::now()).contains(&Command::ChooseFolder));
+    assert!(app.message(listed(&[FIRST, SECOND]), Instant::now()).contains(&Command::ChooseFolder));
     assert_eq!(app.current_path(), Some(path(SECOND)));
     let new = "/home/u/New".to_owned();
     let commands = app.message(Message::FolderPicked(Some(new.clone())), Instant::now());
@@ -599,7 +683,7 @@ fn a_dialog_acts_on_its_account_and_closes_when_another_is_shown() {
 }
 
 /// While the question before Use Another Folder or Disconnect is open, a change of the upload
-/// queue reads again how many changes are not uploaded: the count it says is what is true now,
+/// queue reads again how many items wait to be sent: the count it says is what is true now,
 /// and the one read stays until the answer.
 #[test]
 fn the_question_before_leaving_the_folder_reads_what_is_not_uploaded_again() {
@@ -613,9 +697,13 @@ fn the_question_before_leaving_the_folder_reads_what_is_not_uploaded_again() {
     assert!(!calls(&app.message(queue(), now)).contains(&unsent));
     for question in ["anotherFolder", "disconnect"] {
         app.action(Action::OpenDialog(question.into()), now);
-        app.list.record_mut(FIRST).unwrap().unsent.insert(UnsentPurpose::Prompt, 3);
+        let answered = Message::Bus(Event::Account(path(FIRST), AccountEvent::UnsentCount(UnsentPurpose::Prompt, Some(3))));
+        assert!(!calls(&app.message(answered, now)).contains(&unsent), "{question}: the read on opening answered, none is due");
         assert!(calls(&app.message(queue(), now)).contains(&unsent), "{question}");
         assert_eq!(app.list.record(FIRST).unwrap().unsent[&UnsentPurpose::Prompt], 3, "{question}");
+        let answered = Message::Bus(Event::Account(path(FIRST), AccountEvent::UnsentCount(UnsentPurpose::Prompt, Some(0))));
+        app.message(answered, now);
+        assert_eq!(app.list.record(FIRST).unwrap().unsent[&UnsentPurpose::Prompt], 0, "{question}");
         app.action(Action::CloseDialog, now);
     }
 }

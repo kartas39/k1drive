@@ -33,7 +33,7 @@ k1drivectl login --device-code                # sign in with a code, on any devi
   Microsoft or Google for that permission alone. `account mode` changes it later.
 - `account remove` forgets the folder, signs the account out, and deletes its token, a Google
   Drive's client secret, and its data on this computer. The folder keeps the downloaded files and your own. It asks first,
-  and says how many changes were not uploaded, if any. `--yes` skips the question.
+  and says how many items are waiting to be sent to the cloud, if any. `--yes` skips the question.
 - Over SSH or without a browser here, add `--device-code` to `account add`, `login`,
   `account mode read-write` or `account app-registration`. The command prints a code and an
   address: open the address on any device, such as a phone, enter the code and sign in. The command
@@ -81,8 +81,9 @@ Until then, a file that is not downloaded cannot be read, and `sync hydrate` is 
 with files in it is refused, an account's forgotten folder too, and a path where nothing is says
 so.
 
-`sync forget` leaves the folder a plain folder. Changes not uploaded stay in it as plain files. It
-asks first, and says how many changes were not uploaded, if any. `--yes` skips the question. The
+`sync forget` leaves the folder a plain folder, its files local files. It asks first when the folder
+is on this computer, and says how many items are waiting to be sent to the cloud, if any; they are
+not sent. A folder that is no longer there is forgotten unasked. `--yes` skips the question. The
 folder is registered again only once it is empty.
 
 ## Files
@@ -222,6 +223,6 @@ k1drived-login.service` turns it off ([the user guide](user-guide.md#at-login)).
 ## For scripts
 
 When the service refuses a command, `k1drivectl` says why and what to do, and exits non-zero.
-`sync forget` and `account remove` always ask a question. Without a terminal to ask on, they fail
-unless given `--yes`. Answered "no", they change nothing and exit
+`account remove` always asks first, and `sync forget` asks when the account's folder is on this
+computer. Without a terminal to ask on, they fail unless given `--yes`. Answered "no", they change nothing and exit
 with status 1.

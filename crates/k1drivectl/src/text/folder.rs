@@ -32,16 +32,30 @@ pub fn needs_attention_text(root: &str, detail: &str) -> String {
     }
 }
 
-/// What `sync forget` and `account remove` say first, before what they leave, of the changes
-/// made here that were not uploaded to the account's `service`: `count` of them, or why the
-/// count cannot be read. `None` for none.
+/// What `sync forget` and `account remove` say first, before what they leave, of the items of
+/// this computer that wait to be sent to the account's `service` (`UploadQueue.UnsentCount`):
+/// `count` of them, or why the count cannot be read. `None` for none. Not "uploaded": a
+/// deletion or a rename is sent, not uploaded.
 pub fn unsent_warning_text(count: Result<u64, &str>, service: CloudService) -> Option<String> {
     let name = service.name();
+    let kinds = "new or changed files and folders, renames, deletions";
     match count {
         Ok(0) => None,
-        Ok(1) => Some(format!("1 change was not uploaded to {name} and will stay only on this computer.")),
-        Ok(count) => Some(format!("{count} changes were not uploaded to {name} and will stay only on this computer.")),
-        Err(why) => Some(format!("Could not read how many changes were not uploaded to {name} ({why}); any that were not will stay only on this computer.")),
+        Ok(1) => Some(format!("1 item is waiting to be sent to {name}: {kinds}. If you go on, it is not sent.")),
+        Ok(count) => Some(format!("{count} items are waiting to be sent to {name}: {kinds}. If you go on, they are not sent.")),
+        Err(why) => Some(format!("Could not read how many items are waiting to be sent to {name} ({why}); if you go on, any that are waiting are not sent.")),
+    }
+}
+
+/// Whether `sync forget` asks before it goes on: only where something of the folder may be on
+/// this computer. `folder` is `Folder.Path` as read, `None` when it could not be read;
+/// `is_gone` says nothing is at that path. No folder recorded, or none left at its path, is
+/// forgotten unasked; a path that could not be read is asked about. Pure.
+pub fn is_forget_asked(folder: Option<&str>, is_gone: bool) -> bool {
+    match folder {
+        Some("") => false,
+        Some(_) => !is_gone,
+        None => true,
     }
 }
 
@@ -51,7 +65,7 @@ pub fn unsent_warning_text(count: Result<u64, &str>, service: CloudService) -> O
 pub fn forget_question_text(folder: &str, service: CloudService) -> String {
     let name = service.name();
     format!(
-        "K1Drive stops syncing {folder}. The files downloaded so far, and your own, stay there as plain files; the rest \
+        "K1Drive stops syncing {folder}. The files downloaded so far, and your own, stay there as local files; the rest \
          are only in {name}. To sync again, register an empty folder."
     )
 }
@@ -65,7 +79,7 @@ pub fn remove_question_text(label: &str, folder: &str, service: CloudService) ->
         "" => format!("K1Drive signs out of {label} and forgets it on this computer. Nothing in {name} is deleted."),
         folder => format!(
             "K1Drive stops syncing {folder} and signs out of {label}. The files downloaded so far, and your own, stay \
-             there as plain files; the rest are only in {name}. Nothing in {name} is deleted."
+             there as local files; the rest are only in {name}. Nothing in {name} is deleted."
         ),
     }
 }

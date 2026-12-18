@@ -520,3 +520,37 @@ export component FolderDialogSmoke inherits Rectangle {
         }
     }
 }
+
+// The card over the window while a sign-in it asked for waits in the browser: an adding, Sign
+// In Again, a switch to two-way sync or a change of app registration. Everything under it
+// waits: what the sign-in is for and what it waits for, Open Browser Again and Copy Sign-In
+// Link, which take the sign-in's page once the service gave it, for a browser closed or one
+// that never opened, and Cancel, which Escape answers too.
+export component SignInWaitDialog inherits PromptDialog {
+    title: Store.window.dialog-title;
+    text: Store.window.dialog-text;
+    accept-text: "Open Browser Again";
+    accept-enabled: Store.window.sign-in-page-ready;
+    accepted => {
+        Store.open-sign-in-page();
+    }
+    rejected => {
+        Store.cancel-sign-in();
+    }
+    DimLabel {
+        text: "Browser closed, or no page opened? Open Browser Again opens the sign-in page once more, or copy its link and open it in any browser.";
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: start;
+        Button {
+            text: "Copy Sign-In Link";
+            icon: Icons.get("copy", 16, K.dark);
+            colorize-icon: true;
+            enabled: Store.window.sign-in-page-ready;
+            clicked => {
+                Store.copy-sign-in-link();
+            }
+        }
+    }
+}

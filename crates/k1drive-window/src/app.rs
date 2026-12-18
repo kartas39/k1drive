@@ -16,6 +16,7 @@ use crate::app_registration::{self, AppRegistration};
 use crate::daemon_connection::{Call, Event, ManualProxy};
 use crate::folder_choice::{FolderAnswer, FolderRefusal};
 use crate::settings_view::{DesktopSettings, ON_BATTERY, PROXY};
+use crate::sign_in_wait::BrowserSignIn;
 use crate::notifier::{Notice, Notifier};
 use crate::transfer_jobs::{Direction, JobCommand, JobIds, TransferEnd, TransferJobs};
 use crate::tray_icons::TrayDeed;
@@ -53,13 +54,12 @@ pub enum Action {
     ShowPage(String),
     SelectAccount(usize),
     /// Add OneDrive…, in the sidebar's menu and on the page that adds an account: the dialog
-    /// that asks how the account syncs; while an adding waits for its browser, its page instead.
+    /// that asks how the account syncs.
     AddAccount,
-    /// Add OneDrive with Own Application…: the dialog that asks for the app registration; while
-    /// an adding waits for its browser, its page instead.
+    /// Add OneDrive with Own Application…: the dialog that asks for the app registration.
     AddWithOwnApplication,
     /// Add Google Drive…: the dialog that asks for the app registration, Google's always the
-    /// user's own; while an adding waits for its browser, its page instead.
+    /// user's own.
     AddGoogleDrive,
     /// Sign In… of the dialog that asks how an account being added syncs, with the mode chosen.
     AddInMode(String),
@@ -85,8 +85,13 @@ pub enum Action {
     /// The folder typed in the window's own dialog, with no dialog of the desktop to pick it.
     FolderTyped(String),
     SignInAgain,
+    /// Cancel of the sign-in waiting in the browser, on its card; on Status, of the account's
+    /// sign-in asked for elsewhere.
     CancelSignIn,
+    /// Copy Sign-In Link and Open Browser Again, on the card of the sign-in waiting in the
+    /// browser.
     CopySignInLink,
+    OpenSignInPage,
     StartService,
     ShowServiceLog,
     ToggleHistory,
@@ -101,8 +106,6 @@ pub enum Action {
 
     RefreshAccountInfo,
     SetTwoWay(bool),
-    CancelModeSwitch,
-    CancelRegistrationChange,
     SwitchToReadOnlyNow,
     KeepTwoWay,
     SetThumbnails(bool),
@@ -122,9 +125,6 @@ pub enum Action {
     SaveManualProxy(ManualProxy),
     CancelManualProxy,
     Quit,
-
-    CancelAdd,
-    CopyAddLink,
 }
 
 /// What the program does outside the window's state.
@@ -198,6 +198,19 @@ struct FolderWait {
 enum RefusalPlace {
     Message,
     Field,
+}
+
+/// A sign-in the window asked for, while it waits for the user in the browser: the window is
+/// modal until it ends, under a card that says so. What it is for, the account that signs in,
+/// none for one being added, its service, whether it signs in with an app registration of the
+/// user's own, which the company may refuse, and its page, empty until the service gave it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserWait {
+    pub kind: BrowserSignIn,
+    pub account: Option<OwnedObjectPath>,
+    pub service: CloudService,
+    pub own_registration: bool,
+    pub url: String,
 }
 
 /// Starting the K1Drive service from the window.
@@ -525,18 +538,13 @@ impl App {
         account.map(|record| record.account.service).unwrap_or_default()
     }
 
-    /// The dialog that picks the folder of `account`, in place of the one it has when `replace`;
-    /// one already open picks it for `account` now.
+    /// The dialog that picks the folder of `account`, in place of the one it has when `replace`.
+    /// One at a time: while it is open, or while an adding waits in the browser, the window
+    /// takes no other action.
     fn choose_folder(&mut self, account: OwnedObjectPath, replace: bool, commands: &mut Vec<Command>) {
-        match self.folder_dialog.as_mut() {
-            Some(dialog) => {
-                dialog.account = account;
-                dialog.replace = replace;
-            }
-            None => {
-                self.folder_dialog = Some(FolderDialog { account, replace, over_window: false });
-                commands.push(Command::ChooseFolder);
-            }
+        if self.folder_dialog.is_none() {
+            self.folder_dialog = Some(FolderDialog { account, replace, over_window: false });
+            commands.push(Command::ChooseFolder);
         }
     }
 
@@ -591,10 +599,48 @@ impl App {
         self.folder_dialog.is_some()
     }
 
-    /// A dialog stands over the window, its own or the desktop's: nothing under it can be
-    /// pressed, and a click in the tray or on a notification only brings the window forward.
+    /// A dialog stands over the window, its own or the desktop's, or the card of a sign-in in
+    /// the browser: nothing under it can be pressed, and a click in the tray or on a
+    /// notification only brings the window forward.
     pub fn dialog_over_window(&self) -> bool {
-        self.dialog.is_some() || self.folder_dialog_open() || self.folder_wait.is_some()
+        self.dialog.is_some() || self.folder_dialog_open() || self.folder_wait.is_some() || self.browser_wait().is_some()
+    }
+
+    /// The sign-in the window asked for that waits for the user in the browser: an adding, or
+    /// one of an account's. One at a time: the window takes no other action while it waits.
+    pub fn browser_wait(&self) -> Option<BrowserWait> {
+        if let Some(wait) = &self.list.adding {
+            return Some(BrowserWait {
+                kind: BrowserSignIn::Adding,
+                account: None,
+                service: wait.request.service,
+                own_registration: wait.own_application(),
+                url: wait.url.clone(),
+            });
+        }
+        self.list.records().iter().find_map(|record| {
+            let kind = record.browser_sign_in()?;
+            Some(BrowserWait {
+                kind,
+                account: Some(record.path.clone()),
+                service: record.account.service,
+                own_registration: kind == BrowserSignIn::Registration && record.changing_to_own_registration(),
+                url: record.sign_in_url.clone(),
+            })
+        })
+    }
+
+    /// Cancel of the sign-in waiting in the browser; with none, of the shown account's, asked
+    /// for elsewhere.
+    fn cancel_sign_in(&mut self, commands: &mut Vec<Command>) {
+        match self.browser_wait() {
+            Some(BrowserWait { account: None, .. }) => {
+                let effects = self.list.cancel_add();
+                self.list_effects(effects, commands);
+            }
+            Some(BrowserWait { account: Some(path), .. }) => self.on_account(&path, commands, AccountRecord::cancel_sign_in),
+            None => self.on_current(commands, AccountRecord::cancel_sign_in),
+        }
     }
 
     /// The folder the service is asked to take, written from `~`, while its answer is
@@ -700,6 +746,11 @@ impl App {
         if self.folder_wait.is_some() {
             return commands;
         }
+        // And a sign-in in the browser: its card's buttons alone, until it ends.
+        let wait = self.browser_wait();
+        if wait.is_some() && !matches!(action, Action::OpenSignInPage | Action::CopySignInLink | Action::CancelSignIn) {
+            return commands;
+        }
         match action {
             Action::ShowPage(name) => self.show_page(&name),
             Action::SelectAccount(index) => {
@@ -778,10 +829,16 @@ impl App {
                 }
             }
             Action::SignInAgain => self.on_current(&mut commands, AccountRecord::sign_in),
-            Action::CancelSignIn => self.on_current(&mut commands, AccountRecord::cancel_sign_in),
+            Action::CancelSignIn => self.cancel_sign_in(&mut commands),
+            // The page, once the service gave it.
             Action::CopySignInLink => {
-                if let Some(record) = self.current().filter(|record| !record.sign_in_url.is_empty()) {
-                    commands.push(Command::Copy(record.sign_in_url.clone()));
+                if let Some(wait) = wait.filter(|wait| !wait.url.is_empty()) {
+                    commands.push(Command::Copy(wait.url));
+                }
+            }
+            Action::OpenSignInPage => {
+                if let Some(wait) = wait.filter(|wait| !wait.url.is_empty()) {
+                    commands.push(Command::OpenUrl(wait.url));
                 }
             }
             Action::StartService => {
@@ -815,8 +872,6 @@ impl App {
 
             Action::RefreshAccountInfo => self.on_current(&mut commands, AccountRecord::refresh_account_info),
             Action::SetTwoWay(on) => self.on_current(&mut commands, |record| record.set_mode(if on { READ_WRITE } else { READ_ONLY }, false)),
-            Action::CancelModeSwitch => self.on_current(&mut commands, AccountRecord::cancel_mode_switch),
-            Action::CancelRegistrationChange => self.on_current(&mut commands, AccountRecord::cancel_registration_change),
             Action::SwitchToReadOnlyNow => self.on_current(&mut commands, |record| record.set_mode(READ_ONLY, true)),
             Action::KeepTwoWay => self.on_current(&mut commands, |record| record.set_mode(READ_WRITE, false)),
             Action::SetThumbnails(on) => self.on_current(&mut commands, |record| record.set_thumbnails(on)),
@@ -872,49 +927,28 @@ impl App {
                 self.list_effects(effects, &mut commands);
             }
             Action::Quit => commands.push(Command::Quit),
-
-            Action::CancelAdd => {
-                let effects = self.list.cancel_add();
-                self.list_effects(effects, &mut commands);
-            }
-            Action::CopyAddLink => {
-                if let Some(wait) = self.list.adding.as_ref().filter(|wait| !wait.url.is_empty()) {
-                    commands.push(Command::Copy(wait.url.clone()));
-                }
-            }
         }
         self.settle(now, &mut commands);
         commands
     }
 
     /// The dialog that asks how an account added with `registration` syncs, before its sign-in.
-    /// While another adding waits, its page.
     fn choose_mode(&mut self, service: CloudService, registration: AppRegistration) {
-        if self.list.adding.is_some() {
-            self.show_page(SIGN_IN);
-        } else {
-            self.dialog = Some(Dialog { kind: MODE_CHOICE.to_owned(), service, registration: Some(registration), ..Dialog::default() });
-        }
+        self.dialog = Some(Dialog { kind: MODE_CHOICE.to_owned(), service, registration: Some(registration), ..Dialog::default() });
     }
 
     /// The dialog `kind` that asks for the app registration an account being added signs in
-    /// with; while an adding waits for its browser, its page instead.
+    /// with.
     fn ask_registration(&mut self, kind: &str) {
-        if self.list.adding.is_some() {
-            self.show_page(SIGN_IN);
-        } else {
-            self.dialog = Some(Dialog { kind: kind.to_owned(), ..Dialog::default() });
-        }
+        self.dialog = Some(Dialog { kind: kind.to_owned(), ..Dialog::default() });
     }
 
     /// Adding an account of `service` with `registration` in `mode`: the service's sign-in in
-    /// the browser at once, and the page that waits for it. While another adding waits, its page.
+    /// the browser at once, and the page that says how it ended, once the card that waits for it
+    /// is gone.
     fn add_account(&mut self, service: CloudService, registration: &AppRegistration, mode: &str, commands: &mut Vec<Command>) {
-        if self.list.adding.is_none() {
-            self.list.clear_failed_sign_in();
-            let effects = self.list.add_account(service, registration, mode);
-            self.list_effects(effects, commands);
-        }
+        let effects = self.list.add_account(service, registration, mode);
+        self.list_effects(effects, commands);
         self.show_page(SIGN_IN);
     }
 

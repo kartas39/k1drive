@@ -451,8 +451,25 @@ fn the_unsent_count_is_zero_until_read() {
     record.unsent.insert(UnsentPurpose::Prompt, 5);
     assert_eq!(record.read_unsent(UnsentPurpose::Prompt).calls, vec![AccountCall::UnsentCount(UnsentPurpose::Prompt)]);
     assert_eq!(record.unsent[&UnsentPurpose::Prompt], 0);
-    record.apply(AccountEvent::UnsentCount(UnsentPurpose::Prompt, 3));
+    record.apply(AccountEvent::UnsentCount(UnsentPurpose::Prompt, Some(3)));
     assert_eq!(record.unsent[&UnsentPurpose::Prompt], 3);
+}
+
+/// Read again while the queue moves: one read at a time, and one more once it answers, so the
+/// last answer is the newest; a count that could not be read leaves what was said.
+#[test]
+fn the_unsent_count_is_read_one_at_a_time_and_kept_when_not_read() {
+    let mut record = available();
+    let call = vec![AccountCall::UnsentCount(UnsentPurpose::Prompt)];
+    assert_eq!(record.read_unsent(UnsentPurpose::Prompt).calls, call);
+    assert!(record.read_unsent_again(UnsentPurpose::Prompt).calls.is_empty());
+    assert!(record.read_unsent_again(UnsentPurpose::Prompt).calls.is_empty());
+    assert_eq!(record.apply(AccountEvent::UnsentCount(UnsentPurpose::Prompt, Some(3))).calls, call);
+    assert!(record.apply(AccountEvent::UnsentCount(UnsentPurpose::Prompt, None)).calls.is_empty());
+    assert_eq!(record.unsent[&UnsentPurpose::Prompt], 3);
+    assert_eq!(record.read_unsent_again(UnsentPurpose::Prompt).calls, call);
+    record.apply(AccountEvent::UnsentCount(UnsentPurpose::Prompt, Some(0)));
+    assert_eq!(record.unsent[&UnsentPurpose::Prompt], 0);
 }
 
 #[test]
