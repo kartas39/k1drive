@@ -284,16 +284,18 @@ Folder… asks the portal again, and nothing opens by itself. The message shows 
 asks for the user's attention when it is not the active one: with no click, it has no token to
 take the focus with. An `Unregister` refused ends the change with the old folder kept; a
 `Register` refused after it leaves the account with no folder, and the next pick is a `Register`.
-While the portal's dialog is open, over the window or on its own, the window is modal too, under a
+Only the folder the user agreed to leave at the question is forgotten: one `k1drivectl` registered
+since is not, and the pick is a `Register`, which the service refuses. While the portal's dialog is open, over the window or on its own, the window is modal too, under a
 smoke that says so: it takes no action but Type the Path Instead, and the tray or a notification
 shows no other account.
 
 **A sign-in in the browser.** An adding, Sign In Again, a switch to two-way sync, a change of app
-registration and the consent to reach all files wait for the user in the browser. While one the window asked for waits, the
-window is modal under a card (`app::BrowserWait`, `SignInWaitDialog`): what the sign-in is for,
-the company in what it asks, what Cancel leaves, and, for an app registration of the user's own,
-what to do when the company refuses it. Open Browser Again opens the sign-in's page once more and
-Copy Sign-In Link copies it, once the service gave it; Cancel, or Escape, ends the wait at once,
+registration and the consent to reach all files wait for the user in the browser. While one the
+window asked for waits, the window is modal under a card (`app::BrowserWait`, `SignInWaitDialog`):
+what the sign-in is for, the company in what it asks, what Cancel leaves, and, for an app
+registration of the user's own, what to do when the company refuses it. Open Browser Again opens
+the sign-in's page once more and Copy Sign-In Link copies it, once the service gave it; Cancel, or
+Escape, ends the wait: an adding's once the service says the sign-in ended, any other's at once,
 whatever the service answers. Nothing else is pressed, and the tray or a notification only brings
 the window forward. The wait ends with the sign-in: signed in, refused, cancelled, or the service
 leaving the bus. The service gone, a sign-in the window asked for, asked or waiting, is said to

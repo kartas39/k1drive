@@ -252,6 +252,10 @@ pub struct App {
     folder_dialog: Option<FolderDialog>,
     /// The folder the service is asked to take, until it answers: one at a time.
     folder_wait: Option<FolderWait>,
+    /// The folder of an account the user agreed to leave, at Use Another Folder's question: the
+    /// only one a folder picked in its place forgets. One registered since, by `k1drivectl`,
+    /// was not asked about, and stays.
+    leaving: Option<(OwnedObjectPath, String)>,
     pub desktop: DesktopSettings,
     pub service: ServiceStart,
     pub home: String,
@@ -276,6 +280,7 @@ impl App {
             section_request: 0,
             folder_dialog: None,
             folder_wait: None,
+            leaving: None,
             desktop,
             service: ServiceStart::default(),
             home,
@@ -679,7 +684,8 @@ impl App {
         let has_folder = !record.folder.path.is_empty();
         // Forgotten once another is picked: a folder that stopped, and the one Use Another Folder
         // leaves. The same one picked is forgotten too, and taken again only empty.
-        let forget = has_folder && (replace || record.folder.overall_reason == Some(Reason::Stopped));
+        let agreed = self.leaving.as_ref().is_some_and(|(leaving, path)| *leaving == account && *path == record.folder.path);
+        let forget = has_folder && ((replace && agreed) || record.folder.overall_reason == Some(Reason::Stopped));
         // Any other folder, registered while the dialog was open, stays: the service refuses
         // another, and the error line says so.
         let sent = folder.clone();
@@ -999,7 +1005,10 @@ impl App {
             "freeUp" => self.on_account(&path, commands, AccountRecord::free_up_space),
             "unpinAll" => self.on_account(&path, commands, AccountRecord::unpin_all),
             // The folder stays until the next one is picked: a dialog closed changes nothing.
-            "anotherFolder" => self.choose_folder(path, true, commands),
+            "anotherFolder" => {
+                self.leaving = self.list.record(path.as_str()).map(|record| (path.clone(), record.folder.path.clone()));
+                self.choose_folder(path, true, commands);
+            }
             // Choose Another Folder… of a folder refused: the same choice asked again.
             REFUSED_FOLDER => self.choose_folder(path, false, commands),
             REFUSED_ANOTHER_FOLDER => self.choose_folder(path, true, commands),
