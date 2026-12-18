@@ -18,7 +18,7 @@ async fn binary_skipped_lists_what_is_not_in_the_folder_and_why() {
     assert!(text.contains("locked separately"), "says why: {text}");
 }
 
-/// The daemon's own wiring (`daemon/manager.rs`, `account_folder::mode::watch_account`) makes a
+/// The daemon's own wiring (`daemon/manager.rs`, `account_folder::folder_lifecycle::mode::watch_account`) makes a
 /// registered OneDrive folder follow `Account.Mode`: read-write makes it take changes,
 /// read-only makes it refuse them. (How `SetMode` turns `Mode` is `k1drived`'s `tests/mode.rs`.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
