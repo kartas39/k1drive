@@ -284,7 +284,8 @@ The account keeps syncing through all of it, with the token it has.
   for `AllFilesConsent` to read `given` or for `LastError`, and says which: "Allowed: K1Drive
   reaches the files shared with this account and its organization's libraries.", or the sentence
   of §4.4 with exit status 1. Where none is needed it says so ("Already allowed: …" or "Nothing to
-  allow: …") and changes nothing; refused, it says why ("cannot allow access to all files for
+  allow: …") and changes nothing, but `--device-code` on a Google Drive account, which has no
+  such sign-in, is refused before that, as `account mode … --device-code` is; refused, it says why ("cannot allow access to all files for
   <account>: …", with `login` for one not signed in). It is an action; nothing new
   is shown by `status` or `account list` (`desktop.md` §1: a view has no command).
 - **The window**, Account Settings, the Account card: a row "Files shared with you" while the

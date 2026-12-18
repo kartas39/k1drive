@@ -8,7 +8,7 @@
 //! `session`'s, shared with every sign-in of the account.
 //!
 //! **Tested without the rest:** the read-write switch's tests (`mode`'s), and the consent's
-//! over a fake Microsoft (`tests/accounts.rs`); the drive a grant is taken for, pure:
+//! over a fake Microsoft (`tests/all_files_consent.rs`); the drive a grant is taken for, pure:
 // test: a_grant_is_taken_only_for_the_accounts_own_recorded_drive
 
 use super::*;

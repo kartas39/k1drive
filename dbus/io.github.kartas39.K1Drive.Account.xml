@@ -120,9 +120,10 @@
          organization's libraries (docs/design/account-drives.md §4). Answers
          its URL, which the caller opens, as for BeginSignIn; empty where none
          is needed: AllFilesConsent is "not-needed" or "given". Refused
-         NotSignedIn for an account not signed in, and Failed for an account
-         being removed, when the listener cannot be bound, and for an account
-         with no drive recorded whose drive cannot be learned now. The sign-in
+         NotSignedIn for an account not signed in, and Failed while
+         AllFilesConsent is empty (the kind of account not read yet), for an
+         account being removed, when the listener cannot be bound, and for an
+         account with no drive recorded whose drive cannot be learned now. The sign-in
          is pinned to the account's email and asks the scope of its mode with
          the wider permission; it clears LastError. One sign-in at a time, as
          for SetMode: CancelSignIn gives it up, saying nothing. Only a grant of
@@ -137,7 +138,9 @@
     </method>
     <!-- BeginAllFilesConsent, whose sign-in is with a device code: answers
          as BeginSignInWithDeviceCode, all empty and 0 where none is needed.
-         The sign-in cannot be pinned to the account: only a grant for the
+         Failed, before anything else, for a service that offers no sign-in
+         with a device code (Google Drive), as SetModeWithDeviceCode. The
+         sign-in cannot be pinned to the account: only a grant for the
          account's own drive is taken, as for BeginAllFilesConsent. -->
     <method name="BeginAllFilesConsentWithDeviceCode">
       <arg name="user_code" type="s" direction="out"/>
@@ -197,8 +200,9 @@
     <!-- signed-out | signing-in | signed-in | waiting-for-secret-service:
          the Secret Service config.toml names was not on the session bus at
          the start, and the account waits for it (docs/design/accounts.md
-         §9.1). Meanwhile BeginSignIn, SignOut, SetMode, SetAppRegistration
-         and the token export are refused, saying why. -->
+         §9.1). Meanwhile BeginSignIn, SignOut, SetMode, SetAppRegistration,
+         BeginAllFilesConsent and the token export are refused, saying
+         why. -->
     <property name="State" type="s" access="read"/>
     <property name="LastError" type="s" access="read"/>
     <!-- A switch to read-only that waits: the user asked for read-only

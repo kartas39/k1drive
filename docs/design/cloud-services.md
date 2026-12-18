@@ -177,7 +177,7 @@ pub trait CloudDrive: Send + Sync {
 
 | Operation | OneDrive's Graph call | Who asks |
 |---|---|---|
-| `read_identity` | `GET /me`, and the own drive's `driveType` beside it | sign-in's check of who signed in, the account page, the kind of account ([account-drives.md](account-drives.md) §2.1) |
+| `read_identity` | `GET /me`, then the own drive's `driveType` | sign-in's check of who signed in, the account page, the kind of account ([account-drives.md](account-drives.md) §2.1) |
 | `read_drive_id` | `GET /me/drive` | sign-in's drive checks, a switch of the access mode, each listing cycle's drive check |
 | `read_quota` | `GET /me/drive` quota | the account, `CloudSpace` |
 | `read_changes` | `GET …/delta` | the listing cycle |
