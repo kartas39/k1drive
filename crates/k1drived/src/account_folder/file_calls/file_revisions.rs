@@ -14,7 +14,7 @@
 //! nothing is downloaded —, the cloud is asked, and its answer becomes a refusal by name
 //! (`docs/design/desktop.md` §2.4). No lock of the folder is taken: an answer the cloud is slow
 //! to give keeps nobody else waiting, and nothing of the folder's parts is held while it is
-//! awaited. The request is counted in the service's `RestoreRequests` while it is in flight,
+//! awaited. The request is counted in `FileCalls`' `RestoreRequests` while it is in flight,
 //! so that a switch to read-only waits for it before the account gives its token up, whatever
 //! became of the folder's mount meanwhile.
 //!
@@ -47,7 +47,8 @@ use crate::mount::{AccessMode, FilesRefusal, ItemPathStatus};
 use crate::folder::root::SyncRoot;
 use crate::sync_parts::sending_holds::SendingHold;
 
-use super::{SyncError, SyncService};
+use super::FileCalls;
+use crate::account_folder::SyncError;
 
 /// What a restore of a revision meets, read just before it is sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,7 +117,7 @@ pub(crate) fn decide_restore(case: &RestoreCase) -> Result<(), RestoreRefusal> {
     }
 }
 
-impl SyncService {
+impl FileCalls {
     /// `Files.Revisions`: the item tag of the file at `path` as the cloud has it now (the
     /// bus calls it `etag`), and the revisions the cloud keeps of the file, newest first. A
     /// restore names that tag ([`restore_revision`](Self::restore_revision)). Two reads, with
@@ -124,7 +125,7 @@ impl SyncService {
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) async fn list_revisions(&self, path: &Path) -> Result<(String, Vec<FileRevision>), SyncError> {
         let (file, _) = self.find_cloud_file(path).await?;
-        let drive = self.drive().ok_or(SyncError::NotSignedIn)?;
+        let drive = self.drive.as_ref().ok_or(SyncError::NotSignedIn)?;
         let shown = path.display().to_string();
         let id = &file.cloud_item.item_id;
         let item_tag = read_item_tag(drive.read_item(id).await, &shown)?;
@@ -153,7 +154,7 @@ impl SyncService {
         // mount held there would keep a take-down from ending. The folder is known by its
         // registration, which a take-down and a mount made again leave as it is.
         let folder = self.check_restore(None, &file, sync_state, &shown)?;
-        let drive = self.drive().ok_or(SyncError::NotSignedIn)?;
+        let drive = self.drive.as_ref().ok_or(SyncError::NotSignedIn)?;
         let id = &file.cloud_item.item_id;
         if read_item_tag(drive.read_item(id).await, &shown)? != item_tag {
             return Err(changed());
@@ -172,7 +173,7 @@ impl SyncService {
         drop(request);
         // The sync of this folder that runs now has the answer; a folder registered since
         // is another, and is told nothing.
-        let answered = self.published_folder();
+        let answered = self.read_published_folder();
         let (poll, holds) = match answered.record.as_ref() {
             Some(record) if is_same_folder(&record.root, &folder) => (answered.poll.as_ref(), answered.sending_holds.as_ref()),
             _ => (None, None),
@@ -190,7 +191,7 @@ impl SyncService {
             }
             Err(CloudError::Throttled { retry_after }) => {
                 if let Some(holds) = holds {
-                    holds.throttle(retry_after, self.wiring.clock.now());
+                    holds.throttle(retry_after, self.clock.now());
                 }
                 Err(SyncError::Throttled(match retry_after {
                     Some(wait) => format!("OneDrive asked the account to wait {} s", wait.as_secs()),
@@ -208,7 +209,7 @@ impl SyncService {
     /// for an account of Google Drive, whose revisions are not shown yet
     /// (`docs/design/google-drive.md` §14, decision 6).
     async fn find_cloud_file(&self, path: &Path) -> Result<(ItemPathStatus, FileSyncState), SyncError> {
-        let service = self.service();
+        let service = self.account_section.service();
         if service != CloudService::OneDrive {
             return Err(SyncError::Unsupported { path: None, why: format!("{}: K1Drive does not show the versions {} keeps yet", path.display(), service.name()) });
         }
@@ -228,14 +229,14 @@ impl SyncService {
     /// answered: a folder registered since is another, and its file is not the one that was
     /// checked. `shown` is the file's path, as a refusal says it.
     fn check_restore(&self, first: Option<&SyncRoot>, file: &ItemPathStatus, sync_state: FileSyncState, shown: &str) -> Result<SyncRoot, SyncError> {
-        let view = self.published_folder();
-        let (Some(record), Some(parts), Some(holds), Some(_)) = (view.record.as_ref(), view.parts.as_ref(), view.sending_holds.as_ref(), view.running()) else {
-            return Err(view.refuse_without_sync(self.service()));
+        let published = self.read_published_folder();
+        let (Some(record), Some(parts), Some(holds), Some(_)) = (published.record.as_ref(), published.parts.as_ref(), published.sending_holds.as_ref(), published.running()) else {
+            return Err(published.refuse_without_sync(self.account_section.service()));
         };
         if first.is_some_and(|first| !is_same_folder(first, &record.root)) {
             return Err(SyncError::ItemChanged(format!("{shown} is in another folder now, registered after its versions were read")));
         }
-        let now = self.wiring.clock.now();
+        let now = self.clock.now();
         let case = RestoreCase {
             access_mode: parts.mount.access_mode_switch().access_mode(),
             sending_hold: holds.find(now),

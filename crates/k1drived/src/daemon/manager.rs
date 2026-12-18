@@ -21,7 +21,7 @@ use sign_in::SignIns;
 use crate::config::{AccountConfig, AccountId, AccountPaths, ConfigError, ConfigStore, ConfigTrouble, OnBattery, Paths};
 use crate::account::secret::{AccountSecrets, Missing, SecretStores};
 use crate::desktop::baloo::Baloo;
-use crate::account_folder::menu::{self, Menu};
+use crate::account_folder::file_calls::menu::{self, Menu};
 use crate::account_folder::registry::Registry;
 use crate::conditions::running::HoldSettings;
 use crate::daemon::build_version::BuildVersion;
@@ -604,7 +604,7 @@ impl AccountManager {
     /// `Files.Menu`: what the context menu may offer for the selection `paths`
     /// ([`menu::decide`]). Each path is routed as `Pin` routes
     /// it, and each account says what it would take and refuse of its own
-    /// ([`SyncService::menu_part`]); a path in no account's folder is in nobody's share,
+    /// ([`FileCalls::menu_part`](crate::account_folder::FileCalls::menu_part)); a path in no account's folder is in nobody's share,
     /// and neither is an account's folder itself, which is offered "Open in …" alone.
     /// Nothing is changed and no file is opened.
     ///
@@ -637,7 +637,7 @@ impl AccountManager {
         let mut parts = Vec::new();
         for (account, indices) in groups {
             let own: Vec<PathBuf> = indices.iter().map(|index| PathBuf::from(&paths[*index])).collect();
-            let part = account.sync.menu_part(&own).await;
+            let part = account.sync.file_calls().menu_part(&own).await;
             parts.push((indices, part));
         }
         menu::decide(paths, &parts, account_folder)

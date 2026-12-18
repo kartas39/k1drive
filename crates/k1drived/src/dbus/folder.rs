@@ -32,12 +32,12 @@ impl Folder {
     }
 
     async fn skipped(&self) -> Result<Vec<(String, String, String, String)>> {
-        Ok(self.service.skipped().await?)
+        Ok(self.service.unsynced_items().skipped().await?)
     }
 
     #[zbus(out_args("files", "bytes"))]
     async fn free_up_space(&self) -> Result<(u32, u64)> {
-        let freed = self.service.free_up_space().await?;
+        let freed = self.service.file_calls().free_up_space().await?;
         Ok((freed.files, freed.bytes))
     }
 

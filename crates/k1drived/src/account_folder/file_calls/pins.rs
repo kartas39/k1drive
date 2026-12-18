@@ -3,10 +3,12 @@
 
 use std::path::PathBuf;
 
+use super::FileCalls;
+use crate::account_folder::SyncError;
 use crate::mount::ItemMount;
-use crate::account_folder::{SyncError, SyncService};
+use crate::status::snapshot::SyncStateHandle;
 
-impl SyncService {
+impl FileCalls {
     /// `Pin(paths)`, "Always keep on this device": a pin holds for each path — a file, a
     /// folder, or the folder itself — from now on, and every file under it that is not
     /// downloaded is downloaded; how many paths this call changed a mark for.
@@ -65,25 +67,25 @@ impl SyncService {
             }
         }
         // Also when a path was refused: the marks changed before it stay changed, and `PinnedCount` says so.
-        self.show_pins(&mount).await;
+        show_pins(&mount, &self.state).await;
         match refused {
             Some(refusal) => Err(refusal.into()),
             None => Ok(changed),
         }
     }
 
-    /// `PinnedCount` and `PinnedBytes`, as the mount has them: written into the published
-    /// state. Called after a start of the folder's sync and after every change of a pin
-    /// made through the bus; what a listing changes of the pins is published by the plan's
-    /// task with its round.
-    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(super) async fn show_pins(&self, mount: &ItemMount) {
-        let pinned = mount.files_interface().count_pins().await;
-        self.state.update_if_changed(|s| {
-            s.local.pinned_count = u32::try_from(pinned.count).unwrap_or(u32::MAX);
-            s.local.pinned_bytes = pinned.bytes;
-        });
-    }
+}
+
+/// `PinnedCount` and `PinnedBytes`, as `mount` has them: written into the published `state`.
+/// Called after a start of the folder's sync and after every change of a pin made through
+/// the bus; what a listing changes of the pins is published by the plan's task with its
+/// round.
+pub(in crate::account_folder) async fn show_pins(mount: &ItemMount, state: &SyncStateHandle) {
+    let pinned = mount.files_interface().count_pins().await;
+    state.update_if_changed(|s| {
+        s.local.pinned_count = u32::try_from(pinned.count).unwrap_or(u32::MAX);
+        s.local.pinned_bytes = pinned.bytes;
+    });
 }
 
 #[cfg(test)]

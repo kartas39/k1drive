@@ -3,7 +3,7 @@
 //! The answer restates what `Pin`, `Unpin`, `FreeUp`, `WebUrl` and `Revisions` take and refuse, so
 //! that a file manager shows only what would go through, and decides nothing itself:
 //!
-//! - [`SyncService::menu_part`] looks at one account's share of the selection with the
+//! - [`FileCalls::menu_part`] looks at one account's share of the selection with the
 //!   checks those calls make themselves, asking the folder's mount about each path —
 //!   nothing is opened, so nothing is downloaded, and nothing is changed;
 //! - [`decide`] puts the accounts' parts together into the one answer.
@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use k1drive_fs::placeholder::State;
 use k1drive_tree::ItemKind;
 
-use crate::account_folder::SyncService;
+use super::FileCalls;
 use crate::cloud_service::CloudService;
 use crate::mount::FreeUpDecision;
 
@@ -41,7 +41,7 @@ impl AlwaysKeep {
     }
 }
 
-/// "Free up space", "Open in OneDrive" and "Version History…" in the menu.
+/// "Free up space", "Open in …" and "Version History…" in the menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Offer {
     Hidden,
@@ -120,16 +120,16 @@ pub struct Part {
     pub free_up_refused: Option<FreeUpWhy>,
 }
 
-impl SyncService {
+impl FileCalls {
     /// This account's share of what `Files.Menu` answers about `paths`, all of them
     /// routed to this account's folder. Changes nothing and opens no file: every path is
     /// asked of the folder's mount, which answers from the tree store and from the names in
     /// the folder under it.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn menu_part(&self, paths: &[PathBuf]) -> Part {
-        let service = self.service();
+        let service = self.account_section.service();
         let mut part = Part { service, taken: Vec::with_capacity(paths.len()), ..Part::default() };
-        let Some(mount) = self.mount() else { return Part { service, taken: vec![None; paths.len()], ..Part::default() } };
+        let Some(mount) = self.read_published_folder().mount() else { return Part { service, taken: vec![None; paths.len()], ..Part::default() } };
         let files = mount.files_interface();
         let mut changed = false;
         for path in paths {

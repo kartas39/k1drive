@@ -45,42 +45,11 @@ impl SyncService {
     /// asks for it accepts that the unsent files stay only here, as plain local files —
     /// also a change the cloud refused for good. The warning is the caller's, BEFORE it
     /// calls: the window and `k1drivectl` read how many changes are unsent
-    /// ([`count_unsent`](Self::count_unsent)) and show "N changes were not sent to
+    /// ([`UnsyncedItems::count_unsent`](super::UnsyncedItems::count_unsent)) and show "N changes were not sent to
     /// the cloud and will stay only on this computer".
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn unregister_root(&self) -> Result<(), SyncError> {
         self.forget(false).await.map(drop)
-    }
-
-    /// How many changes made here are unsent, for the warning before a Forget and a
-    /// removal of the account: `ItemReader::count_unsent` through the folder's open store
-    /// (`PublishedFolder::parts`), whether or not its sync runs; for a folder that keeps no open
-    /// store (not up, taken down) `sync_tasks::stop_order::count_unsent_of_closed_store`
-    /// of its store's file, off the runtime; 0 with no folder. Every unsent change counts,
-    /// whatever holds it, also one cloud refused for good and one the check at start
-    /// left: all of them stay only here after a Forget. (The count a switch to read-only
-    /// waits for is another one, and leaves those out:
-    /// `SyncPlanTaskParts::unsent_count_report`.) — the three counts of the queue's properties do not add up to
-    /// it (the rows below a held directory are in none). The bus's
-    /// `UploadQueue.UnsentCount()` answers exactly this: the one member the window and
-    /// `k1drivectl` read before `Folder.Unregister` and `Accounts.Remove`.
-    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(crate) async fn count_unsent(&self) -> Result<u64, SyncError> {
-        // The open store of the folder, whether or not its sync runs.
-        if let Some(parts) = self.published_folder().parts {
-            let unsent = parts.store.read_items(|reader| reader.count_unsent()).await;
-            return unsent.map(|unsent| unsent.count).map_err(|e| SyncError::Store(e.to_string()));
-        }
-        // No folder; or one that keeps no open store: its store's file is asked, through a reader of its own.
-        if self.folders().is_empty() {
-            return Ok(0);
-        }
-        let Some(tree_db) = self.sync_paths().map(|paths| paths.tree_db.clone()) else { return Ok(0) };
-        crate::task_start::blocking(move || crate::sync_tasks::stop_order::count_unsent_of_closed_store(&tree_db))
-            .await
-            .map_err(|e| SyncError::Io(format!("the task counting what is unsent failed: {e}")))?
-            .map(|unsent| unsent.count)
-            .map_err(|e| SyncError::Store(e.to_string()))
     }
 
     /// `Accounts.Remove`'s first step: the folder forgotten exactly as

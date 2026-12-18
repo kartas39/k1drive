@@ -55,6 +55,21 @@ pub(super) fn make_kept_parts(fixture: &ItemFixture) -> KeptFolderParts {
     }
 }
 
+/// Publishes on `published_folder` the folder at `path` up with `sync`, keeping `parts`: what
+/// its owner publishes for it, made from a `Folder` value no lock holds.
+pub(super) fn publish_folder(published_folder: &tokio::sync::watch::Sender<PublishedFolder>, path: &Path, sync: Sync, parts: Option<KeptFolderParts>) {
+    let mut folder = Folder::new();
+    folder.is = Is::Up(Up { record: make_record(path, parts), sync, take_down_try: None });
+    published_folder.send_replace(super::publish::publish(&folder, crate::cloud_service::CloudService::OneDrive).published_folder);
+}
+
+/// Lets go of what `published_folder` published, with `also`, where a thread may be joined:
+/// the end of a scene whose folder keeps a mount.
+pub(super) async fn end_published_folder<T: Send + 'static>(published_folder: &tokio::sync::watch::Sender<PublishedFolder>, also: T) {
+    let published = published_folder.send_replace(PublishedFolder::default());
+    crate::task_start::blocking(move || drop((published, also))).await.expect("the published folder is dropped");
+}
+
 /// Publishes on `published_folder` a folder whose sync RUNS, over `fixture`'s leaves: the
 /// parts, what holds sending, the space and a poll that counts what it is asked. No task runs
 /// behind it. The count of the cycles the poll was asked for.
@@ -126,7 +141,7 @@ pub(super) async fn stage_running_sync(service: &Arc<SyncService>, fixture: &Ite
 /// Waits until the mount of the folder `service` has up answers that a download of the file
 /// at `path` runs, or that none does, as `is_downloading` says; ten seconds at most.
 pub(super) async fn wait_for_download(service: &SyncService, path: &Path, is_downloading: bool) {
-    let mount = service.mount().expect("the folder is mounted");
+    let mount = service.published_folder().mount().expect("the folder is mounted");
     let waited = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         while mount.files_interface().find_path_status(path).await.expect("the path's status").is_downloading != is_downloading {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;

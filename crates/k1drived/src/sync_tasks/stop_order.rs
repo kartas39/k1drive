@@ -262,7 +262,7 @@ pub(crate) async fn forget_folder_without_mount(root: &SyncRoot) {
 
 /// How many changes of the folder whose store is at `tree_db` are unsent, read through a
 /// reader opened for the question: for the warning before a Forget of a folder that keeps
-/// no open store (`SyncService::count_unsent`). Blocking. Where there is no file, and
+/// no open store (`UnsyncedItems::count_unsent`). Blocking. Where there is no file, and
 /// where the file cannot be opened as a store of this version (an older version, no
 /// database), nothing is unsent: a sync would rebuild that store empty, so it holds
 /// nothing a sync could send. Any other failure — a permission, the disk — is the error.

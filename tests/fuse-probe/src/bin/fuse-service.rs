@@ -133,15 +133,15 @@ async fn serve() {
             ["register", p] => said(service.register_root(&path(p)).await.map(|()| "registered".into()).map_err(|e| e.to_string())),
             ["forget"] => said(service.unregister_root().await.map(|()| "forgotten".into()).map_err(|e| e.to_string())),
             ["refresh"] => said(service.refresh().await.map(|()| "refreshed".into()).map_err(|e| e.to_string())),
-            ["hydrate", p] => said(service.hydrate_now(&path(p)).await.map(|()| "downloaded".into()).map_err(|e| e.to_string())),
-            ["dehydrate", p] => said(service.dehydrate(&path(p)).await.map(|()| "freed".into()).map_err(|e| e.to_string())),
-            ["free-up", p] => said(service.free_up(&[path(p)]).await.map(|f| format!("{f:?}")).map_err(|e| e.to_string())),
-            ["free-up-space"] => said(service.free_up_space().await.map(|f| format!("{f:?}")).map_err(|e| e.to_string())),
-            ["pin", p] => said(service.pin(&[path(p)]).await.map(|n| format!("{n} pinned")).map_err(|e| e.to_string())),
-            ["unpin", p] => said(service.unpin(&[path(p)]).await.map(|n| format!("{n} unpinned")).map_err(|e| e.to_string())),
-            ["state", p] => service.item_state(&path(p)).await,
+            ["hydrate", p] => said(service.file_calls().hydrate_now(&path(p)).await.map(|()| "downloaded".into()).map_err(|e| e.to_string())),
+            ["dehydrate", p] => said(service.file_calls().dehydrate(&path(p)).await.map(|()| "freed".into()).map_err(|e| e.to_string())),
+            ["free-up", p] => said(service.file_calls().free_up(&[path(p)]).await.map(|f| format!("{f:?}")).map_err(|e| e.to_string())),
+            ["free-up-space"] => said(service.file_calls().free_up_space().await.map(|f| format!("{f:?}")).map_err(|e| e.to_string())),
+            ["pin", p] => said(service.file_calls().pin(&[path(p)]).await.map(|n| format!("{n} pinned")).map_err(|e| e.to_string())),
+            ["unpin", p] => said(service.file_calls().unpin(&[path(p)]).await.map(|n| format!("{n} unpinned")).map_err(|e| e.to_string())),
+            ["state", p] => service.file_calls().item_state(&path(p)).await,
             ["menu", p] => {
-                let part = service.menu_part(&[path(p)]).await;
+                let part = service.file_calls().menu_part(&[path(p)]).await;
                 format!("taken {:?}, free-up refused {:?}", part.taken, part.free_up_refused)
             }
             ["status"] => {
@@ -151,7 +151,7 @@ async fn serve() {
                     s.folder.root_state, s.cycle.items_listed, s.cycle.items_placed, s.local.pinned_count, s.local.local_bytes, s.cycle.last_checked > 0, k1drived::status::snapshot::published_error(&s)
                 )
             }
-            ["activity"] => said(service.recent_activity(20).await.map(|recent| recent.iter().map(|e| format!("{e:?}")).collect::<Vec<_>>().join(" | ")).map_err(|e| e.to_string())),
+            ["activity"] => said(service.folder_activity().recent_activity(20).await.map(|recent| recent.iter().map(|e| format!("{e:?}")).collect::<Vec<_>>().join(" | ")).map_err(|e| e.to_string())),
             ["mode", "read-write"] => {
                 record_mode(Mode::ReadWrite);
                 follow(&service, &account, Mode::ReadWrite).await
@@ -167,6 +167,7 @@ async fn serve() {
             ["mode", "read-only", "keep"] => follow(&service, &account, Mode::ReadOnly).await,
             ["upload-queue"] => said(
                 service
+                    .unsynced_items()
                     .upload_queue(0)
                     .await
                     .map(|rows| rows.iter().map(|row| format!("{} {} {} {}", row.kind, row.path, row.state, row.reason).trim_end().to_owned()).collect::<Vec<_>>().join(" | "))
@@ -177,10 +178,11 @@ async fn serve() {
                 format!("pending {}, blocked {}, note {:?}", upload_queue.pending_count, upload_queue.blocked_count, upload_queue.note)
             }
             ["not-uploaded"] => said(
-                service.not_uploaded().await.map(|kept| kept.iter().map(|k| format!("{} {}", k.path, k.reason)).collect::<Vec<_>>().join(" | ")).map_err(|e| e.to_string()),
+                service.unsynced_items().not_uploaded().await.map(|kept| kept.iter().map(|k| format!("{} {}", k.path, k.reason)).collect::<Vec<_>>().join(" | ")).map_err(|e| e.to_string()),
             ),
             ["conflicts"] => said(
                 service
+                    .folder_activity()
                     .conflicts()
                     .await
                     .map(|rows| rows.iter().map(|row| format!("{} {}", row.original, row.kept_copy)).collect::<Vec<_>>().join(" | "))

@@ -5,20 +5,16 @@
 
 pub mod account_section;
 pub(crate) mod bring_up;
-pub(crate) mod file_revisions;
+pub mod file_calls;
 mod folder;
-pub(crate) mod free_up;
-pub(crate) mod hydrate;
-pub(crate) mod menu;
+pub mod folder_activity;
 pub(crate) mod mode;
-pub mod upload_queue;
-pub mod pins;
 mod publish;
-pub(crate) mod queries;
 pub mod registry;
 pub(crate) mod start_stop;
 pub mod sync_settings;
 pub(crate) mod take_down;
+pub mod unsynced_items;
 #[cfg(any(test, feature = "fault-injection"))]
 pub mod testing;
 pub mod wiring;
@@ -42,6 +38,9 @@ use crate::listing::listing_cycle;
 
 use folder::{Folder, PublishedFolder};
 pub use account_section::AccountSection;
+pub use file_calls::FileCalls;
+pub use folder_activity::FolderActivity;
+pub use unsynced_items::UnsyncedItems;
 pub use wiring::{Cloud, SyncPaths, Transfers, Wiring};
 
 // --- the folder's interfaces' own half of the work ------------------------
@@ -102,9 +101,9 @@ pub enum SyncError {
     #[error("{0}")]
     ItemChanged(String),
     /// A restore of a revision that may not be sent now, and why
-    /// ([`file_revisions::decide_restore`]).
+    /// ([`file_calls::file_revisions::decide_restore`]).
     #[error("{0}")]
-    RestoreRefused(file_revisions::RestoreRefusal),
+    RestoreRefused(file_calls::file_revisions::RestoreRefusal),
     /// The cloud did not answer (`WebUrl`): no network, the service kept refusing, the
     /// secret storage is locked, or the answer could not be read. The message
     /// is that cause alone; the clients put their own sentence in front of it.
@@ -196,6 +195,12 @@ pub struct SyncService {
     report: Report,
     /// The account's sync settings, the pause and the ignore list among them.
     sync_settings: Arc<sync_settings::SyncSettings>,
+    /// The calls on one file or folder of the account's folder (`Files`).
+    file_calls: FileCalls,
+    /// The folder's items that are not in step with the cloud (`UploadQueue`, `Skipped`).
+    unsynced_items: UnsyncedItems,
+    /// The folder's activity log and conflicts (`ActivityLog`, `Conflicts`).
+    folder_activity: FolderActivity,
     /// The account's transfer pool (`k1drive_cloud::transfer_pool`): every download, upload and
     /// change of an item takes a slot of it. The folder's drive reports into it.
     pool: Arc<k1drive_cloud::transfer_pool::TransferPool>,
@@ -223,10 +228,10 @@ pub struct SyncService {
     /// (`status::totals`): the service's own, from its making to its drop, whether or not
     /// anything shows the account.
     totals: tokio::task::AbortHandle,
-    /// The restores of a file's version whose request is in flight (`file_revisions`): the
-    /// service's own for its whole life, so that neither a take-down of the folder's mount
-    /// nor a new registration loses one. The switch to read-only waits for them, and the
-    /// account asks them before it gives its token up (`mode`).
+    /// The restores of a file's version whose request is in flight, which [`FileCalls`]
+    /// begins: made once for the account's life, so that neither a take-down of the
+    /// folder's mount nor a new registration loses one. The switch to read-only waits for
+    /// them, and the account asks them before it gives its token up (`mode`).
     restore_requests: Arc<crate::sync_parts::restore_requests::RestoreRequests>,
 }
 
@@ -255,6 +260,20 @@ impl SyncService {
         let report = Report::new(state.clone());
         let published_folder = watch::Sender::new(PublishedFolder::default());
         let sync_settings = sync_settings::SyncSettings::new(span.clone(), wiring.account_section.clone(), state.clone(), Arc::clone(&pool), published_folder.subscribe(), Arc::clone(&wiring.clock));
+        let restore_requests = Arc::new(crate::sync_parts::restore_requests::RestoreRequests::new());
+        let file_calls = FileCalls::new(file_calls::FileCallsInput {
+            span: span.clone(),
+            account_section: wiring.account_section.clone(),
+            drive: drive.clone(),
+            report: report.clone(),
+            state: state.clone(),
+            restore_requests: Arc::clone(&restore_requests),
+            clock: Arc::clone(&wiring.clock),
+            published_folder: published_folder.subscribe(),
+        });
+        let tree_db = wiring.cloud.as_ref().map(|cloud| cloud.paths.tree_db.clone());
+        let unsynced_items = UnsyncedItems::new(span.clone(), wiring.account_section.clone(), tree_db, Arc::clone(&wiring.clock), published_folder.subscribe());
+        let folder_activity = FolderActivity::new(span.clone(), wiring.account_section.clone(), report.clone());
         // The pins' downloads go through this very service, which they must
         // not keep alive: a weak reference.
         Arc::new_cyclic(|me: &std::sync::Weak<Self>| Self {
@@ -263,6 +282,9 @@ impl SyncService {
             reachability,
             parts: source::Share::new(),
             sync_settings,
+            file_calls,
+            unsynced_items,
+            folder_activity,
             totals: crate::task_start::task(crate::status::totals::run(state.clone(), report.transfers.clone())).abort_handle(),
             report,
             state,
@@ -270,7 +292,7 @@ impl SyncService {
             published_folder,
             daemon_end: tokio_util::sync::CancellationToken::new(),
             sync_change: folder::SyncChangeTask::default(),
-            restore_requests: Arc::new(crate::sync_parts::restore_requests::RestoreRequests::new()),
+            restore_requests,
             me: me.clone(),
             span: span.clone(),
             wiring,
@@ -293,6 +315,24 @@ impl SyncService {
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub fn sync_settings(&self) -> &Arc<sync_settings::SyncSettings> {
         &self.sync_settings
+    }
+
+    /// The calls on one file or folder of the account's folder.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub fn file_calls(&self) -> &FileCalls {
+        &self.file_calls
+    }
+
+    /// The folder's items that are not in step with the cloud.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub fn unsynced_items(&self) -> &UnsyncedItems {
+        &self.unsynced_items
+    }
+
+    /// The folder's activity log and conflicts.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub fn folder_activity(&self) -> &FolderActivity {
+        &self.folder_activity
     }
 
     /// The daemon's accounts, as their folders see each other.
@@ -348,9 +388,7 @@ impl SyncService {
     /// the one `config.toml` names (held back, or being registered).
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(super) fn folders(&self) -> Vec<std::path::PathBuf> {
-        let mut folders: Vec<std::path::PathBuf> = self.record().map(|record| record.root.path).into_iter().collect();
-        folders.extend(self.wiring.account_section.read_root().map(|root| root.path));
-        folders
+        folder::collect_folders(self.record().as_ref(), self.wiring.account_section.read_root().as_ref())
     }
 
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
@@ -376,12 +414,6 @@ impl SyncService {
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) fn last_error(&self) -> String {
         published_error(&self.state.get())
-    }
-
-    /// The folder's mount, as last published: there from the folder's first sync on.
-    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(crate) fn mount(&self) -> Option<Arc<crate::mount::ItemMount>> {
-        self.published_folder.borrow().mount()
     }
 
     /// The daemon is stopping: the ONE call of the daemon's end for this account's

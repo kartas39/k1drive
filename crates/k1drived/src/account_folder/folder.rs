@@ -14,6 +14,7 @@
 //! the state. So there is no sync without a folder that is up, and no
 //! tree store open for a folder that is forgotten.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use k1drive_tree::Store;
@@ -24,7 +25,7 @@ use crate::sync_tasks::start_order::{KeptFolderParts, RefusedStart, StartedFolde
 
 use super::{SyncError, SyncService};
 use crate::cloud_service::{CloudService, ForService};
-use crate::config::{AccountHold, Mode};
+use crate::config::{AccountHold, Mode, RootConfig};
 use crate::status::folder_trouble::FolderTrouble;
 use crate::folder::root::SyncRoot;
 use crate::mount::ItemMount;
@@ -351,6 +352,14 @@ pub(in crate::account_folder) enum SyncView {
     /// The folder is up and its sync does not run: why, when it could not start.
     Stopped(Option<FolderTrouble>),
     Running(CancellationToken),
+}
+
+/// Every folder an account holds or records: the one it acts on (`record`, as last
+/// published), and the one `config.toml` names (`root`: held back, or being registered).
+pub(in crate::account_folder) fn collect_folders(record: Option<&Record>, root: Option<&RootConfig>) -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = record.map(|record| record.root.path.clone()).into_iter().collect();
+    folders.extend(root.map(|root| root.path.clone()));
+    folders
 }
 
 impl PublishedFolder {

@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::account_folder::folder::{Sync, PublishedFolder, Why};
-use crate::account_folder::staged_folder::{make_kept_parts, make_service, stage_folder};
+use crate::account_folder::folder::{Sync, Why};
+use crate::account_folder::staged_folder::{end_published_folder, make_kept_parts, publish_folder};
+use crate::account_folder::testing::make_file_calls;
 use crate::mount::item_fixture::ItemFixture;
 
 fn taken(is_dir: bool, pinned: bool, hydrated: bool) -> Taken {
@@ -124,29 +125,27 @@ fn an_accounts_part_says_each_path_as_the_mount_has_it() {
     fixture.change_file_here(changed.local_item_id, b"changed here");
     let path = |name: &str| fixture.disk_path(name);
     fixture.runtime().block_on(async {
-        let (service, _clock) = make_service();
-        assert_eq!(service.menu_part(&[path("online.txt")]).await.taken, [None], "no mount: nothing is taken");
+        let calls = make_file_calls(None);
+        assert_eq!(calls.part.menu_part(&[path("online.txt")]).await.taken, [None], "no mount: nothing is taken");
         let kept = make_kept_parts(&fixture);
         let mount = Arc::clone(&kept.mount);
-        stage_folder(&service, &fixture.folder(), Sync::Stopped(Why::NotStarted), Some(kept)).await;
-        service.pin(&[path("docs")]).await.unwrap();
+        publish_folder(&calls.published_folder, &fixture.folder(), Sync::Stopped(Why::NotStarted), Some(kept));
+        calls.part.pin(&[path("docs")]).await.unwrap();
 
-        let part = service.menu_part(&[path("docs"), path("docs/a.txt"), path("online.txt"), path("no such name")]).await;
+        let part = calls.part.menu_part(&[path("docs"), path("docs/a.txt"), path("online.txt"), path("no such name")]).await;
         assert_eq!(part.taken, [Some(taken(true, true, false)), Some(taken(false, true, true)), Some(taken(false, false, false)), None]);
         assert_eq!(part.free_up_refused, None, "a pin above refuses nothing");
 
         // Let go under the pinned folder: the file is not pinned any more, and the folder is.
-        service.unpin(&[path("docs/a.txt")]).await.unwrap();
-        let part = service.menu_part(&[path("docs"), path("docs/a.txt")]).await;
+        calls.part.unpin(&[path("docs/a.txt")]).await.unwrap();
+        let part = calls.part.menu_part(&[path("docs"), path("docs/a.txt")]).await;
         assert_eq!(part.taken, [Some(taken(true, true, false)), Some(taken(false, false, true))]);
 
-        let part = service.menu_part(&[path("online.txt"), path("changed.txt")]).await;
+        let part = calls.part.menu_part(&[path("online.txt"), path("changed.txt")]).await;
         assert_eq!(part.free_up_refused, Some(FreeUpWhy::NotUploaded));
-        let part = service.menu_part(&[path("online.txt")]).await;
+        let part = calls.part.menu_part(&[path("online.txt")]).await;
         assert_eq!(part.free_up_refused, None);
 
-        let kept = service.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
-        service.published_folder.send_replace(PublishedFolder::default());
-        tokio::task::spawn_blocking(move || drop((kept, mount))).await.unwrap();
+        end_published_folder(&calls.published_folder, mount).await;
     });
 }

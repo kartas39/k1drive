@@ -24,7 +24,7 @@ fn a_change_stops_the_running_sync_keeps_its_parts_and_starts_it_again_over_them
         let graph = fixture.start_fake_onedrive().await;
         let (service, _clock) = make_service_with_drive(&fixture, graph.client());
         stage_running_sync(&service, &fixture, graph.client()).await;
-        let (mount, first_stop) = (service.mount().expect("the folder is mounted"), service.running().expect("its sync runs"));
+        let (mount, first_stop) = (service.published_folder().mount().expect("the folder is mounted"), service.running().expect("its sync runs"));
         assert!(service.published_folder().poll.is_some() && service.published_folder().sending_holds.is_some());
         {
             let mut stopped = service.change().await;
@@ -168,7 +168,7 @@ fn a_running_sync_follows_the_accounts_mode_without_being_stopped() {
         let graph = fixture.start_fake_onedrive().await;
         let (service, clock) = make_service_with_drive(&fixture, graph.client());
         stage_running_sync(&service, &fixture, graph.client()).await;
-        let (made, mount, stop) = (parts(&service), service.mount().unwrap(), service.running().unwrap());
+        let (made, mount, stop) = (parts(&service), service.published_folder().mount().unwrap(), service.running().unwrap());
         let holds = service.published_folder().sending_holds.unwrap();
         wait_until("the first listing ended", || !matches!(holds.find(clock.now()), Some(SendingHold::FirstListingNotEnded))).await;
         assert!(mount.access_mode_switch().is_read_write() && service.writable());
@@ -200,7 +200,7 @@ fn a_running_sync_holds_what_is_unsent_and_says_that_nothing_is_in_flight() {
             .with_retry(k1drive_onedrive::drive::RetryPolicy { attempts: 1, default_wait: std::time::Duration::from_millis(5), max_wait: std::time::Duration::from_millis(5) });
         let (service, clock) = make_service_with_drive(&fixture, nowhere.clone());
         stage_running_sync(&service, &fixture, nowhere).await;
-        let mount = service.mount().unwrap();
+        let mount = service.published_folder().mount().unwrap();
         fixture.make_own_file("a.txt", b"one");
         fixture.make_own_file("b.txt", b"two");
 
@@ -256,7 +256,7 @@ fn the_daemons_end_stops_the_running_sync_and_the_mount_it_kept() {
         assert_eq!(service.end_at_daemon_stop().await, Some(fixture.folder()));
         assert!(stop.is_cancelled());
         assert!(read_sync(&service, |folder| folder.running().is_none() && folder.parts().is_none()).await, "the parts went with the mount's stop");
-        assert!(service.mount().is_none() && service.published_folder().poll.is_none());
+        assert!(service.published_folder().mount().is_none() && service.published_folder().poll.is_none());
         assert!(fixture.running_steps.list_steps().is_empty());
         // Nothing starts it afterwards.
         assert!(service.refresh().await.is_err());

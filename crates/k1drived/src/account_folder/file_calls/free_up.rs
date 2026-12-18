@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use crate::mount::FreeUpDecision;
 use crate::status::activity::{self, Kind};
-use crate::account_folder::{SyncError, SyncService};
+use super::FileCalls;
+use crate::account_folder::SyncError;
 
 /// What `FreeUp` refuses the path `path` for, by what a free-up decides for it once no pin
 /// holds for it (`decision`: `ItemFilesInterface::decide_free_up(path, true)`): a change of
@@ -19,7 +20,7 @@ fn refuse_free_up(path: &Path, decision: FreeUpDecision) -> Result<(), SyncError
     }
 }
 
-impl SyncService {
+impl FileCalls {
     /// Frees the space of one downloaded file. Recorded as a `freed` event with what it
     /// freed. A file that is not on disk is already what was asked for: answered at once,
     /// with no event.

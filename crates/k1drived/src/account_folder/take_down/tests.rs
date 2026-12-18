@@ -240,37 +240,6 @@ async fn a_forget_whose_record_cannot_go_is_refused_and_changes_nothing() {
     assert!(section.read_root().is_some(), "and recorded in config.toml");
 }
 
-#[tokio::test]
-async fn nothing_is_unsent_for_an_account_with_no_folder() {
-    let (service, _clock) = make_service();
-    assert_eq!(service.count_unsent().await.unwrap(), 0);
-}
-
-/// The warning before a Forget counts through the folder's open store, whether or not its
-/// sync runs: every change made here that is not sent.
-#[test]
-fn what_is_unsent_is_counted_through_the_open_store_of_a_folder_whose_sync_does_not_run() {
-    use crate::account_folder::staged_folder::make_kept_parts;
-    use crate::mount::item_fixture::ItemFixture;
-
-    let fixture = ItemFixture::new();
-    fixture.make_own_file("a.txt", b"one");
-    fixture.make_own_file("b.txt", b"two");
-    let sent = fixture.show_cloud_file("sent.txt", b"as in onedrive");
-    fixture.remove_here(sent.local_item_id).expect("a removal to send");
-    fixture.runtime().block_on(async {
-        let (service, _clock) = make_service();
-        let kept = make_kept_parts(&fixture);
-        let mount = Arc::clone(&kept.mount);
-        stage_folder(&service, &fixture.folder(), Sync::Stopped(Why::CannotStart(store_failed())), Some(kept)).await;
-        assert_eq!(service.count_unsent().await.unwrap(), 3, "two new files and a removal");
-
-        let kept = service.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
-        service.published_folder.send_replace(crate::account_folder::folder::PublishedFolder::default());
-        tokio::task::spawn_blocking(move || drop((kept, mount))).await.unwrap();
-    });
-}
-
 /// A report of a take-down that reaches the owner for a mount that did not ask for one —
 /// the folder's mount is another by now — takes nothing down: the folder keeps its parts
 /// and its sync is what it was.
@@ -289,7 +258,7 @@ fn a_report_for_a_mount_that_did_not_ask_takes_nothing_down() {
 
         SyncService::take_folder_down_for_fault(Arc::downgrade(&service), TakeDownCause::UndoFailed { path: "of another mount".into() }).await;
         assert!(read_sync(&service, |folder| matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::NotStarted)))).await);
-        assert!(service.mount().is_some_and(|kept| Arc::ptr_eq(&kept, &mount)), "the folder keeps its mount");
+        assert!(service.published_folder().mount().is_some_and(|kept| Arc::ptr_eq(&kept, &mount)), "the folder keeps its mount");
         assert_eq!(service.last_error(), "");
 
         let kept = service.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());

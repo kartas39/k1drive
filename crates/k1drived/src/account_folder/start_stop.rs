@@ -129,7 +129,7 @@ impl SyncService {
             self.report.space.kick();
             stopped.read_again();
         }
-        self.show_pins(&mount).await;
+        crate::account_folder::file_calls::pins::show_pins(&mount, &self.state).await;
         // `Paused` as the account has it, and a timer for a pause that ends.
         self.sync_settings.show_pause();
     }

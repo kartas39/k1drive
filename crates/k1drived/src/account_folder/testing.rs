@@ -29,6 +29,8 @@ use super::wiring::{Cloud, SyncPaths, Wiring};
 use super::folder::PublishedFolder;
 #[cfg(test)]
 use super::sync_settings::SyncSettings;
+#[cfg(test)]
+use super::{FileCalls, FolderActivity, UnsyncedItems};
 use super::SyncService;
 use crate::account::quota::Quota;
 use crate::account::state::{AccountSnapshot, SignInState, StateHandle};
@@ -47,7 +49,7 @@ use crate::cloud_service::DriveConnection;
 /// download states keep — a running download's file that is not whole, and the file kept
 /// of a failed one —, each with its size on disk and the checkpoint written on it.
 pub async fn staged(service: &SyncService) -> Vec<(u64, Option<u64>)> {
-    let Some(mount) = service.mount() else { return Vec::new() };
+    let Some(mount) = service.published_folder().mount() else { return Vec::new() };
     let unfinished = mount.files_interface().list_unfinished_downloads().await.unwrap_or_default();
     unfinished.into_iter().map(|(_, bytes_on_disk, checkpoint)| (bytes_on_disk, checkpoint)).collect()
 }
@@ -157,8 +159,8 @@ pub fn make_account_section(file: &Path) -> AccountSection {
     AccountSection::new(Arc::new(store), account, service, record)
 }
 
-/// A folder's `config.toml`, clock and published folder made for a test, and the one part `P`
-/// made over them ([`with`](Self::with)). The test publishes the folder it wants the part to
+/// A folder's `config.toml`, clock, report and published folder made for a test, and the one
+/// part `P` made over them ([`with`](Self::with)). The test publishes the folder it wants the part to
 /// read, and resets it to [`PublishedFolder::default`] at its end, letting go of what it held
 /// where a thread may be joined.
 #[cfg(test)]
@@ -168,6 +170,7 @@ pub(in crate::account_folder) struct FolderFixture<P> {
     pub(in crate::account_folder) clock: Arc<ManualClock>,
     pub(in crate::account_folder) state: crate::status::snapshot::SyncStateHandle,
     pub(in crate::account_folder) pool: Arc<k1drive_cloud::transfer_pool::TransferPool>,
+    pub(in crate::account_folder) report: crate::status::report::Report,
     pub(in crate::account_folder) published_folder: watch::Sender<PublishedFolder>,
     pub(in crate::account_folder) span: tracing::Span,
     /// The directory of the `config.toml`, kept as long as the fixture.
@@ -177,7 +180,8 @@ pub(in crate::account_folder) struct FolderFixture<P> {
 #[cfg(test)]
 impl FolderFixture<()> {
     /// A fixture with no part yet: a `config.toml` with one account in a temporary directory,
-    /// a clock at `staged_folder::START`, and no folder published.
+    /// a clock at `staged_folder::START`, a report over the fixture's state, and no folder
+    /// published.
     pub(in crate::account_folder) fn new() -> Self {
         let dir = tempfile::tempdir().expect("a temporary directory for config.toml");
         let account_section = make_account_section(&dir.path().join("config.toml"));
@@ -187,6 +191,7 @@ impl FolderFixture<()> {
             span: k1drive_logging::account_span("Personal"),
             account_section,
             clock: ManualClock::at(super::staged_folder::START),
+            report: crate::status::report::Report::new(state.clone()),
             state,
             pool: k1drive_cloud::transfer_pool::TransferPool::new(k1drive_cloud::transfer_pool::DEFAULT_CEILING),
             published_folder: watch::Sender::new(PublishedFolder::default()),
@@ -197,8 +202,8 @@ impl FolderFixture<()> {
     /// The fixture with the part `make` makes over it.
     pub(in crate::account_folder) fn with<P>(self, make: impl FnOnce(&Self) -> P) -> FolderFixture<P> {
         let part = make(&self);
-        let Self { part: (), account_section, clock, state, pool, published_folder, span, _config } = self;
-        FolderFixture { part, account_section, clock, state, pool, published_folder, span, _config }
+        let Self { part: (), account_section, clock, state, pool, report, published_folder, span, _config } = self;
+        FolderFixture { part, account_section, clock, state, pool, report, published_folder, span, _config }
     }
 }
 
@@ -209,6 +214,40 @@ pub(in crate::account_folder) fn make_sync_settings() -> FolderFixture<Arc<SyncS
         let clock = Arc::clone(&base.clock) as Arc<dyn Clock>;
         SyncSettings::new(base.span.clone(), base.account_section.clone(), base.state.clone(), Arc::clone(&base.pool), base.published_folder.subscribe(), clock)
     })
+}
+
+/// The calls on the account's files over a [`FolderFixture`], with the cloud at `drive`; with
+/// none, every call that asks the cloud is refused `NotSignedIn`.
+#[cfg(test)]
+pub(in crate::account_folder) fn make_file_calls(drive: Option<k1drive_onedrive::drive::DriveClient>) -> FolderFixture<FileCalls> {
+    FolderFixture::new().with(|base| {
+        let reachability = k1drive_cloud::reachability::Reachability::new();
+        FileCalls::new(super::file_calls::FileCallsInput {
+            span: base.span.clone(),
+            account_section: base.account_section.clone(),
+            drive: drive.map(|drive| DriveConnection::OneDrive(drive).open(Arc::clone(&base.pool), reachability)),
+            report: base.report.clone(),
+            state: base.state.clone(),
+            restore_requests: Arc::new(crate::sync_parts::restore_requests::RestoreRequests::new()),
+            clock: Arc::clone(&base.clock) as Arc<dyn Clock>,
+            published_folder: base.published_folder.subscribe(),
+        })
+    })
+}
+
+/// The folder's unsynced items over a [`FolderFixture`], with the tree store's file at
+/// `tree_db`.
+#[cfg(test)]
+pub(in crate::account_folder) fn make_unsynced_items(tree_db: Option<std::path::PathBuf>) -> FolderFixture<UnsyncedItems> {
+    FolderFixture::new().with(|base| {
+        UnsyncedItems::new(base.span.clone(), base.account_section.clone(), tree_db, Arc::clone(&base.clock) as Arc<dyn Clock>, base.published_folder.subscribe())
+    })
+}
+
+/// The folder's activity over a [`FolderFixture`].
+#[cfg(test)]
+pub(in crate::account_folder) fn make_folder_activity() -> FolderFixture<FolderActivity> {
+    FolderFixture::new().with(|base| FolderActivity::new(base.span.clone(), base.account_section.clone(), base.report.clone()))
 }
 
 /// What a test's service was made with, for the test to act on: found again by
