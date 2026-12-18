@@ -219,9 +219,12 @@ impl AccountFolder for FolderLifecycle {
     /// refused for good, left by the check at start). 0 for an account with no folder and
     /// for a folder whose store is not open.
     async fn count_unsent_to_send(&self) -> u64 {
-        let published = self.published_folder();
-        let Some(store) = published.store() else { return 0 };
-        let not_to_send = published.parts.map_or(0, |parts| parts.published_plan.count_unsent_not_to_send());
+        // Only the store is kept across the read: the rest of the published folder is let go of first.
+        let (store, not_to_send) = {
+            let published = self.published_folder();
+            let Some(store) = published.store() else { return 0 };
+            (store, published.parts.map_or(0, |parts| parts.published_plan.count_unsent_not_to_send()))
+        };
         match store.read_items(|reader| reader.count_unsent()).await {
             Ok(unsent) => unsent.count.saturating_sub(not_to_send),
             Err(error) => {

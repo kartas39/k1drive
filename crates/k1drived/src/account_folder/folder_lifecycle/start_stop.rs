@@ -173,11 +173,19 @@ impl FolderLifecycle {
     /// A folder that is down because a bring-up failed is brought up here: this is the way
     /// back that does not wait for the next start. When that fails too, and for a folder
     /// that only waits, the refusal is `NotUp`, with why.
+    // test: a_refresh_waiting_for_the_folders_lock_keeps_no_clone_of_the_store
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn refresh(&self) -> Result<(), SyncError> {
-        let published = self.published_folder();
-        if published.down.is_none() {
-            published.require_record()?;
+        // The published folder is read and let go of before anything is waited for: it holds the
+        // store, which a take-down holding the folder's lock waits for every clone of to go.
+        let is_down = {
+            let published = self.published_folder();
+            if published.down.is_none() {
+                published.require_record()?;
+            }
+            published.down.is_some()
+        };
+        if !is_down {
             // A sync that runs is asked, and nothing is stopped for it: every next try is due, the quota is read, and a cycle now.
             // The quota is read by the plan's task alone, for the refresh it is woken with (`SyncTasks::refresh`): one read.
             let is_asked = {

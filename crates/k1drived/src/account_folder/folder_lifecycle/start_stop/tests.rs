@@ -102,3 +102,30 @@ async fn a_refresh_with_no_folder_is_refused() {
     let lifecycle = make_folder_lifecycle();
     assert!(matches!(lifecycle.part.refresh().await, Err(SyncError::NoRoot)));
 }
+
+/// A `Refresh()` that waits for the folder's lock keeps no clone of the store meanwhile: a
+/// take-down holding the lock waits for every clone of the store to go before it closes it,
+/// and would wait out its bound for the refresh's.
+#[test]
+fn a_refresh_waiting_for_the_folders_lock_keeps_no_clone_of_the_store() {
+    let fixture = crate::mount::item_fixture::ItemFixture::new();
+    fixture.runtime().block_on(async {
+        let lifecycle = make_folder_lifecycle();
+        let kept = crate::account_folder::folder_lifecycle::staged_folder::make_kept_parts(&fixture);
+        stage_folder(&lifecycle.part, &fixture.folder(), Sync::Stopped(Why::NotStarted), Some(kept)).await;
+        let handles = fixture.store.count_handles();
+
+        let door = lifecycle.part.folder.write().await;
+        let mut refresh = std::pin::pin!(lifecycle.part.refresh());
+        assert!(futures_util::poll!(&mut refresh).is_pending(), "the refresh waits for the lock");
+        assert_eq!(fixture.store.count_handles(), handles, "and keeps no clone of the store while it waits");
+        drop(door);
+        assert!(matches!(refresh.await, Err(SyncError::NotUp(_))), "with no drive, no sync starts");
+
+        // The scene's end: the published folder and the folder let go of the parts, which are
+        // dropped where a thread may be joined.
+        let kept = lifecycle.part.folder.write().await.record_mut().and_then(|record| record.kept.parts.take());
+        lifecycle.part.published_folder.send_replace(crate::account_folder::folder_lifecycle::folder::PublishedFolder::default());
+        tokio::task::spawn_blocking(move || drop(kept)).await.unwrap();
+    });
+}

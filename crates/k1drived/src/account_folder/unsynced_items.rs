@@ -212,8 +212,12 @@ impl UnsyncedItems {
     /// no folder and for a folder that keeps no open store.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) async fn skipped(&self) -> Result<Vec<(String, String, String, String)>, SyncError> {
-        let published = self.read_published_folder();
-        let (Some(record), Some(parts)) = (published.record, published.parts) else { return Ok(Vec::new()) };
+        // Only the record and the parts are kept across the read: the rest of the published folder is let go of first.
+        let (record, parts) = {
+            let published = self.read_published_folder();
+            (published.record, published.parts)
+        };
+        let (Some(record), Some(parts)) = (record, parts) else { return Ok(Vec::new()) };
         // The answers of the last plan, taken before the read; none with no plan published yet.
         let answers = parts.published_plan.list_answers();
         let folder = record.root.path;
@@ -240,14 +244,18 @@ impl UnsyncedItems {
     /// `k1drivectl` read before `Folder.Unregister` and `Accounts.Remove`.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) async fn count_unsent(&self) -> Result<u64, SyncError> {
-        let published = self.read_published_folder();
+        // Only the record and the parts are kept across the reads: the rest of the published folder is let go of first.
+        let (record, parts) = {
+            let published = self.read_published_folder();
+            (published.record, published.parts)
+        };
         // The open store of the folder, whether or not its sync runs.
-        if let Some(parts) = published.parts {
+        if let Some(parts) = parts {
             let unsent = parts.store.read_items(|reader| reader.count_unsent()).await;
             return unsent.map(|unsent| unsent.count).map_err(|e| SyncError::Store(e.to_string()));
         }
         // No folder; or one that keeps no open store: its store's file is asked, through a reader of its own.
-        if collect_folders(published.record.as_ref(), self.account_section.read_root().as_ref()).is_empty() {
+        if collect_folders(record.as_ref(), self.account_section.read_root().as_ref()).is_empty() {
             return Ok(0);
         }
         let Some(tree_db) = self.tree_db.clone() else { return Ok(0) };
