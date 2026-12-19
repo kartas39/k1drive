@@ -364,6 +364,8 @@ impl Folder {
             destinations_of_running_steps: Default::default(),
             pinned_items: Default::default(),
             listings_under_way: items.reader().list_roots_under_way().unwrap().into_iter().collect(),
+            own_drive: items.reader().find_own_drive().unwrap(),
+            owner_drives_under_listing: items.reader().list_owner_drives_under_listing().unwrap(),
             is_cloud_full: false,
             computer_name: "pc".to_owned(),
             places_taken_in_cloud: Default::default(),

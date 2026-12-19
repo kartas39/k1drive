@@ -224,6 +224,8 @@ pub(crate) struct ItemCase<'a> {
     /// A listing is being written: what the rows say the cloud removed, or the folder
     /// cannot show, a later page may take back.
     pub(crate) is_listing_under_way: bool,
+    /// The item is an owner's, and no row leads from it to a shortcut.
+    pub(crate) is_in_no_shared_folder: bool,
     /// What the plan folds names by: the store's rule.
     pub(crate) name_rule: k1drive_cloud::NameRule,
     pub(crate) has_running_step: bool,
@@ -560,10 +562,15 @@ fn decide_new_here(case: &ItemCase<'_>) -> ItemDecision {
 ///   first ([`find_decision_not_to_remove`]).
 ///
 /// No removal is planned for an item given without the directories above it in the cloud:
-/// one of them may be removed here too, and then the removal is that one's.
+/// one of them may be removed here too, and then the removal is that one's. Nor is one of an
+/// owner's item in no shared folder by the rows: it is not the account's to send unasked, and no
+/// shared folder says it. It waits for the listing that says where it is, or takes it.
 fn decide_removed_here(case: &ItemCase<'_>, cloud_content: ContentChange) -> ItemDecision {
     if let Some(directory) = case.cloud_directory_not_given {
         return ItemDecision::Wait(WaitReason::ItemNotGiven(directory));
+    }
+    if case.is_in_no_shared_folder {
+        return wait_for_listing(case);
     }
     match (case.item.kind, cloud_content, case.cloud_content_origin) {
         (ItemKind::File, ContentChange::Changed | ContentChange::NotKnownWithoutHash, CloudContentOrigin::Cloud) => match show_cloud_item(case) {

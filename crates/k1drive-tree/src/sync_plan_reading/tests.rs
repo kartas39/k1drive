@@ -2,13 +2,13 @@
 //! plan's own reading.
 
 use super::*;
-use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_gone, listed_shortcut, not_placed, other_reference, store_with_listed_root, write_listing_of_changes};
+use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_gone, listed_root, listed_shortcut, not_placed, other_reference, store_with_listed_root, write_listing_of_changes};
 use crate::item_store::tests::shown_items::{assert_rules_hold, bound, listed_content, show, show_listed_file};
 use crate::item_store::tests::shared_folder::SharedFolder;
 use crate::item_store::tests::{make_file, place};
-use crate::model::{ChangePageEnd, LocalVersionChange};
+use crate::model::{ChangePageEnd, CloudChange, LocalVersionChange};
 use crate::sync_plan::make_temporary_name;
-use crate::{ConfirmedItem, FactStanding, FolderStep, CloudStep, ItemVersions, ItemsNeverShown, ListingRoot, Refusal, RefusedVersion, RowStep, StepCommitOutcome, SyncStep, TreeStore};
+use crate::{ConfirmedItem, FactStanding, FolderStep, CloudStep, ItemVersions, ItemsNeverShown, ListingRoot, PlanFault, Refusal, RefusedVersion, RowStep, StepCommitOutcome, SyncStep, TreeStore, WaitReason};
 
 #[test]
 fn each_case_of_a_reading_is_enough_or_reads_more() {
@@ -317,4 +317,128 @@ fn a_file_made_in_the_old_directory_of_a_shortcuts_target_goes_to_the_shortcut()
     let in_inner = Some(place(inner, "new.txt"));
     assert_eq!((row.local.and_then(|local| local.place), row.synced_place), (in_inner.clone(), in_inner));
     assert_rules_hold(&mut shared.store);
+}
+
+/// The items the plan asks a full listing for.
+fn list_items_needing_a_full_listing(store: &mut TreeStore) -> Vec<LocalItemId> {
+    plan(store, &facts()).plan.faults.iter().filter_map(|fault| if let PlanFault::FullListingNeeded(item) = fault { Some(*item) } else { None }).collect()
+}
+
+/// A full listing of `root` that says `changes` in one page and ends.
+fn write_full_listing(store: &mut TreeStore, root: ListingRoot, changes: &[CloudChange]) {
+    let listing = store.item_store().begin_full_listing(root).unwrap();
+    let outcome = store.item_store().write_listed_changes(listing.id, changes, listing.began_at_count, &ChangePageEnd::UpToDate("full-link".into())).unwrap();
+    assert!(outcome.is_cursor_written(), "{outcome:?}");
+}
+
+/// A shared folder that shows the file `X`, moved by its owner into a directory `D` whose place no
+/// page has said yet: the listing that said so stopped before its next page. The row of `X`.
+fn shared_folder_listed_in_part() -> (SharedFolder, LocalItemId) {
+    let mut shared = SharedFolder::listed();
+    let file = shared.show_file("X", "T", "x.txt");
+    let listing = shared.store.item_store().begin_full_listing(ListingRoot::Shortcut(shared.shortcut)).unwrap();
+    let page = [in_other_drive(listed_file("X", "D", "x.txt", (3, "h-X"), "e-X2"))];
+    shared.store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &ChangePageEnd::NextPage("page-2".into())).unwrap();
+    (shared, file)
+}
+
+/// The account's full listing, as after a change cursor that expired, does not name a shortcut any
+/// more: what was in its folder goes with it, and no other full listing is asked for.
+#[test]
+fn a_shortcut_a_full_listing_does_not_name_goes_with_what_was_in_it() {
+    let mut shared = SharedFolder::listed();
+    let directory = shared.show_directory("D", "T", "d");
+    let file = shared.show_file("X", "D", "x.txt");
+    write_full_listing(&mut shared.store, ListingRoot::Drive, &[listed_root()]);
+    for item in [shared.shortcut, directory, file] {
+        assert_eq!(shared.row(item).cloud, None);
+    }
+    assert_eq!(list_items_needing_a_full_listing(&mut shared.store), []);
+    assert!(matches!(step_of(&plan(&mut shared.store, &facts()), file), Some(SyncStep::Folder(FolderStep::RemoveItem { .. }))));
+}
+
+/// While the listing of a shared folder stopped between two pages, what it wrote waits for it, also
+/// once it is asked again and no page of it came: no plan asks for a full listing, and one of the
+/// account's drive that ends meanwhile takes nothing of it.
+#[test]
+fn what_a_listing_of_a_shared_folder_wrote_in_part_waits_for_it() {
+    let (mut shared, file) = shared_folder_listed_in_part();
+    let waits = |shared: &mut SharedFolder| {
+        let reading = plan(&mut shared.store, &facts());
+        assert_eq!(reading.plan.faults, []);
+        assert!(reading.plan.waits.iter().any(|wait| wait.item == file && wait.reason == WaitReason::Listing), "{:?}", reading.plan.waits);
+    };
+    waits(&mut shared);
+    write_full_listing(&mut shared.store, ListingRoot::Drive, &[listed_root(), listed_shortcut("S", "R", "shared", "T")]);
+    assert!(shared.row(file).cloud.is_some());
+    waits(&mut shared);
+    let root = ListingRoot::Shortcut(shared.shortcut);
+    let listing = shared.store.item_store().begin_full_listing(root).unwrap();
+    waits(&mut shared);
+    let page = [in_other_drive(listed_file("X", "D", "x.txt", (3, "h-X"), "e-X2")), in_other_drive(listed_directory("D", "T", "d", "e-D"))];
+    shared.store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &ChangePageEnd::UpToDate("folder-link-2".into())).unwrap();
+    assert_eq!(list_items_needing_a_full_listing(&mut shared.store), []);
+    assert!(shared.row(file).cloud.is_some());
+}
+
+/// The shortcut goes while the listing of its folder stopped between two pages: what that wrote is
+/// in no shared folder, no listing names it again, and one full listing of the account's drive
+/// takes it. Another shortcut into the owner's drive whose listing only began keeps none of it.
+#[test]
+fn what_a_listing_wrote_in_part_goes_after_its_shortcut_with_one_full_listing() {
+    let (mut shared, file) = shared_folder_listed_in_part();
+    write_listing_of_changes(&mut shared.store, &[listed_shortcut("S2", "R", "other", "T2")]);
+    write_listing_of_changes(&mut shared.store, &[listed_gone("S")]);
+    assert_eq!(list_items_needing_a_full_listing(&mut shared.store), [file]);
+
+    let other = bound(&mut shared.store, "S2").local_item_id;
+    shared.store.item_store().begin_full_listing(ListingRoot::Shortcut(other)).unwrap();
+    write_full_listing(&mut shared.store, ListingRoot::Drive, &[listed_root(), listed_shortcut("S2", "R", "other", "T2")]);
+    assert_eq!(shared.row(file).cloud, None);
+    assert_eq!(list_items_needing_a_full_listing(&mut shared.store), []);
+}
+
+/// The owner removes the directory while the listing is stopped, and the listing begins anew: its
+/// end takes what the first one wrote in that directory, whether the folder showed the directory
+/// before or not, and no full listing is asked for.
+#[test]
+fn what_a_listing_wrote_in_part_goes_at_the_end_of_the_one_begun_anew() {
+    for was_directory_shown in [false, true] {
+        let (mut shared, file) = if was_directory_shown {
+            let mut shared = SharedFolder::listed();
+            shared.show_directory("D", "T", "d");
+            let file = shared.show_file("X", "T", "x.txt");
+            shared.list(&[listed_gone("D")]);
+            let root = ListingRoot::Shortcut(shared.shortcut);
+            let listing = shared.store.item_store().begin_full_listing(root).unwrap();
+            let page = [in_other_drive(listed_file("X", "D", "x.txt", (3, "h-X"), "e-X2"))];
+            shared.store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &ChangePageEnd::NextPage("page-2".into())).unwrap();
+            (shared, file)
+        } else {
+            shared_folder_listed_in_part()
+        };
+        let root = ListingRoot::Shortcut(shared.shortcut);
+        write_full_listing(&mut shared.store, root, &[]);
+        assert_eq!(shared.row(file).cloud, None, "the directory shown before: {was_directory_shown}");
+        assert_eq!(list_items_needing_a_full_listing(&mut shared.store), [], "the directory shown before: {was_directory_shown}");
+    }
+}
+
+/// What a listing wrote in part is the owner's also while no row leads from it to its shortcut: a
+/// program removes the file here, and nothing is sent to the owner's drive, nobody having been
+/// asked. The listing that goes on says whose folder it is in, and the removal waits for the
+/// answer there; once its shortcut is gone, the full listing that is asked for ends it.
+#[test]
+fn a_removal_of_what_a_listing_wrote_in_part_is_not_sent() {
+    let (mut shared, file) = shared_folder_listed_in_part();
+    shared.remove(file);
+    let reading = plan(&mut shared.store, &facts());
+    assert_eq!((reading.plan.steps, reading.plan.faults), (vec![], vec![]));
+
+    write_listing_of_changes(&mut shared.store, &[listed_gone("S")]);
+    let reading = plan(&mut shared.store, &facts());
+    assert_eq!(step_of(&reading, file), None);
+    assert_eq!(reading.plan.faults, [PlanFault::FullListingNeeded(file)]);
+    write_full_listing(&mut shared.store, ListingRoot::Drive, &[listed_root()]);
+    assert!(matches!(step_of(&plan(&mut shared.store, &facts()), file), Some(SyncStep::Row(RowStep::AgreeOnRemoval { .. }))));
 }

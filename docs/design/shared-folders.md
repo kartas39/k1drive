@@ -464,12 +464,17 @@ zero, so the measurement cannot rule the dropped zero out.
   is not written (§3.3); what a page names before its directory is written, as its directory is in
   no other shortcut as far as the rows say;
 - an entry of another drive than the target's is refused, that item alone;
-- an item whose directory the listing never names is not in the shared folder: a full listing's end
-  takes it as gone, as what it did not see (§1.8, item 2, says whether a delta names it gone);
 - the end of a shortcut's full listing takes as gone only what it did not see below that shortcut;
-  the account's full listing takes only what it did not see of the account's drive. Each other
-  rule of a listing's end (the rows of a confirmed removal, the names found taken) is bounded the
-  same way.
+  the account's full listing takes what it did not see of the account's drive. Each other rule of a
+  listing's end (the rows of a confirmed removal, the names found taken) is bounded the same way;
+- **an item of an owner's drive in no shared folder**, as no row leads from it up to a shortcut, is
+  no listing's to see: its shortcut is gone, or the listing never named its directory. The end of a
+  full listing takes it as gone: the account's in every owner's drive, a shortcut's in the one it
+  lists. Not in a drive that a shortcut's listing stopped in between two pages: what that wrote of
+  an item whose directory a later page names looks the same. While a listing into its drive is under
+  way such an item waits for it (`WaitReason::Listing`), as no listing's half is acted on; with none,
+  the plan asks for one full listing of the account's drive (`PlanFault::FullListingNeeded`), which
+  takes it. A removal made here of such an item is not sent either: nobody was asked (§3.11).
 
 **When it runs.** The poller runs the account's cycle as now, and after it each shortcut whose
 listing is due, one cycle at a time: every 5 minutes, and at once at the folder's start, on
@@ -480,14 +485,15 @@ answer is the version confirmed, as in the account's drive. A shortcut gets no p
 item 8). Its first listing is a full one.
 
 **A listing that stopped between two pages ends first.** While the store keeps the next page of a
-shortcut's listing, because its cycle failed or the daemon stopped there, no other shortcut into
-the same drive is listed: the others wait for its next cycle, on the retry schedule, and go right
-after it (`listing_poller/shortcut_timers.rs`). Pages name items in any order, so a part of a
-listing may have written an item whose directory no page has placed yet, and the listing that goes
-on does not name it again. Another shortcut's listing could not tell whose that item is; that the
-item left its own folder would take the row for good. So no listing reads a half of another's. The
-next page of a full listing refused for certain, as of a folder no longer shared, is given up and
-the folder listed anew, so it holds the others back no longer.
+shortcut's listing, because its cycle failed or the daemon stopped there, no other shortcut into the
+same drive is listed: the others wait for its next cycle, on the retry schedule, and go right after
+it (`listing_poller/shortcut_timers.rs`). It is tried again by the clock even when its drive lists
+no folder's changes, as nothing else would wake the others. Pages name items in any order, so a part
+of a listing may have written an item whose directory no page has placed yet, and the listing that
+goes on does not name it again. Another shortcut's listing could not tell whose that item is; that
+the item left its own folder would take the row for good. So no listing reads a half of another's.
+The next page of a shortcut's full listing refused for certain, as of a folder no longer shared, is
+given up and the folder listed anew, so it holds the others back no longer.
 
 **Rows that cannot be read** are read again on the retry schedule, as a cycle that failed is run
 again; what was due then, a refresh too, is due still.
@@ -588,10 +594,11 @@ All as in the account's own files, by the item's drive:
 A shared folder takes the owner's space [R8]. The window's quota bar and `Account.Quota*` stay the
 account's own drive. The owner's full drive holds only that file (§3.5).
 
-So the window's Space page has no shared folder in its rings by the size in the cloud, which are what
-the account's quota is used by, and has it in those by the size on this device, with what is
+So the window's Space page has no shared folder in its rings by the size in the cloud, which are
+what the account's quota is used by, and has it in those by the size on this device, with what is
 downloaded. The store leaves what is at a shortcut or below it out of the sums in the cloud
-(`item_store/directory_usages`, `find_shared`); `desktop.md` §4 says what the page shows.
+(`item_store/directory_usages`, `find_directories_in_shared_folders`); `desktop.md` §4 says what the
+page shows.
 
 ### 3.9 When a share ends
 
@@ -781,19 +788,21 @@ schema 36, which no release has.
 - **`k1drive-onedrive`, wiremock**: a `remoteItem` folder is a directory with its target; one of a
   file is skipped `shared`; `read_folder_changes` is the
   folder's delta; `read_access` from each `permissions` answer; a write's `403` is `Forbidden`.
-- **`k1drive-tree`**: a shortcut's pages land below its row; the target's own entry writes no
-  place, its removal clears what is below; an entry of another drive is refused; each full
-  listing's end takes only its own root's unseen rows; a shortcut inside a shared folder shows
-  once, and one that comes to a folder listed already takes it over; no removal of a directory that
-  holds that folder is asked about or sent, whether the plan made the step before the shortcut came
-  or after; the folder comes back when its shortcut goes, though the outer folder's listings are of
-  changes; a shortcut in a shared folder to a folder of the account's own drive is not shown, and
-  that folder stays through the listings of both; children named before their directory are written
-  beside another shortcut; a shortcut's target goes with its binding; a directory made here steps
-  aside for a shortcut of its name, and is one with an ordinary directory; a notebook's removal is asked
-  about and its sections are not; the migration 35 → 36; the plan sends into a
-  shortcut's target, holds what is below a held shortcut, and faults on a move across drives; the
-  removal of a shortcut's row (§9, question 2).
+- **`k1drive-tree`**: a shortcut's pages land below its row; the target's own entry writes no place,
+  its removal clears what is below; an entry of another drive is refused; each full listing's end
+  takes only its own root's unseen rows; a shortcut inside a shared folder shows once, and one that
+  comes to a folder listed already takes it over; no removal of a directory that holds that folder
+  is asked about or sent, whether the plan made the step before the shortcut came or after; the
+  folder comes back when its shortcut goes, though the outer folder's listings are of changes; what
+  a listing that stopped between two pages wrote in a directory not placed yet waits for it, no
+  removal of it is sent, and it goes after its shortcut with one full listing; a shortcut in a
+  shared folder to a folder of the account's own drive is not shown, and that folder stays through
+  the listings of both; children named before their directory are written beside another shortcut; a
+  shortcut's target goes with its binding; a directory made here steps aside for a shortcut of its
+  name, and is one with an ordinary directory; a notebook's removal is asked about and its sections
+  are not; the migration 35 → 36; the plan sends into a shortcut's target, holds what is below a
+  held shortcut, and faults on a move across drives; the removal of a shortcut's row (§9, question
+  2).
 - **`k1drived`**: a shortcut opens its target's drive before any row of it; each decision of §3.2
   per case; a `403` per consent (`not-granted`, `Unreachable`); the
   listing cycle of a shortcut against the fake OneDrive, also with a shortcut to the account's own

@@ -195,3 +195,23 @@ fn the_removal_of_a_shortcut_removes_it_alone_and_what_was_removed_below_waits_f
     let held = held(given, ShortcutHold::ReadOnly);
     assert_eq!(answer(&held, 2), cloud_step(CloudStep::SendShortcutRemoval { item: versions(&held, 2) }));
 }
+
+/// An item of the owner's drive that no row leads from up to a shortcut: while a shortcut's listing
+/// into that drive is under way it waits, then it asks for a full listing, which takes it. The
+/// removal of one the user removed here is sent to nobody meanwhile, confirmed or not.
+#[test]
+fn an_owners_item_in_no_shared_folder_waits_for_a_listing_into_its_drive() {
+    let new = || of_owner(listed(3, ItemKind::File, id(9), "new.txt"));
+    let removed = || removed_here(of_owner(synced_file(4, id(9), "removed.txt")));
+    let mut given = input(vec![shortcut(), blank(9, ItemKind::Directory), new(), removed()]);
+    given.confirmed_removals.insert(id(4));
+    given.folder_visibility.insert(id(3), FolderVisibility::NotKnownYet);
+    for number in [3, 4] {
+        assert_eq!(answer(&given, number), Answer::OtherFault(PlanFault::FullListingNeeded(id(number))), "{number}");
+    }
+    given.listings_under_way.insert(ListingRoot::Shortcut(id(2)));
+    given.owner_drives_under_listing.insert(owners("T").drive_id);
+    for number in [3, 4] {
+        assert_eq!(answer(&given, number), Answer::Wait(WaitReason::Listing), "{number}");
+    }
+}

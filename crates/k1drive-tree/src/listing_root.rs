@@ -11,8 +11,9 @@
 //! what is in it; the shortcut's own row is in the root of its own directory, as its place
 //! and name are of the account's drive. A walk that meets a row with no directory on either
 //! side, a directory a listing named before its own entry came, ends in the drive's root: no
-//! shortcut's listing lists what it cannot reach from its target, and the drive's full
-//! listing takes what it did not see.
+//! shortcut's listing lists what it cannot reach from its target. An item of an owner's drive
+//! that ends there is in no shared folder: the plan has it wait or asks for a full listing
+//! (`sync_plan::is_in_no_shared_folder`), whose end takes it.
 //!
 //! **Tested without the rest:**
 // test: an_item_is_in_the_root_of_its_directory_and_a_shortcut_is_the_root_of_what_is_in_it

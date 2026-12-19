@@ -170,7 +170,8 @@ Cycles never overlap. A cycle is cancelled only between requests.
 its target, in the owner's drive (`CloudDrive::read_folder_changes`), into the rows below the
 shortcut's row, with a listing under way and a change cursor of its own (`shortcut_listings`). Each
 listing's end, and a full listing's sweep, take only what is of their own root: the account's
-listing the items of the account's drive, a shortcut's what is below its row
+listing the items of the account's drive, a shortcut's what is below its row; what is in an owner's
+drive below no shortcut goes at the end of a full listing
 ([shared-folders.md](shared-folders.md) §3.4).
 
 ### 5.2 The poller and the notification socket

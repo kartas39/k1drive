@@ -33,14 +33,14 @@
 //! before another, the other waits for its item, and the plan made after the step sees it
 //! done. One step per item.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use k1drive_cloud::NameRule;
 use k1drive_fs::directory_entry_name::check_directory_entry_name;
 use k1drive_reason::Reason;
 
 use crate::listing_root::{find_listing_root, ListingRoot};
-use crate::model::{FolderVisibility, Item, ItemKind, ItemPlace, LocalItemId};
+use crate::model::{DriveId, FolderVisibility, Item, ItemKind, ItemPlace, LocalItemId};
 use crate::{OwnUploadContent, TemporaryName};
 
 /// The name of a conflict copy.
@@ -210,6 +210,14 @@ pub struct SyncPlanInput {
     /// item waits for the listing of its own root alone ([`crate::listing_root`]), so that
     /// a shortcut's listing that does not end holds nothing of the drive's.
     pub listings_under_way: BTreeSet<ListingRoot>,
+    /// The account's own drive; `None` while the store does not know it. An item of another is
+    /// its owner's.
+    pub own_drive: Option<DriveId>,
+    /// The owners' drives a shortcut's listing is being written of
+    /// ([`ItemReader::list_owner_drives_under_listing`](crate::ItemReader::list_owner_drives_under_listing)):
+    /// what an item of one that is in no shared folder by the rows waits for, as a page to come
+    /// may say where its directory is.
+    pub owner_drives_under_listing: HashSet<DriveId>,
     /// How the cloud tells names of one directory apart: what the plan folds every name by
     /// ([`FoldedName`](crate::FoldedName)), the store's rule.
     pub name_rule: NameRule,
@@ -555,14 +563,36 @@ fn is_left_by_start_up_check(input: &SyncPlanInput, items: &PlanItems<'_>, item:
             }))
 }
 
-/// The root `item` is listed by, as far as the plan needs it: the drive's for an item that was
-/// not removed here while no listing is under way and no shared folder is held, which is all the
-/// plan asks a root for.
+/// The root `item` is listed by, as far as the plan needs it: the drive's for an item of the
+/// account's own drive that was not removed here while no listing is under way and no shared
+/// folder is held, which is all the plan asks a root for.
 fn find_root_of_item(input: &SyncPlanInput, items: &PlanItems<'_>, item: &Item) -> ListingRoot {
-    if input.listings_under_way.is_empty() && input.shortcut_holds.is_empty() && !is_removed_here(item) {
+    if input.listings_under_way.is_empty() && input.shortcut_holds.is_empty() && !is_removed_here(item) && !is_in_owners_drive(input, item) {
         return ListingRoot::Drive;
     }
     find_listing_root(item, |id| items.find(id))
+}
+
+/// Whether the item of the cloud that `item` is bound to is in another drive than the account's.
+fn is_in_owners_drive(input: &SyncPlanInput, item: &Item) -> bool {
+    match (&input.own_drive, &item.cloud_item) {
+        (Some(own_drive), Some(binding)) => binding.drive_id != *own_drive,
+        (None, _) | (_, None) => false,
+    }
+}
+
+/// Whether the cloud has `item`, listed by `root`, in an owner's drive and in no shared folder, as
+/// far as the rows say: a listing that stopped between two pages named it before its directory, or
+/// its shortcut is gone (`docs/design/shared-folders.md` §3.4).
+fn is_in_no_shared_folder(input: &SyncPlanInput, item: &Item, root: ListingRoot) -> bool {
+    root == ListingRoot::Drive && item.cloud.is_some() && is_in_owners_drive(input, item)
+}
+
+/// Whether a listing that may yet say otherwise of `item`, listed by `root`, is being written: its
+/// root's, and for one in no shared folder that of any shortcut into its drive.
+fn is_listing_under_way(input: &SyncPlanInput, item: &Item, root: ListingRoot) -> bool {
+    let is_owners_drive_listed = || item.cloud_item.as_ref().is_some_and(|binding| input.owner_drives_under_listing.contains(&binding.drive_id));
+    input.listings_under_way.contains(&root) || is_in_no_shared_folder(input, item, root) && is_owners_drive_listed()
 }
 
 /// What holds back what is sent of an item listed by `root`: its shared folder's hold.
@@ -614,7 +644,8 @@ fn describe_item<'a>(input: &SyncPlanInput, items: &PlanItems<'_>, item: &'a Ite
     ItemCase {
         item,
         folder_visibility,
-        is_listing_under_way: input.listings_under_way.contains(&root),
+        is_listing_under_way: is_listing_under_way(input, item, root),
+        is_in_no_shared_folder: is_in_no_shared_folder(input, item, root),
         name_rule: input.name_rule,
         has_running_step: input.items_with_running_step.contains(&id),
         is_open_for_writing: input.items_open_for_writing.contains(&id),

@@ -81,6 +81,9 @@
 //!   it, and leaves what the rows say is below it with its cloud version until that row
 //!   was read: gone, and its removal takes what is below; or somewhere, and the listing's
 //!   end then takes what it did not see below it.
+//! - *An item of an owner's drive below no shortcut* is no listing's to see: the end of a full
+//!   listing takes it, unless another shortcut's listing stopped in that drive between two
+//!   pages (`take_what_is_in_no_shared_folder`).
 //!
 //! **A listing, from its beginning to its end** is the store's to keep
 //! (`listing_under_way`): a full listing (the first one, and after the cloud asks to start
@@ -111,7 +114,7 @@ use rusqlite::Transaction;
 use super::bindings::{bind_root, make_cloud_item};
 use super::item_pins::forget_pin_of_binding;
 use super::item_row::{
-    clear_cloud_version, clear_cloud_versions_below, clear_cloud_versions_unseen, delete_rows_of_binding_alone, find_bound_item, find_item, find_listing_root, find_listing_root_within, is_parent_here_or_agreed, list_children_in_cloud, list_left_below_in_cloud, list_shortcuts, move_children_in_cloud,
+    clear_cloud_version, clear_cloud_versions_below, clear_cloud_versions_in_no_shared_folder, clear_cloud_versions_unseen, delete_rows_of_binding_alone, find_bound_item, find_item, find_listing_root, find_listing_root_within, is_parent_here_or_agreed, list_children_in_cloud, list_left_below_in_cloud, list_owner_drives, list_shortcuts, move_children_in_cloud,
     set_cloud_item_tag, set_cloud_version, set_placement, shown_cloud_version, CloudVersionFacts,
 };
 use crate::listing_root::{ListingRoot, Shortcut};
@@ -137,7 +140,7 @@ pub use listed_change::{ListedChangeOutcome, ListedChangeRefusal};
 use listed_change::{decide_listed_item, decide_listed_removal, decide_listed_root, fit_to_kind_of_row, is_listed_parent_outdated, ListedItem};
 pub use listing_under_way::{ListingId, ListingKind, ListingUnderWay};
 pub(crate) use listing_under_way::find_change_cursor;
-pub(super) use listing_under_way::list_roots_under_way;
+pub(super) use listing_under_way::{list_roots_under_way, list_shortcuts_listed_in_part};
 use listing_under_way::{decide_page_end, LeftToReadAgain, PageEnd, PageProgress};
 
 impl ItemStore<'_> {
@@ -480,6 +483,9 @@ pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, cha
     if let (PageEnd::FullListingSweeps, Some(full_listing)) = (end, full_listing) {
         outdated_items.extend(clear_cloud_versions_unseen(tx, listing.root, &own_drive, full_listing, listing.began_at_count)?);
         end = decide_page_end(listing.kind, page_end, PageProgress::ChangesAndSweep, left(&outdated_items));
+        if end == PageEnd::ListingEnds {
+            take_what_is_in_no_shared_folder(tx, &page_root, &own_drive, listing.root)?;
+        }
     }
     // What the page and the sweep wrote that the cloud does not have is under no temporary
     // name any more.
@@ -500,6 +506,25 @@ pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, cha
     // Each change of an item has the outcome of the last one of it.
     let changes = changes.iter().enumerate().map(|(at, change)| outcomes[last_change_of.get(change.item_id().as_str()).copied().unwrap_or(at)]).collect();
     Ok(ListedPageOutcome { changes, outdated_items })
+}
+
+/// A full listing of `root`, whose page root is `page_root`, ends: what the rows say the cloud has
+/// in an owner's drive below no shortcut has no cloud version from now on. No listing names it
+/// again: its shortcut is gone, or the directory it is in was never placed. A shortcut's listing
+/// takes it in the drive it lists, the account's in every owner's. A drive that another shortcut's
+/// listing stopped in between two pages is left: what that wrote of an item whose directory a later
+/// page says the place of looks the same (`docs/design/shared-folders.md` §3.4).
+fn take_what_is_in_no_shared_folder(tx: &Transaction<'_>, page_root: &PageRoot, own_drive: &DriveId, root: ListingRoot) -> Result<(), TreeError> {
+    let drives = match root {
+        ListingRoot::Drive => list_owner_drives(tx, own_drive)?,
+        ListingRoot::Shortcut(_) => vec![page_root.drive_id.clone()],
+    };
+    let listed_in_part: HashSet<LocalItemId> = list_shortcuts_listed_in_part(tx)?.into_iter().filter(|shortcut| ListingRoot::Shortcut(*shortcut) != root).collect();
+    let drives_listed_in_part: HashSet<DriveId> = list_shortcuts(tx)?.into_iter().filter(|shortcut| listed_in_part.contains(&shortcut.shortcut)).map(|shortcut| shortcut.target.drive_id).collect();
+    for drive in drives.iter().filter(|drive| !drives_listed_in_part.contains(drive)) {
+        clear_cloud_versions_in_no_shared_folder(tx, drive)?;
+    }
+    Ok(())
 }
 
 /// Whether `listed`, said by the listing of `root`, a shortcut's, in the directory whose row is

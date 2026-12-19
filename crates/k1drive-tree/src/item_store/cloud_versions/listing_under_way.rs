@@ -26,6 +26,7 @@ use crate::item_store::item_row::find_item;
 use crate::item_store::shortcut_listings::{self, find_with, list_of_key};
 use crate::item_store::{refuse, ItemStore};
 use crate::listing_root::ListingRoot;
+use crate::model::LocalItemId;
 use crate::{meta, TreeError};
 
 impl ItemStore<'_> {
@@ -69,6 +70,12 @@ pub(in crate::item_store) fn list_roots_under_way(conn: &Connection) -> Result<V
         roots.insert(0, ListingRoot::Drive);
     }
     Ok(roots)
+}
+
+/// The shortcuts whose listing stopped between two pages: those that keep the cursor of its next
+/// page. One query.
+pub(in crate::item_store) fn list_shortcuts_listed_in_part(conn: &Connection) -> Result<Vec<LocalItemId>, TreeError> {
+    Ok(list_of_key(conn, meta::LISTING_NEXT_PAGE)?.into_iter().map(|(shortcut, _)| shortcut).collect())
 }
 
 /// The change cursor of `root`'s listing, where its next listing of changes is asked from.

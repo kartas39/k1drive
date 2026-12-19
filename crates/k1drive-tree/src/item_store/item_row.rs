@@ -688,7 +688,7 @@ pub(super) fn list_left_by_shortcuts(conn: &Connection) -> Result<Vec<LocalItemI
             AND NOT EXISTS (SELECT 1 FROM items shortcut INDEXED BY items_shortcut WHERE shortcut.target_drive_id = items.cloud_drive_id AND shortcut.target_item_id = items.cloud_item_id)
          ORDER BY local_item_id"
     );
-    list_local_item_ids(conn, &sql, [shown_at_shortcut()])
+    list_local_item_ids(conn, &sql, [encode_shown_at_shortcut()])
 }
 
 /// The folders shown at a shortcut of their own ([`Item::is_shown_at_shortcut`]), and every
@@ -700,11 +700,11 @@ pub(super) fn list_holding_shown_at_shortcut(conn: &Connection) -> Result<HashSe
             UNION SELECT items.cloud_parent_id FROM above JOIN items ON items.local_item_id = above.id WHERE items.cloud_parent_id IS NOT NULL
         ) SELECT id FROM above"
     );
-    Ok(list_local_item_ids(conn, &sql, [shown_at_shortcut()])?.into_iter().collect())
+    Ok(list_local_item_ids(conn, &sql, [encode_shown_at_shortcut()])?.into_iter().collect())
 }
 
 /// The placement of a folder shown at a shortcut of its own, as a row keeps it.
-fn shown_at_shortcut() -> String {
+fn encode_shown_at_shortcut() -> String {
     encode_placement(Placement::Skipped(SkipReason::ShownAtShortcut))
 }
 
@@ -760,14 +760,42 @@ const BELOW_SHORTCUT: &str = "WITH RECURSIVE below(id) AS (
              WHERE parent.target_item_id IS NULL)
      SELECT id FROM below";
 
+/// SQL for "what the rows say the cloud has below any shortcut's row": all that is in a shared
+/// folder.
+const BELOW_ANY_SHORTCUT: &str = "WITH RECURSIVE below(id) AS (
+         SELECT child.local_item_id FROM items shortcut INDEXED BY items_shortcut JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = shortcut.local_item_id
+             WHERE shortcut.target_item_id IS NOT NULL
+         UNION
+         SELECT child.local_item_id FROM below JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = below.id)
+     SELECT id FROM below";
+
+/// The drives of the rows' bindings other than the account's, `own_drive`: the owners'. By the
+/// index of the bindings, on both sides of the account's, whose rows are not read.
+pub(super) fn list_owner_drives(conn: &Connection, own_drive: &DriveId) -> Result<Vec<DriveId>, TreeError> {
+    let of_drives = |side: &str| format!("SELECT cloud_drive_id FROM items INDEXED BY items_cloud_item WHERE cloud_item_id IS NOT NULL AND cloud_drive_id {side} ?1");
+    let mut statement = conn.prepare_cached(&format!("{} UNION {}", of_drives("<"), of_drives(">")))?;
+    let drives = statement.query_map([own_drive.as_str()], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+    Ok(drives.into_iter().filter_map(DriveId::new).collect())
+}
+
+/// What the rows say the cloud has in the owner's drive `drive` below no shortcut has no cloud
+/// version from now on.
+pub(super) fn clear_cloud_versions_in_no_shared_folder(conn: &Connection, drive: &DriveId) -> Result<(), TreeError> {
+    let in_none = format!("WHERE cloud_item_id IS NOT NULL AND cloud_drive_id = ?1 AND cloud_parent_id IS NOT NULL AND local_item_id NOT IN ({BELOW_ANY_SHORTCUT})");
+    forget_pins_of_rows(conn, &format!("INDEXED BY items_cloud_item {in_none}"), [drive.as_str()])?;
+    conn.prepare_cached(&format!("{} {in_none}", clear_cloud_version_sql("INDEXED BY items_cloud_item")))?.execute([drive.as_str()])?;
+    Ok(())
+}
+
 /// What the cloud has, by the rows, of what the listing of `root` lists
 /// ([`crate::listing_root`]) that its full listing of the id `full_listing` did not list has no
 /// cloud version from now on, but the rows stamped after the count `left_after_count` and all
 /// the rows say is below one of those: they are left, and the item ids of the cloud of the
 /// stamped ones answered. Two statements whatever was not seen, by the index of the listing
 /// that saw a row. The drive's root takes the items of the account's own drive, `own_drive`,
-/// wherever the rows have them: an item of an owner's drive may have no row up to its shortcut
-/// yet. A shortcut's root takes what is below its row, as far as the rows of other shortcuts.
+/// wherever the rows have them; a shortcut's root what is below its row, as far as the rows of
+/// other shortcuts. An item of an owner's drive below no shortcut is not among either
+/// ([`clear_cloud_versions_in_no_shared_folder`]).
 pub(super) fn clear_cloud_versions_unseen(conn: &Connection, root: ListingRoot, own_drive: &DriveId, full_listing: u64, left_after_count: u64) -> Result<Vec<CloudItemId>, TreeError> {
     let (of_root, of_root_value): (_, rusqlite::types::Value) = match root {
         ListingRoot::Drive => ("cloud_drive_id = ?3".to_owned(), own_drive.as_str().to_owned().into()),

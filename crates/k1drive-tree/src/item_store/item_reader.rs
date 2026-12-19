@@ -47,6 +47,7 @@
 // test: an_item_not_shown_is_found_at_its_name_as_cloud_compares_names
 // test: the_shown_directories_are_read_the_root_first_bounded_and_past_rows_with_no_path
 // test: a_shortcut_shown_below_a_directory_is_found_at_any_depth
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
@@ -54,7 +55,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use super::item_row::{self, item_from, left_here, name_value, CONTENT_COLUMNS, ITEM_COLUMNS};
 use super::{find_folder_visibility, find_path, is_ignored, list_rows_up_in_cloud, refuse};
-use crate::model::{FolderVisibility, Item, ItemKind, LocalItemId, CloudItemId, CloudItemReference, Placement, SkipReason};
+use crate::model::{DriveId, FolderVisibility, Item, ItemKind, LocalItemId, CloudItemId, CloudItemReference, Placement, SkipReason};
 use crate::step_memory::find_mismatched_item;
 use crate::listing_root::{ListingRoot, Shortcut};
 use crate::sync_plan::leave_out_inside_of_files;
@@ -325,6 +326,19 @@ impl ItemReader<'_> {
         super::cloud_versions::list_roots_under_way(self.conn())
     }
 
+    /// The owners' drives a listing of a shortcut into which is under way: what an item of one
+    /// waits for while no row leads from it to its shortcut
+    /// (`SyncPlanInput::owner_drives_under_listing`).
+    pub fn list_owner_drives_under_listing(&self) -> Result<HashSet<DriveId>, TreeError> {
+        let under_way: HashSet<ListingRoot> = self.list_roots_under_way()?.into_iter().collect();
+        Ok(self.list_shortcuts()?.into_iter().filter(|shortcut| under_way.contains(&ListingRoot::Shortcut(shortcut.shortcut))).map(|shortcut| shortcut.target.drive_id).collect())
+    }
+
+    /// The account's own drive, as the store knows it.
+    pub fn find_own_drive(&self) -> Result<Option<DriveId>, TreeError> {
+        Ok(crate::meta::get(self.conn(), crate::meta::DRIVE_ID)?.and_then(DriveId::new))
+    }
+
     /// Every shortcut's row with its target: the listings of the shortcuts are of these.
     pub fn list_shortcuts(&self) -> Result<Vec<Shortcut>, TreeError> {
         item_row::list_shortcuts(self.conn())
@@ -351,13 +365,7 @@ impl ItemReader<'_> {
     /// The shortcuts whose listing stopped between two pages: those that keep the cursor of its
     /// next page. The poller lists no other shortcut into the same drive before it ended.
     pub fn list_shortcuts_listed_in_part(&self) -> Result<Vec<LocalItemId>, TreeError> {
-        let mut listed_in_part = Vec::new();
-        for shortcut in self.list_shortcuts()? {
-            if self.find_listing_under_way(ListingRoot::Shortcut(shortcut.shortcut))?.is_some_and(|listing| listing.next_page.is_some()) {
-                listed_in_part.push(shortcut.shortcut);
-            }
-        }
-        Ok(listed_in_part)
+        super::cloud_versions::list_shortcuts_listed_in_part(self.conn())
     }
 
     /// The root `item` is listed by (`crate::listing_root`): the drive's for an id with no row.

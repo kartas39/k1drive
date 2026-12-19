@@ -200,6 +200,8 @@ pub(crate) fn input(items: Vec<Item>) -> SyncPlanInput {
         pinned_items: BTreeSet::new(),
         destinations_of_running_steps: BTreeSet::new(),
         listings_under_way: BTreeSet::new(),
+        own_drive: DriveId::new("d1"),
+        owner_drives_under_listing: HashSet::new(),
         is_cloud_full: false,
         computer_name: "pc".to_owned(),
         places_taken_in_cloud: BTreeMap::new(),

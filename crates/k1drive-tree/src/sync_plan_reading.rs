@@ -24,6 +24,11 @@
 // test: the_holders_of_every_temporary_name_the_plan_tries_until_a_free_one_are_given
 // test: a_shortcut_whose_first_listing_has_not_ended_is_held_unless_the_caller_holds_it
 // test: the_removals_the_person_confirmed_are_given_to_the_plan
+// test: a_shortcut_a_full_listing_does_not_name_goes_with_what_was_in_it
+// test: what_a_listing_of_a_shared_folder_wrote_in_part_waits_for_it
+// test: what_a_listing_wrote_in_part_goes_after_its_shortcut_with_one_full_listing
+// test: what_a_listing_wrote_in_part_goes_at_the_end_of_the_one_begun_anew
+// test: a_removal_of_what_a_listing_wrote_in_part_is_not_sent
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -496,6 +501,8 @@ fn describe_folder(items: &ItemReader<'_>, facts: &CallerFacts) -> Result<SyncPl
         destinations_of_running_steps,
         pinned_items: BTreeSet::new(),
         listings_under_way: items.list_roots_under_way()?.into_iter().collect(),
+        own_drive: items.find_own_drive()?,
+        owner_drives_under_listing: items.list_owner_drives_under_listing()?,
         name_rule: items.name_rule()?,
         is_cloud_full: facts.is_cloud_full,
         computer_name: facts.computer_name.clone(),
