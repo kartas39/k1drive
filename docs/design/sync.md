@@ -181,7 +181,9 @@ channel (`listing/live.rs`; OneDrive's notification socket) is up. A drive that 
 cycle at once. No cycle runs while the account is paused or held back
 ([writes.md](writes.md) §6.3). The shortcuts are listed after the account's cycle, one at a time:
 every 5 minutes, at the start, on a refresh, and when the account's listing writes a shortcut's
-row; a shortcut has no push channel ([F313](../limitations/F313.md)).
+row; a shortcut has no push channel ([F313](../limitations/F313.md)). One that stopped between two
+pages is listed to its end before another into the same drive
+([shared-folders.md](shared-folders.md) §3.4).
 
 ### 5.3 The guard against an outdated listing
 

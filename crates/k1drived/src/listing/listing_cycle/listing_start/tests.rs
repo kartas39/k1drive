@@ -84,8 +84,9 @@ fn an_expired_feed_begins_a_full_listing() {
 
 #[test]
 fn a_refused_next_page_the_store_kept_begins_a_full_listing() {
-    assert_eq!(decide_page_refusal(&CloudError::NotFound, PageCursorOrigin::KeptNextPage, FullListingAllowance::Unused), AfterPageRefusal::BeginFullListing);
-    assert_eq!(decide_page_refusal(&failed(), PageCursorOrigin::KeptNextPage, FullListingAllowance::Unused), AfterPageRefusal::BeginFullListing);
+    for error in [CloudError::NotFound, CloudError::Forbidden, CloudError::Unsupported, failed()] {
+        assert_eq!(decide_page_refusal(&error, PageCursorOrigin::KeptNextPage, FullListingAllowance::Unused), AfterPageRefusal::BeginFullListing, "{error:?}");
+    }
 }
 
 #[test]

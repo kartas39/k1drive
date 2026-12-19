@@ -521,7 +521,8 @@ fn is_in_other_shortcut(tx: &Transaction<'_>, listed: &ListedItem, parent_row: O
 
 /// Whether the root a walk up the rows ended at, `found`, is a shortcut other than the one
 /// `listed_root` is. The account's drive is none: a walk ends there too from a directory that no
-/// listing has placed yet.
+/// listing has placed yet, which is then this listing's own, as one listing into a drive ends
+/// before another begins (`docs/design/shared-folders.md` §3.4).
 fn is_other_shortcut(found: ListingRoot, listed_root: ListingRoot) -> bool {
     matches!(found, ListingRoot::Shortcut(_)) && found != listed_root
 }

@@ -479,6 +479,16 @@ some changes inside [R4]), and when another shortcut into the same drive went or
 answer is the version confirmed, as in the account's drive. A shortcut gets no push channel (§1.8,
 item 8). Its first listing is a full one.
 
+**A listing that stopped between two pages ends first.** While the store keeps the next page of a
+shortcut's listing, because its cycle failed or the daemon stopped there, no other shortcut into
+the same drive is listed: the others wait for its next cycle, on the retry schedule, and go right
+after it (`listing_poller/shortcut_timers.rs`). Pages name items in any order, so a part of a
+listing may have written an item whose directory no page has placed yet, and the listing that goes
+on does not name it again. Another shortcut's listing could not tell whose that item is; that the
+item left its own folder would take the row for good. So no listing reads a half of another's. The
+next page of a full listing refused for certain, as of a folder no longer shared, is given up and
+the folder listed anew, so it holds the others back no longer.
+
 **What it costs.** One request per shortcut every 5 minutes while nothing changes, 12 an hour, and
 one read of its rights an hour (§3.6). 100 shortcuts cost 1,300 requests an hour; Microsoft allows
 1,000 shortcuts [R8]. A pause that grows while a shortcut does not change is the step after this,
@@ -784,7 +794,9 @@ schema 36, which no release has.
 - **`k1drived`**: a shortcut opens its target's drive before any row of it; each decision of §3.2
   per case; a `403` per consent (`not-granted`, `Unreachable`); the
   listing cycle of a shortcut against the fake OneDrive, also with a shortcut to the account's own
-  folder in it, and the poller bringing a folder back at once when its shortcut goes; the mount's
+  folder in it, and the poller bringing a folder back at once when its shortcut goes, and ending a
+  listing that failed between two pages before another into its drive, also when that folder is no
+  longer shared; the mount's
   `EXDEV` and `EROFS` in the fixture, and its `ENOTEMPTY` for a directory that holds a folder shown
   at its own shortcut; the removals that wait, counted beside what is blocked, right after a start,
   below a directory that waits for an item still shown and below one answered for; the bus,

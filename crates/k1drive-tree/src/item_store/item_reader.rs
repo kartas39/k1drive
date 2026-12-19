@@ -348,6 +348,18 @@ impl ItemReader<'_> {
         Ok(not_listed)
     }
 
+    /// The shortcuts whose listing stopped between two pages: those that keep the cursor of its
+    /// next page. The poller lists no other shortcut into the same drive before it ended.
+    pub fn list_shortcuts_listed_in_part(&self) -> Result<Vec<LocalItemId>, TreeError> {
+        let mut listed_in_part = Vec::new();
+        for shortcut in self.list_shortcuts()? {
+            if self.find_listing_under_way(ListingRoot::Shortcut(shortcut.shortcut))?.is_some_and(|listing| listing.next_page.is_some()) {
+                listed_in_part.push(shortcut.shortcut);
+            }
+        }
+        Ok(listed_in_part)
+    }
+
     /// The root `item` is listed by (`crate::listing_root`): the drive's for an id with no row.
     pub fn find_listing_root(&self, item: LocalItemId) -> Result<ListingRoot, TreeError> {
         item_row::find_listing_root(self.conn(), item)

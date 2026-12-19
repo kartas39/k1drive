@@ -108,17 +108,18 @@ pub(crate) enum AfterPageRefusal {
 
 /// What `error` leads to. Pure: an expired feed (`ChangeFeedExpired`) begins a full
 /// listing, whatever cursor it answers; so does the next page's cursor the store kept of a
-/// stopped full listing that the cloud refuses for certain (`NotFound`, `Failed`). A change
-/// cursor refused otherwise fails the cycle: the cursor is kept, and a whole drive is not
-/// listed again for one refused request. A cursor this cycle was given and anything else
-/// fail the cycle too. And a full listing is begun for a refused cursor once in a cycle
+/// stopped full listing that the cloud refuses for certain (`NotFound`, `Forbidden`,
+/// `Unsupported`, `Failed`): no page is kept then, and a folder no longer shared holds back no
+/// other listing into its drive (`listing_poller::shortcut_timers`). A change cursor refused
+/// otherwise fails the cycle: the cursor is kept, and a whole drive is not listed again for
+/// one refused request. A cursor this cycle was given and anything else fail the cycle too. And a full listing is begun for a refused cursor once in a cycle
 /// (`allowance`): a second refusal fails the cycle, and the next cycle decides anew
 /// ([`decide_listing_start`]).
 pub(crate) fn decide_page_refusal(error: &CloudError, origin: PageCursorOrigin, allowance: FullListingAllowance) -> AfterPageRefusal {
     match (allowance, error, origin) {
         (FullListingAllowance::Used, _, _) => AfterPageRefusal::FailCycle,
         (FullListingAllowance::Unused, CloudError::ChangeFeedExpired, _) => AfterPageRefusal::BeginFullListing,
-        (FullListingAllowance::Unused, CloudError::NotFound | CloudError::Failed(_), PageCursorOrigin::KeptNextPage) => AfterPageRefusal::BeginFullListing,
+        (FullListingAllowance::Unused, CloudError::NotFound | CloudError::Forbidden | CloudError::Unsupported | CloudError::Failed(_), PageCursorOrigin::KeptNextPage) => AfterPageRefusal::BeginFullListing,
         (FullListingAllowance::Unused, _, _) => AfterPageRefusal::FailCycle,
     }
 }

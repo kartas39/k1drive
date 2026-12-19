@@ -100,3 +100,28 @@ fn a_shortcut_that_goes_makes_the_others_into_its_drive_due() {
     assert_eq!(follow(&mut timers, &[shortcut(1, "T1"), shortcut(2, "T9"), elsewhere.clone()]), [1, 2], "the second points elsewhere");
     assert_eq!(follow(&mut timers, &[shortcut(1, "T1"), shortcut(2, "T9"), elsewhere]), Vec::<i64>::new());
 }
+
+/// While a shortcut is listed in part, the others into its drive are not listed, however long they
+/// are due, and the poller is not woken for them; they go right after it. One into another drive
+/// goes as ever.
+#[test]
+fn a_shortcut_listed_in_part_holds_back_the_others_into_its_drive_until_it_ended() {
+    let (now, after) = (Instant::now(), |seconds| Duration::from_secs(seconds));
+    let elsewhere = Shortcut { shortcut: LocalItemId::new(4), target: CloudItemReference { drive_id: DriveId::new("d3").expect("a drive id"), item_id: CloudItemId::new("T4") } };
+    let mut timers = ShortcutTimers::default();
+    timers.follow(&[shortcut(1, "T1"), shortcut(2, "T2"), shortcut(3, "T3"), elsewhere], false, &HashSet::new(), now);
+    timers.note_end(LocalItemId::new(2), ShortcutCycleEnd::Failed { failures_before: 0 }, &schedule(), now);
+    timers.follow_listed_in_part(&[LocalItemId::new(2)]);
+    assert_eq!(ids(timers.list_due(now)), [4]);
+    timers.note_end(LocalItemId::new(4), ShortcutCycleEnd::Ended, &schedule(), now);
+    assert_eq!(timers.find_next_due(), Some(now + after(5)), "when the one listed in part is tried again");
+    assert_eq!(ids(timers.list_due(now + after(5))), [2]);
+
+    timers.note_end(LocalItemId::new(2), ShortcutCycleEnd::Ended, &schedule(), now + after(5));
+    timers.follow_listed_in_part(&[]);
+    assert_eq!(ids(timers.list_due(now + after(5))), [1, 3]);
+
+    // Never is each held back by another.
+    timers.follow_listed_in_part(&[LocalItemId::new(1), LocalItemId::new(3)]);
+    assert_eq!(ids(timers.list_due(now + after(5))), [1]);
+}

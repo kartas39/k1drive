@@ -7,15 +7,22 @@
 //! [`decide_shortcut_wait`](crate::listing::listing_poller::poll_wait::decide_shortcut_wait) after each
 //! cycle.
 //!
-//! **State owned:** per shortcut's row, its target, when its next cycle is due and its failures
-//! in a row: the poller's task's alone, in memory. A shortcut the rows do not have any more is
-//! forgotten at the next look.
+//! **One listing into a drive ends before another begins.** A listing that stopped between two
+//! pages has written a part: an item under a directory that no page has placed yet is in no
+//! shared folder as far as the rows say, and no later page names it again. So while a shortcut is
+//! listed in part, the other shortcuts into the same drive wait, however long they are due, and
+//! go right after it.
+//!
+//! **State owned:** per shortcut's row, its target, when its next cycle is due, its failures in a
+//! row and whether it is listed in part, as the store said last: the poller's task's alone, in
+//! memory. A shortcut the rows do not have any more is forgotten at the next look.
 //!
 //! **Tested without the rest:**
 // test: a_new_shortcut_is_due_at_once_and_then_after_its_wait
 // test: a_refresh_and_a_pointer_written_make_a_shortcut_due_and_a_changed_target_starts_anew
 // test: a_shortcut_the_rows_do_not_have_is_forgotten_and_failures_count_up_to_an_end
 // test: a_shortcut_that_goes_makes_the_others_into_its_drive_due
+// test: a_shortcut_listed_in_part_holds_back_the_others_into_its_drive_until_it_ended
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -32,6 +39,15 @@ struct Timer {
     /// `None`: not by the clock.
     due: Option<Instant>,
     failures: usize,
+    /// Its listing stopped between two pages.
+    is_listed_in_part: bool,
+}
+
+impl Timer {
+    /// Of a shortcut to `target` the timers did not have.
+    fn due_at(target: CloudItemReference, now: Instant) -> Self {
+        Timer { target, due: Some(now), failures: 0, is_listed_in_part: false }
+    }
 }
 
 /// The timers of a folder's shortcuts.
@@ -50,9 +66,9 @@ impl ShortcutTimers {
         let left_drives: HashSet<DriveId> = self.timers.iter().filter(|(shortcut, timer)| kept.get(shortcut) != Some(&&timer.target)).map(|(_, timer)| timer.target.drive_id.clone()).collect();
         self.timers.retain(|shortcut, _| kept.contains_key(shortcut));
         for shortcut in shortcuts {
-            let timer = self.timers.entry(shortcut.shortcut).or_insert_with(|| Timer { target: shortcut.target.clone(), due: Some(now), failures: 0 });
+            let timer = self.timers.entry(shortcut.shortcut).or_insert_with(|| Timer::due_at(shortcut.target.clone(), now));
             if timer.target != shortcut.target {
-                *timer = Timer { target: shortcut.target.clone(), due: Some(now), failures: 0 };
+                *timer = Timer::due_at(shortcut.target.clone(), now);
             }
             if is_refresh || written.contains(&shortcut.target) || left_drives.contains(&shortcut.target.drive_id) {
                 timer.due = Some(now);
@@ -60,10 +76,25 @@ impl ShortcutTimers {
         }
     }
 
-    /// The shortcuts due at `now`, by their rows' ids.
+    /// The shortcuts listed in part are `listed_in_part` from now on, as the store says
+    /// (`ItemReader::list_shortcuts_listed_in_part`): read again after each shortcut's cycle.
+    pub(super) fn follow_listed_in_part(&mut self, listed_in_part: &[LocalItemId]) {
+        for (shortcut, timer) in &mut self.timers {
+            timer.is_listed_in_part = listed_in_part.contains(shortcut);
+        }
+    }
+
+    /// Whether `shortcut`, whose timer is `timer`, waits for another shortcut into the same drive,
+    /// listed in part. Of several listed in part the first by its row goes first.
+    fn is_held_back(&self, shortcut: LocalItemId, timer: &Timer) -> bool {
+        let goes_first = self.timers.iter().find(|(_, other)| other.is_listed_in_part && other.target.drive_id == timer.target.drive_id);
+        goes_first.is_some_and(|(&first, _)| first != shortcut)
+    }
+
+    /// The shortcuts to list at `now`, by their rows' ids: those due and not held back.
     pub(super) fn list_due(&self, now: Instant) -> Vec<Shortcut> {
-        let is_due = |timer: &Timer| timer.due.is_some_and(|due| due <= now);
-        self.timers.iter().filter(|(_, timer)| is_due(timer)).map(|(&shortcut, timer)| Shortcut { shortcut, target: timer.target.clone() }).collect()
+        let is_due = |shortcut: LocalItemId, timer: &Timer| timer.due.is_some_and(|due| due <= now) && !self.is_held_back(shortcut, timer);
+        self.timers.iter().filter(|(&shortcut, timer)| is_due(shortcut, timer)).map(|(&shortcut, timer)| Shortcut { shortcut, target: timer.target.clone() }).collect()
     }
 
     /// How many cycles of `shortcut` failed in a row before the one that just ended.
@@ -82,9 +113,10 @@ impl ShortcutTimers {
         timer.due = decide_shortcut_wait(schedule, end).map(|wait| now + wait);
     }
 
-    /// When the first next cycle is due; `None` when none is by the clock.
+    /// When the first next cycle is due of those not held back, which go right after the one they
+    /// wait for; `None` when none is by the clock.
     pub(super) fn find_next_due(&self) -> Option<Instant> {
-        self.timers.values().filter_map(|timer| timer.due).min()
+        self.timers.iter().filter(|(&shortcut, timer)| !self.is_held_back(shortcut, timer)).filter_map(|(_, timer)| timer.due).min()
     }
 }
 

@@ -5,7 +5,7 @@
 use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_gone, listed_root, listed_shortcut, other_reference, reference, store_with_listed_root, write_listing_of_changes};
 use crate::item_store::tests::shown_items::{assert_rules_hold, bound, row};
 use crate::model::{ChangePageEnd, CloudChange, CloudItemState, Item, ItemPlace, LocalItemId, Placement, SkipReason};
-use crate::{ListedChangeOutcome, ListedChangeRefusal, ListingRoot, TreeStore};
+use crate::{ListedChangeOutcome, ListedChangeRefusal, ListingRoot, ListingUnderWay, TreeStore};
 
 const ROOT: LocalItemId = LocalItemId::ROOT;
 
@@ -144,6 +144,25 @@ fn a_removal_of_an_item_another_shortcut_lists_is_not_written() {
     assert_eq!(cloud_place(&mut store, "C"), in_inner, "the second shortcut's listing says what becomes of it");
     write_listing(&mut store, ListingRoot::Shortcut(inner), false, &[listed_gone("C")], "inner-link-2");
     assert_eq!(cloud_place(&mut store, "C"), None);
+}
+
+/// A shortcut is listed in part from a page that says another follows until its listing ended, or
+/// began anew.
+#[test]
+fn a_shortcut_is_listed_in_part_while_its_next_page_is_kept() {
+    let (mut store, shortcut) = store_with_listed_shortcut();
+    let root = ListingRoot::Shortcut(shortcut);
+    let listed_in_part = |store: &mut TreeStore| store.item_store().reader().list_shortcuts_listed_in_part().unwrap();
+    let write_page = |store: &mut TreeStore, listing: &ListingUnderWay, end: ChangePageEnd| drop(store.item_store().write_listed_changes(listing.id, &[], listing.began_at_count, &end).unwrap());
+    let listing = store.item_store().begin_full_listing(root).unwrap();
+    assert_eq!(listed_in_part(&mut store), [], "nothing of it is written yet");
+    write_page(&mut store, &listing, ChangePageEnd::NextPage("page-2".into()));
+    assert_eq!(listed_in_part(&mut store), [shortcut]);
+    let listing = store.item_store().begin_full_listing(root).unwrap();
+    assert_eq!(listed_in_part(&mut store), [], "begun anew, it names all of it again");
+    write_page(&mut store, &listing, ChangePageEnd::NextPage("page-2".into()));
+    write_page(&mut store, &listing, ChangePageEnd::UpToDate("link".into()));
+    assert_eq!(listed_in_part(&mut store), []);
 }
 
 /// A listing names items in any order: what it says of a directory's children before it says where

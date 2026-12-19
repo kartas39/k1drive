@@ -21,8 +21,9 @@
 //! the rows after every account's cycle that ended, and while the last one failed none runs —
 //! the account's cycle checks whose drive the token reaches. A refresh, and the task's start,
 //! make every shortcut due and ask every access again (`ShortcutStates::ask_access_again`); a
-//! shortcut's own time wakes the task for the shortcuts alone. The states of the shortcuts the
-//! rows do not have are forgotten (`ShortcutStates::keep_only`).
+//! shortcut's own time wakes the task for the shortcuts alone. A listing that stopped between
+//! two pages is ended before another shortcut into the same drive is listed. The states of the
+//! shortcuts the rows do not have are forgotten (`ShortcutStates::keep_only`).
 //!
 //! **Tested without the rest**, over a real cycle, the fixture's store and the fake
 //! OneDrive, on the real clock with short waits (a request to the fake is real I/O):
@@ -36,6 +37,8 @@
 // test: a_handle_with_no_poller_counts_the_cycles_it_is_asked_for
 // test: the_shortcuts_are_listed_after_the_accounts_cycle_and_again_when_due
 // test: a_folder_whose_shortcut_is_gone_is_listed_at_once_in_the_shared_folder_it_is_in
+// test: a_listing_that_failed_between_two_pages_ends_before_another_into_its_drive_begins
+// test: a_folder_no_longer_shared_while_it_was_listed_holds_no_other_back
 
 use crate::cloud_service::ForService;
 use std::time::Duration;
@@ -288,9 +291,11 @@ impl Round {
 /// The shortcuts' cycles that are due, one at a time, after an account's cycle that ended or
 /// when one is due: the shortcuts read from the rows and followed by `timers` (every one due
 /// with `is_refresh`, which asks every access again too), the states of those the rows do not
-/// have forgotten, then each due shortcut listed and its next cycle timed by how it ended; at
-/// the end the shared folders published (`ListingCycle::publish_shared_folders`).
-/// `Err` when the poller was stopped. A store that cannot be read runs none this time.
+/// have forgotten, then each shortcut due now listed once and its next cycle timed by how it
+/// ended: the first that `timers` gives ([`ShortcutTimers::list_due`]), asked again after each
+/// cycle, once the store said what is listed in part; at the end the shared folders published
+/// (`ListingCycle::publish_shared_folders`). `Err` when the poller was stopped. A store that
+/// cannot be read runs none this time.
 async fn run_shortcut_cycles(cycle: &ListingCycle, schedule: &Schedule, timers: &mut ShortcutTimers, is_refresh: bool, cancel: &CancellationToken) -> Result<(), ()> {
     let shortcuts: Vec<Shortcut> = match cycle.store().read_items(|items| items.list_shortcuts()).await {
         Ok(shortcuts) => shortcuts,
@@ -303,8 +308,18 @@ async fn run_shortcut_cycles(cycle: &ListingCycle, schedule: &Schedule, timers: 
         cycle.shortcut_states().ask_access_again();
     }
     cycle.shortcut_states().keep_only(&shortcuts.iter().map(|shortcut| shortcut.shortcut).collect());
-    timers.follow(&shortcuts, is_refresh, &cycle.take_shortcuts_written(), tokio::time::Instant::now());
-    for shortcut in timers.list_due(tokio::time::Instant::now()) {
+    let round_began_at = tokio::time::Instant::now();
+    timers.follow(&shortcuts, is_refresh, &cycle.take_shortcuts_written(), round_began_at);
+    loop {
+        match cycle.store().read_items(|items| items.list_shortcuts_listed_in_part()).await {
+            Ok(listed_in_part) => timers.follow_listed_in_part(&listed_in_part),
+            Err(error) => {
+                tracing::warn!("which folders shared with the account are listed in part could not be read: {error}");
+                return Ok(());
+            }
+        }
+        // Due when the round began: one whose next cycle is due by now waits for the next round.
+        let Some(shortcut) = timers.list_due(round_began_at).into_iter().next() else { break };
         let end = match cycle.run_shortcut(&shortcut, cancel).await {
             Ok(_) => ShortcutCycleEnd::Ended,
             Err(CycleError::Cancelled) => return Err(()),

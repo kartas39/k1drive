@@ -6,6 +6,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use k1drive_tree::{FullListingCause, ListingRoot};
+use serde_json::{json, Value};
 
 use super::*;
 use crate::conditions::running::{Settings, SystemClock};
@@ -217,4 +218,93 @@ async fn a_folder_whose_shortcut_is_gone_is_listed_at_once_in_the_shared_folder_
     assert!(folder.item("B").is_some_and(|row| !row.is_shown_at_shortcut()));
 
     poller.stop().await;
+}
+
+/// The folder `B` of the shared drive, with `X`, `x.txt`, in it, is shared with the account too, and
+/// `S2` is the account's shortcut to it: into the drive the shortcut `S` points into.
+fn add_second_shortcut(folder: &ListedFolder) {
+    folder.graph.with(|cloud| {
+        let shared = cloud.other_drive(SHARED_DRIVE);
+        add_shared_directory(shared, "B", "R");
+        shared.add_file("X", "B", "x.txt", b"x");
+        shared.share("B", "read");
+        cloud.add_shortcut("S2", "R", "Other", SHARED_DRIVE, "B");
+    });
+}
+
+fn add_shared_directory(drive: &mut crate::fake_onedrive::Cloud, id: &str, parent: &str) {
+    drive.add(crate::fake_onedrive::FakeItem { id: id.into(), parent: Some(parent.into()), name: id.to_lowercase(), folder: true, content: Vec::new(), hash: None, size: 0, item_tag: format!("e-{id}"), content_tag: format!("c-{id}"), mtime: 0 });
+}
+
+/// The next listing of the shared folder `shared` is answered with a page of the items named, as
+/// their drive has them, and of those `gone` from it; its next link is `…/delta/page-2`, or it is
+/// the last with `is_last`.
+fn script_shared_page(folder: &ListedFolder, shared: &str, items: &[&str], gone: &[&str], is_last: bool) {
+    folder.graph.with(|cloud| {
+        let whole = cloud.other_drive(SHARED_DRIVE).delta_body();
+        let listed = whole["value"].as_array().expect("items").iter().filter(|item| items.iter().any(|id| item["id"] == *id)).cloned();
+        let value: Vec<Value> = listed.chain(gone.iter().map(|id| json!({ "id": id, "deleted": {} }))).collect();
+        let end = whole["@odata.deltaLink"].as_str().expect("a link").replace("root/delta", &format!("items/{shared}/delta"));
+        let next = format!("{}/page-2", end.split('?').next().expect("a path"));
+        let page = if is_last { json!({ "value": value, "@odata.deltaLink": end }) } else { json!({ "value": value, "@odata.nextLink": next }) };
+        cloud.script("GET", &format!("items/{shared}/delta"), wiremock::ResponseTemplate::new(200).set_body_json(page), 1);
+    });
+}
+
+/// Every page asked of the shared drive so far, in order: its path below the drive.
+async fn list_shared_page_requests(folder: &ListedFolder) -> Vec<String> {
+    let requests = folder.graph.server.received_requests().await.expect("the requests");
+    requests.iter().filter_map(|request| request.url.path().strip_prefix(&format!("/drives/{SHARED_DRIVE}/"))).filter(|path| path.contains("/delta")).map(str::to_owned).collect()
+}
+
+/// A file moves from one shared folder into a directory of another, whose first listing names it
+/// before the directory and fails before its second page. The folder it left is due at once, and
+/// its listing says the file is gone: it waits for the other's, which goes on with that page, and
+/// the file stays where it is.
+#[tokio::test]
+async fn a_listing_that_failed_between_two_pages_ends_before_another_into_its_drive_begins() {
+    let folder = ListedFolder::start_with_shortcut().await;
+    add_second_shortcut(&folder);
+    let cancel = CancellationToken::new();
+    folder.cycle.run(&cancel).await.expect("the account's cycle");
+    let left = folder.fixture.read_rows(|reader| reader.list_shortcuts()).into_iter().find(|shortcut| shortcut.target.item_id.as_str() == "B").expect("the shortcut of B");
+    folder.cycle.run_shortcut(&left, &cancel).await.expect("its cycle");
+    folder.graph.with(|cloud| {
+        let shared = cloud.other_drive(SHARED_DRIVE);
+        add_shared_directory(shared, "D", "T");
+        shared.rename("X", "D", "x.txt");
+    });
+    script_shared_page(&folder, "T", &["X"], &[], false);
+    folder.graph.with(|cloud| cloud.script("GET", "items/T/delta/page-2", wiremock::ResponseTemplate::new(400), 1));
+    script_shared_page(&folder, "T", &["T", "D", "T!x.txt"], &[], true);
+    script_shared_page(&folder, "B", &[], &["X"], true);
+    let asked = list_shared_page_requests(&folder).await.len();
+
+    let poller = start(&folder, Schedule { shortcut_interval: LONG, ..Schedule::polled(LONG, vec![Duration::from_millis(50)]) });
+
+    let (listed_b, root) = (|| folder.graph.with(|cloud| cloud.count("GET", "items/B/delta")), ListingRoot::Shortcut(left.shortcut));
+    wait_until("the folder it left was listed again", || listed_b() >= 2 && folder.fixture.read_rows(move |reader| reader.find_listing_under_way(root)).is_none()).await;
+    poller.stop().await;
+    assert_eq!(list_shared_page_requests(&folder).await.split_off(asked), ["items/T/delta", "items/T/delta/page-2", "items/T/delta/page-2", "items/B/delta"]);
+    let directory = folder.item("D").expect("the row of the directory").local_item_id;
+    assert_eq!(folder.item("X").and_then(|row| row.cloud).and_then(|cloud| cloud.place).map(|place| place.parent_local_item_id), Some(directory));
+}
+
+/// A folder its owner stops sharing between two pages of its listing: the page the store kept is
+/// given up when it is refused, and the other folder of the same drive, which waited, is listed.
+#[tokio::test]
+async fn a_folder_no_longer_shared_while_it_was_listed_holds_no_other_back() {
+    let folder = ListedFolder::start_with_shortcut().await;
+    add_second_shortcut(&folder);
+    script_shared_page(&folder, "T", &["T!x.txt"], &[], false);
+    folder.graph.with(|cloud| cloud.other_drive(SHARED_DRIVE).share("T", "none"));
+
+    let poller = start(&folder, Schedule { shortcut_interval: LONG, ..Schedule::polled(LONG, vec![Duration::from_millis(50)]) });
+
+    wait_until("the other folder is listed", || folder.item("X").is_some_and(|row| row.cloud.is_some())).await;
+    poller.stop().await;
+    let requests = list_shared_page_requests(&folder).await;
+    assert_eq!(requests, ["items/T/delta", "items/T/delta/page-2", "items/T/delta/page-2", "items/T/delta", "items/B/delta"]);
+    let shortcut = folder.item("S").expect("the shortcut's row").local_item_id;
+    assert_eq!(folder.fixture.shortcut_states.find(shortcut).trouble, Some(ShortcutTrouble::TargetRefused));
 }
