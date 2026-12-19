@@ -364,9 +364,14 @@ The mount, its node ids, pins, the plan and the bus need no second store.
 - **The shortcut's row** is bound to the shortcut, the item of the account's drive: its name and
   place are the shortcut's, as Windows shows them. Its target is in two new columns of `items`,
   `target_drive_id` and `target_item_id`: a directory only, both or neither. The account's
-  listing writes them with the cloud version and clears them with it, and they go with the binding:
-  a directory made here under the name of a shortcut that comes is that shortcut from then on, and
-  its folder is listed in full.
+  listing writes them with the cloud version and clears them with it, and they go with the binding.
+- **A directory made here and not sent, under the name of a shortcut that comes, stays the
+  person's.** It steps aside under a conflict copy's name (`RenameToConflictCopy`) and is sent into
+  the account's own files with what is in it; the shortcut is shown beside it, at its name. Two
+  ordinary directories of one name are one item ([sync.md](sync.md) §6.5), but a shortcut's content
+  is the owner's: merged, what the person made would go to the owner, and to everyone the folder is
+  shared with, without a question. `decide_name_contest` decides it, and `merge_items` refuses a
+  shortcut.
 - **The rows below it** are bound in the target's drive. A listed item whose directory is the
   target is in the shortcut's row, and so is one a step's answer says is there (the commit's
   `find_bound_directory`); what is made in the shortcut's row is sent into the target
@@ -771,7 +776,8 @@ schema 36, which no release has.
   or after; the folder comes back when its shortcut goes, though the outer folder's listings are of
   changes; a shortcut in a shared folder to a folder of the account's own drive is not shown, and
   that folder stays through the listings of both; children named before their directory are written
-  beside another shortcut; a shortcut's target goes with its binding; a notebook's removal is asked
+  beside another shortcut; a shortcut's target goes with its binding; a directory made here steps
+  aside for a shortcut of its name, and is one with an ordinary directory; a notebook's removal is asked
   about and its sections are not; the migration 35 → 36; the plan sends into a
   shortcut's target, holds what is below a held shortcut, and faults on a move across drives; the
   removal of a shortcut's row (§9, question 2).
@@ -799,7 +805,8 @@ schema 36, which no release has.
   another is not asked about; a shortcut, and a folder that holds one, moved into another shared
   folder is refused `EPERM` and nothing is copied; a shortcut that comes to a folder inside a shared
   one takes it over, the directory that holds it cannot be removed, and it comes back when the
-  shortcut goes; offline, the changes wait and go once; what the owner does arrives, and a
+  shortcut goes; one that comes to the name of a directory made here leaves that one the account's;
+  offline, the changes wait and go once; what the owner does arrives, and a
   change made on both sides keeps both; a change waits while the folder is view only, not reachable
   or its owner's drive full; a view-only folder refuses with `EROFS` and its shortcut is renamed; the shortcut removed here or on the web goes alone, an unsent change kept
   (§3.9); a shortcut into a library is not synced. Run once at the end, all groups, `kio_trash` by

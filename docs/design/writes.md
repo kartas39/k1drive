@@ -382,7 +382,7 @@ file, the user sees:
 | moved, not changed | removed | sent again if on disk, else removed |
 | removed | changed | comes back |
 | removed | moved | the removal is sent |
-| new | new, same name | one item if both are directories or share content; else a conflict copy |
+| new | new, same name | one item if both are directories or share content; else a conflict copy, as beside a shortcut to a shared folder |
 
 In a conflict the local item gives up its binding. OneDrive's content keeps the name, and the local
 content is renamed to a conflict copy's name and sent as new. A directory OneDrive removed that

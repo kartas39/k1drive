@@ -332,6 +332,8 @@ with. A work or school account needs **Allow Access…** first (see
   out of your files: only the shortcut goes, and the owner and the others keep everything. A
   folder you can only view is taken out on the web, with **Remove shortcut**, since its files
   cannot be deleted. Moving it out of the K1Drive folder copies it, and does the same.
+- **A folder of yours with the same name**, made here and not uploaded yet when the shared one
+  comes, stays yours: it is renamed, with this computer's name added, and uploads to your OneDrive.
 - **What you delete inside it** is the owner's, so K1Drive asks first. A notification and Issues,
   under **Removed From Shared Folders**, say what is gone here and still in the owner's OneDrive.
   **Delete for Everyone** deletes it there too, into the owner's recycle bin. **Restore** brings it

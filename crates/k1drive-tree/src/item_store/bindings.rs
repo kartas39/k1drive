@@ -61,7 +61,8 @@ impl ItemStore<'_> {
 
     /// A new item here (`local`) and a new item in the cloud (`cloud`, which the folder
     /// does not show) are one: the local row takes the binding and the synced place and
-    /// content of the other, and the other row goes.
+    /// content of the other, and the other row goes. Refused for a shortcut: what is in it
+    /// is its owner's, and a directory made here is never one with it.
     pub fn merge_items(&mut self, local: LocalItemId, cloud: LocalItemId) -> Result<(), TreeError> {
         self.write(|tx| merge_items(tx, local, cloud))
     }
@@ -190,6 +191,9 @@ pub(crate) fn merge_items(tx: &Transaction<'_>, local: LocalItemId, cloud: Local
     }
     if giver.cloud_item.is_none() || giver.local.is_some() {
         return Err(refuse(format!("item {cloud} is not a new cloud item: it has no binding, or the folder shows it as an item of its own")));
+    }
+    if giver.shortcut_target.is_some() {
+        return Err(refuse(format!("item {cloud} is a shortcut: what is in item {local} does not go into the folder of its owner")));
     }
     hand_over(tx, giver, taker)
 }

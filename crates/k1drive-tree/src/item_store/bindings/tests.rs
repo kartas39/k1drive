@@ -386,13 +386,19 @@ fn with_cloud_version(store: &mut TreeStore, id: LocalItemId, at: crate::model::
     if row.kind == ItemKind::File {
         row.duplicate_number = Some(2);
         row.cloud_web_link_extension = Some(".onenote.html".to_owned());
-    } else {
-        row.shortcut_target = Some(other_reference("T"));
     }
     row.placement = crate::model::Placement::Skipped(crate::model::SkipReason::NameTooLong);
     row.confirmed_at_count = 7;
     write_item(&store.conn, &row).unwrap();
     crate::item_store::item_row::set_seen_in_full_listing(&store.conn, id, 3).unwrap();
+    row
+}
+
+/// The directory `id`, which the cloud has at `at`, is a shortcut to the folder `T`.
+fn with_shortcut_target(store: &mut TreeStore, id: LocalItemId, at: crate::model::ItemPlace) -> Item {
+    let mut row = with_cloud_version(store, id, at, "e-S");
+    row.shortcut_target = Some(other_reference("T"));
+    write_item(&store.conn, &row).unwrap();
     row
 }
 
@@ -417,48 +423,46 @@ fn an_item_that_takes_a_binding_takes_what_cloud_has_under_it() {
     store.item_store().merge_items(local, listed).unwrap();
     assert_eq!(
         item(&mut store, local),
-        Item { cloud_item: Some(reference("P")), cloud: listed_row.cloud, cloud_item_tag: Some("e-P".into()), placement: listed_row.placement, confirmed_at_count: 7, shortcut_target: Some(other_reference("T")), ..before }
+        Item { cloud_item: Some(reference("P")), cloud: listed_row.cloud, cloud_item_tag: Some("e-P".into()), placement: listed_row.placement, confirmed_at_count: 7, ..before }
     );
     assert_eq!(seen_in_full_listing(&store, local), 3);
     assert_eq!(item(&mut store, child).cloud.unwrap().place, Some(place(local, "child")), "what OneDrive has in the directory is in the row that has its binding");
     assert_eq!(store.item_store().find_item(listed).unwrap(), None);
 }
 
-/// A shortcut's row that gives its binding up, or goes in a merge, gives its target with it: the
-/// row that is the shortcut from then on has no change cursor, and nothing of the listing of the
-/// row before is left, so that its folder is listed anew, whole.
+/// A shortcut's row that gives its binding up gives its target with it: the row that is the
+/// shortcut from then on has no change cursor, and nothing of the listing of the row before is
+/// left, so that its folder is listed anew, whole.
 #[test]
 fn the_row_that_takes_a_shortcut_over_is_listed_anew() {
-    let keys_of = |store: &TreeStore, shortcut: LocalItemId| -> u64 {
-        store.conn.query_row("SELECT COUNT(*) FROM shortcut_listings WHERE shortcut_id = ?1", [shortcut.as_i64()], |row| row.get::<_, i64>(0)).unwrap() as u64
-    };
-    let list_shortcut = |store: &mut TreeStore, shortcut: LocalItemId| {
-        with_cloud_version(store, shortcut, place(ROOT, "Trips"), "e-S");
-        let listing = store.item_store().begin_full_listing(ListingRoot::Shortcut(shortcut)).unwrap();
-        store.item_store().write_listed_changes(listing.id, &[], listing.began_at_count, &crate::model::ChangePageEnd::UpToDate("folder-link".into())).unwrap();
-        assert_eq!(store.change_cursor(ListingRoot::Shortcut(shortcut)).unwrap(), Some("folder-link".into()));
-    };
-    let assert_taken_over = |store: &mut TreeStore, taker: LocalItemId, giver: LocalItemId| {
-        assert_eq!(item(store, taker).shortcut_target, Some(other_reference("T")));
-        assert_eq!(store.change_cursor(ListingRoot::Shortcut(taker)).unwrap(), None);
-        assert_eq!((keys_of(store, taker), keys_of(store, giver)), (0, 0));
-    };
+    let mut store = TreeStore::in_memory().unwrap();
+    store.set_drive_id("d1").unwrap();
+    let shortcut = make_directory(&mut store, ROOT, "Trips");
+    synced(&mut store, shortcut, "S");
+    with_shortcut_target(&mut store, shortcut, place(ROOT, "Trips"));
+    let listing = store.item_store().begin_full_listing(ListingRoot::Shortcut(shortcut)).unwrap();
+    store.item_store().write_listed_changes(listing.id, &[], listing.began_at_count, &crate::model::ChangePageEnd::UpToDate("folder-link".into())).unwrap();
+    assert_eq!(store.change_cursor(ListingRoot::Shortcut(shortcut)).unwrap(), Some("folder-link".into()));
 
-    let mut merged = TreeStore::in_memory().unwrap();
-    merged.set_drive_id("d1").unwrap();
-    let shortcut = merged.item_store().make_cloud_item(&reference("S"), ItemKind::Directory).unwrap();
-    list_shortcut(&mut merged, shortcut);
-    let local = make_directory(&mut merged, ROOT, "Trips");
-    merged.item_store().merge_items(local, shortcut).unwrap();
-    assert_taken_over(&mut merged, local, shortcut);
+    let taker = store.item_store().give_up_binding(shortcut, false).unwrap();
+    assert_eq!((item(&mut store, taker).shortcut_target, item(&mut store, shortcut).shortcut_target), (Some(other_reference("T")), None));
+    assert_eq!(store.change_cursor(ListingRoot::Shortcut(taker)).unwrap(), None);
+    let listings = store.conn.query_row("SELECT COUNT(*) FROM shortcut_listings", [], |row| row.get::<_, i64>(0)).unwrap();
+    assert_eq!(listings, 0);
+}
 
-    let mut given_up = TreeStore::in_memory().unwrap();
-    given_up.set_drive_id("d1").unwrap();
-    let shortcut = make_directory(&mut given_up, ROOT, "Trips");
-    synced(&mut given_up, shortcut, "S");
-    list_shortcut(&mut given_up, shortcut);
-    let taker = given_up.item_store().give_up_binding(shortcut, false).unwrap();
-    assert_taken_over(&mut given_up, taker, shortcut);
+/// A directory made here under the name of a shortcut is no shortcut: what is in it is the
+/// person's, and what is in the shortcut is its owner's. Neither row changes.
+#[test]
+fn a_directory_is_never_merged_with_a_shortcut() {
+    let mut store = TreeStore::in_memory().unwrap();
+    let shortcut = store.item_store().make_cloud_item(&reference("S"), ItemKind::Directory).unwrap();
+    let shortcut_row = with_shortcut_target(&mut store, shortcut, place(ROOT, "Trips"));
+    let local = make_directory(&mut store, ROOT, "Trips");
+    let local_row = item(&mut store, local);
+    assert!(is_refused(store.item_store().merge_items(local, shortcut)));
+    assert!(is_refused(store.item_store().bind_item(local, &reference("S"))));
+    assert_eq!((item(&mut store, local), item(&mut store, shortcut)), (local_row, shortcut_row));
 }
 
 /// The same of a file: with its duplicate number and its web link extension, which say what
@@ -488,10 +492,10 @@ fn give_up_binding_hands_what_cloud_has_to_the_row_that_takes_the_binding() {
 
     let taker = store.item_store().give_up_binding(directory, false).unwrap();
     let giver = item(&mut store, directory);
-    assert_eq!((giver.cloud, giver.cloud_item_tag, giver.placement, giver.confirmed_at_count, giver.shortcut_target), (None, None, crate::model::Placement::Placed, 0, None));
+    assert_eq!((giver.cloud, giver.cloud_item_tag, giver.placement, giver.confirmed_at_count), (None, None, crate::model::Placement::Placed, 0));
     assert_eq!(seen_in_full_listing(&store, directory), 0);
     let taker_row = item(&mut store, taker);
-    assert_eq!((taker_row.cloud, taker_row.cloud_item_tag, taker_row.placement, taker_row.confirmed_at_count, taker_row.shortcut_target), (listed_row.cloud, Some("e-P".into()), listed_row.placement, 7, Some(other_reference("T"))));
+    assert_eq!((taker_row.cloud, taker_row.cloud_item_tag, taker_row.placement, taker_row.confirmed_at_count), (listed_row.cloud, Some("e-P".into()), listed_row.placement, 7));
     assert_eq!(seen_in_full_listing(&store, taker), 3);
     assert_eq!(item(&mut store, child).cloud.unwrap().place, Some(place(taker, "child")));
 }

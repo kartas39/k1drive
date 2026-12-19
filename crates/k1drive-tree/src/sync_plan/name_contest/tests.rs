@@ -47,6 +47,17 @@ fn two_new_directories_and_two_new_files_of_one_hash_are_one_item() {
     assert_eq!(decide_name_contest(&claim(&made_directory(2, ROOT, "a.txt"), stays)), NameContestOutcome::StepsAside, "a directory and a file");
 }
 
+/// What is in a shortcut is its owner's: what the user made is not put there for having the
+/// shortcut's name (`docs/design/shared-folders.md` §3.3).
+#[test]
+fn a_new_directory_steps_aside_for_a_shortcut_and_is_one_with_an_ordinary_directory() {
+    let ordinary = listed(3, ItemKind::Directory, ROOT, "Trips");
+    let shortcut = Item { shortcut_target: Some(crate::sync_plan::tests::reference("T")), ..ordinary.clone() };
+    let new = made_directory(2, ROOT, "Trips");
+    assert_eq!(decide_name_contest(&claim(&new, Some(NameHolder::Stays(&shortcut)))), NameContestOutcome::StepsAside);
+    assert_eq!(decide_name_contest(&claim(&new, Some(NameHolder::Stays(&ordinary)))), NameContestOutcome::MergesWith(id(3)));
+}
+
 #[test]
 fn an_item_steps_aside_for_a_holder_that_stays_and_is_not_one_item_with_it() {
     // The holder is no new item of the cloud: the cloud moved it to the name.

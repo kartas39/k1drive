@@ -50,6 +50,28 @@ fn what_is_made_in_a_shortcut_is_sent_into_the_folder_it_points_to() {
     assert_eq!(answer(&given, 4), cloud_step(CloudStep::SendMove { item: versions(&given, 4), parent: owners("T"), name: "f".into() }));
 }
 
+/// A directory made here, with a file in it, and not sent when a shortcut of its name comes: it
+/// stays the user's own, under a conflict copy's name, and is sent into the account's drive; the
+/// shortcut is shown at its name after it. A directory of the account's that comes is one with it.
+#[test]
+fn a_directory_made_under_the_name_of_a_shortcut_that_comes_stays_the_users_own() {
+    let mut comes = listed(3, ItemKind::Directory, ROOT, "Trips");
+    let made = |name: &str| [made_directory(2, ROOT, name), made_file(4, id(2), "mine.txt")];
+    let given = input(made("Trips").into_iter().chain([comes.clone()]).collect());
+    assert_eq!(answer(&given, 2), row_step(RowStep::MergeItems { local: versions(&given, 2), cloud: versions(&given, 3) }), "a directory of the account's");
+
+    comes.shortcut_target = Some(owners("T"));
+    let given = input(made("Trips").into_iter().chain([comes.clone()]).collect());
+    assert_eq!(answer(&given, 2), folder_step(FolderStep::RenameToConflictCopy { item: versions(&given, 2), name: "Trips-pc".into() }));
+    assert_eq!(answer(&given, 3), Answer::Wait(WaitReason::AnotherItem(id(2))));
+    assert_eq!(answer(&given, 4), Answer::Wait(WaitReason::AnotherItem(id(2))));
+
+    let given = input(made("Trips-pc").into_iter().chain([comes]).collect());
+    assert_eq!(answer(&given, 2), cloud_step(CloudStep::MakeDirectory { item: versions(&given, 2), parent: reference("root"), name: "Trips-pc".into() }));
+    assert_eq!(answer(&given, 3), folder_step(FolderStep::ShowItem { item: versions(&given, 3) }));
+    assert_eq!(answer(&given, 4), Answer::Wait(WaitReason::AnotherItem(id(2))), "sent into the user's own directory, once the cloud has it");
+}
+
 #[test]
 fn what_is_below_a_held_shortcut_waits_and_the_shortcut_itself_does_not() {
     let items = || vec![moved_here(shortcut(), ROOT, "renamed"), made_file(3, id(2), "new.txt"), removed_here(of_owner(synced_file(4, id(2), "f")))];

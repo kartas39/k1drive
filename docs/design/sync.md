@@ -317,7 +317,8 @@ included, is folded by it.
   OneDrive says a name is taken anyway, the step memory keeps that and the next plan treats the two
   names as one. A wrong guess costs one refused request, never a loop.
 - **A new item of one name on each side**: two directories, or two files with one content, merge
-  (`MergeItems`). Otherwise the local item steps aside.
+  (`MergeItems`). Otherwise the local item steps aside, as a directory does for a shortcut, whose
+  content is its owner's ([shared-folders.md](shared-folders.md) §3.3).
 - **Stepping aside** is `RenameToConflictCopy`: a rename here to a name free on both sides
   ([writes.md](writes.md) §5).
 - **A name OneDrive stores differently from the one sent** counts as OneDrive's rename; the folder

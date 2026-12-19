@@ -1,7 +1,8 @@
 //! A name of a directory that an item of the folder is to have in the cloud, and what else
 //! has or wants that name there, as the cloud compares names: what frees a name goes before
 //! what takes it, two new items of one name are one, and otherwise the user's own item
-//! steps aside under a conflict copy's name.
+//! steps aside under a conflict copy's name. It is never one with a shortcut, whose folder
+//! is its owner's.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -97,7 +98,8 @@ pub(crate) enum NameContestOutcome {
 ///   directories are one item, and so are two files of one content; where only hashing the
 ///   local content says whether they are, it is hashed first. An item that is left here is
 ///   never one with an item of the cloud, and nothing is one with an item the folder cannot
-///   show: what the user made would leave the folder with it;
+///   show: what the user made would leave the folder with it. Nor is a directory one with a
+///   shortcut: what the user made in it would go into the folder of the shortcut's owner;
 /// - otherwise the claimant steps aside.
 pub(crate) fn decide_name_contest(claim: &NameClaim<'_>) -> NameContestOutcome {
     let claimant = claim.claimant;
@@ -122,7 +124,7 @@ pub(crate) fn decide_name_contest(claim: &NameClaim<'_>) -> NameContestOutcome {
         Some(NameHolder::Stays(holder)) => holder,
     };
     let is_new_in_cloud = holder.local.is_none() && holder.synced_place.is_none() && holder.synced_content.is_none();
-    if claim.is_left_here || claimant.cloud_item.is_some() || !is_new_in_cloud || claim.holder_cannot_be_shown || claimant.kind != holder.kind {
+    if claim.is_left_here || claimant.cloud_item.is_some() || !is_new_in_cloud || claim.holder_cannot_be_shown || holder.shortcut_target.is_some() || claimant.kind != holder.kind {
         return NameContestOutcome::StepsAside;
     }
     let content = |version: &'_ Option<ItemVersion>| version.as_ref().and_then(|version| version.content.clone());

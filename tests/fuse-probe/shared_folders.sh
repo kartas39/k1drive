@@ -7,20 +7,26 @@
 # reachable or its owner's drive full; what is removed in one, which waits for the person's answer
 # or for the folder itself to go, as it does when it is moved out; a shortcut, and a folder that
 # holds one, moved within the account's files alone; a shortcut that comes to a folder inside
-# another's; and a shortcut removed here or on the web, which removes the shortcut and nothing
-# that is shared, and one into a SharePoint library, which is not synced.
+# another's, and one that comes to the name of a directory made here; and a shortcut removed here
+# or on the web, which removes the shortcut and nothing that is shared, and one into a SharePoint
+# library, which is not synced.
 # Sourced by guest.sh; each scenario has a folder of its own (scenario_folder.sh).
 #
 # No id a scenario gives what it seeds is `N<n>`: the fake gives those to what is made in it.
 
-# seed_shared_folder <access>: Ann's drive `d2`, with her folder `T` that holds `x.txt`, shared
-# with the account with <access> (read, write); and the account's shortcut `S` to it, `Trips`,
-# at the top of its files.
-seed_shared_folder() {
+# seed_folder_of_ann <access>: Ann's drive `d2`, with her folder `T` that holds `x.txt`, shared
+# with the account with <access> (read, write).
+seed_folder_of_ann() {
     onedrive drive d2 folder T R Trips > /dev/null
     printf '%s' 'in the shared folder' > "$SRC/seed-X"
     onedrive drive d2 file X T x.txt "$SRC/seed-X" > /dev/null
     onedrive access d2 T "$1" > /dev/null
+}
+
+# seed_shared_folder <access>: the same, and the account's shortcut `S` to it, `Trips`, at the top
+# of its files.
+seed_shared_folder() {
+    seed_folder_of_ann "$1"
     onedrive shortcut S R Trips d2 T > /dev/null
 }
 
@@ -582,6 +588,30 @@ shortcut_to_a_folder_inside_a_shared_one_takes_it_over_and_removes_nothing() {
     check "nothing was removed in it" "$(onedrive count DELETE drives/d2)" 0
 }
 
+# A shortcut that comes to the name of a directory made here and not sent yet: the directory stays
+# the account's own, under a conflict copy's name, and nothing in it goes into Ann's folder.
+directory_made_here_at_the_name_of_a_shortcut_that_comes_stays_the_accounts() {
+    begin_folder
+    seed_folder_of_ann write
+    register_folder
+    onedrive outage on > /dev/null
+    user "mkdir Trips && printf 'made here' > Trips/mine.txt"
+    wait_for 10 upload_queue_has_rows
+    onedrive shortcut S R Trips d2 T > /dev/null
+    check_after_refresh 30 "Ann's folder is shown at its name" folder_shows Trips/x.txt 'in the shared folder'
+    local copy
+    copy=$(user "ls -d Trips-*")
+    check_holds "the directory made here is beside it, under a conflict copy's name" "$copy" Trips-
+    check_folder_holds "$copy/mine.txt" 'made here'
+    check "and nothing of it is in Ann's" "$(user "ls Trips")" x.txt
+    onedrive outage off > /dev/null
+    check_within 90 "it is in the account's own files" onedrive_holds "$copy/mine.txt" "$(expected 'made here')"
+    check_sent 60
+    check "Ann's drive is as it was" "$(onedrive drive d2 paths)" "Trips Trips/x.txt"
+    check "nothing was sent to it" "$(onedrive count PATCH drives/d2) $(onedrive count POST drives/d2) $(onedrive count PUT drives/d2) $(onedrive count DELETE drives/d2)" "0 0 0 0"
+    check_holds "the two are listed as both kept" "$(daemon conflicts)" "$copy"
+}
+
 # A shortcut into a SharePoint library: the folder shows nothing of it, and nothing is asked of
 # the library's drive.
 shortcut_into_a_library_is_not_synced() {
@@ -614,6 +644,7 @@ shared_folders() {
         removals_in_a_shared_folder_wait_across_a_restart_for_their_answer \
         file_replaced_in_a_shared_folder_goes_unasked_and_a_shortcut_stays_in_the_accounts_files \
         shortcut_to_a_folder_inside_a_shared_one_takes_it_over_and_removes_nothing \
+        directory_made_here_at_the_name_of_a_shortcut_that_comes_stays_the_accounts \
         shortcut_removed_in_the_folder_goes_and_what_is_shared_stays \
         shortcut_removed_on_the_web_takes_the_folder_and_keeps_an_unsent_change \
         upload_into_a_shared_folder_cut_by_a_kill_goes_on_where_it_stood \
