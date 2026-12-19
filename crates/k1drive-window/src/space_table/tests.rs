@@ -10,10 +10,10 @@ fn tree() -> SpaceTree {
         parent: Some(SHOWN),
         children: Vec::new(),
         usage: SpaceUsage { cloud_bytes, device_bytes, ..SpaceUsage::default() },
-        is_shared: false,
+        is_in_owners_storage: false,
     };
-    let shown = SpaceItem { name: "OneDrive".to_owned(), kind: SpaceItemKind::Directory, parent: None, children: vec![1, 2, 3], usage: SpaceUsage::default(), is_shared: false };
-    SpaceTree { directory: Vec::new(), items: vec![shown, item("b", 10, 0), item("A", 30, 5), item("c", 20, 9)], shared_at: None }
+    let shown = SpaceItem { name: "OneDrive".to_owned(), kind: SpaceItemKind::Directory, parent: None, children: vec![1, 2, 3], usage: SpaceUsage::default(), is_in_owners_storage: false };
+    SpaceTree { directory: Vec::new(), items: vec![shown, item("b", 10, 0), item("A", 30, 5), item("c", 20, 9)], shared_folder_depth: None }
 }
 
 #[test]
@@ -35,7 +35,7 @@ fn a_click_on_another_column_starts_from_the_largest_and_on_names_from_a_and_a_s
 fn a_shared_folder_comes_after_an_empty_item_in_the_cloud_and_by_its_size_on_this_device() {
     let mut tree = tree();
     tree.items[1].usage.cloud_bytes = 0;
-    tree.items[2] = SpaceItem { is_shared: true, usage: SpaceUsage { device_bytes: 50, device_files: 4, ..SpaceUsage::default() }, ..tree.items[2].clone() };
+    tree.items[2] = SpaceItem { is_in_owners_storage: true, usage: SpaceUsage { device_bytes: 50, device_files: 4, ..SpaceUsage::default() }, ..tree.items[2].clone() };
     let sorted = |column: SortColumn, descending: bool| sorted_children(&tree, SortOrder { column, descending });
     for column in [SortColumn::CloudBytes, SortColumn::CloudFiles] {
         assert_eq!(sorted(column, true).last(), Some(&2), "{column:?}");

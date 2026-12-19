@@ -56,8 +56,8 @@ fn icon_of(kind: SpaceItemKind) -> &'static str {
 
 fn kind_text(item: &SpaceItem, service: CloudService) -> &'static str {
     match (item.kind, service) {
-        (SpaceItemKind::File, _) if item.is_shared => "File in its owner's storage",
-        (SpaceItemKind::Directory, _) if item.is_shared => "Folder in its owner's storage",
+        (SpaceItemKind::File, _) if item.is_in_owners_storage => "File in its owner's storage",
+        (SpaceItemKind::Directory, _) if item.is_in_owners_storage => "Folder in its owner's storage",
         (SpaceItemKind::File, _) => "File",
         (SpaceItemKind::Directory, _) => "Folder",
         (SpaceItemKind::SmallerItems { .. }, _) => "Items too small to show one by one",
@@ -98,14 +98,14 @@ fn sector_line(tree: &SpaceTree, item: SectorItem, basis: SizeBasis) -> String {
         SectorItem::Item(at) => {
             let it = &tree.items[at];
             let mut figures = Vec::new();
-            if !it.is_shared {
+            if !it.is_in_owners_storage {
                 figures.push(format!("{} in the cloud", data_size::text(it.usage.cloud_bytes)));
             }
             if !it.kind.is_quota_part() {
                 figures.push(format!("{} on this device", data_size::text(it.usage.device_bytes)));
             }
             if it.kind == SpaceItemKind::Directory {
-                let files = if it.is_shared { it.usage.device_files } else { it.usage.cloud_files };
+                let files = if it.is_in_owners_storage { it.usage.device_files } else { it.usage.cloud_files };
                 figures.push(format!("{} files", count_text(files)));
             }
             format!("{}  —  {}", shortened(&path_in_directory(tree, at), 70), figures.join(" · "))
@@ -158,9 +158,9 @@ pub fn lists(layout: &SpaceLayout, folder_name: &str) -> SpaceLists {
                 item: at as i32,
                 icon: icon_of(it.kind).into(),
                 name: it.name.clone().into(),
-                cloud: if it.is_shared { dash() } else { data_size::text(it.usage.cloud_bytes).into() },
+                cloud: if it.is_in_owners_storage { dash() } else { data_size::text(it.usage.cloud_bytes).into() },
                 device: if quota_part { dash() } else { data_size::text(it.usage.device_bytes).into() },
-                cloud_files: if quota_part || it.is_shared { dash() } else { count_text(it.usage.cloud_files).into() },
+                cloud_files: if quota_part || it.is_in_owners_storage { dash() } else { count_text(it.usage.cloud_files).into() },
                 device_files: if quota_part { dash() } else { count_text(it.usage.device_files).into() },
                 share: it.usage.cloud_bytes as f32 / whole as f32,
                 quota_part,
@@ -195,7 +195,7 @@ fn figures_line(item: &SpaceItem) -> String {
         return cloud;
     }
     let device = data_size::text(usage.device_bytes);
-    if item.is_shared {
+    if item.is_in_owners_storage {
         return format!("{device} on this device · files: {} here", count_text(usage.device_files));
     }
     format!("{cloud} · {device} on this device · files: {} in the cloud, {} here", count_text(usage.cloud_files), count_text(usage.device_files))
@@ -214,9 +214,9 @@ fn facts(record: &AccountRecord, folder_name: &str) -> SpaceFacts {
         title: it.name.clone().into(),
         path: [folder_name.to_owned()].into_iter().chain(tree.names_of(item)).collect::<Vec<_>>().join(" / ").into(),
         kind: kind_text(it, service).into(),
-        cloud: if it.is_shared { dash() } else { data_size::text(it.usage.cloud_bytes).into() },
+        cloud: if it.is_in_owners_storage { dash() } else { data_size::text(it.usage.cloud_bytes).into() },
         device: if quota_part { dash() } else { data_size::text(it.usage.device_bytes).into() },
-        cloud_files: if quota_part || it.is_shared { dash() } else { count_text(it.usage.cloud_files).into() },
+        cloud_files: if quota_part || it.is_in_owners_storage { dash() } else { count_text(it.usage.cloud_files).into() },
         device_files: if quota_part { dash() } else { count_text(it.usage.device_files).into() },
         line: figures_line(it).into(),
         can_open: has_path,
@@ -231,7 +231,7 @@ pub fn folder_name(record: &AccountRecord) -> String {
 }
 
 /// Why the rings by the size in the cloud have no folder shared with the account.
-const SHARED_NOTE: &str = "Folders shared with you are in their owners' storage, not in yours. On This Device shows them.";
+const SHARED_FOLDERS_NOTE: &str = "Folders shared with you are in their owners' storage, not in yours. On This Device shows them.";
 
 /// What the Space page shows of `record`.
 pub fn data(record: &AccountRecord) -> SpaceData {
@@ -247,7 +247,7 @@ pub fn data(record: &AccountRecord) -> SpaceData {
         picked: page.picked.map_or(-1, |item| item as i32),
         picked_row: page.picked_row().map_or(-1, |row| row as i32),
         facts: facts(record, &folder_name),
-        shared_note: if page.shows_quota_alone() && !record.folder.shared_folders.is_empty() { SHARED_NOTE.into() } else { Default::default() },
+        shared_folders_note: if page.shows_quota_alone() && !record.folder.shared_folders.is_empty() { SHARED_FOLDERS_NOTE.into() } else { Default::default() },
         menu: menu(record),
         note: page.note.clone().into(),
         ..SpaceData::default()

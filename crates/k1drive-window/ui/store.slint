@@ -198,7 +198,7 @@ export struct StatusData {
 
 // A folder shared with the account, on Status: its name, whose it is and the access, and the
 // line of what keeps it from syncing (empty while it syncs).
-export struct SharedRow {
+export struct SharedFolderRow {
     name: string,
     description: string,
     line: string,
@@ -421,7 +421,7 @@ export struct SpaceData {
     picked: int,
     picked-row: int,
     // Why the rings have no folder shared with the account; empty when nothing is to be said.
-    shared-note: string,
+    shared-folders-note: string,
     facts: SpaceFacts,
     menu: SpaceMenu,
     // What the last Free Up Space or Always Keep on This Device did.
@@ -458,16 +458,16 @@ export global Store {
 
     in property <StatusData> status;
     in property <[string]> waiting-lines;
-    in property <[SharedRow]> shared-folders;
+    in property <[SharedFolderRow]> shared-folders;
     in property <[HistoryRow]> history;
 
     in property <IssuesData> issues;
-    in property <[RemovedRow]> removed-from-shared;
+    in property <[RemovedRow]> removals-to-confirm;
     in property <[ReasonRow]> one-action;
     in property <[PerFileRow]> per-file;
     in property <[ConflictRow]> conflicts;
     in property <[FileRow]> skipped;
-    in property <[FileRow]> unreadable-shared;
+    in property <[FileRow]> unreadable-shared-folders;
 
     in property <AccountSettingsData> account-settings;
     in property <[string]> patterns;

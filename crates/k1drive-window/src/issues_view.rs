@@ -45,7 +45,7 @@ pub fn data(record: Option<&AccountRecord>) -> IssuesData {
     IssuesData {
         skipped_intro: skipped_intro(record.account.service).into(),
         sync_error: record.sync_error.as_str().into(),
-        nothing: record.queue.removals_to_confirm.is_empty() && !cant_upload(Some(record)) && record.conflict_count == 0 && record.folder.skipped_count == 0 && unreadable_shared(Some(record)).is_empty(),
+        nothing: record.queue.removals_to_confirm.is_empty() && !cant_upload(Some(record)) && record.conflict_count == 0 && record.folder.skipped_count == 0 && list_unreadable_shared_folders(Some(record)).is_empty(),
         conflicts_more: more(record.conflicts_total, record.conflicts.len()).into(),
         skipped_more: more(record.skipped.len(), SKIPPED_SHOWN).into(),
     }
@@ -53,7 +53,7 @@ pub fn data(record: Option<&AccountRecord>) -> IssuesData {
 
 /// The folders shared with the account that cannot sync, each by its full path, with what keeps
 /// it from it and what to do.
-pub fn unreadable_shared(record: Option<&AccountRecord>) -> Vec<FileRow> {
+pub fn list_unreadable_shared_folders(record: Option<&AccountRecord>) -> Vec<FileRow> {
     let Some(record) = record else { return Vec::new() };
     let service = record.account.service;
     record
@@ -69,7 +69,7 @@ pub fn unreadable_shared(record: Option<&AccountRecord>) -> Vec<FileRow> {
 
 /// What was removed here in folders shared with the account and waits for the person's answer:
 /// a row for each folder, with the first of its items.
-pub fn removed_from_shared(record: Option<&AccountRecord>) -> Vec<RemovedRow> {
+pub fn list_removals_to_confirm(record: Option<&AccountRecord>) -> Vec<RemovedRow> {
     let Some(record) = record else { return Vec::new() };
     let files = record.not_uploaded.files.get(Reason::RemovalNotConfirmed.key());
     record

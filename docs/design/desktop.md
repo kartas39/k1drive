@@ -396,15 +396,15 @@ cannot be read leaves the one said. The card of a folder that stopped says the s
   directory they are in. The program says what is under the pointer
   (`Store.space-sector-at`), and the page keeps it, so moving the pointer updates nothing else; a
   click is found again from its point.
-- **Folders shared with the account** are in their owners' storage, so the rings drawn by the size in
-  the cloud, which are what the quota is used by, have nothing of them, and a line under the rings
-  says so while the account has one. The rings drawn by the size on this device have them, with
-  what is downloaded, and their menu, Free Up Space and Always Keep on This Device are those of any
-  folder. The table always has them. Their figures in the cloud are a dash there and in the panel,
-  sorted under an empty item's, with no share in the bar. When the rings turn to the size in the
-  cloud with such a folder open, or a directory in it, the directory its shortcut is in opens
-  (`SpacePage::leave_shared`). Which items are in one, `SpaceTree::mark_shared` tells by the paths
-  of `Folder.SharedFolders`.
+- **Folders shared with the account** are in their owners' storage, so the rings drawn by the size
+  in the cloud, which are what the quota is used by, have nothing of them, and a line under the
+  rings says so while the account has one. The rings drawn by the size on this device have them,
+  with what is downloaded, and their menu, Free Up Space and Always Keep on This Device are those of
+  any folder. The table always has them. Their figures in the cloud are a dash there and in the
+  panel, sorted under an empty item's, with no share in the bar. When the rings turn to the size in
+  the cloud with such a folder open, or a directory in it, the directory its shortcut is in opens
+  (`SpacePage::leave_shared_folder`). Which items are in one, `SpaceTree::mark_shared_folders` tells
+  by the paths of `Folder.SharedFolders`.
 - **The table** lists the directory's first level whole, with the size and the files in the
   cloud and on this device, sorted by a click on a column's head. Tab reaches its rows: the arrows
   pick one, Return opens a folder, Backspace goes up.

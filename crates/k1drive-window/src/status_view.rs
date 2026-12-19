@@ -12,7 +12,7 @@ use crate::account_list::AccountList;
 use crate::account_record::AccountRecord;
 use crate::account_status::{icon, plural, AccountStatus, Action};
 use crate::speed_history::{Series, SpeedHistory};
-use crate::{data_size, folder_text, time_text, CardData, HistoryRow, SharedRow, StatusData};
+use crate::{data_size, folder_text, time_text, CardData, HistoryRow, SharedFolderRow, StatusData};
 
 /// What Status is drawn from.
 pub struct StatusInput<'a> {
@@ -262,7 +262,7 @@ pub fn data(input: &StatusInput<'_>) -> StatusData {
 
 /// The folders shared with the account, as Status lists them: each by its name, whose it is and
 /// the access ("Can edit", "Can view"), and the line of what keeps it from syncing.
-pub fn shared_rows(record: Option<&AccountRecord>) -> Vec<SharedRow> {
+pub fn list_shared_folder_rows(record: Option<&AccountRecord>) -> Vec<SharedFolderRow> {
     let Some(record) = record else { return Vec::new() };
     let service = record.account.service;
     record
@@ -280,7 +280,7 @@ pub fn shared_rows(record: Option<&AccountRecord>) -> Vec<SharedRow> {
                 None => whose,
             };
             let line = shared_folders::state_text(&folder.state, Client::Desktop, service).unwrap_or_default();
-            SharedRow { name: name.into(), description: description.into(), line: line.into() }
+            SharedFolderRow { name: name.into(), description: description.into(), line: line.into() }
         })
         .collect()
 }

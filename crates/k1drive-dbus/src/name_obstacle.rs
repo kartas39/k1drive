@@ -5,8 +5,8 @@
 //! `mount::item_write_operations`) and sends it as its **code**: the reason the folder does not
 //! show the item under that name, as `Folder.Skipped()` spells it, or `onenote`; in a folder shared
 //! with the account behind a key, `in-shared-folder: <reason>`. A client shows the words
-//! `k1drive-text` has for it. A code behind a key this build does not know, and an empty one, is
-//! taken for the owner's item, whose words send nobody to rename it.
+//! `k1drive-text` has for it. A code behind a key this build does not know is taken for the
+//! owner's item, whose words send nobody to rename it.
 
 use std::fmt;
 
@@ -28,7 +28,6 @@ impl NameObstacle {
     pub fn parse(code: &str) -> Self {
         match code.split_once(KEY_END) {
             Some((_, reason)) => Self::OwnersItem { reason: reason.to_owned() },
-            None if code.is_empty() => Self::OwnersItem { reason: String::new() },
             None => Self::OwnItem { reason: code.to_owned() },
         }
     }

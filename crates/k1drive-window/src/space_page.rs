@@ -114,22 +114,10 @@ pub struct FolderReading {
     pub quota: QuotaReading,
 }
 
-/// What the account says that the answer of a reading is laid out with.
-#[derive(Debug, Clone, Copy)]
-pub struct SpaceAccount<'a> {
-    pub folder: &'a str,
-    /// The folders shared with it that its folder shows.
-    pub shared: &'a [SharedFolder],
-    pub quota: QuotaReading,
-    pub service: CloudService,
-}
-
-impl SpaceAccount<'_> {
-    /// Where the folders shared with it are, each by its names below the folder.
-    fn shared_places(&self) -> Vec<Vec<String>> {
-        let names = |path: &str| Some(Path::new(path).strip_prefix(self.folder).ok()?.iter().map(|name| name.to_string_lossy().into_owned()).collect());
-        self.shared.iter().filter_map(|shared| names(&shared.path)).collect()
-    }
+/// Where `shared_folders` are, each by its names below `folder`.
+fn list_shared_folder_places(folder: &str, shared_folders: &[SharedFolder]) -> Vec<Vec<String>> {
+    let names = |path: &str| Some(Path::new(path).strip_prefix(folder).ok()?.iter().map(|name| name.to_string_lossy().into_owned()).collect());
+    shared_folders.iter().filter_map(|shared_folder| names(&shared_folder.path)).collect()
 }
 
 /// `names` below `folder`, as a path.
@@ -151,11 +139,11 @@ impl SpacePage {
         match action {
             SpaceAction::ShowDisplay(display) => {
                 self.display = display;
-                self.leave_shared(folder)
+                self.leave_shared_folder(folder)
             }
             SpaceAction::ShowBasis(basis) => {
                 self.show_basis(basis);
-                self.leave_shared(folder)
+                self.leave_shared_folder(folder)
             }
             SpaceAction::SortBy(column) => {
                 self.sort_by(column);
@@ -224,18 +212,18 @@ impl SpacePage {
         self.read(folder)
     }
 
-    /// Takes the answer of the reading `read` for `account`: a tree of the directory wanted,
-    /// whose items at the folder itself have what else of the quota is used beside them. An
-    /// answer of another reading than the last is dropped: it is of another directory, of a
-    /// folder the account had before, or older than the one to come. When the directory could not
-    /// be read, the one shown is wanted again. The call is the next reading: of another directory
-    /// when the view shows nothing of this one ([`Self::leave_shared`]), or of the same one when
-    /// something changed during this reading.
-    pub fn answered(&mut self, read: u64, answer: Result<rows::SpaceBreakdown, String>, account: SpaceAccount<'_>) -> Option<AccountCall> {
+    /// Takes the answer of the reading `read` of `folder`, which shows `shared_folders`, in an
+    /// account of `service` with `quota`: a tree of the directory wanted, whose items at the folder
+    /// itself have what else of the quota is used beside them. An answer of another reading than
+    /// the last is dropped: it is of another directory, of a folder the account had before, or
+    /// older than the one to come. When the directory could not be read, the one shown is wanted
+    /// again. The call is the next reading: of another directory when the view shows nothing of
+    /// this one ([`Self::leave_shared_folder`]), or of the same one when something changed during
+    /// this reading.
+    pub fn answered(&mut self, read: u64, answer: Result<rows::SpaceBreakdown, String>, folder: &str, shared_folders: &[SharedFolder], quota: QuotaReading, service: CloudService) -> Option<AccountCall> {
         if read != self.reads {
             return None;
         }
-        let SpaceAccount { folder, quota, service, .. } = account;
         self.reading = false;
         // The folder was read before the quota was told: the bar has it from here on.
         if let Some(reading) = self.folder_reading.as_mut().filter(|reading| !reading.quota.is_told()) {
@@ -256,7 +244,7 @@ impl SpacePage {
                 }
                 let parts = parts_of(quota, breakdown.usage.cloud_bytes);
                 let mut tree = SpaceTree::of(self.wanted.clone(), name, breakdown, parts, service);
-                tree.mark_shared(&account.shared_places());
+                tree.mark_shared_folders(&list_shared_folder_places(folder, shared_folders));
                 // The item picked stays picked when it is still there.
                 let picked = self.picked.and_then(|item| {
                     let before = &self.layout.as_ref()?.tree;
@@ -267,7 +255,7 @@ impl SpacePage {
                 if self.layout.as_ref().is_none_or(|layout| layout.tree != tree) {
                     self.lay_out(tree);
                 }
-                if let Some(call) = self.leave_shared(folder) {
+                if let Some(call) = self.leave_shared_folder(folder) {
                     return Some(call);
                 }
             }
@@ -298,13 +286,13 @@ impl SpacePage {
     /// Leaves a folder shared with the account when the rings have nothing of it
     /// ([`Self::shows_quota_alone`]): the directory its shortcut is in opens, and an item of one is
     /// no longer picked. Another directory asked for meanwhile is waited for.
-    fn leave_shared(&mut self, folder: &str) -> Option<AccountCall> {
+    fn leave_shared_folder(&mut self, folder: &str) -> Option<AccountCall> {
         let layout = self.layout.clone().filter(|layout| self.shows_quota_alone() && layout.tree.directory == self.wanted)?;
         let tree = &layout.tree;
-        if let Some(at) = tree.shared_at {
+        if let Some(at) = tree.shared_folder_depth {
             return Some(self.open(tree.directory[..at.saturating_sub(1)].to_vec(), folder));
         }
-        self.picked = self.picked.filter(|item| !tree.items[*item].is_shared);
+        self.picked = self.picked.filter(|item| !tree.items[*item].is_in_owners_storage);
         None
     }
 

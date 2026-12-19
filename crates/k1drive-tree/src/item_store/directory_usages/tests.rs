@@ -23,8 +23,8 @@ fn a_directory_has_what_is_below_it_at_any_depth_and_an_empty_one_nothing() {
 fn a_shortcut_and_every_directory_below_it_are_shared_and_the_one_it_is_in_is_not() {
     let [root, own, shortcut, below, deeper, beside] = [1, 2, 3, 4, 5, 6].map(LocalItemId::new);
     let parents = HashMap::from([(own, root), (shortcut, own), (below, shortcut), (deeper, below), (beside, own)]);
-    assert_eq!(find_shared(&HashSet::from([shortcut]), &parents), HashSet::from([shortcut, below, deeper]));
-    assert_eq!(find_shared(&HashSet::new(), &parents), HashSet::new());
+    assert_eq!(find_directories_in_shared_folders(&HashSet::from([shortcut]), &parents), HashSet::from([shortcut, below, deeper]));
+    assert_eq!(find_directories_in_shared_folders(&HashSet::new(), &parents), HashSet::new());
 }
 
 #[test]

@@ -18,7 +18,7 @@ use crate::properties::{get, has, take, Properties};
 use crate::sign_in_wait::BrowserSignIn;
 use crate::skip_reason;
 use crate::quota_parts::QuotaReading;
-use crate::space_page::{SpaceAccount, SpaceAction, SpacePage};
+use crate::space_page::{SpaceAction, SpacePage};
 use crate::speed_history::SpeedHistory;
 
 /// How many conflicts Issues lists; the rest are counted.
@@ -844,13 +844,7 @@ impl AccountRecord {
                 Effects::none()
             }
             AccountEvent::SpaceRead { read, answer } => {
-                let account = SpaceAccount {
-                    folder: &self.folder.path,
-                    shared: &self.folder.shared_folders,
-                    quota: self.account.quota_reading(),
-                    service: self.account.service,
-                };
-                let next = self.space.answered(read, answer, account);
+                let next = self.space.answered(read, answer, &self.folder.path, &self.folder.shared_folders, self.account.quota_reading(), self.account.service);
                 next.map_or_else(Effects::none, Effects::call)
             }
             AccountEvent::ItemMenuRead { number, answer } => {

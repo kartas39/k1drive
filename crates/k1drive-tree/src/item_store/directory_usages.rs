@@ -2,10 +2,11 @@
 //! page is made of, counted in one pass over the rows.
 //!
 //! **State owned:** [`DirectoryUsages`], a directory's local item id to the bytes and files
-//! below it, and the directories of the folders shared with the account (`find_shared`), for
-//! one state of the store and one block size. The connection that reads the
-//! space keeps the last one ([`TreeStore::read_space_breakdown`](crate::TreeStore)); nothing of
-//! it is written to the store.
+//! below it, and the directories of the folders shared with the account
+//! (`find_directories_in_shared_folders`), for one state of the store and one block size. The
+//! connection that reads the space keeps the last one
+//! ([`TreeStore::read_space_breakdown`](crate::TreeStore)); nothing of it is written to the
+//! store.
 //!
 //! **Why a pass over every row.** A statement per directory asks the index as many times as
 //! there are directories, and grouping a recursive statement costs more still; the rows read one
@@ -34,8 +35,8 @@ pub(crate) struct DirectoryUsages {
     block_size: u64,
     /// A directory with no file below it has no entry.
     by_directory: HashMap<LocalItemId, SpaceUsage>,
-    /// The directories of the folders shared with the account.
-    shared: HashSet<LocalItemId>,
+    /// The directories of the folders shared with the account, each shortcut's own among them.
+    in_shared_folders: HashSet<LocalItemId>,
 }
 
 impl DirectoryUsages {
@@ -47,7 +48,7 @@ impl DirectoryUsages {
     /// What a file in `directory` that takes `usage` counts: on this device alone in a folder
     /// shared with the account, whose files are in their owner's storage.
     pub(super) fn count_in(&self, directory: LocalItemId, usage: SpaceUsage) -> SpaceUsage {
-        if self.shared.contains(&directory) { usage.on_this_device() } else { usage }
+        if self.in_shared_folders.contains(&directory) { usage.clear_cloud_figures() } else { usage }
     }
 
     /// The block a file on disk is counted in.
@@ -86,18 +87,18 @@ fn sum_up(own: &HashMap<LocalItemId, SpaceUsage>, parents: &HashMap<LocalItemId,
 
 /// The directories of the folders shared with the account: each shortcut of `shortcuts`, and
 /// what is below one, by the directory each is in (`parents`). Pure.
-fn find_shared(shortcuts: &HashSet<LocalItemId>, parents: &HashMap<LocalItemId, LocalItemId>) -> HashSet<LocalItemId> {
+fn find_directories_in_shared_folders(shortcuts: &HashSet<LocalItemId>, parents: &HashMap<LocalItemId, LocalItemId>) -> HashSet<LocalItemId> {
     if shortcuts.is_empty() {
         return HashSet::new();
     }
-    let is_shared = |directory: &LocalItemId| std::iter::successors(Some(directory), |at| parents.get(at)).take(MAX_CHAIN).any(|at| shortcuts.contains(at));
-    parents.keys().filter(|directory| is_shared(directory)).copied().collect()
+    let is_in_shared_folder = |directory: &LocalItemId| std::iter::successors(Some(directory), |at| parents.get(at)).take(MAX_CHAIN).any(|at| shortcuts.contains(at));
+    parents.keys().filter(|directory| is_in_shared_folder(directory)).copied().collect()
 }
 
 impl ItemReader<'_> {
     /// The usages of every directory in the state `data_version`, which is this read
     /// transaction's, with files on disk counted in blocks of `block_size`: one pass over the
-    /// rows, then [`find_shared`] and [`sum_up`].
+    /// rows, then [`find_directories_in_shared_folders`] and [`sum_up`].
     pub(super) fn read_directory_usages(&self, data_version: i64, block_size: u64) -> Result<DirectoryUsages, TreeError> {
         let mut own: HashMap<LocalItemId, SpaceUsage> = HashMap::new();
         let mut parents: HashMap<LocalItemId, LocalItemId> = HashMap::new();
@@ -118,13 +119,13 @@ impl ItemReader<'_> {
                 }
             }
         }
-        let shared = find_shared(&shortcuts, &parents);
-        for directory in &shared {
+        let in_shared_folders = find_directories_in_shared_folders(&shortcuts, &parents);
+        for directory in &in_shared_folders {
             if let Some(usage) = own.get_mut(directory) {
-                *usage = usage.on_this_device();
+                *usage = usage.clear_cloud_figures();
             }
         }
-        Ok(DirectoryUsages { data_version, block_size, by_directory: sum_up(&own, &parents), shared })
+        Ok(DirectoryUsages { data_version, block_size, by_directory: sum_up(&own, &parents), in_shared_folders })
     }
 }
 

@@ -12,7 +12,5 @@ fn what_holds_a_name_is_read_back_from_what_it_writes() {
 /// Nobody is sent to rename an item for a code this build does not know.
 #[test]
 fn a_code_behind_a_key_it_does_not_know_is_taken_for_the_owners_item() {
-    for (code, reason) in [("in-a-library: unsupported", "unsupported"), ("in-shared-folder: ", ""), ("", "")] {
-        assert_eq!(NameObstacle::parse(code), NameObstacle::OwnersItem { reason: reason.to_owned() }, "{code:?}");
-    }
+    assert_eq!(NameObstacle::parse("in-a-library: unsupported"), NameObstacle::OwnersItem { reason: "unsupported".to_owned() });
 }

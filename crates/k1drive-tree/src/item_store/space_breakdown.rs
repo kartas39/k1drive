@@ -61,7 +61,7 @@ impl SpaceUsage {
     }
 
     /// What of it is on this device, with nothing in the cloud.
-    pub(super) fn on_this_device(self) -> SpaceUsage {
+    pub(super) fn clear_cloud_figures(self) -> SpaceUsage {
         SpaceUsage { cloud_bytes: 0, cloud_files: 0, ..self }
     }
 }

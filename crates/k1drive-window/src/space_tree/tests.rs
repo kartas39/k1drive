@@ -44,9 +44,9 @@ fn a_shared_folder_and_everything_in_it_is_told_apart_also_when_the_directory_is
         let directory: Vec<String> = directory.iter().map(|name| (*name).to_owned()).collect();
         let name = directory.last().cloned().unwrap_or_default();
         let mut tree = SpaceTree::of(directory, name, breakdown(), QuotaParts::default(), CloudService::OneDrive);
-        tree.mark_shared(&places);
-        let names: Vec<String> = tree.items.iter().filter(|item| item.is_shared).map(|item| item.name.clone()).collect();
-        (tree.shared_at, names.join(" "))
+        tree.mark_shared_folders(&places);
+        let names: Vec<String> = tree.items.iter().filter(|item| item.is_in_owners_storage).map(|item| item.name.clone()).collect();
+        (tree.shared_folder_depth, names.join(" "))
     };
     assert_eq!(shared(&[]), (None, "Photos 2025 b.jpg a.jpg".to_owned()));
     assert_eq!(shared(&["Archive"]), (None, String::new()), "another Photos, the account's own");

@@ -55,14 +55,14 @@ export component IssuesPage inherits Rectangle {
                     icon: "checkmark";
                 }
             }
-            if Store.removed-from-shared.length > 0: FormHeader {
+            if Store.removals-to-confirm.length > 0: FormHeader {
                 title: "Removed From Shared Folders";
             }
-            if Store.removed-from-shared.length > 0: FormSectionText {
+            if Store.removals-to-confirm.length > 0: FormSectionText {
                 text: "These belong to the folder's owner, and stay in the owner's " + Store.window.service + " until you answer. Removing the shared folder itself here leaves them there too.";
             }
-            if Store.removed-from-shared.length > 0: FormCard {
-                for removed[index] in Store.removed-from-shared: VerticalLayout {
+            if Store.removals-to-confirm.length > 0: FormCard {
+                for removed[index] in Store.removals-to-confirm: VerticalLayout {
                     if index > 0: FormSeparator { }
                     VerticalLayout {
                         padding-left: K.grid;
@@ -233,11 +233,11 @@ export component IssuesPage inherits Rectangle {
                     description: "The full list: k1drivectl sync conflicts";
                 }
             }
-            if Store.unreadable-shared.length > 0: FormHeader {
+            if Store.unreadable-shared-folders.length > 0: FormHeader {
                 title: "Shared Folders That Can't Sync";
             }
-            if Store.unreadable-shared.length > 0: FormCard {
-                for item in Store.unreadable-shared: FormTextRow {
+            if Store.unreadable-shared-folders.length > 0: FormCard {
+                for item in Store.unreadable-shared-folders: FormTextRow {
                     text: item.path;
                     description: item.why;
                 }
