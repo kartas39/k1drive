@@ -127,7 +127,15 @@ fn the_activity_says_why_a_directory_was_not_removed_or_a_name_cannot_be_used_he
     let taken = activity_text(&[event("name-taken-in-onedrive", "/r/Documents/IT", "onenote")], CloudService::OneDrive);
     assert!(
         taken.trim_end().ends_with(
-            "name-taken-in-onedrive  /r/Documents/IT  (cannot be used here: OneDrive has an item of this name, not shown under it on this computer. A OneNote notebook, shown here as a file: its name and .onenote.html. Rename it in OneDrive to use the name.)"
+            "name-taken-in-onedrive  /r/Documents/IT  (cannot be used here. OneDrive has an item of this name, not shown under it in the folder. A OneNote notebook, shown here as a file: its name and .onenote.html. Rename it in OneDrive to use the name.)"
+        ),
+        "{taken}"
+    );
+    // In a folder shared with the account, nobody is sent to rename the owner's item.
+    let taken = activity_text(&[event("name-taken-in-onedrive", "/r/Trips/IT", "in-shared-folder: unsupported")], CloudService::OneDrive);
+    assert!(
+        taken.trim_end().ends_with(
+            "/r/Trips/IT  (cannot be used here. The owner has an item of this name, not shown under it in the folder. It is neither a file nor a folder K1Drive can show. Renaming it in OneDrive renames it for everyone.)"
         ),
         "{taken}"
     );

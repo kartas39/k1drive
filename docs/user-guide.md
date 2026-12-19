@@ -520,7 +520,9 @@ open for writing goes up once the program closes it.
   it in OneDrive deletes them for everyone. [F299](limitations/F299.md)
 - **"File exists" for a name you do not see.** OneDrive holds the name, in any letter case, with
   an item the folder cannot show, or with a OneNote notebook: `Notes.onenote.html` is `Notes`
-  there. Use another name. [F304](limitations/F304.md)
+  there. Use another name, or rename that item in OneDrive. Don't rename it in a folder shared with
+  you: there it is the owner's, and renaming it renames it for everyone.
+  [F304](limitations/F304.md)
 - **A Git checkout or a build fails in the folder.** It takes no links, device files, pipes,
   sockets or extended attributes. Work outside it. [F300](limitations/F300.md)
 - **`chmod` does nothing.** OneDrive keeps no permissions. Only the executable bit is kept, on

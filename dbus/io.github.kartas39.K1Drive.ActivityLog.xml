@@ -22,7 +22,12 @@
          and does not show; detail: empty for items that cannot be shown,
          "shared" for such items of the owner's in a folder shared with the
          account, "shown-at-shortcut: " and the shortcut's full path for a
-         folder that is shown at a shortcut of its own).
+         folder that is shown at a shortcut of its own), name-taken-in-onedrive
+         (a name that cannot be given here, as OneDrive has an item under it
+         that is not shown under it; the path is the name asked for; detail:
+         why, as Folder.Skipped spells it, or "onenote" for a notebook; in a
+         folder shared with the account, where the item is the owner's,
+         "in-shared-folder: " and the same).
          A copy of a file changed on both sides is a "conflict" whose detail
          is the copy's full path. -->
     <method name="Recent">

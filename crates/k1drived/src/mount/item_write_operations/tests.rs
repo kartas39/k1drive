@@ -127,7 +127,7 @@ pub(super) fn operations_with_activity() -> (OperationsFixture, Arc<crate::statu
 }
 
 /// The names the user was told the cloud holds with an item the folder cannot show, oldest
-/// first, each with the reason told.
+/// first, each with what holds it as told, a code.
 pub(super) fn list_names_told_taken(activity: &crate::status::activity::Activity) -> Vec<(String, String)> {
     let mut events = activity.recent(100).unwrap();
     events.reverse();

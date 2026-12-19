@@ -196,10 +196,17 @@ fn each_failure_says_what_and_where() {
     assert_eq!((notice.event, notice.section, notice.title.as_str()), ("nameTaken", "notInFolder", "Name taken in OneDrive"));
     assert_eq!(
         notice.text,
-        "IT can't be used here: OneDrive has an item of this name, not shown under it in the folder. A OneNote notebook, shown here as a file: \
+        "IT can't be used here. OneDrive has an item of this name, not shown under it in the folder. A OneNote notebook, shown here as a file: \
          its name and .onenote.html. Rename it in OneDrive to use the name."
     );
     assert_eq!(notice.show_path, "");
+    // In a folder shared with the account, the notice sends nobody to rename the owner's item.
+    let notice = of_event(&event("name-taken-in-onedrive", "Trips/IT", "in-shared-folder: unsupported"), CloudService::OneDrive).unwrap();
+    assert_eq!(
+        notice.text,
+        "IT can't be used here. The owner has an item of this name, not shown under it in the folder. It is neither a file nor a folder K1Drive can show. \
+         Renaming it in OneDrive renames it for everyone."
+    );
 }
 
 #[test]

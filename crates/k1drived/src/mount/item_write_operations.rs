@@ -66,6 +66,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fuser::Errno;
+use k1drive_dbus::NameTaken;
 use k1drive_tree::{ItemKind, ItemReader, ListingRoot, LocalItemId, PlaceChangeRecord, PlaceChangeRecordId, Placement, RowRefusalReason, SkipReason, Store, TreeError, TreeStore};
 
 use super::access_mode_switch::{AccessMode, AccessModeSwitch};
@@ -151,6 +152,20 @@ pub(super) struct HolderNotShown {
     pub(super) item: LocalItemId,
     pub(super) reason: NotShownReason,
     pub(super) name_match: NameMatch,
+    /// The name is asked for in a folder shared with the account: the item is the owner's.
+    pub(super) is_owners: bool,
+}
+
+impl HolderNotShown {
+    /// What holds the name: the code the user's words are of. In a folder shared with the
+    /// account, renaming the item in the cloud would rename it for its owner.
+    fn to_name_taken(&self) -> NameTaken {
+        let reason = self.reason.as_str().to_owned();
+        match self.is_owners {
+            true => NameTaken::ByOwnersItem { reason },
+            false => NameTaken::ByItem { reason },
+        }
+    }
 }
 
 /// Why the folder shows nothing under the name a [`HolderNotShown`] has in the cloud.
@@ -164,7 +179,7 @@ pub(super) enum NotShownReason {
 }
 
 impl NotShownReason {
-    /// The reason as the event of a taken name says it (`ActivityKind::NameTakenInCloud`).
+    /// The reason as a taken name's code says it ([`NameTaken`]).
     fn as_str(self) -> &'static str {
         match self {
             NotShownReason::CannotBeShown(reason) => reason.as_str(),
@@ -197,7 +212,12 @@ pub(super) fn is_name_taken_by(holder: Option<&HolderNotShown>, is_name_ignored:
 /// said it cannot be shown holds no name against itself): one under the very name before one
 /// whose name only folds to it. Read in the job of an operation's case.
 fn find_holder_not_shown(reader: &ItemReader<'_>, directory: LocalItemId, name: &OsStr, moved: Option<LocalItemId>) -> Result<Option<HolderNotShown>, TreeError> {
-    let holders = reader.list_items_not_shown_at(directory, &reader.fold(name)?)?.into_iter().filter(|holder| Some(holder.local_item_id) != moved).filter_map(|holder| {
+    let holders = reader.list_items_not_shown_at(directory, &reader.fold(name)?)?;
+    if holders.is_empty() {
+        return Ok(None);
+    }
+    let is_owners = reader.find_listing_root_within(directory)? != ListingRoot::Drive;
+    let holders = holders.into_iter().filter(|holder| Some(holder.local_item_id) != moved).filter_map(|holder| {
         let reason = match holder.placement {
             Placement::Skipped(reason) => NotShownReason::CannotBeShown(reason),
             Placement::Placed if holder.is_web_link() => NotShownReason::ShownAsWebLink,
@@ -206,7 +226,7 @@ fn find_holder_not_shown(reader: &ItemReader<'_>, directory: LocalItemId, name: 
         // A web link is found by its own name in the cloud, or, where it is not placed, by the one it would be shown under.
         let is_shown_name = holder.cloud.as_ref().and_then(|cloud| cloud.place.as_ref()).is_some_and(|place| place.name == name);
         let is_same_name = is_shown_name || k1drive_tree::name_in_cloud(&holder).is_some_and(|held| held == name);
-        Some(HolderNotShown { item: holder.local_item_id, reason, name_match: if is_same_name { NameMatch::Same } else { NameMatch::Folded } })
+        Some(HolderNotShown { item: holder.local_item_id, reason, name_match: if is_same_name { NameMatch::Same } else { NameMatch::Folded }, is_owners })
     });
     Ok(holders.min_by_key(|holder| holder.name_match == NameMatch::Folded))
 }
@@ -418,12 +438,12 @@ impl ItemWriteOperations {
     }
 
     /// Tells the user that `name` cannot be given in the directory at `directory_path`
-    /// because the cloud has `holder` under it, which the folder does not show there, and that the
-    /// holder is to be renamed in the cloud: the make's or the rename's `EEXIST` says only
-    /// that the name is taken, and the folder shows nothing there. One event of the activity
-    /// log (`ActivityKind::NameTakenInCloud`, the full path of the name asked for, the
-    /// holder's reason), recorded and announced through the mount's report — at most once
-    /// per holder while the mount is up, so that a program that tries again says it once.
+    /// because the cloud has `holder` under it, which the folder does not show there: the make's
+    /// or the rename's `EEXIST` says only that the name is taken, and the folder shows nothing
+    /// there. One event of the activity log (`ActivityKind::NameTakenInCloud`, the full path of
+    /// the name asked for, and what holds it, [`NameTaken`]), recorded and announced through the
+    /// mount's report — at most once per holder while the mount is up, so that a program that
+    /// tries again says it once.
     /// A holder the folder cannot show is in the bus's list of what is not shown
     /// (`Folder.Skipped()`).
     /// Called by make and rename, on the write-operation thread, after the decision and
@@ -433,7 +453,7 @@ impl ItemWriteOperations {
         if !crate::panic::lock(&self.holders_told_not_shown).insert(holder.item) {
             return;
         }
-        let event = crate::status::activity::event(k1drive_tree::ActivityKind::NameTakenInCloud, self.folder.join(directory_path).join(name).display().to_string(), holder.reason.as_str());
+        let event = crate::status::activity::event(k1drive_tree::ActivityKind::NameTakenInCloud, self.folder.join(directory_path).join(name).display().to_string(), holder.to_name_taken().to_string());
         self.report.activity.record_blocking(vec![event]);
     }
 }

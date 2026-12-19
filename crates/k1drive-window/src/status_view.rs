@@ -12,7 +12,7 @@ use crate::account_list::AccountList;
 use crate::account_record::AccountRecord;
 use crate::account_status::{icon, plural, AccountStatus, Action};
 use crate::speed_history::{Series, SpeedHistory};
-use crate::{data_size, folder_text, skip_reason, time_text, CardData, HistoryRow, SharedRow, StatusData};
+use crate::{data_size, folder_text, time_text, CardData, HistoryRow, SharedRow, StatusData};
 
 /// What Status is drawn from.
 pub struct StatusInput<'a> {
@@ -341,14 +341,10 @@ fn bin_text(service: CloudService) -> &'static str {
 
 /// What more there is to say of an event, in the words of the account's `service`.
 pub fn detail_text(event: &Event, service: CloudService) -> String {
-    let name = service.name();
     match event.kind.as_str() {
         "cloud-moved" if !event.detail.is_empty() => format!("was {}", event.detail),
         "not-removed-here" => k1drive_text::not_removed_here::text(&event.detail, service),
-        "name-taken-in-onedrive" => format!(
-            "{name} has an item of this name, not shown under it in the folder. {} Rename it in {name} to use the name.",
-            skip_reason::text(&event.detail)
-        ),
+        "name-taken-in-onedrive" => k1drive_text::name_taken::text(&event.detail, service),
         "upload-failed" => upload_reason_text(&event.detail, service),
         "failed" => k1drive_text::download_failures::text(&event.detail, service),
         _ => event.detail.clone(),

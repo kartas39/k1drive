@@ -1,6 +1,6 @@
 //! Why an item the cloud has is not shown in the folder: the reasons of
-//! `Folder.Skipped()`, which are also the detail of a
-//! `name-taken-in-onedrive` event; and `onenote`, of such an event alone: a notebook
+//! `Folder.Skipped()`, which are also those of a name taken in the cloud
+//! ([`name_taken`](crate::name_taken)); and `onenote`, of such a name alone: a notebook
 //! holds a name it is not shown under.
 
 /// The sentence of `reason` as sent; one for every reason this build does not

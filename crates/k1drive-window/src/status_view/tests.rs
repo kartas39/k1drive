@@ -211,6 +211,15 @@ fn a_directory_that_was_not_removed_says_what_keeps_it() {
     );
 }
 
+/// So does a name that could not be given here, whose holder in a shared folder is the owner's.
+#[test]
+fn a_name_that_is_taken_says_what_holds_it() {
+    let said = |detail: &str| detail_text(&Event { at: NOW, kind: "name-taken-in-onedrive".into(), path: "/home/u/OneDrive/Trips/IT".into(), detail: detail.into() }, CloudService::OneDrive);
+    let cannot_be_shown = "not shown under it in the folder. It is neither a file nor a folder K1Drive can show.";
+    assert_eq!(said("unsupported"), format!("OneDrive has an item of this name, {cannot_be_shown} Rename it in OneDrive to use the name."));
+    assert_eq!(said("in-shared-folder: unsupported"), format!("The owner has an item of this name, {cannot_be_shown} Renaming it in OneDrive renames it for everyone."));
+}
+
 /// Every kind of event the daemon sends (`ActivityKind`) has its words in History: a kind
 /// renamed on either side would show as its bare name, and fails here.
 #[test]

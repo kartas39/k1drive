@@ -9,13 +9,13 @@ use std::time::{Duration, Instant};
 use k1drive_dbus::rows::Event;
 use k1drive_dbus::DownloadFailure;
 use k1drive_reason::Reason;
-use k1drive_text::{download_failures, not_removed_here, CloudService};
+use k1drive_text::{download_failures, name_taken, not_removed_here, CloudService};
 use zbus::zvariant::OwnedObjectPath;
 
 use crate::account_list::AccountList;
 use crate::account_record::{AccountRecord, SIGNED_IN};
+use crate::folder_text;
 use crate::status_view::upload_reason_text;
-use crate::{folder_text, skip_reason};
 
 /// How long the notices of one kind after the first are gathered into a summary.
 pub const WINDOW: Duration = Duration::from_secs(10);
@@ -129,15 +129,12 @@ pub fn of_event(event: &Event, service: CloudService) -> Option<Notice> {
             format!("{name} cannot be removed here. {}", not_removed_here::text(detail, service)),
             "",
         ),
-        // The path is the name asked for, the detail the reason of what holds it.
+        // The path is the name asked for, the detail what holds it.
         "name-taken-in-onedrive" => Notice::new(
             "nameTaken",
             "notInFolder",
             &format!("Name taken in {cloud}"),
-            format!(
-                "{name} can't be used here: {cloud} has an item of this name, not shown under it in the folder. {} Rename it in {cloud} to use the name.",
-                skip_reason::text(detail)
-            ),
+            format!("{name} can't be used here. {}", name_taken::text(detail, service)),
             "",
         ),
         // A file changed on both sides: the detail is the copy kept beside it.
