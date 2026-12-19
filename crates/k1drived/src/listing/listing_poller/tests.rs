@@ -236,18 +236,18 @@ fn add_shared_directory(drive: &mut crate::fake_onedrive::Cloud, id: &str, paren
     drive.add(crate::fake_onedrive::FakeItem { id: id.into(), parent: Some(parent.into()), name: id.to_lowercase(), folder: true, content: Vec::new(), hash: None, size: 0, item_tag: format!("e-{id}"), content_tag: format!("c-{id}"), mtime: 0 });
 }
 
-/// The next listing of the shared folder `shared` is answered with a page of the items named, as
+/// The next listing of the shared folder `folder_id` is answered with a page of the items named, as
 /// their drive has them, and of those `gone` from it; its next link is `…/delta/page-2`, or it is
 /// the last with `is_last`.
-fn script_shared_page(folder: &ListedFolder, shared: &str, items: &[&str], gone: &[&str], is_last: bool) {
+fn script_shared_page(folder: &ListedFolder, folder_id: &str, items: &[&str], gone: &[&str], is_last: bool) {
     folder.graph.with(|cloud| {
         let whole = cloud.other_drive(SHARED_DRIVE).delta_body();
         let listed = whole["value"].as_array().expect("items").iter().filter(|item| items.iter().any(|id| item["id"] == *id)).cloned();
         let value: Vec<Value> = listed.chain(gone.iter().map(|id| json!({ "id": id, "deleted": {} }))).collect();
-        let end = whole["@odata.deltaLink"].as_str().expect("a link").replace("root/delta", &format!("items/{shared}/delta"));
+        let end = whole["@odata.deltaLink"].as_str().expect("a link").replace("root/delta", &format!("items/{folder_id}/delta"));
         let next = format!("{}/page-2", end.split('?').next().expect("a path"));
         let page = if is_last { json!({ "value": value, "@odata.deltaLink": end }) } else { json!({ "value": value, "@odata.nextLink": next }) };
-        cloud.script("GET", &format!("items/{shared}/delta"), wiremock::ResponseTemplate::new(200).set_body_json(page), 1);
+        cloud.script("GET", &format!("items/{folder_id}/delta"), wiremock::ResponseTemplate::new(200).set_body_json(page), 1);
     });
 }
 
@@ -333,4 +333,28 @@ async fn shortcuts_whose_rows_cannot_be_read_wait_for_the_retry_schedule() {
         assert_eq!(list_shared_page_requests(&folder).await.len(), listed, "{unreadable:?}");
         unreadable.into_iter().for_each(|table| rename("unreadable", table));
     }
+}
+
+/// The owner's drive refused to list a folder's changes once, and at the next refresh answers the
+/// first page and fails before the second: the folder is tried again by the clock, and the other
+/// folder of that drive, which waits for it, is listed.
+#[tokio::test]
+async fn a_folder_whose_changes_were_not_listed_once_holds_no_other_back_for_good() {
+    let folder = ListedFolder::start_with_shortcut().await;
+    add_second_shortcut(&folder);
+    folder.graph.with(|cloud| cloud.script("GET", "items/T/delta", wiremock::ResponseTemplate::new(501), 1));
+    let poller = start(&folder, Schedule { shortcut_interval: LONG, ..Schedule::polled(LONG, vec![Duration::from_millis(50)]) });
+    let listed_b = || folder.graph.with(|cloud| cloud.count("GET", "items/B/delta"));
+    wait_until("the other folder is listed", || listed_b() == 1).await;
+    let shortcut = folder.item("S").expect("the shortcut's row").local_item_id;
+    assert_eq!(folder.fixture.shortcut_states.find(shortcut).trouble, Some(ShortcutTrouble::ChangesNotListed));
+
+    script_shared_page(&folder, "T", &["T!x.txt"], &[], false);
+    folder.graph.with(|cloud| cloud.script("GET", "items/T/delta/page-2", wiremock::ResponseTemplate::new(400), 1));
+    script_shared_page(&folder, "T", &["T"], &[], true);
+    poller.handle().refresh();
+    wait_until("the other folder is listed again", || listed_b() == 2).await;
+    poller.stop().await;
+    let requests = list_shared_page_requests(&folder).await;
+    assert_eq!(requests, ["items/T/delta", "items/B/delta", "items/T/delta", "items/T/delta/page-2", "items/T/delta/page-2", "items/B/delta"]);
 }

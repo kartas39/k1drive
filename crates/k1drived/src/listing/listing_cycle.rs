@@ -402,7 +402,7 @@ impl ListingCycle {
                 Ok(page) => page,
                 Err(PageFetchError::Cancelled) => return Err(CycleError::Cancelled),
                 Err(PageFetchError::Store(error)) => return Err(error.into()),
-                Err(PageFetchError::Cloud(error)) => match decide_page_refusal(&error, origin, allowance) {
+                Err(PageFetchError::Cloud(error)) => match decide_page_refusal(&error, origin, allowance, source.root) {
                     AfterPageRefusal::BeginFullListing => {
                         tracing::info!("the cloud would not go on with the listing ({error}); listing it again from the start");
                         allowance = FullListingAllowance::Used;

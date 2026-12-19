@@ -12,13 +12,14 @@
 // test: a_full_listing_asked_for_wins_over_a_change_cursor_and_not_over_one_under_way
 // test: an_expired_feed_begins_a_full_listing
 // test: a_refused_next_page_the_store_kept_begins_a_full_listing
+// test: a_kept_next_page_that_is_forbidden_begins_a_full_listing_of_a_shortcut_alone
 // test: a_refused_change_cursor_fails_the_cycle
 // test: a_refused_cursor_of_this_cycle_fails_the_cycle
 // test: a_second_refusal_in_one_cycle_begins_no_second_full_listing
 // test: any_other_trouble_with_the_cloud_fails_the_cycle
 
 use k1drive_cloud::CloudError;
-use k1drive_tree::{ChangeCursor, ListingKind, ListingUnderWay};
+use k1drive_tree::{ChangeCursor, ListingKind, ListingRoot, ListingUnderWay};
 
 /// How a cycle begins.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,21 +107,24 @@ pub(crate) enum AfterPageRefusal {
     FailCycle,
 }
 
-/// What `error` leads to. Pure: an expired feed (`ChangeFeedExpired`) begins a full
-/// listing, whatever cursor it answers; so does the next page's cursor the store kept of a
-/// stopped full listing that the cloud refuses for certain (`NotFound`, `Forbidden`,
-/// `Unsupported`, `Failed`): no page is kept then, and a folder no longer shared holds back no
-/// other listing into its drive (`listing_poller::shortcut_timers`). A change cursor refused
-/// otherwise fails the cycle: the cursor is kept, and a whole drive is not listed again for
-/// one refused request. A cursor this cycle was given and anything else fail the cycle too. And a full listing is begun for a refused cursor once in a cycle
-/// (`allowance`): a second refusal fails the cycle, and the next cycle decides anew
-/// ([`decide_listing_start`]).
-pub(crate) fn decide_page_refusal(error: &CloudError, origin: PageCursorOrigin, allowance: FullListingAllowance) -> AfterPageRefusal {
-    match (allowance, error, origin) {
-        (FullListingAllowance::Used, _, _) => AfterPageRefusal::FailCycle,
-        (FullListingAllowance::Unused, CloudError::ChangeFeedExpired, _) => AfterPageRefusal::BeginFullListing,
-        (FullListingAllowance::Unused, CloudError::NotFound | CloudError::Forbidden | CloudError::Unsupported | CloudError::Failed(_), PageCursorOrigin::KeptNextPage) => AfterPageRefusal::BeginFullListing,
-        (FullListingAllowance::Unused, _, _) => AfterPageRefusal::FailCycle,
+/// What `error` leads to in the listing of `root`. Pure: an expired feed (`ChangeFeedExpired`)
+/// begins a full listing, whatever cursor it answers; so does the next page's cursor the store
+/// kept of a stopped full listing that the cloud refuses for certain (`NotFound`, `Failed`). Of a
+/// shortcut's listing a kept page refused as `Forbidden` or `Unsupported` does too: the folder is
+/// no longer shared, no page of it is kept then, and it holds back no other listing into its drive
+/// (`listing_poller::shortcut_timers`). Of the account's own drive such a refusal says nothing of
+/// the cursor: the page is kept, and the walk of a whole drive goes on from it. A change cursor
+/// refused otherwise fails the cycle: the cursor is kept, and a whole drive is not listed again
+/// for one refused request. A cursor this cycle was given and anything else fail the cycle too.
+/// And a full listing is begun for a refused cursor once in a cycle (`allowance`): a second
+/// refusal fails the cycle, and the next cycle decides anew ([`decide_listing_start`]).
+pub(crate) fn decide_page_refusal(error: &CloudError, origin: PageCursorOrigin, allowance: FullListingAllowance, root: ListingRoot) -> AfterPageRefusal {
+    match (allowance, error, origin, root) {
+        (FullListingAllowance::Used, _, _, _) => AfterPageRefusal::FailCycle,
+        (FullListingAllowance::Unused, CloudError::ChangeFeedExpired, _, _) => AfterPageRefusal::BeginFullListing,
+        (FullListingAllowance::Unused, CloudError::NotFound | CloudError::Failed(_), PageCursorOrigin::KeptNextPage, _) => AfterPageRefusal::BeginFullListing,
+        (FullListingAllowance::Unused, CloudError::Forbidden | CloudError::Unsupported, PageCursorOrigin::KeptNextPage, ListingRoot::Shortcut(_)) => AfterPageRefusal::BeginFullListing,
+        (FullListingAllowance::Unused, _, _, _) => AfterPageRefusal::FailCycle,
     }
 }
 

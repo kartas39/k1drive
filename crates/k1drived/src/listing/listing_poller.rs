@@ -40,6 +40,7 @@
 // test: a_folder_whose_shortcut_is_gone_is_listed_at_once_in_the_shared_folder_it_is_in
 // test: a_listing_that_failed_between_two_pages_ends_before_another_into_its_drive_begins
 // test: a_folder_no_longer_shared_while_it_was_listed_holds_no_other_back
+// test: a_folder_whose_changes_were_not_listed_once_holds_no_other_back_for_good
 // test: shortcuts_whose_rows_cannot_be_read_wait_for_the_retry_schedule
 
 use crate::cloud_service::ForService;
@@ -322,7 +323,8 @@ async fn run_due_shortcuts(cycle: &ListingCycle, schedule: &Schedule, timers: &m
     let round_began_at = tokio::time::Instant::now();
     timers.follow(&shortcuts, &cycle.take_shortcuts_written(), round_began_at);
     loop {
-        timers.follow_listed_in_part(&cycle.store().read_items(|items| items.list_shortcuts_listed_in_part()).await?);
+        let listed_in_part = cycle.store().read_items(|items| items.list_shortcuts_listed_in_part()).await?;
+        timers.follow_listed_in_part(&listed_in_part, schedule, tokio::time::Instant::now());
         // Due when the round began: one whose next cycle is due by now waits for the next round.
         let Some(shortcut) = timers.list_due(round_began_at).into_iter().next() else { break };
         let end = match cycle.run_shortcut(&shortcut, cancel).await {
