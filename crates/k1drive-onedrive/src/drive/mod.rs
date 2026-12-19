@@ -169,6 +169,9 @@ pub struct DriveQuota {
     /// `normal`, `nearing`, `critical` or `exceeded`; empty when Graph left it out.
     #[serde(default)]
     pub state: String,
+    /// What the recycle bin takes; `None` when Graph left it out.
+    #[serde(default)]
+    pub deleted: Option<u64>,
 }
 
 #[derive(Deserialize)]
