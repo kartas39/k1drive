@@ -301,7 +301,8 @@ OneDrive; items 1 and 4 on a work account wait for such a pair.
   uploaded stay (§3.9).
 - The window's Status page lists the shared folders: whose, whether they can edit, and what holds
   one back; `k1drivectl sync state <path>` says it of one. A shared folder leaves the skipped list.
-- The account's quota stays its own drive's: a shared folder takes the owner's space.
+- The account's quota stays its own drive's: a shared folder takes the owner's space. The window's
+  Space page shows it on this device alone (§3.8).
 - A SharePoint library added to My files is not synced here: it stays in the skipped list as "a
   SharePoint library". Libraries are synced on their own (#70).
 
@@ -568,6 +569,11 @@ All as in the account's own files, by the item's drive:
 
 A shared folder takes the owner's space [R8]. The window's quota bar and `Account.Quota*` stay the
 account's own drive. The owner's full drive holds only that file (§3.5).
+
+So the window's Space page has no shared folder in its rings by the size in the cloud, which are what
+the account's quota is used by, and has it in those by the size on this device, with what is
+downloaded. The store leaves what is at a shortcut or below it out of the sums in the cloud
+(`item_store/directory_usages`, `find_shared`); `desktop.md` §4 says what the page shows.
 
 ### 3.9 When a share ends
 

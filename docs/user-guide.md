@@ -303,6 +303,10 @@ it in the file manager or free up its space. Right-click one for the same menu a
 is open. At the top of your drive are also the recycle bin, Gmail and Google Photos for a Google
 account, and the earlier versions of files: they take quota but are not in the folder.
 
+A folder someone shared with you takes its owner's storage, not yours, so the rings show it only
+**On This Device**, with what you have downloaded of it. **Table** lists it with a dash for its size
+in the cloud.
+
 ### Pause syncing
 
 Choose **Pause** on Status, or **Pause Syncing** in the tray: for 2, 8 or 24 hours, or until you
