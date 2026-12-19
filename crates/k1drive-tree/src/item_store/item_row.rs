@@ -662,7 +662,7 @@ pub(super) fn list_left_by_shortcuts(conn: &Connection) -> Result<Vec<LocalItemI
             AND NOT EXISTS (SELECT 1 FROM items shortcut INDEXED BY items_shortcut WHERE shortcut.target_drive_id = items.cloud_drive_id AND shortcut.target_item_id = items.cloud_item_id)
          ORDER BY local_item_id"
     );
-    list_ids(conn, &sql)
+    list_shown_at_shortcut_ids(conn, &sql)
 }
 
 /// The folders shown at a shortcut of their own ([`Item::is_shown_at_shortcut`]), and every
@@ -674,11 +674,12 @@ pub(super) fn list_holding_shown_at_shortcut(conn: &Connection) -> Result<HashSe
             UNION SELECT items.cloud_parent_id FROM above JOIN items ON items.local_item_id = above.id WHERE items.cloud_parent_id IS NOT NULL
         ) SELECT id FROM above"
     );
-    Ok(list_ids(conn, &sql)?.into_iter().collect())
+    Ok(list_shown_at_shortcut_ids(conn, &sql)?.into_iter().collect())
 }
 
-/// The local item ids `sql` answers for the placement of a folder shown at a shortcut of its own.
-fn list_ids(conn: &Connection, sql: &str) -> Result<Vec<LocalItemId>, TreeError> {
+/// The local item ids `sql` answers, given the placement of a folder shown at a shortcut of its own
+/// as `?1`.
+fn list_shown_at_shortcut_ids(conn: &Connection, sql: &str) -> Result<Vec<LocalItemId>, TreeError> {
     let placement = encode_placement(Placement::Skipped(SkipReason::ShownAtShortcut));
     let ids = conn.prepare_cached(sql)?.query_map([placement], |row| row.get(0).map(LocalItemId::new))?.collect::<Result<Vec<_>, _>>()?;
     Ok(ids)

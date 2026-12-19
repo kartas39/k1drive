@@ -71,17 +71,20 @@ pub struct ItemReader<'a> {
 }
 
 /// What the cloud has in a directory, at any depth, that the folder never showed
-/// ([`ItemReader::find_cloud_items_never_shown_below`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// ([`ItemReader::find_cloud_items_never_shown_below`]). Of items of several cases, the last case
+/// is the answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ItemsNeverShown {
     /// Nothing: all the cloud has in it the folder shows, or showed and removed.
     Nothing,
-    /// Items a listing brought that no step has shown yet, and none the folder cannot
-    /// show: they appear by themselves.
+    /// Items a listing brought that no step has shown yet: they appear by themselves.
     NotShownYet,
     /// At least one item the folder cannot show at all (a name too long, a OneNote
     /// notebook…): it stays in the cloud whatever is done here.
     CannotBeShown,
+    /// A folder that is shown at this shortcut, its own, and not in the directory
+    /// ([`Item::is_shown_at_shortcut`]).
+    ShownAtShortcut(LocalItemId),
 }
 
 impl ItemReader<'_> {
@@ -381,7 +384,8 @@ impl ItemReader<'_> {
     /// place) — as `ItemBelowRemovedDirectory::NeverShownHere`. A row the two sides
     /// agreed on that has no local place is an item removed here whose removal is
     /// unsent, and is none of these: the last `rmdir` of an `rm -r` finds none.
-    /// `CannotBeShown` when one of them is an item the folder cannot show
+    /// `ShownAtShortcut` when one of them is a folder shown at a shortcut of its own, else
+    /// `CannotBeShown` when one is an item the folder cannot show
     /// (`find_folder_visibility`), else `NotShownYet` when there is any, else `Nothing`.
     /// By the cloud places, as `list_below_in_cloud`. Called by the mount's `rmdir`,
     /// in the job that reads its case: a directory for which this is not `Nothing` is not
@@ -397,8 +401,9 @@ impl ItemReader<'_> {
     /// Nor is an item of a shared folder, when the directory is its shortcut's or has the
     /// shortcut below it: the removal takes the shortcut alone, and what the owner has that was
     /// never shown stays the owner's. But inside a shared folder, a folder the folder shows at a
-    /// shortcut of its own ([`Item::is_shown_at_shortcut`]) is one it cannot show here, whatever
-    /// was agreed on of it before that shortcut came: the removal would take it from the owner.
+    /// shortcut of its own ([`Item::is_shown_at_shortcut`]) is one of these whatever was agreed on
+    /// of it before that shortcut came: the removal would take it from the owner. Once the shortcut
+    /// is gone, it is only not shown yet: the next full listing brings it back.
     pub fn find_cloud_items_never_shown_below(&self, directory: LocalItemId) -> Result<ItemsNeverShown, TreeError> {
         if item_row::find_item(self.conn(), directory)?.is_some_and(|row| row.shortcut_target.is_some()) {
             return Ok(ItemsNeverShown::Nothing);
@@ -411,7 +416,9 @@ impl ItemReader<'_> {
                 continue;
             }
             if row.is_shown_at_shortcut() && row.local.is_none() {
-                return Ok(ItemsNeverShown::CannotBeShown);
+                let shortcut = self.list_shortcuts()?.into_iter().find(|shortcut| Some(&shortcut.target) == row.cloud_item.as_ref());
+                never_shown = never_shown.max(shortcut.map_or(ItemsNeverShown::NotShownYet, |shortcut| ItemsNeverShown::ShownAtShortcut(shortcut.shortcut)));
+                continue;
             }
             // What the folder shows, and what the two sides agreed on (removed here, the removal unsent), was shown.
             if row.local.is_some() || row.synced_place.is_some() || row.synced_content.is_some() {
@@ -424,10 +431,10 @@ impl ItemReader<'_> {
             if is_left_by_upload {
                 continue;
             }
-            match find_folder_visibility(self.conn(), row.local_item_id)? {
-                FolderVisibility::CannotBeShown => return Ok(ItemsNeverShown::CannotBeShown),
-                FolderVisibility::CanBeShown | FolderVisibility::NotKnownYet | FolderVisibility::NotInCloud => never_shown = ItemsNeverShown::NotShownYet,
-            }
+            never_shown = never_shown.max(match find_folder_visibility(self.conn(), row.local_item_id)? {
+                FolderVisibility::CannotBeShown => ItemsNeverShown::CannotBeShown,
+                FolderVisibility::CanBeShown | FolderVisibility::NotKnownYet | FolderVisibility::NotInCloud => ItemsNeverShown::NotShownYet,
+            });
         }
         Ok(never_shown)
     }

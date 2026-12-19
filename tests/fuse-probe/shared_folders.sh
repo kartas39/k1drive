@@ -567,6 +567,7 @@ shortcut_to_a_folder_inside_a_shared_one_takes_it_over_and_removes_nothing() {
 
     check "the directory that holds the inner folder is not removed" "$(errno_of "os.rmdir('Trips/plans')")" ENOTEMPTY
     check "nor with rm -r" "$(user "rm -r Trips/plans 2>&1" | grep -c 'Directory not empty')" 1
+    check "the user is told at which shortcut what it holds is shown" "$(daemon activity | grep -o "shown-at-shortcut: $F/Inner" | wc -l)" 1
     check "nothing waits for an answer" "$(daemon removals)" ""
     check_sent
 

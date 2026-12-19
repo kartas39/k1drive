@@ -198,6 +198,19 @@ fn a_failed_download_says_why_in_words() {
     assert_eq!(detail_text(&failed("not enough disk space"), CloudService::OneDrive), "not enough disk space");
 }
 
+/// A directory that could not be removed here says in History what keeps it, by the daemon's code,
+/// and in a folder shared with the account sends nobody to delete the owner's items.
+#[test]
+fn a_directory_that_was_not_removed_says_what_keeps_it() {
+    let said = |detail: &str| detail_text(&Event { at: NOW, kind: "not-removed-here".into(), path: "/home/u/OneDrive/Trips/plans".into(), detail: detail.into() }, CloudService::OneDrive);
+    assert_eq!(said(""), "It holds items that can't be shown in the folder. Remove it in OneDrive.");
+    assert_eq!(said("shared"), "It holds the owner's items that can't be shown in the folder. Deleting it in OneDrive deletes them for everyone.");
+    assert_eq!(
+        said("shown-at-shortcut: /home/u/OneDrive/Inner"),
+        "It holds a folder that is shown at its own shortcut, /home/u/OneDrive/Inner. Deleting it in OneDrive deletes that folder for everyone."
+    );
+}
+
 /// Every kind of event the daemon sends (`ActivityKind`) has its words in History: a kind
 /// renamed on either side would show as its bare name, and fails here.
 #[test]

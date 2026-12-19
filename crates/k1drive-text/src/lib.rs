@@ -6,6 +6,7 @@
 //! The daemon sends codes and does not translate. The sentences are written
 //! here once, in English: [`reasons`] for why a change is not uploaded,
 //! [`download_failures`] for why a file could not be downloaded,
+//! [`not_removed_here`] for why a directory cannot be removed here,
 //! [`waits`] for what keeps an item on this computer, [`skipped`] for why an
 //! item the cloud has is not shown in the folder, [`files`] for a file that
 //! was not kept on this device, unpinned, freed up or opened online,
@@ -13,10 +14,10 @@
 //! the service not running and a start of it, [`shared_folders`] for a folder shared with the
 //! account. `k1drivectl` and the window read them
 //! directly ([`reasons::text`], [`waits::text`], [`skipped::text`],
-//! [`files::text`], [`service`], [`download_failures::text`], [`shared_folders`]). The Dolphin
-//! plugin gets C++ files generated from them ([`cpp`]), every sentence inside
-//! `i18nc`, so its translation stays where KDE's tools expect it; it shows no
-//! download failure, and gets none of those.
+//! [`files::text`], [`service`], [`download_failures::text`], [`not_removed_here::text`],
+//! [`shared_folders`]). The Dolphin plugin gets C++ files generated from them ([`cpp`]), every
+//! sentence inside `i18nc`, so its translation stays where KDE's tools expect it; it shows no
+//! event of the activity log, and gets none of those.
 //!
 //! A sentence is written as the window or the plugin shows it: a capital
 //! first letter, a full stop, and named places for what is filled in
@@ -36,6 +37,7 @@ pub mod cpp;
 pub mod download_failures;
 pub mod files;
 pub mod menu;
+pub mod not_removed_here;
 pub mod reasons;
 pub mod service;
 pub mod shared_folders;

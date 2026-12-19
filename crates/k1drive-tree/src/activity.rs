@@ -59,7 +59,8 @@ activity_kinds! {
     /// it was; the detail, where it is now.
     Conflict => "conflict",
     /// A directory could not be removed here because it holds in the cloud items that
-    /// cannot be shown here: it is to be removed in the cloud. The path is the directory.
+    /// are not shown in it. The path is the directory; the detail, which items, as a code
+    /// (`k1drive_dbus::NotRemovedHere`).
     NotRemovedHere => "not-removed-here",
     /// A name could not be given here, by a make or a rename, because the cloud has an item
     /// under it, as the cloud compares names, that the folder cannot show (a OneNote

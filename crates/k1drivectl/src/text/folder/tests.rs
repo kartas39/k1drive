@@ -108,8 +108,19 @@ fn the_activity_says_why_a_directory_was_not_removed_or_a_name_cannot_be_used_he
     let out = activity_text(&[event("not-removed-here", "/r/Notebooks", ""), event("uploaded", "/r/a.txt", "3 KB"), event("removed", "/r/b.txt", "")], CloudService::OneDrive);
     let lines: Vec<&str> = out.lines().collect();
     assert!(
-        lines[0].ends_with("not-removed-here  /r/Notebooks  (cannot be removed here: it holds items that cannot be shown on this computer. Remove it in OneDrive.)"),
+        lines[0].ends_with("not-removed-here  /r/Notebooks  (cannot be removed here. It holds items that can't be shown in the folder. Remove it in OneDrive.)"),
         "{out}"
+    );
+    // In a folder shared with the account, nobody is sent to delete the owner's items.
+    let shared = activity_text(&[event("not-removed-here", "/r/Trips/plans", "shared"), event("not-removed-here", "/r/Trips/old", "shown-at-shortcut: /r/Inner")], CloudService::OneDrive);
+    let shared: Vec<&str> = shared.lines().collect();
+    assert!(
+        shared[0].ends_with("/r/Trips/plans  (cannot be removed here. It holds the owner's items that can't be shown in the folder. Deleting it in OneDrive deletes them for everyone.)"),
+        "{shared:?}"
+    );
+    assert!(
+        shared[1].ends_with("/r/Trips/old  (cannot be removed here. It holds a folder that is shown at its own shortcut, /r/Inner. Deleting it in OneDrive deletes that folder for everyone.)"),
+        "{shared:?}"
     );
     assert!(lines[1].ends_with("/r/a.txt  (3 KB)"), "{out}");
     // A name OneDrive holds with an item the folder cannot show: why, with the item's reason, and what to do.

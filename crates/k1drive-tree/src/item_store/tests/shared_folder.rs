@@ -27,7 +27,7 @@ impl SharedFolder {
     /// The first or a later listing of the shared folder says `changes`, of the other drive.
     pub(crate) fn list(&mut self, changes: &[CloudChange]) {
         let root = ListingRoot::Shortcut(self.shortcut);
-        let is_listed = self.store.item_store().reader().list_shortcuts_not_listed().unwrap().is_empty();
+        let is_listed = self.store.item_store().reader().list_shortcuts_not_listed().unwrap().iter().all(|shortcut| *shortcut != self.shortcut);
         let listing = if is_listed { self.store.item_store().begin_delta_listing(root) } else { self.store.item_store().begin_full_listing(root) }.unwrap();
         let outcome = self.store.item_store().write_listed_changes(listing.id, changes, listing.began_at_count, &ChangePageEnd::UpToDate("folder-link".into())).unwrap();
         assert!(outcome.is_cursor_written(), "{outcome:?}");

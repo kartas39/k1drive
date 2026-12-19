@@ -371,7 +371,7 @@ fn a_read_only_folder_refuses_every_operation_before_anything_is_read() {
 
 /// The directory `shared`, a shortcut to a folder shared with the account to which it has
 /// `access`, with `shared/inner.txt` in it: its id and the file's.
-fn show_shared_folder(operations: &OperationsFixture, access: k1drive_cloud::ItemAccess) -> (LocalItemId, LocalItemId) {
+pub(super) fn show_shared_folder(operations: &OperationsFixture, access: k1drive_cloud::ItemAccess) -> (LocalItemId, LocalItemId) {
     let shared = operations.fixture.show_cloud_directory("shared").local_item_id;
     operations.fixture.write_rows(move |store| store.bench_sql(&format!("UPDATE items SET target_drive_id = 'd2', target_item_id = 'T' WHERE local_item_id = {shared}")));
     let inner = operations.fixture.show_cloud_file("shared/inner.txt", b"inner").local_item_id;

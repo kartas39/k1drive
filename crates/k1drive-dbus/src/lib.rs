@@ -14,16 +14,17 @@
 //! No name carries a version: the daemon and every client of it ship together.
 //!
 //! Their proxies are in [`accounts`], and the rows they answer with in [`rows`]. How a transfer
-//! ended is a [`TransferOutcome`], and why a download did not land a [`DownloadFailure`]. The rule of an
-//! account's label, which `Account.SetLabel` takes, is in [`account_label`], and that of an app
-//! registration, which `Accounts.SignIn` and `Account.SetAppRegistration` take, in
-//! [`app_registration`]. Nothing is served at `/io/github/kartas39/K1Drive/Daemon`, the single-account object
-//! of earlier versions.
+//! ended is a [`TransferOutcome`], why a download did not land a [`DownloadFailure`], and what keeps a
+//! directory that cannot be removed here a [`NotRemovedHere`]. The rule of an account's label, which
+//! `Account.SetLabel` takes, is in [`account_label`], and that of an app registration, which
+//! `Accounts.SignIn` and `Account.SetAppRegistration` take, in [`app_registration`]. Nothing is
+//! served at `/io/github/kartas39/K1Drive/Daemon`, the single-account object of earlier versions.
 
 pub mod account_label;
 pub mod accounts;
 pub mod app_registration;
 mod download_failure;
+mod not_removed_here;
 pub mod overall;
 mod refusal;
 pub mod rows;
@@ -35,6 +36,7 @@ pub mod version;
 use zbus::zvariant::OwnedObjectPath;
 
 pub use download_failure::DownloadFailure;
+pub use not_removed_here::NotRemovedHere;
 pub use refusal::{Refusal, RefusalValues};
 pub use transfer_outcome::TransferOutcome;
 

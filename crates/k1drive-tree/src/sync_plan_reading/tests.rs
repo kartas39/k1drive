@@ -2,7 +2,7 @@
 //! plan's own reading.
 
 use super::*;
-use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_shortcut, other_reference, store_with_listed_root, write_listing_of_changes};
+use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_gone, listed_shortcut, not_placed, other_reference, store_with_listed_root, write_listing_of_changes};
 use crate::item_store::tests::shown_items::{assert_rules_hold, bound, listed_content, show, show_listed_file};
 use crate::item_store::tests::shared_folder::SharedFolder;
 use crate::item_store::tests::{make_file, place};
@@ -289,9 +289,15 @@ fn a_directory_holding_a_folder_that_is_shown_at_its_own_shortcut_is_not_empty()
             shared.list(&[in_other_drive(listed_directory("B", "D", "b", "e-B"))]);
         }
         let never_shown = |shared: &mut SharedFolder, directory| shared.store.item_store().reader().find_cloud_items_never_shown_below(directory).unwrap();
-        assert_eq!(never_shown(&mut shared, above), ItemsNeverShown::CannotBeShown, "shown before: {was_shown}");
+        let inner = bound(&mut shared.store, "S2").local_item_id;
+        assert_eq!(never_shown(&mut shared, above), ItemsNeverShown::ShownAtShortcut(inner), "shown before: {was_shown}");
+        shared.list(&[in_other_drive(not_placed(listed_file("N", "D", "a.one", (3, "h-N"), "e-N")))]);
+        assert_eq!(never_shown(&mut shared, above), ItemsNeverShown::ShownAtShortcut(inner), "also beside an item that cannot be shown");
         let shortcut = shared.shortcut;
         assert_eq!(never_shown(&mut shared, shortcut), ItemsNeverShown::Nothing, "a shortcut's removal takes the shortcut alone");
+        shared.list(&[listed_gone("N")]);
+        write_listing_of_changes(&mut shared.store, &[listed_gone("S2")]);
+        assert_eq!(never_shown(&mut shared, above), ItemsNeverShown::NotShownYet, "its shortcut gone, it comes back by itself");
     }
 }
 

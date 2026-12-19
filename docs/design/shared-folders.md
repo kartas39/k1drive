@@ -388,7 +388,10 @@ The mount, its node ids, pins, the plan and the bus need no second store.
     came there, or before its shortcut did, is of this folder alone and is neither asked about nor
     sent (`ItemBelowRemovedDirectory::ShownAtShortcut`, asked by the plan, by the step before its
     request leaves and by its commit). It holds its name as they all do
-    ([F304](../limitations/F304.md)), and Issues and `k1drivectl` list it with the reason.
+    ([F304](../limitations/F304.md)), and Issues and `k1drivectl` list it with the reason. What is
+    said of a directory that cannot be removed (`k1drive_dbus::NotRemovedHere`) names the shortcut,
+    and nowhere in a shared folder says to remove the directory in OneDrive, as of one of the
+    account's own: there, that deletes what it holds for everyone.
   - **It comes back when its shortcut goes**, or points elsewhere. The outer folder's change cursor
     is past what is in it, so no listing of changes would name it again. The row itself asks: one
     with that placement that no shortcut points to makes the next listing of the root it is in a

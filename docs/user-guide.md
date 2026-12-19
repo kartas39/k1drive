@@ -510,8 +510,10 @@ open for writing goes up once the program closes it.
 - **A folder shared with you stays empty, and Issues says its changes are not listed.** Its
   owner's OneDrive does not list a folder's changes. Open it on the web.
   [F314](limitations/F314.md)
-- **A folder that looks empty will not delete: "Directory not empty".** It holds something the
-  folder cannot show there. Issues lists it. Delete it on the web. [F299](limitations/F299.md)
+- **A folder that looks empty will not delete: "Directory not empty".** It holds items that can't
+  be shown in the folder; Issues lists them. Remove it in OneDrive. Don't in a folder shared with
+  you: there it holds the owner's items, or a folder that is shown at its own shortcut, and deleting
+  it in OneDrive deletes them for everyone. [F299](limitations/F299.md)
 - **"File exists" for a name you do not see.** OneDrive holds the name, in any letter case, with
   an item the folder cannot show. Use another name. [F304](limitations/F304.md)
 - **A Git checkout or a build fails in the folder.** It takes no links, device files, pipes,

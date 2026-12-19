@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use k1drive_dbus::rows::Event;
 use k1drive_dbus::DownloadFailure;
 use k1drive_reason::Reason;
-use k1drive_text::{download_failures, CloudService};
+use k1drive_text::{download_failures, not_removed_here, CloudService};
 use zbus::zvariant::OwnedObjectPath;
 
 use crate::account_list::AccountList;
@@ -121,12 +121,12 @@ pub fn of_event(event: &Event, service: CloudService) -> Option<Notice> {
     let detail = event.detail.as_str();
     let cloud = service.name();
     let notice = match event.kind.as_str() {
-        // The path is the directory; rmdir itself could only say "not empty". Nothing to press.
+        // The path is the directory, the detail what keeps it; rmdir itself could only say "not empty". Nothing to press.
         "not-removed-here" => Notice::new(
             "notRemovedHere",
             "notInFolder",
             "Folder not removed",
-            format!("{name} cannot be removed here: it holds items that can't be shown in the folder. Remove it in {cloud}."),
+            format!("{name} cannot be removed here. {}", not_removed_here::text(detail, service)),
             "",
         ),
         // The path is the name asked for, the detail the reason of what holds it.
