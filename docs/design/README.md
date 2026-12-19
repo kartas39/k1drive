@@ -222,7 +222,7 @@ schema in `crates/k1drive-tree/src/schema.rs`.
 | `place_change_records` | Backing-directory name changes, from before the disk is touched |
 | `thumbnail_marks` | Which content and path a thumbnail was last made for |
 | `pins` | Pins and exceptions from a folder's pin, by cloud item reference |
-| `shortcut_listings` | Each shortcut's listing under way and change cursor |
+| `cloud_file_systems` | The account's own drive and each folder shared with it: where it is shown, its listing under way and its change cursor |
 | `activity` | The activity log |
 | `conflicts` | Conflict copies and the files they came from |
 | `meta` | Schema version, drive, the rule of names, the listing under way and its change cursor, counters |
@@ -349,7 +349,7 @@ One word per thing, in these documents, in the code and in the window.
 | shortcut | An item of the account's drive that points to a folder of another drive, shown as a directory with that folder's items |
 | shared folder | The folder a shortcut points to, in its owner's drive; the word a person reads |
 | shortcut target | The cloud item reference of the shared folder |
-| listing root | Where one listing reads from: the account's drive from its root, or a shortcut's target |
+| cloud file system | One file system in the cloud that the account syncs, and what one listing lists: the account's own drive from its root, or a shared folder |
 | place | The directory an item is in, and its name there |
 | content version | The cloud's hash and content tag, or a count of local changes before a hash is known |
 | item tag | The cloud's tag of a whole item, which any change of it moves: OneDrive's eTag |

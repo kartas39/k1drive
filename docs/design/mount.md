@@ -160,7 +160,7 @@ The backing directory carries extended attributes, the marks:
 | Mark | On | Says |
 |---|---|---|
 | `user.k1drive.root`, `.drive` | the folder | its id and its account's drive |
-| `user.k1drive.drive` | a shortcut's directory | the drive of the items in it, the owner's ([shared-folders.md](shared-folders.md) §3.3) |
+| `user.k1drive.cloud-file-system` | a shortcut's directory | the shared folder it shows, `<drive id>/<folder id>` ([shared-folders.md](shared-folders.md) §3.3) |
 | `user.k1drive.item-id` | OneDrive entries on disk | which OneDrive item it is |
 | `user.k1drive.state` = `hydrated` | a whole copy | it holds that item's content |
 | `user.k1drive.ctag` | a whole copy | which content |
@@ -447,8 +447,8 @@ held for them.
 A lost database, or one of another layout, is made again ([D36](../limitations/D36.md)). The check
 then finds every entry without a row:
 - an entry marked with an item id no other entry carries is bound to that id, in the drive the
-  nearest directory above it says (`user.k1drive.drive` of a shortcut's directory, else the
-  folder's);
+  nearest directory above it says (`user.k1drive.cloud-file-system` of a shortcut's directory, which
+  is the place of that shared folder again, else the folder's);
 - a whole copy with a content tag mark gets that content, and counts as clean once the full listing
   the start asks for brings the cloud version and the plan compares the two;
 - any other file is changed here, and an unmarked entry is a new item.

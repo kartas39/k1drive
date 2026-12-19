@@ -166,13 +166,16 @@ into the cloud versions, page by page:
 
 Cycles never overlap. A cycle is cancelled only between requests.
 
-**A shortcut's cycle** (`ListingCycle::run_shortcut`) lists a folder shared with the account from
-its target, in the owner's drive (`CloudDrive::read_folder_changes`), into the rows below the
-shortcut's row, with a listing under way and a change cursor of its own (`shortcut_listings`). Each
-listing's end, and a full listing's sweep, take only what is of their own root: the account's
-listing the items of the account's drive, a shortcut's what is below its row; what is in an owner's
-drive below no shortcut goes at the end of a full listing
-([shared-folders.md](shared-folders.md) §3.4).
+**What a cycle lists is one cloud file system**: the account's own drive, or a folder shared with the
+account. `cloud_file_systems` has a row for each, with its listing under way and its change cursor,
+and every row of `items` says which one it is of (`cloud_file_system_id`), written with its cloud
+version: the one inside the directory the item is in. So a listing's end, a full listing's sweep and a
+removal by id take what is of their own file system by a condition on the row, and nothing walks the
+tree to learn whose an item is.
+
+**A shared folder's cycle** (`ListingCycle::run_shared_folder`) reads the folder's changes in the
+owner's drive (`CloudDrive::read_folder_changes`) into the directory of its shortcut
+([shared-folders.md](shared-folders.md) §3.3, §3.4).
 
 ### 5.2 The poller and the notification socket
 
@@ -180,11 +183,10 @@ drive below no shortcut goes at the end of a full listing
 channel (`listing/live.rs`; OneDrive's notification socket) is up. A drive that offers none
 (`PushChannelOffer::NotOffered`) is polled alone. An event, a reconnection or a refresh asks for a
 cycle at once. No cycle runs while the account is paused or held back
-([writes.md](writes.md) §6.3). The shortcuts are listed after the account's cycle, one at a time:
-every 5 minutes, at the start, on a refresh, and when the account's listing writes a shortcut's
-row; a shortcut has no push channel ([F313](../limitations/F313.md)). One that stopped between two
-pages is listed to its end before another into the same drive
-([shared-folders.md](shared-folders.md) §3.4).
+([writes.md](writes.md) §6.3). The shared folders are listed after the account's cycle, one at a time:
+every 5 minutes, at the start, on a refresh, when the account's listing writes a shortcut's row, and
+when a full listing of one was asked for; a shared folder has no push channel
+([F313](../limitations/F313.md)).
 
 ### 5.3 The guard against an outdated listing
 
@@ -200,12 +202,13 @@ an upload.
 
 ### 5.4 A full listing and its sweep
 
-A full listing runs for a folder's first listing, after a `410`, when OneDrive refuses the kept link
+A full listing runs for a file system's first listing, after a `410`, when OneDrive refuses the kept link
 of a stopped full listing, after the start-up check bound entries by their marks
 ([mount.md](mount.md) §7.4), after a OneDrive store of a version before 36 was migrated
-([shared-folders.md](shared-folders.md) §3.3), and when the plan finds rows no listing will mend
-(`PlanFault::FullListingNeeded`). A request for one is kept across a stop. At its end every row it
-did not see is taken as gone.
+([shared-folders.md](shared-folders.md) §3.3), after the cursor of another shared folder of the same
+owner was refused (§3.4 there), and when the plan finds rows no listing will mend
+(`PlanFault::FullListingNeeded`). A request for one is kept across a stop. At its end every row of its
+file system it did not see is taken as gone.
 
 ### 5.5 The change cursor
 
@@ -221,7 +224,8 @@ is a plain test, and each plan sees what the last steps did. The cost is a new p
 
 `SyncPlanInput`: a bounded set of rows, with their directories and the items that have or could
 take their names; facts only `k1drived` knows (open files, running steps, a listing under way of
-each listing root, OneDrive full, what holds the items below each shortcut: `ShortcutHold`); and
+each cloud file system, OneDrive full, what holds the items of each shared folder:
+`SharedFolderHold`); and
 the step memory. The plan's own reading gathers it
 (`k1drive-tree/src/sync_plan_reading.rs`): it reads the rows in one read transaction, closes the
 set by the plan's rules (the conflict copy and temporary names the plan tries, a directory removed

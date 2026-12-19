@@ -423,7 +423,7 @@ Every hold stops every step towards OneDrive. Steps towards the folder and of th
 held.
 
 A folder shared with the account has holds of its own, on the items below its shortcut alone
-(`ShortcutHold`, from `ShortcutStates`): `ReadOnly` while it is shared to view only (the entry is
+(`SharedFolderHold`, from `SharedFolderStates`): `ReadOnly` while it is shared to view only (the entry is
 `waiting`, with the reason `shared-read-only`, and goes once the owner gives Edit back),
 `Unreachable`, `NotGranted` (the reason `not-granted`) and `ChangesNotListed`
 ([shared-folders.md](shared-folders.md) §3.6). The queue's `Hold` property names the first hold in
