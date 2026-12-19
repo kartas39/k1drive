@@ -40,6 +40,10 @@ impl Handler for Recorder {
         String::new()
     }
 
+    fn space_sector_at(&self, _x: i32, _y: i32) -> i32 {
+        -1
+    }
+
     fn rename_ready(&self, _label: &str) -> bool {
         true
     }
@@ -265,6 +269,10 @@ impl Handler for Live {
 
     fn rename_problem(&self, label: &str) -> String {
         self.app.borrow().rename_problem(label)
+    }
+
+    fn space_sector_at(&self, x: i32, y: i32) -> i32 {
+        self.app.borrow().space_sector_at(x, y)
     }
 
     fn rename_ready(&self, label: &str) -> bool {
@@ -896,8 +904,8 @@ fn an_account_chosen_over_settings_shows_its_status() {
 }
 
 /// Tab reaches the accounts first, then Add Account, Settings and the lines of the foot, then
-/// the buttons of the head and the tabs; Return or Space does what a click does: Add Account's menu
-/// opens, a page is shown.
+/// the buttons of the head and the tabs, Status, Issues, Space and Account Settings; Return or
+/// Space does what a click does: Add Account's menu opens, a page is shown.
 #[test]
 fn the_keyboard_reaches_the_sidebar_the_head_and_the_tabs() {
     use slint::platform::Key;
@@ -916,10 +924,13 @@ fn the_keyboard_reaches_the_sidebar_the_head_and_the_tabs() {
     }
     press(&window, Key::Return);
     assert_eq!(live.app.borrow().page, "issues");
-    press(&window, Key::Tab);
-    window.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text: " ".into() });
-    window.window().dispatch_event(slint::platform::WindowEvent::KeyReleased { text: " ".into() });
-    assert_eq!(live.app.borrow().page, "accountSettings");
+    // Space, then Account Settings.
+    for page in ["space", "accountSettings"] {
+        press(&window, Key::Tab);
+        window.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text: " ".into() });
+        window.window().dispatch_event(slint::platform::WindowEvent::KeyReleased { text: " ".into() });
+        assert_eq!(live.app.borrow().page, page);
+    }
 }
 
 /// A row that is a button, as Start Service, is reached with Tab and done with Return.
@@ -1121,4 +1132,90 @@ fn a_failed_sign_in_offers_to_try_again() {
     });
     assert_eq!(live.calls(), [again]);
     assert!(!labelled(&window, "Waiting for you to sign in in your browser…").is_empty());
+}
+
+/// `one_account` on its Space page, with the folder read: Photos, of 900 bytes, and notes.txt.
+fn space_read() -> App {
+    use k1drive_dbus::rows::{SpaceBreakdown, SpaceEntry, SpaceUsage, SPACE_DIRECTORY, SPACE_FILE};
+    let mut app = one_account();
+    app.action(Action::ShowPage("space".into()), std::time::Instant::now());
+    let usage = |cloud_bytes| SpaceUsage { cloud_bytes, device_bytes: 0, cloud_files: 1, device_files: 0 };
+    let entry = |name: &str, kind: &str, bytes| SpaceEntry { parent: 0, name: name.into(), kind: kind.into(), items: 0, usage: usage(bytes) };
+    let answer = Ok(SpaceBreakdown { usage: usage(1000), entries: vec![entry("Photos", SPACE_DIRECTORY, 900), entry("notes.txt", SPACE_FILE, 100)] });
+    app.list.record_mut(PATH).unwrap().apply(crate::account_connection::AccountEvent::SpaceRead { read: 1, answer });
+    app
+}
+
+/// Tab reaches the choice of chart and table and the table's rows: the arrows pick a row, Return
+/// opens its folder.
+#[test]
+fn the_space_page_is_used_from_the_keyboard() {
+    use slint::platform::Key;
+    let (window, live) = live(space_read());
+    let is_table = || live.app.borrow().list.record(PATH).unwrap().space.display == crate::space_page::SpaceDisplay::Table;
+    // Up to the tabs, then Space's own controls.
+    for _ in 0..13 {
+        press(&window, Key::Tab);
+    }
+    for _ in 0..6 {
+        press(&window, Key::Tab);
+        if labelled(&window, "Table").iter().any(|tab| tab.accessible_item_selected() == Some(false)) {
+            press(&window, Key::Return);
+        }
+        if is_table() {
+            break;
+        }
+    }
+    assert!(is_table(), "Tab never reached Table");
+    live.calls();
+    for _ in 0..7 {
+        press(&window, Key::Tab);
+        press(&window, Key::DownArrow);
+        if live.app.borrow().list.record(PATH).unwrap().space.picked.is_some() {
+            press(&window, Key::Return);
+            let opened = crate::account_connection::AccountCall::SpaceBreakdown { read: 2, path: "/home/u/OneDrive/Photos".into() };
+            assert_eq!(live.calls(), [account_call(opened)]);
+            return;
+        }
+    }
+    panic!("Tab never reached the rows");
+}
+
+/// At the window's usual size every column and the buttons are inside it; in a wide one the
+/// panel is beside the table.
+#[test]
+fn the_space_table_fits_the_window_at_its_usual_size() {
+    let mut app = space_read();
+    app.action(Action::Space(crate::space_page::SpaceAction::ShowDisplay(crate::space_page::SpaceDisplay::Table)), std::time::Instant::now());
+    let (window, live) = live(app);
+    let button = |label: &str| {
+        let found = labelled(&window, label).into_iter().find(|element| element.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button));
+        let found = found.unwrap_or_else(|| panic!("nothing is labelled {label}"));
+        let (at, size) = (found.absolute_position(), found.size());
+        (at.x, at.y, at.x + size.width, at.y + size.height)
+    };
+    for width in [1024.0, 1440.0] {
+        window.window().set_size(slint::LogicalSize::new(width, 800.0));
+        live.show();
+        let (head, open) = (button("Files on This Device"), button("Open in File Manager"));
+        assert!(head.2 <= width, "at {width} the last column ends at {}", head.2);
+        assert!(open.2 <= width && open.3 <= 800.0, "at {width} the button ends at {}, {}", open.2, open.3);
+        assert_eq!(open.0 >= head.2, width == 1440.0, "the panel is beside the table in a wide window alone");
+    }
+}
+
+/// A folder with a long name, opened: the choices beside its path stay in the window.
+#[test]
+fn a_long_path_leaves_the_choices_of_the_space_page_in_the_window() {
+    let mut app = space_read();
+    let record = app.list.record_mut(PATH).unwrap();
+    record.space.wanted = vec!["long name ".repeat(20), "another ".repeat(20)];
+    let crate::account_connection::AccountCall::SpaceBreakdown { read, .. } = record.space.read("/home/u/OneDrive") else { panic!("a reading") };
+    record.apply(crate::account_connection::AccountEvent::SpaceRead { read, answer: Ok(Default::default()) });
+    let (window, live) = live(app);
+    window.window().set_size(slint::LogicalSize::new(1024.0, 800.0));
+    live.show();
+    let table = labelled(&window, "Table").into_iter().find(|element| element.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Tab)).expect("the choice Table");
+    let end = table.absolute_position().x + table.size().width;
+    assert!(end <= 1024.0, "Table ends at {end}");
 }

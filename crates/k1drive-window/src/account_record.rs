@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use k1drive_dbus::overall::{Reason, State};
-use k1drive_dbus::rows::{Conflict, Event, KeptBackFiles, KeptBackReason, Transfer};
+use k1drive_dbus::rows::{Conflict, Event, Freed, KeptBackFiles, KeptBackReason, Transfer};
 use k1drive_reason::Group;
 use k1drive_text::CloudService;
 use zbus::zvariant::OwnedObjectPath;
@@ -16,6 +16,8 @@ use crate::app_registration::{self, AppRegistration};
 use crate::data_size;
 use crate::properties::{get, has, take, Properties};
 use crate::skip_reason;
+use crate::quota_parts::QuotaReading;
+use crate::space_page::{SpaceAction, SpacePage};
 use crate::speed_history::SpeedHistory;
 
 /// How many conflicts Issues lists; the rest are counted.
@@ -78,6 +80,17 @@ pub struct AccountProperties {
     pub quota_total: u64,
     /// `QuotaState`: `unlimited` for a drive with no storage limit, which has no total.
     pub quota_state: String,
+    /// `QuotaInRecycleBin` and `QuotaInOtherServices`: what of `quota_used` the recycle bin and
+    /// the account's other services take.
+    pub quota_in_recycle_bin: u64,
+    pub quota_in_other_services: u64,
+}
+
+impl AccountProperties {
+    /// The quota as last told.
+    pub fn quota_reading(&self) -> QuotaReading {
+        QuotaReading { used: self.quota_used, total: self.quota_total, in_recycle_bin: self.quota_in_recycle_bin, in_other_services: self.quota_in_other_services }
+    }
 }
 
 impl Default for AccountProperties {
@@ -98,6 +111,8 @@ impl Default for AccountProperties {
             quota_used: 0,
             quota_total: 0,
             quota_state: String::new(),
+            quota_in_recycle_bin: 0,
+            quota_in_other_services: 0,
         }
     }
 }
@@ -300,11 +315,15 @@ pub struct AccountRecord {
     pub skipped: Vec<SkippedRow>,
     pub not_uploaded: NotUploaded,
     pub freeing_up: bool,
+    /// The folder the last Free Up Space of all was asked for.
+    freed_folder: String,
     pub free_up_result: String,
     /// How many changes made here are not uploaded, read for the question and for the card of a
     /// folder that stopped.
     pub unsent: HashMap<UnsentPurpose, u64>,
     pub history: SpeedHistory,
+    /// The Space page: the directory shown and what was read of it.
+    pub space: SpacePage,
 }
 
 impl AccountRecord {
@@ -344,9 +363,11 @@ impl AccountRecord {
             skipped: Vec::new(),
             not_uploaded: NotUploaded::default(),
             freeing_up: false,
+            freed_folder: String::new(),
             free_up_result: String::new(),
             unsent: HashMap::new(),
             history: SpeedHistory::default(),
+            space: SpacePage::default(),
         }
     }
 
@@ -707,13 +728,19 @@ impl AccountRecord {
             }
             AccountEvent::FreedUp(answer) => {
                 self.freeing_up = false;
-                self.free_up_result = match answer {
+                self.free_up_result = match &answer {
                     Err(error) => format!("Could not free up space: {error}"),
                     Ok(freed) if freed.files == 0 => "Nothing was freed up.".to_owned(),
                     Ok(freed) if freed.files == 1 => format!("Freed 1 file ({}).", data_size::text(freed.bytes)),
                     Ok(freed) => format!("Freed {} files ({}).", freed.files, data_size::text(freed.bytes)),
                 };
-                Effects::none()
+                // The Space page, once it read something, says it too and reads it again: not for
+                // a folder the account had before.
+                if self.space.layout.is_none() || self.freed_folder != self.folder.path {
+                    return Effects::none();
+                }
+                let answer = answer.map(|freed| Freed { files: freed.files, bytes: freed.bytes, pinned: 0 });
+                self.space.freed_up(&self.freed_folder, answer, &self.folder.path).map_or_else(Effects::none, Effects::call)
             }
             AccountEvent::NotUploadedSummary(answer) => {
                 // Refused for a folder not connected to OneDrive: nothing is shown as kept back.
@@ -735,6 +762,13 @@ impl AccountRecord {
                     self.not_uploaded.files.insert(reason, files);
                 }
                 Effects::none()
+            }
+            AccountEvent::SpaceRead { read, answer } => {
+                self.space.answered(read, answer, &self.folder.path, self.account.quota_reading(), self.account.service);
+                Effects::none()
+            }
+            AccountEvent::ItemFreedUp { path, answer } => {
+                self.space.freed_up(&path, answer, &self.folder.path).map_or_else(Effects::none, Effects::call)
             }
             AccountEvent::WebUrl(answer) => match answer {
                 Ok(url) => Effects { calls: Vec::new(), open: Some(url) },
@@ -764,6 +798,8 @@ impl AccountRecord {
         take(properties, "QuotaUsed", &mut account.quota_used);
         take(properties, "QuotaTotal", &mut account.quota_total);
         take(properties, "QuotaState", &mut account.quota_state);
+        take(properties, "QuotaInRecycleBin", &mut account.quota_in_recycle_bin);
+        take(properties, "QuotaInOtherServices", &mut account.quota_in_other_services);
         take(properties, "ReadOnlyWanted", &mut account.read_only_wanted);
         take(properties, "UnsentBeforeReadOnly", &mut account.unsent_before_read_only);
         take(properties, "AllFilesConsent", &mut account.all_files_consent);
@@ -893,9 +929,11 @@ impl AccountRecord {
             }
             _ => {}
         }
-        // Registered or forgotten: what a call could not do was about the folder before.
+        // Registered or forgotten: what a call could not do was about the folder before, and so
+        // is what the Space page read.
         if self.folder.path != previous_root {
             self.sync_error.clear();
+            self.space.forget_folder();
         }
         // GetAll's own answer loads the lists; a change on the way loads them again.
         if !self.sync_available {
@@ -1089,6 +1127,22 @@ impl AccountRecord {
         Effects::call(AccountCall::Skipped)
     }
 
+    /// Reads the directory the Space page shows anew.
+    pub fn read_space(&mut self) -> Effects {
+        if self.folder.path.is_empty() {
+            return Effects::none();
+        }
+        Effects::call(self.space.read(&self.folder.path))
+    }
+
+    /// Does `action` on the Space page.
+    pub fn act_on_space(&mut self, action: SpaceAction) -> Effects {
+        if self.folder.path.is_empty() {
+            return Effects::none();
+        }
+        self.space.act(action, &self.folder.path).map_or_else(Effects::none, Effects::call)
+    }
+
     pub fn open_on_web(&mut self) -> Effects {
         if self.folder.path.is_empty() {
             return Effects::none();
@@ -1118,6 +1172,7 @@ impl AccountRecord {
             return Effects::none();
         }
         self.freeing_up = true;
+        self.freed_folder = self.folder.path.clone();
         self.free_up_result.clear();
         Effects::call(AccountCall::FreeUpSpace)
     }
