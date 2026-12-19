@@ -438,9 +438,9 @@ pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, cha
             }
             continue;
         }
-        // An item another root lists now is not this listing's to take.
+        // An item another shortcut lists now is not this listing's to take.
         let row = match find_row(item_id)? {
-            Some(row) if find_listing_root(tx, row.local_item_id)? == listing.root => Some(row),
+            Some(row) if !is_other_shortcut(find_listing_root(tx, row.local_item_id)?, listing.root) => Some(row),
             Some(_) | None => None,
         };
         // A removal takes what the rows say the cloud has below the item, which a listing
@@ -507,15 +507,23 @@ pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, cha
 /// of the shortcuts into the same drive (`docs/design/shared-folders.md` §3.3): an item in such a
 /// target, or in a directory another root lists. No two listings then move the items of a folder
 /// between them. The target itself is in no shortcut: it is written where the owner has it, as a
-/// folder that is shown at its shortcut.
+/// folder that is shown at its shortcut. Nor is a directory no listing has placed yet: the
+/// children named before it are written, as the page gives them.
 fn is_in_other_shortcut(tx: &Transaction<'_>, listed: &ListedItem, parent_row: Option<&Item>, other_targets: &[CloudItemId], root: ListingRoot) -> Result<bool, TreeError> {
     if other_targets.iter().any(|target| target.as_str() == listed.parent_id) {
         return Ok(true);
     }
     match parent_row {
-        Some(parent) => Ok(find_listing_root_within(tx, parent.local_item_id)? != root),
+        Some(parent) => Ok(is_other_shortcut(find_listing_root_within(tx, parent.local_item_id)?, root)),
         None => Ok(false),
     }
+}
+
+/// Whether the root a walk up the rows ended at, `found`, is a shortcut other than the one
+/// `listed_root` is. The account's drive is none: a walk ends there too from a directory that no
+/// listing has placed yet.
+fn is_other_shortcut(found: ListingRoot, listed_root: ListingRoot) -> bool {
+    matches!(found, ListingRoot::Shortcut(_)) && found != listed_root
 }
 
 /// Where a page of a listing is written: the drive it lists, and for a shortcut's listing,

@@ -141,6 +141,24 @@ fn a_removal_of_an_item_another_shortcut_lists_is_not_written() {
     assert_eq!(cloud_place(&mut store, "C"), None);
 }
 
+/// A listing names items in any order: what it says of a directory's children before it says where
+/// the directory is, is written, and so is a removal among them, though another shortcut points
+/// into the same drive.
+#[test]
+fn children_listed_before_their_directory_are_written_beside_another_shortcut() {
+    let (mut store, outer) = store_with_listed_shortcut();
+    write_listing_of_changes(&mut store, &[listed_shortcut("S2", "R", "inner", "B")]);
+    let child = |id: &str| in_other_drive(listed_file(id, "D", &id.to_lowercase(), (3, "h"), &format!("e-{id}")));
+    let listing = store.item_store().begin_delta_listing(ListingRoot::Shortcut(outer)).unwrap();
+    let mut write = |changes: &[CloudChange], end: ChangePageEnd| store.item_store().write_listed_changes(listing.id, changes, listing.began_at_count, &end).unwrap();
+    write(&[child("X"), child("Y"), child("Z")], ChangePageEnd::NextPage("page-2".into()));
+    write(&[listed_gone("Y"), in_other_drive(listed_directory("D", "T", "d", "e-D"))], ChangePageEnd::UpToDate("outer-link-2".into()));
+    let directory = other_row(&mut store, "D").unwrap().local_item_id;
+    let in_directory = |name: &str| Some(ItemPlace { parent_local_item_id: directory, name: name.into() });
+    assert_eq!(["X", "Y", "Z"].map(|id| cloud_place(&mut store, id)), [in_directory("x"), None, in_directory("z")]);
+    assert_rules_hold(&mut store);
+}
+
 /// The place the cloud has `B` at in the first shortcut, and whether it is shown at a shortcut of
 /// its own.
 fn b_in_outer(store: &mut TreeStore) -> (Option<ItemPlace>, bool) {

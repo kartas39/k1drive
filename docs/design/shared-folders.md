@@ -363,7 +363,9 @@ The mount, its node ids, pins, the plan and the bus need no second store.
 - **The shortcut's row** is bound to the shortcut, the item of the account's drive: its name and
   place are the shortcut's, as Windows shows them. Its target is in two new columns of `items`,
   `target_drive_id` and `target_item_id`: a directory only, both or neither. The account's
-  listing writes them with the cloud version and clears them with it.
+  listing writes them with the cloud version and clears them with it, and they go with the binding:
+  a directory made here under the name of a shortcut that comes is that shortcut from then on, and
+  its folder is listed in full.
 - **The rows below it** are bound in the target's drive. A listed item whose directory is the
   target is in the shortcut's row, and so is one a step's answer says is there (the commit's
   `find_bound_directory`); what is made in the shortcut's row is sent into the target
@@ -451,7 +453,8 @@ zero, so the measurement cannot rule the dropped zero out.
 - the target's own entry writes no place; its removal clears what the rows say the cloud has below
   the shortcut, and the shortcut stays as the account's listing has it;
 - a folder that another shortcut points to is written as one that is shown there, and what is in it
-  is not written (§3.3);
+  is not written (§3.3); what a page names before its directory is written, as its directory is in
+  no other shortcut as far as the rows say;
 - an entry of another drive than the target's is refused, that item alone;
 - an item whose directory the listing never names is not in the shared folder: a full listing's end
   takes it as gone, as what it did not see (§1.8, item 2, says whether a delta names it gone);
@@ -759,7 +762,9 @@ schema 36, which no release has.
   holds that folder is asked about or sent, whether the plan made the step before the shortcut came
   or after; the folder comes back when its shortcut goes, though the outer folder's listings are of
   changes; a shortcut in a shared folder to a folder of the account's own drive is not shown, and
-  that folder stays through the listings of both; the migration 35 → 36; the plan sends into a
+  that folder stays through the listings of both; children named before their directory are written
+  beside another shortcut; a shortcut's target goes with its binding; a notebook's removal is asked
+  about and its sections are not; the migration 35 → 36; the plan sends into a
   shortcut's target, holds what is below a held shortcut, and faults on a move across drives; the
   removal of a shortcut's row (§9, question 2).
 - **`k1drived`**: a shortcut opens its target's drive before any row of it; each decision of §3.2
