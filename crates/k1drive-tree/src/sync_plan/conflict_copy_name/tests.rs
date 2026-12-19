@@ -35,6 +35,14 @@ fn a_name_too_long_for_a_directory_entry_is_cut_before_what_is_added_between_two
 }
 
 #[test]
+fn a_part_after_the_last_dot_that_leaves_no_room_is_cut_too() {
+    assert_eq!(name_of(&format!("a.{}", "b".repeat(253)), 1), format!("a.{}-pc", "b".repeat(250)));
+    let notebook = format!("a.{}.onenote.html", "b".repeat(240));
+    let copy = make_conflict_copy_name(OsStr::new(&notebook), Some(".onenote.html"), "pc", 1);
+    assert_eq!(copy.to_str().unwrap(), format!("a.{}-pc.onenote.html", "b".repeat(237)));
+}
+
+#[test]
 fn a_name_that_is_not_utf8_gets_a_conflict_copys_name_too() {
     use std::os::unix::ffi::OsStrExt;
     let copy = make_conflict_copy_name(OsStr::from_bytes(b"a\xff.txt"), None, "pc", 1);

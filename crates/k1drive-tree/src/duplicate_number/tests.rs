@@ -39,6 +39,16 @@ fn a_name_too_long_for_its_number_is_cut_between_two_letters() {
     assert!(numbered.to_str().unwrap().ends_with(" (2).txt"));
 }
 
+/// The number is found again where it stands after the last part, which was cut: the name is
+/// given another number from what was kept of it, and not a second number after the first.
+#[test]
+fn a_number_after_a_last_part_that_was_cut_is_taken_off_again() {
+    let extension = Some(".onenote.html");
+    let numbered = shown(&format!("a.{}.onenote.html", "b".repeat(240)), extension, 2);
+    assert_eq!(numbered.to_str().unwrap(), format!("a.{} (2).onenote.html", "b".repeat(236)));
+    assert_eq!(name_before_number(&numbered, extension, 2).to_str().unwrap(), format!("a.{}.onenote.html", "b".repeat(236)));
+}
+
 #[test]
 fn a_row_keeps_its_number_while_the_clouds_name_stays_and_loses_it_when_it_changes() {
     let report = OsStr::new("Report.docx");

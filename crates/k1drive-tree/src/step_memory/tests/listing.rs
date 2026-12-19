@@ -115,6 +115,18 @@ fn a_name_taken_by_a_notebook_stays_taken_while_the_notebook_has_it() {
     assert_eq!(planned_steps(&mut store, &[], file), ["Cloud(SendNewFile"]);
 }
 
+/// The name a notebook is shown under is no name of the cloud's: a name an item that no listing
+/// ever named held is free at the listing's end, though a notebook is shown under it.
+#[test]
+fn a_name_a_notebook_is_only_shown_under_is_not_kept_as_taken() {
+    let (mut store, docs) = store_with_docs();
+    write_listing_of_changes(&mut store, &[listed_notebook("NB", "D", "Report")]);
+    let file = make_file(&mut store, docs, "Report.onenote.html");
+    assert_eq!(remember_taken(&mut store, file, &TakenName { place: place(docs, "Report.onenote.html"), holder_name: "Report.onenote.html".into() }), StillSaid);
+    write_listing_of_changes(&mut store, &[listed_file("O", "D", "other", (1, "h-O"), "e-O")]);
+    assert_eq!((taken_names(&mut store, docs), kept(&store, file).taken_name), (vec![], None));
+}
+
 fn left(item_id: &str) -> MismatchedItem {
     MismatchedItem::of_answer(reference(item_id), Some(&format!("c-h-{item_id}").into()), None)
 }

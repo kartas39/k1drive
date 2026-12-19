@@ -324,17 +324,20 @@ fn what_is_inside_a_file_is_neither_listed_nor_counted_as_not_shown() {
     show_listed_directory(&mut store, "A", "R", "a");
     write_listing_of_changes(&mut store, &[listed_notebook("NB", "A", "Notes"), not_placed(listed_notebook("NP", "R", "No page"))]);
     write_listing_of_changes(&mut store, &[inside_of("NB"), inside_of("NP")].concat());
+    write_listing_of_changes(&mut store, &[not_placed(listed_file("L", "A", "long", (3, "h4"), "e-L")), not_placed(listed_file("LL", "A", "longer", (3, "h5"), "e-LL"))]);
     write_listing_of_changes(&mut store, &[not_placed(listed_directory("V", "R", "vault", "e-V")), listed_file("VF", "V", "inside", (3, "h3"), "e-VF"), listed_notebook("VN", "V", "Deep")]);
     write_listing_of_changes(&mut store, &inside_of("VN"));
-    let (no_page, vault) = (bound(&mut store, "NP"), bound(&mut store, "V"));
+    let [no_page, long, longer, vault] = ["NP", "L", "LL", "V"].map(|item| bound(&mut store, item));
     let items = store.item_store();
     let reader = items.reader();
     let counts = reader.count_items().unwrap();
-    assert_eq!((counts.in_cloud, counts.cannot_be_shown), (15, 4), "the notebook with no page, and the vault with a file and a notebook in it");
+    assert_eq!((counts.in_cloud, counts.cannot_be_shown), (17, 6), "the notebook with no page, two files beside the other notebook, and the vault with a file and a notebook in it");
     assert_eq!(
         reader.list_items_not_shown(None, 10).unwrap(),
         [
             ItemNotShown { item: no_page, cloud_path: PathBuf::from("No page.onenote.html"), reason: SkipReason::Unsupported },
+            ItemNotShown { item: long, cloud_path: PathBuf::from("a/long"), reason: SkipReason::Unsupported },
+            ItemNotShown { item: longer, cloud_path: PathBuf::from("a/longer"), reason: SkipReason::Unsupported },
             ItemNotShown { item: vault, cloud_path: PathBuf::from("vault"), reason: SkipReason::Unsupported },
         ]
     );

@@ -62,9 +62,9 @@ pub(super) fn taken_name_triggers() -> String {
 /// the name the cloud itself has it under, which is not the one its row says
 /// (`list_web_links_by_name_in_cloud`).
 pub(crate) fn forget_taken_names_cloud_lacks(conn: &Connection) -> Result<(), TreeError> {
-    // The items whose taken name no row says by its own name in the cloud, with that name.
+    // The items whose taken name no row but a web link's says, with that name: the web links are asked below.
     let with_no_holder = "SELECT local_item_id, taken_parent_id, taken_holder_name FROM step_memory WHERE taken_parent_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM items
-          WHERE cloud_parent_id = step_memory.taken_parent_id AND cloud_folded_name = step_memory.taken_holder_folded_name AND items.local_item_id != step_memory.local_item_id)";
+          WHERE cloud_parent_id = step_memory.taken_parent_id AND cloud_folded_name = step_memory.taken_holder_folded_name AND cloud_web_link_extension IS NULL AND items.local_item_id != step_memory.local_item_id)";
     let found = {
         let mut statement = conn.prepare_cached(with_no_holder)?;
         let found = statement.query_map([], |row| Ok((LocalItemId::new(row.get(0)?), LocalItemId::new(row.get(1)?), path_from(row.get_ref(2)?).into_os_string())))?.collect::<Result<Vec<_>, _>>()?;

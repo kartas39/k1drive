@@ -46,10 +46,16 @@ pub(crate) fn show_with_number(name: &OsStr, extension: Option<&str>, number: u3
 
 /// `name` with `mark` before the web link extension `extension` the name ends with, and before
 /// the last dot of what stands before it. What stands before the mark is cut, between two
-/// letters, so that the name is that of a directory entry. Pure.
+/// letters, so that the name is that of a directory entry; a part after the last dot so long
+/// that nothing would be left before the mark is cut with it, the mark then after it. Pure.
 pub(crate) fn add_mark(name: &OsStr, extension: Option<&str>, mark: &str) -> OsString {
     let (stem, last_part, extension) = split_at_mark(name, extension);
-    let mut kept = stem.len().min(NAME_MAX.saturating_sub(mark.len() + last_part.len() + extension.len()));
+    let room = NAME_MAX.saturating_sub(mark.len() + extension.len());
+    let (stem, last_part) = match last_part.len() < room {
+        true => (stem, last_part),
+        false => (&name.as_bytes()[..stem.len() + last_part.len()], &[][..]),
+    };
+    let mut kept = stem.len().min(room - last_part.len());
     // Not inside a letter of UTF-8: its later bytes begin with the bits 10.
     while kept > 0 && kept < stem.len() && stem[kept] & 0b1100_0000 == 0b1000_0000 {
         kept -= 1;
@@ -72,12 +78,15 @@ fn split_at_mark<'a>(name: &'a OsStr, extension: Option<&str>) -> (&'a [u8], &'a
 
 /// The name `shown` is shown under `number` from: `shown` without the mark ` (number)`
 /// [`show_with_number`] put in it, and `shown` itself where the mark is not there. Of a name
-/// cut for its mark, what was kept of it. Pure.
+/// cut for its mark, what was kept of it, the mark being after its last part where that was
+/// cut. Pure.
 fn name_before_number(shown: &OsStr, extension: Option<&str>, number: u32) -> OsString {
     let (stem, last_part, extension) = split_at_mark(shown, extension);
-    match stem.strip_suffix(format!(" ({number})").as_bytes()) {
-        Some(kept) => OsString::from_vec([kept, last_part, extension].concat()),
-        None => shown.to_owned(),
+    let mark = format!(" ({number})");
+    match (stem.strip_suffix(mark.as_bytes()), last_part.strip_suffix(mark.as_bytes())) {
+        (Some(kept), _) => OsString::from_vec([kept, last_part, extension].concat()),
+        (None, Some(kept)) => OsString::from_vec([stem, kept, extension].concat()),
+        (None, None) => shown.to_owned(),
     }
 }
 

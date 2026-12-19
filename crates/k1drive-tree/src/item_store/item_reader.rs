@@ -457,16 +457,21 @@ impl ItemReader<'_> {
     /// after a step's commit, for the folder's counts on the bus. Three counts, each over
     /// an index; `cannot_be_shown` walks the rows below each item whose own placement says
     /// so, each item once, and leaves out what is below a file, which stands for its inside:
-    /// the walk goes into no file, and begins at no row that has one above it;
+    /// the walk goes into no file, and begins at no row that has one above it. The rows above
+    /// the items are walked once for all of them, for the count runs after every step.
     /// `pinned_bytes` walks the rows below each pin.
     pub fn count_items(&self) -> Result<ItemCounts, TreeError> {
         let count = |sql: &str| -> Result<u64, TreeError> { Ok(self.conn().prepare_cached(sql)?.query_row([], |row| row.get::<_, i64>(0))?.max(0) as u64) };
         let cannot_be_shown = format!(
-            "WITH RECURSIVE up(id, parent) AS (
-                 SELECT local_item_id, cloud_parent_id FROM items INDEXED BY items_not_placed WHERE {NOT_PLACED} AND cloud_parent_id IS NOT NULL
+            "WITH RECURSIVE above(id) AS (
+                 SELECT cloud_parent_id FROM items INDEXED BY items_not_placed WHERE {NOT_PLACED} AND cloud_parent_id IS NOT NULL
                  UNION
-                 SELECT up.id, above.cloud_parent_id FROM up JOIN items above ON above.local_item_id = up.parent WHERE above.cloud_parent_id IS NOT NULL),
-             inside(id) AS (SELECT up.id FROM up JOIN items above ON above.local_item_id = up.parent WHERE above.kind = '{file}'),
+                 SELECT row.cloud_parent_id FROM above JOIN items row ON row.local_item_id = above.id WHERE row.cloud_parent_id IS NOT NULL),
+             inside(id) AS (
+                 SELECT child.local_item_id FROM above JOIN items file ON file.local_item_id = above.id AND file.kind = '{file}'
+                     JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = file.local_item_id
+                 UNION
+                 SELECT child.local_item_id FROM inside JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = inside.id),
              hidden(id) AS (
                  SELECT local_item_id FROM items INDEXED BY items_not_placed WHERE {NOT_PLACED} AND cloud_parent_id IS NOT NULL AND local_item_id NOT IN (SELECT id FROM inside)
                  UNION
