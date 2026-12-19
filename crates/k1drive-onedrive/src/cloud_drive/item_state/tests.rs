@@ -50,14 +50,15 @@ fn an_item_of_onedrives_own_kinds_is_not_placed() {
     let cases = [
         (json!({"id": "2", "name": "Personal Vault", "folder": {}, "specialFolder": {"name": "vault"}, "parentReference": {"id": "R"}}), SkipReason::PersonalVault),
         (json!({"id": "3", "name": "shared", "folder": {}, "remoteItem": {"id": "x"}, "parentReference": {"id": "R"}}), SkipReason::Shared),
-        (json!({"id": "4", "name": "Notes", "package": {"type": "oneNote"}, "parentReference": {"id": "R"}}), SkipReason::OneNote),
+        (json!({"id": "4", "name": "Shared", "package": {"type": "oneNote"}, "remoteItem": {"id": "x"}, "parentReference": {"id": "R"}}), SkipReason::Shared),
+        (json!({"id": "5", "name": "Album", "package": {"type": "album"}, "folder": {}, "parentReference": {"id": "R"}}), SkipReason::Unsupported),
         (json!({"id": "6", "name": "odd", "parentReference": {"id": "R"}}), SkipReason::Unsupported),
     ];
     for (value, reason) in cases {
         assert_eq!(present(value.clone()).placement, Placement::Skipped(reason), "{value}");
     }
-    let notebook = present(json!({"id": "4", "name": "Notes", "package": {"type": "oneNote"}, "parentReference": {"id": "R"}}));
-    assert_eq!((notebook.kind, notebook.content), (CloudItemKind::Directory, None), "a notebook is no file");
+    let album = present(json!({"id": "5", "name": "Album", "package": {"type": "album"}, "parentReference": {"id": "R"}}));
+    assert_eq!((album.kind, album.content), (CloudItemKind::Directory, None), "a package of another type is no file");
     for name in ["..", ".k1drive-new-1", &"я".repeat(128)] {
         assert_eq!(present(json!({"id": "7", "name": name, "file": {}, "parentReference": {"id": "R"}})).placement, Placement::Placed, "the folder's own reasons are the listing's: {name}");
     }
@@ -125,9 +126,10 @@ fn a_shared_folders_drive_named_without_its_leading_zero_is_the_drive_its_items_
     assert_eq!(target.drive_id.as_str(), "024470056f5c3e43");
 }
 
-/// What a shortcut points to decides whether the folder shows it: a file is `shared`, a
-/// SharePoint library `library` whatever it is, and a target in the drive's own items, or one
-/// whose id or drive the answer leaves out, `shared`. None of them has a target.
+/// What a shortcut points to decides whether the folder shows it: a file or a OneNote notebook,
+/// which is a file to the folder, is `shared`, a SharePoint library `library` whatever it is, and
+/// a target in the drive's own items, or one whose id or drive the answer leaves out, `shared`.
+/// None of them has a target.
 #[test]
 fn a_shortcut_to_a_file_a_library_or_the_own_drive_is_skipped() {
     let shortcut = |remote: serde_json::Value| present(json!({"id": "S", "name": "s", "parentReference": {"id": "R", "driveId": "d0"}, "remoteItem": remote}));
@@ -137,9 +139,24 @@ fn a_shortcut_to_a_file_a_library_or_the_own_drive_is_skipped() {
         (json!({"id": "x", "folder": {}, "parentReference": {"driveId": "D0", "driveType": "personal"}}), SkipReason::Shared),
         (json!({"folder": {}, "parentReference": {"driveId": "d9"}}), SkipReason::Shared),
         (json!({"id": "x", "folder": {}}), SkipReason::Shared),
+        (json!({"id": "x", "folder": {"childCount": 2}, "package": {"type": "oneNote"}, "parentReference": {"driveId": "d9", "driveType": "personal"}}), SkipReason::Shared),
     ];
     for (remote, reason) in cases {
         let state = shortcut(remote.clone());
         assert_eq!((state.placement, state.shortcut_target), (Placement::Skipped(reason), None), "{remote}");
     }
+}
+
+#[test]
+fn a_notebook_is_one_change_a_file_that_opens_it() {
+    let notebook = present(json!({
+        "id": "N", "name": "Notes", "eTag": "e", "package": {"type": "oneNote"}, "folder": {"childCount": 2},
+        "parentReference": {"id": "R"}, "webUrl": "https://onedrive.live.com/personal/d0/_layouts/15/doc.aspx?resid=N&cid=d0"
+    }));
+    assert_eq!((notebook.item.item_id.as_str(), notebook.kind, notebook.placement), ("N", CloudItemKind::File, Placement::Placed));
+    assert_eq!((notebook.name.as_str(), notebook.web_link_extension.as_deref(), notebook.child_count), ("Notes", Some(".onenote.html"), None));
+
+    // What is in it says nothing of it: an ordinary file, in the notebook.
+    let section = present(json!({"id": "S", "name": "Untitled Section.one", "size": 5, "file": {"mimeType": "application/msonenote"}, "parentReference": {"id": "N"}}));
+    assert_eq!((section.kind, section.placement, section.parent.unwrap().item_id), (CloudItemKind::File, Placement::Placed, CloudItemId::new("N")));
 }

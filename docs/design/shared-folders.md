@@ -408,12 +408,17 @@ The mount, its node ids, pins, the plan and the bus need no second store.
   `meta`. Listing ids come from one count, so the full listing mark on a row stays one column.
 - **`pins`** names an item by its id alone: it gains the drive, as every other table that names a
   cloud item has it.
-- **The schema** goes from 35 to 36, in place (`schema/old_store`): the two columns, the table, the
-  drive of every pin (the store's own drive), and a full listing asked for, so that the shortcuts
-  skipped until now are listed with their targets. Their rows go first: an older build wrote a
-  shortcut as a file skipped `shared`, and a listing never changes a row's kind. A personal
-  drive's id stored with 15 digits is given its leading zero, as `DriveId` spells it from then on
-  (§3.3, the drive of a request).
+- **The schema** goes from 35 to 36, in place (`schema/old_store`), in one step with what the
+  OneNote notebooks need ([cloud-services.md](cloud-services.md) §6.4.1): the two columns, the
+  table, the drive of every pin (the store's own drive), and in a OneDrive store one full listing
+  asked for, so that the shortcuts skipped until now are listed with their targets. An older build
+  wrote a shortcut as a file skipped `shared`; the listing makes that row a directory, as it may of
+  an item the folder has nothing of. A personal drive's id stored with 15 digits is given its
+  leading zero, as `DriveId` spells it from then on (§3.3, the drive of a request).
+- **A OneNote notebook in a shared folder** is what it is in the account's own files: one read-only
+  file that opens it, its sections neither shown nor counted. Its removal waits for the person's
+  answer as that of any item of the owner's (§3.11). A shortcut to a notebook is a shortcut to a
+  file, skipped `shared`.
 
 **On disk**, the backing directory holds a shared folder like any directory. A shortcut's
 directory alone carries `user.k1drive.drive`: the drive of the items in it, as the folder's root
@@ -699,9 +704,9 @@ schema 36, which no release has.
     its own, and the window reads it as it reads the counts.
   - `Files.ItemState` is unchanged: `k1drivectl sync state` finds the shared folder an item is in
     from `Folder.SharedFolders`, by its path.
-  - `Folder.Skipped`'s `shared` now means a shortcut to a file, or to a folder of the account's own
-    drive; its text changes. A new kind, `library`, is a shortcut into a SharePoint library
-    (§3.6).
+  - `Folder.Skipped`'s `shared` now means a shortcut to a file or a notebook, or to a folder of the
+    account's own drive; its text changes. A new kind, `library`, is a shortcut into a SharePoint
+    library (§3.6).
   - `UploadQueue.RemovalsToConfirm`, a property `a(su)`: each shared folder with removals that wait
     for an answer, and how many; `DeleteRemoved(path)` and `RestoreRemoved(path)` answer (§3.11).
   - New reasons (`k1drive-reason`): `shared-read-only`, `owner-full`, `not-granted`,

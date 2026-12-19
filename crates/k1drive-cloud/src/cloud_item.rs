@@ -21,7 +21,6 @@ pub enum SkipReason {
     /// A shortcut into a SharePoint library: libraries are synced on their own
     /// (`docs/design/shared-folders.md` §3.6).
     Library,
-    OneNote,
     ReservedName,
     /// A folder inside a shared folder that has a shortcut of its own in the account's files: the
     /// folder shows it there (`docs/design/shared-folders.md` §3.3). The store's reason.
@@ -36,7 +35,6 @@ impl SkipReason {
             SkipReason::PersonalVault => "personal-vault",
             SkipReason::Shared => "shared",
             SkipReason::Library => "library",
-            SkipReason::OneNote => "onenote",
             SkipReason::ReservedName => "reserved-name",
             SkipReason::ShownAtShortcut => "shown-at-shortcut",
             SkipReason::Unsupported => "unsupported",
@@ -44,7 +42,7 @@ impl SkipReason {
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        [Self::NameTooLong, Self::PersonalVault, Self::Shared, Self::Library, Self::OneNote, Self::ReservedName, Self::ShownAtShortcut, Self::Unsupported]
+        [Self::NameTooLong, Self::PersonalVault, Self::Shared, Self::Library, Self::ReservedName, Self::ShownAtShortcut, Self::Unsupported]
             .into_iter()
             .find(|reason| reason.as_str() == value)
     }

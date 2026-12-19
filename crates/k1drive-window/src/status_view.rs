@@ -346,7 +346,7 @@ pub fn detail_text(event: &Event, service: CloudService) -> String {
         "cloud-moved" if !event.detail.is_empty() => format!("was {}", event.detail),
         "not-removed-here" => k1drive_text::not_removed_here::text(&event.detail, service),
         "name-taken-in-onedrive" => format!(
-            "{name} has an item of this name that can't be shown in the folder. {} Rename it in {name} to use the name.",
+            "{name} has an item of this name, not shown under it in the folder. {} Rename it in {name} to use the name.",
             skip_reason::text(&event.detail)
         ),
         "upload-failed" => upload_reason_text(&event.detail, service),

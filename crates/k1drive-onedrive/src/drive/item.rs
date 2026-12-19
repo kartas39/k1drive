@@ -31,7 +31,7 @@ pub struct DriveItem {
     #[serde(default)]
     pub remote_item: Option<RemoteItem>,
     #[serde(default)]
-    pub package: Option<serde_json::Value>,
+    pub package: Option<PackageFacet>,
     #[serde(default)]
     pub special_folder: Option<SpecialFolder>,
     #[serde(default)]
@@ -64,7 +64,7 @@ pub struct ParentReference {
 }
 
 /// The item a shortcut points to, as the shortcut's answer gives it: its id, whether it is a
-/// folder or a file, and its drive with that drive's type.
+/// folder, a package (a OneNote notebook is both) or a file, and its drive with that drive's type.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteItem {
@@ -72,6 +72,8 @@ pub struct RemoteItem {
     pub id: Option<String>,
     #[serde(default)]
     pub folder: Option<serde_json::Value>,
+    #[serde(default)]
+    pub package: Option<PackageFacet>,
     #[serde(default)]
     pub parent_reference: Option<ParentReference>,
 }
@@ -90,6 +92,24 @@ pub struct FileFacet {
 pub struct Hashes {
     #[serde(default)]
     pub quick_xor_hash: Option<String>,
+}
+
+/// An item OneDrive keeps as one unit, though it holds others: a OneNote notebook, whose `kind`
+/// is `oneNote`, the only one Graph documents ("expect other package types").
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct PackageFacet {
+    #[serde(default, rename = "type")]
+    pub kind: Option<String>,
+}
+
+impl PackageFacet {
+    /// Graph's `package.type` of a OneNote notebook.
+    pub const ONE_NOTE: &'static str = "oneNote";
+
+    /// Whether it is a OneNote notebook.
+    pub fn is_one_note(&self) -> bool {
+        self.kind.as_deref() == Some(Self::ONE_NOTE)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

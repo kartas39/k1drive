@@ -85,7 +85,7 @@ use crate::step_memory::{
 };
 use super::{check_can_hold, check_directory, check_empty, find_item_at, refuse, ItemStore};
 use crate::model::{ContentPresence, ContentVersion, Item, ItemKind, ItemPlace, ItemVersion, LocalItemId, CloudItemReference};
-use crate::sync_plan::{compare_local_content, decide_directory_removal, BelowRemovedDirectoryFacts, ContentChange, DirectoryRemovalOutcome, ItemBelowRemovedDirectory, ItemVersions};
+use crate::sync_plan::{compare_local_content, decide_directory_removal, leave_out_inside_of_files, BelowRemovedDirectoryFacts, ContentChange, DirectoryRemovalOutcome, ItemBelowRemovedDirectory, ItemVersions};
 use crate::{ConfirmedCloudVersion, FoldedName, TreeError};
 
 /// What became of a step's commit.
@@ -393,8 +393,9 @@ fn find_planned_new_item(conn: &Connection, planned: &ItemVersions) -> Result<Op
 /// Whether the removal of the directory of `item` with `below` is still what the rows say
 /// ([`ItemStore::can_directory_removal_be_sent`]): the directory's row is as planned and it is
 /// not shown at a shortcut that came since, and the plan's own decision
-/// ([`decide_directory_removal`]), made from all the rows say the cloud has below it now, is that
-/// the removal is sent, for `below` and nothing else.
+/// ([`decide_directory_removal`]), made from all the rows say the cloud has below it now but the
+/// inside of files ([`leave_out_inside_of_files`]), is that the removal is sent, for `below` and
+/// nothing else.
 /// `is_held_back`: what the caller says of an item the rows do not say. Whether an upload
 /// left an item the folder does not show is read from the step memory here.
 fn is_directory_removal_as_planned(conn: &Connection, item: &ItemVersions, below: &[ItemVersions], is_listing_under_way: bool, is_held_back: &dyn Fn(LocalItemId) -> bool) -> Result<bool, TreeError> {
@@ -404,15 +405,15 @@ fn is_directory_removal_as_planned(conn: &Connection, item: &ItemVersions, below
     let mut rows_below = Vec::new();
     let below_in_cloud = list_below_in_cloud(conn, item.local_item_id)?;
     let in_shared_folders = list_in_shared_folders(conn, &below_in_cloud)?;
-    for row in below_in_cloud {
+    for row in leave_out_inside_of_files(&below_in_cloud) {
         let is_left_by_upload = match row.cloud_item.as_ref().filter(|_| row.local.is_none() && row.synced_place.is_none() && row.synced_content.is_none()) {
             Some(cloud_item) => find_mismatched_item(conn, cloud_item)?.is_some(),
             None => false,
         };
         // The fact is asked only of a file that reads as changed in the cloud without it.
         let facts = BelowRemovedDirectoryFacts { is_held_back: is_held_back(row.local_item_id), is_left_by_upload, is_content_own_upload: false, is_in_shared_folder: in_shared_folders.contains(&row.local_item_id) };
-        let is_content_own_upload = matches!(ItemBelowRemovedDirectory::of(&row, facts), ItemBelowRemovedDirectory::ContentChangedInCloud(_)) && find_own_upload_content(conn, row.local_item_id)?.is_some();
-        rows_below.push(ItemBelowRemovedDirectory::of(&row, BelowRemovedDirectoryFacts { is_content_own_upload, ..facts }));
+        let is_content_own_upload = matches!(ItemBelowRemovedDirectory::of(row, facts), ItemBelowRemovedDirectory::ContentChangedInCloud(_)) && find_own_upload_content(conn, row.local_item_id)?.is_some();
+        rows_below.push(ItemBelowRemovedDirectory::of(row, BelowRemovedDirectoryFacts { is_content_own_upload, ..facts }));
     }
     let by_id = |versions: &[ItemVersions]| {
         let mut versions: Vec<ItemVersions> = versions.to_vec();
@@ -612,7 +613,9 @@ pub(crate) fn commit_send_file_removal(tx: &Transaction<'_>, item: &ItemVersions
         Some(_) => give_up_binding(tx, row.local_item_id, row.is_name_ignored)?,
         None => row.local_item_id,
     };
-    confirm_cloud_version(tx, removed, &ConfirmedCloudVersion::Removed)?;
+    let count = confirm_cloud_version(tx, removed, &ConfirmedCloudVersion::Removed)?;
+    // What the cloud had below the file, its inside, went with it.
+    confirm_removal_below(tx, removed, count)?;
     forget_temporary_names_of_items_cloud_lacks(tx)?;
     Ok(StepCommitOutcome::Written)
 }

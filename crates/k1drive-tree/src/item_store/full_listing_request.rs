@@ -5,14 +5,14 @@
 //! `shortcut_listings` for a shortcut's. Set by [`ItemStore::request_full_listing`], for the
 //! root its cause names; taken away by `begin_full_listing` of that root, in its transaction.
 //!
-//! **Answers for:** the plan's `PlanFault::FullListingNeeded` and a listing cycle that
-//! failed part-way reaching the next cycle, also after a restart; and a folder inside a shared
-//! folder coming back there once the shortcut it was shown at is gone
-//! (`docs/design/shared-folders.md` §3.3). That one is asked for by its row, with no key: a row
-//! that says it is shown at a shortcut ([`Item::is_shown_at_shortcut`](crate::Item::is_shown_at_shortcut)),
-//! while no shortcut points to it, asks for a full listing of the root it is in, as no listing of
-//! changes names again what is in it. The beginning of that listing makes it an item like any
-//! other.
+//! **Answers for:** the plan's `PlanFault::FullListingNeeded`, the check at start, a OneDrive
+//! store migrated to version 36 (`schema::old_store`) and a listing cycle that failed part-way
+//! reaching the next cycle, also after a restart; and a folder inside a shared folder coming
+//! back there once the shortcut it was shown at is gone (`docs/design/shared-folders.md` §3.3).
+//! That one is asked for by its row, with no key: a row that says it is shown at a shortcut
+//! ([`Item::is_shown_at_shortcut`](crate::Item::is_shown_at_shortcut)), while no shortcut points
+//! to it, asks for a full listing of the root it is in, as no listing of changes names again
+//! what is in it. The beginning of that listing makes it an item like any other.
 //!
 //! **Tested without the rest:**
 // test: a_full_listing_that_was_asked_for_is_still_asked_for_after_the_store_is_opened_again
@@ -36,11 +36,42 @@ pub enum FullListingCause {
     /// The check at start bound an entry by a mark no row had: the cloud's version of it
     /// is not known (`docs/design/mount.md` §7.4).
     BoundByMarkAtStart,
+    /// A OneDrive store of a version before 36 holds a shortcut as a file skipped as shared, with
+    /// no target (`docs/design/shared-folders.md` §3.3), and a OneNote notebook as a directory
+    /// (`docs/design/cloud-services.md` §6.4): a listing of changes says neither otherwise while
+    /// the item does not change.
+    StoreBefore36,
 }
 
 /// Whether a full listing of `root` was asked for and has not begun.
 pub(super) fn is_full_listing_requested(conn: &Connection, root: ListingRoot) -> Result<bool, TreeError> {
     Ok(shortcut_listings::get(conn, root, meta::FULL_LISTING_REQUESTED)?.is_some() || !list_left_by_shortcuts_in(conn, root)?.is_empty())
+}
+
+/// Asks, in the transaction behind `conn`, that the next listing of each root `cause` names
+/// ([`list_roots_of`]) be a full one: asking twice is asking once, and the first cause is the one
+/// kept.
+pub(crate) fn ask_full_listing(conn: &Connection, cause: FullListingCause) -> Result<(), TreeError> {
+    for root in list_roots_of(conn, cause)? {
+        if is_full_listing_requested(conn, root)? {
+            continue;
+        }
+        tracing::info!("a full listing of {root:?} is asked for: {}", cause.describe());
+        shortcut_listings::set(conn, root, meta::FULL_LISTING_REQUESTED, Some(&cause.describe()))?;
+    }
+    Ok(())
+}
+
+/// The listing roots a full listing is asked of for `cause`: for a fault of the plan, the root of
+/// its item (`crate::listing_root`); for entries bound by their marks, every root, as an entry's
+/// root is not known before its rows are listed; for a store before 36, the drive, the only root
+/// it had.
+fn list_roots_of(conn: &Connection, cause: FullListingCause) -> Result<Vec<ListingRoot>, TreeError> {
+    Ok(match cause {
+        FullListingCause::PlanFault(item) => vec![find_listing_root(conn, item)?],
+        FullListingCause::BoundByMarkAtStart => std::iter::once(ListingRoot::Drive).chain(list_shortcuts(conn)?.into_iter().map(|shortcut| ListingRoot::Shortcut(shortcut.shortcut))).collect(),
+        FullListingCause::StoreBefore36 => vec![ListingRoot::Drive],
+    })
 }
 
 /// A full listing of `root` begins: what was asked for is under way. Called by the beginning
@@ -69,33 +100,19 @@ impl FullListingCause {
         match self {
             Self::PlanFault(item) => format!("the plan cannot judge item {item}"),
             Self::BoundByMarkAtStart => "the check at start bound an entry by its mark".to_owned(),
+            Self::StoreBefore36 => "the store is of a version before 36, with no target of a shortcut and no OneNote notebook as a file".to_owned(),
         }
     }
 }
 
 impl ItemStore<'_> {
-    /// Asks that the next listing of each root `cause` names be a full one: for a fault of
-    /// the plan, the root of its item (`crate::listing_root`); for entries bound by their
-    /// marks, every root, as an entry's root is not known before its rows are listed. Called by
-    /// the plan's task for a fault of the plan, and by the start of a folder whose check bound
-    /// entries by their marks. One transaction; asking twice is asking once, and the first
-    /// cause is the one kept. The cause is for the journal. Asked for while a full listing of
-    /// the root is under way, it is the next one that is asked for.
+    /// Asks that the next listing of each root `cause` names be a full one ([`list_roots_of`]).
+    /// Called by the plan's task for a fault of the plan, and by the start of a folder whose
+    /// check bound entries by their marks. One transaction; asking twice is asking once, and the
+    /// first cause is the one kept. The cause is for the journal. Asked for while a full listing
+    /// of the root is under way, it is the next one that is asked for.
     pub fn request_full_listing(&mut self, cause: FullListingCause) -> Result<(), TreeError> {
-        self.write(|tx| {
-            let roots = match cause {
-                FullListingCause::PlanFault(item) => vec![find_listing_root(tx, item)?],
-                FullListingCause::BoundByMarkAtStart => std::iter::once(ListingRoot::Drive).chain(list_shortcuts(tx)?.into_iter().map(|shortcut| ListingRoot::Shortcut(shortcut.shortcut))).collect(),
-            };
-            for root in roots {
-                if is_full_listing_requested(tx, root)? {
-                    continue;
-                }
-                tracing::info!("a full listing of {root:?} is asked for: {}", cause.describe());
-                shortcut_listings::set(tx, root, meta::FULL_LISTING_REQUESTED, Some(&cause.describe()))?;
-            }
-            Ok(())
-        })
+        self.write(|tx| ask_full_listing(tx, cause))
     }
 }
 

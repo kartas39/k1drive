@@ -245,7 +245,7 @@ fn a_directory_that_holds_what_cannot_be_shown_is_not_removed_and_the_user_is_to
     let mut announced = activity.subscribe();
     for directory in ["docs", "more"] {
         fixture.show_cloud_directory(directory);
-        fixture.list_cloud_file_not_placed(&format!("{directory}/notes.one"), b"a notebook", k1drive_tree::SkipReason::OneNote);
+        fixture.list_cloud_file_not_placed(&format!("{directory}/shared.txt"), b"shared with me", k1drive_tree::SkipReason::Shared);
     }
     fixture.show_cloud_file("docs/shown.txt", b"shown");
     let docs = fixture.folder().join("docs").display().to_string();
@@ -281,7 +281,7 @@ fn a_directory_of_a_shared_folder_that_holds_what_cannot_be_shown_says_it_is_the
     let fixture = &operations.fixture;
     for directory in ["docs", "shared/docs"] {
         fixture.show_cloud_directory(directory);
-        fixture.list_cloud_file_not_placed(&format!("{directory}/notes.one"), b"a notebook", k1drive_tree::SkipReason::OneNote);
+        fixture.list_cloud_file_not_placed(&format!("{directory}/odd"), b"of no kind", k1drive_tree::SkipReason::Unsupported);
         assert_eq!(operations.remove(directory, ItemKind::Directory), Err(Errno::ENOTEMPTY), "{directory}");
     }
     assert_eq!(list_kept_by(&activity), [NotRemovedHere::HoldsNotShown, NotRemovedHere::HoldsOwnersNotShown]);
@@ -299,7 +299,7 @@ fn a_directory_that_holds_a_folder_shown_at_its_own_shortcut_is_not_removed() {
     for directory in ["shared/docs", "shared/docs/b", "Inner"] {
         fixture.show_cloud_directory(directory);
     }
-    fixture.list_cloud_file_not_placed("shared/docs/a.one", b"a notebook", k1drive_tree::SkipReason::OneNote);
+    fixture.list_cloud_file_not_placed("shared/docs/a", b"of no kind", k1drive_tree::SkipReason::Unsupported);
     let [inner, shortcut] = ["shared/docs/b", "Inner"].map(|path| fixture.find_item_at(path).unwrap().local_item_id);
     assert_eq!(operations.remove("shared/docs/b", ItemKind::Directory), Ok(()));
     fixture.write_rows(move |store| {
@@ -310,6 +310,29 @@ fn a_directory_that_holds_a_folder_shown_at_its_own_shortcut_is_not_removed() {
     assert_eq!(list_told(&activity), [fixture.folder().join("shared/docs").display().to_string()]);
     assert_eq!(list_kept_by(&activity), [NotRemovedHere::HoldsShownAtShortcut { shortcut: fixture.folder().join("Inner").display().to_string() }]);
     assert!(fixture.find_item_at("shared/docs").is_some_and(|row| row.unsent_since.is_none()), "nothing of it is unsent");
+}
+
+/// What is in a OneNote notebook, which the folder never shows, keeps no directory: the
+/// notebook, a file, is removed as any, and the directory after it. A notebook the folder
+/// cannot show (here of a name too long with its extension) keeps it, as any such item.
+#[test]
+fn a_directory_with_a_notebook_in_it_is_removed_by_an_rm_r() {
+    let (operations, activity) = operations_with_activity();
+    let fixture = &operations.fixture;
+    fixture.show_cloud_directory("docs");
+    let notebook = fixture.show_cloud_notebook("docs/Notes").local_item_id;
+    assert_eq!(operations.remove("docs", ItemKind::Directory), Err(Errno::ENOTEMPTY), "the notebook is shown in it");
+    assert_eq!(operations.remove("docs/Notes.onenote.html", ItemKind::File), Ok(()));
+    assert_eq!(operations.remove("docs", ItemKind::Directory), Ok(()));
+    assert!(fixture.find_item(notebook).is_some_and(|row| row.local.is_none() && row.unsent_since.is_some()), "its removal is to be sent");
+    assert_eq!(list_told(&activity), Vec::<String>::new());
+
+    fixture.show_cloud_directory("more");
+    let too_long = fixture.list_cloud_notebook(&format!("more/{}", "n".repeat(244)));
+    assert_eq!(too_long.placement, k1drive_tree::Placement::Skipped(k1drive_tree::SkipReason::NameTooLong));
+    assert_eq!(operations.remove("more", ItemKind::Directory), Err(Errno::ENOTEMPTY));
+    assert_eq!(list_told(&activity), [fixture.folder().join("more").display().to_string()]);
+    assert!(fixture.find_item_at("more").is_some_and(|row| row.local.is_some() && row.unsent_since.is_none()), "nothing goes to OneDrive");
 }
 
 #[test]

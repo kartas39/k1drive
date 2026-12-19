@@ -261,7 +261,7 @@ fn activity_kind_sentence(kind: &str, detail: &str, service: CloudService) -> Op
     match kind {
         "not-removed-here" => Some(format!("cannot be removed here. {}", k1drive_text::not_removed_here::text(detail, service))),
         "name-taken-in-onedrive" => Some(format!(
-            "cannot be used here: {name} has an item of this name that cannot be shown on this computer. {} Rename it in {name} to use the name.",
+            "cannot be used here: {name} has an item of this name, not shown under it on this computer. {} Rename it in {name} to use the name.",
             skip_reason_text(detail)
         )),
         "failed" => Some(k1drive_text::download_failures::text(detail, service)),

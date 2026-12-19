@@ -1,5 +1,5 @@
 use super::*;
-use crate::item_store::tests::listed_drive::{in_other_drive, listed_file, listed_shortcut, other_reference, write_listing_of_changes};
+use crate::item_store::tests::listed_drive::{in_other_drive, listed_file, listed_notebook, listed_shortcut, other_reference, write_listing_of_changes};
 use crate::item_store::tests::shared_folder::SharedFolder;
 use crate::item_store::tests::shown_items::{assert_rules_hold, show, show_listed_file};
 use crate::item_store::tests::make_file;
@@ -80,6 +80,23 @@ fn a_confirmed_removal_waits_no_more_and_one_made_again_is_asked_anew() {
     assert_eq!(shared.store.item_store().commit_show_item(&ItemVersions::of(&row), false).unwrap(), StepCommitOutcome::Written);
     shared.remove(first);
     assert_eq!(waiting(&mut shared), [later, first]);
+}
+
+/// A OneNote notebook in a shared folder is a file like any other there, what is in it is its
+/// inside (`docs/design/cloud-services.md` §6.4.1): an `rm -r` of the directory that holds it
+/// goes through here, and asks about the two items the person removed.
+#[test]
+fn a_notebook_removed_with_its_directory_is_asked_about_and_what_is_in_it_is_not() {
+    let mut shared = SharedFolder::listed();
+    let directory = shared.show_directory("D", "T", "d");
+    shared.list(&[in_other_drive(listed_file("N1", "N", "Untitled Section.one", (3, "h-s"), "e-N1")), in_other_drive(listed_notebook("N", "D", "Notes"))]);
+    let notebook = shared.store.item_store().find_bound_item(&other_reference("N")).unwrap().unwrap();
+    assert_eq!(shared.store.item_store().commit_show_item(&ItemVersions::of(&notebook), false).unwrap(), StepCommitOutcome::Written);
+    shared.remove(notebook.local_item_id);
+    assert_eq!(shared.store.item_store().reader().find_cloud_items_never_shown_below(directory).unwrap(), crate::ItemsNeverShown::Nothing, "nothing keeps the directory");
+    shared.remove(directory);
+    assert_eq!(waiting(&mut shared), [notebook.local_item_id, directory]);
+    assert_rules_hold(&mut shared.store);
 }
 
 #[test]

@@ -29,8 +29,8 @@ fn skipped_intro(service: CloudService) -> &'static str {
     match service {
         CloudService::OneDrive => {
             "These are in your OneDrive but can't be shown in the folder: names too long for Linux, the Personal Vault, \
-             shortcuts to shared files and to SharePoint libraries, OneNote notebooks… What is inside such a folder is covered by \
-             the folder's own entry."
+             shortcuts to shared files and to SharePoint libraries… What is inside such a folder is covered by the folder's own \
+             entry."
         }
         CloudService::GoogleDrive => {
             "These are in your Google Drive but can't be shown in the folder: names too long for Linux, Google items with no page \

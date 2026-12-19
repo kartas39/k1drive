@@ -22,6 +22,7 @@
 // test: a_confirmed_removal_waits_no_more_and_one_made_again_is_asked_anew
 // test: a_restored_removal_is_an_item_of_the_cloud_the_folder_does_not_show_yet
 // test: an_answer_is_for_one_shared_folder
+// test: a_notebook_removed_with_its_directory_is_asked_about_and_what_is_in_it_is_not
 
 use std::collections::HashMap;
 

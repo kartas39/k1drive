@@ -15,9 +15,11 @@
 // test: a_shortcut_to_a_folder_of_another_drive_is_a_directory_with_its_target
 // test: a_shared_folders_drive_named_without_its_leading_zero_is_the_drive_its_items_name
 // test: a_shortcut_to_a_file_a_library_or_the_own_drive_is_skipped
+// test: a_notebook_is_one_change_a_file_that_opens_it
 
 use k1drive_cloud::{CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentTag, DriveId, ItemTag, Placement, SkipReason};
 
+use super::web_link;
 use crate::drive::DriveItem;
 use crate::quickxor::{decode_base64, encode_base64};
 
@@ -37,9 +39,9 @@ pub(crate) fn to_change(item: &DriveItem, own: Option<&DriveId>) -> Result<Cloud
 /// The state `item` says, in the drive its answer names, else in `own`. The root has no parent and
 /// no name: no parent is the root's alone, and an item that is not the root and whose answer names
 /// no directory it is in has the parent of the empty id, as an answer that names an empty one,
-/// which the store refuses as no parent. A directory, and a OneNote notebook, which Graph gives as
-/// a package, have no content. `Err` when no drive is known for it. Whether it was removed is the
-/// caller's to read (`DriveItem::deleted`).
+/// which the store refuses as no parent. A directory has no content, nor has a package; a OneNote
+/// notebook is a file that opens it ([`web_link::to_web_link`]), in the drive it is in. `Err` when
+/// no drive is known for it. Whether it was removed is the caller's to read (`DriveItem::deleted`).
 pub(crate) fn to_item_state(item: &DriveItem, own: Option<&DriveId>) -> Result<CloudItemState, String> {
     let named = item.parent_reference.as_ref().and_then(|parent| parent.drive_id.clone()).and_then(DriveId::new);
     let Some(drive_id) = named.or_else(|| own.cloned()) else {
@@ -64,7 +66,7 @@ pub(crate) fn to_item_state(item: &DriveItem, own: Option<&DriveId>) -> Result<C
         mime: item.file.as_ref().and_then(|file| file.mime_type.clone()),
     });
     let child_count = item.folder.as_ref().and_then(|folder| folder.get("childCount")).and_then(serde_json::Value::as_u64);
-    Ok(CloudItemState {
+    let state = CloudItemState {
         item: reference(&item.id),
         parent: match is_root {
             true => None,
@@ -87,7 +89,8 @@ pub(crate) fn to_item_state(item: &DriveItem, own: Option<&DriveId>) -> Result<C
         created_at: item.created_date_time.as_deref().and_then(k1drive_cloud::timestamps::parse_rfc3339),
         web_link_extension: None,
         shortcut_target,
-    })
+    };
+    Ok(if web_link::is_notebook(item) { web_link::to_web_link(state, item) } else { state })
 }
 
 /// What a shortcut of the drive `drive_id` is to the folder.
@@ -95,15 +98,16 @@ pub(crate) fn to_item_state(item: &DriveItem, own: Option<&DriveId>) -> Result<C
 enum Shortcut {
     /// A folder of another drive, listed from there.
     Folder(CloudItemReference),
-    /// Not shown, and why: a file, a SharePoint library, or no folder of another drive.
+    /// Not shown, and why: a file or a notebook, a SharePoint library, or no folder of another
+    /// drive.
     Skipped(SkipReason),
 }
 
 /// Whether `item`, of the drive `drive_id`, is a shortcut (`remoteItem`), and what the folder
 /// makes of it: a folder of another drive is shown with its target; a shortcut into a
-/// SharePoint library is #70's (`docs/design/shared-folders.md` §3.6); a shortcut to a file,
-/// one whose target is not named, and one into the drive's own items are not shown. `None` for
-/// an item that is no shortcut.
+/// SharePoint library is #70's (`docs/design/shared-folders.md` §3.6); a shortcut to a file or
+/// to a OneNote notebook, a folder with a `package` facet, one whose target is not named, and
+/// one into the drive's own items are not shown. `None` for an item that is no shortcut.
 fn decide_shortcut(item: &DriveItem, drive_id: &DriveId) -> Option<Shortcut> {
     let remote = item.remote_item.as_ref()?;
     let target_drive = remote.parent_reference.as_ref();
@@ -114,19 +118,19 @@ fn decide_shortcut(item: &DriveItem, drive_id: &DriveId) -> Option<Shortcut> {
         (Some(id), Some(target_drive)) if !id.is_empty() && target_drive != *drive_id => CloudItemReference { drive_id: target_drive, item_id: CloudItemId::new(id) },
         _ => return Some(Shortcut::Skipped(SkipReason::Shared)),
     };
-    Some(match remote.folder.is_some() {
+    Some(match remote.folder.is_some() && remote.package.is_none() {
         true => Shortcut::Folder(target),
         false => Shortcut::Skipped(SkipReason::Shared),
     })
 }
 
 /// Which of OneDrive's own items the folder cannot show, of an item that is no shortcut
-/// ([`decide_shortcut`]): a OneNote notebook (`package`), the Personal Vault, and an item that is
-/// neither a file nor a directory. The folder's own reasons (a name, an id) are the
-/// listing's.
+/// ([`decide_shortcut`]): a package, the Personal Vault, and an item that is neither a file nor
+/// a directory. A OneNote notebook, a package too, is decided in [`web_link`]. The folder's own
+/// reasons (a name, an id) are the listing's.
 fn decide_placement(item: &DriveItem) -> Placement {
     let reason = if item.package.is_some() {
-        Some(SkipReason::OneNote)
+        Some(SkipReason::Unsupported)
     } else if item.special_folder.as_ref().and_then(|special| special.name.as_deref()) == Some("vault") {
         Some(SkipReason::PersonalVault)
     } else if item.file.is_none() && item.folder.is_none() {

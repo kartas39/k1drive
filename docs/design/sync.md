@@ -38,7 +38,7 @@ An item is one row of `items` (`Item`, `crates/k1drive-tree/src/model.rs`):
 |---|---|
 | `local_item_id` | the key, never reused |
 | `cloud_item` | the binding to a cloud item, unique |
-| `kind` | file or directory, never changed |
+| `kind` | file or directory; changed only by a listing, of an item the folder has nothing of ([cloud-services.md](cloud-services.md) §6.4.1) |
 | `local`, `cloud` | the two sides' versions |
 | `synced_place`, `synced_content` | what both sides last agreed on |
 | `cloud_item_tag`, `cloud_mime` | the item tag a request is guarded by; the type for thumbnails |
@@ -199,7 +199,8 @@ an upload.
 
 A full listing runs for a folder's first listing, after a `410`, when OneDrive refuses the kept link
 of a stopped full listing, after the start-up check bound entries by their marks
-([mount.md](mount.md) §7.4), and when the plan finds rows no listing will mend
+([mount.md](mount.md) §7.4), after a OneDrive store of a version before 36 was migrated
+([shared-folders.md](shared-folders.md) §3.3), and when the plan finds rows no listing will mend
 (`PlanFault::FullListingNeeded`). A request for one is kept across a stop. At its end every row it
 did not see is taken as gone.
 
@@ -291,7 +292,9 @@ every relation proves the plan always moves forward (`sync_plan/tests/enumeratio
   and none of it changed since. Otherwise only the local copy goes, and each removed item below is
   decided alone ([F299](../limitations/F299.md)). The plan, the step and the commit ask one
   function, `ItemStore::can_directory_removal_be_sent`. Why: an unguarded removal takes all of
-  OneDrive's directory.
+  OneDrive's directory. What OneDrive has below a file, a OneNote notebook's sections, is not
+  asked of: the file stands for it (`leave_out_inside_of_files`,
+  [cloud-services.md](cloud-services.md) §6.4.1).
 - **A directory OneDrive removed that holds the user's items**: the clean items go, then the
   directory and the user's items are sent again ([F255](../limitations/F255.md)).
 - **The name of an item the folder cannot show**: the mount refuses that name here

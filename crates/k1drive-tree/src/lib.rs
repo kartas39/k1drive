@@ -32,6 +32,7 @@ mod sync_plan_reading;
 
 pub use activity::{ActivityKind, ActivityRow, ACTIVITY_KEPT};
 pub use conflicts::ConflictRow;
+pub use duplicate_number::name_in_cloud;
 pub use folded_name::FoldedName;
 pub use listing_root::{find_listing_root, ListingRoot, Shortcut};
 pub use item_store::{name_in_store_of, ConfirmedItem, ConfirmedCloudVersion, ItemStore, ListedChangeOutcome, ListedChangeRefusal, ListedPageOutcome, ListingId, ListingKind, ListingUnderWay, StepCommitOutcome};
