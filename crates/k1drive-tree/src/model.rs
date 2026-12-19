@@ -288,6 +288,11 @@ pub struct Item {
     /// writes (`docs/design/google-drive.md` §5). `None` for every other item, and for one
     /// the cloud does not have.
     pub cloud_web_link_extension: Option<String>,
+    /// The folder of another drive this directory's shortcut points to, as the drive's
+    /// listing wrote it with the cloud version, and with it taken
+    /// (`docs/design/shared-folders.md` §3.3): what is in it is listed from there. `None`
+    /// but for a shortcut's row.
+    pub shortcut_target: Option<CloudItemReference>,
 }
 
 /// Whether the folder can show an item as the cloud has it
@@ -321,6 +326,13 @@ pub enum FileSyncState {
 }
 
 impl Item {
+    /// The item of the cloud what this directory holds is sent into: a shortcut's target, the
+    /// shared folder it points to, else the item the row is bound to
+    /// (`docs/design/shared-folders.md` §3.5).
+    pub fn contents_binding(&self) -> Option<&CloudItemReference> {
+        self.shortcut_target.as_ref().or(self.cloud_item.as_ref())
+    }
+
     /// Whether the cloud has the item as a web link ([`Item::cloud_web_link_extension`]):
     /// a file whose content no program writes.
     pub fn is_web_link(&self) -> bool {

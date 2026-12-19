@@ -6,7 +6,7 @@ use rusqlite::Connection;
 use super::*;
 use crate::item_store::tests::shown_items::{assert_counts_below_hold, show_listed_directory, show_listed_file, store_in_file_with_listed_root};
 use crate::model::{ContentPresence, ContentVersion, ItemKind, ItemPlace, LocalItemId, LocalVersionChange};
-use crate::{ActivityKind, ActivityRow, ConflictRow, TreeStore};
+use crate::{ActivityKind, ActivityRow, ConflictRow, ListingRoot, TreeStore};
 
 fn store_path(dir: &tempfile::TempDir) -> PathBuf {
     dir.path().join("tree.sqlite")
@@ -35,7 +35,7 @@ fn a_store_of_todays_version_is_used() {
     let (mut store, origin) = TreeStore::open_with_origin(&path).unwrap();
     assert_eq!(origin, StoreOrigin::Kept);
     assert!(store.item_store().find_item(file).unwrap().is_some(), "what it held is there");
-    assert_eq!(store.change_cursor().unwrap(), Some("link".into()));
+    assert_eq!(store.change_cursor(ListingRoot::Drive).unwrap(), Some("link".into()));
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn a_store_of_an_older_version_is_rebuilt_and_never_migrated() {
         let (mut store, origin) = TreeStore::open_with_origin(&path).unwrap();
         assert_eq!(origin, StoreOrigin::MadeEmpty, "version {version}");
         assert_eq!(store.item_store().find_item(file).unwrap(), None, "nothing of the old store is carried over");
-        assert_eq!(store.change_cursor().unwrap(), None, "the first listing is a full one");
+        assert_eq!(store.change_cursor(ListingRoot::Drive).unwrap(), None, "the first listing is a full one");
         assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
         drop(store);
         assert_eq!(TreeStore::open_with_origin(&path).unwrap().1, StoreOrigin::Kept, "rebuilt once, then kept");
@@ -101,11 +101,28 @@ fn name_as_before_34(conn: &Connection) {
     conn.execute_batch(&batch).unwrap();
 }
 
-/// Every row of every table but `items` and `meta`, as SQLite holds its values, whatever the
-/// columns are named.
+/// Gives the store behind `conn`, made at this build's version, the shape of version 35: no
+/// target of a shortcut, no table of the shortcuts' listings, the pins by the item id alone.
+fn shape_as_before_36(conn: &Connection) {
+    conn.execute_batch(
+        "DROP TRIGGER shortcut_listings_target_changed; DROP TRIGGER shortcut_listings_item_gone; DROP TABLE shortcut_listings;
+         DROP INDEX items_shortcut; ALTER TABLE items DROP COLUMN target_item_id; ALTER TABLE items DROP COLUMN target_drive_id;
+         CREATE TABLE pins_of_35 (id TEXT PRIMARY KEY, is_kept INTEGER NOT NULL DEFAULT 1);
+         INSERT INTO pins_of_35 (id, is_kept) SELECT id, is_kept FROM pins; DROP TABLE pins; ALTER TABLE pins_of_35 RENAME TO pins;",
+    )
+    .unwrap();
+}
+
+/// Every row of every table but `items`, `meta` and `pins`, as SQLite holds its values,
+/// whatever the columns are named.
 fn rows_of_tables(conn: &Connection) -> Vec<(String, Vec<String>)> {
-    let tables: Vec<String> =
-        conn.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('items', 'meta') ORDER BY name").unwrap().query_map([], |row| row.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('items', 'meta', 'pins', 'shortcut_listings') ORDER BY name")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
     tables
         .into_iter()
         .map(|table| {
@@ -147,14 +164,15 @@ fn a_column_of_a_store_before_34_is_named_as_the_clouds_and_any_other_keeps_its_
 
 #[test]
 fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
-    // Each is this build's without the columns of version 35, and but for 34 under the names
-    // before version 34. Version 31: without the
-    // columns of what a directory counts below it and without the triggers that keep them.
-    // Version 33: with all of them.
+    // Each is this build's without what version 36 added, but for 35 without the columns of
+    // version 35 too, and but for 34 and 35 under the names before version 34. Version 31:
+    // without the columns of what a directory counts below it and without the triggers that
+    // keep them. Version 33: with all of them.
     let older_shapes = [
         ("31", "ALTER TABLE items DROP COLUMN files_below; ALTER TABLE items DROP COLUMN online_only_below; ALTER TABLE items DROP COLUMN unsent_below;"),
         ("33", ""),
         ("34", ""),
+        ("35", ""),
     ];
     for (version, shape) in older_shapes {
         assert_eq!(decide_old_store(&StoredVersion::Version(version.to_owned())), OldStoreDecision::Migrate, "version {version}");
@@ -166,7 +184,7 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
         let file = show_listed_file(&mut store, "F", "D", "f", "h1");
         let made = store.item_store().apply(&LocalVersionChange::Made { kind: ItemKind::File, place: ItemPlace { parent_local_item_id: directory, name: "new".into() }, content: Some(ContentVersion::ChangedHere { size: 0, mtime: 1, mtime_nsec: 0, change_count: 1 }), is_name_ignored: false, replaced: None }).unwrap();
         let rows = [directory, file, made].map(|item| store.item_store().find_item(item).unwrap());
-        store.set_pin("F", true).unwrap();
+        store.set_pin(&crate::item_store::tests::listed_drive::reference("F"), true).unwrap();
         store.add_activity(&[ActivityRow { at: 1, kind: ActivityKind::Uploaded, path: "/d/f".into(), detail: String::new() }]).unwrap();
         store.add_conflicts(&[ConflictRow { at: 1, original: "/d/f".into(), kept_copy: "/d/f (copy)".into() }]).unwrap();
         // A file an upload of `f` left with other content: its tags are in columns version 34 renames.
@@ -174,15 +192,18 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
         assert_eq!(store.step_memory().remember_mismatched_item(file, &left).unwrap(), crate::step_memory::MismatchedItemStanding::LeftToRemove);
         drop(store);
         let conn = Connection::open(&path).unwrap();
-        if version != "34" {
+        shape_as_before_36(&conn);
+        if version != "34" && version != "35" {
             conn.execute_batch("DROP TRIGGER items_counts_below_insert; DROP TRIGGER items_counts_below_update; DROP TRIGGER items_counts_below_delete;").unwrap();
         }
         conn.execute_batch(shape).unwrap();
-        for (table, column) in COLUMNS_OF_35 {
-            let name = column.split_whitespace().next().unwrap();
-            conn.execute_batch(&format!("ALTER TABLE {table} DROP COLUMN {name};")).unwrap();
+        if version != "35" {
+            for (table, column) in COLUMNS_OF_35 {
+                let name = column.split_whitespace().next().unwrap();
+                conn.execute_batch(&format!("ALTER TABLE {table} DROP COLUMN {name};")).unwrap();
+            }
         }
-        if version != "34" {
+        if version != "34" && version != "35" {
             name_as_before_34(&conn);
         }
         let held = rows_of_tables(&conn);
@@ -193,9 +214,10 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
         assert_eq!(origin, StoreOrigin::Kept, "version {version}: nothing is rebuilt, no full listing follows");
         assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
         assert_eq!([directory, file, made].map(|item| store.item_store().find_item(item).unwrap()), rows, "the rows are as they were");
-        assert_eq!(store.change_cursor().unwrap(), Some("link".into()), "the listing goes on from where it was");
-        assert_eq!(store.pins().unwrap(), ["F".to_owned()], "the pins are kept");
-        assert_eq!(rows_of_tables(&store.conn), held, "version {version}: the pins, the activity, the conflicts and the step memory are as they were");
+        assert_eq!(store.change_cursor(ListingRoot::Drive).unwrap(), Some("link".into()), "the cursor is kept");
+        assert!(store.item_store().reader().is_full_listing_requested(ListingRoot::Drive).unwrap(), "version {version}: the drive is listed anew, its shortcuts with their targets");
+        assert_eq!(store.pins().unwrap(), [crate::item_store::tests::listed_drive::reference("F")], "the pins are kept, each with the drive of its binding");
+        assert_eq!(rows_of_tables(&store.conn), held, "version {version}: the activity, the conflicts and the step memory are as they were");
         let counts = store.item_store().reader().find_counts_below(directory).unwrap();
         assert_eq!((counts.files, counts.online_only_files, counts.unsent_items), (1, 1, 1), "version {version}: counted from the rows");
         assert_counts_below_hold(&mut store);
@@ -216,12 +238,74 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
             statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))).unwrap().collect::<Result<_, _>>().unwrap()
         };
         assert_eq!(item_columns(&store.conn), item_columns(&made.conn), "version {version}");
-        if version == "33" || version == "34" {
+        if version != "31" {
             assert_eq!(whole_schema(&store.conn), whole_schema(&made.conn), "every table, index and trigger is a new store's");
         }
         drop(store);
         assert_eq!(TreeStore::open_with_origin(&path).unwrap().1, StoreOrigin::Kept, "migrated once, then used");
     }
+}
+
+/// A shortcut a build before 36 listed is a file row skipped as shared, which the folder does not
+/// show; a listing writes no other kind into a row. The step to 36 deletes it, and the full
+/// listing it asks for writes the shortcut anew, a directory with its target; a row the folder
+/// shows stays (`docs/design/shared-folders.md` §3.3).
+#[test]
+fn a_shortcut_an_older_build_skipped_as_shared_is_written_with_its_target_after_the_step_to_36() {
+    use crate::item_store::tests::listed_drive::{listed_file, listed_root, listed_shortcut};
+    use crate::item_store::tests::shown_items::bound;
+    use crate::model::{ChangePageEnd, CloudChange, Placement, SkipReason};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_path(&dir);
+    let mut store = store_in_file_with_listed_root(&path);
+    let skipped_as_shared = |change: CloudChange| match change {
+        CloudChange::Present(state) => CloudChange::Present(k1drive_cloud::CloudItemState { placement: Placement::Skipped(SkipReason::Shared), ..state }),
+        other => other,
+    };
+    let listing = store.item_store().begin_delta_listing(ListingRoot::Drive).unwrap();
+    let page = [skipped_as_shared(listed_file("S", "R", "Trips", (0, "h-s"), "e-S")), listed_file("F", "R", "f", (3, "h-f"), "e-F")];
+    store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &ChangePageEnd::UpToDate("link".into())).unwrap();
+    let file = show_listed_file(&mut store, "F", "R", "f", "h-f");
+    assert_eq!(bound(&mut store, "S").kind, ItemKind::File, "as an older build wrote it");
+    drop(store);
+    shape_as_before_36(&Connection::open(&path).unwrap());
+    set_stored_version(&path, "35");
+
+    let mut store = TreeStore::open(&path).unwrap();
+    assert_eq!(store.item_store().find_bound_item(&crate::item_store::tests::listed_drive::reference("S")).unwrap(), None, "the row skipped as shared goes");
+    assert!(store.item_store().find_item(file).unwrap().is_some(), "a row the folder shows stays");
+    let listing = store.item_store().begin_full_listing(ListingRoot::Drive).unwrap();
+    let page = [listed_root(), listed_shortcut("S", "R", "Trips", "T"), listed_file("F", "R", "f", (3, "h-f"), "e-F")];
+    let outcome = store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &ChangePageEnd::UpToDate("link-2".into())).unwrap();
+    assert!(outcome.changes.iter().all(|change| *change == crate::ListedChangeOutcome::Written), "{outcome:?}");
+    let shortcut = bound(&mut store, "S");
+    assert_eq!((shortcut.kind, shortcut.shortcut_target), (ItemKind::Directory, Some(crate::item_store::tests::listed_drive::other_reference("T"))));
+}
+
+/// A personal drive whose id begins with a zero, which an older build stored as Graph gave it,
+/// without that zero: the step to 36 spells it as `DriveId` does from then on, in the store's
+/// drive, the rows' bindings and the pins, so that every row is found by its binding again.
+#[test]
+fn a_personal_drive_id_stored_without_its_leading_zero_is_given_it_by_the_step_to_36() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_path(&dir);
+    let mut store = store_in_file_with_listed_root(&path);
+    let file = show_listed_file(&mut store, "F", "R", "f", "h1");
+    store.set_pin(&crate::item_store::tests::listed_drive::reference("F"), true).unwrap();
+    drop(store);
+    let conn = Connection::open(&path).unwrap();
+    shape_as_before_36(&conn);
+    conn.execute_batch("UPDATE meta SET value = '24470056F5C3E43' WHERE key = 'drive_id'; UPDATE items SET cloud_drive_id = '24470056f5c3e43' WHERE cloud_drive_id = 'd1';").unwrap();
+    drop(conn);
+    set_stored_version(&path, "35");
+
+    let mut store = TreeStore::open(&path).unwrap();
+    let drive = crate::model::DriveId::new("024470056f5c3e43").unwrap();
+    assert_eq!(store.meta("drive_id").unwrap().as_deref(), Some(drive.as_str()));
+    let reference = crate::model::CloudItemReference { drive_id: drive.clone(), item_id: crate::model::CloudItemId::new("F") };
+    assert_eq!(store.item_store().find_bound_item(&reference).unwrap().map(|row| row.local_item_id), Some(file), "the row is found by its binding");
+    assert_eq!(store.pins().unwrap(), [reference]);
 }
 
 #[test]
