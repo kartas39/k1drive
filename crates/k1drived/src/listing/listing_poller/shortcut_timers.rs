@@ -13,9 +13,13 @@
 //! listed in part, the other shortcuts into the same drive wait, however long they are due, and
 //! go right after it.
 //!
+//! **Rows that cannot be read** are read again on the retry schedule, as a cycle that failed is run
+//! again, and no shortcut is due by the clock before that.
+//!
 //! **State owned:** per shortcut's row, its target, when its next cycle is due, its failures in a
-//! row and whether it is listed in part, as the store said last: the poller's task's alone, in
-//! memory. A shortcut the rows do not have any more is forgotten at the next look.
+//! row and whether it is listed in part, as the store said last; and when the rows are read again
+//! after they could not be, with those failures in a row: the poller's task's alone, in memory. A
+//! shortcut the rows do not have any more is forgotten at the next look.
 //!
 //! **Tested without the rest:**
 // test: a_new_shortcut_is_due_at_once_and_then_after_its_wait
@@ -23,6 +27,7 @@
 // test: a_shortcut_the_rows_do_not_have_is_forgotten_and_failures_count_up_to_an_end
 // test: a_shortcut_that_goes_makes_the_others_into_its_drive_due
 // test: a_shortcut_listed_in_part_holds_back_the_others_into_its_drive_until_it_ended
+// test: rows_that_cannot_be_read_are_read_again_on_the_retry_schedule
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -54,14 +59,36 @@ impl Timer {
 #[derive(Debug, Default)]
 pub(super) struct ShortcutTimers {
     timers: BTreeMap<LocalItemId, Timer>,
+    /// When the rows are read again, after they could not be; `None` when they were read last.
+    read_again_at: Option<Instant>,
+    /// How many times in a row the rows could not be read.
+    read_failures: usize,
 }
 
 impl ShortcutTimers {
+    /// Every shortcut is due at `now`: a refresh, and the task's start.
+    pub(super) fn refresh(&mut self, now: Instant) {
+        self.timers.values_mut().for_each(|timer| timer.due = Some(now));
+    }
+
+    /// The rows could not be read at `now`: they are read again after the wait of a cycle that
+    /// failed ([`decide_shortcut_wait`]).
+    pub(super) fn note_rows_unread(&mut self, schedule: &Schedule, now: Instant) {
+        let wait = decide_shortcut_wait(schedule, ShortcutCycleEnd::Failed { failures_before: self.read_failures });
+        self.read_again_at = wait.map(|wait| now + wait);
+        self.read_failures += 1;
+    }
+
+    /// The rows were read, to the end of a round.
+    pub(super) fn note_rows_read(&mut self) {
+        (self.read_again_at, self.read_failures) = (None, 0);
+    }
+
     /// Follows `shortcuts`, those the rows have at `now`: a shortcut new or with another target
-    /// is due at once; with `is_refresh` every one is; so is one whose target is among
-    /// `written`, and one into the drive of a target that a shortcut pointed to at the last look
-    /// and does not any more; one the rows do not have is forgotten.
-    pub(super) fn follow(&mut self, shortcuts: &[Shortcut], is_refresh: bool, written: &HashSet<CloudItemReference>, now: Instant) {
+    /// is due at once; so is one whose target is among `written`, and one into the drive of a
+    /// target that a shortcut pointed to at the last look and does not any more; one the rows do
+    /// not have is forgotten.
+    pub(super) fn follow(&mut self, shortcuts: &[Shortcut], written: &HashSet<CloudItemReference>, now: Instant) {
         let kept: BTreeMap<LocalItemId, &CloudItemReference> = shortcuts.iter().map(|shortcut| (shortcut.shortcut, &shortcut.target)).collect();
         let left_drives: HashSet<DriveId> = self.timers.iter().filter(|(shortcut, timer)| kept.get(shortcut) != Some(&&timer.target)).map(|(_, timer)| timer.target.drive_id.clone()).collect();
         self.timers.retain(|shortcut, _| kept.contains_key(shortcut));
@@ -70,7 +97,7 @@ impl ShortcutTimers {
             if timer.target != shortcut.target {
                 *timer = Timer::due_at(shortcut.target.clone(), now);
             }
-            if is_refresh || written.contains(&shortcut.target) || left_drives.contains(&shortcut.target.drive_id) {
+            if written.contains(&shortcut.target) || left_drives.contains(&shortcut.target.drive_id) {
                 timer.due = Some(now);
             }
         }
@@ -113,10 +140,12 @@ impl ShortcutTimers {
         timer.due = decide_shortcut_wait(schedule, end).map(|wait| now + wait);
     }
 
-    /// When the first next cycle is due of those not held back, which go right after the one they
-    /// wait for; `None` when none is by the clock.
+    /// When the next round is due: when the rows are read again, if they could not be; else the
+    /// first next cycle of the shortcuts not held back, which go right after the one they wait
+    /// for. `None` when none is by the clock.
     pub(super) fn find_next_due(&self) -> Option<Instant> {
-        self.timers.iter().filter(|(&shortcut, timer)| !self.is_held_back(shortcut, timer)).filter_map(|(_, timer)| timer.due).min()
+        let first_due = || self.timers.iter().filter(|(&shortcut, timer)| !self.is_held_back(shortcut, timer)).filter_map(|(_, timer)| timer.due).min();
+        self.read_again_at.or_else(first_due)
     }
 }
 

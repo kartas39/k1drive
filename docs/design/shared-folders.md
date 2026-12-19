@@ -489,6 +489,9 @@ item left its own folder would take the row for good. So no listing reads a half
 next page of a full listing refused for certain, as of a folder no longer shared, is given up and
 the folder listed anew, so it holds the others back no longer.
 
+**Rows that cannot be read** are read again on the retry schedule, as a cycle that failed is run
+again; what was due then, a refresh too, is due still.
+
 **What it costs.** One request per shortcut every 5 minutes while nothing changes, 12 an hour, and
 one read of its rights an hour (§3.6). 100 shortcuts cost 1,300 requests an hour; Microsoft allows
 1,000 shortcuts [R8]. A pause that grows while a shortcut does not change is the step after this,

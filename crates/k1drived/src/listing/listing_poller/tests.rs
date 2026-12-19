@@ -308,3 +308,29 @@ async fn a_folder_no_longer_shared_while_it_was_listed_holds_no_other_back() {
     let shortcut = folder.item("S").expect("the shortcut's row").local_item_id;
     assert_eq!(folder.fixture.shortcut_states.find(shortcut).trouble, Some(ShortcutTrouble::TargetRefused));
 }
+
+/// Rows that cannot be read do not run the shortcuts again at once: the waits are the retry
+/// schedule's, whichever of the two reads fails, and the refresh whose round failed is made up for.
+#[tokio::test]
+async fn shortcuts_whose_rows_cannot_be_read_wait_for_the_retry_schedule() {
+    let folder = ListedFolder::start_with_shortcut().await;
+    let (cancel, mut timers) = (CancellationToken::new(), ShortcutTimers::default());
+    let (first, second, interval) = (Duration::from_secs(100), Duration::from_secs(200), Duration::from_secs(300));
+    let schedule = Schedule { shortcut_interval: interval, ..Schedule::polled(LONG, vec![first, second]) };
+    let rename = |from: &str, to: &str| {
+        let sql = format!("ALTER TABLE {from} RENAME TO {to}");
+        folder.fixture.write_rows(move |store| store.bench_sql(&sql));
+    };
+    folder.cycle.run(&cancel).await.expect("the account's cycle");
+
+    let rounds = [(None, true, interval, 1), (Some("items"), true, first, 1), (Some("shortcut_listings"), false, second, 1), (None, false, interval, 2)];
+    for (unreadable, is_refresh, wait, listed) in rounds {
+        unreadable.into_iter().for_each(|table| rename(table, "unreadable"));
+        let began_at = tokio::time::Instant::now();
+        run_shortcut_cycles(&folder.cycle, &schedule, &mut timers, is_refresh, &cancel).await.expect("not stopped");
+        let due = timers.find_next_due().expect("a next round");
+        assert!((began_at + wait..=tokio::time::Instant::now() + wait).contains(&due), "{unreadable:?}: due in {:?}", due - began_at);
+        assert_eq!(list_shared_page_requests(&folder).await.len(), listed, "{unreadable:?}");
+        unreadable.into_iter().for_each(|table| rename("unreadable", table));
+    }
+}
