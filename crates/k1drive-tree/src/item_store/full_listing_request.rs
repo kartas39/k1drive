@@ -36,11 +36,11 @@ pub enum FullListingCause {
     /// The check at start bound an entry by a mark no row had: the cloud's version of it
     /// is not known (`docs/design/mount.md` §7.4).
     BoundByMarkAtStart,
-    /// A OneDrive store of a version before 36 holds a shortcut as a file skipped as shared, with
-    /// no target (`docs/design/shared-folders.md` §3.3), and a OneNote notebook as a directory
-    /// (`docs/design/cloud-services.md` §6.4): a listing of changes says neither otherwise while
-    /// the item does not change.
-    StoreBefore36,
+    /// The rows lack facts of the cloud that the version of the store they come from did not keep:
+    /// a shortcut is a file skipped as shared, with no target (`docs/design/shared-folders.md`
+    /// §3.3), and a OneNote notebook a directory (`docs/design/cloud-services.md` §6.4). A listing
+    /// of changes says neither while the item does not change.
+    MissingCloudFacts,
 }
 
 /// Whether a full listing of `root` was asked for and has not begun.
@@ -64,13 +64,13 @@ pub(crate) fn ask_full_listing(conn: &Connection, cause: FullListingCause) -> Re
 
 /// The listing roots a full listing is asked of for `cause`: for a fault of the plan, the root of
 /// its item (`crate::listing_root`); for entries bound by their marks, every root, as an entry's
-/// root is not known before its rows are listed; for a store before 36, the drive, the only root
-/// it had.
+/// root is not known before its rows are listed; for facts an earlier store did not keep, the
+/// drive, the only root it had.
 fn list_roots_of(conn: &Connection, cause: FullListingCause) -> Result<Vec<ListingRoot>, TreeError> {
     Ok(match cause {
         FullListingCause::PlanFault(item) => vec![find_listing_root(conn, item)?],
         FullListingCause::BoundByMarkAtStart => std::iter::once(ListingRoot::Drive).chain(list_shortcuts(conn)?.into_iter().map(|shortcut| ListingRoot::Shortcut(shortcut.shortcut))).collect(),
-        FullListingCause::StoreBefore36 => vec![ListingRoot::Drive],
+        FullListingCause::MissingCloudFacts => vec![ListingRoot::Drive],
     })
 }
 
@@ -100,7 +100,7 @@ impl FullListingCause {
         match self {
             Self::PlanFault(item) => format!("the plan cannot judge item {item}"),
             Self::BoundByMarkAtStart => "the check at start bound an entry by its mark".to_owned(),
-            Self::StoreBefore36 => "the store is of a version before 36, with no target of a shortcut and no OneNote notebook as a file".to_owned(),
+            Self::MissingCloudFacts => "the rows say no shortcut's target, and not which directories are OneNote notebooks".to_owned(),
         }
     }
 }

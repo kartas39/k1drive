@@ -2,7 +2,7 @@
 //! shortcut's row, bound in the target's drive, and swept within the shortcut alone; and the
 //! drive's listing, which leaves what is below a shortcut to the shortcut's.
 
-use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_gone, listed_root, listed_shortcut, other_reference, store_with_listed_root, write_listing_of_changes};
+use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_gone, listed_root, listed_shortcut, other_reference, reference, store_with_listed_root, write_listing_of_changes};
 use crate::item_store::tests::shown_items::{assert_rules_hold, bound, row};
 use crate::model::{ChangePageEnd, CloudChange, CloudItemState, Item, ItemPlace, LocalItemId, Placement, SkipReason};
 use crate::{ListedChangeOutcome, ListedChangeRefusal, ListingRoot, TreeStore};
@@ -17,6 +17,11 @@ fn other_row(store: &mut TreeStore, item_id: &str) -> Option<Item> {
 /// The place the cloud has the item of the other drive `item_id` at.
 fn cloud_place(store: &mut TreeStore, item_id: &str) -> Option<ItemPlace> {
     other_row(store, item_id).and_then(|row| row.cloud).and_then(|cloud| cloud.place)
+}
+
+/// The place the cloud has the account's own item `item_id` at.
+fn bound_place(store: &mut TreeStore, item_id: &str) -> Option<ItemPlace> {
+    store.item_store().find_bound_item(&reference(item_id)).unwrap().and_then(|row| row.cloud).and_then(|cloud| cloud.place)
 }
 
 /// One listing of `root`, full or of changes, that says `changes` in one page and ends with
@@ -156,6 +161,30 @@ fn children_listed_before_their_directory_are_written_beside_another_shortcut() 
     let directory = other_row(&mut store, "D").unwrap().local_item_id;
     let in_directory = |name: &str| Some(ItemPlace { parent_local_item_id: directory, name: name.into() });
     assert_eq!(["X", "Y", "Z"].map(|id| cloud_place(&mut store, id)), [in_directory("x"), None, in_directory("z")]);
+    assert_rules_hold(&mut store);
+}
+
+/// A shortcut's listing stopped between two pages, after it named the children of a directory and
+/// before it said where the directory is: no row leads from them up to the shortcut yet. They are
+/// in the owner's drive all the same, and the end of the account's full listing, which lists its
+/// own drive, takes nothing of them; the shortcut's listing goes on from there.
+#[test]
+fn the_end_of_the_accounts_full_listing_leaves_what_an_interrupted_listing_of_a_shortcut_wrote() {
+    let (mut store, shortcut) = store_with_listed_shortcut();
+    let listing = store.item_store().begin_delta_listing(ListingRoot::Shortcut(shortcut)).unwrap();
+    let write = |store: &mut TreeStore, changes: &[CloudChange], end: ChangePageEnd| store.item_store().write_listed_changes(listing.id, changes, listing.began_at_count, &end).unwrap();
+    write(&mut store, &[in_other_drive(listed_file("X", "D", "x", (3, "h-x"), "e-X"))], ChangePageEnd::NextPage("page-2".into()));
+    let before = other_row(&mut store, "X").unwrap();
+    assert_eq!(store.item_store().reader().find_listing_root(before.local_item_id).unwrap(), ListingRoot::Drive, "nothing says yet that it is in the shortcut");
+
+    write_listing(&mut store, ListingRoot::Drive, true, &[listed_root(), listed_shortcut("S", "R", "shared", "T")], "link-2");
+    assert_eq!(bound_place(&mut store, "F"), None, "the account's file that its listing did not name is gone");
+    assert_eq!(other_row(&mut store, "X"), Some(before));
+
+    write(&mut store, &[in_other_drive(listed_directory("D", "T", "d", "e-D"))], ChangePageEnd::UpToDate("folder-link-2".into()));
+    let directory = other_row(&mut store, "D").unwrap().local_item_id;
+    assert_eq!(cloud_place(&mut store, "X"), Some(ItemPlace { parent_local_item_id: directory, name: "x".into() }));
+    assert_eq!(cloud_place(&mut store, "D"), Some(ItemPlace { parent_local_item_id: shortcut, name: "d".into() }));
     assert_rules_hold(&mut store);
 }
 

@@ -257,8 +257,8 @@ pub const PINS_LEFT: &str = "Files kept on this device (`k1drivectl sync pin`) w
 /// window's too (`k1drive-text`). `service` is the account's.
 fn activity_kind_sentence(kind: &str, detail: &str, service: CloudService) -> Option<String> {
     match kind {
-        "not-removed-here" => Some(format!("cannot be removed here. {}", k1drive_text::not_removed_here::text(detail, service))),
-        "name-taken-in-onedrive" => Some(format!("cannot be used here. {}", k1drive_text::name_taken::text(detail, service))),
+        "not-removed-here" => Some(format!("cannot be removed here. {}", k1drive_text::removal_obstacle::text(detail, service))),
+        "name-taken-in-onedrive" => Some(format!("cannot be used here. {}", k1drive_text::name_obstacle::text(detail, service))),
         "failed" => Some(k1drive_text::download_failures::text(detail, service)),
         _ => None,
     }

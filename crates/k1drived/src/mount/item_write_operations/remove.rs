@@ -40,7 +40,7 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use fuser::Errno;
-use k1drive_dbus::NotRemovedHere;
+use k1drive_dbus::RemovalObstacle;
 use k1drive_tree::{ContentPresence, Item, ItemKind, ItemReader, ItemsNeverShown, ListingRoot, LocalItemId, LocalVersionChange, PlaceChangeRecord, PlaceChangeRowWrite, TreeError};
 
 use super::{decide_place_errno, ItemWriteOperations};
@@ -109,15 +109,15 @@ pub(super) fn decide_remove(case: &RemoveCase) -> Result<RemoveDecision, Errno> 
 /// a folder shared with the account, where removing it in the cloud would take what it holds from
 /// its owner. A shortcut the folder does not show itself cannot be named: what is at it is then
 /// said as any of the owner's items.
-fn read_what_keeps(reader: &ItemReader<'_>, folder: &std::path::Path, directory: LocalItemId, never_shown: ItemsNeverShown) -> Result<NotRemovedHere, TreeError> {
+fn read_removal_obstacle(reader: &ItemReader<'_>, folder: &std::path::Path, directory: LocalItemId, never_shown: ItemsNeverShown) -> Result<RemovalObstacle, TreeError> {
     if let ItemsNeverShown::ShownAtShortcut(shortcut) = never_shown {
         if let Some(path) = reader.find_path(shortcut)? {
-            return Ok(NotRemovedHere::HoldsShownAtShortcut { shortcut: folder.join(path).display().to_string() });
+            return Ok(RemovalObstacle::ShownAtShortcut { shortcut: folder.join(path).display().to_string() });
         }
     }
     Ok(match reader.find_listing_root(directory)? {
-        ListingRoot::Drive => NotRemovedHere::HoldsNotShown,
-        ListingRoot::Shortcut(_) => NotRemovedHere::HoldsOwnersNotShown,
+        ListingRoot::Drive => RemovalObstacle::ItemsNotShown,
+        ListingRoot::Shortcut(_) => RemovalObstacle::OwnersItemsNotShown,
     })
 }
 
@@ -126,7 +126,7 @@ impl ItemWriteOperations {
     /// holds in the cloud `never_shown`, items that are not shown in it: `rmdir` itself carries
     /// only the errno. One event of the activity log
     /// (`ActivityKind::NotRemovedHere`, the directory's full path, and what keeps it,
-    /// [`read_what_keeps`], by which a client says what to do), recorded and announced
+    /// [`read_removal_obstacle`], by which a client says what to do), recorded and announced
     /// through the mount's report (`Activity::record_blocking`: `ActivityLog.Added`,
     /// which the tray shows as a notification) — at most once per directory while the
     /// mount is up, so that a program that tries again says it once. The items themselves
@@ -144,9 +144,9 @@ impl ItemWriteOperations {
             let items = store.item_store();
             let reader = items.reader();
             let Some(path) = reader.find_path(directory)? else { return Ok(None) };
-            Ok(Some((path, read_what_keeps(&reader, &folder, directory, never_shown)?)))
+            Ok(Some((path, read_removal_obstacle(&reader, &folder, directory, never_shown)?)))
         });
-        let (path, kept_by) = match read {
+        let (path, obstacle) = match read {
             Ok(Some(read)) => read,
             Ok(None) => return,
             Err(error) => {
@@ -154,7 +154,7 @@ impl ItemWriteOperations {
                 return;
             }
         };
-        let event = crate::status::activity::event(k1drive_tree::ActivityKind::NotRemovedHere, self.folder.join(path).display().to_string(), kept_by.to_string());
+        let event = crate::status::activity::event(k1drive_tree::ActivityKind::NotRemovedHere, self.folder.join(path).display().to_string(), obstacle.to_string());
         self.report.activity.record_blocking(vec![event]);
         crate::panic::lock(&self.directories_told_not_removable).insert(directory);
     }

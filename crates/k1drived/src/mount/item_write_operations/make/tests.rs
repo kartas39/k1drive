@@ -8,7 +8,7 @@ use super::*;
 use crate::sync_parts::running_steps::{RunningStep, StepClass};
 use crate::mount::item_fixture::{cloud_id_of, ItemFixture};
 use crate::mount::item_write_operations::tests::{bind, list_names_told_taken, make_row, operations_with_activity, show_shared_folder, OperationPoint, OperationsFixture};
-use crate::mount::item_write_operations::{NameMatch, NotShownReason};
+use crate::mount::item_write_operations::{HolderOwner, NameMatch, NotShownReason};
 
 /// A make of `kind` in a directory the folder shows, at a name nothing has.
 fn case(kind: MadeKind) -> MakeCase {
@@ -41,7 +41,7 @@ fn each_case_of_a_make_is_decided() {
         assert_eq!(decide_make(&MakeCase { directory: None, is_hidden_name: true, holder: Some(make_row(5, ItemKind::File)), ..case(kind) }), Err(Errno::ENOENT));
         assert_eq!(decide_make(&MakeCase { is_hidden_name: true, holder: Some(make_row(5, ItemKind::File)), ..case(kind) }), Err(Errno::EPERM));
         // A name the cloud holds with an item the folder cannot show; an ignored name, which is never sent, only by the very name.
-        let not_shown = |name_match| Some(HolderNotShown { item: LocalItemId::new(7), reason: NotShownReason::ShownAsWebLink, name_match, is_owners: false });
+        let not_shown = |name_match| Some(HolderNotShown { item: LocalItemId::new(7), reason: NotShownReason::ShownAsWebLink, name_match, owner: HolderOwner::Account });
         assert_eq!(decide_make(&MakeCase { holder_not_shown: not_shown(NameMatch::Same), ..case(kind) }), Err(Errno::EEXIST), "{kind:?}: held in OneDrive");
         assert_eq!(decide_make(&MakeCase { holder_not_shown: not_shown(NameMatch::Folded), ..case(kind) }), Err(Errno::EEXIST), "{kind:?}: as OneDrive compares names");
         assert_eq!(decide_make(&MakeCase { holder_not_shown: not_shown(NameMatch::Same), is_name_ignored: true, ..case(kind) }), Err(Errno::EEXIST), "{kind:?}");

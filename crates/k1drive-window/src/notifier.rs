@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use k1drive_dbus::rows::Event;
 use k1drive_dbus::DownloadFailure;
 use k1drive_reason::Reason;
-use k1drive_text::{download_failures, name_taken, not_removed_here, CloudService};
+use k1drive_text::{download_failures, name_obstacle, removal_obstacle, CloudService};
 use zbus::zvariant::OwnedObjectPath;
 
 use crate::account_list::AccountList;
@@ -126,7 +126,7 @@ pub fn of_event(event: &Event, service: CloudService) -> Option<Notice> {
             "notRemovedHere",
             "notInFolder",
             "Folder not removed",
-            format!("{name} cannot be removed here. {}", not_removed_here::text(detail, service)),
+            format!("{name} cannot be removed here. {}", removal_obstacle::text(detail, service)),
             "",
         ),
         // The path is the name asked for, the detail what holds it.
@@ -134,7 +134,7 @@ pub fn of_event(event: &Event, service: CloudService) -> Option<Notice> {
             "nameTaken",
             "notInFolder",
             &format!("Name taken in {cloud}"),
-            format!("{name} can't be used here. {}", name_taken::text(detail, service)),
+            format!("{name} can't be used here. {}", name_obstacle::text(detail, service)),
             "",
         ),
         // A file changed on both sides: the detail is the copy kept beside it.

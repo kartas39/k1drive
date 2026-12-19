@@ -291,6 +291,7 @@ fn a_shortcut_an_older_build_skipped_as_shared_is_written_with_its_target_after_
     let shortcut = bound(&mut store, "S");
     assert_eq!((shortcut.local_item_id, shortcut.kind, shortcut.placement), (before.local_item_id, ItemKind::Directory, Placement::Placed));
     assert_eq!(shortcut.shortcut_target, Some(crate::item_store::tests::listed_drive::other_reference("T")));
+    crate::item_store::tests::shown_items::assert_rules_hold(&mut store);
 }
 
 /// A personal drive whose id begins with a zero, which an older build stored as Graph gave it,

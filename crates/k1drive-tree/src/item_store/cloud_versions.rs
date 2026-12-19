@@ -478,7 +478,7 @@ pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, cha
     // confirmed of that since the listing began is to be read again too.
     let mut end = decide_page_end(listing.kind, page_end, PageProgress::Changes, left(&outdated_items));
     if let (PageEnd::FullListingSweeps, Some(full_listing)) = (end, full_listing) {
-        outdated_items.extend(clear_cloud_versions_unseen(tx, listing.root, full_listing, listing.began_at_count)?);
+        outdated_items.extend(clear_cloud_versions_unseen(tx, listing.root, &own_drive, full_listing, listing.began_at_count)?);
         end = decide_page_end(listing.kind, page_end, PageProgress::ChangesAndSweep, left(&outdated_items));
     }
     // What the page and the sweep wrote that the cloud does not have is under no temporary

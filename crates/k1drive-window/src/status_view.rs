@@ -343,8 +343,8 @@ fn bin_text(service: CloudService) -> &'static str {
 pub fn detail_text(event: &Event, service: CloudService) -> String {
     match event.kind.as_str() {
         "cloud-moved" if !event.detail.is_empty() => format!("was {}", event.detail),
-        "not-removed-here" => k1drive_text::not_removed_here::text(&event.detail, service),
-        "name-taken-in-onedrive" => k1drive_text::name_taken::text(&event.detail, service),
+        "not-removed-here" => k1drive_text::removal_obstacle::text(&event.detail, service),
+        "name-taken-in-onedrive" => k1drive_text::name_obstacle::text(&event.detail, service),
         "upload-failed" => upload_reason_text(&event.detail, service),
         "failed" => k1drive_text::download_failures::text(&event.detail, service),
         _ => event.detail.clone(),

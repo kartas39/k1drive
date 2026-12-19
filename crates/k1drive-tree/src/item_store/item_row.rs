@@ -633,9 +633,9 @@ fn clear_cloud_version_sql(found_by: &str) -> String {
 }
 
 /// The item ids of the cloud a query answers, one a row.
-fn list_cloud_item_ids(conn: &Connection, sql: &str, values: &[i64]) -> Result<Vec<CloudItemId>, TreeError> {
+fn list_cloud_item_ids(conn: &Connection, sql: &str, values: impl rusqlite::Params) -> Result<Vec<CloudItemId>, TreeError> {
     let mut statement = conn.prepare_cached(sql)?;
-    let ids = statement.query_map(rusqlite::params_from_iter(values), |row| row.get::<_, String>(0).map(CloudItemId::new))?.collect::<Result<Vec<_>, _>>()?;
+    let ids = statement.query_map(values, |row| row.get::<_, String>(0).map(CloudItemId::new))?.collect::<Result<Vec<_>, _>>()?;
     Ok(ids)
 }
 
@@ -663,7 +663,7 @@ const BELOW_IN_CLOUD_AS_FAR_AS_LEFT: &str = "WITH RECURSIVE below(id, is_left) A
 /// written whole.
 pub(super) fn list_left_below_in_cloud(conn: &Connection, directory: LocalItemId, left_after_count: u64) -> Result<Vec<CloudItemId>, TreeError> {
     let sql = format!("SELECT cloud_item_id FROM items WHERE local_item_id IN ({BELOW_IN_CLOUD_AS_FAR_AS_LEFT} SELECT id FROM below WHERE is_left)");
-    list_cloud_item_ids(conn, &sql, &[directory.as_i64(), left_after_count as i64])
+    list_cloud_item_ids(conn, &sql, [directory.as_i64(), left_after_count as i64])
 }
 
 /// What the rows say the cloud has in `directory` is in `other` from now on, under the names it
@@ -688,7 +688,7 @@ pub(super) fn list_left_by_shortcuts(conn: &Connection) -> Result<Vec<LocalItemI
             AND NOT EXISTS (SELECT 1 FROM items shortcut INDEXED BY items_shortcut WHERE shortcut.target_drive_id = items.cloud_drive_id AND shortcut.target_item_id = items.cloud_item_id)
          ORDER BY local_item_id"
     );
-    list_shown_at_shortcut_ids(conn, &sql)
+    list_local_item_ids(conn, &sql, [shown_at_shortcut()])
 }
 
 /// The folders shown at a shortcut of their own ([`Item::is_shown_at_shortcut`]), and every
@@ -700,14 +700,17 @@ pub(super) fn list_holding_shown_at_shortcut(conn: &Connection) -> Result<HashSe
             UNION SELECT items.cloud_parent_id FROM above JOIN items ON items.local_item_id = above.id WHERE items.cloud_parent_id IS NOT NULL
         ) SELECT id FROM above"
     );
-    Ok(list_shown_at_shortcut_ids(conn, &sql)?.into_iter().collect())
+    Ok(list_local_item_ids(conn, &sql, [shown_at_shortcut()])?.into_iter().collect())
 }
 
-/// The local item ids `sql` answers, given the placement of a folder shown at a shortcut of its own
-/// as `?1`.
-fn list_shown_at_shortcut_ids(conn: &Connection, sql: &str) -> Result<Vec<LocalItemId>, TreeError> {
-    let placement = encode_placement(Placement::Skipped(SkipReason::ShownAtShortcut));
-    let ids = conn.prepare_cached(sql)?.query_map([placement], |row| row.get(0).map(LocalItemId::new))?.collect::<Result<Vec<_>, _>>()?;
+/// The placement of a folder shown at a shortcut of its own, as a row keeps it.
+fn shown_at_shortcut() -> String {
+    encode_placement(Placement::Skipped(SkipReason::ShownAtShortcut))
+}
+
+/// The local item ids `sql` answers, given `values`.
+fn list_local_item_ids(conn: &Connection, sql: &str, values: impl rusqlite::Params) -> Result<Vec<LocalItemId>, TreeError> {
+    let ids = conn.prepare_cached(sql)?.query_map(values, |row| row.get(0).map(LocalItemId::new))?.collect::<Result<Vec<_>, _>>()?;
     Ok(ids)
 }
 
@@ -757,29 +760,21 @@ const BELOW_SHORTCUT: &str = "WITH RECURSIVE below(id) AS (
              WHERE parent.target_item_id IS NULL)
      SELECT id FROM below";
 
-/// SQL for "what the rows say the cloud has below any shortcut's row": what the drive's own
-/// listing does not list.
-const BELOW_ANY_SHORTCUT: &str = "WITH RECURSIVE below(id) AS (
-         SELECT child.local_item_id FROM items shortcut INDEXED BY items_shortcut JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = shortcut.local_item_id
-             WHERE shortcut.target_item_id IS NOT NULL
-         UNION
-         SELECT child.local_item_id FROM below JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = below.id)
-     SELECT id FROM below";
-
 /// What the cloud has, by the rows, of what the listing of `root` lists
 /// ([`crate::listing_root`]) that its full listing of the id `full_listing` did not list has no
 /// cloud version from now on, but the rows stamped after the count `left_after_count` and all
 /// the rows say is below one of those: they are left, and the item ids of the cloud of the
 /// stamped ones answered. Two statements whatever was not seen, by the index of the listing
-/// that saw a row. The drive's root takes what is below no shortcut, a row a walk up from
-/// meets no directory of among it; a shortcut's root what is below its row, as far as the
-/// rows of other shortcuts.
-pub(super) fn clear_cloud_versions_unseen(conn: &Connection, root: ListingRoot, full_listing: u64, left_after_count: u64) -> Result<Vec<CloudItemId>, TreeError> {
-    let (of_root, values) = match root {
-        ListingRoot::Drive => (format!("local_item_id NOT IN ({BELOW_ANY_SHORTCUT})"), vec![full_listing as i64, left_after_count as i64]),
-        ListingRoot::Shortcut(shortcut) => (format!("local_item_id IN ({BELOW_SHORTCUT})"), vec![full_listing as i64, left_after_count as i64, shortcut.as_i64()]),
+/// that saw a row. The drive's root takes the items of the account's own drive, `own_drive`,
+/// wherever the rows have them: an item of an owner's drive may have no row up to its shortcut
+/// yet. A shortcut's root takes what is below its row, as far as the rows of other shortcuts.
+pub(super) fn clear_cloud_versions_unseen(conn: &Connection, root: ListingRoot, own_drive: &DriveId, full_listing: u64, left_after_count: u64) -> Result<Vec<CloudItemId>, TreeError> {
+    let (of_root, of_root_value): (_, rusqlite::types::Value) = match root {
+        ListingRoot::Drive => ("cloud_drive_id = ?3".to_owned(), own_drive.as_str().to_owned().into()),
+        ListingRoot::Shortcut(shortcut) => (format!("local_item_id IN ({BELOW_SHORTCUT})"), shortcut.as_i64().into()),
     };
-    let left = list_cloud_item_ids(conn, &format!("SELECT cloud_item_id FROM items INDEXED BY items_seen_in_full_listing WHERE {UNSEEN_IN_FULL_LISTING} AND confirmed_at_count > ?2 AND {of_root}"), &values)?;
+    let values: [rusqlite::types::Value; 3] = [(full_listing as i64).into(), (left_after_count as i64).into(), of_root_value];
+    let left = list_cloud_item_ids(conn, &format!("SELECT cloud_item_id FROM items INDEXED BY items_seen_in_full_listing WHERE {UNSEEN_IN_FULL_LISTING} AND confirmed_at_count > ?2 AND {of_root}"), rusqlite::params_from_iter(&values))?;
     let unseen = format!("WHERE {UNSEEN_IN_FULL_LISTING} AND confirmed_at_count <= ?2 AND {of_root} AND local_item_id NOT IN ({BELOW_LEFT_UNSEEN})");
     forget_pins_of_rows(conn, &format!("INDEXED BY items_seen_in_full_listing {unseen}"), rusqlite::params_from_iter(&values))?;
     let sql = format!("{} {unseen}", clear_cloud_version_sql("INDEXED BY items_seen_in_full_listing"));

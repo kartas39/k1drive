@@ -66,7 +66,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fuser::Errno;
-use k1drive_dbus::NameTaken;
+use k1drive_dbus::NameObstacle;
 use k1drive_tree::{ItemKind, ItemReader, ListingRoot, LocalItemId, PlaceChangeRecord, PlaceChangeRecordId, Placement, RowRefusalReason, SkipReason, Store, TreeError, TreeStore};
 
 use super::access_mode_switch::{AccessMode, AccessModeSwitch};
@@ -152,18 +152,26 @@ pub(super) struct HolderNotShown {
     pub(super) item: LocalItemId,
     pub(super) reason: NotShownReason,
     pub(super) name_match: NameMatch,
-    /// The name is asked for in a folder shared with the account: the item is the owner's.
-    pub(super) is_owners: bool,
+    pub(super) owner: HolderOwner,
+}
+
+/// Whose the item is that holds a name ([`HolderNotShown`]), by where the name is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HolderOwner {
+    /// The account's own: the name is asked for in its own files.
+    Account,
+    /// Another person's: it is asked for in a folder shared with the account.
+    AnotherPerson,
 }
 
 impl HolderNotShown {
     /// What holds the name: the code the user's words are of. In a folder shared with the
     /// account, renaming the item in the cloud would rename it for its owner.
-    fn to_name_taken(&self) -> NameTaken {
+    fn to_obstacle(&self) -> NameObstacle {
         let reason = self.reason.as_str().to_owned();
-        match self.is_owners {
-            true => NameTaken::ByOwnersItem { reason },
-            false => NameTaken::ByItem { reason },
+        match self.owner {
+            HolderOwner::Account => NameObstacle::OwnItem { reason },
+            HolderOwner::AnotherPerson => NameObstacle::OwnersItem { reason },
         }
     }
 }
@@ -179,7 +187,7 @@ pub(super) enum NotShownReason {
 }
 
 impl NotShownReason {
-    /// The reason as a taken name's code says it ([`NameTaken`]).
+    /// The reason as a taken name's code says it ([`NameObstacle`]).
     fn as_str(self) -> &'static str {
         match self {
             NotShownReason::CannotBeShown(reason) => reason.as_str(),
@@ -216,7 +224,10 @@ fn find_holder_not_shown(reader: &ItemReader<'_>, directory: LocalItemId, name: 
     if holders.is_empty() {
         return Ok(None);
     }
-    let is_owners = reader.find_listing_root_within(directory)? != ListingRoot::Drive;
+    let owner = match reader.find_listing_root_within(directory)? {
+        ListingRoot::Drive => HolderOwner::Account,
+        ListingRoot::Shortcut(_) => HolderOwner::AnotherPerson,
+    };
     let holders = holders.into_iter().filter(|holder| Some(holder.local_item_id) != moved).filter_map(|holder| {
         let reason = match holder.placement {
             Placement::Skipped(reason) => NotShownReason::CannotBeShown(reason),
@@ -226,7 +237,7 @@ fn find_holder_not_shown(reader: &ItemReader<'_>, directory: LocalItemId, name: 
         // A web link is found by its own name in the cloud, or, where it is not placed, by the one it would be shown under.
         let is_shown_name = holder.cloud.as_ref().and_then(|cloud| cloud.place.as_ref()).is_some_and(|place| place.name == name);
         let is_same_name = is_shown_name || k1drive_tree::name_in_cloud(&holder).is_some_and(|held| held == name);
-        Some(HolderNotShown { item: holder.local_item_id, reason, name_match: if is_same_name { NameMatch::Same } else { NameMatch::Folded }, is_owners })
+        Some(HolderNotShown { item: holder.local_item_id, reason, name_match: if is_same_name { NameMatch::Same } else { NameMatch::Folded }, owner })
     });
     Ok(holders.min_by_key(|holder| holder.name_match == NameMatch::Folded))
 }
@@ -441,7 +452,7 @@ impl ItemWriteOperations {
     /// because the cloud has `holder` under it, which the folder does not show there: the make's
     /// or the rename's `EEXIST` says only that the name is taken, and the folder shows nothing
     /// there. One event of the activity log (`ActivityKind::NameTakenInCloud`, the full path of
-    /// the name asked for, and what holds it, [`NameTaken`]), recorded and announced through the
+    /// the name asked for, and what holds it, [`NameObstacle`]), recorded and announced through the
     /// mount's report — at most once per holder while the mount is up, so that a program that
     /// tries again says it once.
     /// A holder the folder cannot show is in the bus's list of what is not shown
@@ -453,7 +464,7 @@ impl ItemWriteOperations {
         if !crate::panic::lock(&self.holders_told_not_shown).insert(holder.item) {
             return;
         }
-        let event = crate::status::activity::event(k1drive_tree::ActivityKind::NameTakenInCloud, self.folder.join(directory_path).join(name).display().to_string(), holder.to_name_taken().to_string());
+        let event = crate::status::activity::event(k1drive_tree::ActivityKind::NameTakenInCloud, self.folder.join(directory_path).join(name).display().to_string(), holder.to_obstacle().to_string());
         self.report.activity.record_blocking(vec![event]);
     }
 }

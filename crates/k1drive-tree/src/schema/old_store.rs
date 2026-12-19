@@ -34,7 +34,7 @@
 //!   triggers of a row's parents anew: the cloud may have items below a file; and a notebook the
 //!   store holds as a directory (a row placed `skipped:onenote`) is one of a kind the folder
 //!   cannot show. And a OneDrive store asks for one full listing
-//!   ([`FullListingCause::StoreBefore36`](crate::FullListingCause::StoreBefore36)), which writes
+//!   ([`FullListingCause::MissingCloudFacts`](crate::FullListingCause::MissingCloudFacts)), which writes
 //!   the two kinds of rows an older build wrote otherwise, as a listing of changes names neither
 //!   while it does not change: a shortcut, a file skipped as shared there, is a directory with
 //!   its target, and a notebook a file;
@@ -201,7 +201,7 @@ fn bring_to_36(tx: &Connection) -> Result<(), TreeError> {
     let_files_hold_items_for_36(tx)?;
     if meta::name_rule(tx)? != NameRule::NotUnique {
         give_drive_ids_their_zero_for_36(tx)?;
-        ask_full_listing(tx, FullListingCause::StoreBefore36)?;
+        ask_full_listing(tx, FullListingCause::MissingCloudFacts)?;
     }
     Ok(())
 }

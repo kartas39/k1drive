@@ -3,7 +3,7 @@ use crate::item_store::item_row::write_item;
 use crate::item_store::tests::listed_drive::other_reference;
 use crate::model::{ContentPresence, FileSyncState, Item, ItemKind, LocalItemId, LocalVersionChange};
 use super::take_over_binding;
-use crate::{TreeError, TreeStore};
+use crate::{ListingRoot, TreeError, TreeStore};
 
 const ROOT: LocalItemId = LocalItemId::ROOT;
 
@@ -422,6 +422,43 @@ fn an_item_that_takes_a_binding_takes_what_cloud_has_under_it() {
     assert_eq!(seen_in_full_listing(&store, local), 3);
     assert_eq!(item(&mut store, child).cloud.unwrap().place, Some(place(local, "child")), "what OneDrive has in the directory is in the row that has its binding");
     assert_eq!(store.item_store().find_item(listed).unwrap(), None);
+}
+
+/// A shortcut's row that gives its binding up, or goes in a merge, gives its target with it: the
+/// row that is the shortcut from then on has no change cursor, and nothing of the listing of the
+/// row before is left, so that its folder is listed anew, whole.
+#[test]
+fn the_row_that_takes_a_shortcut_over_is_listed_anew() {
+    let keys_of = |store: &TreeStore, shortcut: LocalItemId| -> u64 {
+        store.conn.query_row("SELECT COUNT(*) FROM shortcut_listings WHERE shortcut_id = ?1", [shortcut.as_i64()], |row| row.get::<_, i64>(0)).unwrap() as u64
+    };
+    let list_shortcut = |store: &mut TreeStore, shortcut: LocalItemId| {
+        with_cloud_version(store, shortcut, place(ROOT, "Trips"), "e-S");
+        let listing = store.item_store().begin_full_listing(ListingRoot::Shortcut(shortcut)).unwrap();
+        store.item_store().write_listed_changes(listing.id, &[], listing.began_at_count, &crate::model::ChangePageEnd::UpToDate("folder-link".into())).unwrap();
+        assert_eq!(store.change_cursor(ListingRoot::Shortcut(shortcut)).unwrap(), Some("folder-link".into()));
+    };
+    let assert_taken_over = |store: &mut TreeStore, taker: LocalItemId, giver: LocalItemId| {
+        assert_eq!(item(store, taker).shortcut_target, Some(other_reference("T")));
+        assert_eq!(store.change_cursor(ListingRoot::Shortcut(taker)).unwrap(), None);
+        assert_eq!((keys_of(store, taker), keys_of(store, giver)), (0, 0));
+    };
+
+    let mut merged = TreeStore::in_memory().unwrap();
+    merged.set_drive_id("d1").unwrap();
+    let shortcut = merged.item_store().make_cloud_item(&reference("S"), ItemKind::Directory).unwrap();
+    list_shortcut(&mut merged, shortcut);
+    let local = make_directory(&mut merged, ROOT, "Trips");
+    merged.item_store().merge_items(local, shortcut).unwrap();
+    assert_taken_over(&mut merged, local, shortcut);
+
+    let mut given_up = TreeStore::in_memory().unwrap();
+    given_up.set_drive_id("d1").unwrap();
+    let shortcut = make_directory(&mut given_up, ROOT, "Trips");
+    synced(&mut given_up, shortcut, "S");
+    list_shortcut(&mut given_up, shortcut);
+    let taker = given_up.item_store().give_up_binding(shortcut, false).unwrap();
+    assert_taken_over(&mut given_up, taker, shortcut);
 }
 
 /// The same of a file: with its duplicate number and its web link extension, which say what
