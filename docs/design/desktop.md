@@ -285,9 +285,9 @@ asks for the user's attention when it is not the active one: with no click, it h
 take the focus with. An `Unregister` refused ends the change with the old folder kept; a
 `Register` refused after it leaves the account with no folder, and the next pick is a `Register`.
 Only the folder the user agreed to leave at the question is forgotten: one `k1drivectl` registered
-since is not, and the pick is a `Register`, which the service refuses. While the portal's dialog is open, over the window or on its own, the window is modal too, under a
-smoke that says so: it takes no action but Type the Path Instead, and the tray or a notification
-shows no other account.
+since is not, and the pick is a `Register`, which the service refuses. While the portal's dialog is
+open, over the window or on its own, the window is modal too, under a smoke that says so: it takes
+no action but Type the Path Instead, and the tray or a notification shows no other account.
 
 **A sign-in in the browser.** An adding, Sign In Again, a switch to two-way sync, a change of app
 registration and the consent to reach all files wait for the user in the browser. While one the

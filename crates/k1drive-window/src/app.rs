@@ -683,9 +683,10 @@ impl App {
         let Some(record) = self.list.record(account.as_str()) else { return };
         let has_folder = !record.folder.path.is_empty();
         // Forgotten once another is picked: a folder that stopped, and the one Use Another Folder
-        // leaves. The same one picked is forgotten too, and taken again only empty.
-        let agreed = self.leaving.as_ref().is_some_and(|(leaving, path)| *leaving == account && *path == record.folder.path);
-        let forget = has_folder && ((replace && agreed) || record.folder.overall_reason == Some(Reason::Stopped));
+        // leaves, once for each agreement. The same one picked is forgotten too, and taken again
+        // only empty.
+        let agreed = self.leaving.take().is_some_and(|(leaving, path)| leaving == account && path == record.folder.path);
+        let forget = has_folder && if replace { agreed } else { record.folder.overall_reason == Some(Reason::Stopped) };
         // Any other folder, registered while the dialog was open, stays: the service refuses
         // another, and the error line says so.
         let sent = folder.clone();

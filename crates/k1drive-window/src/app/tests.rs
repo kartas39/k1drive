@@ -517,8 +517,8 @@ fn a_folder_that_stopped_is_forgotten_before_the_new_one() {
 /// `Register`, and the window waits through both. An `Unregister` refused ends the change with
 /// the folder kept, and the error line says why. A `Register` refused after the `Unregister`
 /// leaves the account with no folder: the folder left, picked again, is not empty, and the next
-/// pick is a `Register`; and a folder `k1drivectl` registered meanwhile, never asked about, is
-/// not forgotten by it.
+/// pick is a `Register`; and a folder `k1drivectl` registered meanwhile, stopped or the one left
+/// itself, was not asked about again, and is not forgotten by it.
 #[test]
 fn another_folder_takes_the_place_of_the_one_left_only_once_picked() {
     let mut app = app(&[FIRST]);
@@ -551,9 +551,18 @@ fn another_folder_takes_the_place_of_the_one_left_only_once_picked() {
     app.message(registered(FIRST, &own, Err("NotEmpty")), now);
     assert_eq!(dialog(&app), Some((REFUSED_ANOTHER_FOLDER, "~/aaaa is not empty. Hidden files count too.")));
     assert_eq!(app.action(Action::AcceptDialog, now), vec![Command::ChooseFolder]);
-    app.list.record_mut(FIRST).unwrap().folder.path = "/home/u/Registered".into();
+    app.list.record_mut(FIRST).unwrap().folder.path = own;
     let commands = app.message(Message::FolderPicked(Some(new.clone())), now);
-    assert_eq!(calls(&commands), vec![AccountCall::Register(new)]);
+    assert_eq!(calls(&commands), vec![AccountCall::Register(new.clone())]);
+    app.message(registered(FIRST, &new, Err("busy")), now);
+
+    app.action(Action::OpenDialog("anotherFolder".into()), now);
+    app.action(Action::AcceptDialog, now);
+    let record = app.list.record_mut(FIRST).unwrap();
+    record.folder.path = "/home/u/Registered".into();
+    record.folder.overall_reason = Some(Reason::Stopped);
+    let commands = app.message(Message::FolderPicked(Some(new.clone())), now);
+    assert_eq!(calls(&commands), vec![AccountCall::Register(new), AccountCall::UnsentCount(UnsentPurpose::StoppedFolder)]);
 }
 
 /// No dialog of the desktop picks a folder: the window's own takes it typed, `~` the home
