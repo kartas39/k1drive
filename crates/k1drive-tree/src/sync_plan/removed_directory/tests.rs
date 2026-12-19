@@ -123,22 +123,22 @@ fn an_item_below_a_removed_directory_is_told_by_what_an_upload_left() {
     }
 }
 
-/// Of what is below a removed directory, a OneNote notebook and all in it are left out at any
-/// depth, its link and every other row kept, in their order.
+/// Of what is below a removed directory, what is inside its files is left out at any depth but
+/// for what the folder showed, and every other row is kept, in their order.
 #[test]
-fn a_notebook_and_all_in_it_are_left_out_for_its_link() {
-    let notebook = Item { placement: crate::model::Placement::Skipped(crate::model::SkipReason::OneNote), ..listed(3, ItemKind::Directory, id(2), "Notes") };
+fn what_is_inside_a_file_is_left_out_but_for_what_the_folder_showed() {
     let vault = Item { placement: crate::model::Placement::Skipped(crate::model::SkipReason::PersonalVault), ..listed(8, ItemKind::Directory, id(2), "Vault") };
     let rows = [
         listed(6, ItemKind::File, id(5), "Inside.one"),
-        removed_here(synced_file(7, id(2), "Notes.onenote.html")),
-        notebook,
+        removed_here(synced_file(3, id(2), "Notes.onenote.html")),
         listed(5, ItemKind::Directory, id(3), "Group"),
         listed(4, ItemKind::File, id(3), "Untitled Section.one"),
         vault,
         listed(9, ItemKind::File, id(8), "inside"),
+        moved_in_cloud(synced_file(10, id(2), "a.txt"), id(5), "a.txt"),
+        moved_in_cloud(removed_here(synced_file(11, id(2), "b.txt")), id(3), "b.txt"),
     ];
-    let kept: Vec<LocalItemId> = leave_out_shown_by_links(&rows).into_iter().map(|row| row.local_item_id).collect();
-    assert_eq!(kept, [id(7), id(8), id(9)], "what another reason keeps out is asked as before");
-    assert_eq!(leave_out_shown_by_links::<Item>(&[]).len(), 0);
+    let kept: Vec<LocalItemId> = leave_out_inside_of_files(&rows).into_iter().map(|row| row.local_item_id).collect();
+    assert_eq!(kept, [id(3), id(8), id(9), id(10), id(11)], "what another reason keeps out, and what was shown before the cloud moved it there, are asked of as before");
+    assert_eq!(leave_out_inside_of_files::<Item>(&[]).len(), 0);
 }

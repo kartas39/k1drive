@@ -22,18 +22,6 @@ use crate::item_store::full_listing_request::forget_full_listing_request;
 use crate::item_store::{refuse, ItemStore};
 use crate::{meta, TreeError};
 
-/// A full listing under way, if one is, is not gone on with: its next page's cursor is
-/// forgotten, and the next cycle gives up a full listing under way that kept none for a new
-/// one (the daemon's `decide_listing_start`). For a step of the schema whose full listing
-/// must name every item as this version writes it, pages read before it included. In the
-/// transaction behind `conn`.
-pub(crate) fn forget_next_page_of_full_listing(conn: &Connection) -> Result<(), TreeError> {
-    match meta::get(conn, meta::FULL_LISTING_UNDER_WAY)? {
-        Some(_) => meta::set(conn, meta::LISTING_NEXT_PAGE, None),
-        None => Ok(()),
-    }
-}
-
 impl ItemStore<'_> {
     /// A full listing begins: from now until a page that is
     /// [`UpToDate`](ChangePageEnd::UpToDate) ends it, what the pages say is all the cloud

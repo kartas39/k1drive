@@ -85,7 +85,7 @@ expected() {
 }
 
 # seed_file <id> <parent id> <name> <text>, seed_folder <id> <parent id> <name>,
-# seed_notebook <id> <parent id> <name> (a OneNote notebook, which the folder shows as its link
+# seed_notebook <id> <parent id> <name> (a OneNote notebook, which the folder shows as the file
 # <name>.onenote.html, and nothing of what is in it): what OneDrive holds before the folder is
 # registered, or gets while it runs.
 seed_file() {

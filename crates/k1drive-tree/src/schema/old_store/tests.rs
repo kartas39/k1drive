@@ -4,13 +4,23 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 use super::*;
-use crate::item_store::tests::shown_items::{assert_counts_below_hold, show_listed_directory, show_listed_file, store_in_file_with_listed_root};
+use crate::item_store::tests::shown_items::{assert_counts_below_hold, bound, show_listed_directory, show_listed_file, store_in_file_with_listed_root};
 use crate::model::{ContentPresence, ContentVersion, ItemKind, ItemPlace, LocalItemId, LocalVersionChange};
 use crate::{ActivityKind, ActivityRow, ConflictRow, TreeStore};
 
 fn store_path(dir: &tempfile::TempDir) -> PathBuf {
     dir.path().join("tree.sqlite")
 }
+
+/// What makes a store of this build one of before version 36: no index of web links, and the
+/// triggers of a row's parents, by which the cloud had items only below a directory.
+const UNDO_36: &str = "DROP INDEX items_web_links; DROP TRIGGER items_parent_directory_insert; DROP TRIGGER items_parent_directory_update;
+    CREATE TRIGGER items_parent_directory_insert BEFORE INSERT ON items
+        WHEN NEW.cloud_parent_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM items WHERE local_item_id = NEW.cloud_parent_id AND kind = 'directory')
+        BEGIN SELECT RAISE(ABORT, 'items: a row''s parent is the row of a directory'); END;
+    CREATE TRIGGER items_parent_directory_update BEFORE UPDATE OF cloud_parent_id ON items
+        WHEN NEW.cloud_parent_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM items WHERE local_item_id = NEW.cloud_parent_id AND kind = 'directory')
+        BEGIN SELECT RAISE(ABORT, 'items: a row''s parent is the row of a directory'); END;";
 
 /// The store at `path` says it is of `version` from now on.
 fn set_stored_version(path: &Path, version: &str) {
@@ -147,8 +157,8 @@ fn a_column_of_a_store_before_34_is_named_as_the_clouds_and_any_other_keeps_its_
 
 #[test]
 fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
-    // Each is this build's, but for 35 without the columns of version 35, and but for 34 and
-    // 35 under the names before version 34. Version 31: without the
+    // Each is this build's with what version 36 made undone ([`UNDO_36`]), but for 35 without
+    // the columns of version 35, and but for 34 and 35 under the names before version 34. Version 31: without the
     // columns of what a directory counts below it and without the triggers that keep them.
     // Version 33: with all of them.
     let older_shapes = [
@@ -179,6 +189,7 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
         if is_before_34 {
             conn.execute_batch("DROP TRIGGER items_counts_below_insert; DROP TRIGGER items_counts_below_update; DROP TRIGGER items_counts_below_delete;").unwrap();
         }
+        conn.execute_batch(UNDO_36).unwrap();
         conn.execute_batch(shape).unwrap();
         for (table, column) in COLUMNS_OF_35.iter().filter(|_| version != "35") {
             let name = column.split_whitespace().next().unwrap();
@@ -227,21 +238,24 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
     }
 }
 
-/// A store before 36 that holds a OneNote notebook asks for a full listing, which brings the
-/// notebook's web link; the rows are kept.
+/// A store before 36 has a OneNote notebook as a directory, and what is in it below that. The
+/// rows are kept, the notebook one the folder cannot show; one full listing is asked for, and
+/// the page that names the notebook makes its row the file, what is in it staying below.
 #[test]
-fn a_store_before_36_that_holds_a_notebook_asks_for_one_full_listing() {
+fn a_store_before_36_that_holds_a_notebook_as_a_directory_has_it_as_a_file_after_one_full_listing() {
+    use crate::item_store::tests::listed_drive::{listed_directory, listed_file, listed_notebook, listed_root, not_placed, write_listing_of_changes};
+    use crate::model::{FolderVisibility, Placement, SkipReason};
     for version in ["34", "35"] {
         let dir = tempfile::tempdir().unwrap();
         let path = store_path(&dir);
         let mut store = store_in_file_with_listed_root(&path);
-        let notebook = crate::model::CloudItemState {
-            placement: crate::model::Placement::Skipped(crate::model::SkipReason::OneNote),
-            ..crate::item_store::tests::listed_drive::listed_state("NB", Some("R"), "Notes", None, "e-NB")
-        };
-        crate::item_store::tests::listed_drive::write_listing_of_changes(&mut store, &[crate::model::CloudChange::Present(notebook)]);
+        let docs = show_listed_directory(&mut store, "D", "R", "docs");
+        let section = listed_file("S", "NB", "Untitled Section.one", (3, "h1"), "e-S");
+        write_listing_of_changes(&mut store, &[not_placed(listed_directory("NB", "D", "Notes", "e-NB")), section.clone()]);
         drop(store);
         let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(UNDO_36).unwrap();
+        conn.execute("UPDATE items SET placement = 'skipped:onenote' WHERE cloud_item_id = 'NB'", []).unwrap();
         for (table, column) in COLUMNS_OF_35.iter().filter(|_| version == "34") {
             let name = column.split_whitespace().next().unwrap();
             conn.execute_batch(&format!("ALTER TABLE {table} DROP COLUMN {name};")).unwrap();
@@ -252,35 +266,25 @@ fn a_store_before_36_that_holds_a_notebook_asks_for_one_full_listing() {
         let (mut store, origin) = TreeStore::open_with_origin(&path).unwrap();
         assert_eq!(origin, StoreOrigin::Kept, "version {version}");
         assert!(store.meta("full_listing_requested").unwrap().is_some(), "version {version}: a full listing is asked for");
-        assert!(store.item_store().find_bound_item(&crate::item_store::tests::reference("NB")).unwrap().is_some(), "the notebook's row is kept");
         assert_eq!(store.change_cursor().unwrap(), Some("link".into()));
+        let before = bound(&mut store, "NB");
+        assert_eq!((before.kind, before.placement), (ItemKind::Directory, Placement::Skipped(SkipReason::Unsupported)));
+        let never_shown = store.item_store().reader().find_cloud_items_never_shown_below(docs).unwrap();
+        assert_eq!(never_shown, crate::ItemsNeverShown::CannotBeShown, "version {version}: until the listing the directory that holds it is not removed");
+
+        let listing = store.item_store().begin_full_listing().unwrap();
+        let page = [listed_root(), listed_directory("D", "R", "docs", "e-D"), section, listed_notebook("NB", "D", "Notes")];
+        let outcome = store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &crate::ChangePageEnd::UpToDate("link-2".into())).unwrap();
+        assert!(outcome.changes.iter().all(|change| *change == crate::ListedChangeOutcome::Written), "version {version}: {outcome:?}");
+        let notebook = bound(&mut store, "NB");
+        assert_eq!((notebook.local_item_id, notebook.kind, notebook.placement), (before.local_item_id, ItemKind::File, Placement::Placed));
+        assert_eq!(notebook.cloud.unwrap().place, Some(ItemPlace { parent_local_item_id: docs, name: "Notes.onenote.html".into() }));
+        assert_eq!(bound(&mut store, "S").cloud.unwrap().place.unwrap().parent_local_item_id, before.local_item_id);
+        assert_eq!(store.item_store().find_folder_visibility(before.local_item_id).unwrap(), FolderVisibility::CanBeShown);
+        assert_eq!(store.meta("full_listing_requested").unwrap(), None, "version {version}: and none is asked for again");
+        crate::item_store::tests::shown_items::show(&mut store, "NB");
+        crate::item_store::tests::shown_items::assert_rules_hold(&mut store);
     }
-}
-
-/// A store before 36 that holds a OneNote notebook, stopped during a full listing: the
-/// listing is begun anew, for its pages before named the notebook without its link, and the
-/// full listing asked for is the first to end.
-#[test]
-fn a_store_before_36_stopped_during_a_full_listing_begins_it_anew() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = store_path(&dir);
-    let mut store = store_in_file_with_listed_root(&path);
-    let notebook = crate::model::CloudItemState {
-        placement: crate::model::Placement::Skipped(crate::model::SkipReason::OneNote),
-        ..crate::item_store::tests::listed_drive::listed_state("NB", Some("R"), "Notes", None, "e-NB")
-    };
-    let listing = store.item_store().begin_full_listing().unwrap();
-    let page_end = crate::model::ChangePageEnd::NextPage(crate::model::ChangeCursor::new("page-2"));
-    store.item_store().write_listed_changes(listing.id, &[crate::model::CloudChange::Present(notebook)], listing.began_at_count, &page_end).unwrap();
-    assert!(store.item_store().find_listing_under_way().unwrap().and_then(|listing| listing.next_page).is_some(), "a full listing under way, with its next page");
-    drop(store);
-    set_stored_version(&path, "35");
-
-    let (mut store, origin) = TreeStore::open_with_origin(&path).unwrap();
-    assert_eq!(origin, StoreOrigin::Kept);
-    let under_way = store.item_store().find_listing_under_way().unwrap().expect("the full listing is still under way");
-    assert_eq!((under_way.kind, under_way.next_page), (crate::ListingKind::Full, None), "no next page: the next cycle begins a full listing anew");
-    assert!(store.meta("full_listing_requested").unwrap().is_some(), "and the one asked for is that one");
 }
 
 #[test]

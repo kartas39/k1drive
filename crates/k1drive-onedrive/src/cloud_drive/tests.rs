@@ -95,7 +95,7 @@ async fn a_page_of_the_feed_is_its_changes_and_where_it_goes_on() {
     assert!(matches!(&first.changes[..], [CloudChange::Root(_), CloudChange::Present(state)] if state.name == "F.txt"), "{:?}", first.changes);
     let ChangePageEnd::NextPage(cursor) = first.end else { panic!("{:?}", first.end) };
     let second = drive.read_changes(&ChangeFeedFrom::Cursor(cursor)).await.unwrap();
-    assert_eq!(second.changes, vec![CloudChange::Removed(id("X")), CloudChange::Removed(id("X#link"))], "and the link it would have, were it a notebook");
+    assert_eq!(second.changes, vec![CloudChange::Removed(id("X"))]);
     assert_eq!(second.end, ChangePageEnd::UpToDate(ChangeCursor::new(done)));
     let CloudChange::Root(root) = &first.changes[0] else { unreachable!() };
     assert_eq!(root.item.drive_id.as_str(), "d0", "the root names no drive: it is the token's");
@@ -286,57 +286,41 @@ fn notebook(name: &str, etag: &str) -> Value {
 }
 
 #[tokio::test]
-async fn a_notebooks_link_is_read_moved_and_removed_as_its_notebook() {
+async fn a_notebook_is_read_as_the_file_that_opens_it_and_moved_and_removed_as_any_item() {
     let server = MockServer::start().await;
     mount_drive(&server).await;
     Mock::given(method("GET")).and(path("/me/drive/items/N")).respond_with(ResponseTemplate::new(200).set_body_json(notebook("Notes", "e1"))).mount(&server).await;
-    Mock::given(method("GET")).and(path("/me/drive/items/G")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": "G", "deleted": {} }))).mount(&server).await;
-    Mock::given(method("GET")).and(path("/me/drive/items/F")).respond_with(ResponseTemplate::new(200).set_body_json(file("F", "e", "c"))).mount(&server).await;
+    Mock::given(method("GET")).and(path("/me/drive/items/G")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": "G", "deleted": {}, "package": { "type": "oneNote" }, "webUrl": NOTEBOOK_PAGE }))).mount(&server).await;
+    Mock::given(method("GET")).and(path("/me/drive/items/D")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": "D", "name": "d", "folder": {}, "webUrl": "https://onedrive.example/d" }))).mount(&server).await;
     Mock::given(method("PATCH")).and(path("/me/drive/items/N")).and(header("if-match", "e1")).and(body_partial_json(json!({ "name": "Plans", "parentReference": { "id": "P" } })))
         .respond_with(ResponseTemplate::new(200).set_body_json(notebook("Plans", "e2"))).mount(&server).await;
     Mock::given(method("DELETE")).and(path("/me/drive/items/N")).and(header("if-match", "e2")).respond_with(ResponseTemplate::new(204)).mount(&server).await;
     let drive = drive(&server);
-    let link = id("N#link");
     let bytes = k1drive_cloud::web_link::bytes_of(NOTEBOOK_PAGE);
     let mut hasher = QuickXor::new();
     ContentHasher::update(&mut hasher, &bytes);
     let hash = ContentHasher::finish(&hasher);
 
-    let read = drive.read_item(&link).await.unwrap();
-    assert_eq!((read.item.item_id.as_str(), read.kind, read.name.as_str()), ("N#link", CloudItemKind::File, "Notes"));
-    assert_eq!((read.item_tag, read.web_link_extension.as_deref()), (Some(ItemTag::new("e1")), Some(".onenote.html")));
+    let read = drive.read_item(&id("N")).await.unwrap();
+    assert_eq!((read.item.item_id.as_str(), read.kind, read.name.as_str(), read.web_link_extension.as_deref()), ("N", CloudItemKind::File, "Notes", Some(".onenote.html")));
     assert_eq!(read.content.unwrap().hash, Some(hash.clone()));
-    let whole = drive.read_content(&link, ByteRange::WHOLE).await.unwrap();
+    let whole = drive.read_content(&id("N"), ByteRange::WHOLE).await.unwrap();
     assert_eq!((whole.size, whole.hash.clone(), whole.content_tag.clone()), (Some(bytes.len() as u64), Some(hash), None));
-    assert_eq!(read_all(whole).await, bytes, "the page's link, not the notebook's files");
-    let part = drive.read_content_range(&link, ByteRange { from: 10, end: Some(20) }).await.unwrap();
+    assert_eq!(read_all(whole).await, bytes, "the link to its page, not the notebook's files");
+    let part = drive.read_content_range(&id("N"), ByteRange { from: 10, end: Some(20) }).await.unwrap();
     assert_eq!(part.served_from, 10);
     assert_eq!(read_all(part).await, bytes[10..20]);
-    assert_eq!(drive.read_web_page(&link).await.unwrap().map(String::from).as_deref(), Some(NOTEBOOK_PAGE));
-    assert_eq!(drive.read_item(&id("G#link")).await, Err(CloudError::NotFound), "the link of a notebook removed");
-    assert_eq!(drive.read_item(&id("F#link")).await, Err(CloudError::NotFound), "an item that is no notebook has no link");
-    assert_eq!(drive.read_content(&id("F#link"), ByteRange::WHOLE).await.err(), Some(CloudError::NotFound));
+    assert_eq!(drive.read_web_page(&id("N")).await.unwrap().map(String::from).as_deref(), Some(NOTEBOOK_PAGE));
+    for none in ["G", "D"] {
+        assert_eq!(drive.read_content(&id(none), ByteRange::WHOLE).await.err(), Some(CloudError::NotFound), "a notebook removed, and a directory: {none}");
+        assert_eq!(drive.read_content_range(&id(none), ByteRange::WHOLE).await.err(), Some(CloudError::NotFound), "{none}");
+    }
 
-    let to = ItemMove { name: Some("Plans.onenote.html".into()), parent: Some(id("P")), mtime: None };
-    let moved = drive.move_item(&link, &to, &precondition("e1", "c", "c")).await.unwrap();
-    assert_eq!((moved.item.item_id.as_str(), moved.name.as_str(), moved.kind), ("N#link", "Plans", CloudItemKind::File), "the notebook moved, under the name without the extension");
-    assert_eq!(moved.item_tag, Some(ItemTag::new("e2")));
-    drive.remove_item(&link, &precondition("e2", "c", "c")).await.unwrap();
+    let to = ItemMove { name: Some("Plans".into()), parent: Some(id("P")), mtime: None };
+    let moved = drive.move_item(&id("N"), &to, &precondition("e1", "c", "c")).await.unwrap();
+    assert_eq!((moved.item.item_id.as_str(), moved.name.as_str(), moved.kind, moved.web_link_extension.as_deref()), ("N", "Plans", CloudItemKind::File, Some(".onenote.html")));
+    drive.remove_item(&id("N"), &precondition("e2", "c", "c")).await.unwrap();
     assert_eq!(count(&server, "DELETE", "/me/drive/items/N").await, 1, "the notebook, with all it holds, to the recycle bin");
-}
-
-#[tokio::test]
-async fn a_notebooks_link_takes_no_content_and_has_no_revisions() {
-    let server = MockServer::start().await;
-    let drive = drive(&server);
-    let link = id("N#link");
-    let into_link = UploadTarget::Existing { item: link.clone(), precondition: precondition("e1", "c", "c") };
-    assert!(matches!(drive.send_empty_file(&into_link, 0).await, Err(CloudError::Refused(why)) if why.contains("OneNote")));
-    assert!(matches!(drive.open_upload(&into_link, 5, 0).await, Err(CloudError::Refused(_))));
-    assert_eq!(drive.list_revisions(&link).await, Err(CloudError::Unsupported));
-    assert_eq!(drive.restore_revision(&link, &RevisionId::new("1.0"), &precondition("e1", "c", "c")).await, Err(CloudError::Unsupported));
-    assert_eq!(drive.read_thumbnail(&link, ThumbnailSize { pixels: 512 }).await, Ok(Thumbnail::None));
-    assert!(server.received_requests().await.unwrap().is_empty(), "nothing is asked of Graph");
 }
 
 /// The kind of account is its own drive's type: `business` is an organization's; another type,

@@ -112,7 +112,7 @@ pub struct Cloud {
     /// The items that are OneNote notebooks ([`add_notebook`](Self::add_notebook)): listed
     /// with a `package` facet beside a folder's, and the page that opens them, as Graph
     /// lists one.
-    notebooks: BTreeSet<String>,
+    pub(crate) notebooks: BTreeSet<String>,
     sessions: HashMap<String, Session>,
     /// The empty file an open session of a new file holds its name with, by
     /// session: `child` finds it, and a new file of that name is refused
@@ -410,7 +410,7 @@ impl Cloud {
     /// A OneNote notebook `name` in `parent`, as another device made it, with what Graph
     /// lists in one: a section, a section group with a section, and the notebook's recycle
     /// bin with a section deleted, each an item whose id is the notebook's and a letter. A
-    /// folder shows it as its web link alone, `<name>.onenote.html`.
+    /// folder shows the notebook alone, as the web link `<name>.onenote.html`.
     pub fn add_notebook(&mut self, id: &str, parent: &str, name: &str) {
         self.notebooks.insert(id.to_owned());
         let item = |id: &str, parent: &str, name: &str, folder: bool| FakeItem {

@@ -1,6 +1,8 @@
 use std::ffi::{OsStr, OsString};
 
-use super::{find_free_number, keep_number, name_before_number, show_with_number};
+use super::{find_free_number, keep_number, name_before_number, name_in_cloud, show_with_number};
+use crate::model::{Item, ItemKind, LocalItemId};
+use crate::sync_plan::tests::{listed, removed_in_cloud, synced_file};
 
 fn shown(name: &str, extension: Option<&str>, number: u32) -> OsString {
     show_with_number(OsStr::new(name), extension, number)
@@ -55,4 +57,21 @@ fn the_number_given_is_the_first_whose_name_is_free() {
     assert_eq!(find_free_number(OsStr::new("Report.docx"), None, |name| taken.iter().any(|taken| OsStr::new(taken) == name)), Some(4));
     assert_eq!(find_free_number(OsStr::new("Report.docx"), None, |_| false), Some(2));
     assert_eq!(find_free_number(OsStr::new("Report.docx"), None, |_| true), None);
+}
+
+#[test]
+fn the_name_in_the_cloud_has_neither_the_number_nor_a_web_links_extension() {
+    let row = |name: &str, duplicate_number, extension: Option<&str>| Item { duplicate_number, cloud_web_link_extension: extension.map(str::to_owned), ..listed(2, ItemKind::File, LocalItemId::ROOT, name) };
+    let onenote = Some(".onenote.html");
+    for (row, name) in [
+        (row("Report.docx", None, None), "Report.docx"),
+        (row("Report (2).docx", Some(2), None), "Report.docx"),
+        (row("Notes.onenote.html", None, onenote), "Notes"),
+        (row("Notes (2).onenote.html", Some(2), onenote), "Notes"),
+        (row("Notes (2).onenote.html", None, onenote), "Notes (2)"),
+        (row("Notes.onenote.html", None, None), "Notes.onenote.html"),
+    ] {
+        assert_eq!(name_in_cloud(&row).as_deref(), Some(OsStr::new(name)), "{:?}", row.cloud);
+    }
+    assert_eq!(name_in_cloud(&removed_in_cloud(synced_file(2, LocalItemId::ROOT, "a.txt"))), None);
 }

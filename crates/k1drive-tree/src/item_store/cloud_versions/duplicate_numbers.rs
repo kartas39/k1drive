@@ -15,7 +15,7 @@
 //! own name it is, and is given another.
 //!
 //! **From which name.** A number is chosen from the holder's own name
-//! ([`crate::cloud_name_before_number`]): under a rule of one item per name the holders'
+//! (`cloud_name_before_number`): under a rule of one item per name the holders'
 //! names may differ by case, and a holder given a number again is numbered from its name, not
 //! from the one it was shown under.
 //!

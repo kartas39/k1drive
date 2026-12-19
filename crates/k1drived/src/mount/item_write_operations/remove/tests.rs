@@ -265,6 +265,29 @@ fn a_directory_that_holds_what_cannot_be_shown_is_not_removed_and_the_user_is_to
     assert_eq!(operations.list_records(), [], "nothing was begun on disk");
 }
 
+/// What is in a OneNote notebook, which the folder never shows, keeps no directory: the
+/// notebook, a file, is removed as any, and the directory after it. A notebook the folder
+/// cannot show (here of a name too long with its extension) keeps it, as any such item.
+#[test]
+fn a_directory_with_a_notebook_in_it_is_removed_by_an_rm_r() {
+    let (operations, activity) = operations_with_activity();
+    let fixture = &operations.fixture;
+    fixture.show_cloud_directory("docs");
+    let notebook = fixture.show_cloud_notebook("docs/Notes").local_item_id;
+    assert_eq!(operations.remove("docs", ItemKind::Directory), Err(Errno::ENOTEMPTY), "the notebook is shown in it");
+    assert_eq!(operations.remove("docs/Notes.onenote.html", ItemKind::File), Ok(()));
+    assert_eq!(operations.remove("docs", ItemKind::Directory), Ok(()));
+    assert!(fixture.find_item(notebook).is_some_and(|row| row.local.is_none() && row.unsent_since.is_some()), "its removal is to be sent");
+    assert_eq!(list_told(&activity), Vec::<String>::new());
+
+    fixture.show_cloud_directory("more");
+    let too_long = fixture.list_cloud_notebook(&format!("more/{}", "n".repeat(244)));
+    assert_eq!(too_long.placement, k1drive_tree::Placement::Skipped(k1drive_tree::SkipReason::NameTooLong));
+    assert_eq!(operations.remove("more", ItemKind::Directory), Err(Errno::ENOTEMPTY));
+    assert_eq!(list_told(&activity), [fixture.folder().join("more").display().to_string()]);
+    assert!(fixture.find_item_at("more").is_some_and(|row| row.local.is_some() && row.unsent_since.is_none()), "nothing goes to OneDrive");
+}
+
 #[test]
 fn a_directory_with_an_item_not_shown_yet_is_not_removed_and_nothing_is_told() {
     let (operations, activity) = operations_with_activity();

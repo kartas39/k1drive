@@ -11,10 +11,9 @@ fn own() -> DriveId {
     DriveId::new("d0").unwrap()
 }
 
-/// The state of the first change `value` is, which is the item's own.
 fn present(value: serde_json::Value) -> CloudItemState {
-    match to_changes(&item(value.clone()), Some(&own())).unwrap().into_iter().next() {
-        Some(CloudChange::Present(state)) => state,
+    match to_change(&item(value.clone()), Some(&own())).unwrap() {
+        CloudChange::Present(state) => state,
         other => panic!("{value}: {other:?}"),
     }
 }
@@ -38,11 +37,10 @@ fn a_file_item_becomes_a_placed_file_state() {
 
 #[test]
 fn the_root_removals_and_directories_are_told_apart() {
-    let root = to_changes(&item(json!({"id": "R", "name": "root", "root": {}, "folder": {}})), Some(&own())).unwrap();
-    let [CloudChange::Root(root)] = &root[..] else { panic!("{root:?}") };
-    let root = root.clone();
+    let root = to_change(&item(json!({"id": "R", "name": "root", "root": {}, "folder": {}})), Some(&own())).unwrap();
+    let CloudChange::Root(root) = root else { panic!("{root:?}") };
     assert_eq!((root.parent, root.name.as_str(), root.kind, root.placement), (None, "", CloudItemKind::Directory, Placement::Placed));
-    assert_eq!(to_changes(&item(json!({"id": "X", "deleted": {"state": "deleted"}})), None).unwrap()[0], CloudChange::Removed(CloudItemId::new("X")));
+    assert_eq!(to_change(&item(json!({"id": "X", "deleted": {"state": "deleted"}})), None).unwrap(), CloudChange::Removed(CloudItemId::new("X")));
     let directory = present(json!({"id": "D", "name": "d", "size": 999, "folder": {"childCount": 0}, "parentReference": {"id": "R"}}));
     assert_eq!((directory.kind, directory.content, directory.child_count), (CloudItemKind::Directory, None, Some(0)), "a directory's size is its content's, not a file's");
 }
@@ -52,15 +50,15 @@ fn an_item_of_onedrives_own_kinds_is_not_placed() {
     let cases = [
         (json!({"id": "2", "name": "Personal Vault", "folder": {}, "specialFolder": {"name": "vault"}, "parentReference": {"id": "R"}}), SkipReason::PersonalVault),
         (json!({"id": "3", "name": "shared", "folder": {}, "remoteItem": {"id": "x"}, "parentReference": {"id": "R"}}), SkipReason::Shared),
-        (json!({"id": "4", "name": "Notes", "package": {"type": "oneNote"}, "parentReference": {"id": "R"}}), SkipReason::OneNote),
+        (json!({"id": "4", "name": "Shared", "package": {"type": "oneNote"}, "remoteItem": {"id": "x"}, "parentReference": {"id": "R"}}), SkipReason::Shared),
         (json!({"id": "5", "name": "Album", "package": {"type": "album"}, "folder": {}, "parentReference": {"id": "R"}}), SkipReason::Unsupported),
         (json!({"id": "6", "name": "odd", "parentReference": {"id": "R"}}), SkipReason::Unsupported),
     ];
     for (value, reason) in cases {
         assert_eq!(present(value.clone()).placement, Placement::Skipped(reason), "{value}");
     }
-    let notebook = present(json!({"id": "4", "name": "Notes", "package": {"type": "oneNote"}, "parentReference": {"id": "R"}}));
-    assert_eq!((notebook.kind, notebook.content), (CloudItemKind::Directory, None), "a notebook is no file");
+    let album = present(json!({"id": "5", "name": "Album", "package": {"type": "album"}, "parentReference": {"id": "R"}}));
+    assert_eq!((album.kind, album.content), (CloudItemKind::Directory, None), "a package of another type is no file");
     for name in ["..", ".k1drive-new-1", &"я".repeat(128)] {
         assert_eq!(present(json!({"id": "7", "name": name, "file": {}, "parentReference": {"id": "R"}})).placement, Placement::Placed, "the folder's own reasons are the listing's: {name}");
     }
@@ -95,21 +93,15 @@ fn an_item_whose_answer_names_no_parent_is_never_the_root() {
 }
 
 #[test]
-fn a_notebook_is_two_changes_and_every_removal_names_a_link_too() {
-    let page = "https://onedrive.live.com/personal/d0/_layouts/15/doc.aspx?resid=N&cid=d0";
-    let notebook = json!({
+fn a_notebook_is_one_change_a_file_that_opens_it() {
+    let notebook = present(json!({
         "id": "N", "name": "Notes", "eTag": "e", "package": {"type": "oneNote"}, "folder": {"childCount": 2},
-        "parentReference": {"id": "R"}, "webUrl": page
-    });
-    let changes = to_changes(&item(notebook), Some(&own())).unwrap();
-    let [CloudChange::Present(directory), CloudChange::Present(link)] = &changes[..] else { panic!("{changes:?}") };
-    assert_eq!((directory.item.item_id.as_str(), directory.kind, &directory.placement), ("N", CloudItemKind::Directory, &Placement::Skipped(SkipReason::OneNote)));
-    assert_eq!((link.item.item_id.as_str(), link.kind, &link.placement), ("N#link", CloudItemKind::File, &Placement::Placed));
-    assert_eq!((link.name.as_str(), link.web_link_extension.as_deref()), ("Notes", Some(".onenote.html")));
+        "parentReference": {"id": "R"}, "webUrl": "https://onedrive.live.com/personal/d0/_layouts/15/doc.aspx?resid=N&cid=d0"
+    }));
+    assert_eq!((notebook.item.item_id.as_str(), notebook.kind, notebook.placement), ("N", CloudItemKind::File, Placement::Placed));
+    assert_eq!((notebook.name.as_str(), notebook.web_link_extension.as_deref(), notebook.child_count), ("Notes", Some(".onenote.html"), None));
 
-    let shared = json!({"id": "S", "name": "Shared", "package": {"type": "oneNote"}, "remoteItem": {"id": "x"}, "parentReference": {"id": "R"}, "webUrl": page});
-    assert_eq!(to_changes(&item(shared), Some(&own())).unwrap().len(), 1, "a shared notebook has no link yet (#51)");
-
-    let removed = to_changes(&item(json!({"id": "N", "deleted": {"state": "deleted"}})), None).unwrap();
-    assert_eq!(removed, [CloudChange::Removed(CloudItemId::new("N")), CloudChange::Removed(CloudItemId::new("N#link"))], "a removed item no longer says what it was");
+    // What is in it says nothing of it: an ordinary file, in the notebook.
+    let section = present(json!({"id": "S", "name": "Untitled Section.one", "size": 5, "file": {"mimeType": "application/msonenote"}, "parentReference": {"id": "N"}}));
+    assert_eq!((section.kind, section.placement, section.parent.unwrap().item_id), (CloudItemKind::File, Placement::Placed, CloudItemId::new("N")));
 }

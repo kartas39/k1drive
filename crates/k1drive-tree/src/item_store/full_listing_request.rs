@@ -26,10 +26,10 @@ pub enum FullListingCause {
     /// The check at start bound an entry by a mark no row had: the cloud's version of it
     /// is not known (`docs/design/mount.md` §7.4).
     BoundByMarkAtStart,
-    /// A store of a version before 36 holds a OneNote notebook, whose web link a listing of
-    /// changes does not bring while the notebook does not change
+    /// A store of a version before 36 holds a OneNote notebook as a directory, which a listing
+    /// of changes does not say is a file while the notebook does not change
     /// (`docs/design/cloud-services.md` §6.4).
-    NotebooksWithoutLinks,
+    NotebooksAsDirectories,
 }
 
 /// Whether a full listing was asked for and has not begun.
@@ -59,7 +59,7 @@ impl FullListingCause {
         match self {
             Self::PlanFault(item) => format!("the plan cannot judge item {item}"),
             Self::BoundByMarkAtStart => "the check at start bound an entry by its mark".to_owned(),
-            Self::NotebooksWithoutLinks => "the store of an older version holds OneNote notebooks, and none of their links".to_owned(),
+            Self::NotebooksAsDirectories => "the store of an older version holds OneNote notebooks as directories".to_owned(),
         }
     }
 }

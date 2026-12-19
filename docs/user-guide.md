@@ -465,7 +465,8 @@ open for writing goes up once the program closes it.
 - **A folder that looks empty will not delete: "Directory not empty".** It holds something the
   folder cannot show. Delete it on the web. [F299](limitations/F299.md)
 - **"File exists" for a name you do not see.** OneDrive holds the name, in any letter case, with
-  an item the folder cannot show. Use another name. [F304](limitations/F304.md)
+  an item the folder cannot show, or with a OneNote notebook: `Notes.onenote.html` is `Notes`
+  there. Use another name. [F304](limitations/F304.md)
 - **A Git checkout or a build fails in the folder.** It takes no links, device files, pipes,
   sockets or extended attributes. Work outside it. [F300](limitations/F300.md)
 - **`chmod` does nothing.** OneDrive keeps no permissions. Only the executable bit is kept, on

@@ -201,7 +201,6 @@ of an item read after a lost answer instead of comparing tags itself.
 | Type | Holds |
 |---|---|
 | `CloudItemReference` | `DriveId` and `CloudItemId`: one item at the service. Was `OneDriveItemReference` |
-| `CloudItemId` | the id of an item as its implementation gives it: the service's own id, or one the implementation makes for an item it shows that the service has not (OneDrive's notebook link, §6.4), which every call of the drive takes as it takes the service's. Never parsed outside its implementation |
 | `CloudItemState` | an item at one moment: its reference, parent's reference (none for the root), name as the service stores it, kind (file or directory), a file's `CloudContent`, its `ItemTag`, its `Placement`, and where the answer says them, a directory's count of children and when the item was made |
 | `CloudContent` | size, time, `Option<ContentHash>`, `Option<ContentTag>`, MIME type |
 | `ItemTag` | the service's tag of the whole item, which any change of it moves: OneDrive's eTag |
@@ -224,13 +223,13 @@ of an item read after a lost answer instead of comparing tags itself.
 | `ContentNotRead` | why a read of an upload's content failed: `Changed` (its size or time moved, or it ended early), `Failed { errno }`, `Ended` (the read's task ended first); `find_in` finds it among an error's sources |
 | `UploadProgress` | the offset the session expects next, and when it expires |
 | `UploadPartAnswer` | `More(UploadProgress)`, or `Done(CloudItemState)`: a part's answer, and a session's read (`read_upload_progress`), where a session whose last part went in answers its item (Google Drive; OneDrive's is gone by then) |
-| `ItemMove` | a new name, a new parent, a time: any of them |
+| `ItemMove` | a new name, as the service is to store it (a web link's without its extension), a new parent, a time: any of them |
 | `CloudIdentity` | who signed in: a name to show, an address, and the kind of account (`AccountKind`: personal or an organization's; `None` where the service does not say); the drive is `read_drive_id`'s |
 | `Quota` | total, used, remaining where the service says it, and `QuotaState` (`normal`, `nearing`, `critical`, `exceeded`, `unlimited`, or not said) |
 | `PushChannel` | `hear()`: the drive changed, or the channel is alive, or it ended; `host()` for the journal; `close()` |
 
 The implementation decides which of the service's items the folder cannot show, because only it
-knows them (OneDrive's Personal Vault, shared items, OneNote notebooks): `Placement` and
+knows them (OneDrive's Personal Vault, shared items): `Placement` and
 `SkipReason` move to `k1drive-cloud` with `CloudItemState`. The folder's own rules, a name too
 long and a reserved name (`k1drive_fs::directory_entry_name`), stay common: the listing applies
 them to every item the implementation places, after the service's reasons
@@ -454,9 +453,13 @@ An item the service holds with no bytes of its own is shown as a web link: a rea
 that opens its page, named the item's name and an extension of its kind. The file, its content and
 what a local action does are one for every service ([google-drive.md](google-drive.md) §5.1,
 §5.3); `k1drive_cloud::web_link` makes its bytes, its content (their size and their hash, by the
-drive's own `HashKind`) and its reads, and takes the extension off a name sent back. Each
-implementation decides which of its items are web links and gives their states with
-`web_link_extension`.
+drive's own `HashKind`) and its reads. Each implementation decides which of its items are web
+links and gives their states with `web_link_extension`. The store puts the extension on the name
+a row shows, and the step of a move takes it off the name it sends (`to_stored_name` in
+`cloud_steps`), so an implementation stores and answers the service's own names alone. Every name
+the plan makes for a web link has the extension whole: a duplicate number, a conflict copy's mark
+(`Notes-pc.onenote.html`) and the temporary name of an exchange of names
+(`.k1drive-swap-7.onenote.html`) come back from the service as they were sent.
 
 | Service | Items | Extension | Page |
 |---|---|---|---|
@@ -475,52 +478,61 @@ notebook: `Open Notebook.onetoc2` (`application/octet-stream`), a section `.one`
 (`application/msonenote`), a folder for each section group and `OneNote_RecycleBin`, each file with
 `hashes: {}`. The delta lists the notebook and then what is in it, by `parentReference.id`.
 
-**Two items.** `OneDrive` gives a notebook as two states, every time Graph gives it:
+**One item, a file.** `OneDrive` gives a notebook under its own Graph id as a web link
+(`cloud_drive/web_link.rs`): a file of the notebook's name, parent, `eTag` and time, with
+`web_link_extension` `.onenote.html`, whose content is the HTML of its `webUrl`. A notebook without
+a `webUrl` is a file the folder cannot show (`Skipped(Unsupported)`); one shared with the account
+is a shared item, and a package of another type a directory the folder cannot show. `read_content`
+and `read_content_range` read the item and make the bytes; a move, a removal, a read of its state
+and of its page are those of any item. Nothing is uploaded into it: the mount opens no web link
+for writing, and no made file takes its binding over, so that a file saved at its name after it was
+removed here is a new item beside the removal. Microsoft says only OneNote writes a notebook
+(MS-FSSHTTP).
 
-- **the notebook**, a directory, `Skipped(OneNote)`, with everything in it below it as Graph lists
-  it: the store keeps their rows, as it keeps the Personal Vault's, and none of them is shown;
-- **its link**, a file beside it: the id `<notebook id>#link` (`#` is never in a Graph id, and
-  `item_url` sends it as `%23`, so the id names nothing at Graph), the notebook's name and parent,
-  `web_link_extension` `.onenote.html`, the notebook's `eTag` as its `ItemTag`, and as its content
-  the HTML of the notebook's `webUrl` with the notebook's time. A notebook without a `webUrl` has
-  a link the folder cannot show (`Skipped(Unsupported)`).
+**What is in it is the file's inside.** Graph lists the sections with the notebook as their parent
+and no mark of it, in any order, so the store keeps their rows below the notebook's: the cloud may
+have items below a file, the folder and what the two sides agreed on may not (the triggers of
+`schema.rs`). By one rule, whatever the service: **the folder never shows what the cloud has below
+a file, no step is made of it, and it goes with the file.** So it is not shown
+(`decide_folder_visibility`); Can't Be Shown neither lists nor counts it; a removal sent of the
+file takes it (`confirm_removal_below`); and a directory removed here is not asked of it, the file
+standing for it (`leave_out_inside_of_files`, one function for the plan, the step, its commit and
+the mount's `rmdir`). An item the folder showed that the cloud then moved there is asked of as
+any: it is one the cloud took from its place.
 
-A notebook that is removed (`deleted` in the delta) gives the removal of both ids; the store takes
-a removal of an id it does not hold as nothing.
+**The kind a listing says.** A row of an item the folder has nothing of takes the kind listed: a
+parent named before it was listed is a directory's row by a guess, and a section may come before
+its notebook. An item the folder shows, or that something was agreed on of or in, keeps its kind.
+When such a directory is listed as a notebook, its row becomes one the folder cannot show
+(`fit_to_kind_of_row`): the plan takes it off the folder, and the next listing that names it makes
+it the file. A refusal of it would leave it unseen by each full listing, and ask for the next
+without end.
 
-**Every call on the link** is a call on the notebook: `read_item` and the reads of its content
-read the notebook and give the link's state or its bytes; `move_item` takes `.onenote.html` off
-the name and sends the rename or the move to the notebook with its `If-Match`; `remove_item`
-deletes the notebook, which goes to the recycle bin with everything in it; `read_web_page` is the
-notebook's `webUrl`. An upload to it, an empty file sent to it and a part of one are `Refused`,
-with no request: Microsoft says only OneNote writes a notebook (MS-FSSHTTP). It has no thumbnail
-and no revisions (`Unsupported`), and the menu does not show Version History… for it.
+**The name.** The notebook has the name `Notes` in OneDrive, where names are unique, and
+`Notes.onenote.html` here. A directory or file made here at `Notes` is refused (`EEXIST`,
+[F304](../limitations/F304.md)) while OneDrive has the notebook at it, also when it was renamed here
+and the rename is not sent yet: the mount asks the web links of the directory by their own names
+(`list_web_links_by_name_in_cloud`). A `Notes` made before a listing brought the notebook gets
+OneDrive's `409` and steps aside once, as beside any item.
 
-**The name.** The notebook holds its name in the folder: a directory or file made here at that
-name is refused (`EEXIST`, [F304](../limitations/F304.md)). Its link is named `<name>.onenote.html`,
-which the store folds apart from `<name>`. A file of the link's name beside it in OneDrive, which
-Graph allows as a name of its own, makes the link the second holder: it is shown numbered,
-`Notes (2).onenote.html`, and the file keeps its name ([google-drive.md](google-drive.md) §6.2).
-The number is chosen from the link's own name, whose case may differ from the file's. A link
-holds its numbered name by the number alone: a file or a notebook's link that comes under it as
-its own name takes it, and the link is given the next number of its own name, `Notes (3).onenote.html`.
-A move of a numbered link that sends no name keeps the notebook's own name in OneDrive; when that
-name is taken where it goes, the holder is looked for under it.
+A file `Notes.onenote.html` beside it in OneDrive, which Graph allows, makes the notebook the second
+holder: it is shown numbered, `Notes (2).onenote.html`, and the file keeps its name
+([google-drive.md](google-drive.md) §6.2). The number is chosen from the notebook's own name, whose
+case may differ from the file's. A notebook holds its numbered name by the number alone: an item
+that comes under it as its own name takes it, and the notebook is given the next number of its own
+name, `Notes (3).onenote.html`. A move of a numbered notebook that sends no name keeps its own name
+in OneDrive; when that name is taken where it goes, the holder is looked for under it.
 
-**What a person sees.** The link alone: no directory of the notebook is on the disk or in
-Dolphin, and Can't Be Shown lists neither the notebook nor what is in it, nor counts them.
+**What a person sees.** One read-only file that opens the notebook. Renamed, moved or deleted, the
+notebook is: deleted, it goes to the recycle bin with everything in it. It has no thumbnail, and
+the menu does not show Version History… for it. An `rm -r` of a directory that holds it removes
+the directory in OneDrive, the notebook with it. A notebook not shown yet, or one the folder
+cannot show, keeps the directory as any such item does ([F299](../limitations/F299.md)).
 
-**A directory that holds it.** The notebook and what is in it are left out of what a directory
-removed here is decided from, by the plan, the step, its commit and the mount's `rmdir`
-(`leave_out_shown_by_links`): the link stands for them. An `rm -r` that removed the link sends one
-removal of the directory, which takes the notebook with it; a link not shown yet, or one the
-folder cannot show, keeps the directory as any such item does ([F299](../limitations/F299.md)).
-
-**A store of version 35 or before** holds the notebook's row with no link; the change to 36 asks
-for one full listing when it holds one, which brings the links. A full listing under way when the
-store was stopped is begun anew instead of gone on with, for its pages before named notebooks
-without their links: the full listing asked for is the first to end, and the hold on sending at
-start lasts until then, so no directory removal is sent while a notebook in it has no link.
+**A store of version 35 or before** has a notebook as a directory placed `skipped:onenote`, with
+its inside below. The change to 36 keeps the rows, has the notebook as an item the folder cannot
+show (`skipped:unsupported`), and asks for one full listing, which makes its row the file; so a
+directory that holds it is not removed in OneDrive before the folder showed it.
 
 ### 6.5 Dropbox: a removal names a path
 
@@ -603,8 +615,8 @@ listed, not changed.
 - **The window**: "Add OneDrive…", "Add OneDrive with Own Application…", "Open OneDrive on the
   Web", "Choose an Empty Folder for OneDrive", "How should this OneDrive sync?", "Your OneDrive on
   this device", the Places entries' text, the Issues page's sentences.
-- **`k1drivectl`**: its own sentences, such as "OneDrive has an item of this name that cannot be
-  shown on this computer".
+- **`k1drivectl`**: its own sentences, such as "OneDrive has an item of this name, not shown under
+  it on this computer".
 - **The documents**: README, the user guide, `docs/limitations/`.
 
 Google Drive's piece changed the sentences, the window, `k1drivectl` and the Dolphin plugin: each
