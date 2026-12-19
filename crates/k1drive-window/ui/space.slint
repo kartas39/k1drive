@@ -724,8 +724,6 @@ export component SpacePage inherits Rectangle {
     in property <length> room;
     // The panel has its place beside the table with its bars, or beside a chart of some size.
     property <bool> panel-beside: root.room >= (Store.space.table ? 74 * K.grid : 40 * K.grid);
-    // The choices have their place beside the path; narrower, they are under it.
-    property <bool> choices-beside: root.room >= 36 * K.grid;
     // Where the menu was asked for, on the page.
     property <length> menu-x;
     property <length> menu-y;
@@ -750,13 +748,17 @@ export component SpacePage inherits Rectangle {
             spacing: K.grid;
             if Store.space.has-quota: QuotaBar { }
 
-            // Where it is, and how it is shown.
-            HorizontalLayout {
+            // Where it is, and how it is shown: beside it, or under it where the two do not fit.
+            // By the width the path is given at least, not by the one it has, so that the choices
+            // stay where they are from one folder to another.
+            FlexboxLayout {
                 vertical-stretch: 0;
                 spacing: K.grid;
+                alignment: stretch;
                 HorizontalLayout {
                     spacing: 6px;
                     alignment: start;
+                    preferred-width: 16 * K.grid;
                     horizontal-stretch: 1;
                     for crumb[i] in Store.space-crumbs: HorizontalLayout {
                         spacing: 6px;
@@ -792,15 +794,13 @@ export component SpacePage inherits Rectangle {
                         }
                     }
                 }
-                if root.choices-beside && !Store.space.table: BasisChoice { }
-                if root.choices-beside: DisplayChoice { }
-            }
-            if !root.choices-beside: FlexboxLayout {
-                vertical-stretch: 0;
-                spacing: K.large;
-                alignment: start;
-                if !Store.space.table: BasisChoice { }
-                DisplayChoice { }
+                FlexboxLayout {
+                    horizontal-stretch: 0;
+                    spacing: K.grid;
+                    alignment: start;
+                    if !Store.space.table: BasisChoice { }
+                    DisplayChoice { }
+                }
             }
 
             HorizontalLayout {

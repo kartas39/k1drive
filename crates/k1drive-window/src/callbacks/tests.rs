@@ -1373,14 +1373,15 @@ fn the_space_page_fits_a_narrow_window() {
     let (window, live) = live(app);
     let of_role = |label: &str, role| labelled(&window, label).into_iter().filter(|element| element.accessible_role() == Some(role)).collect::<Vec<_>>();
     let ends = |element: &ElementHandle| (element.absolute_position().x + element.size().width, element.absolute_position().y + element.size().height);
-    // The narrowest, and each side of every width where the page is laid out another way: where
-    // the choices go under the path, where the panel goes under the chart or the table, each
-    // without the sidebar and with it, and where the sidebar is folded.
-    let widths = [320.0, 575.0, 576.0, 639.0, 640.0, 671.0, 672.0, 831.0, 832.0, 895.0, 896.0, 1439.0, 1440.0];
+    // Where the choices go under the path, and the legend takes another line, depends on the font:
+    // widths all along. And each side of those where the panel goes under the chart or the table,
+    // and where the sidebar is folded.
+    let mut widths: Vec<f32> = (320..=1440).step_by(48).map(|width| width as f32).collect();
+    widths.extend([639.0, 640.0, 671.0, 672.0, 895.0, 896.0, 1439.0, 1440.0]);
     for table in [false, true] {
         let display = if table { crate::space_page::SpaceDisplay::Table } else { crate::space_page::SpaceDisplay::Chart };
         live.act(Action::Space(crate::space_page::SpaceAction::ShowDisplay(display)));
-        for width in widths {
+        for &width in &widths {
             window.window().set_size(slint::LogicalSize::new(width, 800.0));
             live.show();
             let legend: Vec<_> = ElementHandle::find_by_element_type_name(&window, "LegendEntry").collect();
