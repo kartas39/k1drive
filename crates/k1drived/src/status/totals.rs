@@ -106,13 +106,24 @@ impl Counter {
 /// downloads makes a plan, which publishes the new `pinned`.
 ///
 /// One file can have two downloads for a while, of its old content and its new one: it is
-/// one file left. Pure.
+/// one file left. Of a pinned one only the latest download is taken off its size, which
+/// `pinned` holds once: an older one is of a content the file has no more, and what it
+/// received would be taken off the other files' bytes. Each download of another file has
+/// its bytes still to receive, and runs to its end. Pure.
 pub(crate) fn count_downloads_left(pinned: &PinnedFilesToDownload, transfers: &BTreeMap<u64, Transfer>) -> (u32, u64) {
-    let (of_pinned, of_others): (Vec<&Transfer>, Vec<&Transfer>) = transfers.values().partition(|t| pinned.items.contains(&t.item));
-    let others: BTreeSet<LocalItemId> = of_others.iter().map(|t| t.item).collect();
+    // By id, oldest first: the download kept for a pinned file is its latest.
+    let mut latest_of_pinned: BTreeMap<LocalItemId, &Transfer> = BTreeMap::new();
+    let (mut others, mut left_of_others) = (BTreeSet::new(), 0u64);
+    for transfer in transfers.values() {
+        if pinned.items.contains(&transfer.item) {
+            latest_of_pinned.insert(transfer.item, transfer);
+        } else {
+            others.insert(transfer.item);
+            left_of_others = left_of_others.saturating_add(transfer.total.saturating_sub(transfer.done));
+        }
+    }
+    let received_of_pinned = latest_of_pinned.values().map(|t| t.done.min(t.total)).fold(0u64, u64::saturating_add);
     let count = (pinned.items.len() as u64).saturating_add(others.len() as u64);
-    let received_of_pinned: u64 = of_pinned.iter().map(|t| t.done.min(t.total)).sum();
-    let left_of_others: u64 = of_others.iter().map(|t| t.total.saturating_sub(t.done)).sum();
     (u32::try_from(count).unwrap_or(u32::MAX), pinned.bytes.saturating_sub(received_of_pinned).saturating_add(left_of_others))
 }
 

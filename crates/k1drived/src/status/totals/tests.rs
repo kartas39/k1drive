@@ -147,6 +147,10 @@ fn a_file_is_left_to_download_once_whether_it_is_pinned_opened_or_both() {
     assert_eq!(count_downloads_left(&twelve, &of(&[transfer(1, 2 * MIB, 2 * MIB, false)])), (12, 22 * MIB), "a pinned file whose download finishes");
     assert_eq!(count_downloads_left(&none, &of(&[transfer(100, 0, 0, true)])), (1, 0), "a size not known yet");
     assert_eq!(count_downloads_left(&none, &of(&[transfer(100, MIB, 4 * MIB, true), transfer(100, MIB, 4 * MIB, true)])), (1, 6 * MIB), "two downloads of one file, of its old content and its new");
-    // Two downloads of one pinned file have received more than the store counts of it: nothing below 0.
+    // Two pinned files of 10 MiB; the first changed in OneDrive while a program read it, and
+    // the plan downloads its new content beside the old one: the old one's bytes are of no file.
+    let changed = [transfer(1, 8 * MIB, 10 * MIB, true), transfer(1, 2 * MIB, 10 * MIB, false)];
+    assert_eq!(count_downloads_left(&pinned(1..=2, 20 * MIB), &of(&changed)), (2, 18 * MIB), "two downloads of one pinned file: the latest is taken off");
+    // A download that received more than the store counts of its file: nothing below 0.
     assert_eq!(count_downloads_left(&pinned(1..=1, MIB), &of(&[transfer(1, 2 * MIB, 2 * MIB, false)])), (1, 0));
 }
