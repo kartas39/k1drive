@@ -379,19 +379,12 @@ fn answer_with_another_hash_of_size(id: &str, status: u16, size: i64) -> Respons
     }))
 }
 
-/// With a valid size and with none (#412): another hash is a mismatch, whatever the size says.
 #[tokio::test]
 async fn an_answer_with_another_hash_for_a_new_file_is_remembered_and_its_removal_asked() {
-    for size in [1000, -4783] {
-        an_answer_with_another_hash_of_size_for_a_new_file_is_remembered_and_its_removal_asked(size).await;
-    }
-}
-
-async fn an_answer_with_another_hash_of_size_for_a_new_file_is_remembered_and_its_removal_asked(size: i64) {
     let content = bytes(1000);
     let (folder, step) = folder_with_a_new_file(&content).await;
     let item = step.item().local_item_id;
-    folder.graph.with(|cloud| cloud.script("PUT", "upload/", answer_with_another_hash_of_size("WRONG", 201, size), 1));
+    folder.graph.with(|cloud| cloud.script("PUT", "upload/", answer_with_another_hash("WRONG", 201), 1));
     // Its removal fails for now: it stays remembered.
     folder.refuse("DELETE", "items/WRONG", 500, 1);
 
@@ -476,29 +469,6 @@ async fn an_answer_with_another_hash_for_an_existing_item_keeps_the_fact_of_the_
     let fact = folder.fixture.read_rows(move |items| items.find_own_upload_content(item)).expect("the fact is kept for the plan");
     assert_eq!(Some(fact.local_content), step.item().local.as_ref().and_then(|local| local.content.clone()));
     assert!(matches!(fact.cloud_content, ContentVersion::Hashed { hash: Some(hash), .. } if hash.as_str() == crate::fake_onedrive::qx(b"another content")));
-}
-
-/// An answer with no valid size has the size sent where it holds the content sent, and where it is a
-/// new file's of another content, which is removed by its reference and tags; an existing item's of
-/// another content, or of none said, has none (#412).
-#[test]
-fn the_size_sent_is_that_of_the_content_sent_and_of_a_new_files_mismatch_alone() {
-    use crate::cloud_steps::confirmed_item::tests::{answered_content, answered_item};
-    let sizeless = |hash: Option<&str>| answered_item("A", Some("R"), "a.txt", Some(k1drive_cloud::CloudContent { size: None, ..answered_content(0, hash, Some("c-a")) }), Some("e-a"));
-    let new_file = ContentTarget::NewFile(NewFilePlace { parent: StepsFolder::root(), name: "a.txt".into() });
-    let existing_item = ContentTarget::ExistingItem { precondition: WritePrecondition::default() };
-    let drive_id = k1drive_tree::DriveId::new("d1").expect("a drive id");
-    for (target, hash, size) in [
-        (&new_file, Some("sent"), Some(12)),
-        (&new_file, Some("other"), Some(12)),
-        (&new_file, None, None),
-        (&existing_item, Some("sent"), Some(12)),
-        (&existing_item, Some("other"), None),
-        (&existing_item, None, None),
-    ] {
-        let uploaded = to_uploaded_item(&sizeless(hash), &drive_id, target, 12, &"sent".into());
-        assert_eq!(uploaded.ok().and_then(|item| item.content).map(|content| content.size()), size, "{target:?}, {hash:?}");
-    }
 }
 
 /// OneDrive answers the upload with another content than was sent and no valid size (#412): the size

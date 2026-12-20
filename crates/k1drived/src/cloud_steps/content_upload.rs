@@ -64,7 +64,6 @@
 // test: an_answer_with_another_hash_for_a_new_file_is_remembered_and_its_removal_asked
 // test: an_answer_with_another_hash_for_an_existing_item_keeps_the_fact_of_the_own_upload
 // test: an_answer_with_another_hash_and_no_valid_size_keeps_no_fact_of_the_own_upload
-// test: the_size_sent_is_that_of_the_content_sent_and_of_a_new_files_mismatch_alone
 // test: a_changed_file_of_several_parts_goes_into_its_item
 // test: a_rename_in_cloud_does_not_hold_back_the_content_sent_into_the_item
 // test: a_change_of_the_content_in_cloud_during_the_session_refuses_its_last_part
@@ -541,7 +540,7 @@ impl ContentUpload {
                     // A file changed since gives the session up, as on every path ([`follow_read_trouble`](Self::follow_read_trouble)).
                     Err(trouble) => return Err(self.follow_read_trouble(item, trouble).await.into()),
                 };
-                match to_uploaded_item(&answer, &self.cloud.drive_id, target, file.size(), &sent_hash) {
+                match to_confirmed_item(&answer, &self.cloud.drive_id, KnownContent::Sent { size: file.size(), hash: &sent_hash }) {
                     Ok(made) => Ok(SentContent { item: made, sent_hash, ended_session: Some(session.address), new_file_place: find_new_file_place(target).cloned() }),
                     // The session ended and nothing readable says as what: the item is read.
                     Err(_) => Ok(self.follow_gone_session(item, target, file, &session).await?),
@@ -690,7 +689,7 @@ impl ContentUpload {
                 Ok(UploadPartAnswer::Done(answer)) => {
                     self.running_steps.tell_progress(id, size, size);
                     let sent_hash = hasher.finish();
-                    return match to_uploaded_item(&answer, &self.cloud.drive_id, target, size, &sent_hash) {
+                    return match to_confirmed_item(&answer, &self.cloud.drive_id, KnownContent::Sent { size, hash: &sent_hash }) {
                         Ok(made) => Ok(SentContent { item: made, sent_hash, ended_session: Some(address), new_file_place: find_new_file_place(target).cloned() }),
                         // The session ended and nothing readable says as what: the item is read.
                         Err(_) => Ok(self.follow_gone_session(item, target, file, &session).await?),
@@ -919,22 +918,6 @@ impl Limits {
     pub(crate) fn of(capabilities: &CloudCapabilities) -> Self {
         Self { part_size: capabilities.upload_part_size }
     }
-}
-
-/// `answer`, the cloud's to the last part of an upload of `sent_hash`, `size` bytes, to `target`, as
-/// a commit takes it (`confirmed_item::to_confirmed_item`). With no valid size in it, the size sent
-/// is the file's where its hash is the one sent (`KnownContent::Sent`); a new file's with another
-/// hash has it too, for it is never committed: it is the mismatch that
-/// [`check_sent_content`](ContentUpload::check_sent_content) removes, by its reference and its tags,
-/// as one with a valid size is. An existing item's stays unreadable: the fact of its content that
-/// would be kept would have a size that content does not have. Pure.
-fn to_uploaded_item(answer: &k1drive_cloud::CloudItemState, drive_id: &k1drive_tree::DriveId, target: &ContentTarget, size: u64, sent_hash: &ContentHash) -> Result<ConfirmedItem, StepFailure> {
-    let answered_hash = answer.content.as_ref().and_then(|content| content.hash.as_ref());
-    let known = match target {
-        ContentTarget::NewFile(_) if answered_hash.is_some_and(|answered| answered != sent_hash) => KnownContent::SentAsMismatch { size },
-        ContentTarget::NewFile(_) | ContentTarget::ExistingItem { .. } => KnownContent::Sent { size, hash: sent_hash },
-    };
-    to_confirmed_item(answer, drive_id, known)
 }
 
 #[cfg(test)]

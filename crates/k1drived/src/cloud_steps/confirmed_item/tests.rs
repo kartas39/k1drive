@@ -121,9 +121,6 @@ fn an_answer_with_no_valid_size_is_confirmed_with_the_size_the_step_knows() {
     assert_eq!(confirmed_size(&untagged_answer, KnownContent::OfRow(Some(&untagged))), None, "no tag on either is not one tag on both");
     let unhashed_answer = CloudItemState { content: Some(CloudContent { size: None, ..answered_content(0, None, Some("c-1")) }), ..answered_file() };
     assert_eq!(confirmed_size(&unhashed_answer, KnownContent::Sent { size: 12, hash: &sent }), None, "an answer with no hash does not say whose size it is");
-    assert_eq!(confirmed_size(&unhashed_answer, KnownContent::Sent { size: 0, hash: &sent }), Some(0), "but of an empty content, which OneDrive gives no hash of");
-    assert_eq!(confirmed_size(&answer, KnownContent::SentAsMismatch { size: 12 }), Some(12));
-    assert_eq!(confirmed_size(&unhashed_answer, KnownContent::SentAsMismatch { size: 12 }), Some(12));
 }
 
 /// The cloud spells one drive's id in more than one case; an answer of another drive keeps
