@@ -59,7 +59,8 @@ pub(crate) struct NameHolderFacts {
     /// no empty file of one holds a name.
     pub(crate) unfinished_upload: UnfinishedUpload,
     /// The holder as a commit takes it, when it can be read as one
-    /// (`confirmed_item::to_confirmed_item`).
+    /// (`confirmed_item::to_confirmed_item`). Where the cloud gives it no valid size, it has the
+    /// size this step sends, which is its own only when its hash is the one sent.
     pub(crate) holder_item: Option<ConfirmedItem>,
     /// Whether a row is bound to the holder: a listing told of it already.
     pub(crate) is_holder_bound: bool,

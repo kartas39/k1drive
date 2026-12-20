@@ -41,6 +41,7 @@ async fn a_value_that_does_not_fit_is_told_with_its_field_and_place() {
         let error = read(&format!(r#"{{"value": [{{"size": {size}}}]}}"#)).await.unwrap_err();
         assert!(error.starts_with(&format!("value[0].size: {told}, expected u64 at line 1 column ")), "{error}");
     }
+    assert!(read(r#""secret""#).await.unwrap_err().starts_with("invalid type: string of 6 characters, expected struct Page at line 1 column "));
     assert_eq!(read(r#"{"value": [{}]}"#).await.unwrap_err(), "value[0]: missing field `size` at line 1 column 13");
 }
 

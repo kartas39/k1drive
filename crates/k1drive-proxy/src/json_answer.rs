@@ -50,7 +50,12 @@ fn describe_misfit(error: &serde_path_to_error::Error<serde_json::Error>) -> Str
     }
     let text = json.to_string();
     let place = format!(" at line {} column {}", json.line(), json.column());
-    format!("{}: {}{place}", error.path(), describe_found(text.strip_suffix(&place).unwrap_or(&text)))
+    let told = describe_found(text.strip_suffix(&place).unwrap_or(&text));
+    // The body itself has no path.
+    match error.path().iter().len() {
+        0 => format!("{told}{place}"),
+        _ => format!("{}: {told}{place}", error.path()),
+    }
 }
 
 /// `misfit`, `serde`'s words for a value that does not fit its type, without the value where it is
@@ -62,7 +67,7 @@ fn describe_found(misfit: &str) -> String {
     if misfit.starts_with("missing field `") || misfit.starts_with("duplicate field `") {
         return misfit.to_owned();
     }
-    let Some((kind, found_and_expected)) = misfit.split_once(": ").filter(|(kind, _)| matches!(*kind, "invalid type" | "invalid value" | "invalid length")) else { return UNTOLD.to_owned() };
+    let Some((kind, found_and_expected)) = misfit.split_once(": ").filter(|(kind, _)| matches!(*kind, "invalid type" | "invalid value")) else { return UNTOLD.to_owned() };
     // The last one: a string that was found may have these words in it.
     let Some((found, expected)) = found_and_expected.rsplit_once(", expected ") else { return UNTOLD.to_owned() };
     let found = match found.strip_prefix("string \"").and_then(|found| found.strip_suffix('"')) {
