@@ -401,7 +401,11 @@ async fn default_collection_has(connection: &zbus::Connection, attributes: &Hash
 
 /// Whether `error` is the bus's answer that no program owns the Secret Service's name.
 fn no_secret_service(error: &zbus::Error) -> bool {
-    matches!(error, zbus::Error::FDO(error) if matches!(**error, zbus::fdo::Error::ServiceUnknown(_)))
+    match error {
+        zbus::Error::MethodError(name, ..) => name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown",
+        zbus::Error::FDO(error) => matches!(**error, zbus::fdo::Error::ServiceUnknown(_)),
+        _ => false,
+    }
 }
 
 /// A call to the Secret Service that failed: [`unavailable`] when there is none on the bus.
