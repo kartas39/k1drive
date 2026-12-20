@@ -512,8 +512,8 @@ service's `Collections` and goes on only once that is answered
 (`account::secret::reach_secret_service`): GNOME Keyring may take a program's first call before it
 has made the program its client, and that call, unless it needs no client, crashes the keyring or
 is answered that there is no collection. `tests/gnome-keyring/run.sh` makes that happen every
-time, and puts each operation through it. A session, in which a secret goes over the bus, is
-opened by the operation that reads or stores one, and closed with it. On KeePassXC, an answer
+time, and puts each operation through it. A session, in which secrets go over the bus, is
+opened by each operation that reads, stores or deletes one, and closed with it. On KeePassXC, an answer
 remembered in its access dialog holds while both the daemon and KeePassXC run: KeePassXC keeps it
 for the connection.
 

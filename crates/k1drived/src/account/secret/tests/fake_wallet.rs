@@ -3,13 +3,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
+use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::StreamExt;
 use tokio::sync::watch;
 use zbus::object_server::{ObjectServer, SignalEmitter};
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
+use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
 use super::super::{SECRET_SERVICE, SECRET_SERVICE_INTERFACE, SECRET_SERVICE_PATH};
 
@@ -83,7 +84,7 @@ impl FakeWallet {
         let state = WalletState { contents: Arc::default(), open_sessions: Arc::new(watch::Sender::new(0)) };
         let service = FakeSecretService(state.clone());
         // Its messages are read only between two operations: none of them may fill the queue.
-        let connection = bus.builder().serve_at(SECRET_SERVICE_PATH, service).unwrap().max_queued(1024).build().await.unwrap();
+        let connection = bus.builder().serve_at(SECRET_SERVICE_PATH, service).max_queued(NonZeroUsize::new(1024).unwrap()).build().await.unwrap();
         let received = zbus::MessageStream::from(&connection);
         connection.request_name(SECRET_SERVICE).await.unwrap();
         Self { state, connection, received, marker: bus.connect().await }
@@ -152,21 +153,21 @@ impl FakeSecretService {
     async fn open_session(
         &self,
         algorithm: &str,
-        _input: OwnedValue,
+        _input: OwnedVariant,
         #[zbus(object_server)] server: &ObjectServer,
-    ) -> zbus::fdo::Result<(OwnedValue, OwnedObjectPath)> {
+    ) -> zbus::fdo::Result<(OwnedVariant, OwnedObjectPath)> {
         if algorithm != "plain" {
             return Err(zbus::fdo::Error::NotSupported("plain only".into()));
         }
         let session = format!("/org/freedesktop/secrets/session/s{}", self.0.contents.lock().unwrap().next_name());
         server.at(session.as_str(), FakeSession(self.0.clone())).await?;
         self.0.open_sessions.send_modify(|open| *open += 1);
-        Ok((Value::from("").try_into().unwrap(), path(&session)))
+        Ok((Variant::from("").try_into().unwrap(), path(&session)))
     }
 
     async fn create_collection(
         &self,
-        _properties: HashMap<String, OwnedValue>,
+        _properties: HashMap<String, OwnedVariant>,
         alias: &str,
         #[zbus(object_server)] server: &ObjectServer,
     ) -> (OwnedObjectPath, OwnedObjectPath) {
@@ -217,7 +218,7 @@ impl FakeCollection {
     /// An item with the same attributes is replaced.
     async fn create_item(
         &self,
-        mut properties: HashMap<String, OwnedValue>,
+        mut properties: HashMap<String, OwnedVariant>,
         secret: WireSecret,
         replace: bool,
         #[zbus(object_server)] server: &ObjectServer,
@@ -283,9 +284,9 @@ struct FakePrompt {
 impl FakePrompt {
     async fn prompt(&self, _window: &str, #[zbus(signal_emitter)] emitter: SignalEmitter<'_>) {
         self.state.contents.lock().unwrap().locked = false;
-        Self::completed(&emitter, false, Value::from(self.objects.clone())).await.unwrap();
+        Self::completed(&emitter, false, Variant::from(self.objects.clone())).await.unwrap();
     }
 
     #[zbus(signal)]
-    async fn completed(emitter: &SignalEmitter<'_>, dismissed: bool, result: Value<'_>) -> zbus::Result<()>;
+    async fn completed(emitter: &SignalEmitter<'_>, dismissed: bool, result: Variant<'_>) -> zbus::Result<()>;
 }

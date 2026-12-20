@@ -14,7 +14,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use oo7::dbus::api::{Collection, DBusSecret, Item, Prompt, Service, Session};
 
 use crate::account::secret_file_store::SecretFileStore;
 use crate::config::{AccountId, ConfigStore, Paths, SecretStoreKind, SecretStoreSetting};
@@ -312,14 +311,24 @@ impl SecretServiceStore {
         if let Some(open) = kept.as_ref().filter(|connection| !connection.is_closed()) {
             return Ok(open.clone());
         }
-        let made = zbus::connection::Builder::session().map_err(unavailable)?.method_timeout(CALL_ANSWER).build().await.map_err(unavailable)?;
+        let made = zbus::connection::Builder::session().method_timeout(CALL_ANSWER).build().await.map_err(unavailable)?;
         *kept = Some(made.clone());
         Ok(made)
     }
 
     /// The Secret Service, ready for the calls of one operation.
-    async fn service(&self) -> Result<Service, SecretError> {
+    async fn service(&self) -> Result<oo7::dbus::api::Service, SecretError> {
         reach_secret_service(&self.session_bus().await?).await.map_err(failed)
+    }
+
+    /// The Secret Service with a session of its own, in which secrets go over the bus: encrypted,
+    /// or plain with a service that has no encryption. Dropping it closes the session, if nothing
+    /// it gave is left by then: the operation keeps it in a variable made before any other. A
+    /// session left open would stay in the service as long as the store's connection.
+    async fn service_in_session(&self) -> Result<oo7::dbus::Service, SecretError> {
+        let connection = self.session_bus().await?;
+        reach_secret_service(&connection).await.map_err(failed)?;
+        oo7::dbus::Service::new_with_connection(&connection).await.map_err(failed)
     }
 
     fn attributes(&self, slot: &SecretId) -> HashMap<&'static str, String> {
@@ -409,9 +418,9 @@ pub(crate) async fn wait_for_secret_service(connection: &zbus::Connection, missi
 /// The Secret Service's own interface on `connection`, its properties not read.
 async fn secret_service_proxy(connection: &zbus::Connection) -> zbus::Result<zbus::Proxy<'static>> {
     zbus::proxy::Builder::new(connection)
-        .destination(SECRET_SERVICE)?
-        .path(SECRET_SERVICE_PATH)?
-        .interface(SECRET_SERVICE_INTERFACE)?
+        .destination(SECRET_SERVICE)
+        .path(SECRET_SERVICE_PATH)
+        .interface(SECRET_SERVICE_INTERFACE)
         .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
         .await
@@ -432,9 +441,9 @@ async fn secret_service_proxy(connection: &zbus::Connection) -> zbus::Result<zbu
 /// The connection itself is kept between operations ([`SecretServiceStore`]): a program that
 /// leaves the bus while a call of its own is still queued may abort the keyring too
 /// (<https://gitlab.gnome.org/GNOME/gnome-keyring/-/work_items/203>).
-async fn reach_secret_service(connection: &zbus::Connection) -> Result<Service, oo7::dbus::Error> {
-    let _: Vec<zbus::zvariant::OwnedObjectPath> = secret_service_proxy(connection).await?.get_property("Collections").await?;
-    Service::new(connection).await
+async fn reach_secret_service(connection: &zbus::Connection) -> Result<oo7::dbus::api::Service, oo7::dbus::Error> {
+    let _: Vec<zbus::OwnedObjectPath> = secret_service_proxy(connection).await?.get_property("Collections").await?;
+    oo7::dbus::api::Service::new(connection).await
 }
 
 /// Whether the default collection of the Secret Service on `connection` has an item with
@@ -479,74 +488,12 @@ fn failed(error: impl Into<oo7::dbus::Error>) -> SecretError {
 
 /// The default collection, made when there is none, and unlocked: the user may be asked for
 /// either.
-async fn unlocked_collection(service: &Service) -> Result<Collection, SecretError> {
-    let collection = match service.read_alias("default").await.map_err(failed)? {
-        Some(collection) => collection,
-        None => service.create_collection("Default", Some("default"), None).await.map_err(failed)?,
-    };
+async fn unlocked_collection(service: &oo7::dbus::Service) -> Result<oo7::dbus::Collection, SecretError> {
+    let collection = service.default_collection().await.map_err(failed)?;
     if collection.is_locked().await.map_err(failed)? {
-        service.unlock(&[collection.inner().path()], None).await.map_err(|_| SecretError::Locked)?;
+        collection.unlock(None).await.map_err(|_| SecretError::Locked)?;
     }
     Ok(collection)
-}
-
-/// A session with the Secret Service, in which a secret goes over the bus: encrypted, or plain
-/// with a service that has no encryption. Dropping it closes it: the service would keep it as long
-/// as the store's connection lasts.
-struct SecretServiceSession {
-    session: Arc<Session>,
-    /// The key its secrets are encrypted with; none in a plain session.
-    key: Option<Arc<oo7::Key>>,
-}
-
-impl SecretServiceSession {
-    async fn open(service: &Service) -> Result<Self, oo7::dbus::Error> {
-        use oo7::dbus::{Error, ServiceError};
-        match Self::open_encrypted(service).await {
-            Err(Error::ZBus(zbus::Error::MethodError(..)) | Error::Service(ServiceError::ZBus(zbus::Error::MethodError(..)))) => {
-                let (_, session) = service.open_session(None).await?;
-                Ok(Self { session: Arc::new(session), key: None })
-            }
-            opened => opened,
-        }
-    }
-
-    async fn open_encrypted(service: &Service) -> Result<Self, oo7::dbus::Error> {
-        let private_key = oo7::Key::generate_private_key()?;
-        let (service_key, session) = service.open_session(Some(oo7::Key::generate_public_key(&private_key)?)).await?;
-        let mut opened = Self { session: Arc::new(session), key: None };
-        if let Some(service_key) = service_key {
-            opened.key = Some(Arc::new(oo7::Key::generate_aes_key(&private_key, &service_key)?));
-        }
-        Ok(opened)
-    }
-
-    /// The secret of `item`.
-    async fn read(&self, item: &Item) -> Result<oo7::Secret, oo7::dbus::Error> {
-        item.secret(&self.session).await?.decrypt(self.key.as_ref())
-    }
-
-    /// `secret` as it goes over the bus in this session.
-    fn encode(&self, secret: &str) -> Result<DBusSecret, oo7::dbus::Error> {
-        let session = Arc::clone(&self.session);
-        match &self.key {
-            Some(key) => DBusSecret::new_encrypted(session, secret, key),
-            None => Ok(DBusSecret::new(session, secret)),
-        }
-    }
-}
-
-impl Drop for SecretServiceSession {
-    fn drop(&mut self) {
-        // With no runtime, the daemon is ending, and its connection ends the session.
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
-        let session = Arc::clone(&self.session);
-        crate::task_start::task_on(&runtime, async move {
-            if let Err(e) = session.close().await {
-                tracing::debug!("cannot close a session with the Secret Service: {e}");
-            }
-        });
-    }
 }
 
 fn other(error: impl std::fmt::Display) -> SecretError {
@@ -560,31 +507,28 @@ impl SecretStore for SecretServiceStore {
     }
 
     async fn load(&self, slot: &SecretId) -> Result<Option<String>, SecretError> {
-        let service = self.service().await?;
+        let service = self.service_in_session().await?;
         let collection = unlocked_collection(&service).await?;
         let items = collection.search_items(&self.attributes(slot)).await.map_err(failed)?;
         let Some(item) = items.first() else {
             return Ok(None);
         };
         if item.is_locked().await.map_err(failed)? {
-            service.unlock(&[item.inner().path()], None).await.map_err(|_| SecretError::Locked)?;
+            item.unlock(None).await.map_err(|_| SecretError::Locked)?;
         }
-        let session = SecretServiceSession::open(&service).await.map_err(failed)?;
-        let secret = session.read(item).await.map_err(failed)?;
+        let secret = item.secret().await.map_err(failed)?;
         String::from_utf8(secret.as_bytes().to_vec()).map(Some).map_err(other)
     }
 
     async fn store(&self, slot: &SecretId, label: &str, secret: &str) -> Result<(), SecretError> {
-        let service = self.service().await?;
+        let service = self.service_in_session().await?;
         let collection = unlocked_collection(&service).await?;
-        let session = SecretServiceSession::open(&service).await.map_err(failed)?;
-        let secret = session.encode(secret).map_err(failed)?;
-        collection.create_item(label, &self.attributes(slot), &secret, true, None).await.map_err(failed)?;
+        collection.create_item(label, &self.attributes(slot), secret, true, None).await.map_err(failed)?;
         Ok(())
     }
 
     async fn delete(&self, slot: &SecretId) -> Result<(), SecretError> {
-        let service = self.service().await?;
+        let service = self.service_in_session().await?;
         let collection = unlocked_collection(&service).await?;
         for item in collection.search_items(&self.attributes(slot)).await.map_err(failed)? {
             item.delete(None).await.map_err(failed)?;
@@ -614,7 +558,7 @@ impl SecretStore for SecretServiceStore {
     }
 
     async fn delete_while_open(&self, slot: &SecretId) -> Result<(), SecretError> {
-        // Through the Secret Service's own calls, not `Item::delete`, which shows
+        // Through the Secret Service's own calls, not `oo7::dbus::Item::delete`, which shows
         // whatever prompt the store answers `Delete` with. A prompt is shown only once its
         // `Prompt` is called: one the store asks for is dismissed instead, unseen, and only
         // that item is refused — the store is open. The default collection is found as
@@ -628,8 +572,8 @@ impl SecretStore for SecretServiceStore {
         }
         for item in collection.search_items(&self.attributes(slot)).await.map_err(failed)? {
             let reply = item.inner().call_method("Delete", &()).await.map_err(failed)?;
-            let prompt: zbus::zvariant::OwnedObjectPath = reply.body().deserialize().map_err(other)?;
-            if let Some(prompt) = Prompt::new(service.inner().connection(), prompt).await.map_err(failed)? {
+            let prompt: zbus::OwnedObjectPath = reply.body().deserialize().map_err(other)?;
+            if let Some(prompt) = oo7::dbus::api::Prompt::new(service.inner().connection(), prompt).await.map_err(failed)? {
                 if let Err(e) = prompt.dismiss().await {
                     tracing::debug!("cannot dismiss the Secret Service's prompt to delete an item: {e}");
                 }
