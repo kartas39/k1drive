@@ -1,5 +1,5 @@
-//! The removals made here in the shared folders that wait for the person's answer
-//! (`docs/design/shared-folders.md` §3.11): which they are, and what the two answers write.
+//! The removals made here in the shared folders that wait for the person's answer:
+//! which they are, and what the two answers write.
 //!
 //! **State owned:** none. A removal that waits is a row of `items` with no local version that
 //! the cloud has and something was agreed on of; the answer *Delete* is a fact of the step

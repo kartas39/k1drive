@@ -47,6 +47,8 @@
 //!   after every statement that writes a local or a synced column, whoever writes it, give
 //!   the next stamp of the store's one counter when the two first differ, leave the stamp
 //!   while they go on differing, and take it when they agree. No operation writes it.
+//!   What is to be sent is this difference and nothing else, so no queue of changes can
+//!   lose an item.
 //!
 //! What the code refuses is [`TreeError::Refused`], and a rule of the schema that an
 //! operation could trip is asked by the code before, so that an operation fails as SQLite's

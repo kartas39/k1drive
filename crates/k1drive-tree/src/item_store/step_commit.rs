@@ -1,7 +1,8 @@
 //! What a step of the sync plan writes into the rows once it is done: its commit. A step
 //! runs outside the lock, for seconds or minutes; its commit, in one transaction, asks
 //! whether the versions the step was planned from (`ItemVersions`) are still the row's,
-//! and writes what the step's confirmation writes, or nothing.
+//! and writes what the step's confirmation writes, or nothing. A commit that wrote over a
+//! change made meanwhile would undo the user's work, or the cloud's.
 //!
 //! One function for each case of a [`SyncStep`](crate::SyncStep), named after it. Each is
 //! given the versions the step carries, what else the case holds, and what only the cloud or

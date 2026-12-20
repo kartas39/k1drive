@@ -1,8 +1,7 @@
 //! The requests that change the cloud and are not settled yet: the table `request_records`,
 //! one row for each item a step sent a request about, written BEFORE the request leaves
 //! and kept until its answer was committed or what became of it was read from the cloud
-//! (`docs/design/sync.md` §7.4: every request that changes the cloud with one answer is on
-//! record before it leaves).
+//! (every request that changes the cloud with one answer is on record before it leaves).
 //!
 //! A record says what the request asked — which item, into which directory, under which
 //! name, which content by its hash, and the id a new item was asked to be made with where

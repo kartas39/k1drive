@@ -237,14 +237,14 @@ impl Store {
 impl ItemReader<'_> {
     /// The item with this local item id, which is the kernel's node id; `None` when its
     /// row is gone. Called for getattr, open, the xattrs and every request by a node id.
-    /// One read by the key (`docs/design/mount.md` §4.1).
+    /// One read by the key.
     pub fn find_item(&self, item: LocalItemId) -> Result<Option<Item>, TreeError> {
         item_row::find_item(self.conn(), item)
     }
 
     /// The item the folder shows under `name` in `directory`: a lookup. One read of the
     /// index `items_local_place`; the name is compared as it was given, bytes that are not
-    /// UTF-8 included (`docs/design/sync.md` §2.2).
+    /// UTF-8 included.
     pub fn find_item_at(&self, directory: LocalItemId, name: &OsStr) -> Result<Option<Item>, TreeError> {
         item_row::find_item_at(self.conn(), directory, name)
     }
@@ -256,15 +256,14 @@ impl ItemReader<'_> {
     }
 
     /// What the folder shows in `directory`, by name: a directory reading. One read of the
-    /// index by parent; nothing of the backing directory is read (`docs/design/sync.md` §3).
+    /// index by parent; nothing of the backing directory is read.
     pub fn list_children(&self, directory: LocalItemId) -> Result<Vec<Item>, TreeError> {
         item_row::list_children(self.conn(), directory)
     }
 
     /// The path of what the folder shows as `item`, relative to the root: the names from
     /// its local place up. `None` for an item the folder does not show. One read per
-    /// directory above it; called only where the backing directory is touched
-    /// (`docs/design/mount.md` §3.2).
+    /// directory above it; called only where the backing directory is touched.
     pub fn find_path(&self, item: LocalItemId) -> Result<Option<PathBuf>, TreeError> {
         find_path(self.conn(), item)
     }
@@ -352,9 +351,9 @@ impl ItemReader<'_> {
     ///
     /// Called by the write operation that makes a file (mknod, create), under the tree
     /// lock, before it writes `LocalVersionChange::Made { replaced }`: the store checks
-    /// that statement and does not find the item by itself (`docs/design/sync.md` §4). One
-    /// read of the index `items_synced_place`. Of several such files, the one removed last.
-    /// The caller leaves out an item a step is running for.
+    /// that statement and does not find the item by itself. One read of the index
+    /// `items_synced_place`. Of several such files, the one removed last. The caller leaves out an
+    /// item a step is running for.
     pub fn find_removed_file_at_synced_place(&self, directory: LocalItemId, name: &OsStr) -> Result<Option<Item>, TreeError> {
         let sql = format!(
             "SELECT {ITEM_COLUMNS} FROM items INDEXED BY items_synced_place

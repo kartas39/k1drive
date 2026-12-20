@@ -2,7 +2,8 @@
 //! binding they follow.
 //!
 //! **State owned:** the table `pins`, which holds an item's own mark by its binding, the
-//! drive and the item id (`docs/design/pinning.md` §2.1: a pin follows the binding): a pin (`is_kept` 1), "always keep on this
+//! drive and the item id, so that a pin follows the binding, and a pin below a folder shared with
+//! the account follows its item in the owner's drive: a pin (`is_kept` 1), "always keep on this
 //! device", or an exception (`is_kept` 0), "not this one" below a pinned directory
 //! (`PinMark`). The nearest mark at an item or above it in the folder decides whether a
 //! pin holds for it (`item_row::find_is_pinned`): an exception below a pin wins over the
@@ -23,9 +24,9 @@
 //! folder still shows goes with the cloud's version of it, before the plan takes the item
 //! off the folder: there is nothing left in the cloud that the pin could keep here. But what the
 //! full listing of a shared folder did not see may be in another folder of its owner's, whose
-//! listing has yet to say so (`docs/design/shared-folders.md` §3.4): its mark goes with its row.
-//! The mark of a directory that takes another binding as a shortcut comes or goes follows it
-//! (`move_pin`); that of a shared folder's directory goes when the folder does.
+//! listing has yet to say so: its mark goes with its row. The mark of a directory that takes
+//! another binding as a shortcut comes or goes follows it (`move_pin`); that of a shared folder's
+//! directory goes when the folder does.
 //!
 //! **Answers for:** `Files.Pin` / `Unpin` / `FreeUp`; whether a directory a pin holds for
 //! has a gap below it, which its emblem shows ([`ItemReader::has_exception_below`]); and

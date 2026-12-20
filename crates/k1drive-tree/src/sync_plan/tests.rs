@@ -1,6 +1,7 @@
 //! The plan for one item: the rows are written here as values, each as an operation of the
-//! store leaves it. `existence`, `place` and `content` hold a test per cell of the three
-//! tables of `docs/design/sync.md` §6.3.
+//! store leaves it. `existence`, `place` and `content` hold a test per case of the three
+//! decisions of `item_decision`: whether the item is there on each side, its place, and its
+//! content, as each side changed it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -316,8 +317,7 @@ fn an_item_has_one_step_and_its_place_goes_before_its_content() {
     assert_eq!(answer(&given, 2), cloud_step(CloudStep::SendMove { item: versions(&given, 2), parent: reference("root"), name: "b.txt".into() }));
 }
 
-/// What is not sent: an ignored item (`docs/design/sync.md` §6.6). The plan says it leaves
-/// the item out.
+/// What is not sent: an ignored item. The plan says it leaves the item out.
 #[test]
 fn an_ignored_item_is_left_out_and_waits_for_nothing() {
     let mut given = input(vec![made_directory(2, ROOT, "node_modules"), made_file(3, id(2), "a.js")]);

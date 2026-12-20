@@ -1,7 +1,7 @@
-//! The pages of a shared folder's listing (`docs/design/shared-folders.md` §3.3, §3.4): written
-//! below the directory the folder is shown at, bound in the owner's drive, each row of the file
-//! system inside its directory, and swept within that file system alone; and the account's
-//! listing, which leaves what is in a shared folder to the folder's.
+//! The pages of a shared folder's listing: written below the directory the folder is shown at,
+//! bound in the owner's drive, each row of the file system inside its directory, and swept within
+//! that file system alone; and the account's listing, which leaves what is in a shared folder to
+//! the folder's.
 
 use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_gone, listed_root, listed_shortcut, other_reference, reference, store_with_listed_root, write_listing_of_changes};
 use crate::item_store::tests::shared_folder::{find_shared_folder, shared_folder_id, write_delta_listing, write_full_listing};
@@ -176,7 +176,7 @@ fn the_end_of_the_accounts_full_listing_leaves_what_an_interrupted_listing_of_a_
 
 /// `B`, a folder inside `T`, is shared by itself too: each listing that names the file in it leaves
 /// it to the listing of `B`, and `B` itself is in the outer folder as one that is shown at its
-/// shortcut; and so it stays, whichever listing comes next (`docs/design/shared-folders.md` §3.3).
+/// shortcut; and so it stays, whichever listing comes next.
 #[test]
 fn a_folder_inside_a_shared_folder_that_is_shared_by_itself_is_listed_by_itself_alone() {
     let (mut store, [(directory, outer), (inner_directory, inner)]) = store_with_folder_inside_shared_folder();

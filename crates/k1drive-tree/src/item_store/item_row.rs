@@ -733,8 +733,8 @@ const BELOW_LEFT_UNSEEN: &str = "WITH RECURSIVE below(id) AS (
 /// the count `left_after_count` and all the rows say is below one of those: they are left, and
 /// the item ids of the cloud of the stamped ones answered. Left too, and not answered, is what
 /// another file system's full listing under way has seen: it says the item is there, in a
-/// directory it has yet to name as its own (`docs/design/shared-folders.md` §3.4). Two statements
-/// whatever was not seen, by the index of the rows of a file system by the listing that saw them.
+/// directory it has yet to name as its own. Two statements whatever was not seen, by the index of
+/// the rows of a file system by the listing that saw them.
 pub(super) fn clear_cloud_versions_unseen(conn: &Connection, file_system: CloudFileSystemId, full_listing: u64, left_after_count: u64) -> Result<Vec<CloudItemId>, TreeError> {
     let values = [full_listing as i64, left_after_count as i64, file_system.as_i64()];
     let left = list_cloud_item_ids(conn, &format!("SELECT cloud_item_id FROM items INDEXED BY items_cloud_file_system WHERE {UNSEEN_IN_FULL_LISTING} AND confirmed_at_count > ?2"), values)?;

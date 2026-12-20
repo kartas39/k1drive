@@ -90,7 +90,9 @@ pub fn usable_id(id: &str) -> bool {
 }
 
 /// The permanent number the client gives an item: the key of its row in `items`, and the
-/// kernel's node id of what the folder shows. Never reused, never changed.
+/// kernel's node id of what the folder shows. Never reused, never changed: a node is one item
+/// through every rename and every restart, so the generation is always 0 and no table of node
+/// ids is kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LocalItemId(i64);
 
@@ -338,8 +340,7 @@ pub enum FileSyncState {
 
 impl Item {
     /// Whether the item is a folder inside a shared folder that a shortcut of the account's points
-    /// to: the folder shows it, and what is in it, at that shortcut, and not here
-    /// (`docs/design/shared-folders.md` §3.3).
+    /// to: the folder shows it, and what is in it, at that shortcut, and not here.
     pub fn is_shown_at_shortcut(&self) -> bool {
         self.placement == Placement::Skipped(SkipReason::ShownAtShortcut)
     }

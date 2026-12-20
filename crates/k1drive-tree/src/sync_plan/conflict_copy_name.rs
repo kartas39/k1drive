@@ -1,6 +1,7 @@
 //! The name of a conflict copy: the name the user's own item is renamed to here when another
 //! item has, or takes, the name it had, chosen free on both sides as the cloud compares
-//! names (`docs/design/writes.md` §5).
+//! names. Both are kept, as Windows keeps them: neither side's work is lost, and the result is
+//! the one people know.
 
 use std::ffi::{OsStr, OsString};
 

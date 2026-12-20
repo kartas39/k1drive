@@ -11,7 +11,7 @@ fn a_name_nothing_else_has_or_wants_is_free() {
     assert_eq!(decide_name_contest(&claim(&made_file(2, ROOT, "a.txt"), None)), NameContestOutcome::NameIsFree);
 }
 
-/// What frees a name goes before what takes it, towards the cloud (`docs/design/sync.md` §6.4).
+/// What frees a name goes before what takes it, towards the cloud.
 #[test]
 fn an_item_waits_for_the_holder_that_leaves_the_name() {
     let new = made_file(2, ROOT, "a.txt");
@@ -20,7 +20,7 @@ fn an_item_waits_for_the_holder_that_leaves_the_name() {
     assert_eq!(decide_name_contest(&NameClaim { is_left_here: true, ..claim(&new, Some(NameHolder::Leaves(id(3)))) }), NameContestOutcome::NameIsFree);
 }
 
-/// Two local items, one name for the cloud (`docs/design/sync.md` §6.5).
+/// Two local items, one name for the cloud.
 #[test]
 fn the_later_of_two_items_of_the_folder_steps_aside() {
     let new = made_file(3, ROOT, "A.txt");
@@ -28,7 +28,7 @@ fn the_later_of_two_items_of_the_folder_steps_aside() {
     assert_eq!(decide_name_contest(&NameClaim { has_earlier_rival: true, ..claim(&new, Some(NameHolder::Leaves(id(4)))) }), NameContestOutcome::StepsAside);
 }
 
-/// A new item here and a new one in the cloud of one name (`docs/design/sync.md` §6.5).
+/// A new item here and a new one in the cloud of one name.
 #[test]
 fn two_new_directories_and_two_new_files_of_one_hash_are_one_item() {
     let cloud_directory = listed(3, ItemKind::Directory, ROOT, "d");
@@ -48,7 +48,7 @@ fn two_new_directories_and_two_new_files_of_one_hash_are_one_item() {
 }
 
 /// What is in a shortcut is its owner's: what the user made is not put there for having the
-/// shortcut's name (`docs/design/shared-folders.md` §3.3).
+/// shortcut's name.
 #[test]
 fn a_new_directory_steps_aside_for_a_shortcut_and_is_one_with_an_ordinary_directory() {
     let ordinary = listed(3, ItemKind::Directory, ROOT, "Trips");
@@ -81,8 +81,8 @@ fn nothing_is_decided_against_a_holder_that_stays_while_a_listing_is_under_way()
     assert_eq!(decide_name_contest(&NameClaim { is_listing_under_way: true, ..claim(&new, Some(NameHolder::Stays(&cloud_directory))) }), NameContestOutcome::WaitsForListing);
 }
 
-/// The cloud is the judge (`docs/design/sync.md` §6.5): the plan's rule finds nothing under the
-/// name, and the cloud answered that the name is taken.
+/// The cloud is the judge: the plan's rule finds nothing under the name, and the cloud answered
+/// that the name is taken.
 #[test]
 fn an_item_steps_aside_from_a_name_cloud_answered_is_taken() {
     let new = made_file(2, ROOT, "a.txt");

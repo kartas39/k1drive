@@ -1,6 +1,5 @@
 //! The cloud file systems of the account ([`CloudFileSystem`](crate::CloudFileSystem)): which there
-//! are, the directory each is shown at, and what becomes of the rows when one comes or goes
-//! (`docs/design/shared-folders.md` §3.3).
+//! are, the directory each is shown at, and what becomes of the rows when one comes or goes.
 //!
 //! **State owned:** the table `cloud_file_systems`, a row per file system: its key (the drive and
 //! the folder), where it is shown, and its cursor. The cursor's columns are written by
@@ -330,6 +329,12 @@ pub(super) fn remove_shown_at(tx: &Transaction<'_>, directories: &[LocalItemId])
 ///   one's from now on, what is unsent among them, and its directory takes the binding and the
 ///   place of the outer one's row of it. The outer one took no removal by id of them and left them
 ///   as they were, so a full listing of it is asked for.
+///   Where the shortcut was removed on the web while its owner had moved the folder out of the
+///   outer one, and the outer one's full listing is between two pages, the folder is taken there
+///   still: a file in it not sent yet when that listing ends is sent into a directory made in the
+///   outer folder, not into the account's own files. Nothing is lost, but whoever the outer
+///   folder is shared with sees it. Accepted: to wait for the outer one's listing first would be a
+///   mechanism for a rare case.
 /// - Otherwise no row of it has a cloud version from now on, and each is of the account's own file
 ///   system: what is unsent in it goes into the account's own files. The pin of its directory goes.
 fn remove(tx: &Transaction<'_>, file_system: &CloudFileSystem) -> Result<(), TreeError> {

@@ -225,8 +225,8 @@ pub(crate) struct ItemCase<'a> {
     /// cannot show, a later page may take back.
     pub(crate) is_listing_under_way: bool,
     /// The item is of a shared folder, and a full listing of that one or of another in its drive,
-    /// asked for or under way, may say the owner has it there (`docs/design/shared-folders.md`
-    /// §3.4). Only what the plan would do because the cloud no longer has the item waits for it.
+    /// asked for or under way, may say the owner has it there. Only what the plan would do because
+    /// the cloud no longer has the item waits for it.
     pub(crate) may_be_in_full_listing: bool,
     /// A shared folder is shown at the item.
     pub(crate) is_shortcut: bool,
@@ -673,7 +673,7 @@ fn decide_item_on_both_sides(case: &ItemCase<'_>, here: (PlaceChange, ContentCha
 
 /// The step that sends the item's place here to the cloud. A move into a directory of
 /// another drive is a fault: the cloud moves nothing across drives, and the mount refuses
-/// such a rename (`docs/design/shared-folders.md` §3.5).
+/// such a rename.
 fn send_move(case: &ItemCase<'_>) -> ItemDecision {
     if let (LocalDirectoryBinding::Bound(directory), Some(binding)) = (&case.local_directory, &case.item.cloud_item) {
         if directory.drive_id != binding.drive_id {

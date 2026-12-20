@@ -1,8 +1,7 @@
 //! What a sync plan is made from: the rows read from the store by its bounded readers,
 //! closed as [`SyncPlanInput`] says by the plan's own rules, told what the store and the
 //! caller say of them, planned, and widened by every item the plan answers it was not
-//! given (`docs/design/sync.md` §6.1). The daemon's plan task and the convergence test plan
-//! through it alike.
+//! given. The daemon's plan task and the convergence test plan through it alike.
 //!
 //! **State owned:** one reading's `GivenItems`, made and dropped inside one call. All of it
 //! runs over the [`ItemReader`] the caller gives, inside ONE read transaction of the store

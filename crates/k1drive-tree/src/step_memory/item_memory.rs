@@ -272,7 +272,7 @@ pub enum SpaceFit {
 
 impl SpaceRefusal {
     /// The file fits when its size is no more than the free space: a quota read lets a
-    /// waiting file go (`docs/design/writes.md` §4.7).
+    /// waiting file go.
     pub fn decide_fit(&self, free_space: u64) -> SpaceFit {
         if self.content.size() <= free_space {
             SpaceFit::Fits
@@ -304,8 +304,8 @@ pub enum RefusedVersion {
 /// directory it was sent into giving its binding up ([`ItemMemory::drop_facts_of_binding`],
 /// [`ItemMemory::drop_answers_of_directory`]); and, for what was not allowed, a new sign-in or a
 /// refresh (`forget_refusals_for`). Nothing asks the cloud again while the item is as it was
-/// refused, and no listing says that the cloud would take it now: that is "until the item changes"
-/// (`docs/design/sync.md` §7.5), and the one fact here that an answer of the cloud does not void.
+/// refused, and no listing says that the cloud would take it now: that is "until the item changes",
+/// and the one fact here that an answer of the cloud does not void.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
     /// Why, as the cloud answered: not allowed, or refused with its message.
@@ -411,7 +411,7 @@ pub struct ItemMemory {
     pub refusal: Option<Refusal>,
     pub taken_name: Option<TakenName>,
     /// The person said that this removal, of an item of a folder shared with the account, is
-    /// sent to the owner's drive (`docs/design/shared-folders.md` §3.11).
+    /// sent to the owner's drive.
     ///
     /// *Voided by:* the row not being the removal that was confirmed
     /// ([`split_by_standing`](Self::split_by_standing)): the item came back, the owner removed

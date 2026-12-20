@@ -194,8 +194,7 @@ impl World {
         for request in arrived {
             // A new item whose answer was slow: a page written meanwhile may have named it
             // gone, or changed, before any row had its binding, and no later page names it
-            // again. The caller reads it once more (an open case of the design: see the
-            // module).
+            // again. The caller reads it once more (an open case: see the module).
             if let (Some(RequestOutcome::Confirmed(Some(made))), CloudStep::MakeDirectory { .. } | CloudStep::SendNewFile { .. }) = (&request.answer, &request.step) {
                 self.requests.read_again.push(made.item.item_id.as_str().to_owned());
             }

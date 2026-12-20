@@ -83,7 +83,7 @@ activity_kinds! {
     /// once per change and reason. Detail: the reason.
     UploadFailed => "upload-failed",
     /// The cloud's version was kept, or put back, where both sides changed
-    /// one item (`docs/design/sync.md` §6.4). Detail: why.
+    /// one item. Detail: why.
     Restored => "restored",
     /// Made here, then removed here before its upload finished: it never
     /// goes up. Detail: why.

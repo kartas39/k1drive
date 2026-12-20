@@ -16,9 +16,8 @@
 //! ([`ItemStore::can_directory_removal_be_sent`](crate::ItemStore::can_directory_removal_be_sent)).
 //!
 //! The removal of a shortcut's directory removes the shortcut alone, from the account's files,
-//! and nothing of the shared folder it points to, which is its owner's
-//! (`docs/design/shared-folders.md` §3.5): it is sent whatever the cloud has
-//! below it, and what is below is forgotten with it
+//! and nothing of the shared folder it points to, which is its owner's:
+//! it is sent whatever the cloud has below it, and what is below is forgotten with it
 //! ([`decide_shortcut_removal`](crate::sync_plan::removed_directory::decide_shortcut_removal)).
 //! A directory of the account's files that holds a shortcut takes the shortcut alone too: what
 //! the shared folder has that was never shown keeps no removal of the directory from being sent.

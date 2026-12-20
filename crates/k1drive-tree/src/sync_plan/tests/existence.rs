@@ -1,4 +1,5 @@
-//! The table "whether the item exists" of `docs/design/sync.md` §6.3: a test per cell.
+//! What the plan does with an item, by whether each side has it, removed it or never had it: a
+//! test per case.
 
 use k1drive_reason::Reason;
 
@@ -114,8 +115,7 @@ fn a_file_not_on_disk_moved_here_that_cloud_removed_goes_here() {
     assert_eq!(answer(&given, 2), folder_step(FolderStep::RemoveItem { item: versions(&given, 2) }));
 }
 
-/// What the rows say the cloud removed waits while a listing is under way
-/// (`docs/design/sync.md` §6.3).
+/// What the rows say the cloud removed waits while a listing is under way.
 #[test]
 fn what_the_rows_say_cloud_removed_waits_for_a_listing_under_way_to_end() {
     let mut given = input(vec![
@@ -167,7 +167,7 @@ fn an_item_made_here_waits_for_its_directory_to_be_in_cloud() {
 
 /// Open: an item the folder shows that has a binding, of which no listing said what
 /// the cloud has, and nothing agreed on: what the start-up check makes of a file marked with
-/// an id no row has (`docs/design/mount.md` §7.4, the plan compares the two).
+/// an id no row has (the plan compares the two).
 /// Reading 1 (here): while a listing is under way it waits for it; with none under way
 /// the cloud does not have the item, the binding is given up and the item is sent as new.
 /// Reading 2: it waits for a listing always, since a listing of changes that names nothing

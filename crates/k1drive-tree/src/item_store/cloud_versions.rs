@@ -68,7 +68,7 @@
 //! the binding free and makes the item again. Nor does such a page put an item into a
 //! directory whose removal was confirmed since its fetch began: what it says of an item in
 //! that directory is left too, no row is made for it, and the item and the directory are
-//! both answered.
+//! both answered. Without the guard a listing could undo an upload.
 //!
 //! **A call takes nothing through a row it leaves to be read again.** What a page says of
 //! the items below a directory stops at a row stamped later, at any depth.
@@ -237,9 +237,10 @@ pub fn name_in_store_of(state: &CloudItemState) -> OsString {
 /// page: its row, which has a size as every file's, says 0, and shown it would be an empty file. The
 /// one whose size the row knows is shown ([`keep_known_size`]).
 ///
-/// A shortcut in a shared folder is its owner's and not the account's
-/// (`docs/design/shared-folders.md` §3.3): the folder does not show it, wherever it points to, and
-/// what it points to is not listed. `listed_file_system` is the one whose listing says it.
+/// A shortcut in a shared folder is its owner's and not the account's: the folder does not show it,
+/// wherever it points to, and what it points to is not listed. A folder is synced by the account's
+/// own shortcut to it and by nothing else; Windows' sync app refuses such a one too ("Unable to
+/// sync shortcut"). `listed_file_system` is the one whose listing says it.
 fn listed_item_of(state: &CloudItemState, listed_file_system: CloudFileSystemId) -> ListedItem {
     let kind = item_kind_of(state.kind);
     let file_content = state.content.as_ref().filter(|_| kind == ItemKind::File);
@@ -352,7 +353,8 @@ pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, cha
     for (at, change) in counted() {
         let CloudChange::Present(listed_state) = change else { continue };
         let listed = listed_item_of(listed_state, listing.file_system);
-        // The folder itself is the shortcut's directory, whose place is the account's to say.
+        // The folder itself is the shortcut's directory, whose place is the account's to say: its
+        // name and place in the owner's drive are not the person's.
         if is_shared_folder(&listed.item_id) {
             continue;
         }
@@ -423,7 +425,7 @@ pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, cha
         // A removal takes what the rows say the cloud has below the item, which a listing
         // does not always name: it is written whole, or, when a row below is left to be
         // read again, not at all. Of the shared folder itself, what is in it goes, and the
-        // shortcut stays as the account's listing has it (`docs/design/shared-folders.md` §3.4).
+        // shortcut stays as the account's listing has it.
         let directory = match &shared_folder {
             Some(shared) if is_shared_folder(item_id) => Some(shared.shown_at),
             _ => row.as_ref().map(|row| row.local_item_id),

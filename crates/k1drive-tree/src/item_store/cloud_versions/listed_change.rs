@@ -91,8 +91,7 @@ pub(super) struct ListedItem {
 
 /// The cloud file system the item of `row` is of from a page on that says it is in the directory of
 /// `parent_row`, the page being of the listing of `listed`; `None` where the page leaves the item
-/// to the listing of the file system it is in (`docs/design/shared-folders.md` §3.3). The first that
-/// holds:
+/// to the listing of the file system it is in. The first that holds:
 ///
 /// - *no row has the directory yet*: the listed one, whose directory it is made as;
 /// - *the file system inside the directory is the listed one*: that one;
@@ -102,6 +101,9 @@ pub(super) struct ListedItem {
 /// - *otherwise* the one inside the directory: the item is new, or came there from another; or the
 ///   directory is one the owner moved here from a shared folder beside this one, which no page has
 ///   named yet.
+///
+/// An item new to the rows is written though the inner folder's listing would bring it too: to
+/// leave it, a page would have to know whose a directory is that no listing has named yet.
 pub(super) fn decide_file_system(file_systems: &CloudFileSystems, listed: CloudFileSystemId, row: Option<&Item>, parent_row: Option<&Item>) -> Option<CloudFileSystemId> {
     let Some(parent_row) = parent_row else { return Some(listed) };
     let inside = file_systems.find_inside(parent_row);

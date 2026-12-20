@@ -1,6 +1,5 @@
 //! The listing under way: what the store keeps of a listing from its beginning to its end,
-//! of each cloud file system (`docs/design/shared-folders.md` §3.4), and where the next listing
-//! of changes is read from.
+//! of each cloud file system, and where the next listing of changes is read from.
 //!
 //! **State owned:** of a row of `cloud_file_systems`, `change_cursor`, `listing_id`,
 //! `is_listing_full`, `listing_began_at_count` and `listing_next_page`, and in `meta` the count
@@ -45,9 +44,9 @@ impl ItemStore<'_> {
 
     /// [`begin_full_listing`](Self::begin_full_listing) of a file system whose cursor the cloud
     /// refused as expired (`410`). What its owner moved from one shared folder into another is named gone by neither,
-    /// and both cursors are refused (`docs/design/shared-folders.md` §3.4): a full listing of every
-    /// other shared folder in the drive is asked for in the same transaction, so that what this
-    /// listing does not see is taken for gone only once each of them has said it does not have it.
+    /// and both cursors are refused: a full listing of every other shared folder in the drive is
+    /// asked for in the same transaction, so that what this listing does not see is taken for gone
+    /// only once each of them has said it does not have it.
     pub fn begin_full_listing_after_refused_cursor(&mut self, file_system: CloudFileSystemId) -> Result<ListingUnderWay, TreeError> {
         self.write(|tx| {
             ask_full_listing(tx, FullListingCause::CursorRefusedInDrive(file_system))?;
@@ -66,10 +65,9 @@ impl ItemStore<'_> {
     }
 
     /// The listing of `file_system` that is under way is given up, where one is: the cloud does not
-    /// let the folder be read (`docs/design/shared-folders.md` §3.9), so it may never end, and
-    /// nothing waits for it. The next one begins anew; after a full one, for which the file system
-    /// has a change cursor still, a full one is asked for again, as a listing of changes would not say
-    /// what that one was begun for.
+    /// let the folder be read, so it may never end, and nothing waits for it. The next one begins
+    /// anew; after a full one, for which the file system has a change cursor still, a full one is
+    /// asked for again, as a listing of changes would not say what that one was begun for.
     pub fn give_up_listing(&mut self, file_system: CloudFileSystemId) -> Result<(), TreeError> {
         self.write(|tx| {
             let is_full = ListingUnderWay::find(tx, file_system)?.is_some_and(|listing| listing.kind == ListingKind::Full);

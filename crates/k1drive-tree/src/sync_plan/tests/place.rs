@@ -1,4 +1,4 @@
-//! The table "its place" of `docs/design/sync.md` §6.3: a test per cell.
+//! What the plan does with an item's place, by whether each side moved it: a test per case.
 
 use super::*;
 

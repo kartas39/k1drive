@@ -130,8 +130,8 @@ pub enum CloudStep {
     /// the name as for a directory.
     SendNewFile { item: ItemVersions, parent: CloudItemReference, name: OsString },
     /// The content of a file the cloud has, changed here, is sent into that item where The cloud
-    /// has it, guarded by the content tag of the content the cloud has as the row knows it
-    /// (`docs/design/writes.md` §4.2). No name and no directory is sent.
+    /// has it, guarded by the content tag of the content the cloud has as the row knows it.
+    /// No name and no directory is sent.
     SendContent { item: ItemVersions },
     /// A move or a rename made here is sent, guarded by the item tag: the item goes into the
     /// directory `parent` under `name`. The name is the local one, or a temporary name items
@@ -152,9 +152,9 @@ pub enum CloudStep {
     /// directory's is.
     SendDirectoryRemoval { item: ItemVersions, below: Vec<ItemVersions> },
     /// The removal of a shortcut is sent, with no guard: it removes the shortcut from the
-    /// account's files and nothing of the shared folder it points to, its owner's
-    /// (`docs/design/shared-folders.md` §3.5). What the rows say the cloud has
-    /// below it is forgotten with it by the confirmation, as the cloud still has it.
+    /// account's files and nothing of the shared folder it points to, its owner's.
+    /// What the rows say the cloud has below it is forgotten with it by the confirmation, as the
+    /// cloud still has it.
     SendShortcutRemoval { item: ItemVersions },
 }
 

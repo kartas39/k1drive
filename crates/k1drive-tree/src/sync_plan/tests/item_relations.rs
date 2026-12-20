@@ -1,6 +1,6 @@
-//! What the plan decides between items: a test per case of `docs/design/sync.md` §6.4,
-//! the closed set, the order of the steps and the rule that a plan in which nothing can
-//! run says why.
+//! What the plan decides between items: a test per case of each decision between items that
+//! `sync_plan` lists, the closed set, the order of the steps and the rule that a plan in which
+//! nothing can run says why.
 
 use k1drive_reason::Reason;
 
@@ -148,8 +148,7 @@ fn a_directory_made_at_the_name_of_an_item_moved_into_it_is_made_under_a_tempora
     assert_eq!(answer(&given, 2), waits_for(3));
 }
 
-/// Two local items that want one name: the later unsent steps aside
-/// (`docs/design/sync.md` §6.5).
+/// Two local items that want one name: the later unsent steps aside.
 #[test]
 fn of_two_items_of_the_folder_with_one_name_for_cloud_the_later_is_renamed_to_a_conflict_copys_name() {
     let given = input(vec![made_file(2, ROOT, "a.txt"), made_file(3, ROOT, "A.txt"), synced_file(4, ROOT, "b.txt"), made_directory(5, ROOT, "B.txt"), made_file(7, ROOT, "É"), moved_here(synced_file(6, ROOT, "was"), ROOT, "e\u{301}")]);
@@ -193,8 +192,7 @@ fn a_new_file_here_and_a_new_one_in_cloud_of_one_name_are_merged_when_their_hash
     assert_eq!(cloud, waits_for(2));
 }
 
-/// A conflict copy's name is chosen free on both sides, as the cloud compares names
-/// (`docs/design/sync.md` §6.5).
+/// A conflict copy's name is chosen free on both sides, as the cloud compares names.
 #[test]
 fn a_conflict_copys_name_is_free_on_both_sides_as_cloud_compares_names() {
     let given = input(vec![
@@ -246,11 +244,10 @@ fn an_item_that_is_left_here_stays_beside_an_item_of_cloud_whose_name_only_folds
     assert_eq!(answer(&given, 5), folder_step(FolderStep::ShowItem { item: versions(&given, 5) }), "the folder holds the two names apart");
 }
 
-/// No removal is ever sent because a name is ignored (`docs/design/sync.md` §6.8). An item
-/// the cloud has is never left here, whatever its row says of its name: one that got its
-/// binding while its sending was running and whose name is ignored now stays in the cloud
-/// under that name, and one renamed here to an ignored name has its move sent like any
-/// other.
+/// No removal is ever sent because a name is ignored. An item the cloud has is never left here,
+/// whatever its row says of its name: one that got its binding while its sending was running and
+/// whose name is ignored now stays in the cloud under that name, and one renamed here to an ignored
+/// name has its move sent like any other.
 #[test]
 fn a_bound_item_whose_name_is_ignored_is_planned_as_any_bound_item() {
     let ignored = |mut item: Item| {
@@ -271,9 +268,9 @@ fn a_bound_item_whose_name_is_ignored_is_planned_as_any_bound_item() {
     assert_eq!(answer(&given, 6), folder_step(FolderStep::RemoveItem { item: versions(&given, 6) }));
 }
 
-/// The cloud is the judge (`docs/design/sync.md` §6.5, §7.5). The plan's own rule says two
-/// names are two, the cloud answered the sending that the name is taken, and that answer is
-/// given: the item steps aside as from any name another item holds for good.
+/// The cloud is the judge. The plan's own rule says two names are two, the cloud answered the
+/// sending that the name is taken, and that answer is given: the item steps aside as from any name
+/// another item holds for good.
 #[test]
 fn an_item_whose_name_cloud_answered_is_taken_is_renamed_to_a_conflict_copys_name() {
     let mut given = input(vec![made_file(2, ROOT, "Straße.txt"), moved_here(synced_file(3, ROOT, "b.txt"), ROOT, "c.txt"), made_directory(4, ROOT, "d")]);
@@ -294,9 +291,9 @@ fn an_item_whose_name_cloud_answered_is_taken_is_renamed_to_a_conflict_copys_nam
 }
 
 /// While a listing is written page by page, two rows may say one name on the cloud
-/// side, and the plan then lets the second wait (`docs/design/sync.md` §2.3, §6.4). Found
-/// by the convergence test (a listing of two pages, the first with half of an exchange of
-/// two names): both items were brought to the one place here in one plan.
+/// side, and the plan then lets the second wait. Found by the convergence test (a listing of two
+/// pages, the first with half of an exchange of two names): both items were brought to the one
+/// place here in one plan.
 #[test]
 fn of_two_items_the_rows_say_cloud_has_under_one_name_the_second_waits_for_the_listing() {
     let mut given = input(vec![moved_in_cloud(synced_file(2, ROOT, "a.txt"), ROOT, "d"), moved_in_cloud(synced_file(3, ROOT, "b.txt"), ROOT, "D"), listed(4, ItemKind::File, ROOT, "d")]);
@@ -452,9 +449,8 @@ fn open_an_item_cloud_moved_into_a_directory_removed_here_keeps_its_place_here()
 }
 
 /// A directory the cloud removed that holds the user's own: the clean items go, the
-/// directory gives up its binding and is sent again, then what is in it
-/// (`docs/design/sync.md` §6.4). The directory and the user's own item in it never wait
-/// for each other.
+/// directory gives up its binding and is sent again, then what is in it.
+/// The directory and the user's own item in it never wait for each other.
 #[test]
 fn a_directory_cloud_removed_that_holds_something_of_the_users_own_stays_and_is_sent_again() {
     // An item the cloud never had.
@@ -544,7 +540,7 @@ fn an_item_of_cloud_in_a_directory_whose_name_the_folder_cannot_hold_is_not_show
 // -- the answer
 
 /// For an item it needs and was not given, the plan answers that it waits for that item,
-/// and the caller widens the set (`docs/design/sync.md` §6.1).
+/// and the caller widens the set.
 #[test]
 fn an_item_that_waits_for_an_item_that_was_not_given_says_which() {
     let given = input(vec![made_file(2, id(9), "a.txt"), listed(3, ItemKind::File, id(8), "b.txt"), synced_directory(4, ROOT, "d"), made_file(5, id(4), "c.txt")]);

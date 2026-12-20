@@ -1,6 +1,6 @@
 //! What the space below a directory of the folder is made of, level by level
 //! ([`SpaceBreakdown`]): what the window's Space page shows of a folder, read from the rows,
-//! never by a walk of the folder (`docs/design/desktop.md` §4, "The Space page").
+//! never by a walk of the folder ("The Space page").
 //!
 //! **State owned:** none; the decision of what is too small to be shown (`SmallestEntry`) and
 //! the readers. What is below each directory comes from its sums (`directory_usages`),
@@ -14,7 +14,7 @@
 //! made here and not uploaded counts on this device alone, and one that is not downloaded in the
 //! cloud alone.
 //! A directory counts what is below it at any depth. What is in a folder shared with the account
-//! counts on this device alone: it is in its owner's storage (`docs/design/shared-folders.md` §3.8).
+//! counts on this device alone: it is in its owner's storage.
 //!
 //! **What is sent.** The directory's first level whole, since a table lists it; below it, down
 //! to the levels asked, each item that is at least the share asked of the directory, in the

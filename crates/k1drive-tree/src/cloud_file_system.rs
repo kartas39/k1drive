@@ -1,6 +1,6 @@
 //! A file system in the cloud that the account syncs ([`CloudFileSystem`]): the account's own
-//! drive from its root, or a folder shared with the account that it has a shortcut to
-//! (`docs/design/shared-folders.md` §3.3). One listing lists one, and a rename stays within one.
+//! drive from its root, or a folder shared with the account that it has a shortcut to.
+//! One listing lists one, and a rename stays within one.
 //!
 //! **State owned:** none: the rows of `cloud_file_systems` as one read gave them
 //! ([`CloudFileSystems`]), and what is asked of them and of a row of `items`.
@@ -8,8 +8,11 @@
 //! **The rule.** An item is of the file system inside its directory
 //! ([`CloudFileSystems::find_inside`]): the one shown at the directory, else the directory's own.
 //! Whoever writes an item's row writes that into it (`Item::cloud_file_system`), and whoever asks
-//! whose an item is reads the row. The row of a shortcut's directory is of the account's own, as
-//! its name and place are the shortcut's; what is in it is of the folder shown there.
+//! whose an item is reads the row. Nothing walks the tree to learn it: a walk up to a shortcut's
+//! row breaks between two pages of a listing, so a directory named before it was listed, and an
+//! item no directory leads to, would have no answer. The row of a shortcut's directory is of the
+//! account's own, as its name and place are the shortcut's; what is in it is of the folder shown
+//! there.
 //!
 //! **Tested without the rest:**
 // test: what_is_in_a_directory_is_of_the_file_system_shown_at_it_else_of_the_directorys_own

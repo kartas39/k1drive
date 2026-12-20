@@ -10,8 +10,7 @@
 //! store migrated to version 36 (`schema::old_store`) and a listing cycle that failed part-way
 //! reaching the next cycle, also after a restart; that what a shared folder's owner moved out of
 //! it is looked for in the other folders of the drive before it is taken for gone; and that the
-//! outer of two folders says again what it left to the inner one
-//! (`docs/design/shared-folders.md` §3.3, §3.4).
+//! outer of two folders says again what it left to the inner one.
 //!
 //! **Tested without the rest:**
 // test: a_full_listing_that_was_asked_for_is_still_asked_for_after_the_store_is_opened_again
@@ -35,21 +34,21 @@ pub enum FullListingCause {
     /// way that would say it (`PlanFault::FullListingNeeded`): which item.
     PlanFault(LocalItemId),
     /// The check at start bound an entry of this file system by a mark no row had: the cloud's
-    /// version of it is not known (`docs/design/mount.md` §7.4).
+    /// version of it is not known.
     BoundByMarkAtStart(CloudFileSystemId),
     /// The rows lack facts of the cloud that the version of the store they come from did not keep:
-    /// a shortcut is a file skipped as shared, with no target (`docs/design/shared-folders.md`
-    /// §3.3), and a OneNote notebook a directory (`docs/design/cloud-services.md` §6.4). A listing
-    /// of changes says neither while the item does not change.
+    /// a shortcut is a file skipped as shared, with no target, and a OneNote notebook a directory
+    /// (`docs/design/cloud-services.md` §6.4). A listing of changes says neither while the item
+    /// does not change.
     MissingCloudFacts,
     /// The cursor of this shared folder was refused: what it does not have any more may be in
-    /// another folder of the same owner's, whose cursor then was refused too (§3.4).
+    /// another folder of the same owner's, whose cursor then was refused too.
     CursorRefusedInDrive(CloudFileSystemId),
     /// Rows came to this file system that the listing of a folder inside it wrote: it left what
-    /// it said of them to that one, and may have said something newer (§3.3).
+    /// it said of them to that one, and may have said something newer.
     RowsOfInnerFolder(CloudFileSystemId),
     /// The full listing of this file system was given up, as the cloud does not let it be read:
-    /// what it was begun for is not said yet (§3.9).
+    /// what it was begun for is not said yet.
     FullListingGivenUp(CloudFileSystemId),
 }
 

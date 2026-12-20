@@ -24,23 +24,22 @@
 //! **The migration steps**, in one transaction:
 //!
 //! - version 36, to a store of version 31, 33, 34 or 35. For the folders shared with the account
-//!   (`docs/design/shared-folders.md` §3.3) it adds the columns [`COLUMNS_OF_36`] of `items` and
-//!   `step_memory` and the index of a cloud file system's rows, the table `cloud_file_systems`, and
-//!   the drive of every pin. Every row is of the account's own file system, whose row in the table
-//!   takes what `meta` kept of it: the drive, the change cursor, the listing under way and the full
-//!   listing asked for; its root is the one row 1 is bound to.
-//!   `pins` is made anew, each pin with the drive of its binding's row, as a store before 36 has
-//!   one drive; a pin of no row was of nothing and goes. A personal drive's id of 15 digits, which
-//!   Graph gave without its leading zero, is given it in every column that names a drive and in
-//!   `meta`, as `DriveId` spells it from 36 on. For the OneNote notebooks, which are files from
-//!   then on (`docs/design/cloud-services.md` §6.4), it makes the index of web links and the
-//!   triggers of a row's parents anew: the cloud may have items below a file; and a notebook the
-//!   store holds as a directory (a row placed `skipped:onenote`) is one of a kind the folder
-//!   cannot show. And a OneDrive store asks for one full listing
-//!   ([`FullListingCause::MissingCloudFacts`](crate::FullListingCause::MissingCloudFacts)), which writes
-//!   the two kinds of rows an older build wrote otherwise, as a listing of changes names neither
-//!   while it does not change: a shortcut, a file skipped as shared there, is a directory with
-//!   its target, and a notebook a file;
+//!   it adds the columns [`COLUMNS_OF_36`] of `items` and `step_memory` and the index of a cloud
+//!   file system's rows, the table `cloud_file_systems`, and the drive of every pin. Every row is
+//!   of the account's own file system, whose row in the table takes what `meta` kept of it: the
+//!   drive, the change cursor, the listing under way and the full listing asked for; its root is
+//!   the one row 1 is bound to. `pins` is made anew, each pin with the drive of its binding's row,
+//!   as a store before 36 has one drive; a pin of no row was of nothing and goes. A personal
+//!   drive's id of 15 digits, which Graph gave without its leading zero, is given it in every
+//!   column that names a drive and in `meta`, as `DriveId` spells it from 36 on. For the OneNote
+//!   notebooks, which are files from then on (`docs/design/cloud-services.md` §6.4), it makes the
+//!   index of web links and the triggers of a row's parents anew: the cloud may have items below a
+//!   file; and a notebook the store holds as a directory (a row placed `skipped:onenote`) is one of
+//!   a kind the folder cannot show. And a OneDrive store asks for one full listing
+//!   ([`FullListingCause::MissingCloudFacts`](crate::FullListingCause::MissingCloudFacts)), which
+//!   writes the two kinds of rows an older build wrote otherwise, as a listing of changes names
+//!   neither while it does not change: a shortcut, a file skipped as shared there, is a directory
+//!   with its target, and a notebook a file;
 //! - version 35 adds the columns [`COLUMNS_OF_35`] of `items` and `request_records`, for
 //!   Google Drive: the duplicate number and the web link extension of a cloud name, and the
 //!   id a new item was asked to be made with, to a store of version 31, 33 or 34. A
@@ -145,7 +144,7 @@ pub enum OldStoreDecision {
     /// ([`migrate`]) and then used, with everything it held.
     Migrate,
     /// The file is removed and the store made empty; the folder's start then goes the way
-    /// of a store that was lost (`docs/design/mount.md` §7.4).
+    /// of a store that was lost.
     Rebuild,
 }
 

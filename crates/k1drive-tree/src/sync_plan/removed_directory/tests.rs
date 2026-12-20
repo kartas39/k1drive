@@ -8,8 +8,8 @@ fn removed_with_the_directory(number: i64) -> ItemVersions {
 use DirectoryRemovalOutcome::{IsOfFolderAlone, IsSent, WaitsFor, WaitsForListing};
 use ItemBelowRemovedDirectory::{ContentChangedInCloud, InSharedFolder, IsHeldBack, LeftByUpload, NeverShownHere, RemovedHere, ShownAtShortcut, ShownHere};
 
-/// A directory removed here with everything below it removed here too is one removal
-/// (`docs/design/sync.md` §6.4): the positive condition. An empty directory is the same.
+/// A directory removed here with everything below it removed here too is one removal:
+/// the positive condition. An empty directory is the same.
 #[test]
 fn a_removal_is_sent_when_all_cloud_has_below_the_directory_was_removed_here() {
     assert_eq!(decide_directory_removal(false, &[]), IsSent { removed_with_it: Vec::new() });

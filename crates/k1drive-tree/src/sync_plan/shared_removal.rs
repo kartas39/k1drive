@@ -1,8 +1,8 @@
 //! Whether a removal made here of an item of a shared folder is sent to its owner's drive, or
-//! waits for the person to say so (`docs/design/shared-folders.md` §3.11): the owner's item is
-//! deleted for everyone, and a program that moves a folder out removes what it copied file by
-//! file before it removes the shortcut. No time ends the wait: the answer does, or the removal
-//! of the shortcut's directory, behind which everything below waits
+//! waits for the person to say so: the owner's item is deleted for everyone, and a program that
+//! moves a folder out removes what it copied file by file before it removes the shortcut. No time
+//! ends the wait, as no time tells the two apart: one copy can take longer than any wait. The
+//! answer ends it, or the removal of the shortcut's directory, behind which everything below waits
 //! (`sync_plan/removed_directory`).
 //!
 //! **State owned:** none: the case is made of the rows and of what the steps remember.

@@ -1,4 +1,4 @@
-//! The table "its content" of `docs/design/sync.md` §6.3: a test per cell.
+//! What the plan does with an item's content, by what each side did to it: a test per case.
 
 use k1drive_reason::Reason;
 

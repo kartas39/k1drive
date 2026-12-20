@@ -2,6 +2,8 @@
 //! again. One pure function ([`make_sync_plan`]): it is given rows and a few facts as values
 //! ([`SyncPlanInput`]) and answers the steps that can run now and, for every other item it
 //! was given, why not ([`SyncPlan`]). No disk, no network, no clock and no store in it.
+//! So every case is a plain test, and each plan is made from the rows as the last steps left
+//! them; the price is a new plan every round, from rows read anew.
 //!
 //! It is laid out by what each piece decides. For one item by itself:
 //!
@@ -215,8 +217,7 @@ pub struct SyncPlanInput {
     pub listings_under_way: BTreeSet<CloudFileSystemId>,
     /// Those a full listing of which is under way, or was asked for
     /// ([`ItemReader::list_full_listings_requested`](crate::ItemReader::list_full_listings_requested)):
-    /// what is gone from one shared folder may be in another in the same drive
-    /// (`docs/design/shared-folders.md` §3.4).
+    /// what is gone from one shared folder may be in another in the same drive.
     pub full_listings_to_end: BTreeSet<CloudFileSystemId>,
     /// How the cloud tells names of one directory apart: what the plan folds every name by
     /// ([`FoldedName`](crate::FoldedName)), the store's rule.
@@ -303,8 +304,7 @@ pub struct SyncPlanInput {
     pub shared_folder_holds: BTreeMap<CloudFileSystemId, SharedFolderHold>,
     /// The items whose removal here the person said is sent to the owner of the shared folder
     /// they are in ([`ItemMemory::is_removal_confirmed`](crate::ItemMemory)). A removal in a
-    /// shared folder not named here waits for the person
-    /// (`docs/design/shared-folders.md` §3.11).
+    /// shared folder not named here waits for the person.
     pub confirmed_removals: BTreeSet<LocalItemId>,
 }
 
@@ -388,8 +388,7 @@ pub enum PlanFault {
     /// This item is to be renamed here, and none of the names tried for it is free.
     NoFreeName(LocalItemId),
     /// This item would be moved into a directory of another drive, which the cloud does not
-    /// do: the mount answers such a rename `EXDEV`, so no row should say it
-    /// (`docs/design/shared-folders.md` §3.5).
+    /// do: the mount answers such a rename `EXDEV`, so no row should say it.
     MoveAcrossDrives(LocalItemId),
 }
 
@@ -437,7 +436,7 @@ fn find_folder_visibility(input: &SyncPlanInput, items: &PlanItems<'_>, item: &I
 /// the rows say the cloud has the directory: one it removed, and one no listing told of yet,
 /// keep their binding and are nothing to send into. Nor is a directory that is left here,
 /// or one cloud has where the folder cannot show it. What is sent into a shortcut's directory
-/// goes into the shared folder shown at it (`docs/design/shared-folders.md` §3.5).
+/// goes into the shared folder shown at it.
 fn find_local_directory_binding(input: &SyncPlanInput, items: &PlanItems<'_>, item: &Item) -> LocalDirectoryBinding {
     let Some(place) = item.local.as_ref().and_then(|local| local.place.as_ref()) else { return LocalDirectoryBinding::NoLocalPlace };
     let id = place.parent_local_item_id;
@@ -571,9 +570,8 @@ fn is_listing_under_way(input: &SyncPlanInput, items: &PlanItems<'_>, item: &Ite
 }
 
 /// Whether a full listing may say that the owner of the shared folder `item` is of has it still,
-/// there or in another folder the account has (`docs/design/shared-folders.md` §3.4): one of a
-/// folder in the same drive is asked for or under way. Not one of a folder that cannot be read: it
-/// may never end.
+/// there or in another folder the account has: one of a folder in the same drive is asked for or
+/// under way. Not one of a folder that cannot be read: it may never end.
 fn may_be_in_full_listing(input: &SyncPlanInput, item: &Item) -> bool {
     let shared_folders = || input.cloud_file_systems.list_shared_folders();
     let Some(own) = shared_folders().find(|shared| shared.id == item.cloud_file_system) else { return false };

@@ -1,8 +1,7 @@
-//! What holds back what is sent of the items of a folder shared with the account
-//! (`docs/design/shared-folders.md` §3.5, §3.6, §3.9): one hold per folder, said by the
-//! daemon of the folder's rights and troubles, or by the store of its first listing. Asked of
-//! every item of that cloud file system (`Item::cloud_file_system`); the shortcut's own row is
-//! of the account's, and nothing of the folder holds it.
+//! What holds back what is sent of the items of a folder shared with the account:
+//! one hold per folder, said by the daemon of the folder's rights and troubles, or by the store of
+//! its first listing. Asked of every item of that cloud file system (`Item::cloud_file_system`);
+//! the shortcut's own row is of the account's, and nothing of the folder holds it.
 //!
 //! **State owned:** none: a value of the plan's input, and the decision of what it holds.
 //!

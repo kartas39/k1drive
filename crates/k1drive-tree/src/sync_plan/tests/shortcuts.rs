@@ -1,7 +1,6 @@
-//! A shortcut's directory and what is below it (`docs/design/shared-folders.md` §3.5, §3.6): what
-//! is sent into it goes into the shared folder it points to, what is below a held shortcut
-//! waits, a move across drives is a fault, the removal of the shortcut removes it alone, and a
-//! removal of the owner's items waits for the person's answer (§3.11).
+//! A shortcut's directory and what is below it: what is sent into it goes into the shared folder it
+//! points to, what is below a held shortcut waits, a move across drives is a fault, the removal of
+//! the shortcut removes it alone, and a removal of the owner's items waits for the person's answer.
 
 use k1drive_reason::Reason;
 
@@ -237,9 +236,8 @@ fn with_a_second_folder(mut given: SyncPlanInput, drive: &str) -> SyncPlanInput 
 }
 
 /// What one shared folder does not have any more may have been moved to another of the same owner's,
-/// which a full listing is to say (`docs/design/shared-folders.md` §3.4): its removal here waits,
-/// changed or not, removed here too or not; and what was made in the folder here is sent all the
-/// same.
+/// which a full listing is to say: its removal here waits, changed or not, removed here too or not;
+/// and what was made in the folder here is sent all the same.
 #[test]
 fn a_removal_waits_for_the_full_listing_of_another_folder_in_the_drive_and_an_upload_does_not() {
     let gone_from_both = {

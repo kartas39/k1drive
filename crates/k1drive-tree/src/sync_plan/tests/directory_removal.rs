@@ -1,8 +1,7 @@
 //! A directory that was removed here: its removal is sent on a positive condition — all the
-//! rows say the cloud has below it was shown here and removed here by the user
-//! (`docs/design/sync.md` §6.4). Otherwise the removal
-//! is of the folder alone. And a directory the folder cannot show, which is in the folder
-//! only because it holds the user's own: nothing of its place is sent.
+//! rows say the cloud has below it was shown here and removed here by the user.
+//! Otherwise the removal is of the folder alone. And a directory the folder cannot show, which is
+//! in the folder only because it holds the user's own: nothing of its place is sent.
 
 use k1drive_reason::Reason;
 

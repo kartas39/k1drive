@@ -1,6 +1,6 @@
 //! The plan converges: the rows of a store, changed at random on both sides, are planned and
 //! the steps run until no step is left, and then the two sides are equal and nothing was
-//! lost (`docs/design/sync.md` §10).
+//! lost.
 //!
 //! Every row is made by an operation of [`ItemStore`](crate::ItemStore): a change of the
 //! folder by `apply`, a change of the cloud by a listing, and what the two agree on by the
@@ -611,8 +611,8 @@ fn run(seed: u64, kind: RunKind, times: usize, changes: usize) -> Result<World, 
 
 const RUN_KINDS: [RunKind; 5] = [RunKind::Plain, RunKind::ListingOfTwoPages, RunKind::FewItemsGiven, RunKind::CallerFactsDrawn, RunKind::RequestsInFlight];
 
-/// Convergence (`docs/design/sync.md` §10). A few seeds of each kind of run; more of the one
-/// with requests in flight, whose cases are rarer.
+/// Convergence. A few seeds of each kind of run; more of the one with requests in flight, whose
+/// cases are rarer.
 #[test]
 fn changes_made_at_random_on_both_sides_converge_and_nothing_is_lost() {
     for kind in RUN_KINDS {

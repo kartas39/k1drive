@@ -2,6 +2,10 @@
 //! when a store is rebuilt ([`old_store`]): one of the version before, where the
 //! change between the two only adds or makes an index anew, is brought to this one in
 //! place, and one of any other version is rebuilt.
+//!
+//! No column says the kind of a hash: a store holds the hashes of its service's one `HashKind`, so
+//! a change of an implementation's kind is a new version of the schema, as a change of the rule
+//! names are folded by is (`folded_name`).
 
 use std::path::Path;
 
@@ -40,10 +44,9 @@ pub(crate) const COLUMNS_OF_35: [(&str, &str); 3] = [
 ];
 
 /// The columns version 36 added, each with its table, as the table is made with them and as a
-/// store of a version before is given them (`old_store`): the cloud file system a row is of
-/// (`docs/design/shared-folders.md` §3.3), the account's own (1) where nothing else is said, and
-/// that a removal in a shared folder was confirmed (§3.11), under a stamp as every fact of an
-/// unsent change.
+/// store of a version before is given them (`old_store`): the cloud file system a row is of,
+/// the account's own (1) where nothing else is said, and that a removal in a shared folder was
+/// confirmed, under a stamp as every fact of an unsent change.
 pub(crate) const COLUMNS_OF_36: [(&str, &str); 2] = [
     ("items", "cloud_file_system_id INTEGER NOT NULL DEFAULT 1"),
     ("step_memory", "is_removal_confirmed INTEGER CHECK (is_removal_confirmed IS NULL OR (is_removal_confirmed = 1 AND unsent_since IS NOT NULL))"),

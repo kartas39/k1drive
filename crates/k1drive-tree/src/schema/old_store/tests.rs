@@ -269,8 +269,7 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
 }
 
 /// A shortcut a build before 36 listed is a file row skipped as shared, which the folder does not
-/// show. The full listing the step to 36 asks for makes that row a directory with its target
-/// (`docs/design/shared-folders.md` §3.3).
+/// show. The full listing the step to 36 asks for makes that row a directory with its target.
 #[test]
 fn a_shortcut_an_older_build_skipped_as_shared_is_written_with_its_target_after_the_step_to_36() {
     use crate::item_store::tests::listed_drive::{listed_file, listed_root, listed_shortcut};

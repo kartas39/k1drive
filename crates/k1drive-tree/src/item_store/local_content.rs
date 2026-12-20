@@ -8,9 +8,9 @@
 //! plan. The operations here are for the mount's own work, which is no step: a download a
 //! read asked for, a free-up, a truncation of a file that is not on disk.
 //!
-//! **Answers for:** the rule of `docs/design/mount.md` §3.3 — a row never says content is on disk that the disk
-//! does not hold for good, and never says a copy is clean while the disk may hold the
-//! user's bytes — where two columns must change together or not at all.
+//! **Answers for:** the rule of the mount's order of disk and row — a row never says content
+//! is on disk that the disk does not hold for good, and never says a copy is clean while the disk
+//! may hold the user's bytes — where two columns must change together or not at all.
 //!
 //! **Tested without the rest:**
 // test: a_time_set_on_a_clean_copy_leaves_the_file_synced
@@ -116,8 +116,8 @@ impl ItemStore<'_> {
     /// show any more, or whose row went, is nothing and no error, as in `apply`.
     ///
     /// Called by the mount's content writes, under the tree lock, before the first byte
-    /// goes to disk (`docs/design/mount.md` §3.3: the row first): opened for writing and on
-    /// disk in one transaction (`ItemStore::write` is private to the store).
+    /// goes to disk (the row first): opened for writing and on disk in one transaction
+    /// (`ItemStore::write` is private to the store).
     pub fn apply_with_content_on_disk(&mut self, change: &LocalVersionChange) -> Result<LocalItemId, TreeError> {
         self.write(|tx| {
             match change {
@@ -143,11 +143,10 @@ impl ItemStore<'_> {
     /// raised its change count.
     ///
     /// Called by the landing of a download a read or `Files.Hydrate` asked for, on the
-    /// write-operation thread, after the file was synced, named and its directory synced
-    /// (`docs/design/mount.md` §5.4). A download the plan asked for commits through
-    /// `commit_download_content` instead, which asks every version it was planned from.
-    /// `record` is the record of the place change this commit ends, when one was written:
-    /// it goes in this transaction when the commit is written
+    /// write-operation thread, after the file was synced, named and its directory synced.
+    /// A download the plan asked for commits through `commit_download_content` instead, which asks
+    /// every version it was planned from. `record` is the record of the place change this commit
+    /// ends, when one was written: it goes in this transaction when the commit is written
     /// (`place_change_records::forget_place_change_record_when_written`, or
     /// `forget_place_change_record` for a write that has no outcome), and stands otherwise.
     pub fn commit_landed_content(&mut self, item: LocalItemId, downloaded: &ContentVersion, record: Option<PlaceChangeRecordId>) -> Result<StepCommitOutcome, TreeError> {
@@ -165,7 +164,7 @@ impl ItemStore<'_> {
     /// no writer holds it; otherwise nothing is written
     /// ([`StepCommitOutcome::RowsChanged`]). Of a copy the row already says is not on disk
     /// it is written again. Written before the file goes
-    /// (`docs/design/mount.md` §6: the row says `NotOnDisk` first, then the file goes).
+    /// (the row says `NotOnDisk` first, then the file goes).
     ///
     /// Called by free-up (`mount::item_free_up`), on the write-operation thread under the
     /// tree lock, with the content it decided on.

@@ -445,7 +445,7 @@ impl Relation {
     }
 }
 
-/// Whether `items` are rows the rules of the rows allow (`docs/design/sync.md` §2.3): on each side an
+/// Whether `items` are rows the rules of the rows allow: on each side an
 /// item's directory exists there and is a directory, and no item is above itself; the
 /// folder shows one item per name in a directory; the cloud has one item per name in a
 /// directory, the names compared as they were given: of two names that fold to one and are

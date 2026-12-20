@@ -185,7 +185,7 @@ fn the_holders_of_every_temporary_name_the_plan_tries_until_a_free_one_are_given
 }
 
 /// A hold the caller knows comes first, then a first listing that has not ended; a folder
-/// listed holds nothing (`docs/design/shared-folders.md` §3.5).
+/// listed holds nothing.
 #[test]
 fn a_shared_folder_whose_first_listing_has_not_ended_is_held_by_it_unless_it_cannot_be_read() {
     let mut store = store_with_listed_root();
