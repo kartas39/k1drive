@@ -102,7 +102,7 @@ impl Daemon {
         Ok(())
     }
 
-    /// The account a command acts on (`docs/design/desktop.md` §3): the one `--account` names, else the one
+    /// The account a command acts on: the one `--account` names, else the one
     /// `K1DRIVE_ACCOUNT` names, else the only account there is.
     pub(crate) async fn chosen(&self, option: Option<&str>) -> anyhow::Result<Chosen> {
         let accounts = self.accounts().await?;

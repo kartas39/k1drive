@@ -233,7 +233,7 @@ public:
         qulonglong bytes = 0;
         uint skippedPinned = 0;
         /// A refusal's `path` value: when set, the refusal carries it after its message,
-        /// as the daemon's does (`docs/design/desktop.md` §2.4).
+        /// as the daemon's does.
         QString refusedPath;
     };
 

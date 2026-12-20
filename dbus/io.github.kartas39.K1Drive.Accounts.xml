@@ -149,9 +149,9 @@
     <method name="SetOnBattery">
       <arg name="choice" type="s" direction="in"/>
     </method>
-    <!-- Which proxy every connection of every account goes through
-         (docs/design/accounts.md §12): "system" (what the system's settings
-         say for each host: the desktop portal, or the proxy variables of the
+    <!-- Which proxy every connection of every account goes through:
+         "system" (what the system's settings say for each host: the desktop
+         portal, or the proxy variables of the
          daemon's environment without one, each with the login it names),
          "none", or "manual" (the manual proxy kept: SetManualProxy). Taken at
          once: the next request of every account, and its notification socket.

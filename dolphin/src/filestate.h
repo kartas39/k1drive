@@ -21,17 +21,16 @@ inline constexpr char StateAttribute[] = "user.k1drive.state";
 inline constexpr char RootAttribute[] = "user.k1drive.root";
 /// "Always keep on this device": the mount answers it on every item a pin
 /// holds for -- the pinned file or folder and everything below it, but an
-/// item excepted from a folder's pin (`docs/design/pinning.md`): `1`, and
-/// `partial` on a folder with such an exception below it. The item's own
-/// answer is the whole of it: nothing above or below the item is read.
+/// item excepted from a folder's pin: `1`, and `partial` on a folder with
+/// such an exception below it. The item's own answer is the whole of it:
+/// nothing above or below the item is read.
 inline constexpr char PinAttribute[] = "user.k1drive.pin";
 /// Written by the daemon on an item with changes waiting to be uploaded
-/// (an unsent change, `docs/design/writes.md` §7): "pending", "uploading" or "blocked";
-/// removed once the upload is committed.
+/// (an unsent change): "pending", "uploading" or "blocked"; removed once the
+/// upload is committed.
 inline constexpr char SyncAttribute[] = "user.k1drive.sync";
 /// Answered by the mount on a shortcut's directory, a folder shared with the
-/// account (`docs/design/shared-folders.md` §4): "write", "read", or
-/// "unknown" until the access is read.
+/// account: "write", "read", or "unknown" until the access is read.
 inline constexpr char SharedAttribute[] = "user.k1drive.shared";
 
 /// What `user.k1drive.state` says. A folder's says what is below it, at any

@@ -87,9 +87,9 @@ pub(crate) async fn account(daemon: &Daemon, option: Option<&str>, command: Acco
     Ok(())
 }
 
-/// `account mode` (`docs/design/writes.md` §2): the chosen account's mode, or a switch. A switch to
-/// read-write opens the sign-in the daemon answers with, as `login` does — with `device_code`,
-/// a sign-in on any device — and waits until the account is read-write or says why it is not.
+/// `account mode`: the chosen account's mode, or a switch. A switch to read-write opens the sign-in
+/// the daemon answers with, as `login` does — with `device_code`, a sign-in on any device — and
+/// waits until the account is read-write or says why it is not.
 async fn account_mode(daemon: &Daemon, option: Option<&str>, mode: Option<&str>, force: bool, device_code: bool) -> anyhow::Result<()> {
     let chosen = daemon.chosen(option).await?;
     let (label, tag, prefix, service) = (chosen.account.label.clone(), chosen.tag(), chosen.prefix(), chosen.account.service);
@@ -166,10 +166,10 @@ fn read_write_sign_in_page(label: &str, url: &str, service: CloudService) -> Str
     }
 }
 
-/// `account consent` (`docs/design/account-drives.md` §4.5): asks for the chosen account's consent
-/// to reach all files, opening the sign-in the daemon answers with as `login` does — with
-/// `device_code`, a sign-in on any device — and waits until the consent is given or the account
-/// says why it is not. Where none is needed, says so and changes nothing.
+/// `account consent`: asks for the chosen account's consent to reach all files, opening the sign-in
+/// the daemon answers with as `login` does — with `device_code`, a sign-in on any device — and
+/// waits until the consent is given or the account says why it is not. Where none is needed, says
+/// so and changes nothing.
 async fn account_consent(daemon: &Daemon, option: Option<&str>, device_code: bool) -> anyhow::Result<()> {
     let chosen = daemon.chosen(option).await?;
     let (label, tag, prefix, service) = (chosen.account.label.clone(), chosen.tag(), chosen.prefix(), chosen.account.service);
@@ -220,7 +220,7 @@ fn consent_sign_in_page(to: &str, url: &str, service: CloudService) -> String {
     }
 }
 
-/// `account app-registration` (`docs/design/accounts.md` §8.1): the app registration the chosen
+/// `account app-registration`: the app registration the chosen
 /// account signs in with, or a change to `asked`, a client ID and a tenant, two empty strings
 /// for K1Drive's own. A change opens the sign-in the daemon answers with, as `login` does —
 /// with `device_code`, a sign-in on any device — and waits until the account has the new

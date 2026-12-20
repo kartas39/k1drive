@@ -63,7 +63,9 @@ async fn answered(answer: Result<(), ashpd::Error>, uri: &str, token: Option<&st
 
 /// Opens the folder at `path` in the file manager (`org.freedesktop.FileManager1.ShowFolders`),
 /// which takes `token` itself, also to bring forward a window of its own that shows the folder
-/// already; with no file manager that can, as [`open_folder`].
+/// already; with no file manager that can, as [`open_folder`]. Not the portal first: it would
+/// start the file manager through GLib, which passes no token to a program without
+/// `StartupNotify=true`, as Dolphin is.
 pub async fn show_folder(connection: &zbus::Connection, path: &str, token: Option<&str>) -> Result<(), String> {
     let uri = file_uri(path).ok_or_else(|| format!("not a full path: {path}"))?;
     let shown = connection

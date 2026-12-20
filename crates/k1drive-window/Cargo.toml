@@ -20,7 +20,7 @@ k1drive-logging = { path = "../k1drive-logging" }
 # Why a change is kept back, and its group (`NotUploadedSummary()`), read as typed values.
 k1drive-reason = { path = "../k1drive-reason" }
 k1drive-text = { path = "../k1drive-text" }
-# The tray: StatusNotifierItem on zbus and tokio, one item per account (design §5.1).
+# The tray: StatusNotifierItem on zbus and tokio, one item per account.
 ksni = "0.3"
 libc.workspace = true
 # KDE's places file, read with the place of each entry kept (PlacesEntries).

@@ -157,7 +157,7 @@ pub(super) fn absolute_str(path: &str) -> anyhow::Result<String> {
 
 /// `path` as `sync register` hands it to the daemon: absolute, and nothing looked at of the
 /// folder itself, since whether it can be the account's folder, there at all included, is
-/// the daemon's to say (`docs/design/accounts.md` §7.1). The directory the name is in is
+/// the daemon's to say. The directory the name is in is
 /// resolved when it is there, as [`absolute_str`] resolves it: a symbolic link given as the
 /// last component reaches the daemon as the link, which it refuses as a folder; resolved
 /// here, `sync register <link>` would register the link's target instead. With no such

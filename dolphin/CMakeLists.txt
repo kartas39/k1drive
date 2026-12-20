@@ -9,9 +9,8 @@ project(k1drive-dolphin VERSION 0.1.0 LANGUAGES CXX)
 # is not on this computer downloads it.
 
 set(QT_MIN_VERSION "6.8.0")
-# Debian 13's, the oldest of the releases with packages (docs/design/packaging.md). Below 6.21
-# KIO's "Move to Trash" copies the file into the home trash, which downloads it
-# (docs/limitations/K34.md).
+# Debian 13's, the oldest of the releases with packages. Below 6.21 KIO's "Move to Trash" copies the
+# file into the home trash, which downloads it (docs/limitations/K34.md).
 set(KF_MIN_VERSION "6.13.0")
 
 find_package(ECM ${KF_MIN_VERSION} REQUIRED NO_MODULE)

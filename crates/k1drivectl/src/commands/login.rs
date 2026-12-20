@@ -13,7 +13,7 @@ use crate::wait;
 /// device code).
 pub(crate) const SIGN_IN_WAIT: Duration = Duration::from_secs(6 * 60);
 
-/// `login` (`docs/design/desktop.md` §3): the chosen account's sign-in, for an account that is signed out, in the
+/// `login`: the chosen account's sign-in, for an account that is signed out, in the
 /// browser or, with `device_code`, on any device. It adds none: with no account at all it is
 /// refused, and the refusal names `account add`.
 pub(crate) async fn login(daemon: &Daemon, option: Option<&str>, device_code: bool) -> anyhow::Result<()> {

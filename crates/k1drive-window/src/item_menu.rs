@@ -1,4 +1,5 @@
-//! The context menu of an item on the Space page ([`ItemMenu`]): the item it was asked for, and
+//! The context menu of an item on the Space page ([`ItemMenu`]): the item it was asked for, which
+//! is picked and not opened, so that several can be gone through without leaving the directory, and
 //! what the service offers for it ([`MenuOffers`], from `Files.Menu`, which Dolphin's menu
 //! follows too).
 //!

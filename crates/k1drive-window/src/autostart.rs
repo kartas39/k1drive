@@ -3,8 +3,7 @@
 //! it in `/etc/xdg/autostart`, and the AppImage, which has no system file, in the user's
 //! `autostart` folder, starting the program it installed (`packaging/appimage/AppRun`). The
 //! switch is the user's entry of that name: one with `Hidden=true` turns the system's off, as the
-//! desktop's own settings do (`docs/design/packaging.md`, "The window at login"). The window
-//! writes no other entry.
+//! desktop's own settings do. The window writes no other entry.
 
 use std::path::PathBuf;
 

@@ -13,6 +13,12 @@
 //!
 //! No name carries a version: the daemon and every client of it ship together.
 //!
+//! The words the bus publishes keep OneDrive's spelling for an account of any service: they are
+//! the keys clients match, older than the second service. So `Transfers`' end reason
+//! `changed-in-onedrive`, `ActivityLog`'s `name-taken-in-onedrive`, the reason
+//! `parent-not-in-onedrive`, and `Account.QuotaState`'s words, which are Graph's, with `unlimited`
+//! beside them.
+//!
 //! Their proxies are in [`accounts`], and the rows they answer with in [`rows`]. How a transfer
 //! ended is a [`TransferOutcome`], why a download did not land a [`DownloadFailure`], what keeps a
 //! directory that cannot be removed here a [`RemovalObstacle`], and what holds a name that cannot be

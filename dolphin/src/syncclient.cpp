@@ -22,7 +22,7 @@ namespace
 {
 
 /// The path a refusal is about, when it names one among its values: the error's second
-/// argument, an `a{sv}`, under `path` (`docs/design/desktop.md` §2.4). Empty otherwise.
+/// argument, an `a{sv}`, under `path`. Empty otherwise.
 QString refusedPath(const QDBusMessage &error)
 {
     const QList<QVariant> arguments = error.arguments();

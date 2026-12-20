@@ -1,10 +1,9 @@
 //! `k1drivectl account mode` and `dev export-access-token --read-write` (a development
 //! build's, the `dev-tools` feature; a release has no `dev` command) against the daemon
-//! over a private bus (`docs/design/writes.md` §2): the mode shown; read-write, which is the
-//! user's choice for any signed-in account, starting its sign-in with `write_test_drive_ids`
-//! empty; and the read-write token, which that list alone still refuses. And `k1drivectl
-//! account consent` (`docs/design/account-drives.md` §4.5), the other wider grant: by where the
-//! account's consent stands.
+//! over a private bus: the mode shown; read-write, which is the user's choice for any signed-in
+//! account, starting its sign-in with `write_test_drive_ids` empty; and the read-write token, which
+//! that list alone still refuses. And `k1drivectl account consent`, the other wider grant: by where
+//! the account's consent stands.
 
 mod common;
 

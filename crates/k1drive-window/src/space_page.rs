@@ -174,8 +174,9 @@ impl SpacePage {
         }
     }
 
-    /// The account's folder is another one, or none: what was read of the one before is gone,
-    /// and how the page shows stays.
+    /// The account's folder is another one, or none: what was read of the one before is gone, so
+    /// that nothing picked in the folder before is freed in the new one, and how the page shows
+    /// stays.
     pub fn forget_folder(&mut self) {
         *self = Self { display: self.display, basis: self.basis, order: self.order, reads: self.reads + 1, menus: self.menus, ..Self::default() };
     }

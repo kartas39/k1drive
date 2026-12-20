@@ -110,7 +110,7 @@ pub enum AccountCall {
 }
 
 /// A refused call: the D-Bus error's name, its message, and the values a client words its
-/// own sentence from (`docs/design/desktop.md` §2.4).
+/// own sentence from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallError {
     pub name: String,

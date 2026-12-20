@@ -59,9 +59,9 @@ impl Group {
 /// has one, and as the bare key when not.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Reason {
-    /// A writer has the file open (`docs/design/writes.md` §3).
+    /// A writer has the file open.
     OpenForWriting,
-    /// The name holds one of `" * : < > ? \ |` (`docs/design/writes.md` §3).
+    /// The name holds one of `" * : < > ? \ |`.
     NameCharacters,
     /// The name starts or ends with a space.
     NameSpaces,
@@ -72,11 +72,10 @@ pub enum Reason {
     /// Larger than OneDrive takes.
     TooLarge,
     /// OneDrive is full (`507`, `quotaLimitReached`), answered to a step that sends no
-    /// content: a failed try, tried again (`docs/design/writes.md` §4.7).
+    /// content: a failed try, tried again.
     Quota,
     /// `403`: OneDrive does not allow this change. Kept as a refusal for good until the
-    /// item changes, the account signs in again or a refresh is asked for
-    /// (`docs/design/sync.md` §7.5).
+    /// item changes, the account signs in again or a refresh is asked for.
     Forbidden,
     /// `400`: `refused: <the service's message>`. Blocked.
     Refused(Option<String>),
@@ -84,8 +83,7 @@ pub enum Reason {
     Locked,
     /// OneDrive answered that the item is gone (`404`): a listing is asked for.
     NotFound,
-    /// Its size or time moved between the plan and the read: not sent
-    /// (`docs/design/writes.md` §3).
+    /// Its size or time moved between the plan and the read: not sent.
     Changed,
     /// The folder it goes into is not in OneDrive (yet, or any more).
     Parent,
@@ -98,8 +96,7 @@ pub enum Reason {
     /// upload session of this folder. Tried again later.
     SessionOpen,
     /// The item's name in OneDrive is held: by an upload session's empty file that no
-    /// listing told of, or by another item (`docs/design/writes.md` §4.4). Tried
-    /// again later.
+    /// listing told of, or by another item. Tried again later.
     NameHeld,
     /// The item changed in OneDrive each time its removal was sent: in
     /// backoff.
@@ -137,17 +134,16 @@ pub enum Reason {
     /// With no sizes it is only the key every such reason is summed under
     /// (`NotUploadedSummary()`), which no row holds.
     TooBig(Option<(u64, u64)>),
-    /// In a folder shared with the account to view only: sent if the owner gives Edit back
-    /// (`docs/design/shared-folders.md` §3.6).
+    /// In a folder shared with the account to view only: sent if the owner gives Edit back.
     SharedReadOnly,
     /// In a folder shared with the account, which a work or school account may not reach
-    /// before it allows access to all files (`docs/design/shared-folders.md` §3.10).
+    /// before it allows access to all files.
     NotGranted,
     /// The drive of the owner of a folder shared with the account is full: a failed try,
-    /// tried again (`docs/design/shared-folders.md` §3.5).
+    /// tried again.
     OwnerFull,
     /// Removed here in a folder shared with the account: the owner's item, removed in the
-    /// owner's drive once the person says so (`docs/design/shared-folders.md` §3.11).
+    /// owner's drive once the person says so.
     RemovalNotConfirmed,
     /// A string no variant spells: kept and written back as it is.
     Other(String),

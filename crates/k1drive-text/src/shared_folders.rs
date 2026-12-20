@@ -1,6 +1,6 @@
 //! What a folder shared with the account is, in words: the access and the state that
 //! `Folder.SharedFolders` sends, as the window's "Shared With You" and `k1drivectl sync state`
-//! show them (`docs/design/shared-folders.md` §4).
+//! show them.
 
 use crate::{fill, Client, CloudService, Sentence};
 

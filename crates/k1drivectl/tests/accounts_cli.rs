@@ -1,11 +1,11 @@
-//! Design test 12: `k1drivectl` with several accounts, against the daemon over a private
-//! bus — the `account` commands; an account chosen by id, label or email, with `--account` or
-//! `K1DRIVE_ACCOUNT`, and a command that needs one refused with exit status 2 when there are
-//! several and none is chosen; the path commands, routed by `Files` whichever account holds
-//! the path, and refusing `--account`; `status` and `sync status` over every account; and
-//! `account add`, which signs in and adds the account under its email. No client ID is set:
-//! the daemon's built-in one is what `status` shows and what a sign-in address carries.
-//! An account that never signs in is added through the daemon's manager.
+//! `k1drivectl` with several accounts, against the daemon over a private bus — the `account`
+//! commands; an account chosen by id, label or email, with `--account` or `K1DRIVE_ACCOUNT`, and a
+//! command that needs one refused with exit status 2 when there are several and none is chosen; the
+//! path commands, routed by `Files` whichever account holds the path, and refusing `--account`;
+//! `status` and `sync status` over every account; and `account add`, which signs in and adds the
+//! account under its email. No client ID is set: the daemon's built-in one is what `status` shows
+//! and what a sign-in address carries. An account that never signs in is added through the daemon's
+//! manager.
 
 mod common;
 

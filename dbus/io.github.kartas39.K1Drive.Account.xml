@@ -117,9 +117,9 @@
     </method>
     <!-- Begins the sign-in that asks Microsoft for the consent to reach all
          files the person can open: folders shared with them and their
-         organization's libraries (docs/design/account-drives.md §4). Answers
-         its URL, which the caller opens, as for BeginSignIn; empty where none
-         is needed: AllFilesConsent is "not-needed" or "given". Refused
+         organization's libraries. Answers its URL, which the caller opens, as
+         for BeginSignIn; empty where none is needed: AllFilesConsent is
+         "not-needed" or "given". Refused
          NotSignedIn for an account not signed in, and Failed while
          AllFilesConsent is empty (the kind of account not read yet), for an
          account being removed, when the listener cannot be bound, and for an
@@ -199,10 +199,9 @@
     <property name="Mode" type="s" access="read"/>
     <!-- signed-out | signing-in | signed-in | waiting-for-secret-service:
          the Secret Service config.toml names was not on the session bus at
-         the start, and the account waits for it (docs/design/accounts.md
-         §9.1). Meanwhile BeginSignIn, SignOut, SetMode, SetAppRegistration,
-         BeginAllFilesConsent and the token export are refused, saying
-         why. -->
+         the start, and the account waits for it. Meanwhile BeginSignIn,
+         SignOut, SetMode, SetAppRegistration, BeginAllFilesConsent and the
+         token export are refused, saying why. -->
     <property name="State" type="s" access="read"/>
     <property name="LastError" type="s" access="read"/>
     <!-- A switch to read-only that waits: the user asked for read-only

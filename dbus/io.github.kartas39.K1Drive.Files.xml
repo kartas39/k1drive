@@ -8,7 +8,7 @@
        file. A path in no account's folder is
        refused OutsideRoot (ItemState answers "not-managed"). Once routed,
        each call acts in that account's folder. A refusal about one path
-       names it among its values, as `path` (docs/design/desktop.md §2.4):
+       names it among its values, as `path`:
        OutsideRoot, NotAllowed and NotUploaded, of any method here. -->
   <interface name="io.github.kartas39.K1Drive.Files">
     <!-- Downloads one file now. A file already downloaded is left as it is. -->

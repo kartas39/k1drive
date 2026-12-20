@@ -61,7 +61,7 @@ pub fn is_forget_asked(folder: Option<&str>, is_gone: bool) -> bool {
 
 /// What `sync forget` says before its question, as the window's question before Use Another
 /// Folder: what the folder at `folder` is left as. A forgotten folder is taken again only
-/// empty (`docs/design/accounts.md` §7.1).
+/// empty.
 pub fn forget_question_text(folder: &str, service: CloudService) -> String {
     let name = service.name();
     format!(

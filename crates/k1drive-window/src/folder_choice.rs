@@ -1,6 +1,6 @@
 //! What the service's answer to a folder picked or typed for an account means in the window
 //! ([`answer`]), in the window's words. The window looks at no folder itself: whether one can
-//! be the account's is the service's to say (`docs/design/accounts.md` §7.1), and the window
+//! be the account's is the service's to say, and the window
 //! says the refusal by its name, as `k1drivectl` does.
 
 use k1drive_dbus::Refusal;

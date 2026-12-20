@@ -29,7 +29,8 @@ use crate::account_record::AccountRecord;
 use crate::folder_text;
 use crate::notifier::Notice;
 
-/// How long removals stand before the first notice of them.
+/// How long removals stand before the first notice of them, so that an `rm -r` of the folder
+/// flashes nothing. It delays the notice, never a removal.
 pub const REMOVALS_NOTICE_DELAY: Duration = Duration::from_secs(2);
 
 /// What is done with a shared folder's notice.

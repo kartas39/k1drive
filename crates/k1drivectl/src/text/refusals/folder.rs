@@ -191,7 +191,7 @@ fn shared(told: &Told<'_>, refusal: &Refusal) -> String {
         Refusal::NoAccount => "that account is gone: it was removed meanwhile. `k1drivectl \
              account list` shows the accounts there are"
             .to_owned(),
-        // `docs/design/accounts.md` §6.3: the folders of two accounts never nest. The daemon's
+        // The folders of two accounts never nest. The daemon's
         // message names the other account. "Used by another account", as the window says it.
         Refusal::Overlaps => format!(
             "{path} is used by another account: {detail}. Choose a folder outside every other \
@@ -215,7 +215,7 @@ fn shared(told: &Told<'_>, refusal: &Refusal) -> String {
             "{path} is not empty. A new sync folder has to start empty, so that nothing already \
              in it is mistaken for a {name} file: choose an empty folder, or create a new one"
         ),
-        // `docs/design/accounts.md` §6.3: the folder carries another drive than the account's.
+        // The folder carries another drive than the account's.
         Refusal::ForeignFolder => format!(
             "{path} holds the files of another account's folder, so it cannot be this \
              account's. Choose an empty folder, or create a new one. If it was this account's own \

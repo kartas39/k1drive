@@ -2,10 +2,12 @@
 //! [`RefusalValues`].
 //!
 //! A call the daemon refuses is answered with a D-Bus error: a **name**, a message, and for
-//! some refusals the values a client words its sentence from (`docs/design/desktop.md` §2.4).
+//! some refusals the values a client words its sentence from.
 //! The name says which refusal it is, and is what a client decides by; the message is for a
-//! person reading the bus, and a client shows it only whole. The names are the contract with
-//! the clients (`k1drivectl`, the window's and Dolphin's tables are keyed by them):
+//! person reading the bus, and a client shows it only whole: never cut, and never with the disk
+//! read to learn what the refusal did not say. A value is added when a client needs one. The names
+//! are the contract with the clients (`k1drivectl`, the window's and Dolphin's tables are keyed by
+//! them):
 //! [`Refusal::name`] is the one place they are written in Rust. The daemon answers through
 //! it, and `k1drivectl` reads an answer into it ([`Refusal::from_error`],
 //! [`RefusalValues::from_error`]).
@@ -19,7 +21,7 @@ use crate::error_name;
 /// What a refusal says besides its name, for a client to word its own sentence from: the
 /// error's second argument, an `a{sv}` with a key for each value there is. A refusal with
 /// none has the message alone, so that `gdbus`, which reads the message only from a body of
-/// one string, shows it (`docs/design/desktop.md` §2.4).
+/// one string, shows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, SerializeDict, DeserializeDict, Type)]
 #[zbus(signature = "a{sv}")]
 pub struct RefusalValues {

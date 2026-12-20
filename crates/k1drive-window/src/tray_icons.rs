@@ -1,6 +1,7 @@
 //! The tray: one StatusNotifierItem for every account, or one per account when the setting is
 //! on and there are several ([`layout`]), served by ksni on the tokio worker ([`TrayIcons`]). A
-//! click or a menu item comes back to the program as a [`TrayEvent`].
+//! click or a menu item comes back to the program as a [`TrayEvent`]. The window draws the icons,
+//! so they look the same on every desktop.
 
 use k1drive_dbus::overall::State;
 use k1drive_text::CloudService;
