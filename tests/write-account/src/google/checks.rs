@@ -1,8 +1,9 @@
-//! What the run checks against Google Drive itself: the table of what is assumed of Google
-//! (`docs/design/google-drive.md` §10). Writes go through k1drive's own `GoogleDrive` where it
-//! has the operation; what it has none for (a Google document, a change made by another client,
-//! a question of the feed) goes through the harness's own requests, by the proxy all the same.
-//! A `LOOK` line is a measurement to be read by hand; what was measured is in that table.
+//! What the run checks against Google Drive itself: each check is a point the daemon assumes of
+//! Google, named where the code leans on it. Writes go through k1drive's own `GoogleDrive` where it
+//! has the operation; what it has none for (a Google document, a change made by another client, a
+//! question of the feed) goes through the harness's own requests, by the proxy all the same. A
+//! `LOOK` line is a measurement to be read by hand; what was measured is said, with its date, where
+//! the code leans on it.
 
 use std::sync::Arc;
 use std::time::Instant;

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Builds K1Drive's package repository: the site the release publishes on GitHub Pages
-# (.github/workflows/release.yml, docs/design/packaging.md §6). It holds an rpm-md repository for
-# Fedora and openSUSE and an apt repository for Debian and Ubuntu, each of both architectures,
-# signed with the one secret key of the GnuPG keyring ($GNUPGHOME).
+# (.github/workflows/release.yml). It holds an rpm-md repository for Fedora and openSUSE and an apt
+# repository for Debian and Ubuntu, each of both architectures, signed with the one secret key of
+# the GnuPG keyring ($GNUPGHOME).
 #
 #     scripts/build-package-repository.sh SITE VERSION NEW [EARLIER...]
 #
@@ -15,14 +15,14 @@
 #
 #   index.html                 what the site is, with links to the install and the release
 #   latest.json                this build's release, its tag_name and html_url as GitHub names
-#                              them, which k1drived reads (docs/design/accounts.md §13)
+#                              them, which k1drived reads
 #   k1drive.asc                the public key
 #   rpm/*.rpm, rpm/repodata/   createrepo_c's metadata; repomd.xml.asc is its signature
 #   deb/pool/main/*.deb
 #   deb/dists/stable/          Release, signed as InRelease and Release.gpg, and the Packages
 #                              index of main for amd64 and arm64, under by-hash/ too
 #
-# No file to add the repository by hand: k1drived brings its own (docs/design/packaging.md §6).
+# No file to add the repository by hand: k1drived brings its own.
 #
 # GitHub Pages lets a cache keep a file for 10 minutes, so for those minutes after a deploy a client
 # may read either site's index: apt's InRelease, or the repomd.xml of dnf and zypper.

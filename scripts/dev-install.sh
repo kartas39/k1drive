@@ -2,8 +2,10 @@
 # Builds everything and installs it for the current user under ~/.local: a development
 # build, with the dev-tools feature — the token export (`k1drivectl dev
 # export-access-token`, `io.github.kartas39.K1Drive.TokenExport`) that the stress tests and the test-account
-# harness need. The released package has neither. The daemon needs `fusermount3` (fuse3); the
-# window builds against fontconfig and freetype (`fontconfig-devel`, `freetype-devel`).
+# harness need. The released package has neither. Each file it installs takes precedence over
+# the package's, so it and the packages are not used together: scripts/dev-uninstall.sh first. The
+# daemon needs `fusermount3` (fuse3); the window builds against fontconfig and freetype
+# (`fontconfig-devel`, `freetype-devel`).
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)

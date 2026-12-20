@@ -1,4 +1,4 @@
-# The scenarios of Google Drive's own cases (docs/design/google-drive.md §9.3): two items of one
+# The scenarios of Google Drive's own cases: two items of one
 # name, a Google document as a link to its page, new items made with the ids asked for, a
 # download checked by its MD5, and a change in Drive during an upload. The rest of the suite is
 # the common code, and runs over the fake OneDrive. Sourced by guest.sh; each scenario has a

@@ -15,7 +15,7 @@
 # the pull requests ran them (tests.yml). Run by hand (workflow_dispatch) it is
 # a dry run: the packages, the AppImages and the repository, signed with a key
 # made for the run, are kept as the run's artifacts, and nothing is released or
-# deployed. docs/releasing.md, docs/design/packaging.md.
+# deployed. docs/releasing.md.
 name: Release
 
 on:
@@ -104,8 +104,10 @@ jobs:
 
       # The packages' repository configuration points at packaging/repository/address, and
       # GitHub Pages serves the site where the Pages API's html_url says: at the site's custom
-      # domain, or at https://<owner>.github.io/<repository> without one. Three cases, before
-      # anything is built (docs/design/packaging.md §6):
+      # domain, or at https://<owner>.github.io/<repository> without one. The address is K1Drive's
+      # own domain, so a rename of the repository does not move the site, and a move of the files
+      # to another host is one DNS record: the address the packages bring stays as it is. Three
+      # cases, before anything is built:
       #   - the two are the same: the run goes on;
       #   - they differ: a release stops here, since its site would be where no package looks; a
       #     dry run deploys nothing, and says it as a warning;
@@ -296,8 +298,8 @@ jobs:
           path: target/rpm/RPMS/${{ matrix.platform.arch }}/*.rpm
           if-no-files-found: error
 
-  # The AppImage of each architecture (docs/design/packaging.md §7), from the
-  # programs and plugins built above, as the RPMs are: no compiler runs here.
+  # The AppImage of each architecture, from the programs and plugins built
+  # above, as the RPMs are: no compiler runs here.
   # appimagetool and the runtime are pinned in scripts/build-appimage.sh, which
   # checks them by SHA-256.
   build-appimage:
@@ -377,18 +379,18 @@ jobs:
           chmod +x target/appimage/K1Drive-${{ matrix.platform.arch }}.AppImage
           sh scripts/check-appimage.sh target/appimage/K1Drive-${{ matrix.platform.arch }}.AppImage
 
-  # The package repository, the site GitHub Pages serves (docs/design/packaging.md
-  # §6): this run's packages, with its RPMs signed here, and those of the two
-  # releases before it, from their release pages, all in one rpm-md repository
-  # and one apt repository with signed metadata, and latest.json, which names
-  # this run's release for k1drived's check for a new version
-  # (scripts/build-package-repository.sh). A release signs with the release key,
-  # which only a tag's run can read: it is a secret of the package-signing
-  # environment, which admits tags v* alone. It must be the key the packages
-  # bring, packaging/repository/k1drive.asc. A dry run takes no environment, and
-  # signs with a key made for the run. The site is kept as the Pages artifact:
-  # the install checks install from it, the upgrade check upgrades from the
-  # release before in it, publish takes the release's packages from it, and
+  # The package repository, the site GitHub Pages serves: this run's packages,
+  # with its RPMs signed here, and those of the two releases before it, from
+  # their release pages, all in one rpm-md repository and one apt repository
+  # with signed metadata, and latest.json, which names this run's release for
+  # k1drived's check for a new version (scripts/build-package-repository.sh). A
+  # release signs with the release key, which only a tag's run can read: it is a
+  # secret of the package-signing environment, which admits tags v* alone. It
+  # must be the key the packages bring, packaging/repository/k1drive.asc. A dry
+  # run takes no environment, and signs with a key made for the run. The site is
+  # kept as the Pages artifact: the install checks install from it, the upgrade
+  # check upgrades from the release before in it, publish takes the release's
+  # packages from it, and
   # deploy publishes it.
   repository:
     needs: [version, build-rpm]
@@ -420,8 +422,10 @@ jobs:
           merge-multiple: true
 
       # The two newest published releases besides this one, from 0.3.0 on: the
-      # releases before it had RPMs for Fedora alone. Their RPMs are signed
-      # already, and are taken as their release pages have them.
+      # releases before it had RPMs for Fedora alone. Three releases are about
+      # 260 MB of the 1 GB a Pages site may hold, and a version or two to go
+      # back to. Their RPMs are signed already, and are taken as their release
+      # pages have them.
       - name: Fetch the two releases before it
         run: |
           first=0.3.0
@@ -527,10 +531,9 @@ jobs:
   # each package manager: never skipped, and failed when the site holds no
   # release before. From KOneDrive, the packages are
   # installed as the release notes say, and the user's settings, folder and
-  # sign-in move to K1Drive's names (scripts/check-packages.sh,
-  # docs/design/packaging.md §4 and §8). In a container whose first process is
-  # systemd, which a job's own container cannot be: the runner's podman starts
-  # it.
+  # sign-in move to K1Drive's names (scripts/check-packages.sh). In a
+  # container whose first process is systemd, which a job's own container
+  # cannot be: the runner's podman starts it.
   upgrade:
     name: upgrade ${{ matrix.release.name }}
     needs: [version, repository]

@@ -8,11 +8,10 @@
 #                                                      # must be the version in Cargo.toml, and
 #                                                      # not X.Y.99
 #
-# One build of each serves every Debian and Ubuntu release, and the RPMs too
-# (docs/design/packaging.md, "One build for every distribution"): the programs are built on Debian
-# 12, the oldest glibc of them, and the plugins on Debian 13, the oldest Qt and KDE Frameworks. The
-# packages are for the architecture they are built on, dpkg's (amd64, arm64): the release builds
-# each on both.
+# One build of each serves every Debian and Ubuntu release, and the RPMs too: the programs are built
+# on Debian 12, the oldest glibc of them, and the plugins on Debian 13, the oldest Qt and KDE
+# Frameworks. The packages are for the architecture they are built on, dpkg's (amd64, arm64): the
+# release builds each on both.
 # The packages land in target/deb/, and what they hold of the build in target/deb/prebuilt/: bin/
 # (the programs) and plugins/ (under Qt's plugin directory), from which
 # `scripts/build-rpm.sh --prebuilt target/deb/prebuilt` makes the RPMs.
@@ -159,7 +158,7 @@ built=
 for package in $packages; do
     staging="$work/$package"
     # The license, as Debian's copyright file, is the one document a package carries: the
-    # documentation is the repository's, on GitHub (docs/design/packaging.md).
+    # documentation is the repository's, on GitHub.
     install -Dm 0644 "$tree/LICENSE" "$staging/usr/share/doc/$package/copyright"
 
     # The libraries the package's programs or plugins link, as dpkg-shlibdeps names their
@@ -173,7 +172,7 @@ for package in $packages; do
     [ -n "$shlibs" ] || { echo "dpkg-shlibdeps found no library for $package" >&2; exit 1; }
 
     # Every file under /etc is a conffile: a person's change to it survives an upgrade, and the
-    # purge removes it (docs/design/packaging.md §6).
+    # purge removes it.
     if [ -d "$staging/etc" ]; then
         (cd "$staging" && find etc -type f | sort | sed 's|^|/|') >"$staging/DEBIAN/conffiles"
     fi

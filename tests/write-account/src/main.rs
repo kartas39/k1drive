@@ -1,7 +1,7 @@
-//! The guarded harness for the write phase's test account (`docs/design/writes.md` §8.1). It checks,
-//! against OneDrive itself, what the uploads assume of the service and the wiremock suites can
-//! only take as given. It writes to the drive it is pointed at, so it refuses to start unless
-//! every guard holds, and never sends a request its guard has not admitted:
+//! The guarded harness for the write phase's test account. It checks, against OneDrive itself, what
+//! the uploads assume of the service and the wiremock suites can only take as given. It writes to
+//! the drive it is pointed at, so it refuses to start unless every guard holds, and never sends a
+//! request its guard has not admitted:
 //!
 //! 1. `--graph-test-drive` is the drive both tokens reach (`GET /me/drive`) and is listed in
 //!    `write_test_drive_ids` in the daemon's `config.toml` ([`harness`]);

@@ -1,5 +1,6 @@
-// Measures what KIO does to files in a folder Dolphin shows (docs/design/desktop.md §8,
-// limitation K1). Every finding is one line: RESULT <name>: <observed>.
+// Measures what KIO does to files in a folder Dolphin shows: how it names a cached thumbnail,
+// and what it reads of a file (limitation K1). Every finding is one line:
+// RESULT <name>: <observed>.
 // Run through tests/kio/run.sh, never directly: it writes into $HOME and
 // $XDG_CACHE_HOME.
 

@@ -1,8 +1,8 @@
 //! One run against Google Drive's test account (`docs/developing.md`, "Google Drive's test
 //! account"): its own sign-in, the guards that must hold before anything is written (1 and 2), the
-//! checks of what is assumed of Google (`docs/design/google-drive.md` §10), and the cleanup. Every request goes through the [`proxy`], decided
-//! by the [`GoogleGuard`]; the run's writes go through k1drive's own `GoogleDrive` where it has
-//! the operation, so the requests are the ones the steps towards Google send.
+//! checks of what is assumed of Google, and the cleanup. Every request goes through the [`proxy`],
+//! decided by the [`GoogleGuard`]; the run's writes go through k1drive's own `GoogleDrive` where it
+//! has the operation, so the requests are the ones the steps towards Google send.
 
 mod checks;
 mod guard;

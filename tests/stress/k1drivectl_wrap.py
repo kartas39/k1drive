@@ -1,6 +1,6 @@
 """A thin wrapper around the ``k1drivectl`` binary: run a subcommand for one account, and
 parse the plain-text tables it prints (there is no ``--json``; this tool speaks the same text a
-person reading ``k1drivectl --help`` would see, per ``docs/design/desktop.md`` §3). The exact
+person reading ``k1drivectl --help`` would see). The exact
 strings parsed here are read out of ``crates/k1drivectl/src/text/`` and
 ``crates/k1drived/src/upload_queue/mod.rs`` (the ``QueueState`` enum: ``ready``, ``running``,
 ``retry``, ``waiting``, ``blocked``, ``paused``), so a wording change there should update this

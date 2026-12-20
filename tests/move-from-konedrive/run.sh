@@ -1,7 +1,7 @@
 #!/bin/bash
-# The tests of the move from KOneDrive, packaging/move-from-konedrive/move-from-konedrive
-# (docs/design/packaging.md §8): a test for each case of each of its steps, each on a home of its
-# own, with the script run by sh as its unit runs it.
+# The tests of the move from KOneDrive, packaging/move-from-konedrive/move-from-konedrive: a test
+# for each case of each of its steps, each on a home of its own, with the script run by sh as its
+# unit runs it.
 #
 #     tests/move-from-konedrive/run.sh
 #

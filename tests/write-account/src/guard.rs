@@ -1,7 +1,7 @@
-//! What every request must pass before the proxy forwards it to OneDrive (`docs/design/writes.md` §8.1,
-//! guards 3 and 4). The guard knows three things: which phase the run is in, which items lie
-//! inside the run's own folder, and how much of the run's budget is used. A request it refuses
-//! never leaves this machine, and after the first refusal it admits nothing but the cleanup.
+//! What every request must pass before the proxy forwards it to OneDrive (`docs/developing.md`,
+//! guards 3 and 4). The guard knows three things: which phase the run is in, which items lie inside
+//! the run's own folder, and how much of the run's budget is used. A request it refuses never
+//! leaves this machine, and after the first refusal it admits nothing but the cleanup.
 //!
 //! Reads (`GET`) are admitted anywhere: the preflight lists the drive to count its items, and a
 //! read changes nothing. Every other request must name, by id, an item inside the run folder, or

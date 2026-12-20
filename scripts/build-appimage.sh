@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the AppImage of this machine's architecture (uname -m: x86_64 or aarch64) from a build's
-# programs and plugins, as yourself: no root, no compiler (docs/design/packaging.md §7).
+# programs and plugins, as yourself: no root, no compiler.
 #
 #     scripts/build-appimage.sh PREBUILT
 #

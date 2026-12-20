@@ -1,5 +1,5 @@
 //! What the run checks against OneDrive itself: the service's behaviour that the uploads
-//! assume (`docs/design/writes.md` §9) and the wiremock suites can only take as given. Every write goes through
+//! assume and the wiremock suites can only take as given. Every write goes through
 //! k1drive's own `DriveClient`, so the requests are the ones the steps towards OneDrive send.
 
 use std::collections::{HashMap, HashSet};
@@ -229,7 +229,7 @@ impl Run {
         Ok(renamed)
     }
 
-    /// `docs/design/writes.md` §4.1: a new empty file is a `PUT` with `conflictBehavior=fail` in its URL, because a
+    /// A new empty file is a `PUT` with `conflictBehavior=fail` in its URL, because a
     /// `PUT`'s default is to replace.
     async fn empty_file_name_taken(&mut self) -> Outcome {
         let first = step!("the first PUT", self.put("empty.txt", Vec::new(), T0).await);
@@ -246,7 +246,7 @@ impl Run {
         }
     }
 
-    /// `docs/design/writes.md` §9, assumed: `If-Match` is honoured on the `PUT` that empties a file.
+    /// Assumed: `If-Match` is honoured on the `PUT` that empties a file.
     async fn empty_file_if_match(&mut self) -> Outcome {
         let item = step!("the new file", self.put("if-match.txt", Vec::new(), T0).await);
         let old = item.e_tag.clone().unwrap_or_default();
@@ -271,7 +271,7 @@ impl Run {
         }
     }
 
-    /// `docs/design/writes.md` §4.3: a file up to 10 MiB goes in a session of one fragment, carrying its time.
+    /// A file up to 10 MiB goes in a session of one fragment, carrying its time.
     async fn small_file(&mut self) -> Outcome {
         let content = self.content(100 * 1024);
         let hash = quickxor(&content);
@@ -300,7 +300,7 @@ impl Run {
         }
     }
 
-    /// `docs/design/writes.md` §9, assumed: a rename or move onto a name that is taken is refused 409.
+    /// Assumed: a rename or move onto a name that is taken is refused 409.
     async fn rename_to_taken_name(&mut self) -> Outcome {
         let a = step!("a.txt", self.put("a.txt", b"a".to_vec(), T0).await);
         step!("b.txt", self.put("b.txt", b"b".to_vec(), T0).await);
@@ -311,7 +311,7 @@ impl Run {
         }
     }
 
-    /// `docs/design/writes.md` §9, assumed: OneDrive treats names without regard to case.
+    /// Assumed: OneDrive treats names without regard to case.
     async fn case_collisions(&mut self) -> Outcome {
         let one = step!("Case.txt", self.put("Case.txt", b"one".to_vec(), T0).await);
         match self.put("case.txt", b"two".to_vec(), T0).await {
@@ -336,7 +336,7 @@ impl Run {
         }
     }
 
-    /// `docs/design/writes.md` §4.3: above 10 MiB a session in 10 MiB fragments; after an interruption the session's
+    /// Above 10 MiB a session in 10 MiB fragments; after an interruption the session's
     /// status says where to go on from.
     async fn large_file(&mut self) -> Outcome {
         let total = 3 * FRAGMENT_SIZE;
@@ -379,7 +379,7 @@ impl Run {
         ))
     }
 
-    /// `docs/design/writes.md` §4.3, measured on 2026-10-14: an edit made in OneDrive before the last fragment of a
+    /// Measured on 2026-10-14: an edit made in OneDrive before the last fragment of a
     /// session of an existing item ends the session, and the edit stays. The upload reads
     /// nothing before its last fragment and relies on this.
     async fn edit_during_a_session(&mut self) -> Outcome {
@@ -468,7 +468,7 @@ impl Run {
         }
     }
 
-    /// `docs/design/writes.md` §9: a delete goes to the recycle bin.
+    /// A delete goes to the recycle bin.
     async fn recycle_bin(&mut self) -> Outcome {
         let name = format!("recycled-{}.txt", self.run_id);
         let content = b"sent to the recycle bin".to_vec();
@@ -511,7 +511,7 @@ impl Run {
         }
     }
 
-    /// `docs/design/writes.md` §9, assumed: the delta feed returns the run's own changes, each with the eTag its write
+    /// Assumed: the delta feed returns the run's own changes, each with the eTag its write
     /// was answered with, so the listing brings no change of OneDrive's (echo).
     async fn delta_echo(&mut self) -> Outcome {
         const ATTEMPTS: u32 = 6;

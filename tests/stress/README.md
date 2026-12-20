@@ -9,9 +9,10 @@ stuck, that every file kept on this device is on disk whole, and that every file
 matches the disk: the same paths, sizes and hashes — OneDrive's
 [QuickXorHash](../../crates/k1drive-onedrive/src/quickxor.rs), Google Drive's MD5 — read from
 the cloud itself with GET requests only. A Google Doc, Sheet or Slide is compared as the web link
-the folder shows for it (`docs/design/google-drive.md` §5). A file that is not on disk is never
-opened by the check, which would download it: its size alone is compared. Each scenario's function
-says what it does.
+the folder shows for it
+([web_link.rs](../../crates/k1drive-google-drive/src/cloud_drive/web_link.rs)). A file that is
+not on disk is never opened by the check, which would download it: its size alone is compared.
+Each scenario's function says what it does.
 
 **Run it only against a separate test account, never your own.** It deletes real files and
 folders, and every deletion reaches the cloud at once. It refuses to start unless the account's

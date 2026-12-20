@@ -28,7 +28,7 @@
 # (packaging/repository/address). For the check it is pointed at SITE, served over HTTP on this
 # machine, and put back as it came before the packages are removed. A release's packages are
 # checked with the key they bring; a dry run's site is signed with a key of its own, which then
-# takes the place of the packages' (docs/design/packaging.md §6).
+# takes the place of the packages'.
 #
 # The install, in a container as it comes:
 #
@@ -54,8 +54,7 @@
 #      login.
 #
 # The upgrade, in a container whose first process is systemd (`--boot`), as on a machine where
-# the user's daemon runs as the packages are upgraded. From KOneDrive (docs/design/packaging.md
-# §8):
+# the user's daemon runs as the packages are upgraded. From KOneDrive:
 #
 #   1. the site is served over HTTP;
 #   2. KOneDrive, from its packages, with its repository added under its names as its user guide
@@ -404,7 +403,7 @@ wait_active() {
     exit 1
 }
 
-# The daemon's lines in the journal (docs/design/README.md, "The log"): each line starts with its
+# The daemon's lines in the journal (crates/k1drive-logging): each line starts with its
 # priority, `<N>`, which journald reads and takes off. logged_at waits until the user's
 # k1drived.service has an entry at priority $1 whose message is $2; at_priorities until its
 # entries are at more than one priority. Each stops the check when that never comes.

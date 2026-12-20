@@ -17,7 +17,7 @@ use crate::harness::{Options, GRAPH};
 /// 1 GiB in use and fewer than 1000 items, unless --large-test-drive says it is a test account
 /// that holds more; every write stays in the run's own folder under /k1drive-write-test/,
 /// which the run makes and puts into the recycle bin at the end; at most 64 MiB per file,
-/// 200 MiB and 500 requests per run. See docs/design/writes.md §8.1.
+/// 200 MiB and 500 requests per run.
 ///
 /// With --service google-drive it checks Google Drive's test account in the same way: the drive
 /// is --google-test-drive, the id of its My Drive root; every write stays in the run's own folder

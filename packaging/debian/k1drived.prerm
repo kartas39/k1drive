@@ -1,7 +1,7 @@
 #!/bin/sh
-# k1drived's prerm (scripts/build-deb.sh, which puts packaging/systemd/user-managers.sh in place
-# of the line below; docs/design/packaging.md §4). On removal, not on an upgrade: the daemon of
-# every running user manager stops, and nothing starts it at login any more.
+# k1drived's prerm (scripts/build-deb.sh, which puts packaging/systemd/user-managers.sh in place of
+# the line below). On removal, not on an upgrade: the daemon of every running user manager stops,
+# and nothing starts it at login any more.
 set -e
 
 #@USER_MANAGERS@

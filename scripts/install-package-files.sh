@@ -4,10 +4,10 @@
 #
 #     scripts/install-package-files.sh DESTDIR FORMAT
 #
-#   - the move from KOneDrive (docs/design/packaging.md §8): its script
+#   - the move from KOneDrive: its script
 #     /usr/lib/k1drive/move-from-konedrive, its unit k1drive-move-from-konedrive.service, and the
 #     drop-ins move-from-konedrive.conf of k1drived.service and k1drived-login.service;
-#   - the package repository's configuration (docs/design/packaging.md §6), at the address in
+#   - the package repository's configuration, at the address in
 #     packaging/repository/address and with the key packaging/repository/k1drive.asc:
 #       rpm: /etc/yum.repos.d/k1drive.repo (dnf), /etc/zypp/repos.d/k1drive.repo (zypper) and the
 #            key, /usr/share/k1drive/k1drive.asc;

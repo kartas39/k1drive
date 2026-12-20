@@ -7,7 +7,19 @@
 #   - `--with prebuilt` (build-rpm.sh --prebuilt): from the programs and plugins built once for
 #     every distribution on Debian (scripts/build-deb.sh). The release's RPMs are made so, and are
 #     the same for Fedora and openSUSE.
-# What goes where, and why: docs/design/packaging.md.
+# What goes where, and why:
+#   - k1drived needs no desktop: a server, a machine reached over SSH, or one where another program
+#     drives the daemon over D-Bus installs it alone. Where no Secret Service runs, the daemon's
+#     secrets go to files before the first sign-in.
+#   - k1drive needs nothing of KDE or Qt. k1drive-kde links KIO and Qt, so a desktop without
+#     Dolphin installs k1drive alone; its plugins open no window, so they need the daemon, not the
+#     window.
+#   - A desktop names k1drive, which brings k1drived; nothing installs the window by itself.
+#   - Nothing runs as root: the daemon is a user service, and fusermount3 is the only privileged
+#     program involved.
+#   - The programs are built once for every distribution, on Debian 12, which has the oldest glibc
+#     (2.36); the plugins on Debian 13, which has the oldest Qt (6.8): Qt loads a plugin built with
+#     an older Qt 6 and refuses one built with a newer one.
 
 # Installed with a glob over the output directory (docs/developing.md, "Building
 # the RPM packages"): debuginfo and debugsource packages would match that glob
@@ -86,10 +98,9 @@ BuildRequires:  desktop-file-utils
 BuildRequires:  systemd-rpm-macros
 
 # Every Requires: below that is not one of ours names a library or a package that Fedora and
-# openSUSE both have, since the release's RPMs serve both (docs/design/packaging.md).
+# openSUSE both have, since the release's RPMs serve both.
 # The window is a client of the daemon's own build: the D-Bus interfaces carry
-# no version (docs/design/desktop.md §2). Nothing of KDE or Qt: that is all
-# k1drive-kde's.
+# no version. Nothing of KDE or Qt: that is all k1drive-kde's.
 Requires:       k1drived%{?_isa} = %{version}-%{release}
 # The window picks the folder through the desktop portal's file chooser, and a
 # backend of it draws the dialog. Where the desktop has its own (Plasma's -kde,
@@ -100,7 +111,7 @@ Requires:       xdg-desktop-portal
 Requires:       (xdg-desktop-portal-gtk or xdg-desktop-portal-kde or xdg-desktop-portal-kde6 or xdg-desktop-portal-gnome)
 Suggests:       xdg-desktop-portal-gtk
 # What the window loads with dlopen, which no library dependency names: it
-# stops at its start without them (docs/design/packaging.md).
+# stops at its start without them.
 Requires:       libxkbcommon.so.0()(64bit)
 Requires:       libxkbcommon-x11.so.0()(64bit)
 Requires:       libwayland-client.so.0()(64bit)
@@ -112,7 +123,7 @@ Requires:       libXi.so.6()(64bit)
 Recommends:     libEGL.so.1()(64bit)
 # The icon's directories.
 Requires:       hicolor-icon-theme
-# KOneDrive's window, which this package replaces (docs/design/packaging.md §8).
+# KOneDrive's window, which this package replaces.
 Obsoletes:      konedrive < 0.4.0
 
 %description
@@ -137,7 +148,7 @@ Requires:       ca-certificates
 Requires:       (dbus or dbus-service)
 # The scripts that start the daemon in each user manager.
 Requires:       /usr/bin/systemctl
-# What the move from KOneDrive runs (docs/design/packaging.md §8), which goes with it: the
+# What the move from KOneDrive runs, which goes with it: the
 # wallet's secret-tool and busctl, the folders' marks, and the old programs ended.
 Requires:       /usr/bin/secret-tool
 Requires:       /usr/bin/busctl
@@ -145,8 +156,7 @@ Requires:       /usr/bin/getfattr
 Requires:       /usr/bin/setfattr
 Requires:       /usr/bin/xargs
 Requires:       /usr/bin/pkill
-# KOneDrive's daemon, which this package replaces; and 0.3.1's konedrive, which held it
-# (docs/design/packaging.md §8).
+# KOneDrive's daemon, which this package replaces; and 0.3.1's konedrive, which held it.
 Obsoletes:      konedrived < 0.4.0
 Obsoletes:      konedrive < 0.3.99
 
@@ -162,7 +172,7 @@ Plasma are k1drive-kde.
 %package        kde
 Summary:        K1Drive for KDE Plasma: the Dolphin plugins
 # The plugins speak the D-Bus interfaces of the daemon's own build, which
-# carry no version (docs/design/desktop.md §2). They open no window.
+# carry no version. They open no window.
 Requires:       k1drived%{?_isa} = %{version}-%{release}
 Requires:       dolphin
 # The emblems are SVG: Qt's SVG library, whose package holds its icon engine
@@ -170,7 +180,7 @@ Requires:       dolphin
 Requires:       libQt6Svg.so.6()(64bit)
 # Installed with the daemon where Dolphin is, from a repository.
 Supplements:    (k1drived and dolphin)
-# KOneDrive's plugins, which this package replaces (docs/design/packaging.md §8).
+# KOneDrive's plugins, which this package replaces.
 Obsoletes:      konedrive-kde < 0.4.0
 
 %description    kde
@@ -261,7 +271,8 @@ if ! grep -aq io.github.kartas39.K1Drive.TokenExport %{buildroot}%{_bindir}/k1dr
 fi
 %endif
 
-# The units' scripts are the package's that holds them (docs/design/packaging.md §4). The work in
+# The units' scripts are the package's that holds them, written by hand for both formats: the RPM's
+# macros enable no unit for every user, and Debian 12's debhelper starts no user unit. The work in
 # each running user manager is packaging/systemd/user-managers.sh, which scripts/build-rpm.sh puts
 # in place of each line #@USER_MANAGERS@, as scripts/build-deb.sh does in the .deb's scripts.
 %post -n k1drived
@@ -285,7 +296,7 @@ fi
 start_in_user_managers
 
 # The license is the one document a package carries: the documentation is the
-# repository's, on GitHub (docs/design/packaging.md).
+# repository's, on GitHub.
 %files
 %license LICENSE
 %{_bindir}/k1drive
@@ -312,7 +323,9 @@ start_in_user_managers
 %dir %{_userunitdir}/k1drived-login.service.d
 %{_userunitdir}/k1drived-login.service.d/move-from-konedrive.conf
 # The package repository: dnf's and zypper's files on Fedora and openSUSE alike, each package
-# manager reading its own directory, which the package owns where nothing else does.
+# manager reading its own directory, which the package owns where nothing else does. A person's
+# change survives an upgrade (enabled=0 stays, and a changed file of ours arrives beside it as
+# .rpmnew), so a later change of address reaches everyone who did not touch the file.
 %dir %{_sysconfdir}/yum.repos.d
 %config(noreplace) %{_sysconfdir}/yum.repos.d/k1drive.repo
 %dir %{_sysconfdir}/zypp

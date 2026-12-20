@@ -1,16 +1,15 @@
-# The scenarios of folders shared with the account and added to its files
-# (docs/design/shared-folders.md): the shortcut shown as a directory with the shared folder's
-# items, which sync both ways in the owner's drive, pinned and freed up like any other; every
-# change made in one that can be edited, offline and through a killed upload too; a folder
-# shared to view only, which takes no change while its shortcut is renamed; what the owner
-# changes, beside a change made here; a change that waits while its folder is view only, not
-# reachable or its owner's drive full; what is removed in one, which waits for the person's answer
-# or for the folder itself to go, as it does when it is moved out; a shortcut, and a folder that
-# holds one, moved within the account's files alone; a shortcut that comes to a folder inside
-# another's, a folder the owner moves from one shared folder into another, and a shortcut that
-# comes to the name of a directory made here; and a shortcut removed here
-# or on the web, which removes the shortcut and nothing that is shared, and one into a SharePoint
-# library, which is not synced.
+# The scenarios of folders shared with the account and added to its files: the shortcut shown as
+# a directory with the shared folder's items, which sync both ways in the owner's drive, pinned and
+# freed up like any other; every change made in one that can be edited, offline and through a
+# killed upload too; a folder shared to view only, which takes no change while its shortcut is
+# renamed; what the owner changes, beside a change made here; a change that waits while its folder
+# is view only, not reachable or its owner's drive full; what is removed in one, which waits for the
+# person's answer or for the folder itself to go, as it does when it is moved out; a shortcut, and
+# a folder that holds one, moved within the account's files alone; a shortcut that comes to a
+# folder inside another's, a folder the owner moves from one shared folder into another, and a
+# shortcut that comes to the name of a directory made here; and a shortcut removed here or on the
+# web, which removes the shortcut and nothing that is shared, and one into a SharePoint library,
+# which is not synced.
 # Sourced by guest.sh; each scenario has a folder of its own (scenario_folder.sh).
 #
 # No id a scenario gives what it seeds is `N<n>`: the fake gives those to what is made in it.

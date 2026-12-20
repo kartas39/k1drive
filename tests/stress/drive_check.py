@@ -3,9 +3,9 @@ requests only (``cloud_get.send``): each file's size and ``md5Checksum``, and ea
 the names the account's folder shows them. ``cloud_check`` compares it with the disk.
 
 A web link — an item that is no folder and has no ``md5Checksum``: a Doc, a Sheet, a Slide, a
-shortcut — is shown as a small HTML file (``docs/design/google-drive.md`` §5): its name gets the
-extension of its kind (``web_link::extension_of``), and its bytes are a redirect to its
-``webViewLink`` (``web_link::bytes_of``), so its size and MD5 are those of the bytes made here.
+shortcut — is shown as a small HTML file: its name gets the extension of its kind
+(``web_link::extension_of``), and its bytes are a redirect to its ``webViewLink``
+(``web_link::bytes_of``), so its size and MD5 are those of the bytes made here.
 Two items of one name in one folder are said as a problem: the daemon shows the second under
 another name (§6), and in a run folder they are an upload made twice.
 """

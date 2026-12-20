@@ -1,9 +1,8 @@
 #!/bin/sh
 # k1drived's postinst (scripts/build-deb.sh, which puts packaging/systemd/user-managers.sh in place
-# of the line below; docs/design/packaging.md §4). The first install, the move from KOneDrive's
-# packages included, enables the start at login for every user. Then, at every configure, in each
-# running user manager: a daemon that runs goes on with the new program, and where the user has an
-# account the daemon starts.
+# of the line below). The first install, the move from KOneDrive's packages included, enables the
+# start at login for every user. Then, at every configure, in each running user manager: a daemon
+# that runs goes on with the new program, and where the user has an account the daemon starts.
 set -e
 
 #@USER_MANAGERS@

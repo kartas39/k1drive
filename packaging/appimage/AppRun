@@ -1,6 +1,6 @@
 #!/bin/bash
-# The AppImage's entry point: installs K1Drive for this user under ~/.local, and starts the
-# window (docs/design/packaging.md §7). The programs know nothing of the AppImage.
+# The AppImage's entry point: installs K1Drive for this user under ~/.local, and starts the window.
+# The programs know nothing of the AppImage.
 #
 #     K1Drive-x86_64.AppImage [--background]   # installs or upgrades it, then starts the window
 #     K1Drive-x86_64.AppImage --uninstall      # removes it; settings, data and folders stay

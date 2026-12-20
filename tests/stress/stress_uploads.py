@@ -633,7 +633,7 @@ def scenario_edit_while_queued(ctx: RunContext, problems: list, extra: dict) -> 
 
 def journal_pattern(label: str) -> str:
     """The `journalctl --grep` pattern of the daemon's lines of the account labelled `label`: the
-    label in brackets (`docs/design/README.md`, "The log"), every sign of a pattern escaped. The
+    label in brackets (`k1drive-logging`), every sign of a pattern escaped. The
     lines of the daemon's other accounts, the user's real ones among them, never match."""
     return r"\[" + re.escape(label) + r"\]"
 
@@ -738,7 +738,7 @@ def scenario_pin_many(ctx: RunContext, problems: list, extra: dict) -> None:
 
 
 # A read of a file not on disk past `[transfers] download_after` (1 MiB by default) starts its
-# whole download in the background (`docs/design/mount.md` §5.2).
+# whole download in the background.
 PARTLY_READ_BYTES = 2 * 1024 * 1024
 
 DOWNLOAD_ROLES = ["unpin", "delete", "free", "read"]

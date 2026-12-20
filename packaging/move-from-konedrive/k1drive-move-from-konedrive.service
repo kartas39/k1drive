@@ -1,7 +1,6 @@
 # Moves what KOneDrive left for the user to K1Drive's names, before K1Drive's daemon starts, which
 # requires it (k1drived.service.d/move-from-konedrive.conf): once in each life of the user's
-# service manager, and a run that failed again at the daemon's next start
-# (docs/design/packaging.md §8).
+# service manager, and a run that failed again at the daemon's next start.
 [Unit]
 Description=Move KOneDrive's settings, folders and sign-ins to K1Drive
 # Only while there is something to move: KOneDrive's configuration, its window's settings or its

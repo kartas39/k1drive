@@ -1,7 +1,7 @@
 # The k1drived package's work in each running user manager, which its RPM's and its .deb's scripts
 # share: scripts/build-rpm.sh and scripts/build-deb.sh put this file in place of their line
-# "#@USER_MANAGERS@" (docs/design/packaging.md §4). A command that fails in one user manager stops
-# nothing: that user's next login does what it could not.
+# "#@USER_MANAGERS@". A command that fails in one user manager stops nothing: that user's next login
+# does what it could not.
 
 # The user id of each running user manager; none where systemd does not run.
 user_managers() {
@@ -22,8 +22,7 @@ in_user_manager() {
 # before it. The start at login is waited for: systemd's file triggers, right after the RPM's
 # scripts, re-execute each user manager, and the start at login's own call that queues the
 # daemon's start fails while its user manager re-executes. It ends once that start is queued,
-# which outlives the re-execution, not when the move or the daemon is done
-# (docs/design/packaging.md §4).
+# which outlives the re-execution, not when the move or the daemon is done.
 start_in_user_managers() {
     for user in $(user_managers); do
         in_user_manager "$user" stop konedrived.service 2>/dev/null
