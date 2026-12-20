@@ -230,9 +230,7 @@ knows them (OneDrive's Personal Vault, a shortcut to a file or into a SharePoint
 `Placement` and `SkipReason` are in `k1drive-cloud` with `CloudItemState`. The folder's own rules,
 a name too long and a reserved name (`k1drive_fs::directory_entry_name`), are common: the listing
 applies them to every item the implementation places, after the service's reasons
-(`listing/folder_placement.rs`). A file the service gives no size of, or a number no size can be
-(`CloudContent::size` is `None`), is not shown either (`no-valid-size`): the store decides that where
-a listing is written, so that such a file is never taken for an empty one.
+(`listing/folder_placement.rs`).
 
 ### 3.3 Sign-in and token refresh
 
