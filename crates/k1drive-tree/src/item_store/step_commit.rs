@@ -76,7 +76,7 @@ use rusqlite::{Connection, Transaction};
 
 use super::bindings::{bind_item, give_up_binding, merge_items};
 use super::local_content::with_modified_time;
-use super::cloud_file_systems::{find_directory_of, read_cloud_file_systems, remove_without_shortcut};
+use super::cloud_file_systems::{find_directory_of, read_cloud_file_systems, remove_shown_at};
 use super::item_row::{confirm_removal_below, find_bound_item, find_item, list_below_in_cloud, write_item};
 use super::cloud_versions::{confirm_cloud_version, ListingUnderWay};
 use super::own_upload_content::find_own_upload_content;
@@ -189,7 +189,7 @@ impl ItemStore<'_> {
     /// [`CloudStep::SendShortcutRemoval`](crate::CloudStep::SendShortcutRemoval): the cloud
     /// removed the shortcut from the account's files. Its row is left with its binding alone,
     /// stamped, and the shared folder shown at it goes as one whose shortcut a listing said is gone
-    /// (`cloud_file_systems::remove_without_shortcut`): the folder is its owner's still; a
+    /// (`cloud_file_systems::remove_shown_at`): the folder is its owner's still; a
     /// shortcut added again lists it anew. Nothing is written unless the shortcut's row is as
     /// planned and the folder shows nothing below it: the step then asks for a listing.
     pub fn commit_send_shortcut_removal(&mut self, item: &ItemVersions) -> Result<StepCommitOutcome, TreeError> {
@@ -616,7 +616,8 @@ pub(crate) fn commit_send_directory_removal(tx: &Transaction<'_>, item: &ItemVer
     }
     let count = confirm_cloud_version(tx, id, &ConfirmedCloudVersion::Removed)?;
     confirm_removal_below(tx, id, row.cloud_file_system, count)?;
-    remove_without_shortcut(tx)?;
+    let removed: Vec<_> = below.iter().map(|below| below.local_item_id).chain([id]).collect();
+    remove_shown_at(tx, &removed)?;
     forget_temporary_names_of_items_cloud_lacks(tx)?;
     Ok(StepCommitOutcome::Written)
 }
@@ -633,7 +634,7 @@ pub(crate) fn commit_send_shortcut_removal(tx: &Transaction<'_>, item: &ItemVers
         return Ok(StepCommitOutcome::RowsChanged);
     }
     confirm_cloud_version(tx, id, &ConfirmedCloudVersion::Removed)?;
-    remove_without_shortcut(tx)?;
+    remove_shown_at(tx, &[id])?;
     forget_temporary_names_of_items_cloud_lacks(tx)?;
     Ok(StepCommitOutcome::Written)
 }

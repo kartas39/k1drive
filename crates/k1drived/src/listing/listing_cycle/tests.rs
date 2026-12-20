@@ -269,7 +269,7 @@ async fn a_cycle_cancelled_between_two_pages_leaves_the_cursor_of_the_last_page_
     let under_way = folder.listing_under_way().expect("the listing is under way");
     assert_eq!((under_way.kind, under_way.next_page), (ListingKind::Full, Some(folder.page_link(2).into())));
     assert_eq!((folder.listed_name("a.txt").as_deref(), folder.item("b.txt")), (Some("a.txt"), None));
-    assert_eq!(folder.change_cursor(), None);
+    assert!(folder.change_cursor().is_some_and(|cursor| cursor != folder.page_link(2)), "the one the listing before it ended with");
     // The trouble of a cycle that was stopped is nobody's trouble.
     assert_eq!(folder.state.get().cycle.sync_trouble, None);
     let causes = tokio::time::timeout(Duration::from_secs(5), folder.fixture.sync_plan_wake.wait()).await.expect("the plan is woken");
@@ -714,7 +714,7 @@ async fn a_second_expired_feed_in_one_cycle_fails_the_cycle_and_the_next_begins_
     assert!(matches!(failed, Err(CycleError::Offline(_))), "{failed:?}");
     assert_eq!(folder.requests().await, [format!("root/delta?{}", link.rsplit_once('=').expect("a token").1), "root/delta".to_owned()]);
     let begun = folder.listing_under_way().expect("the full listing begun for the first 410");
-    assert_eq!((begun.kind, begun.next_page, folder.change_cursor()), (ListingKind::Full, None, None));
+    assert_eq!((begun.kind, begun.next_page, folder.change_cursor()), (ListingKind::Full, None, Some(link)), "the change cursor stays, and is not asked from");
 
     folder.forget_requests().await;
     assert_eq!(folder.run().await.expect("the next cycle").kind, ListingKind::Full);

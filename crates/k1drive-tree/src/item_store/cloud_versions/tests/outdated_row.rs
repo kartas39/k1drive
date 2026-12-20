@@ -206,8 +206,8 @@ fn a_row_left_by_the_last_page_of_a_full_listing() {
         let mut store = store_of_tree(false);
         store.item_store().begin_full_listing(CloudFileSystemId::OWN).unwrap();
         confirm_rename_of_x(&mut store, "x2");
-        assert_eq!(give(&mut store, &seen, 0, &next_link("next-1")), left(&[], CONFIRMED, None));
-        assert_eq!(give(&mut store, &[x_moved_to_root()], 0, &up_to_date("link-2")), left(&["X"], CONFIRMED, None));
+        assert_eq!(give(&mut store, &seen, 0, &next_link("next-1")), left(&[], CONFIRMED, Some("link-1")));
+        assert_eq!(give(&mut store, &[x_moved_to_root()], 0, &up_to_date("link-2")), left(&["X"], CONFIRMED, Some("link-1")));
         store
     };
     const AT_ROOT: &str = "C=X/c D=G/D F=S/f G=R/G K=X/kept S=X/s X=R/x2";
@@ -229,12 +229,12 @@ fn a_row_left_by_the_sweep_of_a_full_listing_and_what_is_below_it() {
         let mut store = store_of_tree(false);
         store.item_store().begin_full_listing(CloudFileSystemId::OWN).unwrap();
         confirm_rename_of_x(&mut store, "x2");
-        assert_eq!(give(&mut store, &last_page, 0, &up_to_date("link-2")), left(&["X"], CONFIRMED, None));
+        assert_eq!(give(&mut store, &last_page, 0, &up_to_date("link-2")), left(&["X"], CONFIRMED, Some("link-1")));
         store
     };
     assert_eq!(give(&mut after_call(), &[directory("X", "D", "x2")], 1, &up_to_date("link-2")), left(&[], "D=G/D G=R/G K=- X=D/x2", Some("link-2")), "read again: there");
     assert_eq!(give(&mut after_call(), &[gone("X")], 1, &up_to_date("link-2")), left(&[], "D=G/D G=R/G K=- X=-", Some("link-2")), "read again: gone");
-    assert_eq!(give(&mut after_call(), &last_page, 1, &up_to_date("link-2")), left(&["X"], CONFIRMED, None), "the last page asked again");
+    assert_eq!(give(&mut after_call(), &last_page, 1, &up_to_date("link-2")), left(&["X"], CONFIRMED, Some("link-1")), "the last page asked again");
 }
 
 /// A full listing ends without having seen `X`, and saw what is below it: only `X` is
@@ -245,7 +245,7 @@ fn a_row_left_by_the_sweep_of_a_full_listing_that_saw_what_is_below_it() {
     let mut store = store_of_tree(false);
     store.item_store().begin_full_listing(CloudFileSystemId::OWN).unwrap();
     confirm_rename_of_x(&mut store, "x2");
-    assert_eq!(give(&mut store, &seen, 0, &up_to_date("link-2")), left(&["X"], CONFIRMED, None));
+    assert_eq!(give(&mut store, &seen, 0, &up_to_date("link-2")), left(&["X"], CONFIRMED, Some("link-1")));
     assert_eq!(give(&mut store, &[directory("X", "D", "x2")], 1, &up_to_date("link-2")), left(&[], CONFIRMED, Some("link-2")), "read again");
 }
 

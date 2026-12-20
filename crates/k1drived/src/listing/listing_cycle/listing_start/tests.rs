@@ -37,7 +37,9 @@ fn no_change_cursor_and_nothing_under_way_begins_a_full_listing() {
 #[test]
 fn a_full_listing_under_way_goes_on_from_the_next_page_the_store_kept() {
     let listing = listing_under_way(ListingKind::Full, Some("next"));
-    assert_eq!(decide_listing_start(Some(&listing), None, false), ListingStart::GoOnWithFullListing { listing: listing.clone(), next_page: cursor("next") });
+    for change_cursor in [None, Some(&cursor("delta"))] {
+        assert_eq!(decide_listing_start(Some(&listing), change_cursor, false), ListingStart::GoOnWithFullListing { listing: listing.clone(), next_page: cursor("next") });
+    }
 }
 
 #[test]
@@ -49,8 +51,8 @@ fn a_full_listing_under_way_with_no_next_page_is_given_up_for_a_full_listing_beg
     assert_eq!(decide_listing_start(Some(&listing), Some(&cursor("delta")), false), ListingStart::BeginFullListing);
 }
 
-/// A case the store never gives (a listing of changes is begun only from a change cursor,
-/// and only a full listing forgets it): the function answers it all the same.
+/// A case the store never gives (a listing of changes is begun only from a change cursor, which
+/// stays): the function answers it all the same.
 #[test]
 fn a_listing_of_changes_under_way_with_no_change_cursor_begins_a_full_listing() {
     let stopped = listing_under_way(ListingKind::Delta, Some("next"));

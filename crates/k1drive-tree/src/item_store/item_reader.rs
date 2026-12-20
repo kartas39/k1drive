@@ -331,8 +331,8 @@ impl ItemReader<'_> {
         super::full_listing_request::list_full_listings_requested(self.conn())
     }
 
-    /// The shared folders whose first listing has not ended: those with no change cursor. A full
-    /// listing under way has none either, which the plan waits for all the same.
+    /// The shared folders whose first listing has not ended: those with no change cursor. One whose
+    /// later full listing is under way has the cursor of the listing before it.
     pub fn list_shared_folders_not_listed(&self) -> Result<Vec<CloudFileSystemId>, TreeError> {
         let mut statement = self.conn().prepare_cached("SELECT cloud_file_system_id FROM cloud_file_systems WHERE change_cursor IS NULL AND cloud_file_system_id != ?1 ORDER BY cloud_file_system_id")?;
         let found = statement.query_map([CloudFileSystemId::OWN.as_i64()], |row| row.get(0).map(CloudFileSystemId::new))?.collect::<Result<_, _>>()?;

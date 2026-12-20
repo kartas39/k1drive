@@ -29,8 +29,9 @@
 //!
 //! **Answers for:** `Files.Pin` / `Unpin` / `FreeUp`; whether a directory a pin holds for
 //! has a gap below it, which its emblem shows ([`ItemReader::has_exception_below`]); and
-//! that no mark outlives what it was of: a pinned file removed here whose removal was confirmed, an item a listing says
-//! is gone and what a full listing's sweep takes, lose their mark with no caller's care.
+//! that no mark outlives what it was of: a pinned file removed here whose removal was confirmed, an
+//! item a listing says is gone and what the sweep of the account's own full listing takes lose their
+//! mark, and what that of a shared folder takes with its row, with no caller's care.
 //! An item that is not in the cloud any more by its row, and is
 //! bound still, can be given a pin; it goes with the row.
 //!
@@ -40,6 +41,8 @@
 // test: a_pin_goes_with_its_binding_when_the_binding_moves_to_another_item
 // test: a_confirmed_removal_takes_the_pin_of_the_item
 // test: a_listed_removal_and_a_full_listings_sweep_take_the_pin
+// test: a_pinned_directory_moved_between_two_shared_folders_keeps_its_pin
+// test: a_pinned_file_the_owner_deleted_loses_its_pin_with_its_row
 // test: the_count_of_pins_is_of_bindings_that_rows_still_have
 // test: the_pinned_bytes_are_the_sizes_of_the_files_the_pins_hold
 // test: the_own_mark_says_what_the_marks_above_do_not

@@ -447,6 +447,35 @@ fn a_folder_moved_to_another_shared_folder_is_moved_here_once_that_is_listed() {
     assert_rules_hold(&mut shared.store);
 }
 
+/// The cursor of one shared folder is refused, and a full listing of the other in the drive is asked
+/// for: what is made and changed in that one goes while its full listing is asked for and under way,
+/// as in the account's own files. What its first listing holds is another case: nothing of it is
+/// known yet, and what is made in it waits.
+#[test]
+fn what_is_sent_into_a_shared_folder_waits_for_its_first_listing_alone() {
+    let mut shared = SharedFolder::listed();
+    write_listing_of_changes(&mut shared.store, &[listed_shortcut("S2", "R", "second", "U")]);
+    let second_directory = show(&mut shared.store, "S2");
+    let second = shared_folder_id(&mut shared.store, "U");
+    let made = make_file(&mut shared.store, second_directory, "new.txt");
+    let step_of_made = |shared: &mut SharedFolder| step_of(&plan(&mut shared.store, &facts()), made);
+    assert_eq!(step_of_made(&mut shared), None, "not listed yet");
+    let first = shared.store.item_store().begin_full_listing(second).unwrap();
+    shared.store.item_store().write_listed_changes(first.id, &[], first.began_at_count, &ChangePageEnd::NextPage("page-2".into())).unwrap();
+    assert_eq!(step_of_made(&mut shared), None, "its first listing is under way");
+    shared.store.item_store().write_listed_changes(first.id, &[], first.began_at_count, &ChangePageEnd::UpToDate("second-link".into())).unwrap();
+    let is_sent = |step: Option<SyncStep>| matches!(step, Some(SyncStep::Cloud(CloudStep::SendNewFile { .. })));
+    assert!(is_sent(step_of_made(&mut shared)));
+
+    shared.store.item_store().begin_full_listing_after_refused_cursor(shared.id).unwrap();
+    assert_eq!(shared.store.item_store().reader().list_full_listings_requested().unwrap(), [second]);
+    assert!(is_sent(step_of_made(&mut shared)), "asked for");
+    let listing = shared.store.item_store().begin_full_listing(second).unwrap();
+    assert!(is_sent(step_of_made(&mut shared)), "begun");
+    shared.store.item_store().write_listed_changes(listing.id, &[], listing.began_at_count, &ChangePageEnd::NextPage("page-2".into())).unwrap();
+    assert!(is_sent(step_of_made(&mut shared)), "between two pages");
+}
+
 /// The owner removes the directory while the listing is stopped, and the listing begins anew: its
 /// end takes what the first one wrote in that directory, whether the folder showed the directory
 /// before or not, and no full listing is asked for.

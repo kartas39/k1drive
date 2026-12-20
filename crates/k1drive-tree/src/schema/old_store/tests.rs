@@ -317,6 +317,10 @@ fn the_cursor_and_the_listing_under_way_meta_kept_are_the_own_file_systems_after
         let mut store = store_in_file_with_listed_root(&path);
         let begun = if is_full { store.item_store().begin_full_listing(CloudFileSystemId::OWN) } else { store.item_store().begin_delta_listing(CloudFileSystemId::OWN) }.unwrap();
         store.item_store().write_listed_changes(begun.id, &[listed_root()], begun.began_at_count, &crate::ChangePageEnd::NextPage("page-2".into())).unwrap();
+        if is_full {
+            // A store of version 35 had no change cursor while a full listing was under way.
+            store.conn.execute("UPDATE cloud_file_systems SET change_cursor = NULL", []).unwrap();
+        }
         let before = store.item_store().find_listing_under_way(CloudFileSystemId::OWN).unwrap();
         let cursor = store.change_cursor(CloudFileSystemId::OWN).unwrap();
         assert_eq!(cursor.is_some(), !is_full);

@@ -47,6 +47,29 @@ fn beginning_a_listing_of_changes_leaves_the_request() {
     assert!(is_requested(&mut store));
 }
 
+/// A full listing given up, as the cloud does not let the folder be read, is asked for again: the
+/// change cursor from before it would begin a listing of changes, which does not say what the full one
+/// was begun for. Not the first listing of a folder, with no cursor: the next is a full one by itself;
+/// nor a listing of changes.
+#[test]
+fn a_full_listing_given_up_is_asked_for_again_but_for_the_first() {
+    let mut shared = SharedFolder::listed();
+    let given_up = |shared: &mut SharedFolder, folder| {
+        shared.store.item_store().give_up_listing(folder).unwrap();
+        assert_eq!(shared.store.item_store().find_listing_under_way(folder).unwrap(), None);
+        shared.store.item_store().reader().is_full_listing_requested(folder).unwrap()
+    };
+    let folder = shared.id;
+    shared.store.item_store().begin_delta_listing(folder).unwrap();
+    assert!(!given_up(&mut shared, folder));
+    shared.store.item_store().begin_full_listing(folder).unwrap();
+    assert!(given_up(&mut shared, folder));
+    write_listing_of_changes(&mut shared.store, &[listed_shortcut("S2", "R", "second", "U")]);
+    let second = shared_folder_id(&mut shared.store, "U");
+    shared.store.item_store().begin_full_listing(second).unwrap();
+    assert!(!given_up(&mut shared, second));
+}
+
 /// Every file system, each with whether a full listing of it is asked for.
 fn requested(store: &mut TreeStore, file_systems: &[CloudFileSystemId]) -> Vec<bool> {
     file_systems.iter().map(|file_system| store.item_store().reader().is_full_listing_requested(*file_system).unwrap()).collect()
@@ -77,6 +100,7 @@ fn a_cause_names_the_file_systems_it_is_asked_of() {
         (FullListingCause::CursorRefusedInDrive(outer), [false, false, true, true, false]),
         (FullListingCause::CursorRefusedInDrive(other_drive), [false; 5]),
         (FullListingCause::RowsOfInnerFolder(outer), [false, true, false, false, false]),
+        (FullListingCause::FullListingGivenUp(beside), [false, false, false, true, false]),
     ] {
         shared.store.conn.execute("UPDATE cloud_file_systems SET full_listing_requested = NULL", []).unwrap();
         shared.store.item_store().request_full_listing(cause).unwrap();

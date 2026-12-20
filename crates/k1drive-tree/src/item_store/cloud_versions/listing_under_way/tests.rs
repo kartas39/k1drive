@@ -74,7 +74,7 @@ fn the_rows_of_confirmed_removals_go_only_at_the_end_of_a_listing_that_began_aft
 
 /// What is kept of a listing, from its beginning to its end, each written by its
 /// owner: a listing that begins has the next id, the count of confirmations, its kind and
-/// no link to a next page, and a full one forgets the change cursor; a page's end writes
+/// no link to a next page, and leaves the change cursor as it is; a page's end writes
 /// nothing, the link to the next page, or the change cursor, with which nothing is under way.
 #[test]
 fn a_listing_is_kept_from_its_beginning_to_its_end() {
@@ -97,8 +97,8 @@ fn a_listing_is_kept_from_its_beginning_to_its_end() {
     let full = ListingUnderWay::begin(&tx, CloudFileSystemId::OWN, ListingKind::Full).unwrap();
     assert!(full.id > changes.id);
     assert_eq!(ListingUnderWay::find(&tx, CloudFileSystemId::OWN).unwrap(), Some(ListingUnderWay { file_system: CloudFileSystemId::OWN, id: full.id, kind: ListingKind::Full, began_at_count: 0, next_page: None }));
-    assert_eq!(cursor(&tx), None);
-    assert!(is_refused(ListingUnderWay::begin(&tx, CloudFileSystemId::OWN, ListingKind::Delta)), "no change cursor while a full listing is under way");
+    assert_eq!(cursor(&tx).as_deref(), Some("link-0"), "a listing was read to its end before this one");
+    assert!(is_refused(ListingUnderWay::begin(&tx, CloudFileSystemId::OWN, ListingKind::Delta)), "a full listing is not given up for one of changes");
     assert_eq!(ListingUnderWay::find(&tx, CloudFileSystemId::OWN).unwrap().map(|listing| listing.id), Some(full.id));
 
     full.write_page_end(&tx, PageEnd::ListingEnds, &up_to_date()).unwrap();

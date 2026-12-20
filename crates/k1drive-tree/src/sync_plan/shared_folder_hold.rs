@@ -34,7 +34,7 @@ pub enum SharedFolderHold {
 impl SharedFolderHold {
     /// Whether the folder can be listed: a full listing of one that cannot may never end, and
     /// nothing waits for it.
-    pub(crate) fn lets_it_be_listed(self) -> bool {
+    pub fn lets_it_be_listed(self) -> bool {
         match self {
             Self::ReadOnly | Self::FirstListingNotEnded => true,
             Self::Unreachable | Self::NotGranted | Self::ChangesNotListed => false,

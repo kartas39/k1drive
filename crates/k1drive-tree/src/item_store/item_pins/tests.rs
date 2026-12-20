@@ -1,5 +1,6 @@
 use super::*;
-use crate::item_store::tests::listed_drive::{listed_file, listed_gone, listed_root, reference, store_with_listed_root, write_listing_of_changes};
+use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_gone, listed_root, listed_shortcut, reference, store_with_listed_root, write_listing_of_changes};
+use crate::item_store::tests::shared_folder::{shared_folder_id, write_full_listing, SharedFolder};
 use crate::item_store::tests::shown_items::{assert_rules_hold, row, show_listed_directory, show_listed_file};
 use crate::item_store::tests::{make_file, place};
 use crate::model::{ContentVersion, LocalVersionChange};
@@ -114,6 +115,50 @@ fn a_listed_removal_and_a_full_listings_sweep_take_the_pin() {
     assert_eq!(store.item_store().find_item(never_shown).unwrap(), None, "the row of an item the folder never showed went with the sweep");
     assert!(row(&mut store, unseen).cloud.is_none());
     assert_eq!(pins(&store), ["K"]);
+}
+
+/// The owner moves a pinned directory into another shared folder, and the full listing of the folder
+/// it left ends first: what that did not see may be in the other, and the pin holds until the other
+/// names the directory, and after.
+#[test]
+fn a_pinned_directory_moved_between_two_shared_folders_keeps_its_pin() {
+    let mut shared = SharedFolder::listed();
+    let directory = shared.show_directory("D", "T", "d");
+    let file = shared.show_file("F", "D", "f");
+    write_listing_of_changes(&mut shared.store, &[listed_shortcut("S2", "R", "second", "U")]);
+    let second = shared_folder_id(&mut shared.store, "U");
+    write_full_listing(&mut shared.store, second, &[], "second-link");
+    pin(&mut shared.store, directory);
+    let is_pinned = |shared: &mut SharedFolder| (shared.store.item_store().reader().is_pinned(file).unwrap(), pins(&shared.store));
+    assert_eq!(is_pinned(&mut shared), (true, vec!["D".to_owned()]));
+
+    write_full_listing(&mut shared.store, shared.id, &[], "folder-link-2");
+    assert_eq!([directory, file].map(|item| shared.row(item).cloud), [None, None]);
+    write_listing_of_changes(&mut shared.store, &[]);
+    assert_eq!(is_pinned(&mut shared), (true, vec!["D".to_owned()]), "also after another listing's end");
+    write_full_listing(&mut shared.store, second, &[in_other_drive(listed_directory("D", "U", "d", "e-D2")), in_other_drive(listed_file("F", "D", "f", (3, "h-F"), "e-F"))], "second-link-2");
+    assert_eq!(shared.row(file).cloud_file_system, second);
+    assert_eq!(is_pinned(&mut shared), (true, vec!["D".to_owned()]));
+    assert_rules_hold(&mut shared.store);
+}
+
+/// The owner deletes a pinned file, and a full listing of the shared folder does not see it: the
+/// plan takes it off the folder, its row goes at the next end of a page, of any listing, and the pin
+/// with the row. Restored by its owner, with the same id, the file is online-only.
+#[test]
+fn a_pinned_file_the_owner_deleted_loses_its_pin_with_its_row() {
+    let mut shared = SharedFolder::listed();
+    let file = shared.show_file("F", "T", "f");
+    pin(&mut shared.store, file);
+    write_full_listing(&mut shared.store, shared.id, &[], "folder-link-2");
+    assert_eq!(pins(&shared.store), ["F"], "another shared folder may have it");
+    let gone = ItemVersions::of(&shared.row(file));
+    assert_eq!(shared.store.item_store().commit_remove_item(&gone, None).unwrap(), StepCommitOutcome::Written);
+    write_listing_of_changes(&mut shared.store, &[]);
+    assert_eq!((shared.store.item_store().find_item(file).unwrap(), pins(&shared.store)), (None, vec![]));
+
+    let restored = shared.show_file("F", "T", "f");
+    assert!(!shared.store.item_store().reader().is_pinned(restored).unwrap());
 }
 
 #[test]

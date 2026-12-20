@@ -6,8 +6,10 @@
 //! the folder), where it is shown, and its cursor. The cursor's columns are written by
 //! `cloud_versions::listing_under_way` and `full_listing_request`, the others here: by a page of
 //! the account's listing ([`show_shortcut`](crate::item_store::cloud_file_systems::show_shortcut)),
-//! by the end of that listing and the commit of a removal
+//! by the end of that listing
 //! ([`remove_without_shortcut`](crate::item_store::cloud_file_systems::remove_without_shortcut)),
+//! by the commit of a removal
+//! ([`remove_shown_at`](crate::item_store::cloud_file_systems::remove_shown_at)),
 //! and by the check at start of a store that was lost
 //! ([`ItemStore::show_shared_folder_by_mark`]). The account's own is made with the schema, and
 //! gets its drive and root as they are learnt.
@@ -28,6 +30,7 @@
 // test: the_accounts_own_file_system_is_there_from_the_stores_making
 // test: a_file_system_goes_with_its_shortcut_and_its_rows_are_the_accounts_own
 // test: a_file_system_stays_while_its_shortcut_is_replaced_within_one_listing
+// test: a_commit_of_a_removal_takes_the_file_systems_it_removed_and_no_other
 // test: what_is_in_a_folder_inside_another_is_the_outer_ones_once_its_shortcut_is_gone
 // test: a_shortcut_to_a_folder_the_outer_one_shows_takes_its_directory
 // test: a_directory_takes_what_is_below_it_into_another_file_system
@@ -35,6 +38,7 @@
 // test: a_pin_stays_with_the_directory_a_shared_folder_is_shown_at
 // test: a_shortcut_that_shows_a_folder_is_left_whatever_its_target_is_said_to_be
 // test: a_folder_shown_by_a_mark_is_the_one_the_listing_finds
+// test: a_folder_shown_by_a_mark_stays_while_its_shortcut_is_not_listed_yet
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use super::bindings::{exchange_binding, make_cloud_item};
@@ -289,9 +293,10 @@ pub(super) fn show_shortcut(tx: &Transaction<'_>, shortcut: LocalItemId, folder:
     Ok(())
 }
 
-/// The shared folders whose shortcut the cloud does not have any more go, each with [`remove`]:
-/// at the end of the account's listing, so that a shortcut removed and added again within it costs
-/// nothing, and in the commit of a removal sent of a shortcut, or of a directory above it.
+/// The shared folders whose shortcut the cloud does not have any more go, each with [`remove`]: at
+/// the end of the account's listing and nowhere else, so that a shortcut removed and added again
+/// within it costs nothing. Until then one may have no place in the cloud: an earlier page named it
+/// gone, or the folder is shown by a mark and no page named its shortcut yet.
 pub(super) fn remove_without_shortcut(tx: &Transaction<'_>) -> Result<(), TreeError> {
     let sql = "SELECT gone.cloud_file_system_id FROM cloud_file_systems gone JOIN items shortcut ON shortcut.local_item_id = gone.shown_at_id WHERE gone.cloud_file_system_id != ?1 AND shortcut.cloud_parent_id IS NULL ORDER BY 1 LIMIT 1";
     // One at a time: what becomes of one is asked of the others as they are then.
@@ -302,6 +307,21 @@ pub(super) fn remove_without_shortcut(tx: &Transaction<'_>) -> Result<(), TreeEr
         let Some(file_system) = file_systems.find(gone) else { return Err(refuse(format!("the cloud file system {gone} has no folder"))) };
         remove(tx, file_system)?;
     }
+}
+
+/// The shared folders shown at `directories` go, each with [`remove`]: in the commit of a removal
+/// sent of a shortcut, or of a directory above some, whose rows these are. No other goes with them:
+/// what becomes of one whose shortcut has no place in the cloud for another cause, the end of the
+/// account's listing says ([`remove_without_shortcut`]).
+pub(super) fn remove_shown_at(tx: &Transaction<'_>, directories: &[LocalItemId]) -> Result<(), TreeError> {
+    let removed: Vec<_> = read_cloud_file_systems(tx)?.list_shared_folders().filter(|shared| directories.contains(&shared.shown_at)).map(|shared| shared.id).collect();
+    for id in removed {
+        // Read again for each: what becomes of one is asked of the others as they are then.
+        if let Some(file_system) = read_cloud_file_systems(tx)?.find(id) {
+            remove(tx, file_system)?;
+        }
+    }
+    Ok(())
 }
 
 /// `file_system`, whose shortcut is gone, goes with its cursor.

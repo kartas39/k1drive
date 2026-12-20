@@ -207,14 +207,17 @@ of a stopped full listing, after the start-up check bound entries by their marks
 ([mount.md](mount.md) §7.4), after a OneDrive store of a version before 36 was migrated
 ([shared-folders.md](shared-folders.md) §3.3), after the cursor of another shared folder of the same
 owner was refused (§3.4 there), after items came out of a shared folder that is inside another into
-that other one (§3.3 there), and when the plan finds rows no listing will mend
+that other one (§3.3 there), after a full listing of a shared folder was given up as the folder could
+not be read (§3.4 there), and when the plan finds rows no listing will mend
 (`PlanFault::FullListingNeeded`). A request for one is kept across a stop. At its end every row of its
 file system it did not see is taken as gone.
 
 ### 5.5 The change cursor
 
 The database keeps the listing under way and the link to its next page. The link is written last,
-and the change cursor only once nothing is left to re-read, so a stop loses nothing.
+and the change cursor only once nothing is left to re-read, so a stop loses nothing. While a full
+listing is under way the cursor from before it stays, and no listing of changes begins: a file system
+with no cursor is one that no listing read to its end.
 
 ## 6. The sync plan
 

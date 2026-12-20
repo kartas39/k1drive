@@ -903,7 +903,7 @@ fn a_full_listing_takes_what_it_did_not_see_at_its_end_and_nothing_before() {
     assert_eq!(listed(&mut store, "K").cloud, None, "the folder shows it: its row stays");
     assert_eq!(listed(&mut store, "B").cloud, version(ROOT, "b", Some("22")));
     assert_eq!(listed(&mut store, "U").cloud, version(ROOT, "u", Some("22")));
-    assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), None, "the listing has not ended: U is to be read again");
+    assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), Some("link-1".into()), "the listing has not ended: U is to be read again");
     assert_eq!(kind_count_and_link(&mut store), Some((ListingKind::Full, began_at_count, Some("next-1".to_owned()))));
 
     let later = count(&mut store);
@@ -1005,7 +1005,7 @@ fn a_full_listing_resumed_with_a_later_count_does_not_take_what_was_confirmed_si
     let outcome = write_page(&mut store, &[], later, &up_to_date("link-2"));
     assert_eq!((ids(outcome.outdated_items.clone()), outcome.is_cursor_written()), (vec!["N".to_owned()], false));
     assert_eq!(item(&mut store, sent).cloud, version(ROOT, "n", Some("1")));
-    assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), None);
+    assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), Some("link-1".into()));
 
     assert!(write_page(&mut store, &[file("N", "R", "n", "1")], later, &up_to_date("link-2")).is_cursor_written());
     assert_eq!(item(&mut store, sent).cloud, version(ROOT, "n", Some("1")));
@@ -1057,8 +1057,7 @@ fn a_second_full_listing_gives_up_the_first() {
 
 /// While a full listing is under way every page is its page, also one that brings what was
 /// read again, with a later count: what it says the cloud has is seen by the listing and is
-/// not taken at its end. The store has no change cursor then, so that no listing of changes
-/// can be asked beside it.
+/// not taken at its end.
 #[test]
 fn what_is_read_again_while_a_full_listing_is_under_way_is_seen_by_it() {
     let mut store = listed_store();
@@ -1067,7 +1066,6 @@ fn what_is_read_again_while_a_full_listing_is_under_way_is_seen_by_it() {
     let began_at_count = begin_full_listing(&mut store);
     confirm(&mut store, a, version(ROOT, "a", Some("22")), Some("e-A-22"));
     assert_eq!(write_fetched_at(&mut store, &[root(), file("A", "R", "a", "1"), file("B", "R", "b", "1")], began_at_count, &next_link("next-1")), ["A"]);
-    assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), None);
 
     let later = count(&mut store);
     assert_eq!(write_fetched_at(&mut store, &[file("A", "R", "a", "22")], later, &next_link("next-1")), Vec::<String>::new());
@@ -1098,16 +1096,19 @@ fn a_child_moved_out_of_a_directory_listed_gone_has_its_version_again_on_a_later
     assert_eq!(item(&mut store, kept).cloud, version(ROOT, "kept", Some("1")));
 }
 
-/// A full listing that begins forgets the change cursor: while one is under way the store has
-/// no link to ask a listing of changes from, so none can be asked whose end would take what
-/// the full listing has not seen yet.
+/// The change cursor stays while a full listing is under way, and its end writes the next: a store
+/// with none is one that no listing read to its end. No listing of changes begins beside the full one.
 #[test]
-fn a_full_listing_that_begins_forgets_the_change_cursor() {
+fn the_change_cursor_stays_until_the_full_listing_that_follows_it_ends() {
     let mut store = listed_store();
     write_fetched_at(&mut store, &[file("A", "R", "a", "1")], 0, &up_to_date("link-1"));
     assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), Some("link-1".into()));
-    store.item_store().begin_full_listing(CloudFileSystemId::OWN).unwrap();
-    assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), None);
+    let began_at_count = begin_full_listing(&mut store);
+    write_fetched_at(&mut store, &[root()], began_at_count, &next_link("next-1"));
+    assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), Some("link-1".into()));
+    assert!(is_refused(store.item_store().begin_delta_listing(CloudFileSystemId::OWN)));
+    write_fetched_at(&mut store, &[file("A", "R", "a", "1")], began_at_count, &up_to_date("link-2"));
+    assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), Some("link-2".into()));
 }
 
 /// A full listing that is stopped goes on in a store opened again, from the link to its

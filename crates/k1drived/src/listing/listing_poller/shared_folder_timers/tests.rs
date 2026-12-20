@@ -62,9 +62,10 @@ fn a_refresh_and_a_pointer_written_make_a_shared_folder_due() {
 }
 
 /// Two folders of one drive whose cursors are refused time and again ask a full listing of each
-/// other: the one that failed waits for the retry schedule, so the poller does not spin.
+/// other, and one given up is asked for again: the one that failed waits for the retry schedule, and
+/// the one whose drive does not list its changes for a refresh, so the poller does not spin.
 #[test]
-fn a_full_listing_asked_for_is_due_at_once_unless_the_last_cycle_failed() {
+fn a_full_listing_asked_for_is_due_at_once_unless_the_last_cycle_listed_nothing() {
     let (now, after) = (Instant::now(), Duration::from_secs);
     let mut timers = SharedFolderTimers::default();
     timers.follow(&present([2, 3]), now);
@@ -76,9 +77,9 @@ fn a_full_listing_asked_for_is_due_at_once_unless_the_last_cycle_failed() {
     timers.note_end(shared(2), SharedFolderCycleEnd::Failed { failures_before: 0 }, &schedule(), now);
     timers.note_end(shared(3), SharedFolderCycleEnd::ChangesNotListed, &schedule(), now);
     timers.follow(&asked, now);
-    assert_eq!(timers.find_due(now), Some(shared(3)), "not by the clock, and asked for");
-    timers.note_end(shared(3), SharedFolderCycleEnd::ChangesNotListed, &schedule(), now);
-    assert_eq!(timers.find_next_due(), Some(now + after(5)));
+    assert_eq!((timers.find_due(now), timers.find_next_due()), (None, Some(now + after(5))));
+    timers.refresh(now);
+    assert_eq!(end_all_due(&mut timers, now), set([2, 3]));
 }
 
 #[test]

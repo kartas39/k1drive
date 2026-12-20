@@ -17,6 +17,7 @@
 // test: a_full_listing_that_was_asked_for_is_still_asked_for_after_the_store_is_opened_again
 // test: beginning_a_full_listing_takes_the_request_away
 // test: beginning_a_listing_of_changes_leaves_the_request
+// test: a_full_listing_given_up_is_asked_for_again_but_for_the_first
 // test: a_cause_names_the_file_systems_it_is_asked_of
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -47,6 +48,9 @@ pub enum FullListingCause {
     /// Rows came to this file system that the listing of a folder inside it wrote: it left what
     /// it said of them to that one, and may have said something newer (§3.3).
     RowsOfInnerFolder(CloudFileSystemId),
+    /// The full listing of this file system was given up, as the cloud does not let it be read:
+    /// what it was begun for is not said yet (§3.9).
+    FullListingGivenUp(CloudFileSystemId),
 }
 
 /// The file systems a full listing was asked for of and has not begun.
@@ -91,7 +95,7 @@ fn list_file_systems_of(conn: &Connection, cause: FullListingCause) -> Result<Ve
             let drive = shared_folders.iter().find(|(id, _)| *id == refused).map(|(_, drive)| drive.clone());
             shared_folders.into_iter().filter(|(id, in_drive)| *id != refused && Some(in_drive) == drive.as_ref()).map(|(id, _)| id).collect()
         }
-        FullListingCause::RowsOfInnerFolder(outer) => vec![outer],
+        FullListingCause::RowsOfInnerFolder(file_system) | FullListingCause::FullListingGivenUp(file_system) => vec![file_system],
     })
 }
 
@@ -111,6 +115,7 @@ impl FullListingCause {
             Self::MissingCloudFacts => "the rows say no shortcut's target, and not which directories are OneNote notebooks".to_owned(),
             Self::CursorRefusedInDrive(refused) => format!("the cursor of {refused}, a folder in the same drive, was refused"),
             Self::RowsOfInnerFolder(_) => "what the listing of a folder inside it wrote is its own now".to_owned(),
+            Self::FullListingGivenUp(_) => "the one under way was given up, as the cloud does not let it be read".to_owned(),
         }
     }
 }

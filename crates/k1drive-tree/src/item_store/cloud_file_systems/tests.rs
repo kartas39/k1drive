@@ -3,8 +3,9 @@ use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, l
 use crate::item_store::tests::shared_folder::{find_shared_folder, shared_folder_id, write_full_listing, SharedFolder};
 use crate::item_store::tests::shown_items::{assert_rules_hold, show};
 use crate::item_store::tests::{is_refused, is_refused_by_schema, make_directory, make_file, place};
-use crate::model::{ChangePageEnd, Item, ItemPlace};
-use crate::TreeStore;
+use crate::model::{ChangePageEnd, Item, ItemPlace, LocalVersionChange};
+use crate::sync_plan::ItemVersions;
+use crate::{StepCommitOutcome, TreeStore};
 
 const ROOT: LocalItemId = LocalItemId::ROOT;
 
@@ -78,6 +79,61 @@ fn a_file_system_stays_while_its_shortcut_is_replaced_within_one_listing() {
         assert_eq!(shared.store.item_store().find_bound_item(&reference("S")).unwrap(), None, "{what}");
         assert_rules_hold(&mut shared.store);
     }
+}
+
+/// What the account's listing says of a shortcut on one page, gone, and on the next, added again, no
+/// commit between the two decides: one of a removal in another shared folder, of another shortcut,
+/// of a directory that holds one. The folder keeps its rows, its downloads and its pin.
+#[test]
+fn a_commit_of_a_removal_takes_the_file_systems_it_removed_and_no_other() {
+    let mut shared = SharedFolder::listed();
+    let file = shared.show_file("F", "T", "f");
+    let downloaded = ItemVersions::of(&shared.row(file));
+    assert_eq!(shared.store.item_store().commit_download_content(&downloaded, None).unwrap(), StepCommitOutcome::Written);
+    let made = make_file(&mut shared.store, shared.shortcut, "made");
+    shared.store.item_store().set_item_pin(shared.shortcut, true).unwrap();
+    write_listing_of_changes(&mut shared.store, &[listed_shortcut("S2", "R", "second", "U"), listed_directory("P", "R", "p", "e-P"), listed_shortcut("S3", "P", "third", "V")]);
+    let [second, above, third] = ["S2", "P", "S3"].map(|item_id| show(&mut shared.store, item_id));
+    for (folder, directory) in [("U", "E"), ("V", "G")] {
+        let id = shared_folder_id(&mut shared.store, folder);
+        write_full_listing(&mut shared.store, id, &[in_other_drive(listed_directory(directory, folder, "in-it", "e-1"))], "link");
+    }
+    let in_second = shared.show("E");
+    let before = [shared.row(file), shared.row(made)];
+    assert_eq!(before[0].content_presence, crate::ContentPresence::OnDisk);
+    let is_kept = |shared: &mut SharedFolder, when: &str| {
+        assert_eq!(find_shared_folder(&mut shared.store, "T").map(|found| (found.id, found.shown_at)), Some((shared.id, shared.shortcut)), "{when}");
+        assert_eq!([shared.row(file), shared.row(made)], before, "{when}");
+        assert!(shared.store.item_store().reader().is_pinned(file).unwrap(), "{when}");
+    };
+
+    let listing = shared.store.item_store().begin_delta_listing(CloudFileSystemId::OWN).unwrap();
+    shared.store.item_store().write_listed_changes(listing.id, &[listed_gone("S")], listing.began_at_count, &ChangePageEnd::NextPage("page-2".into())).unwrap();
+    is_kept(&mut shared, "its shortcut named gone");
+
+    shared.remove(in_second);
+    let removed = ItemVersions::of(&shared.row(in_second));
+    assert_eq!(shared.store.item_store().commit_send_directory_removal(&removed, &[]).unwrap(), StepCommitOutcome::Written);
+    is_kept(&mut shared, "a removal in another shared folder");
+    assert!(find_shared_folder(&mut shared.store, "U").is_some());
+
+    shared.remove(second);
+    let removed = ItemVersions::of(&shared.row(second));
+    assert_eq!(shared.store.item_store().commit_send_shortcut_removal(&removed).unwrap(), StepCommitOutcome::Written);
+    is_kept(&mut shared, "the removal of another shortcut");
+    assert_eq!(find_shared_folder(&mut shared.store, "U"), None);
+
+    shared.remove(third);
+    shared.remove(above);
+    let [removed, below] = [above, third].map(|item| ItemVersions::of(&shared.row(item)));
+    assert_eq!(shared.store.item_store().commit_send_directory_removal(&removed, &[below]).unwrap(), StepCommitOutcome::Written);
+    is_kept(&mut shared, "the removal of a directory that holds another");
+    assert_eq!(find_shared_folder(&mut shared.store, "V"), None);
+
+    shared.store.item_store().write_listed_changes(listing.id, &[listed_shortcut("S4", "R", "shared", "T")], listing.began_at_count, &ChangePageEnd::UpToDate("link-2".into())).unwrap();
+    is_kept(&mut shared, "added again");
+    assert_rules_hold(&mut shared.store);
+    assert_eq!(shared.row(shared.shortcut).cloud_item, Some(reference("S4")));
 }
 
 /// The shared folder of the fixture with `B` in it, shown with the file `C` in it, and then shared
@@ -207,6 +263,35 @@ fn a_folder_shown_by_a_mark_is_the_one_the_listing_finds() {
 
     write_full_listing(&mut store, CloudFileSystemId::OWN, &[listed_root(), listed_shortcut("S", "R", "shared", "T")], "link");
     assert_eq!(find_shared_folder(&mut store, "T"), Some(shared));
+    assert_rules_hold(&mut store);
+}
+
+/// The account's first listing after the store was lost has yet to name the shortcut of a folder
+/// shown by its mark: a removal committed between two of its pages leaves the folder.
+#[test]
+fn a_folder_shown_by_a_mark_stays_while_its_shortcut_is_not_listed_yet() {
+    let mut store = TreeStore::in_memory().unwrap();
+    store.set_drive_id("d1").unwrap();
+    let directory = make_directory(&mut store, ROOT, "shared");
+    let file = make_file(&mut store, directory, "f");
+    store.item_store().bind_item(directory, &reference("S")).unwrap();
+    store.item_store().show_shared_folder_by_mark(directory, &other_reference("T")).unwrap();
+    store.item_store().set_item_pin(directory, true).unwrap();
+    let shared = find_shared_folder(&mut store, "T");
+    let before = store.item_store().find_item(file).unwrap();
+    let listing = store.item_store().begin_full_listing(CloudFileSystemId::OWN).unwrap();
+    let page = [listed_root(), listed_directory("D", "R", "d", "e-D")];
+    store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &ChangePageEnd::NextPage("page-2".into())).unwrap();
+    let removed = show(&mut store, "D");
+    store.item_store().apply(&LocalVersionChange::Removed { item: removed }).unwrap();
+    let removed = ItemVersions::of(&store.item_store().find_item(removed).unwrap().unwrap());
+    assert_eq!(store.item_store().commit_send_directory_removal(&removed, &[]).unwrap(), StepCommitOutcome::Written);
+
+    assert!(shared.is_some());
+    assert_eq!((find_shared_folder(&mut store, "T"), store.item_store().find_item(file).unwrap()), (shared.clone(), before));
+    assert!(store.item_store().reader().is_pinned(file).unwrap());
+    store.item_store().write_listed_changes(listing.id, &[listed_shortcut("S", "R", "shared", "T")], listing.began_at_count, &ChangePageEnd::UpToDate("link".into())).unwrap();
+    assert_eq!(find_shared_folder(&mut store, "T"), shared);
     assert_rules_hold(&mut store);
 }
 

@@ -268,9 +268,9 @@ async fn nothing_is_asked_while_a_listing_is_under_way() {
     assert_eq!(asked_count(&w).await, 0);
 }
 
-/// Before a full listing ended (the store has no change cursor) nothing is asked.
+/// While a full listing is under way nothing is asked.
 #[tokio::test]
-async fn nothing_is_asked_before_the_first_listing_ended() {
+async fn nothing_is_asked_while_a_full_listing_is_under_way() {
     let w = world(&[("p.jpg", "image/jpeg")]).await;
     w.fixture.write_rows(|store| store.item_store().begin_full_listing(CloudFileSystemId::OWN).map(|_| ()));
     assert_eq!(w.filler().run_once(&CancellationToken::new(), 100).await.written, 0);

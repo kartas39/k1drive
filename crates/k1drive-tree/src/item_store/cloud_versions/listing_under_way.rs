@@ -16,8 +16,9 @@
 //! full listing that was not begun cannot be taken as a listing of changes.
 //!
 //! One listing of a file system is under way at a time: one that begins gives up the one before,
-//! and the listings of the others go on. While a full listing is under way its file system has no
-//! change cursor, so no listing of changes can be begun beside it. Listing ids come from one count
+//! and the listings of the others go on. No listing of changes begins beside a full one under way: it
+//! would give it up. The change cursor stays until a listing that ends writes the next, so a file
+//! system with none is one that no listing read to its end yet. Listing ids come from one count
 //! of the store, so a page's id names its file system too, and a row's mark of the full listing
 //! that saw it is one column.
 
@@ -36,8 +37,8 @@ impl ItemStore<'_> {
     /// has. The listing, with the id its pages are given with and the count of
     /// confirmations it begins at, which the caller gives with its first pages. A listing
     /// that was under way is given up for this one, with the cursor of its next page: a page
-    /// of it that comes later is refused. The change cursor is forgotten in the same
-    /// transaction: while a full listing is under way the store has none.
+    /// of it that comes later is refused. The change cursor stays, and the end of this listing
+    /// writes the one that takes its place.
     pub fn begin_full_listing(&mut self, file_system: CloudFileSystemId) -> Result<ListingUnderWay, TreeError> {
         self.write(|tx| ListingUnderWay::begin(tx, file_system, ListingKind::Full))
     }
@@ -59,16 +60,22 @@ impl ItemStore<'_> {
     /// begins at. A listing of changes that was under way is given up for this one, with
     /// the cursor of its next page: what was stopped is asked again from the change cursor.
     /// Refused when the store has no change cursor, as it has none before the first full
-    /// listing ended and while one is under way: a full listing is begun then.
+    /// listing ended, and while a full listing is under way, which is not given up for it.
     pub fn begin_delta_listing(&mut self, file_system: CloudFileSystemId) -> Result<ListingUnderWay, TreeError> {
         self.write(|tx| ListingUnderWay::begin(tx, file_system, ListingKind::Delta))
     }
 
     /// The listing of `file_system` that is under way is given up, where one is: the cloud does not
     /// let the folder be read (`docs/design/shared-folders.md` §3.9), so it may never end, and
-    /// nothing waits for it. The next one begins anew.
+    /// nothing waits for it. The next one begins anew; after a full one, for which the file system
+    /// has a change cursor still, a full one is asked for again, as a listing of changes would not say
+    /// what that one was begun for.
     pub fn give_up_listing(&mut self, file_system: CloudFileSystemId) -> Result<(), TreeError> {
         self.write(|tx| {
+            let is_full = ListingUnderWay::find(tx, file_system)?.is_some_and(|listing| listing.kind == ListingKind::Full);
+            if is_full && find_change_cursor(tx, file_system)?.is_some() {
+                ask_full_listing(tx, FullListingCause::FullListingGivenUp(file_system))?;
+            }
             tx.prepare_cached(&format!("UPDATE cloud_file_systems SET {NOTHING_UNDER_WAY} WHERE cloud_file_system_id = ?1"))?.execute([file_system.as_i64()])?;
             Ok(())
         })
@@ -215,9 +222,9 @@ impl ListingUnderWay {
 
     /// A listing of `file_system` and of `kind` begins, at the count of confirmations the store has
     /// reached, with the next id; the one of it that was under way is given up. A full listing
-    /// forgets the change cursor, and takes away the request for one (`full_listing_request`).
-    /// Refused, with nothing written, for a listing of changes of a file system that has no change
-    /// cursor, and for a file system the store does not have.
+    /// takes away the request for one (`full_listing_request`). Refused, with nothing written, for a
+    /// listing of changes of a file system that has no change cursor or whose full listing is under
+    /// way, and for a file system the store does not have.
     pub(super) fn begin(tx: &Transaction<'_>, file_system: CloudFileSystemId, kind: ListingKind) -> Result<Self, TreeError> {
         let listed: u64 = meta::get(tx, meta::LISTING_COUNT)?.and_then(|count| count.parse().ok()).unwrap_or(0);
         let listing = Self { file_system, id: ListingId(listed + 1), kind, began_at_count: read_confirmation_count(tx)?, next_page: None };
@@ -226,9 +233,12 @@ impl ListingUnderWay {
             ListingKind::Delta if find_change_cursor(tx, file_system)?.is_none() => {
                 return Err(refuse("the store has no change cursor to ask a listing of changes from: a full listing is begun".to_owned()));
             }
+            ListingKind::Delta if Self::find(tx, file_system)?.is_some_and(|under_way| under_way.kind == ListingKind::Full) => {
+                return Err(refuse(format!("a full listing of the cloud file system {file_system} is under way: a listing of changes is not begun in its place")));
+            }
             ListingKind::Delta => {}
         }
-        let sql = "UPDATE cloud_file_systems SET change_cursor = CASE WHEN ?3 THEN NULL ELSE change_cursor END, listing_id = ?2, is_listing_full = ?3, listing_began_at_count = ?4, listing_next_page = NULL WHERE cloud_file_system_id = ?1";
+        let sql = "UPDATE cloud_file_systems SET listing_id = ?2, is_listing_full = ?3, listing_began_at_count = ?4, listing_next_page = NULL WHERE cloud_file_system_id = ?1";
         let begun = tx.prepare_cached(sql)?.execute(params![file_system.as_i64(), listing.id.0 as i64, kind == ListingKind::Full, listing.began_at_count as i64])?;
         if begun == 0 {
             return Err(refuse(format!("the store has no cloud file system {file_system}: no listing of it begins")));

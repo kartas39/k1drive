@@ -593,7 +593,7 @@ impl SyncPlanTask {
             self.logged_since_listing_ended.store(0, Ordering::SeqCst);
             // A request the store still keeps has not begun: the listing that ended is not the one asked for.
             match parts.store.read_items(|items| items.list_full_listings_requested()).await {
-                Ok(requested) => crate::panic::lock(&self.plan_faults).note_listing_ended(!requested.is_empty()),
+                Ok(requested) => crate::panic::lock(&self.plan_faults).note_listing_ended(&requested, &parts.shared_folder_states.list_holds()),
                 Err(error) => tracing::warn!("cannot read whether a full listing is asked for: {error}"),
             }
         }

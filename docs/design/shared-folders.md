@@ -356,8 +356,9 @@ The decisions, each a function of typed cases with a test per case:
 
 - `decide_shared_folder_hold(state, consent) -> Option<SharedFolderHold>`: `ReadOnly`,
   `Unreachable`, `NotGranted`, `ChangesNotListed`; what holds an item of the shared folder (§3.6,
-  §3.9). `FirstListingNotEnded` is the store's: the file system has no change cursor yet. It goes
-  before `ReadOnly` and after the three that say the folder cannot be read.
+  §3.9). `FirstListingNotEnded` is the store's: the file system has no change cursor yet. A later
+  full listing holds nothing back, as in the account's own files. It goes before `ReadOnly` and after
+  the three that say the folder cannot be read.
 - `decide_file_system(file systems, listed, row, parent's row) -> Option<CloudFileSystemId>` in
   `cloud_versions/listed_change.rs`: whose an item is that a page names, `None` for one the page
   leaves to the inner folder's listing (§3.3).
@@ -397,7 +398,7 @@ it names.
 | `cloud_file_system_id` | the key; 1 is the account's own. Never given again |
 | `drive_id`, `folder_id` | the folder it is: the account's drive and its root, or a shortcut's target. `UNIQUE`: OneDrive has one shortcut to a folder. Null for the account's own alone, until the first listing says them |
 | `shown_at_id` | the row of the directory it is shown at: row 1, or the shortcut's. `UNIQUE` |
-| `change_cursor` | where its next listing of changes is read from |
+| `change_cursor` | where its next listing of changes is read from. Null until a listing of it ended; a later full listing leaves it, and its end writes the next |
 | `listing_id`, `is_listing_full`, `listing_began_at_count`, `listing_next_page` | the listing under way, all null when none is |
 | `full_listing_requested` | why a full listing was asked for that has not begun |
 
@@ -510,9 +511,11 @@ of the directory with it), and the plan sees one directory the cloud moved, and 
 **The other tables.**
 
 - **`pins`** names an item by its id alone: it gains the drive, as every other table that names a
-  cloud item has it. The pin of an item a full listing did not see goes with it, as in the account's
-  own files. The pin of the directory a shared folder is shown at goes with the shared folder, not
-  before: a shortcut removed and added again within one listing keeps it.
+  cloud item has it. In the account's own files a full listing's end takes the pin of what it did not
+  see. In a shared folder it does not: another shared folder may have the item, and say so later (F1).
+  There the pin goes with the row, once the plan took the item off the folder and the next page of any
+  listing is written. The pin of the directory a shared folder is shown at goes with the shared folder,
+  not before: a shortcut removed and added again within one listing keeps it.
 - **The schema** goes from 35 to 36, in place (`schema/old_store`), in one step with what the
   OneNote notebooks need ([cloud-services.md](cloud-services.md) §6.4.1): the table, with the
   account's own file system made of what `meta` kept; the column, every row being the account's own, as
@@ -570,7 +573,8 @@ listing is due, one cycle at a time: every 5 minutes, and at once at the folder'
 when the account's listing writes the shortcut's row (Graph updates the pointer for some changes
 inside [R4]), and when a full listing of it was asked for. One whose last cycle failed is not run at
 once for such a request: it is on the retry schedule, so two folders whose cursors are refused time
-and again do not ask each other without a wait. No order is kept between two of them, and
+and again do not ask each other without a wait; one whose drive lists no changes waits for a refresh.
+No order is kept between two of them, and
 one that stopped between two pages holds no other back: it goes on from its next page at its own
 next cycle. A step sent into it needs no listing after it: its answer is the version confirmed, as in
 the account's drive. A shortcut gets no push channel (§1.8, item 8). Its first listing is a full one.
@@ -586,8 +590,9 @@ the cloud no longer has it waits (`WaitReason::Listing`), as it does for its own
 folder's listing finds the rows by their bindings, and the plan moves the directory with all that is in
 it. Only what would be done because the cloud no longer has an item waits: uploads of new items and
 of changes in that drive go. A shared folder that cannot be read (§3.9) is not waited for: its
-listing is given up (`ItemStore::give_up_listing`), as it may never end. After a restart the requests
-stand.
+listing is given up (`ItemStore::give_up_listing`), as it may never end; a full one that was not its
+first is asked for again in that transaction, for when the folder can be read. After a restart the
+requests stand.
 
 **A shared folder that was not read to its end** says nothing of what it does not have. While its
 first listing has not ended, a full listing of it is asked for or under way, or the cloud does not let
@@ -739,7 +744,9 @@ page shows.
   The folder then goes from here as any directory removed in OneDrive: clean copies go; a file changed
   here and not sent stays, and with its directory is sent again as new into the account's own files
   ([F255](../limitations/F255.md)). Nothing of the person's is lost. The same is done by the commit of
-  a removal sent from here, of the shortcut or of a directory above it.
+  a removal sent from here, of the shortcut or of a directory above it, for the file systems shown at
+  what it removed and for no other: one whose shortcut an earlier page of the account's listing named
+  gone, or that is shown by its mark alone, stands until that listing ends.
 - **The shortcut stands, its target cannot be read** (the owner deleted it or stopped sharing:
   Graph answers `403`/`404`, and the account's delta says nothing, §1.8 item 3):
   `decide_shared_folder_trouble` gives `Unreachable`, or `NotGranted` for a work or school

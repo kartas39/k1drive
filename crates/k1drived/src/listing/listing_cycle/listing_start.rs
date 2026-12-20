@@ -47,8 +47,8 @@ pub(crate) enum ListingStart {
 /// ([`ListingStart::BeginFullListing`], `ItemStore::begin_full_listing`), and the id of a
 /// listing under way is used again only to ask the next page's cursor the store kept of it.
 ///
-/// A full listing under way with a next page's cursor goes on whatever else is said: the
-/// store has no change cursor while one is. One with **no** such cursor is given up for a
+/// A full listing under way with a next page's cursor goes on whatever else is said, the change
+/// cursor the store has from before it included. One with **no** such cursor is given up for a
 /// new one. "No cursor written" is not "no page written": a first page that left an item to
 /// be read again wrote its other rows, marked, and no cursor; asked again from the
 /// beginning under the same id, the end would spare an item that page named and the cloud
