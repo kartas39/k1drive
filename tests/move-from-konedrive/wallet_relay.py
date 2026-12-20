@@ -4,7 +4,8 @@
     wallet_relay.py <the bus's address> gnome-keyring-daemon <arguments>
 
 The relay's socket is $XDG_RUNTIME_DIR/wallet-relay, until the wallet is connected. The relay ends
-when the wallet does, with the wallet's failure if it failed; stopped by a SIGTERM, it ends well.
+when the wallet does, with the wallet's failure if it failed; stopped by a SIGTERM, it stops the
+wallet, and ends well once the wallet has ended.
 
 GNOME Keyring registers a caller in an idle of its main loop, which is to run before the idle of
 the caller's first call, and now and then runs after it. That call then finds no caller: a search
@@ -156,24 +157,47 @@ class Relay:
             self.wallet.sendall(call)
 
 
+def stop(*_):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    sys.exit(0)
+
+
+def carry_until_the_end(wallet, listener, path, address):
+    """Connects `wallet` to the bus at `address`, and carries until one of the two goes away."""
+    try:
+        # The wallet may end before it comes to the bus.
+        ready, _, _ = select.select([listener, os.pidfd_open(wallet.pid)], [], [])
+    finally:
+        os.unlink(path)
+    if listener in ready:
+        connection, _ = listener.accept()
+        with connection, socket.socket(socket.AF_UNIX) as bus:
+            bus.connect(dict(part.split("=", 1) for part in address.removeprefix("unix:").split(","))["path"])
+            with contextlib.suppress(ConnectionError):
+                Relay(connection, bus).run()
+
+
 def main():
     address, command = sys.argv[1], sys.argv[2:]
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    path = os.path.join(os.environ["XDG_RUNTIME_DIR"], "wallet-relay")
     with socket.socket(socket.AF_UNIX) as listener:
-        path = os.path.join(os.environ["XDG_RUNTIME_DIR"], "wallet-relay")
         listener.bind(path)
         listener.listen()
-        wallet = subprocess.Popen(command, env={**os.environ, "DBUS_SESSION_BUS_ADDRESS": f"unix:path={path}"})
-        # It may end before it comes to the bus.
-        ready, _, _ = select.select([listener, os.pidfd_open(wallet.pid)], [], [])
-        os.unlink(path)
-        if listener in ready:
-            connection, _ = listener.accept()
-            with connection, socket.socket(socket.AF_UNIX) as bus:
-                bus.connect(dict(part.split("=", 1) for part in address.removeprefix("unix:").split(","))["path"])
-                with contextlib.suppress(ConnectionError):  # One of the two went away.
-                    Relay(connection, bus).run()
-    status = wallet.wait()
+        # A stop waits until the wallet it has to stop is known.
+        signal.signal(signal.SIGTERM, stop)
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+        wallet = subprocess.Popen(
+            command,
+            env={**os.environ, "DBUS_SESSION_BUS_ADDRESS": f"unix:path={path}"},
+            preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM}),
+        )
+        try:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
+            carry_until_the_end(wallet, listener, path, address)
+            status = wallet.wait()
+        finally:
+            wallet.terminate()
+            wallet.wait()
     print(f"GNOME Keyring ended with status {status}", file=sys.stderr)
     sys.exit(status if status >= 0 else 128 - status)  # A signal's, as a shell gives it.
 

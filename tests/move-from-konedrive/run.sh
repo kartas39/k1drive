@@ -20,7 +20,8 @@ script=$here/../../packaging/move-from-konedrive/move-from-konedrive
 work=$(mktemp -d)
 pids=()
 cleanup() {
-    [ "${#pids[@]}" = 0 ] || kill "${pids[@]}" 2>/dev/null
+    # A wallet writes its keyrings until it ends.
+    [ "${#pids[@]}" = 0 ] || { kill "${pids[@]}"; wait "${pids[@]}"; } 2>/dev/null
     chmod -R u+w "$work"
     rm -rf "$work"
 }
