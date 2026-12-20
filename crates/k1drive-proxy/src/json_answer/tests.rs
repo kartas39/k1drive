@@ -59,10 +59,13 @@ async fn a_string_that_does_not_fit_is_told_by_its_length_alone() {
     assert!(error.starts_with("value[0].kind: a value that does not fit at line 1 column "), "{error}");
 }
 
+/// Without the path of the field: its names are the text's own, and one may be a link with a token.
 #[tokio::test]
-async fn what_is_no_json_is_told_with_its_place() {
+async fn what_is_no_json_is_told_with_its_place_alone() {
     assert_eq!(read("<html>Sign in to this network</html>").await.unwrap_err(), "expected value at line 1 column 1");
     assert_eq!(read(r#"{"value": []} x"#).await.unwrap_err(), "trailing characters at line 1 column 15");
+    assert_eq!(read(r#"{"https://host/?token=secret": [x]}"#).await.unwrap_err(), "expected value at line 1 column 33");
+    assert_eq!(read(r#"{"value": [{"https://host/?token=secret": "#).await.unwrap_err(), "EOF while parsing a value at line 1 column 42");
 }
 
 #[tokio::test]

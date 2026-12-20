@@ -12,7 +12,7 @@
 //! **Tested without the rest:**
 // test: a_value_that_does_not_fit_is_told_with_its_field_and_place
 // test: a_string_that_does_not_fit_is_told_by_its_length_alone
-// test: what_is_no_json_is_told_with_its_place
+// test: what_is_no_json_is_told_with_its_place_alone
 // test: a_body_cut_short_is_told_with_its_cause_and_without_the_address
 
 use std::error::Error;
@@ -42,11 +42,12 @@ pub async fn read_json<T: DeserializeOwned>(response: reqwest::Response) -> Resu
 
 /// What did not fit and where: `value[17].size: invalid type: string of 4 characters, expected i64 at
 /// line 1 column 136`. Text that is no JSON is told in `serde_json`'s own words, which quote
-/// nothing of it.
+/// nothing of it, and without the path: a field's name is the text's own there, and may be a link
+/// with a token in it. A value that does not fit is in a field of the type, whose name is the type's.
 fn describe_misfit(error: &serde_path_to_error::Error<serde_json::Error>) -> String {
     let json = error.inner();
     if !json.is_data() {
-        return error.to_string();
+        return json.to_string();
     }
     let text = json.to_string();
     let place = format!(" at line {} column {}", json.line(), json.column());
