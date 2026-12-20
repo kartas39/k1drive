@@ -1,0 +1,56 @@
+use serde::Deserialize;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use wiremock::matchers::method;
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use super::*;
+
+#[derive(Debug, PartialEq, Deserialize)]
+struct Page {
+    value: Vec<Entry>,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+struct Entry {
+    size: u64,
+}
+
+/// `body` read as a [`Page`].
+async fn read(body: &str) -> Result<Page, String> {
+    let server = MockServer::start().await;
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(200).set_body_raw(body, "application/json")).mount(&server).await;
+    let response = reqwest::Client::new().get(server.uri()).send().await.unwrap();
+    read_json(response).await.map_err(|error| error.to_string())
+}
+
+#[tokio::test]
+async fn a_value_that_does_not_fit_is_told_with_its_field_and_place() {
+    assert_eq!(read(r#"{"value": [{"size": 1}]}"#).await, Ok(Page { value: vec![Entry { size: 1 }] }));
+    assert_eq!(
+        read(r#"{"value": [{"size": 1}, {"size": -13572}]}"#).await.unwrap_err(),
+        "value[1].size: invalid value: integer `-13572`, expected u64 at line 1 column 39"
+    );
+}
+
+#[tokio::test]
+async fn what_is_no_json_is_told_with_its_place() {
+    assert_eq!(read("<html>Sign in to this network</html>").await.unwrap_err(), "expected value at line 1 column 1");
+    assert_eq!(read(r#"{"value": []} x"#).await.unwrap_err(), "trailing characters at line 1 column 15");
+}
+
+#[tokio::test]
+async fn a_body_cut_short_is_told_with_its_cause_and_without_the_address() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (mut connection, _) = listener.accept().await.unwrap();
+        let _ = connection.read(&mut [0; 4096]).await.unwrap();
+        connection.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 500\r\n\r\n{\"value\": [").await.unwrap();
+    });
+    let response = reqwest::Client::new().get(format!("http://{address}/feed?token=secret")).send().await.unwrap();
+    let told = read_json::<Page>(response).await.unwrap_err().to_string();
+    server.await.unwrap();
+    let cause = told.strip_prefix("error decoding response body: ").unwrap_or_else(|| panic!("no cause: {told}"));
+    assert!(cause.contains("end of file before message length reached"), "{told}");
+    assert!(!told.contains("secret") && !told.contains(&address.to_string()), "{told}");
+}

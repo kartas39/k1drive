@@ -418,7 +418,7 @@ async fn an_answer_with_another_hash_for_an_existing_item_keeps_the_fact_of_the_
         parent: Some(ItemFixture::cloud_reference_of("")),
         name: "a.txt".into(),
         kind: CloudItemKind::File,
-        content: Some(CloudContent { size: 1000, mtime: 1_714_557_600, hash: Some(crate::fake_onedrive::qx(b"another content").into()), content_tag: Some("c-wrong".into()), mime: None }),
+        content: Some(CloudContent { size: Some(1000), mtime: 1_714_557_600, hash: Some(crate::fake_onedrive::qx(b"another content").into()), content_tag: Some("c-wrong".into()), mime: None }),
         item_tag: Some("e-wrong".into()),
         placement: Placement::Placed,
         child_count: None,

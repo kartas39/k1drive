@@ -21,6 +21,11 @@ fn holder(size: u64, hash: Option<&str>, made_at: Option<i64>) -> CloudItemState
     CloudItemState { created_at: made_at, ..answered_item("H", Some("R"), "Report.txt", Some(answered_content(size, hash, Some("c-h"))), Some("e-h")) }
 }
 
+fn with_no_valid_size(file: CloudItemState) -> CloudItemState {
+    let content = file.content.clone().map(|content| k1drive_cloud::CloudContent { size: None, ..content });
+    CloudItemState { content, ..file }
+}
+
 fn facts(holder: Option<CloudItemState>) -> NameHolderFacts {
     let holder_item = holder.as_ref().and_then(|holder| to_confirmed_item(holder, &k1drive_tree::DriveId::new("d1").expect("a drive id")).ok());
     NameHolderFacts {
@@ -99,6 +104,8 @@ fn a_holder_with_no_session_of_this_folder_is_told_by_what_it_is() {
         (NameHolderFacts { opening_windows: window(NOW, NOW), ..facts(Some(holder(0, None, Some(NOW + slack + 1)))) }, NameHolder::UnknownEmptyFile),
         (NameHolderFacts { opening_windows: window(NOW, NOW), ..facts(Some(holder(0, None, None))) }, NameHolder::UnknownEmptyFile),
         (facts(Some(holder(0, None, Some(NOW)))), NameHolder::UnknownEmptyFile),
+        // One the cloud gives no valid size of is not known to be empty: never removed.
+        (NameHolderFacts { opening_windows: window(NOW, NOW), ..facts(Some(with_no_valid_size(holder(0, None, Some(NOW))))) }, another()),
         // A step that sends an empty file adopts an empty file nobody explains, and never one an opening explains.
         (NameHolderFacts { sent_hash: empty_sent.clone(), ..facts(Some(holder(0, None, Some(NOW)))) }, NameHolder::OwnEarlierUpload(facts(Some(holder(0, None, Some(NOW)))).holder_item.expect("readable"))),
         (NameHolderFacts { sent_hash: empty_sent.clone(), opening_windows: window(NOW, NOW), ..facts(Some(holder(0, None, Some(NOW)))) }, own_empty_file()),

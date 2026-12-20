@@ -36,7 +36,7 @@ pub(in crate::cloud_steps) fn answered_item(id: &str, parent: Option<&str>, name
 /// A file's content as the cloud answers it: `size` bytes of `hash`, with the content tag
 /// `content_tag`.
 pub(in crate::cloud_steps) fn answered_content(size: u64, hash: Option<&str>, content_tag: Option<&str>) -> CloudContent {
-    CloudContent { size, mtime: 1_714_557_600, hash: hash.map(Into::into), content_tag: content_tag.map(Into::into), mime: None }
+    CloudContent { size: Some(size), mtime: 1_714_557_600, hash: hash.map(Into::into), content_tag: content_tag.map(Into::into), mime: None }
 }
 
 fn answered_file() -> CloudItemState {
@@ -76,7 +76,7 @@ fn a_files_answer_carries_its_content_as_hashed_and_a_directorys_none() {
 
 /// The root has no parent: an answer of it is no answer of a step.
 #[test]
-fn an_answer_with_no_id_no_parent_no_name_or_no_item_tag_is_unreadable() {
+fn an_answer_with_no_id_no_parent_no_name_no_item_tag_or_no_valid_size_is_unreadable() {
     let unreadable = [
         CloudItemState { item: reference_in("d1", ""), ..answered_file() },
         CloudItemState { parent: None, ..answered_file() },
@@ -84,6 +84,7 @@ fn an_answer_with_no_id_no_parent_no_name_or_no_item_tag_is_unreadable() {
         CloudItemState { name: String::new(), ..answered_file() },
         CloudItemState { item_tag: None, ..answered_file() },
         CloudItemState { item_tag: Some(ItemTag::new("")), ..answered_file() },
+        CloudItemState { content: Some(CloudContent { size: None, ..answered_content(0, Some("hash-1"), Some("c-1")) }), ..answered_file() },
     ];
     for answer in unreadable {
         let read = to_confirmed_item(&answer, &drive());

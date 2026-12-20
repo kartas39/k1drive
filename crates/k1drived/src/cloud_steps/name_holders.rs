@@ -141,7 +141,7 @@ pub(crate) fn decide_name_holder(facts: &NameHolderFacts, item: &ItemVersions, n
     // A holder that cannot be read as an item is nobody's to adopt or to remove.
     let Some(holder_item) = &facts.holder_item else { return holder_name() };
     let is_unlisted_file = holder.kind == CloudItemKind::File && !facts.is_holder_bound;
-    let is_empty = holder.content.as_ref().is_some_and(|content| content.size == 0);
+    let is_empty = holder.content.as_ref().is_some_and(|content| content.size == Some(0));
     let is_made_within_window = holder
         .created_at
         .is_some_and(|made_at| facts.opening_windows.iter().any(|window| window.first_at - CLOCK_SLACK <= made_at && made_at <= window.last_unknown_at + CLOCK_SLACK));

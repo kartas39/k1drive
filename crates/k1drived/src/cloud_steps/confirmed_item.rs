@@ -13,7 +13,7 @@
 //! **Tested without the rest:**
 // test: an_answer_is_confirmed_with_the_name_the_cloud_stored
 // test: a_files_answer_carries_its_content_as_hashed_and_a_directorys_none
-// test: an_answer_with_no_id_no_parent_no_name_or_no_item_tag_is_unreadable
+// test: an_answer_with_no_id_no_parent_no_name_no_item_tag_or_no_valid_size_is_unreadable
 // test: a_drive_id_spelt_in_another_case_is_the_folders_drive
 // test: an_opaque_drive_id_is_not_matched_by_ignoring_case
 // test: a_precondition_says_every_tag_the_versions_were_planned_from
@@ -82,7 +82,7 @@ pub(crate) fn holds_content(found: &CloudItemState, hash: &ContentHash, empty_ha
     let Some(content) = found.content.as_ref().filter(|_| found.kind == CloudItemKind::File) else { return false };
     match &content.hash {
         Some(found_hash) => found_hash == hash,
-        None => content.size == 0 && hash == empty_hash,
+        None => content.size == Some(0) && hash == empty_hash,
     }
 }
 
@@ -91,7 +91,8 @@ pub(crate) fn holds_content(found: &CloudItemState, hash: &ContentHash, empty_ha
 /// both references to rows itself. A file's
 /// content is `ContentVersion::Hashed` of the answer's size, time, hash and content tag.
 /// Unreadable (`StepFailure::AnswerUnreadable`): an answer with no id, no name or no item
-/// tag, and one of the root — the cloud's failure, tried again as any other.
+/// tag, a file's with no valid size, and one of the root — the cloud's failure, tried again as
+/// any other.
 pub fn to_confirmed_item(answer: &CloudItemState, drive_id: &DriveId) -> Result<ConfirmedItem, StepFailure> {
     let unreadable = |what: &str| StepFailure::AnswerUnreadable { detail: format!("the cloud answered an item {what}") };
     if answer.item.item_id.as_str().is_empty() {
@@ -107,13 +108,16 @@ pub fn to_confirmed_item(answer: &CloudItemState, drive_id: &DriveId) -> Result<
         true => k1drive_tree::CloudItemReference { drive_id: drive_id.clone(), ..reference },
         false => reference,
     };
-    let content = answer.content.as_ref().map(|content| ContentVersion::Hashed {
-        size: content.size,
-        mtime: content.mtime,
-        mtime_nsec: 0,
-        hash: content.hash.clone(),
-        content_tag: content.content_tag.clone(),
-    });
+    let content = match &answer.content {
+        Some(content) => Some(ContentVersion::Hashed {
+            size: content.size.ok_or_else(|| unreadable("with no valid size"))?,
+            mtime: content.mtime,
+            mtime_nsec: 0,
+            hash: content.hash.clone(),
+            content_tag: content.content_tag.clone(),
+        }),
+        None => None,
+    };
     let web_link_extension = answer.web_link_extension.clone();
     Ok(ConfirmedItem { item: in_folders_drive(answer.item.clone()), parent: in_folders_drive(parent), name: k1drive_tree::name_in_store_of(answer), content, item_tag, web_link_extension })
 }

@@ -327,7 +327,7 @@ impl LostAnswers {
         let reference = CloudItemReference { drive_id, item_id: found.item.item_id.clone() };
         let local_directory = item.local.as_ref().and_then(|local| local.place.as_ref()).map(|place| place.parent_local_item_id);
         let empty_file_place = match (request, local_directory) {
-            (SentRequest::SendNewFile { name, .. }, Some(parent_local_item_id)) if found.content.as_ref().is_some_and(|content| content.size == 0) => Some(ItemPlace { parent_local_item_id, name: (*name).to_owned() }),
+            (SentRequest::SendNewFile { name, .. }, Some(parent_local_item_id)) if found.content.as_ref().is_some_and(|content| content.size == Some(0)) => Some(ItemPlace { parent_local_item_id, name: (*name).to_owned() }),
             _ => None,
         };
         let (is_bound, is_held_by_upload_session) = self
