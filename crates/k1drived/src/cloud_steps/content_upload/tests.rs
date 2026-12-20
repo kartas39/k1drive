@@ -366,8 +366,13 @@ async fn a_part_sent_again_is_not_hashed_again() {
 /// An answer of the last part as the cloud would give it for an item `id` that holds
 /// another content than was sent.
 fn answer_with_another_hash(id: &str, status: u16) -> ResponseTemplate {
+    answer_with_another_hash_of_size(id, status, 1000)
+}
+
+/// As [`answer_with_another_hash`], with `size` for the item's size.
+fn answer_with_another_hash_of_size(id: &str, status: u16, size: i64) -> ResponseTemplate {
     ResponseTemplate::new(status).set_body_json(json!({
-        "id": id, "name": "a.txt", "eTag": "e-wrong", "cTag": "c-wrong", "size": 1000,
+        "id": id, "name": "a.txt", "eTag": "e-wrong", "cTag": "c-wrong", "size": size,
         "parentReference": { "id": "R", "driveId": "d1" },
         "file": { "hashes": { "quickXorHash": crate::fake_onedrive::qx(b"another content") } },
         "fileSystemInfo": { "lastModifiedDateTime": "2024-05-01T10:00:00Z" },
@@ -464,6 +469,38 @@ async fn an_answer_with_another_hash_for_an_existing_item_keeps_the_fact_of_the_
     let fact = folder.fixture.read_rows(move |items| items.find_own_upload_content(item)).expect("the fact is kept for the plan");
     assert_eq!(Some(fact.local_content), step.item().local.as_ref().and_then(|local| local.content.clone()));
     assert!(matches!(fact.cloud_content, ContentVersion::Hashed { hash: Some(hash), .. } if hash.as_str() == crate::fake_onedrive::qx(b"another content")));
+}
+
+/// OneDrive answers the upload with another content than was sent and no valid size (#412): the size
+/// sent is not that content's, and no fact is kept of it. The item is OneDrive's to bring.
+#[tokio::test]
+async fn an_answer_with_another_hash_and_no_valid_size_keeps_no_fact_of_the_own_upload() {
+    let (folder, step) = folder_with_a_changed_file(&bytes(1000)).await;
+    let item = step.item().local_item_id;
+    let row_before = folder.fixture.find_item(item);
+    folder.graph.with(|cloud| cloud.script("PUT", "upload/", answer_with_another_hash_of_size("a.txt", 200, -4783), 1));
+
+    // The fake does not carry the scripted answer out: read, the item is as planned, and the upload starts over.
+    assert_eq!(folder.run(step.clone()).await, StepOutcome::Refused(StepRefusal::UploadSessionGone));
+    assert_eq!((folder.fixture.find_item(item), folder.memory(item).upload_session), (row_before, None), "nothing is committed");
+    // Listed with the size sent, the content would be found the fact's, were there one.
+    use k1drive_tree::{CloudChange, CloudContent, CloudItemKind, CloudItemState, Placement};
+    let content = CloudContent { size: Some(1000), mtime: 1_714_557_600, hash: Some(crate::fake_onedrive::qx(b"another content").into()), content_tag: Some("c-wrong".into()), mime: None };
+    let listed = CloudItemState {
+        item: ItemFixture::cloud_reference_of("a.txt"),
+        parent: Some(ItemFixture::cloud_reference_of("")),
+        name: "a.txt".into(),
+        kind: CloudItemKind::File,
+        content: Some(content),
+        item_tag: Some("e-wrong".into()),
+        placement: Placement::Placed,
+        child_count: None,
+        created_at: None,
+        web_link_extension: None,
+        shortcut_target: None,
+    };
+    folder.fixture.write_listing(vec![CloudChange::Present(listed)]);
+    assert_eq!(folder.fixture.read_rows(move |items| items.find_own_upload_content(item)), None);
 }
 
 #[tokio::test]

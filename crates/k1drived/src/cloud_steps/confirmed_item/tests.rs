@@ -86,13 +86,14 @@ fn an_answer_with_no_id_no_parent_no_name_or_no_item_tag_is_unreadable() {
         CloudItemState { item_tag: Some(ItemTag::new("")), ..answered_file() },
     ];
     for answer in unreadable {
-        let read = to_confirmed_item(&answer, &drive(), KnownContent::Sent { size: 12 });
+        let read = to_confirmed_item(&answer, &drive(), KnownContent::Sent { size: 12, hash: &"hash-1".into() });
         assert!(matches!(read, Err(StepFailure::AnswerUnreadable { .. })), "{answer:?}: {read:?}");
     }
 }
 
 /// A request that went through is confirmed though its answer gives the file no valid size: with the
-/// size that was sent, and, of a move, with the row's, of the content the row knows and of no other.
+/// size that was sent, of the hash that was sent and of no other nor of none, and, of a move, with the
+/// row's, of the content the row knows and of no other.
 /// A size the answer gives is never put aside for one the step knows.
 #[test]
 fn an_answer_with_no_valid_size_is_confirmed_with_the_size_the_step_knows() {
@@ -101,9 +102,11 @@ fn an_answer_with_no_valid_size_is_confirmed_with_the_size_the_step_knows() {
     let of_row = |content_tag: Option<&str>| ContentVersion::Hashed { size: 34, mtime: 1, mtime_nsec: 0, hash: None, content_tag: content_tag.map(Into::into) };
     let changed_here = ContentVersion::ChangedHere { size: 34, mtime: 1, mtime_nsec: 0, change_count: 1 };
     let (same, other, untagged) = (of_row(Some("c-1")), of_row(Some("c-0")), of_row(None));
+    let (sent, not_sent) = ("hash-1".into(), "hash-0".into());
     for (known, size) in [
-        (KnownContent::Sent { size: 12 }, Some(12)),
-        (KnownContent::Sent { size: 0 }, Some(0)),
+        (KnownContent::Sent { size: 12, hash: &sent }, Some(12)),
+        (KnownContent::Sent { size: 0, hash: &sent }, Some(0)),
+        (KnownContent::Sent { size: 12, hash: &not_sent }, None),
         (KnownContent::OfRow(Some(&same)), Some(34)),
         (KnownContent::OfRow(Some(&other)), None),
         (KnownContent::OfRow(Some(&untagged)), None),
@@ -116,6 +119,8 @@ fn an_answer_with_no_valid_size_is_confirmed_with_the_size_the_step_knows() {
     }
     let untagged_answer = CloudItemState { content: Some(CloudContent { size: None, ..answered_content(0, Some("hash-1"), None) }), ..answered_file() };
     assert_eq!(confirmed_size(&untagged_answer, KnownContent::OfRow(Some(&untagged))), None, "no tag on either is not one tag on both");
+    let unhashed_answer = CloudItemState { content: Some(CloudContent { size: None, ..answered_content(0, None, Some("c-1")) }), ..answered_file() };
+    assert_eq!(confirmed_size(&unhashed_answer, KnownContent::Sent { size: 12, hash: &sent }), None, "an answer with no hash does not say whose size it is");
 }
 
 /// The cloud spells one drive's id in more than one case; an answer of another drive keeps

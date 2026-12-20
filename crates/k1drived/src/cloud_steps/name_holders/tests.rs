@@ -27,14 +27,15 @@ fn with_no_valid_size(file: CloudItemState) -> CloudItemState {
 }
 
 fn facts(holder: Option<CloudItemState>) -> NameHolderFacts {
-    let holder_item = holder.as_ref().and_then(|holder| to_confirmed_item(holder, &k1drive_tree::DriveId::new("d1").expect("a drive id"), KnownContent::Sent { size: 4 }).ok());
+    let empty_hash: ContentHash = qx(b"").into();
+    let holder_item = holder.as_ref().and_then(|holder| to_holder_item(holder, &k1drive_tree::DriveId::new("d1").expect("a drive id"), Some((&"sent".into(), 4)), &empty_hash));
     NameHolderFacts {
         holder,
         unfinished_upload: UnfinishedUpload::HoldsItsName,
         holder_item,
         is_holder_bound: false,
         sent_hash: Some("sent".into()),
-        empty_hash: qx(b"").into(),
+        empty_hash,
         empty_file_sessions: Vec::new(),
         opening_windows: Vec::new(),
         sessions_first_seen: Vec::new(),
@@ -109,6 +110,8 @@ fn a_holder_with_no_session_of_this_folder_is_told_by_what_it_is() {
         // Told by its hash: the one sent is this step's own earlier upload, of the size sent; the empty content's is an empty file.
         (facts(Some(with_no_valid_size(holder(4, Some("sent"), None)))), NameHolder::OwnEarlierUpload(facts(Some(holder(4, Some("sent"), None))).holder_item.expect("readable"))),
         (NameHolderFacts { opening_windows: window(NOW, NOW), sent_hash: empty_sent.clone(), ..facts(Some(with_no_valid_size(holder(0, Some(&qx(b"")), Some(NOW))))) }, own_empty_file()),
+        (NameHolderFacts { opening_windows: window(NOW, NOW), ..facts(Some(with_no_valid_size(holder(0, Some(&qx(b"")), Some(NOW))))) }, own_empty_file()),
+        (facts(Some(with_no_valid_size(holder(4, Some("other"), None)))), another()),
         // A step that sends an empty file adopts an empty file nobody explains, and never one an opening explains.
         (NameHolderFacts { sent_hash: empty_sent.clone(), ..facts(Some(holder(0, None, Some(NOW)))) }, NameHolder::OwnEarlierUpload(facts(Some(holder(0, None, Some(NOW)))).holder_item.expect("readable"))),
         (NameHolderFacts { sent_hash: empty_sent.clone(), opening_windows: window(NOW, NOW), ..facts(Some(holder(0, None, Some(NOW)))) }, own_empty_file()),

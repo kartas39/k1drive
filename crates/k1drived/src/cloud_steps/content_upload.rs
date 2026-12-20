@@ -63,6 +63,7 @@
 // test: a_session_found_gone_otherwise_is_forgotten_and_said
 // test: an_answer_with_another_hash_for_a_new_file_is_remembered_and_its_removal_asked
 // test: an_answer_with_another_hash_for_an_existing_item_keeps_the_fact_of_the_own_upload
+// test: an_answer_with_another_hash_and_no_valid_size_keeps_no_fact_of_the_own_upload
 // test: a_changed_file_of_several_parts_goes_into_its_item
 // test: a_rename_in_cloud_does_not_hold_back_the_content_sent_into_the_item
 // test: a_change_of_the_content_in_cloud_during_the_session_refuses_its_last_part
@@ -456,7 +457,7 @@ impl ContentUpload {
             ContentTarget::ExistingItem { .. } => SentRequest::SendContent { sent_hash: &sent_hash, sent_size: 0 },
         };
         let lost_detail = match drive.send_empty_file(&upload_target, Self::find_content_time(item)).await {
-            Ok(answer) => match to_confirmed_item(&answer, &self.cloud.drive_id, KnownContent::Sent { size: 0 }) {
+            Ok(answer) => match to_confirmed_item(&answer, &self.cloud.drive_id, KnownContent::Sent { size: 0, hash: &sent_hash }) {
                 Ok(made) => {
                     slot.succeeded();
                     return Ok(SentContent { item: made, sent_hash: sent_hash.clone(), ended_session: None, new_file_place: find_new_file_place(target).cloned() });
@@ -533,16 +534,14 @@ impl ContentUpload {
             }
             Ok(UploadPartAnswer::Done(answer)) => {
                 self.running_steps.tell_progress(item.local_item_id, file.size(), file.size());
-                match to_confirmed_item(&answer, &self.cloud.drive_id, KnownContent::Sent { size: file.size() }) {
-                    Ok(made) => {
-                        let hasher = drive.content_hasher();
-                        let sent_hash = match read_off_runtime(file, move |file, stop| file.hash(hasher, stop)).await {
-                            Ok(hash) => hash,
-                            // A file changed since gives the session up, as on every path ([`follow_read_trouble`](Self::follow_read_trouble)).
-                            Err(trouble) => return Err(self.follow_read_trouble(item, trouble).await.into()),
-                        };
-                        Ok(SentContent { item: made, sent_hash, ended_session: Some(session.address), new_file_place: find_new_file_place(target).cloned() })
-                    }
+                let hasher = drive.content_hasher();
+                let sent_hash = match read_off_runtime(file, move |file, stop| file.hash(hasher, stop)).await {
+                    Ok(hash) => hash,
+                    // A file changed since gives the session up, as on every path ([`follow_read_trouble`](Self::follow_read_trouble)).
+                    Err(trouble) => return Err(self.follow_read_trouble(item, trouble).await.into()),
+                };
+                match to_confirmed_item(&answer, &self.cloud.drive_id, KnownContent::Sent { size: file.size(), hash: &sent_hash }) {
+                    Ok(made) => Ok(SentContent { item: made, sent_hash, ended_session: Some(session.address), new_file_place: find_new_file_place(target).cloned() }),
                     // The session ended and nothing readable says as what: the item is read.
                     Err(_) => Ok(self.follow_gone_session(item, target, file, &session).await?),
                 }
@@ -689,8 +688,9 @@ impl ContentUpload {
                 }
                 Ok(UploadPartAnswer::Done(answer)) => {
                     self.running_steps.tell_progress(id, size, size);
-                    return match to_confirmed_item(&answer, &self.cloud.drive_id, KnownContent::Sent { size }) {
-                        Ok(made) => Ok(SentContent { item: made, sent_hash: hasher.finish(), ended_session: Some(address), new_file_place: find_new_file_place(target).cloned() }),
+                    let sent_hash = hasher.finish();
+                    return match to_confirmed_item(&answer, &self.cloud.drive_id, KnownContent::Sent { size, hash: &sent_hash }) {
+                        Ok(made) => Ok(SentContent { item: made, sent_hash, ended_session: Some(address), new_file_place: find_new_file_place(target).cloned() }),
                         // The session ended and nothing readable says as what: the item is read.
                         Err(_) => Ok(self.follow_gone_session(item, target, file, &session).await?),
                     };
@@ -874,7 +874,7 @@ impl ContentUpload {
             let bound = left.item.clone();
             let is_bound = self.cloud.store.read_items(move |items| Ok(items.find_bound_item(&bound)?.is_some())).await.map_err(fail_store)?;
             if !is_bound {
-                let adopted = to_confirmed_item(&found, &self.cloud.drive_id, KnownContent::Sent { size: file.size() }).map_err(StepOutcome::Failed)?;
+                let adopted = to_confirmed_item(&found, &self.cloud.drive_id, KnownContent::Sent { size: file.size(), hash: &sent_hash }).map_err(StepOutcome::Failed)?;
                 forget(false).await?;
                 let new_file_place = Some(NewFilePlace { parent: adopted.parent.clone(), name: adopted.name.clone() });
                 return Ok(Some(SentContent { item: adopted, sent_hash, ended_session: None, new_file_place }));

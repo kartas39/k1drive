@@ -104,8 +104,8 @@ pub(crate) fn is_empty_file(found: &CloudItemState, empty_hash: &ContentHash) ->
 pub(crate) enum KnownContent<'a> {
     /// Nothing: the step is of a directory.
     Nothing,
-    /// The content this step sent, of so many bytes.
-    Sent { size: u64 },
+    /// The content of `hash` this step sent, of `size` bytes.
+    Sent { size: u64, hash: &'a ContentHash },
     /// What the row says the cloud has: a rename or a move leaves the content as it is.
     OfRow(Option<&'a ContentVersion>),
 }
@@ -116,12 +116,14 @@ impl<'a> KnownContent<'a> {
         KnownContent::OfRow(item.cloud.as_ref().and_then(|cloud| cloud.content.as_ref()))
     }
 
-    /// The size of `answered`. The row's says it only of the very content the row knows
-    /// (`ContentVersion::find_size_of`): another client may have changed the file before the move.
+    /// The size of `answered`, only where it is the very content the step knows: by the hash of the
+    /// one sent, for the cloud may hold another, and an answer with no hash does not say; by the
+    /// content tag of the row's (`ContentVersion::find_size_of`), for another client may have changed
+    /// the file before the move. A size that is not the content's would cut it at the next download.
     fn find_size(self, answered: &CloudContent) -> Option<u64> {
         match self {
             KnownContent::Nothing => None,
-            KnownContent::Sent { size } => Some(size),
+            KnownContent::Sent { size, hash } => (answered.hash.as_ref() == Some(hash)).then_some(size),
             KnownContent::OfRow(content) => content.and_then(|content| content.find_size_of(answered.content_tag.as_ref())),
         }
     }

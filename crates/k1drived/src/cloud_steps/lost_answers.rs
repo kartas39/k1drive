@@ -96,7 +96,7 @@ impl<'a> SentRequest<'a> {
     /// What the step that sent the request, of `item`, knows of the content it is answered with.
     fn known_content(&self, item: &'a ItemVersions) -> KnownContent<'a> {
         match *self {
-            SentRequest::SendNewFile { sent_size, .. } | SentRequest::SendContent { sent_size, .. } => KnownContent::Sent { size: sent_size },
+            SentRequest::SendNewFile { sent_hash, sent_size, .. } | SentRequest::SendContent { sent_hash, sent_size } => KnownContent::Sent { size: sent_size, hash: sent_hash },
             SentRequest::SendMove { .. } => KnownContent::of_moved(item),
             SentRequest::MakeDirectory { .. } | SentRequest::SendRemoval => KnownContent::Nothing,
         }
