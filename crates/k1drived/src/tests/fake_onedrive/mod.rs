@@ -204,7 +204,7 @@ pub struct Cloud {
     /// with the `driveType` `documentLibrary`.
     library_shortcuts: BTreeSet<String>,
     /// Every file is answered with a size below 0, as a work account's now and then, its content
-    /// and its tags as they are.
+    /// and its tags as they are; an empty one with no hash besides, as OneDrive answers it.
     pub(crate) gives_sizes_below_0: bool,
 }
 
@@ -663,7 +663,11 @@ impl Cloud {
             if self.gives_sizes_below_0 {
                 value["size"] = json!(-4783);
             }
-            value["file"] = json!({ "mimeType": "application/octet-stream", "hashes": { "quickXorHash": item.hash } });
+            value["file"] = match self.gives_sizes_below_0 && item.content.is_empty() {
+                // As OneDrive answers an empty file: with no hash.
+                true => json!({ "mimeType": "application/octet-stream" }),
+                false => json!({ "mimeType": "application/octet-stream", "hashes": { "quickXorHash": item.hash } }),
+            };
             value["@microsoft.graph.downloadUrl"] = json!(self.server_link(&format!("dl/{}", item.id)));
         }
         value

@@ -618,7 +618,9 @@ async fn a_step_replayed_after_a_death_between_its_request_and_its_commit_adopts
 }
 
 /// OneDrive gives work accounts files with a size below 0: a request that went through is committed
-/// all the same, whether its answer came or was read, and nothing is sent again (#412).
+/// all the same, whether its answer came or was read, and nothing is sent again (#412). An empty file,
+/// which OneDrive gives no hash of, is told empty by the answer to the step that sent it, and by
+/// nothing that is read after a lost answer: that ends as any other file found at its place.
 #[tokio::test]
 async fn each_case_answered_with_no_valid_size_is_committed_with_the_size_the_step_knows() {
     for staged in StagedStep::ALL {
@@ -632,9 +634,18 @@ async fn each_case_answered_with_no_valid_size_is_committed_with_the_size_the_st
             });
             let outcome = folder.run(step.clone()).await;
             let what = format!("{staged:?}, its answer lost: {is_answer_lost}");
+            assert_eq!(folder.count(staged.request().0, staged.request().1), 1, "{what}: nothing is sent twice");
+            let untold = match (staged, is_answer_lost) {
+                (StagedStep::SendEmptyNewFile, true) => Some(matches!(&outcome, StepOutcome::Refused(StepRefusal::NameTaken { holder_name, .. }) if holder_name == "empty.txt")),
+                (StagedStep::SendEmptyContent, true) => Some(outcome == StepOutcome::Refused(StepRefusal::ItemChanged)),
+                _ => None,
+            };
+            if let Some(is_as_told) = untold {
+                assert!(is_as_told && !is_committed(&folder, staged, &step) && folder.records().is_empty(), "{what}: {outcome:?}");
+                continue;
+            }
             assert!(matches!(outcome, StepOutcome::Written { .. }), "{what}: {outcome:?}");
             assert!(is_committed(&folder, staged, &step) && folder.records().is_empty(), "{what}");
-            assert_eq!(folder.count(staged.request().0, staged.request().1), 1, "{what}: nothing is sent twice");
             let size = folder.fixture.find_item(step.item().local_item_id).and_then(|row| row.cloud).and_then(|cloud| cloud.content).map(|content| content.size());
             let known_size = match staged {
                 StagedStep::SendEmptyNewFile | StagedStep::SendEmptyContent => Some(0),
