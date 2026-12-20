@@ -168,7 +168,7 @@ pub(super) fn set_own_root(conn: &Connection, root: &CloudItemReference) -> Resu
 }
 
 /// [`ItemReader::find_file_system_inside`], refused for an id with no row.
-pub(super) fn find_inside(conn: &Connection, directory: LocalItemId) -> Result<CloudFileSystemId, TreeError> {
+pub(crate) fn find_inside(conn: &Connection, directory: LocalItemId) -> Result<CloudFileSystemId, TreeError> {
     find_inside_if_any(conn, directory)?.ok_or_else(|| refuse(format!("item {directory} has no row: nothing is in it")))
 }
 

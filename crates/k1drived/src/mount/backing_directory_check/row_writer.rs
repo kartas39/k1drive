@@ -9,7 +9,7 @@
 //! cloud has is refused here. Nothing here asks which write comes first: the order is
 //! [`PlaceWalk`](super::place_walk::PlaceWalk)'s.
 
-use k1drive_tree::{ContentPresence, ContentVersion, DriveId, ItemKind, ItemPlace, ItemStore, LocalItemId, LocalVersionChange, CloudItemId, CloudItemReference, TreeError};
+use k1drive_tree::{CloudFileSystemId, ContentPresence, ContentVersion, DriveId, ItemKind, ItemPlace, ItemStore, LocalItemId, LocalVersionChange, CloudItemId, CloudItemReference, TreeError};
 
 use super::backing_directory_contents::BackingDirectoryEntry;
 use super::disk_finding::{CopyWholeness, DiskContent, DiskFinding, ItemBinding, UnresolvedReason};
@@ -51,10 +51,12 @@ impl<'a, 'store> RowWriter<'a, 'store> {
     }
 
     /// `item`, which was made for an entry marked with the item id `cloud_id` that no
-    /// row has, is that item of the cloud, of the drive `drive`.
-    pub(super) fn bind(&mut self, item: LocalItemId, drive: &DriveId, cloud_id: &str) -> Result<(), UnresolvedReason> {
+    /// row has, is that item of the cloud, of the drive `drive`. The cloud file system it is of.
+    pub(super) fn bind(&mut self, item: LocalItemId, drive: &DriveId, cloud_id: &str) -> Result<CloudFileSystemId, UnresolvedReason> {
         let reference = CloudItemReference { drive_id: drive.clone(), item_id: CloudItemId::new(cloud_id) };
-        self.item_store.bind_item(item, &reference).map_err(to_refused)
+        self.item_store.bind_item(item, &reference).map_err(to_refused)?;
+        let row = self.item_store.find_item(item).map_err(to_refused)?;
+        row.map(|row| row.cloud_file_system).ok_or_else(|| UnresolvedReason::Refused(format!("item {item}, which was bound, has no row")))
     }
 
     /// `directory`, which was made and bound for an entry marked with the shared folder `folder`,

@@ -52,7 +52,7 @@ fn the_fixture_is_built_an_item_made_read_through_a_read_connection_and_the_chec
     assert_eq!(read, (Some(made), Some("a.txt".into())));
     let findings = fixture.run_start_check();
     assert!(findings.held_items.is_empty() && !findings.has_unread_part, "{findings:?}");
-    assert_eq!((findings.unresolved_path_count, findings.bound_by_mark_count), (0, 0));
+    assert_eq!((findings.unresolved_path_count, findings.bound_by_mark_in.len()), (0, 0));
     fixture.assert_rows_and_disk_agree();
 }
 
@@ -126,7 +126,7 @@ fn what_each_builder_makes_the_check_at_start_and_a_mounts_build_leave_as_it_is(
     let rows = fixture.list_items();
 
     let findings = fixture.run_start_check();
-    assert!(findings.held_items.is_empty() && !findings.has_unread_part && findings.unresolved_path_count == 0 && findings.bound_by_mark_count == 0, "{findings:?}");
+    assert!(findings.held_items.is_empty() && !findings.has_unread_part && findings.unresolved_path_count == 0 && findings.bound_by_mark_in.is_empty(), "{findings:?}");
     assert_eq!(fixture.list_items(), rows, "the check changed no row a builder made");
 
     let mount = fixture.build_mount();

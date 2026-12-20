@@ -464,14 +464,15 @@ pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, cha
     }
     // What the page and the sweep wrote that the cloud does not have is under no temporary
     // name any more.
-    forget_temporary_names_of_items_cloud_lacks(tx)?;
-    // A listing that ends is the cloud's whole answer: a name found taken that no row has an
+    forget_temporary_names_of_items_cloud_lacks(tx, listing.file_system)?;
+    // A listing that ends is the cloud's whole answer about its file system, and about no other,
+    // whose own listing may be stopped between two pages: a name found taken that no row has an
     // item under is taken no more (a row that left the name or was joined at it forgot the
     // taken name as it was written: the schema's triggers), and an item the cloud has under
     // a name another has too is shown under a number (`duplicate_numbers`).
     if end == PageEnd::ListingEnds {
-        forget_taken_names_cloud_lacks(tx)?;
-        give_duplicate_numbers(tx)?;
+        forget_taken_names_cloud_lacks(tx, listing.file_system)?;
+        give_duplicate_numbers(tx, listing.file_system)?;
     }
     delete_rows_of_binding_alone(tx, listing.binding_alone_left_after_count(tx, end)?)?;
     listing.write_page_end(tx, end, page_end)?;

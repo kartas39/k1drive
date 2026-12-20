@@ -196,7 +196,7 @@ impl ListedFolder {
     /// cancelled while its request for the second page was under way.
     async fn start_stopped_after_first_page() -> Self {
         let folder = Self::start().await;
-        folder.fixture.write_rows(|store| store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart));
+        folder.fixture.write_rows(|store| store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart(CloudFileSystemId::OWN)));
         folder.script_page(&["R", "a.txt"], Some(2));
         folder.graph.with(|cloud| cloud.delay("GET", "delta/page-2", Duration::from_secs(30), 1));
         let cancel = CancellationToken::new();
@@ -317,7 +317,7 @@ async fn a_full_listing_asked_for_is_begun_though_the_store_has_a_change_cursor(
     folder.list_ghost();
     assert_eq!(folder.run().await.expect("a listing of changes").kind, ListingKind::Delta);
     assert_eq!(folder.listed_name("ghost.txt").as_deref(), Some("ghost.txt"));
-    folder.fixture.write_rows(|store| store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart));
+    folder.fixture.write_rows(|store| store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart(CloudFileSystemId::OWN)));
     folder.forget_requests().await;
 
     let report = folder.run().await.expect("the cycle");
@@ -408,7 +408,7 @@ async fn an_outdated_item_that_is_gone_in_cloud_is_given_back_as_gone() {
 async fn no_next_page_is_asked_before_the_cursor_was_written() {
     let folder = ListedFolder::start_listed().await;
     let item = folder.item("a.txt").expect("a.txt");
-    folder.fixture.write_rows(|store| store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart));
+    folder.fixture.write_rows(|store| store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart(CloudFileSystemId::OWN)));
     let first_page = folder.page_answer(&["R", "a.txt"], Some(2));
     folder.graph.with(|cloud| cloud.rename("a.txt", "R", "ours.txt"));
     let place = item.cloud.as_ref().and_then(|cloud| cloud.place.clone()).expect("its place");
@@ -475,7 +475,7 @@ async fn a_change_cursor_the_cloud_refuses_fails_the_cycle_and_is_kept() {
 #[tokio::test]
 async fn a_next_page_of_this_cycle_that_the_cloud_refuses_fails_the_cycle_and_is_resumed_from() {
     let folder = ListedFolder::start().await;
-    folder.fixture.write_rows(|store| store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart));
+    folder.fixture.write_rows(|store| store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart(CloudFileSystemId::OWN)));
     folder.script_page(&["R", "a.txt"], Some(2));
     folder.graph.with(|cloud| cloud.script("GET", "delta/page-2", gone(404, "itemNotFound"), 1));
 
@@ -665,7 +665,7 @@ async fn a_drive_that_is_not_the_folders_stops_the_cycle_before_anything_is_list
 async fn a_full_listing_stopped_before_its_first_cursor_was_written_is_begun_anew() {
     let folder = ListedFolder::start_listed().await;
     let item = folder.item("a.txt").expect("a.txt");
-    folder.fixture.write_rows(|store| store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart));
+    folder.fixture.write_rows(|store| store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart(CloudFileSystemId::OWN)));
     // The first page names the root, a.txt and b.txt. While it is fetched a step's rename
     // of a.txt is confirmed: b.txt is written and marked as seen, a.txt is left to be
     // read again, and no link is written.
@@ -981,6 +981,30 @@ async fn a_shared_folders_refused_cursor_asks_a_full_listing_of_the_others_in_it
     assert_eq!(requested(), [other.id]);
     assert_eq!(folder.run_shared_folder(&other).await.expect("the other's cycle").kind, ListingKind::Full);
     assert_eq!(requested(), [], "the other's is asked from the start, and so asks nothing back");
+}
+
+/// The cloud does not take the next page's cursor the store kept of a shared folder's listing: that
+/// folder is listed anew, and nothing is asked of the other in the drive. Only an expired cursor says
+/// that something may have moved between the two.
+#[tokio::test]
+async fn a_shared_folders_refused_kept_page_asks_no_full_listing_of_another() {
+    let folder = ListedFolder::start_with_shared_folder().await;
+    folder.add_second_shared_folder();
+    folder.run().await.expect("the account's cycle");
+    let [shared, other] = ["T", "B"].map(|id| folder.shared_folder(id));
+    folder.run_shared_folder(&other).await.expect("the other's first cycle");
+    let next = format!("{}/drives/{SHARED_DRIVE}/items/T/delta/page-2", folder.graph.server.uri());
+    folder.graph.with(|cloud| {
+        cloud.script("GET", "items/T/delta", ResponseTemplate::new(200).set_body_json(json!({ "value": [], "@odata.nextLink": next })), 1);
+        cloud.script("GET", "items/T/delta/page-2", ResponseTemplate::new(400), 2);
+    });
+    assert!(folder.run_shared_folder(&shared).await.is_err(), "the cursor is of this cycle, and is kept");
+    assert!(folder.shared_listing_under_way(&shared).is_some_and(|listing| listing.next_page.is_some()));
+
+    assert_eq!(folder.run_shared_folder(&shared).await.expect("the next cycle").kind, ListingKind::Full);
+    assert_eq!(folder.graph.with(|cloud| (cloud.count("GET", "items/T/delta/page-2"), cloud.count("GET", "items/T/delta"))).0, 2);
+    assert!(folder.item("T!x.txt").is_some_and(|file| file.cloud.is_some()), "listed from the start");
+    assert_eq!(folder.fixture.read_rows(|reader| reader.list_full_listings_requested()), []);
 }
 
 /// Google Drive refuses the account a page of the walk of its own drive, in the cycle that was given

@@ -43,9 +43,10 @@
 //!
 //! It knows nothing of the plan, of the steps or of the mount's requests.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use k1drive_tree::{DriveId, ItemStore, LocalItemId, TreeError};
+use k1drive_tree::{CloudFileSystemId, DriveId, ItemStore, LocalItemId, TreeError};
 
 use super::backing_directory::BackingDirectory;
 use super::upload_rules::UploadRules;
@@ -84,10 +85,12 @@ pub(in crate::mount) struct DiskFindings {
     unresolved: Vec<UnresolvedPath>,
     held_items: Vec<LocalItemId>,
     has_unread_part: bool,
+    bound_by_mark_in: BTreeSet<CloudFileSystemId>,
 }
 
 impl DiskFindings {
     /// How many times `finding` was found and written.
+    #[cfg(test)]
     pub(in crate::mount) fn count(&self, finding: DiskFinding) -> usize {
         self.counts[finding as usize]
     }
@@ -115,9 +118,15 @@ impl DiskFindings {
         self.has_unread_part
     }
 
+    /// The cloud file systems of the entries that were bound by a mark no row had
+    /// ([`DiskFinding::MarkedWithoutRow`]).
+    pub(in crate::mount) fn bound_by_mark_in(&self) -> &BTreeSet<CloudFileSystemId> {
+        &self.bound_by_mark_in
+    }
+
     /// Nothing written yet: the paths that were not read are left already.
     fn begin(unread: Vec<UnresolvedPath>, has_unread_part: bool) -> Self {
-        DiskFindings { counts: [0; DiskFinding::ALL.len()], unresolved: unread, held_items: Vec::new(), has_unread_part }
+        DiskFindings { counts: [0; DiskFinding::ALL.len()], unresolved: unread, held_items: Vec::new(), has_unread_part, bound_by_mark_in: BTreeSet::new() }
     }
 
     /// `path` is left as it was found.
@@ -128,6 +137,11 @@ impl DiskFindings {
     /// The row of `item` is left as it was found.
     fn hold(&mut self, item: LocalItemId) {
         self.held_items.push(item);
+    }
+
+    /// An entry of `file_system` was bound by a mark no row had.
+    fn note_bound_by_mark(&mut self, file_system: CloudFileSystemId) {
+        self.bound_by_mark_in.insert(file_system);
     }
 
     /// The answer: the paths that were left by path, each said once for a reason, and the

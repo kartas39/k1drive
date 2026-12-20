@@ -316,8 +316,9 @@ impl<'a, 'store> PlaceWalk<'a, 'store> {
         let owner = match (finding, made.cloud_id.as_deref()) {
             (DiskFinding::MarkedWithoutRow, Some(cloud_id)) => {
                 match self.writer.bind(item, &directory.drive, cloud_id) {
-                    Ok(()) => {
+                    Ok(file_system) => {
                         self.bound_cloud_ids.insert(cloud_id.to_owned());
+                        self.outcome.note_bound_by_mark(file_system);
                     }
                     // It stays an item of the user's own, and keeps its mark.
                     Err(reason) => self.outcome.leave(path.clone(), reason),

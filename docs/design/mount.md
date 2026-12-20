@@ -450,7 +450,8 @@ then finds every entry without a row:
   nearest directory above it says (`user.k1drive.cloud-file-system` of a shortcut's directory, which
   is the place of that shared folder again, else the folder's);
 - a whole copy with a content tag mark gets that content, and counts as clean once the full listing
-  the start asks for brings the cloud version and the plan compares the two;
+  the start asks for, of the cloud file system the entry is of, brings the cloud version and the plan
+  compares the two;
 - any other file is changed here, and an unmarked entry is a new item.
 
 Unsent removals and moves that left nothing on disk are lost.

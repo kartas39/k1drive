@@ -594,7 +594,7 @@ pub(crate) fn commit_send_file_removal(tx: &Transaction<'_>, item: &ItemVersions
     let count = confirm_cloud_version(tx, removed, &ConfirmedCloudVersion::Removed)?;
     // What the cloud had below the file, its inside, went with it.
     confirm_removal_below(tx, removed, row.cloud_file_system, count)?;
-    forget_temporary_names_of_items_cloud_lacks(tx)?;
+    forget_temporary_names_of_items_cloud_lacks(tx, row.cloud_file_system)?;
     Ok(StepCommitOutcome::Written)
 }
 
@@ -618,7 +618,7 @@ pub(crate) fn commit_send_directory_removal(tx: &Transaction<'_>, item: &ItemVer
     confirm_removal_below(tx, id, row.cloud_file_system, count)?;
     let removed: Vec<_> = below.iter().map(|below| below.local_item_id).chain([id]).collect();
     remove_shown_at(tx, &removed)?;
-    forget_temporary_names_of_items_cloud_lacks(tx)?;
+    forget_temporary_names_of_items_cloud_lacks(tx, row.cloud_file_system)?;
     Ok(StepCommitOutcome::Written)
 }
 
@@ -635,7 +635,7 @@ pub(crate) fn commit_send_shortcut_removal(tx: &Transaction<'_>, item: &ItemVers
     }
     confirm_cloud_version(tx, id, &ConfirmedCloudVersion::Removed)?;
     remove_shown_at(tx, &[id])?;
-    forget_temporary_names_of_items_cloud_lacks(tx)?;
+    forget_temporary_names_of_items_cloud_lacks(tx, row.cloud_file_system)?;
     Ok(StepCommitOutcome::Written)
 }
 
@@ -770,7 +770,7 @@ pub(crate) fn commit_remove_item(tx: &Transaction<'_>, item: &ItemVersions) -> R
     row.content_presence = ContentPresence::NotOnDisk;
     row.content_before_write = None;
     write_item(tx, &row)?;
-    forget_temporary_names_of_items_cloud_lacks(tx)?;
+    forget_temporary_names_of_items_cloud_lacks(tx, row.cloud_file_system)?;
     Ok(StepCommitOutcome::Written)
 }
 

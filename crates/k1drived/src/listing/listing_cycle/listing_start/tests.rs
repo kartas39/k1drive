@@ -80,14 +80,14 @@ fn a_full_listing_asked_for_wins_over_a_change_cursor_and_not_over_one_under_way
 #[test]
 fn an_expired_feed_begins_a_full_listing() {
     for origin in ORIGINS {
-        assert_eq!(decide_page_refusal(&CloudError::ChangeFeedExpired, origin, FullListingAllowance::Unused), AfterPageRefusal::BeginFullListing);
+        assert_eq!(decide_page_refusal(&CloudError::ChangeFeedExpired, origin, FullListingAllowance::Unused), AfterPageRefusal::BeginFullListing(CursorRefusal::FeedExpired));
     }
 }
 
 #[test]
 fn a_refused_next_page_the_store_kept_begins_a_full_listing() {
     for error in [CloudError::NotFound, failed()] {
-        assert_eq!(decide_page_refusal(&error, PageCursorOrigin::KeptNextPage, FullListingAllowance::Unused), AfterPageRefusal::BeginFullListing, "{error:?}");
+        assert_eq!(decide_page_refusal(&error, PageCursorOrigin::KeptNextPage, FullListingAllowance::Unused), AfterPageRefusal::BeginFullListing(CursorRefusal::KeptPageRefused), "{error:?}");
     }
 }
 

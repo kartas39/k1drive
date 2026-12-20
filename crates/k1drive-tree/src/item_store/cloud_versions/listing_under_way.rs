@@ -44,7 +44,7 @@ impl ItemStore<'_> {
     }
 
     /// [`begin_full_listing`](Self::begin_full_listing) of a file system whose cursor the cloud
-    /// refused. What its owner moved from one shared folder into another is named gone by neither,
+    /// refused as expired (`410`). What its owner moved from one shared folder into another is named gone by neither,
     /// and both cursors are refused (`docs/design/shared-folders.md` §3.4): a full listing of every
     /// other shared folder in the drive is asked for in the same transaction, so that what this
     /// listing does not see is taken for gone only once each of them has said it does not have it.

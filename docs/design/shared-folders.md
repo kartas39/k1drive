@@ -504,6 +504,9 @@ of the directory with it), and the plan sees one directory the cloud moved, and 
   are the outer one's from then on, what is unsent among them; and a full listing of the outer one is
   asked for, as it took no removal by id of them. Where the directory was removed here, nothing of it
   is on disk: what was agreed on is forgotten with it, and the folder appears in the outer one as new.
+  So it does for a while also when its owner had moved it out of the outer one, and that one's
+  full listing is between two pages: the outer one's row of it stands until that ends. The folder is
+  shown there online-only until the full listing asked for; nothing is sent for it to its owner.
 - **A shortcut comes to a folder the outer one shows**: the row takes the shortcut's binding and
   place; a new row keeps the owner's, with the placement `shown-at-shortcut`; what is below the
   directory is the new file system's.
@@ -583,10 +586,11 @@ the account's drive. A shortcut gets no push channel (§1.8, item 8). Its first 
 refused (`410`), and neither names it gone. If the old one's full listing ends first, it takes the
 rows it did not see, and for the time until the new one's has ended they look removed by the owner:
 the plan would take the directory and its downloads away here, and send a file changed here and not
-sent yet again as new, in a directory made again at the old place. So a refused cursor asks for a full
-listing of every other shared folder in the same drive, in one transaction with the beginning of its
-own; and while one is asked for or under way, what the plan would do for an item of that drive because
-the cloud no longer has it waits (`WaitReason::Listing`), as it does for its own listing. Then the new
+sent yet again as new, in a directory made again at the old place. So a cursor refused so asks for a
+full listing of every other shared folder in the same drive, in one transaction with the beginning of
+its own (`CursorRefusal::FeedExpired`); a kept next page the cloud does not take for another cause
+begins that folder's own anew, and asks nothing of the others. And while one is asked for or under
+way, what the plan would do for an item of that drive because the cloud no longer has it waits (`WaitReason::Listing`), as it does for its own listing. Then the new
 folder's listing finds the rows by their bindings, and the plan moves the directory with all that is in
 it. Only what would be done because the cloud no longer has an item waits: uploads of new items and
 of changes in that drive go. A shared folder that cannot be read (§3.9) is not waited for: its

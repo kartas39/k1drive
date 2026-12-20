@@ -97,12 +97,24 @@ pub(crate) enum FullListingAllowance {
     Used,
 }
 
+/// How the cloud refused a cursor that a full listing begins for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CursorRefusal {
+    /// The change feed has expired (`ChangeFeedExpired`, a `410`). Of a shared folder it may be that
+    /// its owner moved something between it and another one
+    /// (`ItemStore::begin_full_listing_after_refused_cursor`).
+    FeedExpired,
+    /// The next page's cursor the store kept is not taken, and no more is said: it is this listing's
+    /// alone (`ItemStore::begin_full_listing`).
+    KeptPageRefused,
+}
+
 /// What a refused page leads to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AfterPageRefusal {
-    /// A full listing begins in this cycle (`ItemStore::begin_full_listing_after_refused_cursor`,
-    /// which gives up the listing under way: a page of it that comes later is refused).
-    BeginFullListing,
+    /// A full listing begins in this cycle, which gives up the listing under way: a page of it that
+    /// comes later is refused.
+    BeginFullListing(CursorRefusal),
     /// The cycle fails; the next one goes on from what the store kept.
     FailCycle,
 }
@@ -118,8 +130,8 @@ pub(crate) enum AfterPageRefusal {
 pub(crate) fn decide_page_refusal(error: &CloudError, origin: PageCursorOrigin, allowance: FullListingAllowance) -> AfterPageRefusal {
     match (allowance, error, origin) {
         (FullListingAllowance::Used, _, _) => AfterPageRefusal::FailCycle,
-        (FullListingAllowance::Unused, CloudError::ChangeFeedExpired, _) => AfterPageRefusal::BeginFullListing,
-        (FullListingAllowance::Unused, CloudError::NotFound | CloudError::Failed(_), PageCursorOrigin::KeptNextPage) => AfterPageRefusal::BeginFullListing,
+        (FullListingAllowance::Unused, CloudError::ChangeFeedExpired, _) => AfterPageRefusal::BeginFullListing(CursorRefusal::FeedExpired),
+        (FullListingAllowance::Unused, CloudError::NotFound | CloudError::Failed(_), PageCursorOrigin::KeptNextPage) => AfterPageRefusal::BeginFullListing(CursorRefusal::KeptPageRefused),
         (FullListingAllowance::Unused, _, _) => AfterPageRefusal::FailCycle,
     }
 }

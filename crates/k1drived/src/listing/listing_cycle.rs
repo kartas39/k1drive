@@ -112,7 +112,7 @@ mod listing_start;
 mod drive_check;
 
 use drive_check::{decide_drive_check, DriveCheck};
-pub(crate) use listing_start::{decide_listing_start, decide_page_refusal, AfterPageRefusal, FullListingAllowance, ListingStart, PageCursorOrigin};
+pub(crate) use listing_start::{decide_listing_start, decide_page_refusal, AfterPageRefusal, CursorRefusal, FullListingAllowance, ListingStart, PageCursorOrigin};
 
 /// One page as it was fetched: what it says, what followed it, and the count of
 /// confirmations read before the request left.
@@ -238,7 +238,7 @@ enum BeginningCause {
     /// A cycle begins: what the store kept says how ([`decide_listing_start`]).
     CycleBegan,
     /// The cloud refused the cursor the listing under way went on with: a full listing begins.
-    CursorRefused,
+    CursorRefused(CursorRefusal),
 }
 
 /// What one cycle did.
@@ -415,10 +415,10 @@ impl ListingCycle {
                 Err(PageFetchError::Cancelled) => return Err(CycleError::Cancelled),
                 Err(PageFetchError::Store(error)) => return Err(error.into()),
                 Err(PageFetchError::Cloud(error)) => match decide_page_refusal(&error, origin, allowance) {
-                    AfterPageRefusal::BeginFullListing => {
+                    AfterPageRefusal::BeginFullListing(refusal) => {
                         tracing::info!("the cloud would not go on with the listing ({error}); listing it again from the start");
                         allowance = FullListingAllowance::Used;
-                        (listing, from, origin) = self.begin(source.file_system, BeginningCause::CursorRefused).await?;
+                        (listing, from, origin) = self.begin(source.file_system, BeginningCause::CursorRefused(refusal)).await?;
                         report.kind = listing.kind;
                         continue;
                     }
@@ -519,15 +519,19 @@ impl ListingCycle {
     /// full listing was asked for — in one job, decides, and says the beginning to the store:
     /// `begin_full_listing`, `begin_delta_listing`, or nothing for a full listing that goes on
     /// from its next page's cursor. After a refused cursor a full listing begins whatever the
-    /// store says (`begin_full_listing_after_refused_cursor`). Answers the listing and where its
+    /// store says: for an expired feed by `begin_full_listing_after_refused_cursor`, which asks one of
+    /// the other shared folders in the drive too. Answers the listing and where its
     /// first request goes: from the beginning only for a listing begun here, under an id no page
     /// was written with.
     async fn begin(&self, file_system: CloudFileSystemId, cause: BeginningCause) -> Result<(ListingUnderWay, ChangeFeedFrom, PageCursorOrigin), CycleError> {
         let begun = self
             .store
             .call(move |store| {
-                if cause == BeginningCause::CursorRefused {
-                    let listing = store.item_store().begin_full_listing_after_refused_cursor(file_system)?;
+                if let BeginningCause::CursorRefused(refusal) = cause {
+                    let listing = match refusal {
+                        CursorRefusal::FeedExpired => store.item_store().begin_full_listing_after_refused_cursor(file_system)?,
+                        CursorRefusal::KeptPageRefused => store.item_store().begin_full_listing(file_system)?,
+                    };
                     return Ok((listing, ChangeFeedFrom::Beginning, PageCursorOrigin::GivenInThisCycle));
                 }
                 let (under_way, is_full_listing_requested) = store.read_items(|reader| Ok((reader.find_listing_under_way(file_system)?, reader.is_full_listing_requested(file_system)?)))?;

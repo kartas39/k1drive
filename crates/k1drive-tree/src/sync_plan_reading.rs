@@ -29,6 +29,7 @@
 // test: what_a_listing_wrote_in_part_goes_with_its_shortcut_and_no_full_listing
 // test: a_refused_cursor_leaves_no_row_that_no_listing_names
 // test: a_folder_moved_to_another_shared_folder_is_moved_here_once_that_is_listed
+// test: a_folder_moved_out_of_the_outer_one_whose_shortcut_goes_before_that_is_listed_is_shown_there_for_a_while
 // test: what_is_sent_into_a_shared_folder_waits_for_its_first_listing_alone
 // test: what_a_listing_wrote_in_part_goes_at_the_end_of_the_one_begun_anew
 // test: a_removal_of_what_a_listing_wrote_in_part_is_not_sent

@@ -1,6 +1,8 @@
 //! A store that was lost and made again: the rows are made from the disk, a marked entry
 //! bound to the id of its mark, an unmarked one new.
 
+use std::collections::BTreeSet;
+
 use k1drive_tree::{ContentPresence, ContentVersion, ItemKind};
 
 use super::{changed_here, content, folder, found, reference, DiskFinding, Folder, MTIME};
@@ -73,7 +75,9 @@ fn a_marked_entry_no_row_has_is_bound_in_the_drive_of_the_nearest_directory_of_c
 
 /// Two shortcuts' directories into one drive: what is in each that no row has is bound in that
 /// drive, as an item of the folder shown there, and each directory is marked with its folder. A
-/// store lost afterwards has both folders again from the marks, with what is in them.
+/// store lost afterwards has both folders again from the marks, with what is in them. Each check says
+/// which file systems it bound something in: the second of the kept store that of the one folder that
+/// has a new file.
 #[test]
 fn what_is_in_a_shortcuts_directory_is_of_its_shared_folder_also_after_a_lost_store() {
     let mut kept = folder();
@@ -85,7 +89,10 @@ fn what_is_in_a_shortcuts_directory_is_of_its_shared_folder_also_after_a_lost_st
     }
     kept.write("shared/x.bin", b"x");
     kept.mark_copy("shared/x.bin", "X");
-    assert_shows_shared_folders(&mut kept);
+    assert_shows_shared_folders(&mut kept, &["T", "U"]);
+    kept.write("other/y.bin", b"y");
+    kept.mark_copy("other/y.bin", "Y");
+    assert_shows_shared_folders(&mut kept, &["U"]);
     assert_eq!([kept.shared_folder_mark_of("shared"), kept.shared_folder_mark_of("other"), kept.shared_folder_mark_of("shared/inner")], [Some("d2/T".to_owned()), Some("d2/U".to_owned()), None]);
 
     let mut lost = folder();
@@ -98,14 +105,18 @@ fn what_is_in_a_shortcuts_directory_is_of_its_shared_folder_also_after_a_lost_st
     }
     lost.write("shared/x.bin", b"x");
     lost.mark_copy("shared/x.bin", "X");
-    assert_shows_shared_folders(&mut lost);
+    assert_shows_shared_folders(&mut lost, &["ROOT", "T", "U"]);
 }
 
 /// After a check of `f`, `shared` is the shortcut `S` with the folder `T` of `d2` and `other` `S2`
-/// with `U`, each with what is in it.
-fn assert_shows_shared_folders(f: &mut Folder) {
-    assert_eq!(f.check().unresolved(), []);
+/// with `U`, each with what is in it; and it bound entries by their marks in the file systems of the
+/// folders `bound_in`.
+fn assert_shows_shared_folders(f: &mut Folder, bound_in: &[&str]) {
+    let findings = f.check();
+    assert_eq!(findings.unresolved(), []);
     let file_systems = f.store.item_store().reader().read_cloud_file_systems().unwrap();
+    let folders: BTreeSet<_> = findings.bound_by_mark_in().iter().map(|id| file_systems.find(*id).unwrap().folder.item_id.as_str().to_owned()).collect();
+    assert_eq!(folders, bound_in.iter().map(|folder| (*folder).to_owned()).collect());
     for (path, drive, id, folder) in [("shared", "d1", "S", "ROOT"), ("shared/inner", "d2", "T-I", "T"), ("shared/x.bin", "d2", "X", "T"), ("other", "d1", "S2", "ROOT"), ("other/inner", "d2", "U-I", "U")] {
         let row = f.row(path).unwrap();
         assert_eq!(row.cloud_item, Some(reference(drive, id)), "{path}");

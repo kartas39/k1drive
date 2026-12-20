@@ -28,7 +28,7 @@
 //!    `LocalScan` on the bus says the check (`state`'s `local.scan`: running with the
 //!    time it began, then finished with the time it took and, from
 //!    `StartCheckFindings`, how much it left) — this function is the one writer of it;
-//! 4. `request_first_listing`: a full listing asked for where the check bound entries
+//! 4. `request_first_listings`: a full listing asked for where the check bound entries
 //!    by their marks;
 //! 5. `SendingHolds::new(wake)` with `input.standing_holds` set on it, then
 //!    `apply_wanted_access_mode`:
@@ -310,7 +310,7 @@ pub(crate) struct RefusedStart {
 /// - 3: `ItemMountError::Store` (the check at start) — `Store`; any other
 ///   `ItemMountError`, and a `serve` that fails — `Mount`. The build takes the write bits
 ///   off again by itself; a mount that was built and not served is stopped.
-/// - 4: `request_first_listing` — `Store`.
+/// - 4: `request_first_listings` — `Store`.
 /// - 5: `apply_wanted_access_mode`'s `Err` — `Mount` (the mount's thread is gone).
 /// - 6 fails nothing: a quota that cannot be read leaves the cloud as not full.
 /// - 7 cannot fail.
@@ -407,7 +407,7 @@ pub(crate) async fn start_folder_sync(input: FolderStartInput) -> Result<Started
         let_go_of_store(&input.report, store).await;
         return Err(refuse(StartRefusal::Mount(format!("{} cannot be mounted: {error}", input.root.path.display()))));
     }
-    if let Err(refusal) = request_first_listing(&store, &store_origin, mount.start_check_findings()).await {
+    if let Err(refusal) = request_first_listings(&store, &store_origin, mount.start_check_findings()).await {
         stop_built_mount(mount).await;
         let_go_of_store(&input.report, store).await;
         return Err(refuse(refusal));
@@ -552,23 +552,23 @@ pub fn decide_check_drive(store_drive: Option<DriveId>, recorded_drive: Option<D
     }
 }
 
-/// Whether a full listing is asked for at this start, and why: a store that was kept, in
-/// which the check bound entries by marks no row had. A store that was made empty has no
-/// change cursor and lists in full by itself. Pure. Not asked for a folder that was started
-/// with the parts it kept: its check ran at an earlier start, which asked already.
-pub(crate) fn decide_first_listing(origin: &StoreOrigin, findings: &StartCheckFindings) -> Option<FullListingCause> {
+/// Which full listings are asked for at this start, and why: of a store that was kept, one of each
+/// cloud file system in which the check bound entries by marks no row had. A store that was made
+/// empty has no change cursor and lists in full by itself. Pure. Not asked for a folder that was
+/// started with the parts it kept: its check ran at an earlier start, which asked already.
+pub(crate) fn decide_first_listings(origin: &StoreOrigin, findings: &StartCheckFindings) -> Vec<FullListingCause> {
     match origin {
-        StoreOrigin::Kept if findings.bound_by_mark_count > 0 => Some(FullListingCause::BoundByMarkAtStart),
-        StoreOrigin::Kept | StoreOrigin::MadeEmpty => None,
+        StoreOrigin::Kept => findings.bound_by_mark_in.iter().copied().map(FullListingCause::BoundByMarkAtStart).collect(),
+        StoreOrigin::MadeEmpty => Vec::new(),
     }
 }
 
-/// Writes [`decide_first_listing`]'s answer (`ItemStore::request_full_listing`). After the
+/// Writes [`decide_first_listings`]' answer (`ItemStore::request_full_listing`). After the
 /// mount was built, before the listing's poller starts. A write that fails is
 /// `StartRefusal::Store`.
-async fn request_first_listing(store: &Store, origin: &StoreOrigin, findings: &StartCheckFindings) -> Result<(), StartRefusal> {
-    let Some(cause) = decide_first_listing(origin, findings) else { return Ok(()) };
-    store.call(move |store| store.item_store().request_full_listing(cause)).await.map_err(|error| StartRefusal::Store(format!("the full listing the check at start needs cannot be asked for: {error}")))
+async fn request_first_listings(store: &Store, origin: &StoreOrigin, findings: &StartCheckFindings) -> Result<(), StartRefusal> {
+    let causes = decide_first_listings(origin, findings);
+    store.call(move |store| causes.into_iter().try_for_each(|cause| store.item_store().request_full_listing(cause))).await.map_err(|error| StartRefusal::Store(format!("the full listing the check at start needs cannot be asked for: {error}")))
 }
 
 /// Reads the account's quota once, so that the first plan knows whether the cloud is full

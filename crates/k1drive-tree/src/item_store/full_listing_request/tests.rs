@@ -16,7 +16,7 @@ fn a_full_listing_that_was_asked_for_is_still_asked_for_after_the_store_is_opene
     let mut store = store_in_file_with_listed_root(&path);
     assert!(!is_requested(&mut store), "nothing was asked for");
     store.item_store().request_full_listing(FullListingCause::PlanFault(LocalItemId::ROOT)).unwrap();
-    store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart).unwrap();
+    store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart(CloudFileSystemId::OWN)).unwrap();
     assert!(is_requested(&mut store));
     drop(store);
 
@@ -31,10 +31,10 @@ fn a_full_listing_that_was_asked_for_is_still_asked_for_after_the_store_is_opene
 fn beginning_a_full_listing_takes_the_request_away() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = store_in_file_with_listed_root(&dir.path().join("tree.sqlite"));
-    store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart).unwrap();
+    store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart(CloudFileSystemId::OWN)).unwrap();
     store.item_store().begin_full_listing(CloudFileSystemId::OWN).unwrap();
     assert!(!is_requested(&mut store));
-    store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart).unwrap();
+    store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart(CloudFileSystemId::OWN)).unwrap();
     assert!(is_requested(&mut store), "asked for again while one is under way: the next one");
 }
 
@@ -42,7 +42,7 @@ fn beginning_a_full_listing_takes_the_request_away() {
 fn beginning_a_listing_of_changes_leaves_the_request() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = store_in_file_with_listed_root(&dir.path().join("tree.sqlite"));
-    store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart).unwrap();
+    store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart(CloudFileSystemId::OWN)).unwrap();
     store.item_store().begin_delta_listing(CloudFileSystemId::OWN).unwrap();
     assert!(is_requested(&mut store));
 }
@@ -95,7 +95,7 @@ fn a_cause_names_the_file_systems_it_is_asked_of() {
         (FullListingCause::PlanFault(file), [false, true, false, false, false]),
         (FullListingCause::PlanFault(directory), [true, false, false, false, false]),
         (FullListingCause::PlanFault(LocalItemId::new(999)), [false; 5]),
-        (FullListingCause::BoundByMarkAtStart, [true; 5]),
+        (FullListingCause::BoundByMarkAtStart(beside), [false, false, false, true, false]),
         (FullListingCause::MissingCloudFacts, [true, false, false, false, false]),
         (FullListingCause::CursorRefusedInDrive(outer), [false, false, true, true, false]),
         (FullListingCause::CursorRefusedInDrive(other_drive), [false; 5]),
@@ -107,7 +107,7 @@ fn a_cause_names_the_file_systems_it_is_asked_of() {
         assert_eq!(requested(&mut shared.store, &all), asked, "{cause:?}");
     }
     shared.store.conn.execute("UPDATE cloud_file_systems SET full_listing_requested = NULL", []).unwrap();
-    shared.store.item_store().request_full_listing(FullListingCause::BoundByMarkAtStart).unwrap();
-    shared.store.item_store().begin_full_listing(outer).unwrap();
-    assert_eq!(requested(&mut shared.store, &all), [true, false, true, true, true], "the one that began");
+    shared.store.item_store().request_full_listing(FullListingCause::CursorRefusedInDrive(outer)).unwrap();
+    shared.store.item_store().begin_full_listing(inner).unwrap();
+    assert_eq!(requested(&mut shared.store, &all), [false, false, false, true, false], "the one that began");
 }

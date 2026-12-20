@@ -82,7 +82,7 @@ impl TaskFixture {
             pool: Arc::clone(&fixture.pool),
             state: state.clone(),
             settings: PlanSettings { computer_name: "here".into(), quiet_time: 0, items_read_at_once: 100 },
-            start_check: StartCheckFindings { held_items: BTreeSet::new(), has_unread_part: false, unresolved_path_count: 0, bound_by_mark_count: 0 },
+            start_check: StartCheckFindings { held_items: BTreeSet::new(), has_unread_part: false, unresolved_path_count: 0, bound_by_mark_in: BTreeSet::new() },
             folder: fixture.folder(),
             clock: fixture.clock(),
             quota_reader: {

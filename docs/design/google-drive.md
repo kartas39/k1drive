@@ -463,8 +463,9 @@ cloud-services.md §6.2 is built so:
   whose shown name is free among the local names and the cloud names of the directory; the name an
   item shows here is free for that item.
 - **It is given in the store when a listing ends** (`give_duplicate_numbers`, in the last page's
-  transaction), never while one is under way: a swap of names split over two pages looks like two
-  holders for a moment, and a number given then would stay. The names asked are those of the rows
+  transaction), to the items of its file system, never while one of it is under way: a swap of names
+  split over two pages looks like two holders for a moment, and a number given then would stay. The
+  names asked are those of the rows
   whose cloud version is not what the two sides agree on (`items_changed_in_cloud`): a second
   holder comes no other way. Of the holders of one name, the item the folder shows under it keeps
   it, else the one the two sides agree is there, else the lowest id; each other is given its

@@ -121,6 +121,7 @@ mod removals_to_confirm;
 mod space_breakdown;
 
 pub(crate) use cloud_file_systems::{find_own_drive, set_own_drive};
+pub(crate) use cloud_file_systems::find_inside;
 pub(crate) use item_row::{find_item, list_web_links_by_name_in_cloud};
 pub(crate) use item_row::find_bound_item as find_item_bound_to;
 pub(crate) use cloud_versions::{confirm_cloud_version_of_item, find_change_cursor};

@@ -34,9 +34,9 @@ pub enum FullListingCause {
     /// The plan found a row whose cloud side cannot be judged, with no listing under
     /// way that would say it (`PlanFault::FullListingNeeded`): which item.
     PlanFault(LocalItemId),
-    /// The check at start bound an entry by a mark no row had: the cloud's version of it
-    /// is not known (`docs/design/mount.md` §7.4).
-    BoundByMarkAtStart,
+    /// The check at start bound an entry of this file system by a mark no row had: the cloud's
+    /// version of it is not known (`docs/design/mount.md` §7.4).
+    BoundByMarkAtStart(CloudFileSystemId),
     /// The rows lack facts of the cloud that the version of the store they come from did not keep:
     /// a shortcut is a file skipped as shared, with no target (`docs/design/shared-folders.md`
     /// §3.3), and a OneNote notebook a directory (`docs/design/cloud-services.md` §6.4). A listing
@@ -81,21 +81,19 @@ pub(crate) fn ask_full_listing(conn: &Connection, cause: FullListingCause) -> Re
 }
 
 /// The file systems a full listing is asked of for `cause`: for a fault of the plan, that of its
-/// item; for entries bound by their marks, every one, as any of them may be behind what was
-/// found; for facts an earlier store did not keep, the account's own, the only one it had; for a
-/// refused cursor, every other shared folder in the drive.
+/// item; for facts an earlier store did not keep, the account's own, the only one it had; for a
+/// refused cursor, every other shared folder in the drive; for the others, the one they name.
 fn list_file_systems_of(conn: &Connection, cause: FullListingCause) -> Result<Vec<CloudFileSystemId>, TreeError> {
     let shared_folders = || -> Result<Vec<_>, TreeError> { Ok(read_cloud_file_systems(conn)?.list_shared_folders().map(|shared| (shared.id, shared.folder.drive_id.clone())).collect()) };
     Ok(match cause {
         FullListingCause::PlanFault(item) => find_item(conn, item)?.map(|row| row.cloud_file_system).into_iter().collect(),
-        FullListingCause::BoundByMarkAtStart => std::iter::once(CloudFileSystemId::OWN).chain(shared_folders()?.into_iter().map(|(id, _)| id)).collect(),
         FullListingCause::MissingCloudFacts => vec![CloudFileSystemId::OWN],
         FullListingCause::CursorRefusedInDrive(refused) => {
             let shared_folders = shared_folders()?;
             let drive = shared_folders.iter().find(|(id, _)| *id == refused).map(|(_, drive)| drive.clone());
             shared_folders.into_iter().filter(|(id, in_drive)| *id != refused && Some(in_drive) == drive.as_ref()).map(|(id, _)| id).collect()
         }
-        FullListingCause::RowsOfInnerFolder(file_system) | FullListingCause::FullListingGivenUp(file_system) => vec![file_system],
+        FullListingCause::BoundByMarkAtStart(file_system) | FullListingCause::RowsOfInnerFolder(file_system) | FullListingCause::FullListingGivenUp(file_system) => vec![file_system],
     })
 }
 
@@ -111,7 +109,7 @@ impl FullListingCause {
     fn describe(self) -> String {
         match self {
             Self::PlanFault(item) => format!("the plan cannot judge item {item}"),
-            Self::BoundByMarkAtStart => "the check at start bound an entry by its mark".to_owned(),
+            Self::BoundByMarkAtStart(_) => "the check at start bound an entry by its mark".to_owned(),
             Self::MissingCloudFacts => "the rows say no shortcut's target, and not which directories are OneNote notebooks".to_owned(),
             Self::CursorRefusedInDrive(refused) => format!("the cursor of {refused}, a folder in the same drive, was refused"),
             Self::RowsOfInnerFolder(_) => "what the listing of a folder inside it wrote is its own now".to_owned(),

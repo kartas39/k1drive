@@ -203,7 +203,7 @@ an upload.
 ### 5.4 A full listing and its sweep
 
 A full listing runs for a file system's first listing, after a `410`, when OneDrive refuses the kept link
-of a stopped full listing, after the start-up check bound entries by their marks
+of a stopped full listing, after the start-up check bound entries of it by their marks
 ([mount.md](mount.md) §7.4), after a OneDrive store of a version before 36 was migrated
 ([shared-folders.md](shared-folders.md) §3.3), after the cursor of another shared folder of the same
 owner was refused (§3.4 there), after items came out of a shared folder that is inside another into
@@ -218,6 +218,10 @@ The database keeps the listing under way and the link to its next page. The link
 and the change cursor only once nothing is left to re-read, so a stop loses nothing. While a full
 listing is under way the cursor from before it stays, and no listing of changes begins: a file system
 with no cursor is one that no listing read to its end.
+
+The end of a listing is the cloud's whole answer about its own file system, and about no other, whose
+listing may be stopped between two pages. So it gives duplicate numbers, and forgets the names found
+taken that the cloud does not have any more, there alone.
 
 ## 6. The sync plan
 
@@ -517,7 +521,7 @@ filler and the stop token. A switch of access mode does not stop the tasks.
 1. Open, make or rebuild the database.
 2. Decide the drive for the start-up check.
 3. Build the mount, which runs the start-up check, and serve it ([mount.md](mount.md) §7).
-4. Ask for a full listing if the check bound entries by their marks.
+4. Ask for a full listing of each cloud file system in which the check bound entries by their marks.
 5. Set the holds and the access mode, before any plan.
 6. Read the quota.
 7. Start the step runners, the poller (a first cycle at once), the thumbnail filler and the plan's

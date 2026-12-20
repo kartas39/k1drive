@@ -447,6 +447,45 @@ fn a_folder_moved_to_another_shared_folder_is_moved_here_once_that_is_listed() {
     assert_rules_hold(&mut shared.store);
 }
 
+/// The owner moves a folder that has a shortcut of its own out of the shared folder it was in, and the
+/// person removes the shortcut here between two pages of that one's full listing, whose row still says
+/// that the folder is in it. It is shown there, online-only, until the next full listing, which was
+/// asked for; nothing is sent meanwhile, and what is gone from here is the owner's still.
+#[test]
+fn a_folder_moved_out_of_the_outer_one_whose_shortcut_goes_before_that_is_listed_is_shown_there_for_a_while() {
+    let (mut shared, [directory, file], _) = shared_folder_with_one_inside();
+    let run_the_folders_steps = |shared: &mut SharedFolder, when: &str| {
+        while let Some(step) = plan(&mut shared.store, &facts()).plan.steps.first().cloned() {
+            let mut items = shared.store.item_store();
+            let outcome = match &step {
+                SyncStep::Folder(FolderStep::ShowItem { item, .. }) => items.commit_show_item(item, false),
+                SyncStep::Folder(FolderStep::MoveItem { item, .. }) => items.commit_move_item(item, false, None),
+                SyncStep::Folder(FolderStep::RemoveItem { item, .. }) => items.commit_remove_item(item, None),
+                sent => panic!("{when}: {sent:?}"),
+            };
+            assert_eq!(outcome.unwrap(), StepCommitOutcome::Written, "{when}: {step:?}");
+        }
+        [directory, file].map(|item| shared.row(item).local.and_then(|local| local.place))
+    };
+    run_the_folders_steps(&mut shared, "shown at its shortcut");
+    let listing = shared.store.item_store().begin_full_listing_after_refused_cursor(shared.id).unwrap();
+    shared.store.item_store().write_listed_changes(listing.id, &[], listing.began_at_count, &ChangePageEnd::NextPage("page-2".into())).unwrap();
+    shared.remove(file);
+    shared.remove(directory);
+    let removed = ItemVersions::of(&shared.row(directory));
+    assert!(matches!(step_of(&plan(&mut shared.store, &facts()), directory), Some(SyncStep::Cloud(CloudStep::SendShortcutRemoval { .. }))));
+    assert_eq!(shared.store.item_store().commit_send_shortcut_removal(&removed).unwrap(), StepCommitOutcome::Written);
+
+    let in_outer = [Some(place(shared.shortcut, "b")), Some(place(directory, "c"))];
+    assert_eq!(run_the_folders_steps(&mut shared, "the shortcut is gone"), in_outer);
+    shared.store.item_store().write_listed_changes(listing.id, &[], listing.began_at_count, &ChangePageEnd::UpToDate("folder-link-2".into())).unwrap();
+    assert_eq!(run_the_folders_steps(&mut shared, "the listing under way ended"), in_outer);
+    assert_eq!(shared.store.item_store().reader().list_full_listings_requested().unwrap(), [shared.id]);
+    write_full_listing(&mut shared.store, shared.id, &[], "folder-link-3");
+    assert_eq!(run_the_folders_steps(&mut shared, "the next full listing ended"), [None, None]);
+    assert_rules_hold(&mut shared.store);
+}
+
 /// The cursor of one shared folder is refused, and a full listing of the other in the drive is asked
 /// for: what is made and changed in that one goes while its full listing is asked for and under way,
 /// as in the account's own files. What its first listing holds is another case: nothing of it is
