@@ -57,9 +57,13 @@ async fn asked(connection: &zbus::Connection) -> zbus::Result<DefaultWallet> {
 }
 
 /// Unlocks `collection`, whose wallet KWallet says is open ([`DefaultWallet::Open`]), through the
-/// prompt that the Secret Service answers with, and says whether it reads as unlocked then. The
-/// one window this may show is KWallet's question whether K1Drive may access the wallet, to those
-/// who turned on that it asks.
+/// prompt that the Secret Service answers with, and says whether it reads as unlocked then.
+///
+/// The one window this may show is KWallet's question whether to allow the access to the open
+/// wallet, to those who turned on that it asks; it names KDE, not K1Drive. A caller that stops
+/// waiting leaves it on the screen: a prompt's `Dismiss` ends only the prompt on the bus, and
+/// KWallet has no call that takes the window back. The answer counts whenever it comes: once the
+/// access is allowed, the collection reads as unlocked.
 pub(super) async fn unlock_open_wallet(service: &Service, collection: &Collection) -> bool {
     let unlocked = async {
         let reply = service.inner().call_method("Unlock", &(vec![collection.inner().path()])).await?;

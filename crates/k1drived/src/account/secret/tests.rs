@@ -225,8 +225,8 @@ async fn a_locked_wallet_that_kwallet_does_not_say_is_open_is_left_alone() {
     }
 }
 
-/// `docs/design/accounts.md` §9: whoever KWallet asks whether K1Drive may access the open wallet,
-/// and says no, keeps the secret.
+/// `docs/design/accounts.md` §9: whoever KWallet asks whether to allow the access to the open
+/// wallet, and says no, keeps the secret.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_open_wallet_that_refuses_the_access_keeps_the_secret() {
     let slot = SecretId::AccountToken(AccountId::new("0123456789ab"));

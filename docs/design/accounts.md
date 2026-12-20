@@ -568,9 +568,10 @@ like the tokens no account owns (§4.4); from the files, which are this configur
 every proxy password goes as well, of whatever login. Nobody is asked for a password: a locked
 store keeps them, and so does one that does not answer in 10 s. KWallet before 6.30 says of a wallet
 that the login opened that it is locked, so KWallet's own `isOpen` is asked too, and such a wallet
-counts as open (`account::secret::kwallet`). KWallet then asks whether K1Drive may access it, if the
-person has turned that question on. KWallet 6.29 has no `isOpen`: there the wallet counts as locked
-until a program has asked for it to be opened.
+counts as open (`account::secret::kwallet`). If the person has turned that question on, KWallet then
+asks whether to allow the access; it names KDE, not K1Drive. The question stays on the screen after
+the 10 s, and an answer that allows it lets the next delete through. KWallet 6.29 has no `isOpen`:
+there the wallet counts as locked until a program has asked for it to be opened.
 
 **The store not in use holds none of them.** What a switch could not delete from the store it
 left, or a stop in the middle of one left there, every start deletes, beside the clean-up of the
