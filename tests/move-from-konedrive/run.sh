@@ -233,8 +233,8 @@ ACCOUNT=3f9a1c0e5b7d
 
 # The test's own relay, before the wallet's answers are relied on.
 failed_before=$failed
-begin the_wallets_relay_introduces_a_caller
-check "also after an authentication that came in pieces" python3 -B "$here/wallet_relay_test.py"
+begin the_wallets_relay_works
+check "its tests pass" python3 -B "$here/wallet_relay_test.py"
 end
 
 # 1. An old daemon started by hand stops the move before anything moves; its unit is stopped.
