@@ -95,10 +95,14 @@ pub enum Thumbnail {
 /// or malicious answer.
 const MAX_THUMBNAIL_BYTES: u64 = 8 * 1024 * 1024;
 
-/// Graph's header that has a listing name the shortcuts the person added to their files
-/// (`docs/design/shared-folders.md` §1.2): without it a work or school account leaves out a
-/// shortcut into a library, and abraunegg found a personal one to leave them all out from
-/// March 2025. Sent with every delta.
+/// Graph's header that has a listing name the shortcuts the person added to their files. It is
+/// undocumented: Microsoft gave it in answer to OneDrive/onedrive-api-docs#1674 (2023). Without it
+/// a work or school account's `/children` and `delta` leave out a shortcut into a SharePoint
+/// library (measured on a test tenant, 2026-12-18: with it both list one, its `remoteItem` of the
+/// `driveType` `documentLibrary`). abraunegg sends it with every listing of a personal account, as
+/// Graph left the shortcuts out of such a delta without it from March 2025; on a personal test
+/// account on 2026-12-18 the shortcut came either way, and without it `/children` of the root also
+/// named the Personal Vault as an item with `remoteItem`. Sent with every delta.
 const SHORTCUTS_LISTED: (&str, &str) = ("Prefer", "Include-Feature=AddToOneDrive");
 
 /// The bound on a metadata call, its answer read: an answer is small.
@@ -214,7 +218,10 @@ impl DriveClient {
     }
 
     /// This client asks the drive `id`, another one the account's token reaches, on the same
-    /// tokens, pool and reachability.
+    /// tokens, pool and reachability. Into a folder shared with Edit, the writes the daemon sends
+    /// answered as in the account's own drive (measured on a personal test account, 2026-12-18): a
+    /// folder made, a small file by `PUT`, a replace by `PUT` and by an upload session with
+    /// `fileSystemInfo`, each with `If-Match`, a rename and a removal.
     pub fn with_drive(mut self, id: DriveId) -> Self {
         self.address = DriveAddress::ById(id);
         self
@@ -278,14 +285,28 @@ impl DriveClient {
         Ok(body.quota.unwrap_or_default())
     }
 
-    /// A page of the drive's delta, from its root.
+    /// A page of the drive's delta, from its root. It names the daemon's own changes too, each
+    /// with its eTag, which the guard against an outdated listing relies on: `k1drive-write-test`
+    /// checks it.
     pub async fn delta(&self, from: &DeltaFrom) -> Result<DeltaPage, DriveError> {
         let start = self.drive_url(&["root", "delta"], None)?;
         self.delta_page(start, from).await
     }
 
-    /// A page of the delta of the folder `id` and of what is below it: a shared folder's,
-    /// in its owner's drive (`docs/design/shared-folders.md` §3.4).
+    /// A page of the delta of the folder `id` and of what is below it: a shared folder's, in its
+    /// owner's drive, as the account's delta names the shortcut and nothing in it. Graph documents
+    /// a delta at a drive's root alone, and its older reference had OneDrive for Business give it
+    /// nowhere else; rclone found in September 2026 that it works on any folder, and keeps a
+    /// fall-back for older business drives. A drive that refuses it is the cloud's `Unsupported`.
+    ///
+    /// Measured on personal test accounts, 2026-12-18 and 2026-12-20, with the person's token. The
+    /// first page holds the folder itself, whose parent is the owner's root, outside the share, and
+    /// the parents and paths are the owner's. A removed item comes with its id alone. A directory
+    /// moved between two shared folders, by the owner or by the person, is named gone by neither:
+    /// both deltas answer `410 resyncRequired`, and the account's own says nothing. A shared folder
+    /// its owner moved into another is an ordinary change of the outer one's delta, its own answers
+    /// `410`, and what is put into it then comes in both, with the same id. A file moved out to a
+    /// place not shared is named gone by its id, with its new parent's, and no `410`.
     pub async fn folder_delta(&self, id: &str, from: &DeltaFrom) -> Result<DeltaPage, DriveError> {
         let start = self.item_url(id, Some("delta"))?;
         self.delta_page(start, from).await
@@ -578,9 +599,8 @@ fn content_range_start(headers: &header::HeaderMap) -> Option<u64> {
     range.split('-').next()?.trim().parse().ok()
 }
 
-/// Which `410` Graph answered (`docs/design/sync.md` §5.4): the two resync codes
-/// Microsoft names are told apart by the body; anything else is the plain
-/// resync.
+/// Which `410` Graph answered: the two resync codes Microsoft names are told apart by the body;
+/// anything else is the plain resync.
 async fn resync(response: reqwest::Response) -> DriveError {
     let body = response.text().await.unwrap_or_default();
     if body.contains("resyncChangesUploadDifferences") {

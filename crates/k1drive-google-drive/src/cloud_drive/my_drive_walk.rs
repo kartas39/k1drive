@@ -1,5 +1,5 @@
-//! The full listing of My Drive, a walk of its folders (`docs/design/google-drive.md` §3.1), and
-//! the cursor that says where a listing stands ([`FeedCursor`]).
+//! The full listing of My Drive, a walk of its folders, and the cursor that says where a listing
+//! stands ([`FeedCursor`]).
 //!
 //! The walk's first page is the root and every folder of My Drive: every folder the account sees,
 //! kept where its chain of parents reaches the root. Each next page is a page of the files of a
@@ -14,9 +14,14 @@
 //! gone. So the first page of a batch of more than one folder that holds no file and no next page
 //! is not believed: the cursor says to read that batch's folders one by one, up to its last.
 //!
+//! **A walk is not one query of every file:** such a query also lists what others share with the
+//! account, which can be many times My Drive.
+//!
 //! **State owned:** the folders of the walk under way, and the page token of the batch being read.
 //! Neither is in the cursor: after a restart the folders are listed again and the batch begins
-//! again from its first page; what it gives again is the same version, written again.
+//! again from its first page; what it gives again is the same version, written again. Google says
+//! a `files.list` page token "is typically valid for several hours", and a stopped walk may resume
+//! the next day.
 //!
 //! **Tested without the rest:**
 // test: a_cursor_is_read_back_as_it_was_written_and_another_is_none
@@ -26,7 +31,9 @@
 
 use std::collections::HashMap;
 
-/// How many folders one query of their files names.
+/// How many folders one query of their files names: rclone's number. Google answers 50, 100 and
+/// 200 and refuses 400 with `400` (measured on the test account, 2026-12-15), and the larger the
+/// batch, the more one answered with nothing costs.
 pub(crate) const FOLDERS_PER_QUERY: usize = 50;
 
 /// Where a listing stands.

@@ -4,7 +4,7 @@
 //! ([`DriveApiClient::update_file`]), and a small content sent whole with its metadata
 //! ([`DriveApiClient::send_whole`]). A write comes back at once when Google asks to wait
 //! ([`Throttle::Return`]); none is guarded by the request, which Google has no way of: the
-//! caller reads the item just before (`docs/design/google-drive.md` §3.2).
+//! caller reads the item just before.
 //!
 //! **State owned:** none.
 //!
@@ -35,7 +35,9 @@ struct GeneratedIds {
 }
 
 impl DriveApiClient {
-    /// `count` ids a new file or folder of My Drive can be made with.
+    /// `count` ids a new file or folder of My Drive can be made with. One was still taken after
+    /// 50 s (measured on the test account, 2026-12-15); whether a generated id ever expires is not
+    /// known, and one is kept across a restart.
     pub async fn generate_ids(&self, count: u32) -> Result<Vec<String>, ApiError> {
         let mut url = self.api_url(&["files", "generateIds"]);
         url.query_pairs_mut().append_pair("count", &count.to_string()).append_pair("space", "drive").append_pair("type", "files");
@@ -52,7 +54,8 @@ impl DriveApiClient {
     }
 
     /// The item `id` changed as `metadata` says (`name`, `modifiedTime`, `trashed`), and moved
-    /// from `remove_parent` to `add_parent` where they are given.
+    /// from `remove_parent` to `add_parent` where they are given: a move and a rename go in one
+    /// `PATCH` (measured on the test account, 2026-12-15).
     pub async fn update_file(&self, id: &str, metadata: &Value, add_parent: Option<&str>, remove_parent: Option<&str>) -> Result<FileResource, ApiError> {
         let mut url = self.api_url(&["files", id]);
         {

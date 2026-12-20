@@ -1,5 +1,4 @@
-//! Why a service refuses a name ([`NameRefusal`]), found before a request is spent on it
-//! (`docs/design/writes.md` §3).
+//! Why a service refuses a name ([`NameRefusal`]), found before a request is spent on it.
 //!
 //! **State owned:** none.
 //!

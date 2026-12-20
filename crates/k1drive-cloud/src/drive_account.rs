@@ -8,8 +8,8 @@
 // test: an_account_kind_is_read_from_its_word
 
 /// Who a token signs in as: the person's name and address, where the service gives them, and the
-/// kind of account it is, where the service says it. The drive it reaches, the account's identity
-/// (`docs/design/accounts.md` §2), is read alone (`CloudDrive::read_drive_id`).
+/// kind of account it is, where the service says it. The drive it reaches, the account's identity,
+/// is read alone (`CloudDrive::read_drive_id`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloudIdentity {
     /// Empty where the service gives none.
@@ -20,9 +20,9 @@ pub struct CloudIdentity {
     pub kind: Option<AccountKind>,
 }
 
-/// Whose account signed in (`docs/design/account-drives.md` §2.1): a person's own, or one an
-/// organization gives (Microsoft's work or school account). An organization's may need its
-/// administrator's approval for what reaches other people's files.
+/// Whose account signed in: a person's own, or one an organization gives (Microsoft's work or
+/// school account). An organization's may need its administrator's approval for what reaches other
+/// people's files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccountKind {
     Personal,

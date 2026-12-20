@@ -1,5 +1,5 @@
 //! Signing in to a cloud service with OAuth 2.0 as an installed app, and keeping its tokens:
-//! whatever the service, with the values it gives (`docs/design/cloud-services.md` §3.3).
+//! whatever the service, with the values it gives.
 //!
 //! What the crate offers, by module:
 //!

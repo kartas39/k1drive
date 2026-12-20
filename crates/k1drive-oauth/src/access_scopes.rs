@@ -8,8 +8,7 @@
 // test: a_refresh_asks_the_all_files_scope_only_where_the_grant_has_it
 
 /// A service's scopes and its reading of a granted scope. A read-only account asks for
-/// `read_only` at every refresh, so that its tokens cannot write whatever its grant is
-/// (`docs/design/writes.md` §2.1).
+/// `read_only` at every refresh, so that its tokens cannot write whatever its grant is.
 #[derive(Debug)]
 pub struct AccessScopes {
     /// What a read-only account asks for.
@@ -20,14 +19,13 @@ pub struct AccessScopes {
     pub grants_writes: fn(&str) -> bool,
     /// Whether a token valid for a scope can change nothing at all.
     pub is_read_only: fn(&str) -> bool,
-    /// What each mode asks for with the consent to reach all files the person can open
-    /// (`docs/design/account-drives.md` §4.2); `None` for a service whose scopes reach them
-    /// already.
+    /// What each mode asks for with the consent to reach all files the person can open;
+    /// `None` for a service whose scopes reach them already.
     pub all_files: Option<AllFilesScopes>,
 }
 
 /// The scopes of the consent to reach all files, by mode, and the reading of a granted scope
-/// for it (`docs/design/account-drives.md` §4.2).
+/// for it.
 #[derive(Debug)]
 pub struct AllFilesScopes {
     /// What a read-only account with the consent asks for.

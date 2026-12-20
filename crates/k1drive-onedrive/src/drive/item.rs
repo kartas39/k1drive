@@ -30,8 +30,9 @@ pub struct DriveItem {
     pub deleted: Option<serde_json::Value>,
     #[serde(default)]
     pub root: Option<serde_json::Value>,
-    /// What a shortcut points to: an item of another drive (`docs/design/shared-folders.md`
-    /// §1.1).
+    /// What a shortcut points to: an item of another drive. Graph gives the shortcut no `folder`
+    /// facet of its own, and a request for its content by its own id fails, so what is in it is
+    /// read in the owner's drive, by `remoteItem`'s drive and id, as rclone and abraunegg do.
     #[serde(default)]
     pub remote_item: Option<RemoteItem>,
     #[serde(default)]
@@ -44,7 +45,7 @@ pub struct DriveItem {
     pub last_modified_date_time: Option<String>,
     /// When the item was made in OneDrive (its own clock): tells the empty
     /// file an upload session of this folder may have left from someone else's
-    /// older file (`docs/design/writes.md` §4.4).
+    /// older file: OneDrive does not say which device opened a session.
     #[serde(default)]
     pub created_date_time: Option<String>,
     #[serde(default, rename = "@microsoft.graph.downloadUrl")]

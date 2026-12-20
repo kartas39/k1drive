@@ -1,6 +1,5 @@
-//! Which proxy each connection of K1Drive goes through, the HTTP clients that follow it
-//! (`docs/design/accounts.md` §12), and the JSON of their answers. The service alone uses it: every
-//! connection is its own.
+//! Which proxy each connection of K1Drive goes through, the HTTP clients that follow it,
+//! and the JSON of their answers. The service alone uses it: every connection is its own.
 //!
 //! What the crate offers, by module:
 //!

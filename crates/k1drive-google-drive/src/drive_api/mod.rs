@@ -9,10 +9,9 @@
 //! — `429`, `503`, or `403` with a reason of rate (`userRateLimitExceeded`, `rateLimitExceeded`,
 //! `dailyLimitExceeded`) — waits and is asked again when it is a read ([`Throttle::Wait`]), up
 //! to the policy's attempts, and comes back at once when it is a write ([`Throttle::Return`]): every step towards Google of the
-//! folder waits (`docs/design/writes.md` §6.2). Each try tells the account's [`Reachability`]
-//! how it ended, and each wait the account's [`TransferPool`]; a request whose body ended
-//! because its content could not be read tells it nothing: that is the disk's, not Google's
-//! ([`ApiError::PartNotRead`]).
+//! folder waits. Each try tells the account's [`Reachability`] how it ended, and each wait the
+//! account's [`TransferPool`]; a request whose body ended because its content could not be read
+//! tells it nothing: that is the disk's, not Google's ([`ApiError::PartNotRead`]).
 //!
 //! **State owned:** none of the drive's: the client's settings.
 //!

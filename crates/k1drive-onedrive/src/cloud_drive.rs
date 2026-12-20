@@ -1,4 +1,4 @@
-//! OneDrive as a cloud drive (`docs/design/cloud-services.md` §3): [`OneDrive`], the
+//! OneDrive as a cloud drive: [`OneDrive`], the
 //! `k1drive_cloud::CloudDrive` of one drive over Graph's client ([`DriveClient`]).
 //!
 //! **State owned:** the drive the token reaches, once read: an item whose answer names no
@@ -59,7 +59,7 @@ use answer_error::{folder_read_error, read_error, write_error};
 use item_state::{to_change, to_item_state};
 use notification_channel::NotificationChannel;
 
-/// What OneDrive declares (`docs/design/cloud-services.md` §4).
+/// What OneDrive declares.
 static CAPABILITIES: CloudCapabilities = CloudCapabilities {
     name_rule: NameRule::Unique(NameFold::LowerCaseComposed),
     hash_kind: HashKind::QuickXor,
@@ -78,7 +78,7 @@ const ADDRESS_KEPT: Duration = Duration::from_secs(30 * 60);
 const THUMBNAIL_FALLBACK: &str = "large";
 
 /// One OneDrive drive the account's token reaches: its own, which Graph's client reaches as
-/// `me/drive`, or another by its id (`drives/{id}`, `docs/design/account-drives.md` §2.1).
+/// `me/drive`, or another by its id (`drives/{id}`).
 pub struct OneDrive {
     client: DriveClient,
     /// The drive's id: a drive by its id has it from the start; the own drive's is read once
@@ -201,10 +201,9 @@ impl CloudDrive for OneDrive {
     }
 
     /// `GET /me`, then the `driveType` of the account's own drive, whatever drive this is: the
-    /// kind of account (`docs/design/account-drives.md` §2.1). A type that cannot be read, or one
-    /// of no account, says no kind; who signed in is read all the same. After `/me`, not beside
-    /// it: a `/me` that fails sends no other request, so none goes on to renew a rejected token
-    /// once the account was signed out.
+    /// kind of account. A type that cannot be read, or one of no account, says no kind; who signed
+    /// in is read all the same. After `/me`, not beside it: a `/me` that fails sends no other
+    /// request, so none goes on to renew a rejected token once the account was signed out.
     async fn read_identity(&self) -> Result<CloudIdentity, CloudError> {
         let me = self.client.me().await.map_err(read_error)?;
         let kind = self.client.own_drive_type().await.ok().and_then(|drive_type| account_kind_of(&drive_type));
@@ -342,7 +341,9 @@ impl CloudDrive for OneDrive {
     }
 
     /// The session holds the target's precondition by itself: OneDrive refuses the last part into
-    /// an item whose content changed since the session opened (`docs/design/writes.md` §4.3).
+    /// an item whose content changed since the session opened, and takes it after a rename, so
+    /// the item is not read before the last part. `k1drive-write-test` checks both on a test
+    /// account.
     async fn send_upload_part(&self, _target: &UploadTarget, session: &UploadSession, part: &UploadPart) -> Result<UploadPartAnswer, CloudError> {
         match self.client.send_fragment(session, part).await.map_err(write_error)? {
             FragmentOutcome::More(progress) => Ok(UploadPartAnswer::More(progress)),

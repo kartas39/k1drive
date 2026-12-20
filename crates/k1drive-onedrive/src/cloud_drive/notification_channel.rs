@@ -1,13 +1,12 @@
 //! OneDrive's push channel: Graph's notification socket ([`crate::drive::socket`]), kept open
-//! as `k1drive_cloud::PushChannel` asks (`docs/design/sync.md` §5.2).
+//! as `k1drive_cloud::PushChannel` asks.
 //!
 //! - The endpoint is fetched again, and a new connection opened before the old one is
 //!   closed, [`RENEW_EARLY`](crate::drive::socket::RENEW_EARLY) before it expires, and never
 //!   sooner than [`RENEW_FLOOR`] after it was fetched; the renewal is heard as a change, since
 //!   the old socket was not read while the new one opened. The deadline is also kept as
 //!   wall-clock time, so a machine that slept past it renews at its first wake-up.
-//! - The socket goes through the drive's proxy (`docs/design/accounts.md` §12): a change of
-//!   the proxy renews it at once, as above.
+//! - The socket goes through the drive's proxy: a change of the proxy renews it at once, as above.
 //!
 //! **State owned:** the socket open now, its endpoint and when it is renewed.
 //!

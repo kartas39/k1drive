@@ -4,9 +4,8 @@
 //! Reads wait here and ask again ([`Throttle::Wait`]). Writes get the answer back
 //! ([`Throttle::Return`]) and come back as
 //! [`WriteError::Throttled`](super::WriteError::Throttled): every step towards OneDrive
-//! of the folder waits (`docs/design/writes.md` §6.2). A fragment of an upload session is
-//! sent with [`Throttle::Return`] too, once: the step keeps the session, and asks it where it
-//! stands at its next try.
+//! of the folder waits. A fragment of an upload session is sent with [`Throttle::Return`] too,
+//! once: the step keeps the session, and asks it where it stands at its next try.
 //!
 //! Each try tells the account's [`Reachability`](k1drive_cloud::reachability::Reachability) how
 //! it ended: an answer of any status, or none — the request could not be sent, nothing came back,

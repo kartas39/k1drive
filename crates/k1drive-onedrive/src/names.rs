@@ -1,5 +1,4 @@
-//! The names OneDrive refuses (`docs/design/writes.md` §3), found before a request is spent
-//! on them.
+//! The names OneDrive refuses, found before a request is spent on them.
 //!
 //! A refused name is blocked and listed for the person to rename, as Windows does; nothing
 //! is substituted. The service decides in the end — whatever this misses is refused with

@@ -1,5 +1,5 @@
-//! How Graph's client names the drive it asks (`docs/design/account-drives.md` §2.1): the
-//! account's own, `me/drive`, or one its token reaches by the drive's id, `drives/{id}`.
+//! How Graph's client names the drive it asks: the account's own, `me/drive`, or one its token
+//! reaches by the drive's id, `drives/{id}`.
 //!
 //! **State owned:** none; a value the client is made with.
 //!

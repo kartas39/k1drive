@@ -60,7 +60,7 @@ async fn refusal(answer: ResponseTemplate) -> WriteError {
     err
 }
 
-/// `docs/design/writes.md` §4.6's answers, each to the error the step acts on. A throttle is
+/// Each answer of a write, to the error the step acts on. A throttle is
 /// handed back with its wait rather than waited out here.
 #[tokio::test]
 async fn every_refusal_comes_back_as_its_typed_error() {

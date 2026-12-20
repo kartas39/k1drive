@@ -1,5 +1,5 @@
 //! The transfer pool: how many requests one account has in flight at once, downloads and
-//! uploads together (`docs/design/mount.md` §5.6).
+//! uploads together.
 //!
 //! OneDrive publishes no limit on concurrency; it throttles an account as a whole with `429`
 //! or `503` and a `Retry-After`. So the pool finds its own level, per account:

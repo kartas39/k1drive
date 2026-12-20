@@ -1,10 +1,13 @@
 //! Who may do what with an item (`GET /items/{id}/permissions`): each permission's roles, and
-//! the addresses and names of the people it names (`docs/design/shared-folders.md` §1.8, items 4
-//! and 5).
+//! the addresses and names of the people it names.
 //!
 //! Graph names a person in four places of a permission, by its kind of share: `grantedToV2` and
 //! `grantedTo` for one person, `grantedToIdentitiesV2` and `grantedToIdentities` for a link sent
-//! to some; each as a `user` or a `siteUser`. A link anyone may open names nobody.
+//! to some; each as a `user` or a `siteUser`. A link anyone may open names nobody. Measured on a
+//! personal test account, 2026-12-18: an editor's list holds their own entry
+//! (`grantedToIdentitiesV2` with their address) with the role `write`, and the owner's `owner`;
+//! under a view link anyone may open, the list holds the link (`read`) and the owner, so the
+//! person's access is not known.
 
 use serde::Deserialize;
 use serde_json::Value;

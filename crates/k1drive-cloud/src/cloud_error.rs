@@ -1,5 +1,5 @@
 //! What a request to the service came back with, by what the daemon does next
-//! ([`CloudError`], `docs/design/cloud-services.md` §3.4). Every implementation maps its
+//! ([`CloudError`]). Every implementation maps its
 //! answers onto it; the daemon never reads a status.
 //!
 //! **State owned:** none.
@@ -11,7 +11,7 @@ use std::time::Duration;
 use crate::upload_part::ContentNotRead;
 
 /// The longest wait a service's "retry after" is taken at: a sanity bound against a garbled
-/// or hostile answer, not a policy (`docs/design/writes.md` §6.2).
+/// or hostile answer, not a policy.
 pub const MAX_RETRY_AFTER: Duration = Duration::from_secs(3600);
 
 /// A request that did not do what was asked, by what follows.

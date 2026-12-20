@@ -1,5 +1,4 @@
-//! Google Drive: everything that talks to the Drive API v3, and Google's sign-in values
-//! (`docs/design/google-drive.md`).
+//! Google Drive: everything that talks to the Drive API v3, and Google's sign-in values.
 //!
 //! What the crate offers, by module:
 //!
@@ -13,6 +12,14 @@
 //!
 //! The account's transfer pool and whether the service answers are `k1drive-cloud`'s; the
 //! client reports into them.
+//!
+//! **Drive v3 over `reqwest`, not `google-drive3`.** The generated client of `google-apis-rs`
+//! brings its own `hyper` client, outside `k1drive-proxy`, so the account's proxy, the pool and the
+//! reachability would not reach its requests. Its upload is one call that runs the whole loop of
+//! parts inside it: the session could not be kept across a restart, read for its progress, nor the
+//! item read before the last part; nor are its downloads the ranges the mount asks. And it would
+//! stand for only part of `drive_api`: the token's renewal, the waits of the rate limits, the
+//! paging and the answers' errors would stay here.
 
 pub mod cloud_drive;
 pub mod drive_api;

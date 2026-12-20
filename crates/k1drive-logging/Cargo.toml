@@ -7,7 +7,7 @@ publish = false
 description = "Where a K1Drive program's log lines go, and how they are written"
 
 # Only the programs depend on it, the daemon, the window and the VM suite's service; no library
-# crate does (docs/design/README.md, "The log").
+# crate does.
 [dependencies]
 tracing.workspace = true
 tracing-subscriber.workspace = true

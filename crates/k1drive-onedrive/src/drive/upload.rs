@@ -1,16 +1,12 @@
-//! Microsoft Graph's upload sessions (`docs/design/writes.md` §4.3): every
-//! non-empty file goes through one, so that a new file carries
-//! `conflictBehavior: fail`, a changed one `If-Match` — its precondition's
-//! guard of a content ([`if_match`]) — and both their time as
-//! `fileSystemInfo`. The calls take and answer the cloud interface's types
-//! (`UploadTarget`, `UploadSession`, `UploadProgress`). The caller opens the session
-//! ([`DriveClient::create_upload_session`]), persists it before its first
-//! byte, and sends the file as fragments of at most [`FRAGMENT_SIZE`] — one
-//! fragment up to that size — resuming from
-//! [`DriveClient::upload_status`] after an interruption. A fragment's bytes
-//! are read from its content while they go (`UploadPart::reads`): none is
-//! held whole. An empty file, which
-//! a session cannot carry, is a `PUT` followed by a `PATCH` for its time
+//! Microsoft Graph's upload sessions: every non-empty file goes through one, so that a new file
+//! carries `conflictBehavior: fail`, a changed one `If-Match` — its precondition's guard of a
+//! content ([`if_match`]) — and both their time as `fileSystemInfo`. The calls take and answer the
+//! cloud interface's types (`UploadTarget`, `UploadSession`, `UploadProgress`). The caller opens
+//! the session ([`DriveClient::create_upload_session`]), persists it before its first byte, and
+//! sends the file as fragments of at most [`FRAGMENT_SIZE`] — one fragment up to that size —
+//! resuming from [`DriveClient::upload_status`] after an interruption. A fragment's bytes are read
+//! from its content while they go (`UploadPart::reads`): none is held whole. An empty file, which a
+//! session cannot carry, is a `PUT` followed by a `PATCH` for its time
 //! ([`DriveClient::upload_empty`]).
 //!
 //! An open session holds its name in OneDrive with an empty file until
@@ -19,7 +15,8 @@
 //! one OneDrive refuses for now (`429`, `503`, a dropped connection, a
 //! timeout) leaves the session open, which the caller asks where it stands
 //! at its next try; a session given up is cancelled
-//! ([`DriveClient::cancel_upload`]).
+//! ([`DriveClient::cancel_upload`]), which frees the name: `k1drive-write-test` checks both on a
+//! test account.
 //!
 //! The upload URL is pre-authenticated: it never gets the account's token
 //! (Microsoft: that can cause a `401`), and, being a credential for that one
@@ -47,7 +44,9 @@ use super::{DriveClient, DriveItem, API_TIMEOUT, UPLOAD_REQUEST_TIMEOUT};
 pub const FRAGMENT_UNIT: u64 = 320 * 1024;
 
 /// The fragment the caller sends: 32 × 320 KiB = 10 MiB, the top of the 5–10
-/// MiB Microsoft recommends. A file up to this size goes up in one request.
+/// MiB Microsoft recommends. A file up to this size goes up in one request. Fragments of this
+/// size, and a session gone on with from where it stands, `k1drive-write-test` checks on a test
+/// account.
 pub const FRAGMENT_SIZE: u64 = 32 * FRAGMENT_UNIT;
 
 /// Microsoft's bound on one request's body: under 60 MiB.
@@ -102,7 +101,9 @@ impl DriveClient {
     /// documentation lists it), so a full drive shows itself only when a
     /// fragment is refused. The session it answers keeps `size`, for its
     /// fragments. Graph makes a new file's id itself: an id asked for is not
-    /// sent.
+    /// sent. A small file is one request of a session, with its guard, its time and its hash,
+    /// and a session opened with the file's time ends with the cTag the content has:
+    /// `k1drive-write-test` checks both.
     pub async fn create_upload_session(&self, target: &UploadTarget, size: u64, modified: i64) -> Result<UploadSession, WriteError> {
         let (url, item, guard) = match target {
             UploadTarget::NewFile { parent, name, .. } => (
@@ -221,7 +222,8 @@ impl DriveClient {
     /// `conflictBehavior=fail` in the URL for a new one, where `PUT`'s default
     /// is `replace`, or by `If-Match` — then `PATCH` its time. The content is
     /// what matters: a failed `PATCH` is logged and the `PUT`'s answer
-    /// returned, leaving OneDrive's own time on the item.
+    /// returned, leaving OneDrive's own time on the item. Both guards hold on a `PUT` of no
+    /// bytes: `k1drive-write-test` checks each on a test account.
     pub async fn upload_empty(&self, target: &UploadTarget, modified: i64) -> Result<DriveItem, WriteError> {
         let (url, guard) = match target {
             UploadTarget::NewFile { parent, name, .. } => {

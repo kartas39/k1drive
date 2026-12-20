@@ -1,4 +1,4 @@
-//! Microsoft's sign-in values (`docs/design/cloud-services.md` §3.3): where an app
+//! Microsoft's sign-in values: where an app
 //! registration signs in ([`Endpoints`]), what each access mode asks for and what a granted
 //! scope says ([`ACCESS_SCOPES`]), and the host the redirect names ([`REDIRECT_HOST`]). The
 //! sign-in itself is `k1drive-oauth`'s.
@@ -40,13 +40,13 @@ pub const AUTHORIZATION_PARAMETERS: AuthorizationParameters =
 /// What a read-only account asks for: reading its files, its profile, and a refresh token.
 pub const SCOPES: &str = "Files.Read User.Read offline_access";
 
-/// What a read-write account asks for: changing its files too (`docs/design/accounts.md` §10).
+/// What a read-write account asks for: changing its files too.
 pub const READ_WRITE_SCOPES: &str = "Files.ReadWrite User.Read offline_access";
 
-/// A scope of the consent to reach all files (`docs/design/account-drives.md` §4): `$files`, the
-/// mode's `Files` permission with `.All`, beside the wider permissions every mode asks with it,
-/// then what every scope asks. A wider permission for both modes (`Sites.Read.All`) is added
-/// here, in this one line; a grant of before lacks it, and so reads as without the consent.
+/// A scope of the consent to reach all files: `$files`, the mode's `Files` permission with `.All`,
+/// beside the wider permissions every mode asks with it, then what every scope asks. A wider
+/// permission for both modes (`Sites.Read.All`) is added here, in this one line; a grant of before
+/// lacks it, and so reads as without the consent.
 macro_rules! all_files_scope {
     ($files:literal) => {
         concat!($files, " User.Read offline_access")
@@ -55,6 +55,16 @@ macro_rules! all_files_scope {
 
 /// What a read-only account with the consent to reach all files asks for: every file the
 /// person can open, folders shared with them and their organization's libraries.
+///
+/// A personal account reaches the folders shared with it with `Files.Read` or `Files.ReadWrite`,
+/// as Microsoft's permissions reference says; a work or school account needs `.All`: without it a
+/// library's drive, its files and its delta answer `403 accessDenied` (measured on a test tenant,
+/// 2026-12-18). The ordinary sign-in does not ask for `.All`, which is a consent of its own: the
+/// policy a new tenant has by default (`microsoft-user-default-recommended`, in Entra's "Manage
+/// app consent policies") lets users consent to delegated permissions but `Files.Read.All`,
+/// `Files.ReadWrite.All`, `Sites.Read.All` and `Sites.ReadWrite.All`. An ordinary employee asked
+/// for them gets no consent page, only a request for an administrator's approval where the tenant
+/// has one, and so could not sign in at all.
 pub const ALL_FILES_SCOPES: &str = all_files_scope!("Files.Read.All");
 
 /// What a read-write account with the consent to reach all files asks for.
@@ -75,9 +85,11 @@ pub fn is_all_files_granted(scope: &str, read_write: bool) -> bool {
 
 /// The scope an account signs in and refreshes with: `read_write` says whether its mode is
 /// read-write. A read-only account keeps asking for `Files.Read` at every refresh, so its access
-/// tokens cannot write even when its grant is wider (`docs/design/writes.md` §2.1): Microsoft
-/// allows a refresh to ask for "equivalent to or a subset of" what was granted, and so keeps
-/// enforcing that nothing is written.
+/// tokens cannot write even when its grant is wider: Microsoft allows a refresh to ask for
+/// "equivalent to or a subset of" what was granted, and so keeps enforcing that nothing is
+/// written. So a read-only client cannot damage what is in the cloud: the token holds that, not
+/// only the code. `k1drive-write-test` checks that a token refreshed after the switch back
+/// cannot write.
 pub fn scopes_for(read_write: bool) -> &'static str {
     if read_write {
         READ_WRITE_SCOPES

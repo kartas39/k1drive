@@ -2,15 +2,14 @@
 //! rename and move (`PATCH`), delete, and the typed answers the plan's task
 //! acts on. Uploads are in [`super::upload`].
 //!
-//! Every change is guarded (`docs/design/writes.md` §4.2): `If-Match` on anything
-//! that exists, `conflictBehavior=fail` on anything new, so a guard that fails
-//! comes back as [`WriteError::Changed`] or [`WriteError::NameExists`] and is
-//! never retried unguarded here — except a folder's delete
-//! ([`DriveClient::delete_folder`]), sent with no guard at all: the whole
-//! folder goes, as on Windows, and the recycle bin is the safety net.
-//! Throttling (`429`, `503`) comes back as [`WriteError::Throttled`] with the
-//! wait Graph asked for: every step towards OneDrive of the folder waits it out
-//! (`docs/design/writes.md` §6.2), so nothing here sleeps ([`Throttle::Return`]).
+//! Every change is guarded: `If-Match` on anything that exists, `conflictBehavior=fail` on anything
+//! new, so a guard that fails comes back as [`WriteError::Changed`] or [`WriteError::NameExists`]
+//! and is never retried unguarded here — except a folder's delete ([`DriveClient::delete_folder`]),
+//! sent with no guard at all: the whole folder goes, as on Windows, and the recycle bin is the
+//! safety net. That a removal goes to the recycle bin, `k1drive-write-test` checks on a test
+//! account. Throttling (`429`, `503`) comes back as [`WriteError::Throttled`] with the wait Graph
+//! asked for: every step towards OneDrive of the folder waits it out, so nothing here sleeps
+//! ([`Throttle::Return`]).
 
 use std::time::{Duration, SystemTime};
 
@@ -24,8 +23,7 @@ use super::error::{classify, graph_error, Detail, Kind, Status};
 use super::send::{Auth, Bound, Throttle};
 use super::{DriveClient, DriveError, DriveItem, API_TIMEOUT};
 
-/// What a write can come back with, typed by what the step does next
-/// (`docs/design/writes.md` §4.6's table of answers).
+/// What a write can come back with, typed by what the step does next.
 #[derive(Debug, thiserror::Error)]
 pub enum WriteError {
     /// `412`: the item changed in OneDrive since the eTag or cTag the change
@@ -56,7 +54,10 @@ pub enum WriteError {
     #[error("the item is locked in OneDrive")]
     Locked,
     /// `403`: OneDrive does not let this account change the item, for example one in a
-    /// folder shared with it to view only.
+    /// folder shared with it to view only. Measured there on 2026-12-18: making a folder and a
+    /// new file's upload session answer `403 accessDenied`, a `PUT` by path `404 itemNotFound`
+    /// ([`NotFound`](WriteError::NotFound)), and a `PATCH` with a stale `If-Match` `412` before any
+    /// `403`.
     #[error("OneDrive does not allow this change")]
     Forbidden,
     /// `413`: the file is larger than OneDrive takes. Nothing changes that but another
@@ -96,6 +97,11 @@ impl From<DriveError> for WriteError {
 
 /// A metadata change of one item: any of a new name, a new parent folder (by
 /// its real id, the root included), and the time the file was last changed.
+///
+/// The parent is of the item's own drive: Graph moves nothing into a folder shared with the
+/// account, and a parent of another drive answers `401 unauthenticated` (measured on 2026-12-18),
+/// which is no fault of the sign-in. A shortcut's own item takes a new name or parent as any item
+/// does: the owner's folder keeps its name, and the shortcut its `remoteItem` (measured then too).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ItemChange<'a> {
     pub name: Option<&'a str>,
@@ -132,7 +138,8 @@ impl DriveClient {
     }
 
     /// Renames, moves, or sets the time of `id`, guarded by `if_match` (its
-    /// eTag, or its cTag). Answers the item as it now is.
+    /// eTag, or its cTag). Answers the item as it now is. A rename onto a name another item has,
+    /// in whatever case, is [`WriteError::NameExists`]: `k1drive-write-test` checks it.
     pub async fn update_item(&self, id: &str, if_match: &str, change: &ItemChange<'_>) -> Result<DriveItem, WriteError> {
         let url = self.item_url(id, None)?;
         let body = change.body();
@@ -186,8 +193,8 @@ pub(super) async fn item_from(response: reqwest::Response) -> Result<DriveItem, 
     read_json(response).await.map_err(|e| WriteError::Transient(format!("an unreadable answer from Graph: {e}").into()))
 }
 
-/// What an unsuccessful answer means (`docs/design/writes.md` §4.6). Graph's error code decides where
-/// it is specific; the status otherwise.
+/// What an unsuccessful answer means. Graph's error code decides where it is specific; the status
+/// otherwise.
 pub(super) async fn error_from(response: reqwest::Response) -> WriteError {
     let status = Status::of(&response);
     let wait = retry_after(response.headers(), SystemTime::now());

@@ -17,24 +17,24 @@ pub const XATTR_ROOT: &str = "user.k1drive.root";
 /// forgotten by one account is refused to another that is not the same drive.
 pub const XATTR_DRIVE: &str = "user.k1drive.drive";
 /// On a shortcut's directory in the backing directory: the folder shared with the account that it
-/// shows, as `<drive id>/<folder id>`. The check at start writes it, and reads it in a store that was
-/// lost (`docs/design/shared-folders.md` §3.3).
+/// shows, as `<drive id>/<folder id>`: two folders of one owner are of one drive, which alone would
+/// not tell them apart. The check at start writes it, and reads it in a store that was lost.
 pub const XATTR_CLOUD_FILE_SYSTEM: &str = "user.k1drive.cloud-file-system";
 pub const XATTR_CONTENT_TAG: &str = "user.k1drive.ctag";
 pub const XATTR_PROGRESS: &str = "user.k1drive.progress";
 /// "Always keep on this device": `"1"` on every item a pin holds for, its own or a
 /// directory's above it, and `"partial"` instead on such a directory with an exception from
 /// the pin below it. The mount answers it from the store's pins and writes nothing on disk;
-/// the Dolphin plugin reads it by name (`docs/design/pinning.md` §2.2).
+/// the Dolphin plugin reads it by name.
 pub const XATTR_PIN: &str = "user.k1drive.pin";
 /// On an item with a change waiting to go up: `pending`, `uploading` or `blocked`. The
 /// mount answers it from the row and the plan and writes nothing on disk; Dolphin's
-/// emblem plugin reads it as it reads the state (`docs/design/writes.md` §7).
+/// emblem plugin reads it as it reads the state.
 pub const XATTR_SYNC: &str = "user.k1drive.sync";
 /// On a shortcut's directory, a folder shared with the account: the account's access to it,
 /// `write`, `read`, or `unknown` until read and for a share by a link anyone may open. The mount
 /// answers it from the shortcut's state and writes nothing on disk; Dolphin's emblem plugin
-/// reads it (`docs/design/shared-folders.md` §4).
+/// reads it.
 pub const XATTR_SHARED: &str = "user.k1drive.shared";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

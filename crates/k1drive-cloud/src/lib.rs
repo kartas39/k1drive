@@ -1,9 +1,11 @@
-//! One interface for cloud drive services (`docs/design/cloud-services.md`): what the daemon
-//! asks of a drive ([`CloudDrive`]), in the types it asks and is answered in, what a service
-//! declares of itself ([`CloudCapabilities`]) and how a request fails ([`CloudError`]); and
-//! the account's parts every implementation reports into, the transfer pool and whether the
-//! service answers; and which services are built in. No network: each service's
-//! implementation is a crate of its own (`k1drive-onedrive`, `k1drive-google-drive`).
+//! One interface for cloud drive services: what the daemon asks of a drive ([`CloudDrive`]), in the
+//! types it asks and is answered in, what a service declares of itself ([`CloudCapabilities`]) and
+//! how a request fails ([`CloudError`]); and the account's parts every implementation reports into,
+//! the transfer pool and whether the service answers; and which services are built in. "The cloud",
+//! in the code, is the service's side of an account, whichever service it is. No network: each
+//! service's implementation is a crate of its own (`k1drive-onedrive`, `k1drive-google-drive`).
+//! They are the program's own, not rclone's: rclone has no conditional write and keeps no state of
+//! its own, and the daemon is built on both.
 //!
 //! By module:
 //!

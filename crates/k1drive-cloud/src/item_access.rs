@@ -1,6 +1,5 @@
 //! What the signed-in person may do with an item of another person's drive: a shared folder's
-//! rights and whose folder it is, as the service answers them ([`ItemShare`],
-//! `docs/design/shared-folders.md` §3.6).
+//! rights and whose folder it is, as the service answers them ([`ItemShare`]).
 //!
 //! **State owned:** none; a value the implementation makes of an answer.
 //!

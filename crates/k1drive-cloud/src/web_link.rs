@@ -1,8 +1,14 @@
 //! A web link: a cloud item with no bytes of its own — a Google Doc, a OneNote notebook — shown
-//! as a small read-only HTML file that opens its page (`docs/design/cloud-services.md` §6.4). Its
+//! as a small read-only HTML file that opens its page. Its
 //! bytes ([`bytes_of`]), its content as a listing gives it ([`content_of`]), a range of it as a
 //! read ([`read`]), and a name sent back without the extension it is shown under
 //! ([`strip_extension`]). Which item is one, and its extension, are each service's.
+//!
+//! An HTML file, as Dolphin and Nautilus both open `text/html` with the default browser, with no
+//! setting and nothing installed. A `.desktop` file of `Type=Link` opens in Dolphin, but GLib,
+//! which Nautilus opens files through, launches only `Type=Application` entries; a `.url` file
+//! needs a handler of its own. The HTML file was seen to open from both, the `.desktop` one not
+//! from Nautilus.
 //!
 //! **State owned:** none: pure functions.
 //!

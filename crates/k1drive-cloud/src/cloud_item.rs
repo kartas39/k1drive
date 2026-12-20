@@ -10,7 +10,7 @@
 // test: opaque_drive_ids_keep_their_case_in_storage_and_comparisons
 
 /// Why an item of the service is not in the folder: the service's own reasons, which its
-/// implementation gives (§3.2 of `docs/design/cloud-services.md`), and the folder's, which the
+/// implementation gives, as only it knows them, and the folder's, which the
 /// listing and the store add. Its words are the bus's (`Folder.Skipped`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SkipReason {
@@ -18,12 +18,11 @@ pub enum SkipReason {
     PersonalVault,
     /// A shortcut to a file, or one whose target is no folder of another drive.
     Shared,
-    /// A shortcut into a SharePoint library: libraries are synced on their own
-    /// (`docs/design/shared-folders.md` §3.6).
+    /// A shortcut into a SharePoint library: libraries are synced on their own.
     Library,
     ReservedName,
     /// A folder inside a shared folder that has a shortcut of its own in the account's files: the
-    /// folder shows it there (`docs/design/shared-folders.md` §3.3). The store's reason.
+    /// folder shows it there. The store's reason.
     ShownAtShortcut,
     /// A file the service gives no valid size of ([`CloudContent::size`]): shown, it would look
     /// empty, and a save would put that emptiness in place of its content. It is shown once a
@@ -70,9 +69,11 @@ const PERSONAL_DRIVE_ID_DIGITS: usize = 16;
 /// Graph can vary the case of OneDrive personal drives' hexadecimal ids, and drops the leading
 /// zero of one in the `driveId` of a shared folder now and then (abraunegg's issue #3072). Only
 /// those are normalized: to lower case, and one of 15 digits to its 16 with that zero
-/// (`docs/design/shared-folders.md` §1.2). Business ids (such as `b!…`) and other opaque ids
-/// retain their exact spelling: resource ids and base64 values are case-sensitive. Comparisons
-/// with text use the same rule as construction.
+/// (measured on 2026-12-18: a shortcut's `remoteItem` named its target's drive in lower case, the
+/// item ids of that drive spell it in upper case; that id begins with no zero, so the dropped zero
+/// was not seen). Business ids (such as `b!…`) and other opaque ids retain their exact spelling:
+/// resource ids and base64 values are case-sensitive. Comparisons with text use the same rule as
+/// construction.
 ///
 /// Its text is taken by [`as_str`](Self::as_str) or [`into_string`](Self::into_string) and
 /// in no other way: it is no `str` by itself and is not formatted into a text, so that
@@ -309,11 +310,10 @@ pub struct CloudItemState {
     pub created_at: Option<i64>,
     /// The extension the folder shows a web link under, after its name (`.gsheet.html`): an
     /// item of the service with no bytes of its own, shown as a small read-only file that
-    /// opens its page (`docs/design/google-drive.md` §5). `None` for an item shown as itself.
+    /// opens its page. `None` for an item shown as itself.
     pub web_link_extension: Option<String>,
     /// The folder of another drive a shortcut of this drive points to, its content listed from
-    /// there (`docs/design/shared-folders.md` §3.3): a directory's alone. `None` for an item
-    /// that is itself.
+    /// there: a directory's alone. `None` for an item that is itself.
     pub shortcut_target: Option<CloudItemReference>,
 }
 

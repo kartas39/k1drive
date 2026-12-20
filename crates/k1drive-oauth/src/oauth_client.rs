@@ -29,8 +29,8 @@ pub struct OAuthEndpoints {
     /// The service's own parameters of the authorization address.
     pub parameters: AuthorizationParameters,
     /// Whether a refresh names the scope it asks for. Microsoft narrows the new token to it,
-    /// which a switch to read-only takes; Google refuses a scope narrower than the grant
-    /// (`invalid_scope`), so a refresh of Google's names none and gets the grant whole.
+    /// which a switch to read-only takes; Google does not narrow it (`k1drive-google-drive`'s
+    /// `oauth_endpoints`), so a refresh of Google's names none and gets the grant whole.
     pub refresh_names_scope: bool,
 }
 
@@ -152,9 +152,8 @@ impl OAuthClient {
     /// account's name filled in (`login_hint`, when it is known), with the service's
     /// [`pinned`](AuthorizationParameters::pinned) parameters (Microsoft's `prompt=login` asks
     /// for its password again), rather than taking whoever the browser is signed in as. Every
-    /// sign-in that asks for writes is pinned (`docs/design/writes.md` §2.2): a browser signed
-    /// in to another account — the user's real one — cannot consent to write access for it
-    /// with one stray click.
+    /// sign-in that asks for writes is pinned: a browser signed in to another account — the user's
+    /// real one — cannot consent to write access for it with one stray click.
     pub fn pinned_authorize_url(&self, redirect_uri: &str, pkce: &Pkce, state: &str, login_hint: Option<&str>) -> Url {
         let mut url = self.authorize_url(redirect_uri, pkce, state);
         url.query_pairs_mut().extend_pairs(self.endpoints.parameters.pinned);

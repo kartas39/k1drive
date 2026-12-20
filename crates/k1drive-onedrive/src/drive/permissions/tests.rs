@@ -2,8 +2,8 @@ use serde_json::json;
 
 use super::*;
 
-/// The answers measured on a personal account (`docs/design/shared-folders.md` §1.8): an edit link sent
-/// to the person, then a view link anyone may open; each with the owner's own entry.
+/// The answers measured on a personal account: an edit link sent to the person, then a view link
+/// anyone may open; each with the owner's own entry.
 #[test]
 fn each_permission_gives_its_roles_and_the_people_it_names() {
     let sent = json!({"roles": ["write"], "link": {"scope": "anonymous", "type": "edit"},

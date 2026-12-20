@@ -1,7 +1,6 @@
 //! What a Graph item is to the cloud's side: the state of an item ([`to_item_state`]), the
 //! change of the feed it is ([`to_change`]), which of OneDrive's own items the folder
-//! cannot show (`docs/design/cloud-services.md` §3.2), and what a shortcut points to
-//! (`docs/design/shared-folders.md` §3.3).
+//! cannot show, and what a shortcut points to.
 //!
 //! **State owned:** none: pure functions.
 //!
@@ -108,9 +107,16 @@ enum Shortcut {
 
 /// Whether `item`, of the drive `drive_id`, is a shortcut (`remoteItem`), and what the folder
 /// makes of it: a folder of another drive is shown with its target; a shortcut into a
-/// SharePoint library (`docs/design/shared-folders.md` §3.6), a shortcut to a file or to a
-/// OneNote notebook, a folder with a `package` facet, one whose target is not named, and
-/// one into the drive's own items are not shown. `None` for an item that is no shortcut.
+/// SharePoint library, a shortcut to a file or to a OneNote notebook, a folder with a `package`
+/// facet, one whose target is not named, and one into the drive's own items are not shown. `None`
+/// for an item that is no shortcut.
+///
+/// A library would need uploads of its own (measured on a test tenant, 2026-12-18, #70).
+/// SharePoint rewrites a `.docx` and an `.xlsx` on every upload, and an `.html` sent with
+/// `fileSystemInfo`, so the check of the sent content against the answer would send it again
+/// without end. A replace by an upload session with `fileSystemInfo` has its last fragment answered
+/// `404 itemNotFound` while the old file's tags change anyway, and its retry's `412` is a conflict
+/// that is none. The shortcut's `driveType` says it is one, so no request is needed.
 fn decide_shortcut(item: &DriveItem, drive_id: &DriveId) -> Option<Shortcut> {
     let remote = item.remote_item.as_ref()?;
     let target_drive = remote.parent_reference.as_ref();

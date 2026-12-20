@@ -1,8 +1,8 @@
-//! One part of an upload, read from its content while it is sent (`docs/design/writes.md`
-//! §4.3): where the part lies in the content ([`UploadPart`]), the content it is read from
-//! ([`UploadContent`]), and why a read failed ([`ContentNotRead`]). A part is never held whole:
-//! the HTTP client takes its bytes in reads of at most [`UploadPart::READ`], each counted into
-//! the account's transfer pool as it is taken, and a read is let go once it is written out.
+//! One part of an upload, read from its content while it is sent: where the part lies in the
+//! content ([`UploadPart`]), the content it is read from ([`UploadContent`]), and why a read failed
+//! ([`ContentNotRead`]). A part is never held whole: the HTTP client takes its bytes in reads of at
+//! most [`UploadPart::READ`], each counted into the account's transfer pool as it is taken, and a
+//! read is let go once it is written out.
 //!
 //! **State owned:** none beyond the part's place and its content's handle.
 //!

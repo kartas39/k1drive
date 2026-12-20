@@ -63,7 +63,7 @@ impl Cached {
 }
 
 /// Told, after every refresh of the account's token, what was asked for and what the token
-/// is valid for (`AccountService` keeps it, `docs/design/accounts.md` §10).
+/// is valid for (`AccountService` keeps it).
 pub type GrantedHook = Arc<dyn Fn(&'static str, &str) + Send + Sync>;
 
 /// The access tokens kept between refreshes.
@@ -309,13 +309,12 @@ impl TokenManager {
         Ok((response.access_token, granted))
     }
 
-    /// An access token that can change nothing (`docs/design/desktop.md` §2.5;
-    /// `docs/developing.md`, "Exporting an access token"): `TokenExport.ReadOnly`'s,
-    /// whatever the account's mode. The account's own token when it is read-only already;
-    /// otherwise one obtained by a refresh that asks for the read-only scope only — a subset
-    /// of what was granted, which Microsoft allows — kept apart from the account's own, which
-    /// stays what it was and is handed out meanwhile, and kept while it is fresh. Refused if
-    /// the service answers with more than that.
+    /// An access token that can change nothing (`docs/developing.md`, "Exporting an access
+    /// token"): `TokenExport.ReadOnly`'s, whatever the account's mode. The account's own token when
+    /// it is read-only already; otherwise one obtained by a refresh that asks for the read-only
+    /// scope only — a subset of what was granted, which Microsoft allows — kept apart from the
+    /// account's own, which stays what it was and is handed out meanwhile, and kept while it is
+    /// fresh. Refused if the service answers with more than that.
     pub async fn read_only_token(&self) -> Result<String, AuthError> {
         let read_only = self.scopes.read_only;
         if self.asked() == read_only {

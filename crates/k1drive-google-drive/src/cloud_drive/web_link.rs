@@ -1,7 +1,7 @@
 //! Which Google items are web links — a Doc, a Sheet, a shortcut: items with no bytes of their
-//! own, shown as a small read-only HTML file that opens their page (`docs/design/google-drive.md`
-//! §5) — and the extension each kind is shown under ([`is_web_link`], [`extension_of`]). The
-//! file itself, its bytes, content and reads, is every service's: `k1drive_cloud::web_link`.
+//! own, shown as a small read-only HTML file that opens their page — and the extension each kind is
+//! shown under ([`is_web_link`], [`extension_of`]). The file itself, its bytes, content and reads,
+//! is every service's: `k1drive_cloud::web_link`.
 //!
 //! **State owned:** none: pure functions.
 //!
@@ -14,13 +14,16 @@ use crate::drive_api::file_resource::FileResource;
 const GOOGLE_KIND_PREFIX: &str = "application/vnd.google-apps.";
 
 /// Whether `file` is a web link: no folder, and no `md5Checksum`, which Google gives every file
-/// with bytes of its own and no other.
+/// with bytes of its own and no other. So the rule needs no list of Google's types, and takes the
+/// types Google adds. Measured on the test account, 2026-12-15: an empty file has the MD5 of no
+/// bytes, and a document, a sheet, a slide deck, a drawing, a form and a shortcut have none.
 pub(crate) fn is_web_link(file: &FileResource) -> bool {
     !file.is_folder() && file.md5_checksum.is_none()
 }
 
 /// The extension a web link of `mime_type` is shown under: its kind's, in the form Google's
-/// Drive for desktop gives, then `.html`; `.glink.html` for a shortcut and every other type.
+/// Drive for desktop gives, then `.html`; `.glink.html` for a shortcut and every other type. A
+/// plain `.html` would hide the kind and look like a page saved from the web.
 pub(crate) fn extension_of(mime_type: &str) -> &'static str {
     match mime_type.strip_prefix(GOOGLE_KIND_PREFIX).unwrap_or_default() {
         "document" => ".gdoc.html",

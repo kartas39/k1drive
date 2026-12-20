@@ -1,4 +1,4 @@
-//! What a Drive file is to the cloud's side (`docs/design/google-drive.md` §3): the state of an
+//! What a Drive file is to the cloud's side: the state of an
 //! item ([`to_item_state`]), the change of the feed an entry is ([`to_change`]), and the tag a
 //! move or a removal must still find ([`item_tag_of`]).
 //!
@@ -81,8 +81,10 @@ pub(crate) fn to_item_state(file: &FileResource, drive: &DriveId, root: &str) ->
 }
 
 /// The tag of what a move or a removal of `file` must still find: its name, its folder, whether
-/// it is trashed, and its content's revision. Not Google's `version`, which rises with changes
-/// no feed brings (`docs/design/google-drive.md` §3.2).
+/// it is trashed, and its content's revision. Not Google's `version`: Google says it "reflects
+/// every change made to the file on the server, even those not visible to the user", and a rise
+/// that no feed brings would leave the row's tag stale for good, every move or removal of the item
+/// then answered `ItemChanged`.
 pub(crate) fn item_tag_of(file: &FileResource) -> ItemTag {
     let parent = file.parents.first().map(String::as_str).unwrap_or_default();
     let revision = file.head_revision_id.as_deref().unwrap_or_default();

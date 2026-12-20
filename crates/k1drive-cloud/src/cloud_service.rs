@@ -1,8 +1,7 @@
-//! The cloud services built into the program ([`CloudService`]) and what each needs of a
-//! sign-in ([`SignInRule`]) (`docs/design/cloud-services.md` §3.3, §7). Beside
-//! [`CloudError`](crate::CloudError), so that the sentences of every client can be keyed by both
-//! (`docs/design/google-drive.md` §7.7); which implementation of `CloudDrive` an account's
-//! drive is stays `k1drived`'s dispatch.
+//! The cloud services built into the program ([`CloudService`]) and what each needs of a sign-in
+//! ([`SignInRule`]). Beside [`CloudError`](crate::CloudError), so that the sentences of every
+//! client can be keyed by both; which implementation of `CloudDrive` an account's drive is stays
+//! `k1drived`'s dispatch.
 //!
 //! **State owned:** none: an enum and its constants.
 //!
@@ -71,7 +70,7 @@ impl CloudService {
 }
 
 /// What a service needs of an account's app registration, and which ways of signing in it
-/// offers (`docs/design/cloud-services.md` §3.3).
+/// offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SignInRule {
     pub registration: Registration,
@@ -88,7 +87,8 @@ pub struct SignInRule {
 pub enum Registration {
     /// The program's own, or the person's own.
     BuiltInOrOwn,
-    /// Only the person's own.
+    /// Only the person's own: Google lets an app for everyone have the scope of every file only
+    /// after its verification and a yearly assessment (`k1drive-google-drive`'s `sign_in`).
     OwnOnly,
 }
 

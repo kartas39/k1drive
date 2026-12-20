@@ -1,7 +1,6 @@
-//! One drive at a service, as the daemon asks it ([`CloudDrive`],
-//! `docs/design/cloud-services.md` §3.1). Made for an account's drive with the account's
-//! tokens, its `HttpClient`, its [`TransferPool`](crate::transfer_pool::TransferPool) and its
-//! [`Reachability`](crate::reachability::Reachability), which every implementation reports
+//! One drive at a service, as the daemon asks it ([`CloudDrive`]). Made for an account's drive with
+//! the account's tokens, its `HttpClient`, its [`TransferPool`](crate::transfer_pool::TransferPool)
+//! and its [`Reachability`](crate::reachability::Reachability), which every implementation reports
 //! into; it holds no state of the folder.
 //!
 //! **State owned:** none here: an implementation's own (OneDrive's download addresses and
@@ -51,14 +50,14 @@ pub trait CloudDrive: Send + Sync {
 
     // The change feed, and single items.
     async fn read_changes(&self, from: &ChangeFeedFrom) -> Result<ChangePage, CloudError>;
-    /// The feed of the folder `folder` and of what is below it, as [`read_changes`](Self::read_changes)
-    /// is of the drive: the content of a shortcut's target (`docs/design/shared-folders.md` §3.4).
+    /// The feed of the folder `folder` and of what is below it, as
+    /// [`read_changes`](Self::read_changes) is of the drive: the content of a shortcut's target.
     /// The folder's own entry is in it, as a change of an item. Optional.
     async fn read_folder_changes(&self, _folder: &CloudItemId, _from: &ChangeFeedFrom) -> Result<ChangePage, CloudError> {
         Err(CloudError::Unsupported)
     }
     /// What the signed-in person may do with `item`, and whose it is: a shared folder's rights
-    /// and owner (`docs/design/shared-folders.md` §3.6). Optional.
+    /// and owner. Optional.
     async fn read_access(&self, _item: &CloudItemId) -> Result<ItemShare, CloudError> {
         Err(CloudError::Unsupported)
     }
@@ -78,9 +77,8 @@ pub trait CloudDrive: Send + Sync {
 
     // Writes.
     /// An id the service makes a new item with, asked for before the item is made: the step
-    /// keeps it with its request, makes the item with it, and reads a lost answer by it
-    /// (`docs/design/google-drive.md` §3.2). `None`, with no request, where the service takes
-    /// none (OneDrive).
+    /// keeps it with its request, makes the item with it, and reads a lost answer by it.
+    /// `None`, with no request, where the service takes none (OneDrive).
     async fn request_item_id(&self) -> Result<Option<CloudItemId>, CloudError>;
     /// A new directory of `name` in `parent`, made with `requested_id` where the step asked for
     /// one ([`request_item_id`](Self::request_item_id)).

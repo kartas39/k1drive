@@ -1,6 +1,33 @@
 //! Where a program's log lines go, and how they are written: one line an event, on the standard
-//! error, for the daemon, the window and the VM suite's service (`docs/design/README.md`, "The
-//! log"). Only the programs' crates depend on it.
+//! error, for the daemon, the window and the VM suite's service. Only the programs' crates depend
+//! on it; `k1drivectl` writes for the person at the terminal, and has no log.
+//!
+//! | Started by | Its standard error leads to | Written as |
+//! |---|---|---|
+//! | `k1drived`: its unit, D-Bus activation, the window's **Start** | the journal's stream of `k1drived.service` | `<N>`, no time |
+//! | the window: the desktop's autostart or launcher | the journal's stream of its unit, `app-io.github.kartas39.K1Drive@….service` | `<N>`, no time |
+//! | either, in a terminal | the terminal | the time, in colour unless `NO_COLOR` |
+//! | either, redirected to a file or a pipe; a container's process | that | the time, no colour |
+//!
+//! Every line has its level word, as that is what shows an error in a log read without the
+//! journal's priorities: a pasted report, `podman logs`, the window's service log. One account's
+//! lines are found by their text, its label in brackets:
+//! `journalctl --user -u k1drived --grep '\[kartas39\]'`. The service's own lines (the start and
+//! the stop, a metered connection, the battery, the network, the check for a new version) name no
+//! account.
+//!
+//! **The levels.** A line's level says what a person does with it:
+//!
+//! - `error`: something went wrong and needs a person or a fix: a folder stops syncing, the
+//!   configuration cannot be used, a store, a disk or a task fails, an invariant does not hold, a
+//!   panic. An item the person removed meanwhile is not a failure: its step has nothing left to do.
+//! - `warn`: something unusual that the program handled itself: the cloud throttles, a request is
+//!   tried again, a fallback is taken, a value of `config.toml` is out of range and clamped.
+//! - `info`: what a person wants to read later: the start and the stop, an account added or
+//!   removed, a folder mounted, a sync begun and ended, a pause, a mode switched, the machine
+//!   metered, a connection the service ended and that opens again.
+//! - `debug`: what follows one request or one item in its normal course: each range read, a step
+//!   put off because its file changed, a step of an item that is gone, each upload's stop.
 //!
 //! - [`stderr_destination`](mod@stderr_destination): whether the standard error is the journal's stream, a terminal or
 //!   anything else;

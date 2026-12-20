@@ -1,5 +1,5 @@
 //! Graph's answers as the cloud's errors: what a failed read ([`read_error`]) and a failed
-//! write ([`write_error`]) leave the daemon to do (`docs/design/cloud-services.md` §3.4).
+//! write ([`write_error`]) leave the daemon to do.
 //!
 //! **State owned:** none: pure functions.
 //!
@@ -10,10 +10,9 @@
 //! changed nothing (`CloudError::Failed`: any other `4xx`; for a write also a `401`; for a
 //! read a link or an answer that cannot be followed, which asked again fails the same).
 //!
-//! A read of a shared folder (`docs/design/shared-folders.md` §3.4, §3.9) says two answers
-//! more ([`folder_read_error`]): a `403` is the person's right to it (`CloudError::Forbidden`),
-//! and Graph's `notSupported` or a `501` is a drive that lists no folder's changes
-//! (`CloudError::Unsupported`).
+//! A read of a shared folder says two answers more ([`folder_read_error`]): a `403` is the person's
+//! right to it (`CloudError::Forbidden`), and Graph's `notSupported` or a `501` is a drive that
+//! lists no folder's changes (`CloudError::Unsupported`).
 //!
 //! **Tested without the rest**, a table each:
 // test: a_failed_read_is_the_cloud_error_of_its_answer
@@ -44,6 +43,11 @@ pub(crate) fn read_error(error: DriveError) -> CloudError {
 /// What a read of a shared folder, its changes or its rights, that failed with `error` leaves:
 /// as [`read_error`], but for a `403`, which is the person's right to it, and Graph's
 /// `notSupported` or a `501`, a drive that does not list a folder's changes.
+///
+/// A share that ended answers `404`, `CloudError::NotFound`, not `403` (measured on a personal test
+/// account, 2026-12-18): the owner removed the link the folder was shared by, the shortcut stayed
+/// with its target, and the account's delta said nothing. Shared again, by another link, the
+/// folder read again through the same shortcut.
 pub(crate) fn folder_read_error(error: DriveError) -> CloudError {
     let status = error.status().map(|status| status.code());
     match (status, error.code()) {

@@ -1,6 +1,5 @@
-//! Google Drive as a cloud drive (`docs/design/google-drive.md` §3): [`GoogleDrive`], the
-//! `k1drive_cloud::CloudDrive` of one account's My Drive over the Drive API's client
-//! ([`DriveApiClient`]).
+//! Google Drive as a cloud drive: [`GoogleDrive`], the `k1drive_cloud::CloudDrive` of one account's
+//! My Drive over the Drive API's client ([`DriveApiClient`]).
 //!
 //! **State owned:** the id of My Drive's root, once read: the drive's id, and what every state
 //! is made with. The walk under way (`my_drive_walk`). The ids asked of Google and not yet handed
@@ -59,7 +58,11 @@ use answer_error::to_cloud_error;
 use item_state::{to_change, to_item_state};
 use my_drive_walk::{files_of_query, folders_query, my_drive_folders, FeedCursor, WalkMemory};
 
-/// What Google Drive declares (`docs/design/google-drive.md` §3.4).
+/// What Google Drive declares. Measured on the test account, 2026-12-15: `Name.txt` twice and
+/// `name.txt` are three items, and a name is kept as it was sent, a decomposed one too, so names
+/// are not unique and compare byte for byte; an open resumable session holds no name. `md5Checksum`
+/// is documented for every file with binary content; `sha256Checksum` is "if available", so it is
+/// not relied on.
 static CAPABILITIES: CloudCapabilities = CloudCapabilities {
     name_rule: NameRule::NotUnique,
     hash_kind: HashKind::Md5,
@@ -225,11 +228,16 @@ impl GoogleDrive {
         Ok(ChangePage { changes, end: ChangePageEnd::NextPage(ChangeCursor::new(next.write())) })
     }
 
-    /// A page of the change feed from `token`.
+    /// A page of the change feed from `token`. Nothing below a folder it gives is listed: the
+    /// feed names the children of a folder back from the trash with it, and a folder is in the
+    /// feed at every change of a child (measured on the test account, 2026-12-15), so listing it
+    /// would cost a walk at each.
     async fn read_feed(&self, token: &str) -> Result<ChangePage, CloudError> {
         let page = match self.client.list_changes(token).await {
             Ok(page) => page,
-            // A token Google no longer takes: the drive is listed again.
+            // A token Google no longer takes: the drive is listed again. An old one still lists
+            // its changes, and a value that is no token answers `400 invalid` (measured on the
+            // test account, 2026-12-15).
             Err(error) if error.status() == Some(400) => return Err(CloudError::ChangeFeedExpired),
             Err(error) => return Err(to_cloud_error(error)),
         };
@@ -307,8 +315,10 @@ impl CloudDrive for GoogleDrive {
         Ok(id)
     }
 
-    /// Google gives the limit and the usage: what is left is the one less the other; with no
-    /// limit, the drive has none (`docs/design/google-drive.md` §3.5).
+    /// Google gives the limit and the usage, and no state and no free space of its own: what is
+    /// left is the one less the other, as the daemon decides a full drive by what is left or by
+    /// the state, and with neither it would never hold uploads for a full Google Drive, nor lift
+    /// the hold a `NoSpace` set. With no limit, the drive has none.
     async fn read_quota(&self) -> Result<Quota, CloudError> {
         let quota = self.client.about().await.map_err(to_cloud_error)?.storage_quota;
         let used = quota.usage.unwrap_or(0);
@@ -409,7 +419,9 @@ impl CloudDrive for GoogleDrive {
         self.created(answer, requested_id).await
     }
 
-    /// Sent whole, with no bytes: a new file is so given an MD5 as every other.
+    /// Sent whole, with no bytes: a new file is so given an MD5 as every other (measured on the
+    /// test account, 2026-12-15: sent so, or made with its metadata alone, it has the size `0` and
+    /// the MD5 of no bytes).
     async fn send_empty_file(&self, target: &UploadTarget, mtime: i64) -> Result<CloudItemState, CloudError> {
         match target {
             UploadTarget::NewFile { parent, name, requested_id } => {
@@ -461,7 +473,9 @@ impl CloudDrive for GoogleDrive {
         }
     }
 
-    /// Google documents no cancel, and a session holds nothing: it ends after a week.
+    /// Google documents no cancel, and a session holds nothing: it ends after a week. (Its
+    /// `DELETE` answered `499`, and the session was gone after it: measured on the test account,
+    /// 2026-12-15, and not documented.)
     async fn cancel_upload(&self, _address: &str) -> Result<(), CloudError> {
         Ok(())
     }
@@ -525,7 +539,10 @@ impl CloudDrive for GoogleDrive {
 
     /// Google's `changes.watch` calls a public HTTPS address, which a desktop has not, and the
     /// Workspace Events API needs a Cloud project with billing and cannot take My Drive whole
-    /// (`docs/design/google-drive.md` §3).
+    /// (`includeDescendants` "cannot be set on the root folder of My Drive"); and Drive as its
+    /// target is a Developer Preview, whose terms let no one outside one's own domain use an app
+    /// built on it before it is generally available. The poller asks every minute (limitations
+    /// log F309).
     async fn open_push_channel(&self) -> Result<Box<dyn PushChannel>, CloudError> {
         Err(CloudError::Unsupported)
     }
@@ -540,7 +557,8 @@ fn session_error(error: ApiError) -> CloudError {
 }
 
 /// `link`, a `thumbnailLink`, asking for a thumbnail whose longer side is `pixels`: its size
-/// parameter (`=s220`) replaced, or added where it has none.
+/// parameter (`=s220` at its end, measured on the test account, 2026-12-15) replaced, or added
+/// where it has none.
 fn sized(link: &str, pixels: u32) -> String {
     let stem = match link.rsplit_once("=s") {
         Some((stem, size)) if !size.is_empty() && size.bytes().all(|b| b.is_ascii_digit()) => stem,

@@ -5,12 +5,12 @@
 //!
 //! **State owned:** none; values a step makes of its row and the implementation of an answer.
 //!
-//! **Answers for:** which tag guards a write (`docs/design/writes.md` §4): a content is guarded
-//! by the content tag of the content the cloud has, which a rename does not move, else the
-//! synced content's, else the item tag; any other write by the item tag, else the synced
-//! content's tag. A precondition that gives neither guards nothing: the step that plans the
-//! write sends none such. Each service holds a write to the guard its own way: OneDrive in the
-//! request (`If-Match`), Google Drive by a read just before it.
+//! **Answers for:** which tag guards a write: a content is guarded by the content tag of the
+//! content the cloud has, which a rename does not move, else the synced content's, else the item
+//! tag; any other write by the item tag, else the synced content's tag. A precondition that gives
+//! neither guards nothing: the step that plans the write sends none such. Each service holds a
+//! write to the guard its own way: OneDrive in the request (`If-Match`), Google Drive by a read
+//! just before it.
 //!
 //! **Tested without the rest:**
 // test: an_items_write_is_guarded_by_its_item_tag_else_the_synced_content_tag
@@ -30,7 +30,7 @@ pub enum WriteKind {
 
 /// What the item must still be for a write to be made, as the step's row knows it. An
 /// implementation enforces it in the request where the service can, and by reading the item
-/// just before the write where it cannot (`docs/design/cloud-services.md` §4); a write it
+/// just before the write where it cannot; a write it
 /// does not hold for is [`CloudError::ItemChanged`](crate::cloud_error::CloudError::ItemChanged).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WritePrecondition {

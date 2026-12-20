@@ -111,8 +111,7 @@ pub enum DriveError {
     #[error("the change feed has expired and the drive must be listed again")]
     ResyncRequired,
     /// `410` with `resyncChangesUploadDifferences`, the resync code Microsoft names apart
-    /// from the plain one. The listing begins a full listing for either
-    /// (`docs/design/sync.md` §5.4).
+    /// from the plain one. The listing begins a full listing for either.
     #[error("the change feed has expired and the drive must be listed again, keeping what it no longer has")]
     ResyncUpload,
     #[error("the download link has expired")]
