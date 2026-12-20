@@ -3,7 +3,7 @@
 
     wallet_relay.py <the bus's address> gnome-keyring-daemon <arguments>
 
-XDG_RUNTIME_DIR is a directory of the wallet's own: the relay's socket is there.
+The relay's socket is $XDG_RUNTIME_DIR/wallet-relay.
 
 GNOME Keyring registers a caller in an idle of its main loop, which is to run before the idle of
 the caller's first call, and now and then runs after it. That call then finds no caller: a search
@@ -114,13 +114,14 @@ class Relay:
                     data = key.fileobj.recv(65536)
                     if not data:
                         return
-                    self.written[key.fileobj] += data
-                    self.carry(key.fileobj)
+                    self.carry(key.fileobj, data)
 
-    def carry(self, source):
+    def carry(self, source, data):
+        """Carries on what is whole of what `source` wrote, `data` the last of it."""
         written = self.written[source]
+        written += data
         if not self.authenticated:
-            lines = len(written)
+            lines = written.rfind(b"\n") + 1
             if source is self.wallet and b"BEGIN\r\n" in written:
                 lines = written.index(b"BEGIN\r\n") + len(b"BEGIN\r\n")
                 self.authenticated = True
@@ -155,7 +156,7 @@ class Relay:
 def main():
     address, command = sys.argv[1], sys.argv[2:]
     with socket.socket(socket.AF_UNIX) as listener:
-        path = os.path.join(os.environ["XDG_RUNTIME_DIR"], "bus")
+        path = os.path.join(os.environ["XDG_RUNTIME_DIR"], "wallet-relay")
         listener.bind(path)
         listener.listen()
         wallet = subprocess.Popen(command, env={**os.environ, "DBUS_SESSION_BUS_ADDRESS": f"unix:path={path}"})
