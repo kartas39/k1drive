@@ -4,10 +4,9 @@
 //! thread asks, and the store's path. Nothing else opens or closes them; they go when the
 //! mount stops, and no thread is given one after that.
 //!
-//! **Answers for:** a connection to the store per thread of the mount
-//! (`docs/design/mount.md` §2.2). A read closure runs in ONE read transaction
-//! (`TreeStore::read_items`): a row and its path, or a directory and its entries, are of
-//! one moment. A lookup never waits for a listing's page or a step's commit.
+//! **Answers for:** a connection to the store per thread of the mount. A read closure runs in ONE
+//! read transaction (`TreeStore::read_items`): a row and its path, or a directory and its entries,
+//! are of one moment. A lookup never waits for a listing's page or a step's commit.
 //!
 //! **Who reads through it:** the mount's own threads (fuser's) and the inotify bridge's
 //! thread, and nobody else: a connection is kept per thread and never closed before the

@@ -1,5 +1,5 @@
-//! The table of `docs/design/mount.md` §7.2 over a backing directory and a store: a test for each row of it, by
-//! the kind of the item, its binding, and whether its content is on disk, changed here or
+//! The cases of `disk_finding::decide_finding` over a backing directory and a store: a test for
+//! each, by the kind of the item, its binding, and whether its content is on disk, changed here or
 //! clean.
 
 use std::fs;
@@ -281,7 +281,7 @@ fn an_entry_that_carries_the_mark_of_an_item_that_has_a_row_is_a_new_item_and_th
     f.assert_settled();
 }
 
-/// What the design says of a move made by hand: a new file at its new place, and the item
+/// What the check makes of a move made by hand: a new file at its new place, and the item
 /// it was shown again at its old one. Neither is a move in the cloud.
 #[test]
 fn a_file_moved_by_hand_is_a_new_file_and_its_item_is_not_shown_any_more() {

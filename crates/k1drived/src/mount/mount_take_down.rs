@@ -7,12 +7,12 @@
 //! report it was made with.
 //!
 //! **Answers for:** a row that cannot be written is undone on disk; if the undo fails too, the
-//! mount is taken down and the folder starts over through the start-up check
-//! (`docs/design/mount.md` §3.3, §8.1). The report is received by a task of the owner of the
-//! folder's state (`account_folder::folder_lifecycle::take_down`,
-//! `FolderLifecycle::take_folder_down_for_fault`): inside a change of the folder it stops the
-//! sync, takes the folder down (`sync_tasks::stop_order::take_folder_down`), shows the trouble
-//! with its cause, and starts the folder again by itself after a growing pause
+//! mount is taken down and the folder starts over through the start-up check. The report is
+//! received by a task of the owner of the folder's state
+//! (`account_folder::folder_lifecycle::take_down`, `FolderLifecycle::take_folder_down_for_fault`):
+//! inside a change of the folder it stops the sync, takes the folder down
+//! (`sync_tasks::stop_order::take_folder_down`), shows the trouble with its cause, and starts the
+//! folder again by itself after a growing pause
 //! (`account_folder::folder_lifecycle::take_down::decide_retry_wait`: 1 min, 5 min, 30 min, then
 //! hourly; the user's refresh tries at once; the count starts over after a start that stayed up).
 //! Nothing of the mount and no task of the sync starts the folder.

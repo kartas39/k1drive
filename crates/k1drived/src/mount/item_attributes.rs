@@ -1,14 +1,13 @@
 //! The attributes the kernel is given for an item: a function of its row, the access mode
-//! and what the backing file says where the design lets it speak.
+//! and what the backing file says where one of the exceptions below lets it speak.
 //!
 //! **State owned:** none.
 //!
 //! **Answers for:** names, places and attributes are the local version's, with four
-//! exceptions (`docs/design/sync.md` §3): the sync state is a function of the row, two
-//! are the backing file's — the blocks a file takes on disk, always, and the size and the
-//! times of a file a program holds open for writing —, and a web link of the cloud is shown
-//! with no write bit (`docs/design/google-drive.md` §5.3). And the kernel's node id is the local
-//! item id (`docs/design/sync.md` §2.4).
+//! exceptions: the sync state is a function of the row, two are the backing file's — the blocks a
+//! file takes on disk, always, and the size and the times of a file a program holds open for
+//! writing —, and a web link of the cloud is shown with no write bit. And the kernel's node id is
+//! the local item id.
 //!
 //! **Tested without the rest**, the mode and the time; the cases of [`SizeAndTimes`] are
 //! tested through `item_lookup`:
@@ -130,7 +129,7 @@ fn make_attributes(item: LocalItemId, kind: ItemKind, access_mode: AccessMode, i
 
 /// The attributes of the file a handle holds, under the node id `node` the request asked
 /// by: what a getattr with an `fh` is answered once the row of `node` is gone or shows
-/// nothing (`docs/design/mount.md` §4.1) — the file was removed or saved over while a program held it. Its
+/// nothing — the file was removed or saved over while a program held it. Its
 /// executable bit went with its row: it is shown with none. Pure.
 pub(super) fn to_open_file_attributes(node: LocalItemId, access_mode: AccessMode, facts: &OpenFileFacts) -> FileAttr {
     make_attributes(node, ItemKind::File, access_mode, false, facts.size, facts.blocks, to_time(facts.mtime, facts.mtime_nsec))
@@ -155,7 +154,7 @@ pub(super) fn decide_directory_mtime(facts: &BackingFileFacts, mount_started_at:
 /// The attributes of what the folder shows as `item`; `None` for a row with no local
 /// version. Pure. Called by lookup, getattr, readdirplus, mkdir, mknod, create and
 /// setattr's answer, each with the facts `ItemLookup::read_backing_file_facts` read for
-/// the item. The generation is always 0, the link count a constant (`docs/design/sync.md` §2.4).
+/// the item. The generation is always 0, the link count a constant.
 pub(super) fn to_item_attributes(item: &Item, access_mode: AccessMode, facts: &BackingFileFacts, mount_started_at: i64) -> Option<FileAttr> {
     let local = item.local.as_ref()?;
     let (size, blocks, (mtime, mtime_nsec)) = match (item.kind, facts.size_and_times, &local.content) {
@@ -165,7 +164,7 @@ pub(super) fn to_item_attributes(item: &Item, access_mode: AccessMode, facts: &B
         // A file with no content is a row against the rules: shown empty, never refused.
         (ItemKind::File, SizeAndTimes::OfLocalContent, None) => (0, facts.blocks, (mount_started_at, 0)),
     };
-    // A web link is shown with no write bit: its content is written by no program (`docs/design/google-drive.md` §5.3).
+    // A web link is shown with no write bit: its content is written by no program.
     let access_mode = if item.is_web_link() { AccessMode::ReadOnly } else { access_mode };
     Some(make_attributes(item.local_item_id, item.kind, access_mode, item.is_executable, size, blocks, to_time(mtime, mtime_nsec)))
 }

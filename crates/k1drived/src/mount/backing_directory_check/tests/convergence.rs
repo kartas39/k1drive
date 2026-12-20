@@ -384,7 +384,7 @@ impl World {
     }
 
     /// A file its row says is a clean copy holds the bytes that were agreed on. A file with
-    /// several names is told by size and time alone, as the design has it.
+    /// several names is told by size and time alone: the check asks no content tag mark of it.
     fn assert_clean_copies_hold_what_was_agreed_on(&mut self, said: &str) {
         for row in self.f.rows() {
             let is_said_clean = row.kind == ItemKind::File && row.content_presence == ContentPresence::OnDisk && row.synced_content.is_some() && content(&row) == row.synced_content;

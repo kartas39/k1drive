@@ -74,8 +74,7 @@ impl ItemPathStatus {
     }
 }
 
-/// The person's answer for the removals in a folder shared with the account that wait for one
-/// (`docs/design/shared-folders.md` §3.11).
+/// The person's answer for the removals in a folder shared with the account that wait for one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RemovalsAnswer {
     /// They are sent to the owner's drive.

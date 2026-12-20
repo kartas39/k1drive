@@ -1,6 +1,5 @@
 //! What each request of the kernel does in the model of rows: the function it calls and
-//! the change of a local version it writes. The table of `docs/design/mount.md` §4.1,
-//! request by request.
+//! the change of a local version it writes, request by request.
 //!
 //! **State owned:** none; [`ItemKernelRequests`] holds the parts the requests go through.
 //! `kernel_requests` (the `fuser::Filesystem`) calls one function here per
@@ -86,11 +85,11 @@
 //!
 //! **Nothing is announced to the inotify bridge here.** What a program asks for through
 //! the mount the kernel tells its watchers itself; the bridge is for what a step towards
-//! the folder changed (`docs/design/mount.md` §9). The bridge is held to tell its own requests
-//! (`is_own_thread`) and the name it is announcing (`find_in_progress`).
+//! the folder changed. The bridge is held to tell its own requests (`is_own_thread`) and the name
+//! it is announcing (`find_in_progress`).
 //!
 //! Not here: init, statfs, access, interrupt, symlink, link, setxattr, removexattr
-//! (refused: `docs/design/mount.md` §4.2), forget (nothing is kept per node).
+//! (refused), forget (nothing is kept per node).
 //!
 //! **Tested without the rest**, over the fixture (`item_fixture`), and no kernel:
 // test: each_request_writes_the_change_its_line_of_the_table_names
@@ -168,8 +167,8 @@ use super::write_operation_thread::WriteOperationThread;
 mod tests;
 
 /// For how long the kernel may keep the attributes and the name of an entry the folder
-/// shows (`docs/design/mount.md` §4.1). The one such time of the mount: the kernel's
-/// interface (`kernel_requests`) answers with it too.
+/// shows. The one such time of the mount: the kernel's interface (`kernel_requests`) answers with
+/// it too.
 pub(super) const ATTRIBUTE_LIFETIME: Duration = Duration::from_secs(1);
 
 /// How far behind its written-up-to mark the file of a running download is surely
@@ -318,9 +317,8 @@ pub(super) fn decide_read_after_download(heard: Result<(), i32>) -> Result<(), E
 
 /// What the inotify bridge's own unlink or rmdir is answered, by what a lookup of the
 /// name found: done when the folder shows no such name (`ENOENT`, or a directory that is
-/// gone itself), and `EROFS` when it still shows one — nothing is removed for the bridge
-/// (`docs/design/mount.md` §9). Any other errno is the
-/// lookup's own. Pure.
+/// gone itself), and `EROFS` when it still shows one — nothing is removed for the bridge.
+/// Any other errno is the lookup's own. Pure.
 pub(super) fn decide_announced_removal(found: Result<(), Errno>) -> Result<(), Errno> {
     match found {
         Ok(()) => Err(Errno::EROFS),
@@ -377,7 +375,7 @@ impl WriteReplyAttributes {
     /// The attributes of `node` after a truncation or a time set on it, as getattr
     /// answers them (`ItemLookup::describe_node`): of its row when the folder shows it;
     /// of the file `fh` holds when the row is gone or shows nothing and the handle is
-    /// that node's (`docs/design/mount.md` §4.1); `ESTALE` otherwise.
+    /// that node's; `ESTALE` otherwise.
     fn find_attributes(&self, node: LocalItemId, fh: Option<Fh>) -> Result<FileAttr, Errno> {
         let row = self.store.call_blocking(move |store| store.item_store().reader().find_item(node)).map_err(|error| {
             tracing::warn!("the row of item {node} could not be read for the attributes of a reply: {error}");
@@ -461,9 +459,8 @@ impl ItemKernelRequests {
     }
 
     /// getattr. `ItemLookup::find_attributes`: one row by key; a file open for writing is
-    /// answered with its writer's file's size and times (`docs/design/sync.md` §3); a node
-    /// whose row is gone, from the file of the handle the request carries
-    /// (`docs/design/mount.md` §4.1).
+    /// answered with its writer's file's size and times; a node whose row is gone, from the file of
+    /// the handle the request carries.
     pub(super) fn answer_getattr(&self, node: LocalItemId, fh: Option<Fh>) -> Result<FileAttr, Errno> {
         self.lookup.find_attributes(node, fh)
     }
@@ -824,8 +821,8 @@ impl ItemKernelRequests {
     /// setattr with a size, on the mount's thread: what must be on disk first
     /// (`find_file_to_fill` with the size). A file a program holds open for writing has
     /// its content on disk, and is asked nothing of its row: so a truncation through the
-    /// handle of a file that was removed or saved over since is not refused here
-    /// (`docs/design/mount.md` §4.1). `EROFS` in a read-only folder.
+    /// handle of a file that was removed or saved over since is not refused here.
+    /// `EROFS` in a read-only folder.
     pub(super) fn decide_truncate(&self, node: LocalItemId, size: u64) -> Result<FileToFill, Errno> {
         if self.item_handles.is_open_for_writing(node) {
             self.access_mode_switch.check_read_write()?;
@@ -890,7 +887,7 @@ impl ItemKernelRequests {
     }
 
     /// write. `ItemHandles::find_file_to_write`, `mark_written`, the bytes into the
-    /// backing file, on the mount's own thread. No row is touched (`docs/design/mount.md` §3.3). `EBADF`
+    /// backing file, on the mount's own thread. No row is touched. `EBADF`
     /// for a handle that may not write.
     pub(super) fn answer_write(&self, fh: Fh, offset: u64, bytes: &[u8]) -> Result<u32, Errno> {
         let (item, backing_file) = self.item_handles.find_file_to_write(fh).ok_or(Errno::EBADF)?;

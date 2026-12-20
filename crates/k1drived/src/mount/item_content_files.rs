@@ -2,10 +2,10 @@
 //! confirmed step leaves on what it sent.
 //!
 //! **State owned:** none; it reaches the backing directory by the path of the item's
-//! local version (`docs/design/mount.md` §3.2: a row finds its file by the path of its
-//! local version; no file handle is stored), through `PlaceChanges::open_at_row_path`: the
-//! file it opens is the file of the row it read, whatever is renamed meanwhile. It is the
-//! one way a part outside the mount gets at a backing file.
+//! local version. No file handle is stored: while the mount is up only the daemon reaches
+//! the backing directory, so a row's file is at its row's path. It opens it through
+//! `PlaceChanges::open_at_row_path`: the file it opens is the file of the row it read, whatever is
+//! renamed meanwhile. It is the one way a part outside the mount gets at a backing file.
 //!
 //! **The rows are read on a connection of the call's own**, opened for reading alone
 //! before `open_at_row_path` is asked and closed with the call: the read closure that
@@ -16,9 +16,8 @@
 //! planned from, the commit a mark follows.
 //!
 //! **Answers for:** the bytes a step sends and hashes being those of the version it was
-//! planned from; and the marks after an upload (`docs/design/mount.md` §3.5): the
-//! cloud's item id, the whole-copy state and the content tag the content was confirmed as
-//! (whatever agrees a content writes all three).
+//! planned from; and the marks after an upload: the cloud's item id, the whole-copy state and the
+//! content tag the content was confirmed as (whatever agrees a content writes all three).
 //!
 //! **Tested without the rest**, over the fixture (`item_fixture`):
 // test: the_content_is_opened_at_the_path_of_the_local_version
@@ -275,7 +274,7 @@ impl ItemContentFiles {
     /// file is by now. Blocking, with NO lock: it goes through the descriptor, and one step per
     /// item keeps `remove_cloud_marks` away. Called by a step towards the cloud after its commit
     /// was written; a failure is logged: the marks serve the check at start and a lost store, not
-    /// the running daemon (`docs/design/mount.md` §3.5).
+    /// the running daemon.
     ///
     /// The file is given the time of the confirmed content too: the commit wrote that
     /// content as the row's local one, and the check at start reads a copy as clean by its

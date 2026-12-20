@@ -4,11 +4,11 @@
 //! **State owned:** none; it holds the parts it reads through. A node is a row, and the
 //! row's place is the only place.
 //!
-//! **Answers for:** lookup, getattr, the directory readings and the extended attributes
-//! (`docs/design/mount.md` §4.1): one row by parent and name, or by local item id; the
-//! local version alone says what the folder contains, with the three named exceptions of
-//! `docs/design/sync.md` §3. A request that carries an open handle whose row is gone is
-//! answered from the handle's file: getattr takes the `fh`.
+//! **Answers for:** lookup, getattr, the directory readings and the extended attributes:
+//! one row by parent and name, or by local item id; the local version alone says what the folder
+//! contains, with the four exceptions [`item_attributes`](crate::mount::item_attributes) names. A
+//! request that carries an open handle whose row is gone is answered from the handle's file:
+//! getattr takes the `fh`.
 //!
 //! The rows of an answer are read in ONE read closure (`ReadConnections::read`), so one
 //! read transaction; what it then stats in the backing directory it stats through
@@ -90,8 +90,8 @@ pub(super) enum NodeRow {
 }
 
 /// The errno of a request by a node id whose row is `row`; `None` for a shown item. Pure.
-/// `ESTALE` for a row that is gone and for one with no local version
-/// (`docs/design/sync.md` §2.4): to the kernel the node is gone either way.
+/// `ESTALE` for a row that is gone and for one with no local version: to the kernel the node is
+/// gone either way.
 pub(super) fn decide_node_errno(row: &NodeRow) -> Option<Errno> {
     match row {
         NodeRow::Shown(_) => None,
@@ -332,7 +332,7 @@ impl ItemLookup {
     /// `ENOENT` for no such name and for a name the mount hides
     /// (`folder::disk::is_hidden_name`: an entry no row says, a row the check at start set
     /// aside, a temporary name of an exchange); the directory's own errno when its row
-    /// is not a shown directory (`docs/design/mount.md` §4.2).
+    /// is not a shown directory.
     ///
     /// The directory's row and the name's are read in one read closure: of one moment.
     pub(super) fn find_entry(&self, directory: LocalItemId, name: &OsStr) -> Result<ShownEntry, Errno> {
@@ -390,7 +390,7 @@ impl ItemLookup {
 
     /// Readdir and readdirplus: what the folder shows in `directory`, by name, the
     /// names the mount hides left out. Calls `ItemReader::list_children`; the backing
-    /// directory is not read (`docs/design/sync.md` §3). A node that is no directory lists nothing.
+    /// directory is not read. A node that is no directory lists nothing.
     /// The directory's row and its entries are read in one read closure. A node whose
     /// row is gone or shows nothing has the node's errno.
     pub(super) fn list_entries(&self, directory: LocalItemId) -> Result<Vec<Item>, Errno> {
@@ -412,14 +412,14 @@ impl ItemLookup {
         Ok(listed)
     }
 
-    /// What the backing directory says of `item`, where the design lets it speak: the
-    /// writer's file for size and times when `ItemHandles::find_writer_file` has one (an
-    /// `fstat` of the handle, no path); the blocks of a file whose content is on disk and
-    /// the time of a directory, by one `stat` through `PlaceChanges::stat_at_row_path`
-    /// with `ItemReader::find_path` (`docs/design/mount.md` §3.2). Nothing is read for a file that is
-    /// not on disk. Each answer of the stat is told apart (`place_changes::RowPathStat`):
-    /// `Crossed` and `NoRow` answer no blocks; so does `NothingOnDisk` — a file the row
-    /// says is on disk and the disk has not: the open says so, not the attributes.
+    /// What the backing directory says of `item`, where an exception of `item_attributes` lets it
+    /// speak: the writer's file for size and times when `ItemHandles::find_writer_file` has one (an
+    /// `fstat` of the handle, no path); the blocks of a file whose content is on disk and the time
+    /// of a directory, by one `stat` through `PlaceChanges::stat_at_row_path` with
+    /// `ItemReader::find_path`. Nothing is read for a file that is not on disk. Each answer of the
+    /// stat is told apart (`place_changes::RowPathStat`): `Crossed` and `NoRow` answer no blocks;
+    /// so does `NothingOnDisk` — a file the row says is on disk and the disk has not: the open says
+    /// so, not the attributes.
     ///
     /// The blocks of a file open for writing are its writer's file's too, by the same
     /// `fstat`: no path is looked at for it. An error of the store or of the `fstat` is
@@ -607,9 +607,8 @@ impl SyncMark {
 /// goes up by itself); else `Pending` — a wait for a time, another item or a listing
 /// among it, an item the check at start left, one the plan is at fault about (neither is
 /// called blocked), and an item the last plan was not given.
-/// Pure. The mount answers the attribute; nothing is written on disk
-/// (`docs/design/mount.md` §3.5). Since nothing is written, a change of the
-/// mark reaches whoever watches the folder only when it is announced
+/// Pure. The mount answers the attribute; nothing is written on disk. Since nothing is written, a
+/// change of the mark reaches whoever watches the folder only when it is announced
 /// (`FolderSteps::announce_marks_changed`, by the plan's task).
 ///
 /// `is_ignored` is `ItemReader::is_ignored`: the row alone says only whether the item's

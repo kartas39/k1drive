@@ -1,7 +1,7 @@
 //! The recipe of a change of the backing directory's names that goes to the disk before its
 //! rows: on record from before the disk is touched until the rows are written, or until the
-//! disk is taken back; and the mount's take-down when it cannot be taken back
-//! (`docs/design/mount.md` §3.3, §3.4).
+//! disk is taken back; and the mount's take-down when it cannot be taken back. The price of
+//! the record: one more transaction of the store for each change of a name.
 //!
 //! **State owned:** none in memory. A change's record is a row of the store
 //! (`place_change_records`): this part alone writes it, has it taken with the change's rows,

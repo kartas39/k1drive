@@ -1,5 +1,5 @@
 //! A file's content changed by a program: open for writing, truncate, the time set, and
-//! the last close. The row first (`docs/design/mount.md` §3.3).
+//! the last close. The row first.
 //!
 //! **Decides:** `decide_open_change` and `decide_close_change`. **Writes:**
 //! `OpenedForWriting` at the first writer's open, before a byte goes to disk;
@@ -154,7 +154,7 @@ pub(super) fn decide_file_to_fill(row: &Item, new_size: Option<u64>) -> Result<F
 }
 
 /// A web link's content is written by no program: `EACCES`, as its mode, which has no write
-/// bit, says (`docs/design/google-drive.md` §5.3). An editor's save would otherwise send an
+/// bit, says. An editor's save would otherwise send an
 /// HTML file into a Google document, which Google refuses for good. Pure.
 fn refuse_web_link(row: &Item) -> Result<(), Errno> {
     match row.is_web_link() {
@@ -352,7 +352,7 @@ impl ItemWriteOperations {
 
     /// The writer's file a request about `node` with `fh` is answered from, with the item
     /// it writes: the handle's, when `fh` is a writer's — also for a node whose row is
-    /// gone (`docs/design/mount.md` §4.1) — else that of any writer of `node`.
+    /// gone — else that of any writer of `node`.
     fn find_writer(&self, node: LocalItemId, fh: Option<Fh>) -> Option<(LocalItemId, Arc<File>)> {
         fh.and_then(|fh| self.item_handles.find_file_to_write(fh)).or_else(|| self.item_handles.find_writer_file(node).map(|backing_file| (node, backing_file)))
     }
@@ -372,8 +372,8 @@ impl ItemWriteOperations {
     /// backing file is then made: on record before that row (`MakeEntry { owner:
     /// Item(node) }`), the record taken by itself once the file is made — then the
     /// file is cut and given the time the row was given. A node whose row is gone, asked
-    /// with the `fh` of a writer: the handle's file is cut, and no row written
-    /// (`docs/design/mount.md` §4.1). A file on disk is opened before its row is written, so that one that cannot
+    /// with the `fh` of a writer: the handle's file is cut, and no row written.
+    /// A file on disk is opened before its row is written, so that one that cannot
     /// be opened writes none; a file that cannot be cut after its row is the mount's
     /// take-down. The attributes after it are the caller's to read, as getattr does.
     pub(in crate::mount) fn truncate(&self, node: LocalItemId, fh: Option<Fh>, size: u64) -> Result<(), Errno> {
@@ -478,8 +478,7 @@ impl ItemWriteOperations {
     /// file until the row has the new size. The program was answered already: a failure
     /// is logged, and the check at start mends the row. Called on the write-operation
     /// thread; a job dropped at the mount's stop leaves `content_before_write` set, which
-    /// the check at start reads (`docs/design/mount.md` §7.2). Written whatever the access
-    /// mode is by now.
+    /// the check at start reads. Written whatever the access mode is by now.
     pub(in crate::mount) fn close_writer(&self, fh: Fh) {
         let Some(closing) = self.item_handles.find_closing_writer(fh) else { return };
         if closing.outcome == CloseOutcome::StillOpenElsewhere {

@@ -6,10 +6,9 @@
 //! content source is asked by; what the content source remembers between two reads is
 //! the source's.
 //!
-//! **Answers for:** a read of a file not on disk: the ranges come from the cloud
-//! (`docs/design/mount.md` §5.1); the
-//! range is of the content the handle was opened as, never of whatever the cloud has by
-//! then at the size the mount shows.
+//! **Answers for:** a read of a file not on disk: the ranges come from the cloud; the range is of
+//! the content the handle was opened as, never of whatever the cloud has by then at the size the
+//! mount shows.
 //!
 //! **Tested without the rest**, with a content source the test holds:
 // test: a_stream_that_starts_elsewhere_than_asked_is_an_error

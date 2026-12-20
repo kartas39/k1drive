@@ -1,8 +1,7 @@
-//! The rules that hold of the rows at all times (`docs/design/sync.md` §2.3),
-//! asked of rows read whole: what a test over the fixture checks after it changed the rows.
-//! The store's own tests ask the same rules (`k1drive-tree`,
-//! `item_store/tests/row_rules.rs`, test code of that crate): these are written again
-//! here, and a rule changed there is changed here.
+//! The rules that hold of the rows at all times, asked of rows read whole: what a test over the
+//! fixture checks after it changed the rows. The store's own tests ask the same rules
+//! (`k1drive-tree`, `item_store/tests/row_rules.rs`, test code of that crate): these are written
+//! again here, and a rule changed there is changed here.
 
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -795,7 +795,7 @@ pub(super) struct RunningDownloadFile {
 }
 
 /// What a program did with a file that is not on disk, as the rule of its whole download
-/// counts it (`docs/design/mount.md` §5.2).
+/// counts it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FileReading {
     /// The file was opened to be read.

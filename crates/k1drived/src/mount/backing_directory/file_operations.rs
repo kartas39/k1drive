@@ -31,7 +31,7 @@ impl BackingDirectory {
     }
 
     /// A file of the backing directory's filesystem that is in no directory, to build a
-    /// download in.
+    /// download in: no listing shows a part of a file, and a death leaves nothing behind.
     pub(in crate::mount) fn make_unnamed_file(&self) -> io::Result<File> {
         File::options().read(true).write(true).custom_flags(libc::O_TMPFILE).mode(to_mode_bits(EntryKind::File, WriteBits::Present)).open(self.resolve_root_directory_path())
     }

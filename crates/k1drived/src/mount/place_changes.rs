@@ -15,7 +15,7 @@
 //! **Answers for:**
 //!
 //! - *An open by path never gives a node another item's file.* The disk changes BEFORE
-//!   the row (`docs/design/mount.md` §3.2), so a reader that reads a row, takes its path and opens it could
+//!   the row, so a reader that reads a row, takes its path and opens it could
 //!   meet one rename (a missing file) or two (another item's file). Every such reader
 //!   goes through [`PlaceChanges::open_at_row_path`]: the count is read (and waited for
 //!   while odd), then the row and its path in ONE read transaction, then the file is

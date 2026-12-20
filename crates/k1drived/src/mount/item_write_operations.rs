@@ -1,10 +1,10 @@
 //! The changes a program makes to the folder, each made in the backing directory and
-//! written into the item's row in the order of `docs/design/mount.md` §3.3, on the write-operation thread
-//! under the folder's tree lock.
+//! written into the item's row, on the write-operation thread under the folder's tree lock:
+//! a name changes on disk first, a content in its row first.
 //!
 //! **State owned:** none; [`ItemWriteOperations`] holds the parts an operation goes
 //! through and nothing else. Nothing is "recorded for upload": the difference from the
-//! synced version is the record (`docs/design/sync.md` §2.5).
+//! synced version is the record.
 //!
 //! **Every operation that changes a name**, in this order:
 //!
@@ -14,8 +14,8 @@
 //! 2. the decision, a pure function of the case, in the operation's module;
 //! 3. the record: what is about to be done to the disk's names is written to the store
 //!    (`RecordedPlaceChanges::record`, one job of the store, a transaction of its own),
-//!    before the disk is touched (`docs/design/mount.md` §3.4). An operation that changes
-//!    no name on disk — an item with nothing there — writes none;
+//!    before the disk is touched. An operation that changes no name on disk — an item with nothing
+//!    there — writes none;
 //! 4. `PlaceChanges::begin` (`RecordedPlaceChange::change_disk`): from here a reader that
 //!    opens by path waits or tries again;
 //! 5. the disk, through the place change, which keeps the undo; a place the rows say is
@@ -40,10 +40,10 @@
 //! `standing_place_changes`): a made entry gets its row, a moved or set-aside entry goes
 //! back where its row says it is.
 //!
-//! **A file's content** goes the other way (`docs/design/mount.md` §3.3): the row first — the first
-//! writer's open writes `OpenedForWriting`, and then bytes go to disk with no row touched
-//! per write; the last close writes the size and the times read from the backing file,
-//! and only then the writer leaves the handles.
+//! **A file's content** goes the other way: the row first — the first writer's open writes
+//! `OpenedForWriting`, and then bytes go to disk with no row touched per write; the last close
+//! writes the size and the times read from the backing file, and only then the writer leaves the
+//! handles.
 //!
 //! **Tested without the rest**, over the fixture (`item_fixture`), with no mount (the
 //! tests of each operation are listed in its module):
@@ -208,9 +208,8 @@ pub(super) enum NameMatch {
 /// Whether `holder` takes the name asked for: the very name always; one that only folds to
 /// it unless the upload rules ignore the name asked for. An item that is sent cannot have a
 /// name the cloud takes for the holder's; one with an ignored name is never sent, and only
-/// the holder's very name is not to be had here — as the plan has it (`name_contest`,
-/// `docs/design/sync.md` §6.4), which would rename the item to a conflict copy's name
-/// after the fact. Pure.
+/// the holder's very name is not to be had here — as the plan has it (`name_contest`), which would
+/// rename the item to a conflict copy's name after the fact. Pure.
 pub(super) fn is_name_taken_by(holder: Option<&HolderNotShown>, is_name_ignored: bool) -> bool {
     holder.is_some_and(|holder| holder.name_match == NameMatch::Same || !is_name_ignored)
 }

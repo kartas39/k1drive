@@ -1,5 +1,7 @@
 //! The inotify bridge by item: what tells whoever watches the folder of a change a step
-//! or a landing made, through the mount (`docs/design/mount.md` §9).
+//! or a landing made, through the mount. File managers watch a folder with inotify, and a
+//! row the daemon writes raises nothing there; the price is a few more requests through the
+//! mount for each announcement.
 //!
 //! **State owned:** the queue of announcements, the one being announced now, and the
 //! bridge's thread. Queued by the steps towards the folder and the downloader

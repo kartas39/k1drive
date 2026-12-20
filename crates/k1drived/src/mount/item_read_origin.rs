@@ -3,12 +3,10 @@
 //! **State owned:** none: the decisions of open-to-read and of read, as functions of the
 //! row.
 //!
-//! **Answers for:** a read (`docs/design/mount.md` §5.1): content on disk comes from the
-//! backing file, found by the path of the row's local version (`docs/design/mount.md`
-//! §3.2) and opened through `PlaceChanges::open_at_row_path`, so that no rename comes
-//! between the row and the open; content not on disk comes as ranges from the cloud, or
-//! the file is downloaded. A reader of a file that is not on disk reads ONE content: the
-//! one it was opened as.
+//! **Answers for:** a read: content on disk comes from the backing file, found by the path of the
+//! row's local version and opened through `PlaceChanges::open_at_row_path`, so that no rename comes
+//! between the row and the open; content not on disk comes as ranges from the cloud, or the file is
+//! downloaded. A reader of a file that is not on disk reads ONE content: the one it was opened as.
 //!
 //! **Tested without the rest**, the cases the tests of `item_kernel_requests` do not reach:
 // test: a_reader_whose_content_landed_and_which_a_writer_opened_since_reads_the_backing_file

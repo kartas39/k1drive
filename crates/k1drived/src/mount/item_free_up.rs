@@ -2,10 +2,11 @@
 //!
 //! **State owned:** none.
 //!
-//! **Answers for:** `docs/design/mount.md` §6 — refused while the local content is not the
-//! synced one or a program holds the file open for writing; the row says `NotOnDisk`
-//! first, then the file goes — and the mending of a row that says on disk over a file
-//! that is not there.
+//! **Answers for:** no copy freed that is the only one — refused while the local content
+//! is not the synced one or a program holds the file open for writing; the row says
+//! `NotOnDisk` first, then the file goes, so that a death between the two leaves a whole
+//! copy the check at start takes for one that landed before its row — and the mending of a
+//! row that says on disk over a file that is not there.
 //!
 //! **Tested without the rest**, over the fixture; the decision's cases in one test of it:
 // test: a_clean_copy_is_freed
@@ -130,7 +131,7 @@ impl ItemFreeUp {
     /// content it decided on; and only then the backing file removed, as a place change
     /// (`PlaceChange::set_aside`, its end, `PlaceChanges::discard`), and the change
     /// announced. A daemon that dies between the two leaves a file the row says is not on
-    /// disk: the check at start reads it as the copy, landed before its row (`docs/design/mount.md` §7.2).
+    /// disk: the check at start reads it as the copy, landed before its row.
     ///
     /// Called by `ItemFilesInterface::free_up`, as a job of the write-operation thread,
     /// under the tree lock, once per file.

@@ -159,7 +159,7 @@ impl ItemHandles {
     /// A writer of `item` over `backing_file`, and whether it is the first: the first
     /// writer's open is what writes `LocalVersionChange::OpenedForWriting`. Called by the
     /// write operations on the write-operation thread, under the tree lock, after the row
-    /// was written (`docs/design/mount.md` §3.3: the row first).
+    /// was written (the row first).
     pub(crate) fn add_writer(&self, item: LocalItemId, backing_file: Arc<File>) -> (Fh, WriterRank) {
         let mut handles = crate::panic::lock(&self.handles);
         let rank = match handles.has_writer(item) {
@@ -178,7 +178,7 @@ impl ItemHandles {
     }
 
     /// The item and the backing file a writer's `fh` writes. Called by write and fsync, on
-    /// the mount's own threads: no row is touched per write (`docs/design/mount.md` §3.3).
+    /// the mount's own threads: no row is touched per write.
     pub(super) fn find_file_to_write(&self, fh: Fh) -> Option<(LocalItemId, Arc<File>)> {
         match self.find_file(fh)? {
             OpenItemFile::Writing { item, backing_file } => Some((item, backing_file)),
@@ -188,7 +188,8 @@ impl ItemHandles {
 
     /// The backing file of a writer of `item`, any of them: what getattr, lookup and a
     /// directory reading stat for the size and the times of a file open for writing, and
-    /// what the last close reads them from (`docs/design/sync.md` §3). `None` when no program writes it.
+    /// what the last close reads them from: the kernel puts an append at the size it was told.
+    /// `None` when no program writes it.
     pub(super) fn find_writer_file(&self, item: LocalItemId) -> Option<Arc<File>> {
         crate::panic::lock(&self.handles).list_writer_files(item, None).next().cloned()
     }

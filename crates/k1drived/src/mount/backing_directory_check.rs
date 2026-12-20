@@ -1,9 +1,11 @@
 //! The check of the backing directory at start ([`BackingDirectoryCheck`]): before the mount
 //! goes over the folder, the backing directory is compared with the rows of `items`, once,
 //! and the rows are made to say what the disk has. It is the one place where the disk is
-//! read to learn what the folder contains (`docs/design/mount.md` §7).
+//! read to learn what the folder contains.
 //!
-//! **The check does not guess what a person did while no daemon ran.** It looks at one
+//! **The check does not guess what a person did while no daemon ran.** A copy, a restored
+//! backup and a power loss look like a move or a removal made by hand, and a wrong guess
+//! would change the cloud and every other device the account syncs. So it looks at one
 //! place at a time: what the rows say of a place, and what the disk has at that place. A
 //! file moved by hand is a new file at its new place, and the item it was is shown again
 //! at its old one as the cloud has it; a file removed by hand is shown again. Neither is a
@@ -27,19 +29,20 @@
 //! content tag of the entry at a row's own place (a clean copy or a changed one; a copy that
 //! landed before its row, also where a record says a download was to land there); the id
 //! on an entry no row has, when no row at all has that id and no other entry carries it
-//! (a store that was rebuilt); the shared folder on such a directory, which is shown at it again
-//! (`docs/design/shared-folders.md` §3.3); and the mark on an entry that becomes a new item, which
-//! is taken off. Nothing is matched by a mark across places: of the entries that carry an id
-//! only their number is kept, and an id that several carry — a second name of a file, a
-//! copy made with its marks — binds none of them. What the check writes of marks is
-//! [`mark_change`]'s decision: the id of its item on the own entry of an item the cloud
-//! has, and a mark taken off a new item; and on a shortcut's directory the folder it shows. Of a
-//! file that has several names no mark is written or taken off, and its content tag mark is not
-//! asked: the marks are the file's, and another name of it may be another item's.
+//! (a store that was rebuilt); the shared folder on such a directory, which is shown at it
+//! again; and the mark on an entry that becomes a new item, which is taken off. Nothing is matched
+//! by a mark across places: of the entries that carry an id only their number is kept, and an id
+//! that several carry — a second name of a file, a copy made with its marks — binds none of them.
+//! What the check writes of marks is [`mark_change`]'s decision: the id of its item on the own
+//! entry of an item the cloud has, and a mark taken off a new item; and on a shortcut's directory
+//! the folder it shows. Of a file that has several names no mark is written or taken off, and its
+//! content tag mark is not asked: the marks are the file's, and another name of it may be another
+//! item's.
 //!
 //! A part of the backing directory that cannot be read is left as it is: no row in it or
 //! below it is changed, and they are held ([`DiskFindings::list_held_items`]) and said.
-//! The folder is not held for it, and no other row is.
+//! The folder is not held for it, and no other row is. They stay held while that mount is
+//! up: the next start looks at them again.
 //!
 //! It knows nothing of the plan, of the steps or of the mount's requests.
 

@@ -3,13 +3,20 @@
 //!
 //! A shortcut's directory is marked with the shared folder it shows
 //! (`user.k1drive.cloud-file-system`): in a store that was lost the start-up check makes that folder
-//! again from the mark, and binds what is in the directory in its drive
-//! (`docs/design/shared-folders.md` §3.3).
+//! again from the mark, and binds what is in the directory in its drive.
 //!
 //! A downloaded copy is a regular file that is marked with its cloud id and marked whole.
 //! Any other file at the path of a cloud file is not its copy — one the user put there
 //! while nothing was mounted, the copy of another cloud file, a placeholder an older
 //! k1drive left — and is never shown as its content, and never removed as its copy.
+//!
+//! The marks keep the names earlier versions wrote for every service (`user.k1drive.ctag`,
+//! `.item-id`, `.drive`), as a store's words do.
+//!
+//! No program can write a mark, and no request of the kernel reads one: they are for the
+//! check at start and for a store that was lost. The content tag tells which content a whole
+//! copy holds: without it, a copy of a content the cloud has replaced since could not be told
+//! from the user's edit, and would be sent as one.
 
 use std::fs::File;
 use std::io;

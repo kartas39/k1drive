@@ -1,14 +1,14 @@
 //! The one thread the write operations run on: each change a program asks for is made and
 //! recorded here, one after another, under the folder's tree lock — which the commit of a
-//! step towards the cloud takes too, and the listing never (`docs/design/mount.md` §2.3) —
-//! and answered only then.
+//! step towards the cloud takes too, and the listing never — and answered only then.
 //!
 //! So a change is in its row before the program hears it was made, the mount's own
 //! threads never wait for the store or for the tree lock, and no two changes of names
 //! interleave. What runs here besides the write operations is what must not run beside
 //! one: the steps towards the folder, the switch of the folder to read-only, the go-over
 //! of ignored names, the freeing of a downloaded copy, one copy a job, and the landing of
-//! a finished download.
+//! a finished download. The price: one slow job holds every other change of that folder,
+//! a program's and a step's, until it ends.
 //!
 //! [`WriteOperationThread`] owns the jobs that wait for its thread, and the one fact of the
 //! thread others need: whether a job runs on it now. The thread itself owns the tree lock.

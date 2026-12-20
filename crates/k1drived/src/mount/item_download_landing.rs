@@ -3,12 +3,11 @@
 //!
 //! **State owned:** none.
 //!
-//! **Answers for:** the order for a landing (`docs/design/mount.md` §3.3, §5.4): the file
-//! is synced, given its name, its directory synced, and then the row says `OnDisk`; and a
-//! landing is conditional (`docs/design/sync.md` §7.1) — it checks the versions it was
-//! downloaded as, and the plan's that a pin still holds for the file, and otherwise
-//! changes nothing. The marks: the item id, the whole-copy state and the content tag the copy
-//! was downloaded as (the check at start reads an id-only mark as "holds nothing").
+//! **Answers for:** the order for a landing: the file is synced, given its name, its directory
+//! synced, and then the row says `OnDisk`; and a landing is conditional — it checks the versions it
+//! was downloaded as, and the plan's that a pin still holds for the file, and otherwise changes
+//! nothing. The marks: the item id, the whole-copy state and the content tag the copy was
+//! downloaded as (the check at start reads an id-only mark as "holds nothing").
 //!
 //! **Who syncs what:** the downloader syncs the file's data BEFORE the job is queued,
 //! with no lock held. The job — on the write-operation thread, under the tree lock —

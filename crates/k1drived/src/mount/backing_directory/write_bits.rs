@@ -1,6 +1,7 @@
 //! The write bits of the folder on disk: taken off while no mount lies over it, so that
 //! nothing is put into it by mistake, and given back to its owner when a mount is put over
-//! it, or when the folder is the user's own again.
+//! it, or when the folder is the user's own again. What is changed there while nothing
+//! serves the folder only the check at start finds, and it sees no move and no removal.
 
 use std::fs;
 use std::io;

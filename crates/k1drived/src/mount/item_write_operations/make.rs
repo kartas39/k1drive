@@ -1,8 +1,8 @@
-//! Make: mkdir, mknod and create. The disk first, the row second (`docs/design/mount.md` §3.3).
+//! Make: mkdir, mknod and create. The disk first, the row second.
 //!
 //! **Decides:** `decide_make`, a pure function of what the rows say at the place.
 //! **Writes:** `LocalVersionChange::Made`, with `replaced` when a file is made where a
-//! file was removed here whose removal is not sent (`docs/design/sync.md` §4: the made file takes the
+//! file was removed here whose removal is not sent (the made file takes the
 //! binding over, and the cloud sees one item whose content changed); for a created file
 //! `ItemStore::apply_made_open_for_writing`, the making and the first writer's open in
 //! one transaction.

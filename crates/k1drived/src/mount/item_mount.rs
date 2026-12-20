@@ -1,6 +1,5 @@
 //! A folder served as a FUSE mount over the rows: the holder of the mount's parts, what
-//! it is made with, and the parts it hands to the folder's sync (`docs/design/mount.md`
-//! §2.1).
+//! it is made with, and the parts it hands to the folder's sync.
 //!
 //! **State owned:** the session and its connection, whether the mount was stopped, and
 //! the parts, each of which owns its own state. [`ItemMount`] holds them, calls them in
@@ -163,7 +162,8 @@ struct ServedSession {
     interruptible_requests: Arc<InterruptibleRequests>,
 }
 
-/// How many threads answer the kernel's requests of one mount (`docs/design/mount.md` §2.1).
+/// How many threads answer the kernel's requests of one mount, each on a kernel connection of
+/// its own.
 const SESSION_THREADS: usize = 4;
 
 /// Waits for a served mount's session to end, its mount taken off `folder` by fuser where its

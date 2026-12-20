@@ -1,11 +1,10 @@
-//! Which change in a folder shared with the account the mount takes
-//! (`docs/design/shared-folders.md` §3.5, §3.6): none in a folder shared to view only or in one
-//! whose changes are not listed (`EROFS`, and no write bits), and no rename from one cloud file
-//! system into another: the service moves nothing across drives. A file or a directory is answered
-//! `EXDEV`, so that a program copies and removes, as between two folders of two accounts; a
-//! shortcut's own directory `EPERM`, and so a directory of the account's own files that holds a
-//! shortcut, since a copy would put the files of one owner into the folder of another and then
-//! remove them where they are.
+//! Which change in a folder shared with the account the mount takes: none in a folder shared to
+//! view only or in one whose changes are not listed (`EROFS`, and no write bits), and no rename
+//! from one cloud file system into another: the service moves nothing across drives. A file or a
+//! directory is answered `EXDEV`, so that a program copies and removes, as between two folders of
+//! two accounts; a shortcut's own directory `EPERM`, and so a directory of the account's own files
+//! that holds a shortcut, since a copy would put the files of one owner into the folder of another
+//! and then remove them where they are.
 //!
 //! **State owned:** none: which shared folders take no change is `SharedFolderStates`', the file
 //! system an item is of its row's.

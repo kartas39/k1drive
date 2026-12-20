@@ -1,8 +1,7 @@
 //! Moves, copies, links and removals made by hand while no daemon ran, which a check that
 //! followed the marks would have read as moves and removals, each as its sequence and the
-//! outcome it has (`docs/design/mount.md` §7.1). In every one of them
-//! nothing is removed or moved in the rows of an item the cloud has: such an item is at
-//! most not shown any more, with nothing to be sent.
+//! outcome it has. In every one of them nothing is removed or moved in the rows of an item the
+//! cloud has: such an item is at most not shown any more, with nothing to be sent.
 
 use std::fs;
 use std::path::PathBuf;

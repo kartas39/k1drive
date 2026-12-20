@@ -1,5 +1,4 @@
-//! What downloads a file of the cloud whole into the backing directory, by item
-//! (`docs/design/mount.md` §5.3).
+//! What downloads a file of the cloud whole into the backing directory, by item.
 //!
 //! **State owned:** none; the states are `ItemDownloadStates`'. It holds what a download
 //! goes through.
@@ -69,11 +68,12 @@
 //! ([`decide_content_asker`], `throttle_wait::decide_content_request`). One that runs when
 //! the wait starts is given up where it asks: while it waits for its slot of the pool, and
 //! while the cloud has not answered a fetch of it (`download_source`); its waiters hear the
-//! same errno, and its unfinished file is kept to be gone on from. An answer whose bytes
-//! come is read to its end, and the file lands. The plan's download of a pinned file that
-//! nobody else asked for waits the time out in the pool, as before. The file first
-//! refused during a wait is told once ([`ItemDownloader::tell_throttle_refusal`]), and
-//! such a refusal is no `failed` event of the activity.
+//! same errno, and its unfinished file is kept to be gone on from. (An unfinished file has no
+//! name, so it is kept while the daemon runs: after a restart the download begins again.) An answer
+//! whose bytes come is read to its end, and the file lands. The plan's download of a pinned file
+//! that nobody else asked for waits the time out in the pool, as before. The file first refused
+//! during a wait is told once ([`ItemDownloader::tell_throttle_refusal`]), and such a refusal is no
+//! `failed` event of the activity.
 //!
 //! **After the stop** (`stop`) nothing is started: an asking answers its waiter `EIO` and
 //! fetches nothing (`ItemDownloadStates::stop`).

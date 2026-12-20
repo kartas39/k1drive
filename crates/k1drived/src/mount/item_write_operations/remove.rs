@@ -1,4 +1,4 @@
-//! Remove: unlink and rmdir. The disk first, the row second (`docs/design/mount.md` §3.3).
+//! Remove: unlink and rmdir. The disk first, the row second.
 //!
 //! **Decides:** `decide_remove`. **Writes:** `LocalVersionChange::Removed`: a row with
 //! no binding goes; a bound one keeps its binding and what was agreed on, which is the

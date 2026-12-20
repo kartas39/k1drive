@@ -1,10 +1,10 @@
-//! Rename. The disk first, the row second (`docs/design/mount.md` §3.3).
+//! Rename. The disk first, the row second.
 //!
 //! **Decides:** `decide_rename`, a pure function of the two places as the rows say
 //! them. **Writes:** `LocalVersionChange::Moved` where nothing is at the new place,
-//! `SavedOver` over an entry (a file saved over a file takes its binding over:
-//! `docs/design/sync.md` §4). What is below a renamed directory needs no write: its rows name their parent by
-//! id.
+//! `SavedOver` over an entry (a file saved over a file takes its binding over, so that the cloud
+//! sees one item with a new content). What is below a renamed directory needs no write: its rows
+//! name their parent by id.
 //!
 //! **On record before the disk:** `PlaceChangeRecord::MoveEntry { item, from, to }` for a
 //! move to a place nothing is at; `MoveEntryOver { item, from, to, replaced, aside_name }`
@@ -113,14 +113,14 @@ pub(super) enum RenameDecision {
 /// to replace; over an entry `EEXIST` when the mode keeps it, `EISDIR` for a
 /// file over a directory, `ENOTDIR` for a directory over a file, `ENOTEMPTY` for a
 /// directory the folder shows something in, `EPERM` for a web link, whose content no file
-/// replaces (`docs/design/google-drive.md` §5.3). Pure.
+/// replaces. Pure.
 ///
 /// - `RENAME_EXCHANGE` is refused (`EINVAL`), though the store could exchange.
 /// - An item the cloud has, moved into a directory that is left here, is TAKEN, not refused
 ///   `EXDEV`, which would make `mv` copy and remove. The plan then plans it as any item the cloud
-///   has (`docs/design/sync.md` §6); its move cannot be sent into a directory the cloud does not
-///   have, so it waits for the user (`Reason::Parent`, by the plan's `wait_chain`) and stays in the
-///   cloud where it was until the directory is sent or the item moved out.
+///   has; its move cannot be sent into a directory the cloud does not have, so it waits for the
+///   user (`Reason::Parent`, by the plan's `wait_chain`) and stays in the cloud where it was until
+///   the directory is sent or the item moved out.
 pub(super) fn decide_rename(case: &RenameCase) -> Result<RenameDecision, Errno> {
     if case.mode == RenameMode::Exchange {
         return Err(Errno::EINVAL);
@@ -255,7 +255,7 @@ impl ItemWriteOperations {
     /// `MoveBack` / `MoveBackAndRestore` / `Restore`, and then the record taken by itself);
     /// the change ended; what was set aside removed for good; then a file that
     /// took a binding over marked as the copy of that item. From the begin of the place
-    /// change to its end no reader opens by a path of either place (`docs/design/mount.md` §3.2).
+    /// change to its end no reader opens by a path of either place.
     ///
     /// A rename refused because the cloud holds the new name with an item the folder cannot
     /// show tells the user why before it answers `EEXIST`
