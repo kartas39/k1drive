@@ -140,7 +140,7 @@ use duplicate_numbers::give_duplicate_numbers;
 pub(crate) use confirmed_cloud_version::confirm_cloud_version as confirm_cloud_version_of_item;
 pub(super) use confirmed_cloud_version::{confirm_cloud_version, read_confirmation_count};
 pub use listed_change::{ListedChangeOutcome, ListedChangeRefusal};
-use listed_change::{decide_file_system, decide_listed_item, decide_listed_removal, decide_listed_root, fit_to_kind_of_row, is_listed_parent_outdated, ListedItem};
+use listed_change::{decide_file_system, decide_listed_item, decide_listed_removal, decide_listed_root, fit_to_kind_of_row, is_listed_parent_outdated, keep_known_size, ListedItem};
 pub use listing_under_way::{ListingId, ListingKind, ListingUnderWay};
 pub(crate) use listing_under_way::find_change_cursor;
 use listing_under_way::{decide_page_end, LeftToReadAgain, PageEnd, PageProgress};
@@ -234,7 +234,8 @@ pub fn name_in_store_of(state: &CloudItemState) -> OsString {
 /// gave is whole seconds; a file it gives no hash for is told by its content tag alone.
 ///
 /// A file it gives no valid size of is not shown ([`SkipReason::NoValidSize`]), whoever gave the
-/// page: its row, which has a size as every file's, says 0, and shown it would be an empty file.
+/// page: its row, which has a size as every file's, says 0, and shown it would be an empty file. The
+/// one whose size the row knows is shown ([`keep_known_size`]).
 ///
 /// A shortcut in a shared folder is its owner's and not the account's
 /// (`docs/design/shared-folders.md` §3.3): the folder does not show it, wherever it points to, and
@@ -375,7 +376,7 @@ pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, cha
             Some(row) if row.kind != listed.kind => is_parent_here_or_agreed(tx, row.local_item_id)?,
             _ => false,
         };
-        let mut listed = fit_to_kind_of_row(listed, row.as_ref(), is_parent_here_or_agreed);
+        let mut listed = keep_known_size(fit_to_kind_of_row(listed, row.as_ref(), is_parent_here_or_agreed), row.as_ref());
         let is_shown_at_shortcut = file_systems.find_of_folder(&reference(&listed.item_id)).is_some();
         if is_shown_at_shortcut {
             listed.placement = Placement::Skipped(SkipReason::ShownAtShortcut);

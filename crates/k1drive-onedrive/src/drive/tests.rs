@@ -478,17 +478,17 @@ async fn an_unreadable_delta_page_is_told_by_its_field() {
         .mount(&server).await;
     let error = client(&server).delta(&DeltaFrom::Start).await.unwrap_err();
     assert!(matches!(error, DriveError::Transient(_)), "{error:?}");
-    assert_eq!(error.to_string(), r#"an unreadable answer from Graph: value[1].size: invalid type: string "many", expected i64 at line 1 column 50"#);
+    assert_eq!(error.to_string(), "an unreadable answer from Graph: value[1].size: invalid type: string of 4 characters, expected i64 at line 1 column 50");
 }
 
-/// Work accounts have figures below 0, given as null, or no quota at all: `remaining` below 0 is
-/// nothing left, and the rest is as not said.
+/// Work accounts have figures below 0, given as null, or no quota at all: each such figure is as
+/// not said, `remaining` too.
 #[tokio::test]
 async fn a_quota_with_figures_below_0_or_none_is_read() {
     let not_said = || DriveQuota { total: 0, used: 0, remaining: None, state: String::new(), deleted: None };
     for (said, read) in [
-        (json!({"quota": {"used": 120, "total": 100, "remaining": -20, "state": "exceeded", "deleted": -1}}), DriveQuota { total: 100, used: 120, remaining: Some(0), state: "exceeded".into(), deleted: None }),
-        (json!({"quota": {"used": -5, "total": -1}}), not_said()),
+        (json!({"quota": {"used": 120, "total": 100, "remaining": -20, "state": "exceeded", "deleted": -1}}), DriveQuota { total: 100, used: 120, remaining: None, state: "exceeded".into(), deleted: None }),
+        (json!({"quota": {"used": -1, "total": -1, "remaining": -1}}), not_said()),
         (json!({"quota": {"used": null, "total": null, "remaining": null, "state": null, "deleted": null}}), not_said()),
         (json!({"quota": null}), not_said()),
         (json!({}), not_said()),

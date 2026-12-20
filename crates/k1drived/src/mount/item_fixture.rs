@@ -702,8 +702,9 @@ impl ItemFixture {
         self.find_listed(path)
     }
 
-    /// A listing says the file at `path`, with the content `content` it had, has no valid size any
-    /// more. Its row: what the folder shows stays, until a step takes the file off.
+    /// A listing says the file at `path` has the content `content`, with no valid size. Its row: of
+    /// the content it had, as it was; of another, not shown any more, though what the folder shows
+    /// stays until a step takes the file off.
     pub(crate) fn list_cloud_file_with_no_valid_size(&self, path: &str, content: &[u8]) -> Item {
         let listed = self.make_listed_state(path, CloudItemKind::File, Some(content));
         let content = listed.content.clone().map(|content| CloudContent { size: None, ..content });

@@ -1442,6 +1442,27 @@ fn a_file_with_no_valid_size_is_not_shown_until_it_has_one() {
     assert_eq!(placement(&mut store, "A"), Placement::Placed);
 }
 
+/// A row of a file that is not shown has 0 where it has no size: the file comes into the folder with a
+/// size of the cloud's and never with that 0, whatever kept it out.
+#[test]
+fn the_0_of_a_row_with_no_valid_size_is_never_taken_for_the_size_of_a_shown_file() {
+    let mut store = listed_store();
+    let mut list = |change: CloudChange| {
+        let listing = store.item_store().begin_delta_listing(CloudFileSystemId::OWN).unwrap();
+        store.item_store().write_listed_changes(listing.id, &[change], listing.began_at_count, &up_to_date("link")).unwrap();
+        let row = store.item_store().find_bound_item(&reference("A")).unwrap().unwrap();
+        (row.placement, row.cloud.and_then(|cloud| cloud.content).map(|content| content.size()))
+    };
+    let CloudChange::Present(state) = file("A", "R", "a.txt", "one") else { panic!("a file") };
+    let sizeless = |placement: Placement| CloudChange::Present(CloudItemState { placement, content: state.content.clone().map(|content| CloudContent { size: None, ..content }), ..state.clone() });
+    let (too_long, no_valid_size) = (Placement::Skipped(SkipReason::NameTooLong), Placement::Skipped(SkipReason::NoValidSize));
+    assert_eq!(list(sizeless(too_long)), (too_long, Some(0)));
+    assert_eq!(list(sizeless(Placement::Placed)), (no_valid_size, Some(0)), "renamed in the cloud, its content as it was");
+    assert_eq!(list(sizeless(Placement::Placed)), (no_valid_size, Some(0)), "named again");
+    assert_eq!(list(file("A", "R", "a.txt", "one")), (Placement::Placed, Some(3)));
+    assert_eq!(list(sizeless(Placement::Placed)), (Placement::Placed, Some(3)), "its size is known by now");
+}
+
 /// The service's own reason stays: an item of it is not shown whatever its size.
 #[test]
 fn a_reason_the_cloud_gave_stays_for_a_file_with_no_valid_size() {

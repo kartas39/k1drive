@@ -162,13 +162,14 @@ fn a_notebook_is_one_change_a_file_that_opens_it() {
 }
 
 /// Graph gives sizes below 0 now and then, to work accounts. A file's is told as none, never as 0,
-/// which is an empty file; a directory and a notebook have no size of Graph's to be wrong. A file
-/// Graph gives no size at all is an empty one.
+/// which is an empty file, and so is one Graph leaves out; a directory and a notebook have no size of
+/// Graph's to be wrong.
 #[test]
-fn a_size_below_0_is_no_size_of_a_file_and_nothing_to_a_directory_or_a_notebook() {
+fn a_size_below_0_or_left_out_is_no_size_of_a_file_and_nothing_to_a_directory_or_a_notebook() {
     let size = |value: serde_json::Value| present(value).content.map(|content| content.size);
     assert_eq!(size(json!({"id": "F", "name": "Open Notebook.onetoc2", "size": -4783, "file": {}, "parentReference": {"id": "N"}})), Some(None));
-    assert_eq!(size(json!({"id": "F", "name": "a", "file": {}, "parentReference": {"id": "R"}})), Some(Some(0)));
+    assert_eq!(size(json!({"id": "F", "name": "a", "file": {}, "parentReference": {"id": "R"}})), Some(None), "left out");
+    assert_eq!(size(json!({"id": "F", "name": "a", "size": 0, "file": {}, "parentReference": {"id": "R"}})), Some(Some(0)), "an empty file");
     let directory = present(json!({"id": "D", "name": "d", "size": -13572, "folder": {"childCount": 1}, "parentReference": {"id": "R"}}));
     assert_eq!((directory.kind, directory.content, directory.placement), (CloudItemKind::Directory, None, Placement::Placed));
     let notebook = json!({"id": "N", "name": "Notes", "size": -1, "package": {"type": "oneNote"}, "folder": {}, "webUrl": "https://example.com/notes", "parentReference": {"id": "R"}});

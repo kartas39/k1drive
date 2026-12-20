@@ -13,6 +13,13 @@ struct Page {
 #[derive(Debug, PartialEq, Deserialize)]
 struct Entry {
     size: u64,
+    #[serde(default)]
+    kind: Option<Kind>,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+enum Kind {
+    File,
 }
 
 /// `body` read as a [`Page`].
@@ -25,11 +32,30 @@ async fn read(body: &str) -> Result<Page, String> {
 
 #[tokio::test]
 async fn a_value_that_does_not_fit_is_told_with_its_field_and_place() {
-    assert_eq!(read(r#"{"value": [{"size": 1}]}"#).await, Ok(Page { value: vec![Entry { size: 1 }] }));
+    assert_eq!(read(r#"{"value": [{"size": 1}]}"#).await, Ok(Page { value: vec![Entry { size: 1, kind: None }] }));
     assert_eq!(
         read(r#"{"value": [{"size": 1}, {"size": -13572}]}"#).await.unwrap_err(),
         "value[1].size: invalid value: integer `-13572`, expected u64 at line 1 column 39"
     );
+    for (size, told) in [("null", "invalid type: null"), ("true", "invalid type: boolean `true`"), ("1.5", "invalid type: floating point `1.5`"), ("[1]", "invalid type: sequence"), (r#"{"a": 1}"#, "invalid type: map")] {
+        let error = read(&format!(r#"{{"value": [{{"size": {size}}}]}}"#)).await.unwrap_err();
+        assert!(error.starts_with(&format!("value[0].size: {told}, expected u64 at line 1 column ")), "{error}");
+    }
+    assert_eq!(read(r#"{"value": [{}]}"#).await.unwrap_err(), "value[0]: missing field `size` at line 1 column 13");
+}
+
+/// A string may be a link with a token in it, and may hold the very words the rest is told by.
+#[tokio::test]
+async fn a_string_that_does_not_fit_is_told_by_its_length_alone() {
+    let of_length = |length: usize| format!("value[0].size: invalid type: string of {length} characters, expected u64 at line 1 column ");
+    for string in ["many", "", "https://example.com/a?tempauth=secret", "secret\", expected secret at line 1 column 2", "secret\\", "\u{200b}secret\n\u{1f600}é"] {
+        let body = serde_json::json!({ "value": [{ "size": string }] }).to_string();
+        let error = read(&body).await.unwrap_err();
+        assert!(error.starts_with(&of_length(string.chars().count())), "{string:?}: {error}");
+        assert!(!error.contains("secret"), "{error}");
+    }
+    let error = read(r#"{"value": [{"size": 1, "kind": "secret, expected secret"}]}"#).await.unwrap_err();
+    assert!(error.starts_with("value[0].kind: a value that does not fit at line 1 column "), "{error}");
 }
 
 #[tokio::test]

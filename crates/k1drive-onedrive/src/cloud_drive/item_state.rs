@@ -16,7 +16,7 @@
 // test: a_shared_folders_drive_named_without_its_leading_zero_is_the_drive_its_items_name
 // test: a_shortcut_to_a_file_a_library_or_the_own_drive_is_skipped
 // test: a_notebook_is_one_change_a_file_that_opens_it
-// test: a_size_below_0_is_no_size_of_a_file_and_nothing_to_a_directory_or_a_notebook
+// test: a_size_below_0_or_left_out_is_no_size_of_a_file_and_nothing_to_a_directory_or_a_notebook
 
 use k1drive_cloud::{CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentTag, DriveId, ItemTag, Placement, SkipReason};
 
@@ -61,11 +61,8 @@ pub(crate) fn to_item_state(item: &DriveItem, own: Option<&DriveId>) -> Result<C
         false => CloudItemKind::File,
     };
     let content = (kind == CloudItemKind::File).then(|| CloudContent {
-        size: match item.size {
-            // Left out, it is an empty file's.
-            None => Some(0),
-            said => valid_size(said),
-        },
+        // Left out, it is no more known than one below 0: Graph says the 0 of an empty file.
+        size: valid_size(item.size),
         mtime: item.mtime(),
         hash: content_hash_of(item),
         content_tag: item.c_tag.clone().map(ContentTag::new),

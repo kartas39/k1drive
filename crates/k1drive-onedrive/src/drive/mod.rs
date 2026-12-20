@@ -160,7 +160,9 @@ struct DriveTypeBody {
 /// OneDrive by. `remaining` is Graph's own figure, never `total - used`.
 ///
 /// Work accounts are given figures below 0, and some are given none, where the organization
-/// limits what is said: `remaining` below 0 is nothing left, and any other is as one left out.
+/// limits what is said. A figure below 0 is as one left out, `remaining` too: it says nothing of
+/// what is left, and read as nothing left it would hold every upload of a drive that has space.
+/// A full drive's `state` says so.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(from = "GraphQuota")]
 pub struct DriveQuota {
@@ -191,7 +193,7 @@ impl From<GraphQuota> for DriveQuota {
         DriveQuota {
             total: item::valid_size(quota.total).unwrap_or(0),
             used: item::valid_size(quota.used).unwrap_or(0),
-            remaining: quota.remaining.map(|remaining| u64::try_from(remaining).unwrap_or(0)),
+            remaining: item::valid_size(quota.remaining),
             state: quota.state.unwrap_or_default(),
             deleted: item::valid_size(quota.deleted),
         }

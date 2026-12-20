@@ -27,7 +27,7 @@ fn with_no_valid_size(file: CloudItemState) -> CloudItemState {
 }
 
 fn facts(holder: Option<CloudItemState>) -> NameHolderFacts {
-    let holder_item = holder.as_ref().and_then(|holder| to_confirmed_item(holder, &k1drive_tree::DriveId::new("d1").expect("a drive id")).ok());
+    let holder_item = holder.as_ref().and_then(|holder| to_confirmed_item(holder, &k1drive_tree::DriveId::new("d1").expect("a drive id"), KnownContent::Sent { size: 4 }).ok());
     NameHolderFacts {
         holder,
         unfinished_upload: UnfinishedUpload::HoldsItsName,
@@ -106,6 +106,9 @@ fn a_holder_with_no_session_of_this_folder_is_told_by_what_it_is() {
         (facts(Some(holder(0, None, Some(NOW)))), NameHolder::UnknownEmptyFile),
         // One the cloud gives no valid size of is not known to be empty: never removed.
         (NameHolderFacts { opening_windows: window(NOW, NOW), ..facts(Some(with_no_valid_size(holder(0, None, Some(NOW))))) }, another()),
+        // Told by its hash: the one sent is this step's own earlier upload, of the size sent; the empty content's is an empty file.
+        (facts(Some(with_no_valid_size(holder(4, Some("sent"), None)))), NameHolder::OwnEarlierUpload(facts(Some(holder(4, Some("sent"), None))).holder_item.expect("readable"))),
+        (NameHolderFacts { opening_windows: window(NOW, NOW), sent_hash: empty_sent.clone(), ..facts(Some(with_no_valid_size(holder(0, Some(&qx(b"")), Some(NOW))))) }, own_empty_file()),
         // A step that sends an empty file adopts an empty file nobody explains, and never one an opening explains.
         (NameHolderFacts { sent_hash: empty_sent.clone(), ..facts(Some(holder(0, None, Some(NOW)))) }, NameHolder::OwnEarlierUpload(facts(Some(holder(0, None, Some(NOW)))).holder_item.expect("readable"))),
         (NameHolderFacts { sent_hash: empty_sent.clone(), opening_windows: window(NOW, NOW), ..facts(Some(holder(0, None, Some(NOW)))) }, own_empty_file()),
@@ -167,7 +170,7 @@ fn opening_count(folder: &StepsFolder) -> usize {
 }
 
 async fn find(folder: &StepsFolder, item: &k1drive_tree::ItemVersions, sent: &[u8]) -> Result<NameHolder, StepOutcome> {
-    folder.name_holders.find_name_holder(item, &StepsFolder::root(), OsStr::new("a.txt"), Some(&qx(sent).into())).await
+    folder.name_holders.find_name_holder(item, &StepsFolder::root(), OsStr::new("a.txt"), Some(&qx(sent).into()), sent.len() as u64).await
 }
 
 #[tokio::test]
