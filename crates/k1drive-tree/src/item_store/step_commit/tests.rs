@@ -344,6 +344,26 @@ fn an_item_shown_has_clouds_version_here_not_on_disk_and_agreed_on() {
     }
 }
 
+/// The cloud has the file under a temporary name, and the folder shows it where it was on
+/// its way to: here at that place, in the cloud and agreed on at the cloud's, so the row is
+/// unsent. With the name taken here meanwhile, the rows changed.
+#[test]
+fn an_item_shown_at_a_local_place_has_it_here_and_clouds_place_agreed_on() {
+    let mut store = store_with_listed_root();
+    write_listing_of_changes(&mut store, &[listed_file("A", "R", ".k1drive-swap-2", (3, "h-A"), "e-A"), listed_file("B", "R", ".k1drive-swap-3", (3, "h-B"), "e-B")]);
+    let file = bound(&mut store, "A").local_item_id;
+    commit(&mut store, file, |items, planned_from| items.commit_show_item_at_local_place(planned_from, &place(ROOT, "b.txt"), true));
+    let shown = row(&mut store, file);
+    let in_cloud = place(ROOT, ".k1drive-swap-2");
+    assert_eq!((shown.local.as_ref().and_then(|local| local.place.clone()), shown.cloud.as_ref().and_then(|cloud| cloud.place.clone()), shown.synced_place.clone()), (Some(place(ROOT, "b.txt")), Some(in_cloud.clone()), Some(in_cloud)));
+    assert_eq!((shown.local.as_ref().and_then(|local| local.content.clone()), shown.synced_content.clone()), (Some(listed_content(3, "h-A")), Some(listed_content(3, "h-A"))));
+    assert_eq!((shown.content_presence, shown.is_name_ignored, shown.unsent_since.is_some()), (ContentPresence::NotOnDisk, true, true));
+
+    make(&mut store, ItemKind::File, ROOT, "c.txt");
+    let planned_from = ItemVersions::of(&bound(&mut store, "B"));
+    assert!(is_left_unwritten(&mut store, |items| items.commit_show_item_at_local_place(&planned_from, &place(ROOT, "c.txt"), false)));
+}
+
 #[test]
 fn an_item_moved_here_is_at_clouds_place_which_is_the_place_agreed_on() {
     let mut store = store_with_listed_root();

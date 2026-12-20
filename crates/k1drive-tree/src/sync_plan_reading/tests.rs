@@ -147,6 +147,29 @@ fn the_holders_of_every_conflict_copy_name_the_plan_tries_until_a_free_one_are_g
     }
 }
 
+/// A file removed here that the cloud has under its temporary name, with another content:
+/// it comes back where it was on its way to, `b.txt`. That name and the first conflict
+/// copy's name of it are held by files the folder shows, which agree on everything and so
+/// are read for nothing else. The plan takes the second copy's name.
+#[test]
+fn the_holders_of_the_name_an_item_comes_back_to_are_given_until_a_free_one() {
+    let mut store = store_with_listed_root();
+    let file = show_listed_file(&mut store, "F", "R", "a.txt", "h-f");
+    let holders = [show_listed_file(&mut store, "B", "R", "b.txt", "h-b"), show_listed_file(&mut store, "C", "R", "b-pc.txt", "h-c")];
+    let temporary_name = make_temporary_name(file, 1);
+    store.step_memory().remember_temporary_name(file, &crate::TemporaryName { name: temporary_name.clone(), toward: place(ROOT, "b.txt") }).unwrap();
+    write_listing_of_changes(&mut store, &[listed_file("F", "R", temporary_name.to_str().unwrap(), (5, "h-f2"), "e-f2")]);
+    store.item_store().apply(&LocalVersionChange::Removed { item: file }).unwrap();
+
+    let reading = plan(&mut store, &facts());
+    let given: BTreeSet<LocalItemId> = reading.input.items.iter().map(|row| row.local_item_id).collect();
+    assert!(holders.iter().all(|holder| given.contains(holder)), "{given:?}");
+    match step_of(&reading, file) {
+        Some(SyncStep::Folder(FolderStep::ShowItemAtLocalPlace { place: at, .. })) => assert_eq!(at, place(ROOT, "b-pc-2.txt")),
+        other => panic!("the file comes back: {other:?}\n{:?}", reading.plan),
+    }
+}
+
 /// Two files exchange their names here: one goes through a temporary name in the cloud.
 /// The first two temporary names of each are held by files the folder shows, which agree
 /// on everything and so are read for nothing else. The plan takes the third.

@@ -65,6 +65,14 @@ pub(crate) fn not_placed(change: CloudChange) -> CloudChange {
     }
 }
 
+/// `change` as the daemon's placement gives an item whose name the folder keeps for itself.
+pub(crate) fn with_reserved_name(change: CloudChange) -> CloudChange {
+    match change {
+        CloudChange::Present(state) => CloudChange::Present(CloudItemState { placement: Placement::Skipped(crate::model::SkipReason::ReservedName), ..state }),
+        other => other,
+    }
+}
+
 pub(crate) fn listed_gone(id: &str) -> CloudChange {
     CloudChange::Removed(CloudItemId::new(id))
 }

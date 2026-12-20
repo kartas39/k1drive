@@ -7,7 +7,9 @@
 //! **Answers for:** an id that could name something else (`usable_id`), a name no directory
 //! entry can have (`check_directory_entry_name`), and a name the folder keeps for itself
 //! (`folder::walk::reserved`): each keeps the item out of the folder, after the service's own
-//! reason when it gives one.
+//! reason when it gives one. One exception is the store's, which alone knows it: a temporary
+//! name of an exchange of names this folder made is written as placed
+//! (`is_at_temporary_name` in the store), and every other reserved name keeps the item out.
 //!
 //! **Tested without the rest**, a case each, and a listing of the fake OneDrive into the rows:
 // test: the_folders_reasons_are_added_to_the_services_own

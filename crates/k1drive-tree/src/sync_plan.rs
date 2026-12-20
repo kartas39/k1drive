@@ -34,6 +34,7 @@
 //! done. One step per item.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 
 use k1drive_cloud::NameRule;
 use k1drive_fs::directory_entry_name::check_directory_entry_name;
@@ -88,7 +89,7 @@ pub use sync_step::{FolderStep, FolderStepKind, ItemVersions, CloudStep, RowStep
 pub use tried_step::TriedStep;
 
 use plan_items::PlanItems;
-use item_decision::{decide_content_while_place_waits, ItemAnswers, ItemCase, ItemDecision, LocalDirectoryBinding, LocalPlaceAvailability, CloudContentOrigin, Overruling};
+use item_decision::{decide_content_while_place_waits, ItemAnswers, ItemCase, ItemDecision, LocalDirectoryBinding, LocalPlaceAvailability, CloudContentOrigin, Overruling, PlaceToShowAt};
 use sending_obstacle::SendingConditions;
 
 /// What stands behind "not allowed now" (`Reason::NotAllowed`) for an unsent item of a
@@ -147,6 +148,9 @@ pub const READ_ONLY_FOLDER: &str = "the folder is read-only";
 ///    copy's name it could take or a temporary name it could take, each in the order the
 ///    plan tries them ([`conflict_copy_name::make_conflict_copy_name`],
 ///    [`make_temporary_name`], from the first attempt on until one is free on both sides).
+///    For an item the folder does not show that the cloud has under its temporary name,
+///    also those that have the name it was on its way to ([`TemporaryName::toward`]), or a
+///    conflict copy's name of that one, in that directory: the folder shows it there.
 ///    *Not enforced*: an item that has a name the plan asks about and was not given
 ///    is not known to the plan, and the name reads as free; the step that takes it is
 ///    refused by the cloud or by its commit.
@@ -249,7 +253,9 @@ pub struct SyncPlanInput {
     /// the cloud has under its temporary name ([`TemporaryName::is_at`]) is there by this
     /// folder's own request: the folder is not moved to that name (`MoveItem`), and the
     /// item is sent on to its local place (`SendMove`) — also for a new item whose row
-    /// was merged with the one a listing made of it under the temporary name.
+    /// was merged with the one a listing made of it under the temporary name. One the
+    /// folder does not show any more comes back at the place it was on its way to
+    /// (`ShowItemAtLocalPlace`), never under the temporary name, which the mount hides.
     pub temporary_names: BTreeMap<LocalItemId, TemporaryName>,
     /// The files whose content in the cloud is what an upload of this folder left there in
     /// place of what it sent, each with that content and the local one that was sent
@@ -257,11 +263,13 @@ pub struct SyncPlanInput {
     /// asked by the caller of every file it gives). Such a content is no change of
     /// the cloud's: the local content stands and is sent again (`SendContent`), the file
     /// does not take it (`TakeCloudContent`), no conflict copy is made against it, and
-    /// a file removed here does not come back for it. *Enforced* as far as the row says
-    /// it: an entry counts only while the row's cloud content is the one it names. The
-    /// store answers the fact so too — a listing that wrote another content voids it —
-    /// and forgets it once the content was sent again and confirmed or the cloud's was
-    /// taken; it goes with the item's row, and stays with the item when its binding moves.
+    /// a file removed here does not come back for it. Only a file whose content here is
+    /// exactly the one agreed on takes it: nothing of the user's is left to send.
+    /// *Enforced* as far as the row says it: an entry counts only while the row's cloud
+    /// content is the one it names. The store answers the fact so too — a listing that
+    /// wrote another content voids it — and forgets it once the content was sent again and
+    /// confirmed or the cloud's was taken; it goes with the item's row, and stays with the
+    /// item when its binding moves.
     pub own_upload_contents: BTreeMap<LocalItemId, OwnUploadContent>,
     /// The time now, in Unix seconds: what a time the caller gives is compared with.
     pub now: i64,
@@ -491,15 +499,41 @@ fn find_cloud_directory_not_given(items: &PlanItems<'_>, item: &Item) -> Option<
     None
 }
 
-/// Whether the folder can take the place the cloud has `item` at. The place is no place for
-/// the folder to take where it is the temporary name `input` says the item goes through
-/// ([`TemporaryName::is_at`]) and the folder shows the item: asked first, whatever the
-/// directory and the name are here. Nor is it where the folder does not show `item` and
+/// Where the folder would show `item`, which it does not show now ([`PlaceToShowAt`]). An
+/// item the cloud has under the temporary name `input` says it goes through
+/// ([`TemporaryName::is_at`]) is shown at the place it was on its way to, `toward`, when the
+/// folder shows nothing there whose name folds to that one; otherwise in that directory under
+/// the first conflict copy's name free on both sides; otherwise nowhere. Any other item: at
+/// the cloud's place.
+fn find_place_to_show_at(input: &SyncPlanInput, items: &PlanItems<'_>, item: &Item) -> PlaceToShowAt {
+    let place = item.cloud.as_ref().and_then(|cloud| cloud.place.as_ref());
+    let Some(temporary_name) = input.temporary_names.get(&item.local_item_id).filter(|temporary_name| item.local.is_none() && place.is_some_and(|place| temporary_name.is_at(place))) else { return PlaceToShowAt::OfCloud };
+    let toward = &temporary_name.toward;
+    let directory = toward.parent_local_item_id;
+    let is_shown = |name: &OsStr| !items.list_shown_with_name(directory, &items.fold(name)).is_empty();
+    // Only the folder's side is asked of `toward`: what the cloud has there is for the item's move to wait for once it is shown.
+    if !is_shown(&toward.name) {
+        return PlaceToShowAt::InsteadOfTemporaryName(toward.clone());
+    }
+    let is_taken = |name: &OsStr| is_shown(name) || !items.list_in_cloud_with_name(directory, &items.fold(name)).is_empty();
+    let name = conflict_copy_name::find_free_conflict_copy_name(&toward.name, item.cloud_web_link_extension.as_deref(), &input.computer_name, is_taken);
+    name.map_or(PlaceToShowAt::NoFreeName, |name| PlaceToShowAt::InsteadOfTemporaryName(ItemPlace { parent_local_item_id: directory, name }))
+}
+
+/// Whether the folder can take the place it would show `item` at: the one of
+/// `place_to_show_at` when it is not the cloud's, the cloud's otherwise. The place is no
+/// place for the folder to take where it is the temporary name `input` says the item goes
+/// through ([`TemporaryName::is_at`]) and the folder shows the item: asked first, whatever
+/// the directory and the name are here. Nor is it where the folder does not show `item` and
 /// the place is the temporary name of another item that has no binding yet: the row a
 /// listing made of what that item's request put there. An item that has a binding is
 /// another item of the cloud than the listed one, whatever it remembers.
-fn find_local_place_availability(input: &SyncPlanInput, items: &PlanItems<'_>, item: &Item) -> LocalPlaceAvailability {
-    let Some(place) = item.cloud.as_ref().and_then(|cloud| cloud.place.as_ref()) else { return LocalPlaceAvailability::NoCloudPlace };
+fn find_local_place_availability(input: &SyncPlanInput, items: &PlanItems<'_>, item: &Item, place_to_show_at: &PlaceToShowAt) -> LocalPlaceAvailability {
+    let instead = match place_to_show_at {
+        PlaceToShowAt::InsteadOfTemporaryName(place) => Some(place),
+        PlaceToShowAt::OfCloud | PlaceToShowAt::NoFreeName => None,
+    };
+    let Some(place) = instead.or(item.cloud.as_ref().and_then(|cloud| cloud.place.as_ref())) else { return LocalPlaceAvailability::NoCloudPlace };
     if item.local.is_some() && input.temporary_names.get(&item.local_item_id).is_some_and(|temporary_name| temporary_name.is_at(place)) {
         return LocalPlaceAvailability::IsTemporaryName;
     }
@@ -618,6 +652,7 @@ fn describe_items<'a>(input: &'a SyncPlanInput, items: &PlanItems<'_>) -> Vec<It
 fn describe_item<'a>(input: &SyncPlanInput, items: &PlanItems<'_>, item: &'a Item) -> ItemCase<'a> {
     let id = item.local_item_id;
     let folder_visibility = find_folder_visibility(input, items, item);
+    let place_to_show_at = find_place_to_show_at(input, items, item);
     ItemCase {
         item,
         folder_visibility,
@@ -629,7 +664,8 @@ fn describe_item<'a>(input: &SyncPlanInput, items: &PlanItems<'_>, item: &'a Ite
         is_open_for_writing: input.items_open_for_writing.contains(&id),
         is_pinned: input.pinned_items.contains(&id),
         local_directory: find_local_directory_binding(input, items, item),
-        local_place_availability: find_local_place_availability(input, items, item),
+        local_place_availability: find_local_place_availability(input, items, item, &place_to_show_at),
+        place_to_show_at,
         is_left_by_upload: input.items_left_by_uploads.contains_key(&id),
         cloud_content_origin: find_cloud_content_origin(input, item),
         is_left_by_start_up_check: is_left_by_start_up_check(input, items, item),
@@ -689,7 +725,9 @@ impl SyncPlan {
 ///    (`name_exchange`), which are one: after the names, so that the merge stands in
 ///    place of the item's sending or its wait for a name, and before the circles of names
 ///    (5), which would send the item again under the next temporary name;
-/// 3. the items the rows say the cloud has under one name (`cloud_name_holders`);
+/// 3. the items the rows say the cloud has under one name, then the items steps bring here
+///    to one name, of which one comes back from under its temporary name
+///    (`cloud_name_holders`);
 /// 4. what the cloud has below a directory that was removed here, while that directory's
 ///    removal is still to be sent, and a directory the cloud removed that holds the user's
 ///    own (`removed_directory`); then a directory whose binding moves to another row, and
@@ -724,6 +762,7 @@ pub fn make_sync_plan(input: &SyncPlanInput) -> SyncPlan {
     answers.overrule(name_contests.overrulings);
     answers.overrule(name_exchange::merge_rows_listed_under_temporary_names(&cases, &answers));
     answers.overrule(cloud_name_holders::bring_one_holder_of_each_name_here(&cases, &items, &answers));
+    answers.overrule(cloud_name_holders::wait_for_items_brought_to_the_same_name(&cases, &items, &answers));
     answers.overrule(removed_directory::wait_for_removals_of_directories(&cases, &items));
     answers.overrule(removed_directory::keep_directories_that_hold_the_users_own(&cases, &items, &answers));
     answers.overrule(directory_binding::wait_for_directories_that_give_up_their_binding(&cases, &answers));

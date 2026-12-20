@@ -106,7 +106,7 @@
 //! older than that call.
 
 use crate::step_memory::{
-    forget_mismatched_item, forget_mismatched_item_listed_changed, forget_taken_names_cloud_lacks, forget_temporary_name_unless_at, forget_temporary_names_of_items_cloud_lacks,
+    forget_mismatched_item, forget_mismatched_item_listed_changed, forget_taken_names_cloud_lacks, forget_temporary_name_unless_at, forget_temporary_names_of_items_cloud_lacks, is_at_temporary_name,
 };
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -284,6 +284,11 @@ fn write_listed_item(tx: &Transaction<'_>, listed: &ListedItem, row: Option<&Ite
     if row.is_some() && place_before != Some(&place) {
         forget_temporary_name_unless_at(tx, item, &place)?;
     }
+    // A temporary name this folder gave is no reserved name (`is_at_temporary_name`).
+    let placement = match listed.placement {
+        Placement::Skipped(SkipReason::ReservedName) if is_at_temporary_name(tx, item, &place)? => Placement::Placed,
+        placement => placement,
+    };
     // An item an upload of this folder left that has another content now is another
     // client's.
     let content_tag = match &listed.content {
@@ -292,7 +297,7 @@ fn write_listed_item(tx: &Transaction<'_>, listed: &ListedItem, row: Option<&Ite
     };
     forget_mismatched_item_listed_changed(tx, &reference(&listed.item_id), content_tag, listed.item_tag.as_ref())?;
     let facts = CloudVersionFacts { item_tag: listed.item_tag.as_ref(), mime: listed.mime.as_deref(), duplicate_number, web_link_extension: listed.web_link_extension.as_deref() };
-    set_cloud_version(tx, item, listed.kind, &cloud, facts, listed.placement, file_system, seen_in_full_listing)?;
+    set_cloud_version(tx, item, listed.kind, &cloud, facts, placement, file_system, seen_in_full_listing)?;
     Ok(item)
 }
 

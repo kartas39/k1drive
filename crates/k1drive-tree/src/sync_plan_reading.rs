@@ -417,7 +417,10 @@ fn read_differing_items(items: &ItemReader<'_>, window: ReadWindow, is_pinned_fi
 /// one that differs ([`is_differing`]), the items that have its name, its temporary name
 /// it keeps, a temporary name it could take (`list_temporary_names`) or a conflict copy's
 /// name it could take (`list_conflict_copy_names`) — each list from its first name until
-/// one is free on both sides — in each directory it is in on any side; for a directory
+/// one is free on both sides — in each directory it is in on any side; for one the folder
+/// does not show that the cloud has under the temporary name it keeps, the items that have
+/// the name it was on its way to or a conflict copy's name of it, up to a free one, in that
+/// directory, which is where the folder shows it; for a directory
 /// removed here (`is_directory_removed_here`) all the cloud has in it; for a directory the
 /// folder shows, what the folder shows and the cloud has in it; and for a shown directory
 /// that cannot be shown, what the folder shows in it — each of the last three with its
@@ -441,7 +444,17 @@ fn close_given_items(items: &ItemReader<'_>, given: &mut GivenItems, computer_na
         }
         let directories: BTreeSet<LocalItemId> = list_places(&row).map(|place| place.parent_local_item_id).collect();
         let own_names: BTreeSet<OsString> = list_places(&row).map(|place| place.name.clone()).collect();
-        let kept_temporary_name = given.find_memory(items, item)?.temporary_name.as_ref().map(|temporary_name| temporary_name.name.clone());
+        let kept = given.find_memory(items, item)?.temporary_name.clone();
+        let is_under_it = row.local.is_none() && row.cloud.as_ref().and_then(|cloud| cloud.place.as_ref()).is_some_and(|place| kept.as_ref().is_some_and(|kept| kept.is_at(place)));
+        // Without these the plan takes the name for free, the commit refuses it, and the same plan is made again and again.
+        if let Some(kept) = kept.as_ref().filter(|_| is_under_it) {
+            let (directory, name) = (kept.toward.parent_local_item_id, kept.toward.name.clone());
+            let folded = items.fold(&name)?;
+            given.give(items.list_children_with_folded_name(directory, &folded)?);
+            given.give(items.list_children_in_cloud_with_folded_name(directory, &folded)?);
+            given.give_holders_until_free(items, directory, list_conflict_copy_names(&name, row.cloud_web_link_extension.as_deref(), computer_name))?;
+        }
+        let kept_temporary_name = kept.map(|temporary_name| temporary_name.name);
         for directory in directories {
             for name in own_names.iter().chain(kept_temporary_name.as_ref()) {
                 let folded = items.fold(name)?;
