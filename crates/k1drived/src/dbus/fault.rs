@@ -15,7 +15,7 @@ use crate::account_folder::SyncError;
 ///
 /// Every interface refuses through this one type, each error of the daemon through its own
 /// `From`: the folder's and `Files` under the daemon's own names, `SetMode` and
-/// `TokenExport` under theirs (`docs/design/desktop.md` §2.4), and an argument that is not
+/// `TokenExport` under theirs, and an argument that is not
 /// one (a label, a client ID, a tenant, a mode, an ignore pattern) under the bus's own
 /// `InvalidArgs`.
 #[derive(Debug)]
@@ -43,7 +43,7 @@ impl zbus::DBusError for Fault {
                 Message::error(call, name).build(&said)
             }
             // The message alone when there is no value: `gdbus` reads it only from a body of
-            // one string (`docs/design/desktop.md` §2.4).
+            // one string.
             Fault::Refused(_, message, values) if values.is_empty() => Message::error(call, name).build(message),
             Fault::Refused(_, message, values) => Message::error(call, name).build(&(message, values)),
         }
@@ -171,7 +171,7 @@ fn values_of(error: &SyncError) -> RefusalValues {
     }
 }
 
-/// The named refusals of `SetMode` and `TokenExport` (`docs/design/desktop.md` §2.4); a mode
+/// The named refusals of `SetMode` and `TokenExport`; a mode
 /// that is not one is refused under the bus's own `InvalidArgs`, as `SetLabel` refuses a
 /// label.
 impl From<ModeError> for Fault {

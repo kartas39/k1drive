@@ -157,8 +157,7 @@ pub(super) async fn open(
 /// - A declared size of 0 against a content that has bytes (`original_size`) is refused,
 ///   not obeyed: obeying it truncates live content on the strength of one unconfirmed
 ///   answer. A file emptied in the cloud is a change a listing brings, not one a download
-///   takes (`docs/design/mount.md` §5.3). Every other resize, in either
-///   direction, goes through.
+///   takes. Every other resize, in either direction, goes through.
 /// - An answer that tells no size is refused, whatever the size asked for: a download
 ///   cannot tell the end of the file from a stream that broke, nor hold what it wrote
 ///   against a size nobody said. It is a failure of this one asking, and states nothing

@@ -94,7 +94,8 @@ fn read(file: &Path) -> Result<Option<Config>, String> {
     toml::from_str(&text).map(Some).map_err(|e| format!("{} cannot be read: {}", file.display(), e.message()))
 }
 
-/// Writes `config` to `file` atomically.
+/// Writes `config` to `file` atomically, whole, of mode `0600`: a comment or a key this version
+/// does not know is lost at the next write.
 pub(super) fn write_config(file: &Path, config: &Config) -> Result<(), ConfigError> {
     let failed = |e: &dyn std::fmt::Display| ConfigError::Write(format!("cannot save {}: {e}", file.display()));
     let text = toml::to_string(config).map_err(|e| failed(&e))?;
@@ -102,10 +103,9 @@ pub(super) fn write_config(file: &Path, config: &Config) -> Result<(), ConfigErr
 }
 
 impl ConfigStore {
-    /// Loads `paths.config_file` — first step of the daemon's start (`docs/design/accounts.md`
-    /// §3.2) —, made today's first if an earlier version wrote it
-    /// ([`old_config`](super::old_config)). A missing file is an empty configuration and is
-    /// not written.
+    /// Loads `paths.config_file` — first step of the daemon's start —, made today's first if an
+    /// earlier version wrote it ([`old_config`](super::old_config)). A missing file is an empty
+    /// configuration and is not written.
     pub fn open(paths: &Paths) -> Self {
         let file = paths.config_file.clone();
         let (config, poisoned) = match super::old_config::make_current(&file).and_then(|()| read(&file)).map(Option::unwrap_or_default) {
@@ -182,11 +182,11 @@ impl ConfigStore {
     /// applies `change`, and writes the result atomically — or nothing, when `change`
     /// returns `Err` or changes nothing. Refused while poisoned, and when the file can no
     /// longer be read: what cannot be read is never overwritten. A missing file is an empty configuration. `change` runs under the lock,
-    /// so a check and the write it allows are one step (the identity guard of §6.2).
+    /// so a check and the write it allows are one step, as the identity guard needs.
     ///
     /// `secret_store` is not taken from the file: the running daemon's stays, and changes only
-    /// through [`set_secret_store`](Self::set_secret_store), within the switch of
-    /// `docs/design/accounts.md` §9. A file that says otherwise — edited meanwhile, or written
+    /// through [`set_secret_store`](Self::set_secret_store), within the switch of the store. A
+    /// file that says otherwise — edited meanwhile, or written
     /// by a switch whose write failed after the rename — is written back with the store in use.
     pub fn update<R, E: From<ConfigError>>(&self, change: impl FnOnce(&mut Config) -> Result<R, E>) -> Result<R, E> {
         let mut inner = self.lock();
@@ -332,9 +332,9 @@ impl ConfigStore {
 
     /// Records `drive` as the account's drive when it has none yet, and returns the
     /// account's drive, which differs from `drive` when another was recorded before: the
-    /// caller's same-account check (§6.1) compares them. Writes nothing when a drive is
+    /// caller's same-account check compares them. Writes nothing when a drive is
     /// already recorded. Refused `DriveTaken` when another account has `drive`: a drive is
-    /// one account (§6.2), whichever way it comes to be recorded.
+    /// one account, whichever way it comes to be recorded.
     pub fn record_drive(&self, id: &AccountId, drive: &DriveId) -> Result<DriveId, ConfigError> {
         self.update(|config| {
             let mine = config.account(id).ok_or_else(|| ConfigError::NoAccount(id.clone()))?;

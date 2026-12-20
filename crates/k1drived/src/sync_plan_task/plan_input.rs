@@ -1,7 +1,7 @@
 //! What the daemon tells a plan beside the rows, and what it makes of the plan's answer.
 //! The rows are read, closed, planned and widened by `k1drive-tree`'s reading
-//! (`k1drive_tree::plan_next_steps`, `docs/design/sync.md` §6.1), the one the
-//! convergence test plans through too; the daemon tells it what only the daemon knows.
+//! (`k1drive_tree::plan_next_steps`), the one the convergence test plans through too; the daemon
+//! tells it what only the daemon knows.
 //!
 //! **State owned:** none. Everything here runs inside ONE read closure of the store's
 //! reading connection (`Store::read_items`), so one read transaction: the rows, the step
@@ -40,7 +40,7 @@ pub(crate) struct PlanSettings {
 }
 
 /// How long after its last change a file's content is not sent, in seconds: a program
-/// that saves in several writes is not sent half-way (`docs/design/writes.md` §3).
+/// that saves in several writes is not sent half-way.
 pub(crate) const QUIET_TIME: i64 = 2;
 
 /// How many unsent items, and how many the cloud changed, a plan reads at first.
@@ -234,9 +234,8 @@ pub(crate) fn decide_quiet_until(content: &ContentVersion, quiet_time: i64, now:
     (until > now).then_some(until)
 }
 
-/// Why `drive` cannot hold `name`, when it cannot (`CloudDrive::refuse_name`,
-/// `docs/design/sync.md` §6.5): the reason a row blocked for it holds, which the window and
-/// the CLI word.
+/// Why `drive` cannot hold `name`, when it cannot (`CloudDrive::refuse_name`): the reason a row
+/// blocked for it holds, which the window and the CLI word.
 pub(crate) fn find_name_refusal(drive: &dyn CloudDrive, name: &OsStr) -> Option<Reason> {
     drive.refuse_name(name).map(|refusal| match refusal {
         NameRefusal::Characters => Reason::NameCharacters,

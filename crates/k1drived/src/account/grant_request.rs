@@ -1,8 +1,9 @@
-//! The sign-ins that widen a signed-in account's grant (`docs/design/account-drives.md` §4.4):
-//! the switch to read-write (`GrantRequest::Writes`, begun by `mode`'s `set_mode`) and the
-//! consent to reach all files (`GrantRequest::AllFiles`). Each is a sign-in pinned to the
-//! account, taken only for the account's own drive, that changes nothing but `LastError` when it
-//! does not go through; the account syncs on with the token it has meanwhile.
+//! The sign-ins that widen a signed-in account's grant: the switch to read-write
+//! (`GrantRequest::Writes`, begun by `mode`'s `set_mode`) and the consent to reach all files
+//! (`GrantRequest::AllFiles`). Each is a sign-in pinned to the account, taken only for the
+//! account's own drive, that changes nothing but `LastError` when it does not go through; the
+//! account syncs on with the token it has meanwhile. The consent is the switch's sign-in with
+//! another scope and another commit, so the two are one.
 //!
 //! **State owned:** none of its own: the attempt's generation and cancel are the account's
 //! `session`'s, shared with every sign-in of the account.
@@ -56,13 +57,12 @@ impl GrantRequest {
 }
 
 impl AccountService {
-    /// `Account.BeginAllFilesConsent` (`docs/design/account-drives.md` §4.4): begins the sign-in
-    /// that asks for the consent to reach all files, and answers its URL; empty when none is
-    /// needed: the account's consent is given already, or its service or kind needs none.
-    /// Refused `NotSignedIn` unless the account is signed in, and `Failed` while its kind is not
-    /// known: a consent then could not be told given. Nothing changes until the sign-in
-    /// grants it for the account's own drive; then the grant is recorded, and every refresh asks
-    /// for it.
+    /// `Account.BeginAllFilesConsent`: begins the sign-in that asks for the consent to reach all
+    /// files, and answers its URL; empty when none is needed: the account's consent is given
+    /// already, or its service or kind needs none. Refused `NotSignedIn` unless the account is
+    /// signed in, and `Failed` while its kind is not known: a consent then could not be told given.
+    /// Nothing changes until the sign-in grants it for the account's own drive; then the grant is
+    /// recorded, and every refresh asks for it.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn begin_all_files_consent(self: &Arc<Self>) -> Result<String, ModeError> {
         let started = self.ask_all_files_consent(async |oauth| self.start_in_browser(oauth).await).await?;

@@ -1,7 +1,7 @@
-//! The account in the log (`docs/design/README.md`, "The log"): a line of an account's own work
-//! names the account by its label, wherever the work runs. The lines are written as the
-//! daemon's are (`k1drive_logging`), into a buffer, by a subscriber set for the whole test
-//! binary, since the work crosses threads; each test tells its lines by a label of its own.
+//! The account in the log (`task_start`, the three ways into the span): a line of an account's own
+//! work names the account by its label, wherever the work runs. The lines are written as the
+//! daemon's are (`k1drive_logging`), into a buffer, by a subscriber set for the whole test binary,
+//! since the work crosses threads; each test tells its lines by a label of its own.
 
 mod common;
 

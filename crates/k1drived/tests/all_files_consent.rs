@@ -1,9 +1,9 @@
-//! The consent to reach all files (`docs/design/account-drives.md` §4), against a fake Microsoft
-//! (wiremock) and over a private bus: an organization's account asks it with a sign-in of its
-//! own, pinned to it, and only a grant of it for the account's own drive is taken; a refused,
-//! narrower, foreign or cancelled sign-in changes nothing; nothing of it is written to
-//! `config.toml`; every refresh asks it once the grant has it. A personal account needs none.
-//! The kind of account is read with its identity, and kept in `account.json`.
+//! The consent to reach all files, against a fake Microsoft (wiremock) and over a private bus: an
+//! organization's account asks it with a sign-in of its own, pinned to it, and only a grant of it
+//! for the account's own drive is taken; a refused, narrower, foreign or cancelled sign-in changes
+//! nothing; nothing of it is written to `config.toml`; every refresh asks it once the grant has it.
+//! A personal account needs none. The kind of account is read with its identity, and kept in
+//! `account.json`.
 
 mod common;
 

@@ -1,4 +1,4 @@
-//! A large pinned download in parallel parts (`docs/design/mount.md` §5.3).
+//! A large pinned download in parallel parts.
 //!
 //! One stream from the cloud does not fill a fast link, so a large pinned file is cut into
 //! pieces of [`PIECE`] bytes (the last one shorter). Each stream downloads one piece at a time

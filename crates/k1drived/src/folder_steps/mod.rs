@@ -1,10 +1,10 @@
 //! The runner of the sync plan's steps towards the folder: one function per case of
-//! `FolderStep`, each a change of the backing directory and its commit, in the order of
-//! `docs/design/mount.md` §3.3, with its undo.
+//! `FolderStep`, each a change of the backing directory and its commit, with its undo: a name
+//! on disk first, through `RecordedPlaceChanges`; a content in its row first.
 //!
 //! **State owned:** none; [`FolderSteps`] holds the parts a step goes through. Every step
 //! but a download's fetching runs as one job of the write-operation thread, under the
-//! folder's tree lock, as a write operation of the mount does (`docs/design/mount.md` §2.3): no program
+//! folder's tree lock, as a write operation of the mount does: no program
 //! changes the folder between a step's change of the disk and its row. So steps towards
 //! the folder need no limit of their own: the thread runs one job at a time.
 //!
@@ -65,8 +65,8 @@
 //! (`AsideRow::Otherwise`) and goes with the cleaning of what was set aside.
 //!
 //! **Tested without the rest**, over the fixture (`item_fixture`), with no mount and no the cloud;
-//! and by the races' test (`docs/design/sync.md` §10), which puts a failure and a death at every
-//! point between a disk change and its commit:
+//! and by the races' test, which puts a failure and a death at every point between a disk change
+//! and its commit:
 // test: each_case_changes_the_disk_and_the_rows_as_its_line_of_the_table_says
 // test: a_step_planned_from_other_versions_than_the_rows_touches_nothing
 // test: a_step_for_a_file_a_program_opened_for_writing_since_touches_nothing
@@ -342,7 +342,7 @@ impl FolderSteps {
     /// (`ItemStore::commit_show_items`, each item with whether its name is ignored, a
     /// directory before what is in it — the items are put in that order here,
     /// [`order_shown_items`]); each answered by itself, in the order given;
-    /// `Appeared` announced for those written (`docs/design/sync.md` §6.3, never was here). A first
+    /// `Appeared` announced for those written (never was here). A first
     /// listing of N items is a few jobs, not N.
     pub(crate) async fn run_show_items(self: &Arc<Self>, items: Vec<ItemVersions>) -> Vec<StepOutcome> {
         let (steps, count) = (Arc::clone(self), items.len());
@@ -463,8 +463,7 @@ impl FolderSteps {
     }
 
     /// `TakeMoveBack`: a move made here is taken back to the cloud's place. As
-    /// [`run_move_item`](Self::run_move_item), with `commit_take_move_back`
-    /// (`docs/design/sync.md` §6.4).
+    /// [`run_move_item`](Self::run_move_item), with `commit_take_move_back`.
     fn run_take_move_back(&self, item: &ItemVersions) -> StepOutcome {
         let Some(place) = item.cloud.as_ref().and_then(|cloud| cloud.place.clone()) else { return rows_changed() };
         let (versions, is_name_ignored) = (item.clone(), self.upload_rules.is_name_ignored(&place.name));

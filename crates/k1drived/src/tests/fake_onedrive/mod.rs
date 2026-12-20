@@ -11,6 +11,12 @@
 //! ([`Cloud::add_shortcut`]), listed by its folder's delta and read for its permissions: a change
 //! in a folder shared to view only is refused `403`, as is every request about one whose owner
 //! stopped sharing it ([`Cloud::share`]). Never a real network.
+//!
+//! What it cannot show: what Graph answers when a share ends (`404`, measured, where it answers
+//! `403`, which the daemon takes the same) or a drive is full, Graph's tags, and its timing of
+//! removals; the poll of a shortcut every 5 minutes (the tests refresh, and
+//! `decide_shared_folder_wait` is tested alone); and a version restored in a shared folder (its
+//! refusal is tested in `file_revisions`).
 
 mod sockets;
 
@@ -545,9 +551,9 @@ impl Cloud {
     }
 
     /// Whether the delta of `scope` refuses the cursor `from`, as measured
-    /// (`docs/design/shared-folders.md` §1.8, F1 and F2): a directory was moved out of the folder
-    /// since, or into it from another folder shared with the account, or the folder itself was
-    /// moved, or a directory it is in.
+    /// (`DriveClient::folder_delta` says what): a directory was moved out of the folder since, or
+    /// into it from another folder shared with the account, or the folder itself was moved, or a
+    /// directory it is in.
     fn is_cursor_refused(&self, scope: Option<&str>, from: usize) -> bool {
         let Some(folder) = scope else { return false };
         self.moves.iter().filter(|moved| moved.after >= from && self.items.get(&moved.item).is_some_and(|item| item.folder)).any(|moved| {
@@ -558,7 +564,7 @@ impl Cloud {
     }
 
     /// Whether a file was moved out of `scope` since cursor `from`: its delta names it gone, by its
-    /// id (F6, measured).
+    /// id, as measured.
     fn is_file_moved_out(&self, id: &str, scope: Option<&str>, from: usize) -> bool {
         self.moves.iter().any(|moved| moved.after >= from && moved.item == id && self.is_in_scope(&moved.from, scope)) && !self.is_in_scope(id, scope)
     }

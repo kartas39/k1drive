@@ -28,7 +28,7 @@ pub struct AccountPaths {
     pub(crate) folder_record: PathBuf,
 }
 
-/// The tree store's file.
+/// The tree store's file: one SQLite database for each account, in its `accounts/<id>/`.
 pub(crate) const TREE_DB: &str = "fuse.sqlite";
 
 /// The file of an account's folder record.

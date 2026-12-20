@@ -1,7 +1,6 @@
 //! Who holds a name the cloud answered is taken, for a new file: the first of the two
-//! causes no listing shows (`docs/design/sync.md` §7.3, `docs/design/writes.md` §4.4) —
-//! the empty file of an upload session that holds the name — and the adoption
-//! of the step's own earlier upload.
+//! causes no listing shows — the empty file of an upload session that holds the name — and the
+//! adoption of the step's own earlier upload.
 //!
 //! **State owned:** when a session of another item that names no end was first seen
 //! holding a name, for this run of the folder's sync ([`NameHolders`], in memory, shared
@@ -104,7 +103,9 @@ pub(crate) enum NameHolder {
     AbandonedSession(UploadSessionAddress),
     /// An empty file no listing told of, made within a window in which this folder was
     /// about to open a session there (the clock's slack: 5 minutes, [`CLOCK_SLACK`]):
-    /// provably this folder's own, removed, then the request sent again.
+    /// taken for this folder's own, removed, then the request sent again. Another device's
+    /// empty file made within such a window is taken so too: the price of never removing a
+    /// holder this folder has no record of (limitations log F172).
     OwnEmptyFile(CloudItemReference),
     /// A file no row is bound to that holds the content sent: this step's own earlier
     /// upload, adopted. Before `UnknownEmptyFile` on purpose: an empty file is sent by

@@ -2,9 +2,8 @@
 //!
 //! **State owned:** none: pure functions.
 //!
-//! **Answers for:** a step that the cloud refuses decides nothing (`docs/design/sync.md`
-//! §7.3): the outcome typed, and nothing written. Which answer of a service is which
-//! `CloudError` is its implementation's (`docs/design/cloud-services.md` §3.4).
+//! **Answers for:** a step that the cloud refuses decides nothing: the outcome typed, and
+//! nothing written. Which answer of a service is which `CloudError` is its implementation's.
 //!
 //! **Tested without the rest**, a test per case of `CloudError`:
 // test: a_taken_name_a_changed_item_a_missing_item_and_an_ended_session_are_the_steps_to_look_at

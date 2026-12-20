@@ -156,8 +156,7 @@ async fn a_value_that_is_not_one_of_our_root_ids_does_not_waive_the_empty_check(
 }
 
 /// A registration takes only an empty folder, whatever root id it carries: a folder
-/// forgotten with files in it is the user's plain files (`docs/design/accounts.md` §7.1).
-/// Emptied, it is taken, and keeps its id.
+/// forgotten with files in it is the user's plain files. Emptied, it is taken, and keeps its id.
 #[tokio::test]
 async fn a_registration_takes_a_forgotten_folder_only_once_it_is_empty() {
     let dir = tempfile::tempdir().unwrap();

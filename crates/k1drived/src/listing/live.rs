@@ -3,7 +3,7 @@
 //! notification socket) and asks the poller for a cycle when the channel says the drive
 //! changed. The poll stays as the safety net: every
 //! [`Schedule::live_interval`](super::listing_poller::Schedule::live_interval) while the
-//! channel is up, every `interval` otherwise (`docs/design/sync.md` §5.2).
+//! channel is up, every `interval` otherwise.
 //!
 //! - While the account is stopped (the user's pause or the automatic hold, `running`) no
 //!   channel is kept; a stop that comes while connected closes it at once. The task is
@@ -19,7 +19,7 @@
 //! - A channel that ends is tried again after 1, 2, 4 … 60 s (`Timing`), and the poller is
 //!   told at once that it is down; the first channel up after such a drop asks for one
 //!   cycle, since changes during the gap are lost.
-//! - The channel goes through the drive's proxy (`docs/design/accounts.md` §12): a change of
+//! - The channel goes through the drive's proxy: a change of
 //!   the proxy ends a wait before the next try.
 
 use std::sync::Arc;

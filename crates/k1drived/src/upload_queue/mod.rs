@@ -1,7 +1,7 @@
 //! What the bus says of what waits and what was left out
 //! (`io.github.kartas39.K1Drive.UploadQueue`, `Transfers.Uploads`, the folder's `Skipped()`): pure
-//! functions of the three sources of `docs/design/writes.md` §7 — the plan's answer for each unsent item,
-//! what the steps remember, and the state of the sending as a whole.
+//! functions of three sources — the plan's answer for each unsent item, what the steps remember,
+//! and the state of the sending as a whole. Nothing keeps a running sum.
 //!
 //! **State owned:** none. The functions below the line "thin" read the sources and call
 //! the pure ones; nothing here keeps a sum. What the properties of the bus are read from

@@ -59,14 +59,14 @@ impl Account {
         Ok(self.service.set_label(label)?)
     }
 
-    /// Switches the account's mode (`docs/design/accounts.md` §10); the URL of the sign-in the switch
+    /// Switches the account's mode; the URL of the sign-in the switch
     /// needs, empty when it needs none.
     #[zbus(out_args("sign_in_url"))]
     async fn set_mode(&self, mode: &str, force: bool) -> Result<String> {
         Ok(self.service.set_mode(mode, force).await?)
     }
 
-    /// Changes the account's app registration (`docs/design/accounts.md` §8.1): the URL of the
+    /// Changes the account's app registration: the URL of the
     /// sign-in with it, empty for the registration the account has already.
     #[zbus(out_args("sign_in_url"))]
     async fn set_app_registration(&self, client_id: &str, tenant: &str) -> Result<String> {
@@ -95,8 +95,7 @@ impl Account {
         Ok(told(self.service.set_app_registration_with_device_code(client_id, tenant).await?))
     }
 
-    /// Begins the consent to reach all files (`docs/design/account-drives.md` §4.4): the URL of
-    /// its sign-in, empty where none is needed.
+    /// Begins the consent to reach all files: the URL of its sign-in, empty where none is needed.
     #[zbus(out_args("sign_in_url"))]
     async fn begin_all_files_consent(&self) -> Result<String> {
         Ok(self.service.begin_all_files_consent().await?)
@@ -144,7 +143,7 @@ impl Account {
         APP_REGISTRATION_CHANGES.read_from(&self.service.state().get())
     }
 
-    /// The mode the account runs in (`docs/design/accounts.md` §10), not only the one `config.toml` asks
+    /// The mode the account runs in, not only the one `config.toml` asks
     /// for: `LastError` says why the two differ.
     #[zbus(property)]
     async fn mode(&self) -> String {

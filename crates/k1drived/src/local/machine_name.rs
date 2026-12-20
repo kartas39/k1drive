@@ -1,5 +1,4 @@
-//! The machine's name in the names of conflict copies (`docs/design/writes.md` §5), from the
-//! configured name or the host's.
+//! The machine's name in the names of conflict copies, from the configured name or the host's.
 //!
 //! **State owned:** none: pure functions.
 //!

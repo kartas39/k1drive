@@ -1,14 +1,15 @@
 //! Thumbnails from the cloud: the cloud's own thumbnail of every file of a type a thumbnail
 //! is made for — images, videos and documents (the store's `HAS_THUMBNAIL_TYPE`) — written
-//! into the freedesktop thumbnail cache under the name KIO looks for
-//! (`docs/design/desktop.md` §8), so that Dolphin draws it without opening — and so
-//! downloading — the file. In the background, a few requests at once and none while
-//! anything else has work for the cloud ([`request_start`]): a thumbnail is a request to the
+//! into the freedesktop thumbnail cache under the name KIO looks for, so that Dolphin draws it
+//! without opening — and so downloading — the file. KIO finds a cached thumbnail by the MD5 of the
+//! file's FullyEncoded `file://` URI, and draws it without opening the file: measured on KIO 6.30.0
+//! on 2026-09-24 (`tests/kio/kio_probe.cpp`). In the background, a few requests at once and none
+//! while anything else has work for the cloud ([`request_start`]): a thumbnail is a request to the
 //! cloud, and takes no slot of the account's transfer pool.
 //!
 //! Only `normal`, `large` and `x-large` (up to 512 px) are filled: one thumbnail asked per
 //! file (`CloudDrive::read_thumbnail` at [`ASKED_SIZE`]), scaled down locally to the smaller
-//! sizes. `xx-large` (1024 px) is not filled (`docs/design/desktop.md` §8).
+//! sizes. `xx-large` (1024 px) is not filled: it would be a second request at four times the bytes.
 //!
 //! Every answer that settles whether an item has a usable thumbnail is
 //! recorded (the store's thumbnail marks), so the item is asked for again only once it
@@ -51,9 +52,8 @@ use k1drive_tree::{CloudFileSystemId, ListingKind, LocalItemId, Store, Thumbnail
 /// missed, and to look into the cache.
 const TIMER_PERIOD: Duration = Duration::from_secs(600);
 
-/// The cache directories KIO consults, and the longest edge of each
-/// (`docs/design/desktop.md` §8). `xx-large` is deliberately absent: it would be a second
-/// request per file (`docs/design/desktop.md` §8).
+/// The cache directories KIO consults, and the longest edge of each. `xx-large` is deliberately
+/// absent: it would be a second request per file.
 pub(crate) const SIZES: &[(&str, u32)] = &[("normal", 128), ("large", 256), ("x-large", 512)];
 /// The one size asked of the cloud; the smaller ones are scaled from it.
 const ASKED_SIZE: ThumbnailSize = ThumbnailSize { pixels: 512 };
@@ -65,9 +65,9 @@ const ASKED_SIZE: ThumbnailSize = ThumbnailSize { pixels: 512 };
 const MAX_DECODE_EDGE: u32 = 4096;
 const MAX_DECODE_ALLOC: u64 = 64 * 1024 * 1024;
 
-/// `file://` and the path, as KIO spells the URI it hashes (§A of the
-/// measurements): every byte percent-encoded except the unreserved
-/// characters, `/`, and the sub-delimiters a path segment may hold.
+/// `file://` and the path, as KIO spells the URI it hashes (as `tests/kio/kio_probe.cpp`
+/// measured): every byte percent-encoded except the unreserved characters, `/`, and the
+/// sub-delimiters a path segment may hold.
 pub(crate) fn file_uri(path: &Path) -> String {
     let mut out = String::from("file://");
     for &byte in path.as_os_str().as_bytes() {
@@ -393,8 +393,8 @@ impl ThumbnailFiller {
                     _ = timer.tick() => DrainCause::TimerFired,
                     () = cancel.cancelled() => return,
                 };
-                // Turned off, or paused (`docs/design/writes.md` §6.3): no request; the
-                // next kick after the pause ends, or turning them on, drains what waits.
+                // Turned off, or paused: no request; the next kick after the pause ends, or turning
+                // them on, drains what waits.
                 if !self.running.thumbnails_go() {
                     continue;
                 }
@@ -499,7 +499,7 @@ fn find_cached_sizes(cache: &Path, file: &Path) -> std::io::Result<Vec<&'static 
 }
 
 /// The name of the file at `file`'s thumbnail in the directory of each size: the MD5 of
-/// its URI ([`file_uri`]), as KIO names it (`docs/design/desktop.md` §8).
+/// its URI ([`file_uri`]), as KIO names it.
 fn thumbnail_name(file: &Path) -> String {
     let hash: String = md5::Md5::digest(file_uri(file).as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
     format!("{hash}.png")

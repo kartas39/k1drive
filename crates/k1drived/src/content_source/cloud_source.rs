@@ -19,7 +19,7 @@ use super::source::{ContentSource, Fetched, SourceError, Version};
 use crate::cloud_drives::CloudDrives;
 
 /// The folder's drives as a content source: an item's content is read from the drive of its
-/// binding (`docs/design/account-drives.md` §3).
+/// binding.
 pub(crate) struct CloudSource {
     drives: CloudDrives,
 }

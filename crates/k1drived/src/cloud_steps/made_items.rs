@@ -4,11 +4,10 @@
 //!
 //! **Answers for:** a commit that answers `RowsChanged` after a step made an item: made
 //! and removed here before it was sent, while its sending ran, the step finds the row
-//! gone at its commit and removes in the cloud what it made (`docs/design/sync.md` §7.2,
-//! `docs/design/writes.md` §4.5). After a restart nothing of this is done: a file uploaded
-//! and then removed here, the daemon killed before the confirmation, comes back from
-//! the cloud with the listing as any item of the cloud's and is shown again; no layer asks
-//! whose it was.
+//! gone at its commit and removes in the cloud what it made. After a restart nothing of this is
+//! done: a file uploaded and then removed here, the daemon killed before the confirmation, comes
+//! back from the cloud with the listing as any item of the cloud's and is shown again; no layer
+//! asks whose it was.
 //!
 //! **Tested without the rest**, against the fixture's fake OneDrive:
 // test: a_new_item_whose_row_is_gone_is_removed_in_cloud

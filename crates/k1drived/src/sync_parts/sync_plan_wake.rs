@@ -61,8 +61,7 @@ pub(crate) struct SyncPlanWake {
 
 impl SyncPlanWake {
     /// A wake nobody was given yet. Made by the folder's start before the mount, so that
-    /// the mount's write operations hold it from their first job (`docs/design/sync.md`
-    /// §8.4).
+    /// the mount's write operations hold it from their first job.
     pub fn new() -> Self {
         SyncPlanWake { given: std::sync::Mutex::new(BTreeSet::new()), signal: tokio::sync::Notify::new() }
     }

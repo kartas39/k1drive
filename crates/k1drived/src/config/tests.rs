@@ -192,7 +192,7 @@ async fn the_proxy_is_a_choice_and_an_address_kept() {
     }
 }
 
-/// `docs/design/accounts.md` §4.2: a hand-edited file whose accounts collide loads every account, holds each
+/// A hand-edited file whose accounts collide loads every account, holds each
 /// later one that collides, and is not rewritten. A drive id collides only within a service; a
 /// Google Drive account with a tenant or another client ID than Google's is held.
 #[tokio::test]
@@ -416,7 +416,7 @@ async fn a_malformed_write_list_lets_nothing_through() {
     assert_eq!(store.write_standing(&id("3f9a1c0e5b7d")), None);
 }
 
-/// A drive is one account, however it comes to be recorded (§6.2): a
+/// A drive is one account, however it comes to be recorded: a
 /// drive another account has is refused, one of the account's own is kept.
 #[tokio::test]
 async fn a_drive_another_account_has_is_not_recorded_again() {
@@ -496,8 +496,7 @@ async fn every_write_starts_from_the_file_and_never_overwrites_what_it_cannot_re
     assert_eq!(std::fs::read_to_string(&paths.config_file).unwrap(), "pause_on_metered = 5\n");
 }
 
-/// `docs/design/accounts.md` §3.2, step 2: a file that cannot be read loads no account, is not
-/// written, and `LastError` names it.
+/// A file that cannot be read loads no account, is not written, and `LastError` names it.
 #[tokio::test]
 async fn an_unreadable_file_poisons_the_store() {
     for text in ["sync_root = \"/home/u/OneDrive\"\nthis is not [toml\n", "pause_on_metered = 5\n"] {

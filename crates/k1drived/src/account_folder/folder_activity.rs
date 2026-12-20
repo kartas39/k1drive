@@ -67,8 +67,8 @@ impl FolderActivity {
         }
     }
 
-    /// `MachineName`: what a conflict copy is named after (`docs/design/writes.md` §5):
-    /// `machine_name` in `config.toml`, or the host's name.
+    /// `MachineName`: what a conflict copy is named after: `machine_name` in `config.toml`, or the
+    /// host's name.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) fn machine_name(&self) -> String {
         self.account_section.read_machine_name()

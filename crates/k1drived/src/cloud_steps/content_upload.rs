@@ -624,7 +624,7 @@ impl ContentUpload {
     /// the last one to it: OneDrive refuses that part itself when the item's content changed
     /// since the session was opened, as a session gone (`UploadSessionEnded`), and takes it after
     /// a rename or a move (measured on OneDrive personal, 2026-10-14); Google Drive reads the item
-    /// just before it and refuses it `ItemChanged` (`docs/design/google-drive.md` §3.2).
+    /// just before it and refuses it `ItemChanged`.
     ///
     /// The hash sent is that of the bytes read here, taken before each part over the bytes up to
     /// its end not hashed yet (`LocalContentFile::hash_range`): a byte is hashed before it is
@@ -784,7 +784,7 @@ impl ContentUpload {
     /// remembered, and the plan is told of it (`SyncPlanInput::items_left_by_uploads`).
     /// For an existing item the fact is kept
     /// (`ItemStore::remember_own_upload_content`: the cloud's content of the answer, the
-    /// local content sent). The content is then sent again (`docs/design/writes.md` §4.3). The session that
+    /// local content sent). The content is then sent again. The session that
     /// ended is forgotten here (`forget_ended_upload_session`): no commit will.
     async fn check_sent_content(&self, item: &ItemVersions, target: &ContentTarget, sent: &SentContent) -> Result<(), StepOutcome> {
         let id = item.local_item_id;

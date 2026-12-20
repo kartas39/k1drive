@@ -22,7 +22,7 @@ use crate::status::transfers::Transfer;
 use crate::account_folder::SyncService;
 
 /// The shortest time between two coalesced `PropertiesChanged`: at most four
-/// a second.
+/// a second, so that a drive of many items cannot flood the bus.
 pub(crate) const COALESCE: Duration = Duration::from_millis(250);
 
 /// What the properties of [`COALESCED`] were last sent from. Whoever sends them holds it

@@ -3,6 +3,13 @@
 //! rest are thin zbus wrappers around the parts, the same split `crate::account`/`crate::dbus`
 //! uses for `Account`). There is one `SyncService` per account; the list of them is the
 //! daemon's, in `registry.rs`.
+//!
+//! **The parts read the folder, the lifecycle changes it.** `FolderLifecycle` publishes the folder
+//! after every change on a `watch` channel (`PublishedFolder`: the record, the mount, the store,
+//! the running sync's handles). `SyncSettings`, `FileCalls` and `UnsyncedItems` each read the
+//! folder as last published, once a call, and take no lock of it. `AccountSection` is the folder's
+//! one way into `config.toml`: every read and write of the account's section by a part goes
+//! through it.
 
 pub mod account_section;
 pub mod file_calls;
@@ -55,12 +62,11 @@ pub enum SyncError {
     /// A path the folder does not hold, as the call named it.
     #[error("not a file or folder inside this sync root")]
     OutsideRoot(String),
-    /// A folder that remembers another account's drive and is not empty
-    /// (`docs/design/accounts.md` §6.3).
+    /// A folder that remembers another account's drive and is not empty.
     #[error("this folder holds another account's files; choose an empty folder")]
     ForeignFolder,
-    /// A folder that is, is inside, or contains another account's folder
-    /// (§6.3); the other account's label.
+    /// A folder that is, is inside, or contains another account's folder; the other
+    /// account's label.
     #[error("this folder is, is inside, or contains the folder of the account '{0}'")]
     Overlaps(String),
     #[error("a sync root is already registered; forget it first")]
@@ -72,8 +78,7 @@ pub enum SyncError {
     /// A free-up of a file a pin keeps on this device: its path.
     #[error("{} is pinned: unpin it first", .0.display())]
     NotAllowed(std::path::PathBuf),
-    /// A free-up of a file with a change waiting to be uploaded (`docs/design/pinning.md`
-    /// §4.1): the message names it.
+    /// A free-up of a file with a change waiting to be uploaded: the message names it.
     #[error("{0} is not uploaded yet, so freeing it up would lose the changes made here")]
     NotUploaded(String),
     /// `WebUrl` or `Revisions` of a file or folder that carries no item id: the cloud does
@@ -183,9 +188,8 @@ impl SyncService {
         let account_section = wiring.account_section.clone();
         let account = Arc::clone(&wiring.account);
         let state = SyncStateHandle::new(SyncSnapshot { service: account_section.service(), ..SyncSnapshot::default() });
-        // The account's one pool and reachability, which every drive of the account reports into
-        // (`docs/design/account-drives.md` §2.2); a folder with no cloud has its own, which nothing
-        // reports into.
+        // The account's one pool and reachability, which every drive of the account reports into;
+        // a folder with no cloud has its own, which nothing reports into.
         let (pool, reachability) = match &wiring.cloud {
             Some(cloud) => (Arc::clone(cloud.connection.pool()), Arc::clone(cloud.connection.reachability())),
             None => (k1drive_cloud::transfer_pool::TransferPool::new(k1drive_cloud::transfer_pool::DEFAULT_CEILING), k1drive_cloud::reachability::Reachability::new()),

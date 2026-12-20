@@ -13,9 +13,9 @@
 //! A step is of every row it carries the versions of: a directory's removal of the rows
 //! below it too, a merge of both rows. Each of them has a running step.
 //!
-//! **Answers for:** the plan's `items_with_running_step` (one step per item at a time:
-//! `docs/design/sync.md` §8.3); `Transfers.Uploads`; the stop of a folder's sync, and the
-//! downloads the plan gives up when a pin is taken off.
+//! **Answers for:** the plan's `items_with_running_step` (one step per item at a time);
+//! `Transfers.Uploads`; the stop of a folder's sync, and the downloads the plan gives up when a pin
+//! is taken off.
 //!
 //! **A download step is not aborted: it is withdrawn.** Its download may run for a
 //! program too, and its landing is a job of the write-operation thread, so the plan does

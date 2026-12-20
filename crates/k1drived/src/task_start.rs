@@ -3,6 +3,23 @@
 //! start in `k1drived` goes through here (`scripts/check-structure.sh`, rule 9), so the account's
 //! work stays in the account's span (`k1drive_logging::account_span`) wherever it runs.
 //!
+//! A line is in the account's span in one of three ways, of which this is the second:
+//!
+//! 1. **The entry points.** Every method of `AccountService`, `SyncService` and the folder's parts
+//!    (`FolderLifecycle`, `SyncSettings`, `FileCalls`, `UnsyncedItems`, `FolderActivity`) but the
+//!    private ones runs in a span of its own under the account's
+//!    (`#[tracing::instrument(parent = &self.span, …)]`), whoever calls it: a bus object, the
+//!    manager, the registry.
+//! 2. **The starts**, here. The library crates take no part of ours: the tree store's thread enters
+//!    the span it is opened in, and the transfer pool's tasks and the sign-in's loopback task are
+//!    started in the caller's.
+//! 3. **The mount's requests.** fuser answers them on threads of its own: `KernelRequests` keeps
+//!    the span the mount is served in, and each request enters it. fuser's own answers to the
+//!    requests left to it name no account.
+//!
+//! `scripts/check-structure.sh` holds the first and the third, and that the second has no way
+//! around it (`CONTRIBUTING.md`, rule 9).
+//!
 //! **Tested without the rest**, with a subscriber set for the process (`tests/account_log.rs`):
 // test: every_start_hands_on_the_span_it_is_made_in
 

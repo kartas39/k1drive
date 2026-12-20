@@ -1,8 +1,14 @@
-//! Where an account's consent to reach all files stands (`docs/design/account-drives.md` §4.3):
-//! the files shared with the person and their organization's libraries, beside the account's own.
+//! Where an account's consent to reach all files stands: the files shared with the person and their
+//! organization's libraries, beside the account's own.
 //!
 //! **State owned:** none: the account's state holds the case, worked out with the mode
 //! (`AccountService::update_with_mode`) from the account's kind, its mode and its grant.
+//!
+//! It is the grant, nothing else: never guessed from refused requests, which have other causes too,
+//! and never kept as a wish of its own in `config.toml`. A grant that has it is it, however it
+//! came: its own consent, or Microsoft answering a refresh with all it holds (limitations log
+//! F66). Nothing takes it back from K1Drive's side: Microsoft keeps a consent until the person or
+//! their administrator removes it on Microsoft's own page.
 //!
 //! **Tested without the rest:** the one rule, a test per case:
 // test: the_consent_stands_by_the_service_the_kind_the_mode_and_the_grant

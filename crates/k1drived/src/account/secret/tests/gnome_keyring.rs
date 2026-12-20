@@ -40,7 +40,7 @@ impl Keyring {
     }
 }
 
-/// `docs/design/accounts.md` §9: every operation is the first thing a keyring just started hears
+/// Every operation is the first thing a keyring just started hears
 /// from the store, over the connection the store had to the one before, and that keyring takes
 /// the first call before it makes the store its client, every time. Each operation does its work
 /// all the same, and the keyring runs on.

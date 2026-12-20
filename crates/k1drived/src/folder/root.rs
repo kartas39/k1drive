@@ -40,7 +40,7 @@ pub(crate) struct SyncRoot {
 }
 
 /// How a folder is taken as a sync root: as an account's new folder, or as the folder
-/// `config.toml` records (`docs/design/accounts.md` §7.1).
+/// `config.toml` records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RootCheck {
     /// `Folder.Register`: an empty directory, probed, whatever root id it carries. A folder
@@ -127,7 +127,7 @@ pub(crate) fn check_root_candidate(path: &Path, check: RootCheck) -> Result<(), 
 ///
 /// `Folder.Register` ([`RootCheck::New`]) takes only an empty folder, whatever root id it
 /// carries: a folder forgotten with files in it is the user's plain files, and is not taken
-/// back (`docs/design/accounts.md` §7.1). The folder `config.toml` records
+/// back. The folder `config.toml` records
 /// ([`RootCheck::Recorded`]) is brought up as it is: when it carries a valid
 /// `user.k1drive.root` it is a root the daemon (this run or a previous one) already claimed,
 /// and it is *expected* to be full: downloaded files, the user's own, subdirectories.
@@ -225,7 +225,7 @@ pub(crate) fn is_recorded_folder(path: &Path, root_id: &str) -> io::Result<bool>
 }
 
 /// Whose files a folder holds, as far as the drive it remembers goes
-/// (`user.k1drive.drive`, `docs/design/accounts.md` §6.3).
+/// (`user.k1drive.drive`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DriveOf {
     /// It carries no drive, or the asking account's: that account may register it.
@@ -289,7 +289,7 @@ pub(crate) async fn forget_drive(path: &Path) {
 }
 
 /// Writes `drive` on the registered root as the drive it shows
-/// (`user.k1drive.drive`, §6.3), when it carries none yet — through a
+/// (`user.k1drive.drive`), when it carries none yet — through a
 /// window in the folder's missing write bits (`with_owner_write`), like every attribute
 /// the daemon writes in a folder without them. Whether it was written. Blocking.
 ///

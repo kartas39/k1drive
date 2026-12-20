@@ -3,7 +3,7 @@
 //!
 //! **State owned:** none.
 //!
-//! **Answers for:** the order of a stop (`docs/design/sync.md` §9.3). Every function that ends something takes
+//! **Answers for:** the order of a stop. Every function that ends something takes
 //! what it ends by value from the owner of the folder's state, inside a change of the
 //! folder. The order of an end: the sync is stopped (`stop_folder_sync`), which answers
 //! the parts the folder keeps; these are then started again
@@ -198,8 +198,8 @@ async fn end_kept_parts(kept: KeptFolderParts, mount_end: MountEnd) -> TakeDownO
 /// hourly), at once on the user's refresh, and at the daemon's next start; the folder
 /// shows its trouble with its cause meanwhile. Each such start is
 /// `start_order::start_folder_sync` with nothing kept, which runs the check at start,
-/// which settles what the failed undo left from its record (`docs/design/mount.md` §8.1).
-/// `StoreStillOpen` is answered to that owner, which then does not start by itself.
+/// which settles what the failed undo left from its record. `StoreStillOpen` is answered to that
+/// owner, which then does not start by itself.
 pub(crate) async fn take_folder_down(kept: KeptFolderParts) -> TakeDownOutcome {
     end_kept_parts(kept, MountEnd::Stopped).await
 }

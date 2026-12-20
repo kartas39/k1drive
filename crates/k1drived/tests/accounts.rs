@@ -76,9 +76,8 @@ fn refusal<T: std::fmt::Debug>(result: zbus::Result<T>) -> String {
     error_name(&error).unwrap_or_else(|| panic!("not a D-Bus method error: {error}")).to_string()
 }
 
-/// Design test 8: an account added and `Remove`, the ordered `List`, the `ObjectManager`'s
-/// `InterfacesAdded` and `InterfacesRemoved`, and the checked-in XML of `Accounts` and
-/// `Files` against the live object.
+/// An account added and `Remove`, the ordered `List`, the `ObjectManager`'s `InterfacesAdded` and
+/// `InterfacesRemoved`, and the checked-in XML of `Accounts` and `Files` against the live object.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn accounts_are_added_listed_announced_and_removed() {
     let d = Daemon::start().await;
@@ -540,10 +539,10 @@ impl k1drived::daemon::manager::Bus for HeldServe {
     }
 }
 
-/// SY13: the daemon's connection answers calls before the daemon's first export. A call
-/// sent to its unique name while its start stands at `Bus::serve` — the bus name being
-/// claimed last — gets a reply; before the fix it was read from the socket and dropped,
-/// because the object server started only at that export, and its caller waited for ever.
+/// The daemon's connection answers calls before the daemon's first export. A call sent to its
+/// unique name while its start stands at `Bus::serve` — the bus name being claimed last — gets a
+/// reply; before the fix it was read from the socket and dropped, because the object server started
+/// only at that export, and its caller waited for ever.
 ///
 /// What this does not prove: that the server listens before the socket is read at all. The
 /// test's call comes long after the connection is made, so a server started any time before

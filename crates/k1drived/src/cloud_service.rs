@@ -1,4 +1,4 @@
-//! What an account's service is made of in the daemon (`docs/design/cloud-services.md` §7): the
+//! What an account's service is made of in the daemon: the
 //! addresses of every service (`ServiceEndpoints`), what an account's drives are opened with
 //! (`connect`, `DriveConnection`), and each service's own values of a sign-in
 //! (`access_scopes`, `oauth_endpoints`, `redirect_host`). Which services there are is
@@ -7,11 +7,13 @@
 //! `crate::sentences`'s.
 //!
 //! **State owned:** the account's one transfer pool and one reachability, in its connection,
-//! which every drive opened from it reports into (`docs/design/account-drives.md` §2.2). Made
-//! with the connection, never replaced.
+//! which every drive opened from it reports into. Made with the connection, never replaced.
 //!
-//! **Answers for:** the one place each service's crate is named. A closed set: every place a
-//! new service must answer is a `match` the compiler names.
+//! **Answers for:** the one place each service's crate is named. A drive is a trait, held as
+//! `Arc<dyn CloudDrive>`, as the daemon's other seams are (`ContentSource`, `TokenSource`,
+//! `SecretStore`): a dynamic call costs nothing next to a request over the network. The service is
+//! an enum, `CloudService`, beside `CloudError` so that a sentence can be keyed by both. A closed
+//! set: every place a new service must answer is a `match` the compiler names.
 //!
 //! **Tested without the rest:** by the tests of `config` (the word in `config.toml`), by
 //! every test that opens a drive or signs in, and:
@@ -139,10 +141,10 @@ impl From<DriveApiClient> for ServiceClient {
     }
 }
 
-/// What an account's drives are opened with (`docs/design/account-drives.md` §2.2): the service's
-/// client, on the account's tokens, and the account's one transfer pool and one reachability,
-/// which every drive opened from it reports into, in every folder of the account: a throttle of
-/// one holds them all. Cheap to clone; a clone shares the pool and the reachability.
+/// What an account's drives are opened with: the service's client, on the account's tokens, and the
+/// account's one transfer pool and one reachability, which every drive opened from it reports into,
+/// in every folder of the account: Graph throttles an app per user, so a throttle of one holds them
+/// all. Cheap to clone; a clone shares the pool and the reachability.
 #[derive(Clone)]
 pub struct DriveConnection {
     client: ServiceClient,
@@ -181,7 +183,7 @@ impl DriveConnection {
 
     /// Another drive the account's token reaches, by its id, reporting into the same pool and
     /// reachability as the account's own; `None` for a service that opens no drive but the
-    /// account's own (Google Drive, `docs/design/google-drive.md` §8).
+    /// account's own (Google Drive).
     pub fn open_drive(&self, id: DriveId) -> Option<Arc<dyn CloudDrive>> {
         match &self.client {
             ServiceClient::OneDrive(client) => Some(Arc::new(OneDrive::new(self.reporting(client.clone().with_drive(id))))),

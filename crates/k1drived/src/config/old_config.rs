@@ -1,5 +1,5 @@
 //! A `config.toml` an earlier version wrote, made today's at the start: the one place that
-//! knows an earlier format of it (`docs/design/accounts.md` §4.1). [`make_current`] runs
+//! knows an earlier format of it. [`make_current`] runs
 //! before the file is read, under its lock, and writes the file once; today's file goes
 //! through it untouched.
 //!
@@ -20,8 +20,7 @@ use super::atomic::write_atomic;
 
 /// Makes the file at `file` today's. Nothing for a missing file, one that is today's
 /// already, or one that is not TOML or that today's read would refuse made today's: the read
-/// then refuses it as it is, and it is not written (§4.2). The error says why it could
-/// not be written.
+/// then refuses it as it is, and it is not written. The error says why it could not be written.
 pub(super) fn make_current(file: &Path) -> Result<(), String> {
     let Ok(text) = std::fs::read_to_string(file) else { return Ok(()) };
     let Ok(mut config) = text.parse::<toml::Table>() else { return Ok(()) };

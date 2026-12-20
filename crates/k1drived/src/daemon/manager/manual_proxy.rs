@@ -1,5 +1,5 @@
-//! The proxy every connection goes through, as the manager changes it
-//! (`docs/design/accounts.md` §12): the choice (`Accounts.SetProxy`), the manual proxy kept
+//! The proxy every connection goes through, as the manager changes it:
+//! the choice (`Accounts.SetProxy`), the manual proxy kept
 //! (`Accounts.SetManualProxy`), and its password, which the secret store keeps
 //! ([`SecretId::ProxyPassword`]) and nothing else: it comes in as `SetManualProxy`'s argument,
 //! and is never in `config.toml`, a property, a signal, the journal or a refusal's text.

@@ -1,11 +1,10 @@
-//! Where the secrets are kept, and the switch to the other store (`Accounts.SetSecretStore`,
-//! `docs/design/accounts.md` §9). Nothing moves from one store to the other: the secrets of
-//! this configuration are deleted from the store left, every account is signed out, and the
-//! manual proxy's password is asked for again. The store not in use holds none of them: a
-//! switch clears the store it goes to first, and every start clears the store not in use —
-//! the files of everything, the Secret Service, which other configurations share, of the
-//! accounts' tokens. While `config.toml` names a store this version does not know, neither
-//! store is read or cleared, until a switch names one.
+//! Where the secrets are kept, and the switch to the other store (`Accounts.SetSecretStore`).
+//! Nothing moves from one store to the other: the secrets of this configuration are deleted from
+//! the store left, every account is signed out, and the manual proxy's password is asked for again.
+//! The store not in use holds none of them: a switch clears the store it goes to first, and every
+//! start clears the store not in use — the files of everything, the Secret Service, which other
+//! configurations share, of the accounts' tokens. While `config.toml` names a store this version
+//! does not know, neither store is read or cleared, until a switch names one.
 
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
@@ -120,7 +119,8 @@ impl AccountManager {
     /// The start's clean-up of the store not in use: this configuration's secrets that a
     /// switch could not delete from the store it left, or that a stop in the middle of one
     /// left there, are deleted now ([`delete_secrets`](Self::delete_secrets)), under
-    /// `changing`. From the files, which are this configuration's alone, everything goes; from
+    /// `changing`. From the files, which are this configuration's alone, everything goes, so that
+    /// no secret in plain text outlives a start; from
     /// the Secret Service, which others share, only the accounts' tokens, whose ids are this
     /// configuration's: a proxy password there may be another configuration's with the same
     /// login, and only a switch, which knows it was this one's, deletes it. A store that is
@@ -150,8 +150,8 @@ impl AccountManager {
     /// Deletes account `id`'s token and its app registration's secret from the store not in
     /// use, where a switch may have left them: `Accounts.Remove` and the start's clean-up of
     /// the tokens no account owns delete them from both stores, and keep the account's
-    /// directory, the record by which a start finds them, until they are gone from both
-    /// (`docs/design/accounts.md` §4.4). A store that is not there has none. No password
+    /// directory, the record by which a start finds them, until they are gone from both.
+    /// A store that is not there has none. No password
     /// is asked for, and each delete waits at most [`STORE_ANSWER`]. `Err` says which store keeps
     /// one, and why.
     pub(super) async fn delete_token_from_store_not_in_use(&self, id: &AccountId) -> Result<(), String> {

@@ -58,8 +58,7 @@ impl AccountSection {
         self.store.account(&self.account).map(|account| account.label).unwrap_or_else(|| "another account".into())
     }
 
-    /// What a conflict copy is named after (`docs/design/writes.md` §5): `machine_name` in
-    /// `config.toml`, or the host's name.
+    /// What a conflict copy is named after: `machine_name` in `config.toml`, or the host's name.
     pub(crate) fn read_machine_name(&self) -> String {
         let configured = self.store.account(&self.account).map(|a| a.machine_name).unwrap_or_default();
         if configured.is_empty() {
@@ -104,8 +103,7 @@ impl AccountSection {
         Some(config.account(&self.account).and_then(|account| account.root.clone()))
     }
 
-    /// What records a folder at `root`: `source` is the service's word
-    /// (`docs/design/cloud-services.md` §8.1).
+    /// What records a folder at `root`: `source` is the service's word.
     pub(crate) fn make_root_config(&self, root: &SyncRoot, baloo_excluded: bool) -> RootConfig {
         RootConfig { path: root.path.clone(), id: root.root_id.clone(), source: self.service.as_str().into(), baloo_excluded }
     }
@@ -113,15 +111,15 @@ impl AccountSection {
     /// What `root` has for `source` when it is not the word of the account's service,
     /// `"onedrive"` or `"google-drive"` (a hand edit: `"OneDrive"`; a folder of another
     /// service). Such a folder is never brought up (`Down::UnreadSource`), and is held for a
-    /// Forget alone (`docs/design/cloud-services.md` §8.1).
+    /// Forget alone.
     pub(crate) fn find_unread_source(&self, root: &RootConfig) -> Option<String> {
         (root.source != self.service.as_str()).then(|| root.source.clone())
     }
 
     /// The account's `[accounts.root]` made to say `root`. `Err` when the file could not be
     /// written, or could not be read: what could not be read is never overwritten. The
-    /// account's drive stays: it is the account's, not the folder's
-    /// (`docs/design/accounts.md` §6.1). The account's own record of its folder says the same
+    /// account's drive stays: it is the account's, not the folder's.
+    /// The account's own record of its folder says the same
     /// ([`save_folder_record`](Self::save_folder_record)): written after a folder is, and
     /// removed before no folder is. A record that outlived its folder in `config.toml` would
     /// have the start's clean-up give back a folder forgotten long before, should the account
@@ -158,9 +156,8 @@ impl AccountSection {
     }
 
     /// The account's own record of its folder, made to say `root`: by which the start's
-    /// clean-up gives the folder back once the account is gone from `config.toml`
-    /// (`docs/design/accounts.md` §4.4). A failure is logged: the folder does not depend on
-    /// it, and the next start writes it again.
+    /// clean-up gives the folder back once the account is gone from `config.toml`.
+    /// A failure is logged: the folder does not depend on it, and the next start writes it again.
     pub(crate) fn save_folder_record(&self, root: Option<&RootConfig>) {
         if let Err(e) = crate::config::folder_record::write(&self.record, root) {
             tracing::warn!("{e}");

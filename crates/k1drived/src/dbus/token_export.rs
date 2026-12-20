@@ -16,8 +16,8 @@ pub(crate) struct TokenExport {
 #[cfg(feature = "dev-tools")]
 #[zbus::interface(name = "io.github.kartas39.K1Drive.TokenExport")]
 impl TokenExport {
-    /// An access token of this account that can change nothing, whatever its mode (`docs/design/desktop.md`
-    /// §2.5) — never the refresh token.
+    /// An access token of this account that can change nothing, whatever its mode — never the
+    /// refresh token.
     async fn read_only(&self) -> std::result::Result<String, Fault> {
         self.service.refuse_while_waiting().map_err(|why| Fault::refused(Refusal::Failed, why))?;
         match self.service.read_only_token().await {

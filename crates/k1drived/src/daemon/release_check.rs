@@ -1,8 +1,9 @@
-//! The check for a newer release (`docs/design/accounts.md` §13): the package site's
+//! The check for a newer release: the package site's
 //! `latest.json` ([`latest_release_address`]) is asked once a day, and an hour later again when it
 //! did not answer ([`run`]), through the service's client and so through the proxy set. A release
 //! newer than the running service is `Accounts.NewerRelease` ([`newer`]); the window tells it,
-//! `k1drivectl status` says it.
+//! `k1drivectl status` says it. The check cannot be turned off: it is one request a day, and each
+//! release is told once.
 //!
 //! **State owned:** none; what was found is the accounts manager's.
 //!
@@ -21,7 +22,7 @@ use url::Url;
 use crate::daemon::build_version::BuildVersion;
 
 /// The package site's address, where the packages' repositories are too
-/// (`packaging/repository/address`, `docs/design/packaging.md` §6).
+/// (`packaging/repository/address`).
 const PACKAGE_SITE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../packaging/repository/address")).trim_ascii_end();
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const RETRY: Duration = Duration::from_secs(60 * 60);

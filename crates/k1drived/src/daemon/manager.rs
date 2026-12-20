@@ -66,11 +66,9 @@ pub struct Options {
     /// How the objects get on the bus: `dbus::export::OnBus`, which `main` and every test
     /// give alike.
     pub bus: Arc<dyn Bus>,
-    /// What stands for the system's proxy settings where the desktop portal does not answer
-    /// (`docs/design/accounts.md` §12).
+    /// What stands for the system's proxy settings where the desktop portal does not answer.
     pub proxy_environment: ProxyEnvironment,
-    /// Where the check for a newer release asks (`docs/design/accounts.md` §13); none asks
-    /// nothing.
+    /// Where the check for a newer release asks; none asks nothing.
     pub latest_release: Option<Url>,
 }
 
@@ -298,11 +296,11 @@ impl AccountManager {
         self.accounts().iter().map(|a| a.path.clone()).collect()
     }
 
-    /// Loads every account `config.toml` holds, in file order (`docs/design/accounts.md` §3.2, step 4):
+    /// Loads every account `config.toml` holds, in file order (step 4):
     /// the session restored from the secret store and the cache — or, while the start waits
     /// for the store ([`await_secret_store`](Self::await_secret_store)), the account waiting
     /// for it — and its folder taken up, down until [`resume_all`](Self::resume_all) brings it up. An account that repeats an earlier one's id, label, drive
-    /// or folder is loaded but held back (§4.2); one whose id cannot name an object or a
+    /// or folder is loaded but held back; one whose id cannot name an object or a
     /// directory, or repeats an id, is not loaded at all, and `Accounts.LastError` says so.
     pub(crate) async fn load(&self) {
         let config = self.config.snapshot();
@@ -371,7 +369,7 @@ impl AccountManager {
             transfers: Transfers { ceiling: config.transfer_ceiling(), large: config.transfer_large(), download_after: config.download_after() },
             ..Wiring::new(Arc::clone(&self.registry), Arc::clone(&account) as Arc<dyn crate::account::FolderAccount>, account_section)
         });
-        // A switch to read-only asks the folder what waits to be uploaded (`docs/design/writes.md` §2.3).
+        // A switch to read-only asks the folder what waits to be uploaded.
         let uploads: std::sync::Weak<FolderLifecycle> = Arc::downgrade(sync.folder_lifecycle());
         account.set_uploads(uploads);
         Ok(Arc::new(Account { id: entry.id.clone(), path, account, sync, paths, signals: Mutex::new(Vec::new()) }))
@@ -434,7 +432,7 @@ impl AccountManager {
         Ok(account)
     }
 
-    /// `Accounts.Remove` (`docs/design/accounts.md` §8.3): the folder forgotten exactly as
+    /// `Accounts.Remove`: the folder forgotten exactly as
     /// `Folder.Unregister` forgets it — never refused for what is unsent: the caller warns
     /// first, by `UploadQueue.UnsentCount()` —, its tree
     /// store with it — then a sign-in under way cancelled, the refresh token and the cached
@@ -442,8 +440,7 @@ impl AccountManager {
     /// the store not in use too, where a switch may have left it, its directory deleted
     /// with what is left in it, and its object off the bus. The folder's files and the
     /// kept copies are kept. A store not in use that does not delete the token keeps the
-    /// directory, the record by which a start deletes it (§4.4); the account is removed all
-    /// the same.
+    /// directory, the record by which a start deletes it; the account is removed all the same.
     ///
     /// A removal that fails after the account was retired — the sign-in cannot be deleted,
     /// or the account cannot be taken out of `config.toml` — leaves the account as an
@@ -452,8 +449,8 @@ impl AccountManager {
     /// its tree store is gone), and the refusal, under the name
     /// the failure always had, says what was done. Refused before any step, with
     /// `Accounts.LastError`'s sentence, while `config.toml` is poisoned or names a secret store
-    /// this version does not know, whose sign-in could not be deleted (§9), and while the
-    /// account waits for the Secret Service (§9.1).
+    /// this version does not know, whose sign-in could not be deleted, and while the
+    /// account waits for the Secret Service.
     pub(crate) async fn remove(&self, path: &ObjectPath<'_>, connection: &Connection) -> Result<(), ManagerError> {
         let _changing = self.changing.lock().await;
         let account = self.account(path).ok_or_else(|| ManagerError::NoAccount(path.to_string()))?;
@@ -554,7 +551,7 @@ impl AccountManager {
         Ok(())
     }
 
-    /// The account whose folder holds `path` (`docs/design/accounts.md` §3.3), for `Files`: the one whose
+    /// The account whose folder holds `path`, for `Files`: the one whose
     /// folder is a component prefix of it with its directory part resolved — a folder
     /// reached through a link (`/home` → `/var/home`) — or, only when that cannot be
     /// resolved, taken as given. The file itself is never opened.
@@ -644,8 +641,7 @@ impl AccountManager {
         menu::decide(paths, &parts, account_folder)
     }
 
-    /// Brings up every account's folder, one after another, in account order (§3.2,
-    /// step 6).
+    /// Brings up every account's folder, one after another, in account order.
     ///
     /// An account whose bring-up panics is left down, saying so, and the next account is
     /// brought up all the same: a defect that one account's folder meets would otherwise
@@ -743,7 +739,7 @@ fn remove_account_dir(dir: &Path) -> bool {
     }
 }
 
-/// Makes `account`'s folder follow the mode the account runs in (`docs/design/writes.md` §2.1): it starts
+/// Makes `account`'s folder follow the mode the account runs in: it starts
 /// in the account's mode now, and a task switches it whenever `Account.Mode` changes. The
 /// task goes with the account's other tasks when it is removed.
 async fn follow_mode(account: &Account) {

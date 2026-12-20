@@ -1,6 +1,5 @@
 //! The task of a folder's sync plan: the loop that reads what differs, makes the plan,
-//! runs its steps and settles what came of each. One per folder, in either access mode
-//! (`docs/design/sync.md` §8).
+//! runs its steps and settles what came of each. One per folder, in either access mode.
 //!
 //! **State owned:** the loop, and what the loop alone changes. Kept by `run` itself: the
 //! steps of the last plan that are not started yet, the next wake, and when the old

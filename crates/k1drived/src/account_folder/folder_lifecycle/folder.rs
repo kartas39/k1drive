@@ -36,8 +36,8 @@ use crate::content_source::source::ContentSource;
 /// it is now.
 pub(in crate::account_folder) struct Folder {
     pub(crate) standing: Standing,
-    /// The account's mode as the folder follows it (`docs/design/writes.md` §2.1):
-    /// a read-only folder's mount takes no change, a read-write one's does.
+    /// The account's mode as the folder follows it: a read-only folder's mount takes no change, a
+    /// read-write one's does.
     pub(crate) wanted: Mode,
     pub(crate) is: Is,
 }
@@ -46,7 +46,7 @@ pub(in crate::account_folder) struct Folder {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::account_folder) enum Standing {
     Active,
-    /// `config.toml` gives the account what an earlier account has (`docs/design/accounts.md` §4.2): its
+    /// `config.toml` gives the account what an earlier account has: its
     /// folder is not brought up and no registration is made. Why.
     HeldBack(AccountHold),
     /// `Accounts.Remove` is taking the account away: nothing is registered or brought up
@@ -86,10 +86,10 @@ pub(in crate::account_folder) struct Kept {
     /// on. `None` before that first bring-up, in a bare record (`Record::bare`), and when
     /// the daemon was given no drive.
     pub(crate) source: Option<Arc<dyn ContentSource>>,
-    /// The folder's tree lock (`docs/design/mount.md` §2.3): every job of the mount's
-    /// write-operation thread runs under it, and so does the commit of a step towards
-    /// the cloud; the listing takes none. One for as long as the folder is recorded, so that
-    /// what took it before a sync was started again still keeps the new sync's commits out.
+    /// The folder's tree lock: every job of the mount's write-operation thread runs under it, and
+    /// so does the commit of a step towards the cloud; the listing takes none. One for as long as
+    /// the folder is recorded, so that what took it before a sync was started again still keeps the
+    /// new sync's commits out.
     pub(crate) tree_lock: Arc<tokio::sync::Mutex<()>>,
     /// What the folder's sync left when it was stopped: the store, the mount — still
     /// served, so that the folder shows its names also while no sync runs — and what the
@@ -123,8 +123,7 @@ pub(in crate::account_folder) enum Down {
     /// Recorded, and not brought up yet in this run of the daemon.
     NotYetUp,
     /// `config.toml` says what the folder shows in a word that is not the account's
-    /// service's (`written`): it is never brought up on a guess
-    /// (`docs/design/cloud-services.md` §8.1).
+    /// service's (`written`): it is never brought up on a guess.
     UnreadSource { written: String },
     /// A bring-up failed: why.
     Failed { why: FolderTrouble },

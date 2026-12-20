@@ -30,7 +30,7 @@ fn check_standing(folder: &Folder, service: CloudService) -> Result<(), SyncErro
     }
 }
 
-/// `docs/design/accounts.md` §7.1, refusal 3: an account keeps exactly one folder, up or not.
+/// An account keeps exactly one folder, up or not.
 fn check_absent(folder: &Folder) -> Result<(), SyncError> {
     match folder.is {
         Is::Absent => Ok(()),
@@ -43,8 +43,8 @@ impl FolderLifecycle {
     ///
     /// Refused before anything is touched for a path that does not start at `/` (the
     /// daemon's own working directory is nobody's folder), when nobody is signed in, when
-    /// the daemon was given no drive to show, or when a folder is already recorded
-    /// (`docs/design/accounts.md` §7.1). The path recorded is the one the kernel resolves
+    /// the daemon was given no drive to show, or when a folder is already recorded.
+    /// The path recorded is the one the kernel resolves
     /// (`root::register_root`): no `..`, no symbolic link.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn register_root(&self, path: &Path) -> Result<(), SyncError> {
@@ -81,7 +81,7 @@ impl FolderLifecycle {
         self.register(stopped, path).await
     }
 
-    /// Holds this account's folder back (`docs/design/accounts.md` §4.2): `config.toml` gives
+    /// Holds this account's folder back: `config.toml` gives
     /// the account an id, a label, a drive or a folder an earlier account
     /// has. The folder is not brought up, `State` reads `error`,
     /// `LastError` says why, and a registration is refused the same way. The folder it
@@ -94,7 +94,7 @@ impl FolderLifecycle {
         self.restore_in(&mut stopped).await;
     }
 
-    /// `docs/design/accounts.md` §6.3: a folder that is, is inside, or contains another
+    /// A folder that is, is inside, or contains another
     /// account's folder is refused, naming that account. Called with the
     /// registry's `registering` held, so that two accounts cannot both pass it.
     async fn check_overlap(&self, path: &Path) -> Result<(), SyncError> {
@@ -104,7 +104,7 @@ impl FolderLifecycle {
         }
     }
 
-    /// `docs/design/accounts.md` §7.1, refusal 2: a root is bound to the signed-in drive, so there has to be one.
+    /// A root is bound to the signed-in drive, so there has to be one.
     fn require_sign_in(&self) -> Result<(), SyncError> {
         if self.wiring.account.snapshot().state != SignInState::SignedIn {
             return Err(SyncError::NotSignedIn);
@@ -117,7 +117,7 @@ impl FolderLifecycle {
     /// The folder is up, and published, only once it is registered: a call that fails
     /// leaves no folder behind that would make every retry answer "already registered".
     async fn register(&self, stopped: &mut Stopped<'_>, path: &Path) -> Result<(), SyncError> {
-        // An account's folder remembers its account's drive (`docs/design/accounts.md` §6.3):
+        // An account's folder remembers its account's drive:
         // one forgotten by another account with files in it is that account's files, and
         // is refused as such, before the plainer "not empty". An empty one has nothing to
         // adopt: the stale drive comes off (Remove, then Add, on the same folder).
@@ -181,8 +181,8 @@ impl FolderLifecycle {
         }
     }
 
-    /// The folder remembers its account's drive once the drive is known
-    /// (`docs/design/accounts.md` §6.3): from its registration on, or, for a folder
+    /// The folder remembers its account's drive once the drive is known:
+    /// from its registration on, or, for a folder
     /// registered before its account's drive was known, from the first bring-up after.
     async fn mark_drive(&self, root: &SyncRoot) {
         let Some(drive) = self.wiring.account_section.read_drive().map(DriveId::into_string) else { return };
@@ -257,8 +257,7 @@ impl FolderLifecycle {
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(in crate::account_folder) fn recorded(&self, root: RootConfig) -> (Record, Down) {
         let down = match self.wiring.account_section.find_unread_source(&root) {
-            // Said at once; the folder is held all the same, for a Forget
-            // (`docs/design/cloud-services.md` §8.1).
+            // Said at once; the folder is held all the same, for a Forget.
             Some(written) => Down::UnreadSource { written },
             None => Down::NotYetUp,
         };
@@ -307,7 +306,7 @@ impl FolderLifecycle {
         }
     }
 
-    /// Whether a folder brought back shows the cloud (`docs/design/cloud-services.md` §8.1). One that is up, or recorded
+    /// Whether a folder brought back shows the cloud. One that is up, or recorded
     /// with a `source` that was read, does. A folder held with a `source` that could not
     /// be read never comes up on a guess: `config.toml` says — the file as it is now, read
     /// again, so that a word corrected while the daemon runs counts — and a word that is

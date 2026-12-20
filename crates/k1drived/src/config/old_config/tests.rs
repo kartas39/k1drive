@@ -47,7 +47,7 @@ fn a_file_of_today_and_one_that_is_not_toml_are_not_written() {
 }
 
 /// One that today's read refuses even with its service, such as a mode it cannot take, stays as
-/// it is, for the read to refuse (`docs/design/accounts.md` §4.2).
+/// it is, for the read to refuse.
 #[test]
 fn a_file_today_s_read_would_refuse_is_not_written() {
     let dir = tempfile::tempdir().unwrap();

@@ -1,4 +1,5 @@
-//! Sign-in state machine behind the D-Bus interface: one Microsoft account.
+//! Sign-in state machine behind the D-Bus interface: one account, a signed-in account of a cloud
+//! drive service, Microsoft's or Google's, with its own folder.
 //!
 //! # The order of the locks
 //!
@@ -103,8 +104,7 @@ impl From<ConfigError> for AccountError {
     }
 }
 
-/// Why `Account.SetMode` or a `TokenExport` token was refused (`docs/design/desktop.md` §2.4, §2.5), each under its own
-/// D-Bus error name.
+/// Why `Account.SetMode` or a `TokenExport` token was refused, each under its own D-Bus error name.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ModeError {
     /// Not `read-only` or `read-write` (`InvalidArgs`).
@@ -123,8 +123,7 @@ pub enum ModeError {
     Failed(String),
 }
 
-/// What `TokenExport.ReadWrite` refuses a drive `write_test_drive_ids` does not list with
-/// (`docs/design/desktop.md` §2.5).
+/// What `TokenExport.ReadWrite` refuses a drive `write_test_drive_ids` does not list with.
 pub(crate) const EXPORT_NOT_ALLOWED: &str = "a read-write access token is handed out only for the test \
      accounts listed in write_test_drive_ids in config.toml, and this account's drive is not one of \
      them";
@@ -338,7 +337,7 @@ pub struct AccountService {
     tokens: Arc<TokenManager>,
     sign_in_timeout: Duration,
     session: Mutex<Session>,
-    /// The daemon's other accounts, for the identity guard (`docs/design/accounts.md` §6.2). Empty until a
+    /// The daemon's other accounts, for the identity guard. Empty until a
     /// [`Siblings`] adds this account.
     siblings: std::sync::Mutex<Option<Arc<Siblings>>>,
     /// Set by `Accounts.Remove`: no sign-in is begun or stored from then on.
@@ -412,7 +411,7 @@ impl AccountService {
         // asks for (`recompute_mode`), and a change of registration replaces it. It keeps no
         // client secret: each refresh reads it from the secret store.
         service.tokens.set_oauth(Some(service.oauth_client(&registration, service.scopes().read_only, None)));
-        // Every refresh says what its token is valid for (`docs/design/accounts.md` §10). Weak: the token
+        // Every refresh says what its token is valid for. Weak: the token
         // manager is the service's own.
         let me = Arc::downgrade(&service);
         service.tokens.set_on_granted(Arc::new(move |asked: &'static str, granted: &str| {
@@ -428,7 +427,7 @@ impl AccountService {
         &self.id
     }
 
-    /// `Account.Mode`: the mode the account runs in (`docs/design/accounts.md` §10). Read-write only while
+    /// `Account.Mode`: the mode the account runs in. Read-write only while
     /// `config.toml` says so, and its last token carried `Files.ReadWrite` and was seen to
     /// reach the drive recorded for it; [`recompute_mode`](Self::recompute_mode) keeps it.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
@@ -446,8 +445,7 @@ impl AccountService {
 
     /// What a sign-in asks for: the read-write scope when `config.toml` says so and records a
     /// drive, both from one reading of the file, so that signing in again keeps a read-write
-    /// account read-write; never the consent to reach all files, which only its own request asks
-    /// (`docs/design/account-drives.md` §4.3).
+    /// account read-write; never the consent to reach all files, which only its own request asks.
     fn sign_in_scope(&self) -> &'static str {
         let read_write = self.config.write_standing(&self.id).is_some_and(|standing| standing.allows_writes());
         self.scopes().for_mode(read_write)
@@ -514,7 +512,7 @@ impl AccountService {
     }
 
     /// The client secret of the account's app registration, read from the secret store for a
-    /// sign-in of the registration it has (`docs/design/google-drive.md` §4): `None` for a
+    /// sign-in of the registration it has: `None` for a
     /// service that has none. `Err` says why there is none to sign in with: not kept (a change
     /// of the secret store does not move it), or the store did not give it.
     async fn kept_client_secret(&self) -> Result<Option<String>, String> {
@@ -533,14 +531,14 @@ impl AccountService {
         access_scopes(self.service)
     }
 
-    /// Works out the mode the account runs in (`docs/design/accounts.md` §10) and the consent to
+    /// Works out the mode the account runs in and the consent to
     /// reach all files for that mode (`all_files_consent::decide_all_files_consent`); publishes
     /// both, says in `LastError` why an account runs read-only against `config.toml` — or holds
     /// more than it asked for — and makes every refresh ask for that mode's scope, with the wider
-    /// permission where the grant has the consent (`docs/design/account-drives.md` §4.3). A
-    /// read-write account whose token lost `Files.ReadWrite` asks for `Files.Read`: a subset of
-    /// what it was granted, which Microsoft never refuses, where asking for more than the grant
-    /// would fail as `invalid_grant` and sign the account out. Read-write needs all of:
+    /// permission where the grant has the consent. A read-write account whose token lost
+    /// `Files.ReadWrite` asks for `Files.Read`: a subset of what it was granted, which Microsoft
+    /// never refuses, where asking for more than the grant would fail as `invalid_grant` and sign
+    /// the account out. Read-write needs all of:
     ///
     /// - `config.toml` saying read-write;
     /// - a drive recorded for the account, as the file says now;
@@ -603,7 +601,7 @@ impl AccountService {
         self.tokens.set_scope(scopes.for_grant(now.mode == Mode::ReadWrite, now.all_files_consent == all_files_consent::AllFilesConsent::Given));
     }
 
-    /// A token asked for with `asked` turned out valid for `granted` (`docs/design/accounts.md` §10):
+    /// A token asked for with `asked` turned out valid for `granted`:
     /// recorded, and the mode worked out again. The token manager calls this after every
     /// refresh, with its refresh lock held.
     fn note_granted(&self, asked: &str, granted: &str) {
@@ -678,7 +676,7 @@ impl AccountService {
 
     /// The start's, in place of [`startup`](Self::startup), while the Secret Service
     /// `config.toml` names is not on the bus: the account waits for it, and nothing is asked
-    /// of the store (`SignInState::WaitingForSecretService`, `docs/design/accounts.md` §9.1).
+    /// of the store (`SignInState::WaitingForSecretService`).
     /// Its name, email and quota are the account cache's meanwhile, which needs no store.
     /// `startup` ends the wait once the store is there.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
@@ -715,7 +713,7 @@ impl AccountService {
     /// default collection, for an account that [`was_signed_in`](Self::was_signed_in): its
     /// restore waits for the collection that may keep its sign-in, and it is shown signed out
     /// meanwhile, as with no sign-in kept, with nothing of its cache; the cache stays for the
-    /// restore (`docs/design/accounts.md` §9.1). One that waited for the store itself waits no
+    /// restore. One that waited for the store itself waits no
     /// more. A sign-in goes on as for any account signed out.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) fn defer_restore(&self) {
@@ -731,7 +729,7 @@ impl AccountService {
     /// at a start, and when the Secret Service an account waited for is there
     /// ([`wait_for_secret_service`](Self::wait_for_secret_service)), which this ends. Nothing is
     /// asked while `config.toml` names a store this version does not know: the account stays
-    /// signed out, and `Accounts.LastError` says why (`docs/design/accounts.md` §9).
+    /// signed out, and `Accounts.LastError` says why.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn startup(self: &Arc<Self>) {
         if self.config.secret_store().kind().is_none() {
@@ -762,8 +760,8 @@ impl AccountService {
                     if let Some(info) = &cached {
                         apply_info(s, info);
                         // What the last token was valid for decides whether a read-write
-                        // account's first refresh may ask for Files.ReadWrite again
-                        // (`docs/design/accounts.md` §10). Nothing granted: read-only.
+                        // account's first refresh may ask for Files.ReadWrite again.
+                        // Nothing granted: read-only.
                         s.granted_scopes = info.granted_scopes.clone();
                         // And the drive the token reached, which must be the one
                         // config.toml records.
@@ -808,7 +806,7 @@ impl AccountService {
     }
 }
 
-/// The accounts of one daemon, as the identity guard sees them (`docs/design/accounts.md` §6.2): a sign-in
+/// The accounts of one daemon, as the identity guard sees them: a sign-in
 /// compares its drive with every other account's.
 #[derive(Default)]
 pub struct Siblings(std::sync::Mutex<Vec<Weak<AccountService>>>);

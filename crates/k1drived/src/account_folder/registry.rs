@@ -1,4 +1,4 @@
-//! The folders of every account of one daemon, and what they share (`docs/design/accounts.md` §3.1).
+//! The folders of every account of one daemon, and what they share.
 //!
 //! [`Registry`] is the list of the daemon's accounts as their folders see each other:
 //! whether a folder would overlap another account's, and what the
@@ -53,7 +53,7 @@ pub struct Registry {
     accounts: Mutex<Vec<(AccountId, Weak<SyncService>)>>,
     /// Held by every new registration, whichever account makes it, from its
     /// overlap check to its end: two accounts cannot both pass the check
-    /// with folders that nest (§6.3).
+    /// with folders that nest.
     pub(super) registering: tokio::sync::Mutex<()>,
     /// What every account was told last; one that is added later is told what it is then.
     told: Mutex<Told>,
@@ -174,7 +174,7 @@ impl Registry {
     }
 
     /// The label of an account other than `me` whose folder `path` is, is
-    /// inside, or contains (`docs/design/accounts.md` §6.3): compared by component on the
+    /// inside, or contains: compared by component on the
     /// resolved paths, and by `(st_dev, st_ino)` for the same directory
     /// reached another way. A folder counts whether it is registered, held,
     /// or only recorded in `config.toml`.

@@ -1,12 +1,16 @@
 //! A fake Google Drive for the daemon's tests and the VM suite (built with `fault-injection`):
 //! My Drive in memory behind a wiremock server, answering the requests `GoogleDrive` makes as
-//! the Drive API v3 documents them (`docs/design/google-drive.md` §9.3). Any number of items
+//! the Drive API v3 documents them. Any number of items
 //! under one name; a removal is a move to the trash, which takes a folder's items with it; a
 //! change feed whose page token is a position in the drive's changes; ids handed out by
 //! `files.generateIds`, a create with one taken refused `409`; multipart uploads; resumable
 //! sessions that make or change their file at the last part, and answer a status query after
 //! it with the file. Google's own documents (Docs, Sheets, shortcuts…) have no bytes: a
 //! download of one is refused `403 fileNotDownloadable`. Never a real network.
+//!
+//! There is no `CloudDrive` in memory: every flow through a step, a listing and a download runs
+//! against this fake through the real `GoogleDrive`, as a drive in memory would test a path no
+//! person runs.
 //!
 //! **Tested** against `GoogleDrive` itself:
 // test: a_full_listing_walks_my_drive_and_the_feed_then_brings_each_change

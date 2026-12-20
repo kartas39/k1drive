@@ -165,7 +165,7 @@ async fn profile_failure_does_not_undo_sign_in() {
         })))
         .mount(&server)
         .await;
-    // The drive answers — the sign-in is refused without it (`docs/design/accounts.md` §6.2) — and the profile fails.
+    // The drive answers — the sign-in is refused without it — and the profile fails.
     Mock::given(method("GET"))
         .and(path("/me/drive"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -627,7 +627,7 @@ async fn cancel_after_callback_signs_out() {
     assert_eq!(svc.state().get().state, SignInState::SignedOut);
 }
 
-// --- The identity guard (`docs/design/accounts.md` §6.2) -------------------------------
+// --- The identity guard ----------------------------------------------------------------
 
 /// Two accounts of one daemon, `A` and `B`, and a Microsoft that knows two drives: the
 /// browser's `code-a` signs in to drive `DA`, `code-b` to `DB`.
@@ -856,10 +856,10 @@ impl RefreshTokenStore for HeldStore {
     }
 }
 
-/// Finding AC1. The start of a sign-in is one step under the session lock: the state, the
-/// generation and the cancel channel change together. A sign-out that holds the lock (here
-/// across the secret store's delete) while a sign-in begins therefore ends before the attempt
-/// starts, and cannot put the state back to `signed-out` under a live attempt.
+/// The start of a sign-in is one step under the session lock: the state, the generation and the
+/// cancel channel change together. A sign-out that holds the lock (here across the secret store's
+/// delete) while a sign-in begins therefore ends before the attempt starts, and cannot put the
+/// state back to `signed-out` under a live attempt.
 ///
 /// The sign-out is of a signed-out account, so the sign-in passes what is asked without the
 /// lock and reaches the lock while the sign-out holds it.
@@ -900,9 +900,9 @@ async fn a_sign_in_that_answered_a_url_is_shown_as_signing_in() {
     assert_eq!(secret_store.inner.current().as_deref(), Some("RT1"));
 }
 
-/// Finding AC1, the commit's side: an attempt whose account no longer shows `signing-in`
-/// stores nothing, even when nothing superseded it. Here the state is ended as a token
-/// refresh that found the stored token dead ends it, which bumps no generation.
+/// The session lock, the commit's side: an attempt whose account no longer shows `signing-in`
+/// stores nothing, even when nothing superseded it. Here the state is ended as a token refresh that
+/// found the stored token dead ends it, which bumps no generation.
 #[tokio::test]
 async fn a_sign_in_commits_only_while_the_account_is_signing_in() {
     use k1drive_oauth::token::RefreshReport;

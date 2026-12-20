@@ -63,7 +63,7 @@ async fn run() -> anyhow::Result<std::convert::Infallible> {
     let paths = Paths::from_xdg()?;
     let options = Options {
         endpoints: ServiceEndpoints::real(),
-        // The Secret Service and the files: `config.toml` says which (`docs/design/accounts.md` §9).
+        // The Secret Service and the files: `config.toml` says which.
         secret_stores: SecretStores::new(&paths),
         sign_in_timeout: SIGN_IN_TIMEOUT,
         // Keep KDE's Baloo indexer out of a fresh account's folder: the one
@@ -77,7 +77,7 @@ async fn run() -> anyhow::Result<std::convert::Infallible> {
     };
     // `config.toml` loaded, every account's folder taken up, every object exported, and
     // only then the bus name claimed: a D-Bus-activated client's first call is never answered from
-    // stale state (`docs/design/accounts.md` §3.2). Held for the life of the process: dropping
+    // stale state. Held for the life of the process: dropping
     // the connection would drop the bus name and every object with it.
     // A stop before the daemon is up has nothing in flight to wait for.
     let daemon = tokio::select! {
@@ -132,8 +132,8 @@ async fn run() -> anyhow::Result<std::convert::Infallible> {
     }
     let ended: Vec<std::path::PathBuf> = std::mem::take(&mut *k1drived::panic::lock(&ended));
     // A folder whose end the second signal cut still has its mount: taken off here, detached, so that no exit leaves
-    // a mount whose daemon is gone over a folder (`docs/design/mount.md` §8.2). Its write bits stay as the cut left
-    // them until the next start gives them back (§8.4).
+    // a mount whose daemon is gone over a folder. Its write bits stay as the cut left
+    // them until the next start gives them back.
     let cut: Vec<std::path::PathBuf> = folders.into_iter().filter(|folder| !ended.contains(folder) && k1drived::mount::take_off_before_exit(folder)).collect();
     let ended = ended.into_iter().chain(cut);
     // Last: whoever showed a mount that is gone is told to read the folder on disk.

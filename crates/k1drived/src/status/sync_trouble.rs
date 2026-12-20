@@ -14,9 +14,8 @@ pub(crate) enum CycleError {
     /// The folder was listed from another drive than the one the account reaches: that
     /// drive.
     OtherAccount(String),
-    /// The account is signed in to a drive another account of this daemon has
-    /// (`docs/design/accounts.md` §6.1); that account's label. Two folders of one drive would
-    /// download everything twice.
+    /// The account is signed in to a drive another account of this daemon has;
+    /// that account's label. Two folders of one drive would download everything twice.
     DriveTaken(String),
     /// The cloud cannot be reached: what the request ran into.
     Offline(String),

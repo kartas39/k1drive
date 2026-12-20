@@ -9,7 +9,7 @@
 //! (`upload_queue`) and by the mount's `user.k1drive.sync`. It is here,
 //! below the mount, because the mount reads it and must not know the task.
 //!
-//! **Answers for:** what the window and `k1drivectl` show (`docs/design/writes.md` §7): the first of the
+//! **Answers for:** what the window and `k1drivectl` show: the first of the
 //! three sources — the plan's answer for each unsent item. An item the last plan was not
 //! given has no answer here. Which sync marks turn when a plan replaces the answers, and
 //! which items are shown blocked ([`decide_marks_changed`], [`list_shown_blocked`]).

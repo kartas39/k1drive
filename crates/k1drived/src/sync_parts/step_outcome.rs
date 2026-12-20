@@ -7,7 +7,7 @@
 //! them may name the others
 //! above it.
 //!
-//! **Answers for:** `docs/design/sync.md` §7: a step that is done says so with its commit; a step whose
+//! **Answers for:** a step that is done says so with its commit; a step whose
 //! commit found other rows than it was planned from changed nothing; a step the cloud
 //! refuses decides nothing, and says which refusal it was.
 //!
@@ -60,7 +60,7 @@ pub(crate) enum StepRefusal {
     /// Kept as a taken name; a listing cycle is asked for.
     NameTaken { place: ItemPlace, holder_name: OsString },
     /// `CloudError::NameTaken`: the empty file of an upload session holds the name, and it is not
-    /// provably this folder's own: the step waits for it (`docs/design/writes.md` §4.4).
+    /// provably this folder's own: the step waits for it.
     NameHeldByUploadSession,
     /// `CloudError::ItemChanged`: the item changed in the cloud since the versions the step was
     /// planned from. A listing cycle is asked for.
@@ -130,7 +130,7 @@ pub(crate) enum StepFailure {
     Store { detail: String },
     /// A change of the backing directory could not be undone after its commit was
     /// refused: the mount is taken down, and the folder starts over through the check at
-    /// start (`docs/design/mount.md` §8.1).
+    /// start.
     UndoFailed { path: PathBuf },
     /// The cloud answered what cannot be read as the item asked for.
     AnswerUnreadable { detail: String },

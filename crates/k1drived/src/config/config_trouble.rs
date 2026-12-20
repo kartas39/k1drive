@@ -1,5 +1,5 @@
 //! What is wrong with `config.toml` or with an account in it, as cases with their data:
-//! why an account is held back ([`AccountHold`], `docs/design/accounts.md` §4.2), and what
+//! why an account is held back ([`AccountHold`]), and what
 //! `Accounts.LastError` says ([`ConfigTrouble`]). Their sentences are `crate::sentences`'s.
 
 use std::path::PathBuf;
@@ -37,6 +37,6 @@ pub enum ConfigTrouble {
     /// An account could not be built.
     AccountNotBuilt { label: String, detail: String },
     /// `secret_store` is a value this version does not know: no secret is read, nothing is
-    /// deleted, until `Accounts.SetSecretStore` names a store (`docs/design/accounts.md` §9).
+    /// deleted, until `Accounts.SetSecretStore` names a store.
     UnknownSecretStore { value: String },
 }

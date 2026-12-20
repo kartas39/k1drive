@@ -1,7 +1,7 @@
 //! The start's clean-up after the accounts that are gone: the refresh tokens no account owns
 //! any more are deleted while the secret store is open, then their accounts' folders are given
-//! back and their directories removed, as `Accounts.Remove` would have (`docs/design/accounts.md`
-//! §4.4). Which they are, and what is done with each, is [`unowned_tokens`]'s, [`decide`]'s and
+//! back and their directories removed, as `Accounts.Remove` would have. Which they are, and what is
+//! done with each, is [`unowned_tokens`]'s, [`decide`]'s and
 //! [`decide_folder`]'s decision; this asks `config.toml`, the disk and the store around it.
 
 use std::collections::BTreeSet;
@@ -30,8 +30,8 @@ impl AccountManager {
     /// under `changing`, so that no account is added or removed meanwhile. Nothing is touched
     /// while `config.toml` is missing, cannot be read or is poisoned, or names a store this
     /// version does not know. Each token is deleted
-    /// from both stores: from the store not in use first, where a switch may have left it
-    /// (§9), then looked for in the store `config.toml` names now. Its directory stays until
+    /// from both stores: from the store not in use first, where a switch may have left it,
+    /// then looked for in the store `config.toml` names now. Its directory stays until
     /// it is gone from both.
     ///
     /// The store is never unlocked for it, and shows no prompt: whether a token is there is

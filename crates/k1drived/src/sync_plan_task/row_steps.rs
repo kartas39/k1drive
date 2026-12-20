@@ -127,7 +127,7 @@ impl RowSteps {
 
     /// `MergeItems`: `commit_merge_items(local, onedrive)`; then what the item has on disk
     /// marked as the whole copy of what the two sides agree on
-    /// (`ItemContentFiles::mark_agreed_content`; `docs/design/sync.md` §4).
+    /// (`ItemContentFiles::mark_agreed_content`).
     async fn run_merge_items(&self, local: &ItemVersions, cloud: &ItemVersions) -> StepOutcome {
         let (local_versions, cloud_versions) = (local.clone(), cloud.clone());
         if let Err(outcome) = self.commit(local.local_item_id, move |items| items.commit_merge_items(&local_versions, &cloud_versions)).await {
@@ -155,7 +155,7 @@ impl RowSteps {
     /// stop cancels, which then ends within one read: the hashes running are never more than
     /// their limit (`HASHES_AT_ONCE`); then, under the tree lock,
     /// `commit_hash_local_content(item, hash)`: the plan made after it can ask whether the
-    /// two sides have the same content (`docs/design/sync.md` §6.3). The commit writes the content as
+    /// two sides have the same content. The commit writes the content as
     /// hashed; the check at start tells a clean copy by the local content against the
     /// synced one, not by that.
     async fn run_hash_local_content(&self, item: &ItemVersions) -> StepOutcome {

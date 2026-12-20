@@ -12,7 +12,7 @@
 //! - `status_sentences` — a folder's trouble, and what holds its uploads and downloads.
 //!
 //! A case whose sentence names the account's service — Microsoft or Google, OneDrive or Google
-//! Drive (`docs/design/google-drive.md` §7.7) — is said for that service, by
+//! Drive — is said for that service, by
 //! [`ForService`](crate::cloud_service::ForService), whose `said` is the `Display`: a trait
 //! below every layer, as `Display` is, so that a lower layer says such a case as it says any.
 

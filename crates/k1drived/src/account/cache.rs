@@ -18,7 +18,7 @@ pub struct AccountInfo {
     pub quota: QuotaFigures,
     /// Unix time in seconds.
     pub fetched_at: u64,
-    /// The last token response's `scope` (`docs/design/accounts.md` §10): what decides, at the next start,
+    /// The last token response's `scope`: what decides, at the next start,
     /// whether a read-write account's refresh may ask for `Files.ReadWrite` again. Empty for
     /// nothing granted: read-only.
     pub granted_scopes: String,
@@ -27,8 +27,8 @@ pub struct AccountInfo {
     /// until it is.
     pub drive_id: String,
     /// The kind of account, as its service last said it (`k1drive_cloud::AccountKind`:
-    /// `personal`, `organization`): whether its consent to reach all files is needed
-    /// (`docs/design/account-drives.md` §4.3). Empty for not read yet, and in a file of before.
+    /// `personal`, `organization`): whether its consent to reach all files is needed.
+    /// Empty for not read yet, and in a file of before.
     #[serde(default)]
     pub account_kind: String,
 }

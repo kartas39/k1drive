@@ -1,5 +1,4 @@
-//! What holds an account's background work back (`docs/design/writes.md` §6.3): the user's
-//! pause and the automatic hold.
+//! What holds an account's background work back: the user's pause and the automatic hold.
 //!
 //! **The pause** is per account and kept with the account's settings, in its section of
 //! `config.toml` (`paused_until`), so it survives a restart, a timed one ends by itself

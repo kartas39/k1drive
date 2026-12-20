@@ -8,7 +8,7 @@
 //! lock, the local contents and the clock. What a step keeps between tries is the step
 //! memory's (`k1drive_tree::StepMemory`); which steps run is `RunningSteps`'.
 //!
-//! **Every step, in this order** (`docs/design/sync.md` §7, `docs/design/writes.md` §4):
+//! **Every step, in this order**:
 //!
 //! 1. takes what it sends from the versions it was planned from, never from the row as it
 //!    is when the request leaves: the place sent is the step's `parent` and `name`, the
@@ -85,8 +85,7 @@
 //!
 //! **Tested without the rest**, over the fixture (`mount::item_fixture`: its store, its
 //! backing directory, its fake OneDrive) with `ItemContentFiles` made over it, and the
-//! races' test (`docs/design/sync.md` §10) puts a death at every point between a request
-//! and its commit:
+//! races' test puts a death at every point between a request and its commit:
 // test: each_case_sends_the_request_of_its_planned_versions_and_commits_the_answer
 // test: a_request_is_guarded_by_the_item_tag_planned_from_else_the_synced_content_tag_and_a_content_by_its_content_tag
 // test: a_temporary_name_is_remembered_before_the_request_of_a_new_item_and_of_a_move
@@ -166,7 +165,7 @@ use name_holders::{NameHolder, NameHolders};
 #[derive(Clone)]
 pub(crate) struct CloudAccess {
     /// The folder's drives: a request about an item goes to the drive of its reference
-    /// (`drive_of`), what names no item to the account's own (`docs/design/account-drives.md` §3).
+    /// (`drive_of`), what names no item to the account's own.
     pub(crate) drives: CloudDrives,
     /// The account's transfer pool: a request that sends no content holds a slot of it
     /// (`Class::Metadata`).
@@ -265,8 +264,8 @@ fn describe_name_taken(item: &ItemVersions, name: &OsStr, holder_name: std::ffi:
 /// The runner of the steps towards the cloud, for one folder.
 pub(crate) struct CloudSteps {
     cloud: CloudAccess,
-    /// Held across each commit and nothing else (`docs/design/sync.md` §7.1): never across
-    /// a request, a hash or a sync of a file.
+    /// Held across each commit and nothing else: never across a request, a hash or a sync of a
+    /// file.
     tree_lock: Arc<tokio::sync::Mutex<()>>,
     content_files: Arc<ItemContentFiles>,
     content_upload: ContentUpload,
@@ -953,8 +952,7 @@ impl CloudSteps {
     }
 
     /// `SendShortcutRemoval`: the removal of a shortcut is sent, with no guard: it removes
-    /// the shortcut from the account's files and nothing of the shared folder it points to
-    /// (`docs/design/shared-folders.md` §3.5).
+    /// the shortcut from the account's files and nothing of the shared folder it points to.
     ///
     /// Request: `remove_directory` of the shortcut, in the account's drive, on record before it
     /// leaves. `NotFound` is a confirmation. Commit: `commit_send_shortcut_removal(item)`,

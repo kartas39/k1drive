@@ -199,8 +199,7 @@ impl BrowserAttempt {
     }
 }
 
-/// Who a sign-in turned out to be (`docs/design/accounts.md` §6.2): the drive, and the email when `/me`
-/// answered.
+/// Who a sign-in turned out to be: the drive, and the email when `/me` answered.
 pub(crate) struct Identity {
     pub(crate) drive: DriveId,
     pub(crate) email: Option<String>,
@@ -215,7 +214,7 @@ pub(crate) struct SignedIn {
 
 /// A token response as a sign-in: its refresh token, and whose it is, asked of `service`
 /// at `endpoints` through `http`, on a drive made with the new access token. Only the drive
-/// is needed: it is the check (§6.2). The email names the account and its secret.
+/// is needed: it is the identity guard's check. The email names the account and its secret.
 pub(crate) async fn confirm(tokens: TokenResponse, service: CloudService, endpoints: &ServiceEndpoints, http: &HttpClient) -> Result<SignedIn, SignInFailure> {
     let Some(refresh_token) = tokens.refresh_token.clone() else { return Err(SignInFailure::NoRefreshToken) };
     let drive = connect(service, endpoints, Arc::new(StaticToken::new(tokens.access_token.clone())), http).open_alone();

@@ -1,5 +1,5 @@
-//! The person's answer for what was removed here in a folder shared with the account
-//! (`docs/design/shared-folders.md` §3.11): `UploadQueue.DeleteRemoved` and `RestoreRemoved`.
+//! The person's answer for what was removed here in a folder shared with the account:
+//! `UploadQueue.DeleteRemoved` and `RestoreRemoved`.
 
 use std::path::Path;
 

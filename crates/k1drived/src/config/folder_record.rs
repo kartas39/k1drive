@@ -1,6 +1,6 @@
 //! The folder an account has, recorded once more in its own directory
 //! (`accounts/<id>/folder.toml`) as `config.toml` records it: what the start's clean-up gives
-//! back once the account is gone from `config.toml` (`docs/design/accounts.md` §4.4).
+//! back once the account is gone from `config.toml`.
 //! `config.toml` stays the folder's record for everything else.
 
 use std::path::Path;

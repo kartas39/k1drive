@@ -11,9 +11,9 @@
 //! folder's start reads the quota once before the first plan (`sync_tasks::start_order`).
 //!
 //! **Answers for:** the plan's `is_cloud_full`; what is not sent: content, while
-//! the cloud is full, moves and removals going on (`docs/design/writes.md` §4.7);
-//! `UploadQueue.QuotaFull`; when the plan's task reads the quota itself
-//! (`CloudSpace::is_own_read_due`) and wakes for it (`CloudSpace::find_next_read_try`).
+//! the cloud is full, moves and removals going on; `UploadQueue.QuotaFull`; when the plan's task
+//! reads the quota itself (`CloudSpace::is_own_read_due`) and wakes for it
+//! (`CloudSpace::find_next_read_try`).
 //!
 //! **Tested without the rest** (`refuse_for_space` over wiremock directly; no fixture):
 // test: a_quota_that_says_exceeded_or_less_than_a_mebibyte_left_is_full

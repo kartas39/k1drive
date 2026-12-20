@@ -1,5 +1,5 @@
 //! The task that runs a listing cycle into the rows on a schedule, on a refresh and when
-//! the push channel says so (`docs/design/sync.md` §5.2).
+//! the push channel says so.
 //!
 //! **State owned:** the task, its handle's signals, and the live task beside it. Stopped
 //! by its owner alone ([`ListingPoller::stop`]); anyone with a [`ListingPollHandle`] may
@@ -16,14 +16,14 @@
 //! after the one under way. It holds no cycle back for a read-only folder with unsent
 //! changes.
 //!
-//! **The shared folders' cycles** (`docs/design/shared-folders.md` §3.4) run after the account's,
-//! one at a time, each when its timer says (`shared_folder_timers`): the shared folders are read
-//! from the rows after every account's cycle that ended, and while the last one failed none runs —
-//! the account's cycle checks whose drive the token reaches. A refresh, and the task's start,
-//! make every one due and ask every access again (`SharedFolderStates::ask_access_again`); a
-//! shared folder's own time wakes the task for the shared folders alone. When the rows cannot be
-//! read, they are read again on the retry schedule. The states of the shared folders the rows do
-//! not have are forgotten (`SharedFolderStates::keep_only`).
+//! **The shared folders' cycles** run after the account's, one at a time, each when its timer says
+//! (`shared_folder_timers`): the shared folders are read from the rows after every account's cycle
+//! that ended, and while the last one failed none runs — the account's cycle checks whose drive the
+//! token reaches. A refresh, and the task's start, make every one due and ask every access again
+//! (`SharedFolderStates::ask_access_again`); a shared folder's own time wakes the task for the
+//! shared folders alone. When the rows cannot be read, they are read again on the retry schedule.
+//! The states of the shared folders the rows do not have are forgotten
+//! (`SharedFolderStates::keep_only`).
 //!
 //! **Tested without the rest**, over a real cycle, the fixture's store and the fake
 //! OneDrive, on the real clock with short waits (a request to the fake is real I/O):
@@ -370,8 +370,10 @@ pub(crate) struct Schedule {
     /// The live task's waits; `None` runs none, and the poll alone brings changes (the tests
     /// that do not ask for it).
     pub(crate) live: Option<super::live::Timing>,
-    /// How often each shared folder's listing runs: it has no push channel
-    /// (`docs/design/shared-folders.md` §3.4).
+    /// How often each shared folder's listing runs: it has no push channel, as Graph documents
+    /// one for a drive's root alone. Every 5 minutes it is a request for each shortcut while
+    /// nothing changes, 12 an hour, and its rights are read once an hour: 100 shortcuts cost 1,300
+    /// requests an hour, and Microsoft allows 1,000 shortcuts.
     pub(crate) shared_folder_interval: Duration,
 }
 

@@ -6,9 +6,8 @@
 //! **Answers for:** the item state a write answered, as a step's commit takes it, a
 //! `ConfirmedItem` — the id, the parent's reference, the name the cloud stored (not the one
 //! sent), the item's tag, and for a file its content as `ContentVersion::Hashed`. And the
-//! precondition of a write comes from the versions the step was planned from
-//! (`docs/design/writes.md` §4.2); which tag of it the service checks is the service's
-//! (`CloudDrive::meets_precondition`).
+//! precondition of a write comes from the versions the step was planned from;
+//! which tag of it the service checks is the service's (`CloudDrive::meets_precondition`).
 //!
 //! **Tested without the rest:**
 // test: an_answer_is_confirmed_with_the_name_the_cloud_stored

@@ -39,7 +39,7 @@ pub enum SignInFailure {
 }
 
 /// Why a sign-in whose tokens came is refused for the account it was for, or for a new
-/// account (`docs/design/accounts.md` §6.2).
+/// account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
     /// The browser gave no sign-in.

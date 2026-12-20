@@ -1,5 +1,5 @@
 //! Which refresh tokens in the secret store no account owns any more, and what is done with
-//! each (`docs/design/accounts.md` §4.4): what an adding that failed after storing its token
+//! each: what an adding that failed after storing its token
 //! left there, and the token of an account taken out of `config.toml` by hand, each with the
 //! account's folder and directory. Nothing here asks the store or the disk; the daemon's start
 //! does what this decides (`daemon::manager::unowned_tokens`).

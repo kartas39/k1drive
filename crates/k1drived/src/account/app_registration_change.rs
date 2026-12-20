@@ -1,4 +1,4 @@
-//! `Account.SetAppRegistration` (`docs/design/accounts.md` §8.1): the account signs in again
+//! `Account.SetAppRegistration`: the account signs in again
 //! with another app registration, and takes it only once that sign-in reached the account's
 //! own drive. Its folder, its files, its pins and what is not uploaded stay as they are.
 
@@ -45,8 +45,8 @@ impl AccountService {
     }
 
     /// `Account.SetAppRegistrationWithSecret`: [`set_app_registration`](Self::set_app_registration)
-    /// for an account whose service's app registration is a client ID and a client secret
-    /// (`docs/design/google-drive.md` §7.4). The secret goes to the secret store with the
+    /// for an account whose service's app registration is a client ID and a client secret.
+    /// The secret goes to the secret store with the
     /// sign-in's refresh token, once the sign-in reached the account's own drive. Refused
     /// `InvalidAppRegistration` for a OneDrive account, a client ID that is not Google's and an
     /// empty secret.
@@ -224,7 +224,7 @@ impl AccountService {
             drop(session);
             return self.abort_app_registration_change(generation, why, browser).await;
         }
-        // What the sign-in granted, and the drive it reached, decide the mode (§10), said with
+        // What the sign-in granted, and the drive it reached, decide the mode, said with
         // `signed-in`. Neither is on the bus by itself.
         self.record_live_drive(identity.drive.as_str());
         self.record_granted(asked, &tokens.granted(asked));

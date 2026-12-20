@@ -5,8 +5,8 @@
 //! its outcome; `write_step_settlements` writes the answers of the steps that ended
 //! together in one job of the store.
 //!
-//! **Answers for:** a step that the cloud refuses decides nothing (`docs/design/sync.md` §7.3) — it
-//! is remembered and waits; a taken name and a changed item ask for a cycle. The table:
+//! **Answers for:** a step that the cloud refuses decides nothing — it is remembered and waits; a
+//! taken name and a changed item ask for a cycle. The table:
 //!
 //! | Outcome | Step memory | Else | |---|---|---| | `Written`, towards the cloud | — (its commit
 //! forgot the tries, the session it was told ended, the temporary name) | the events; a throttle's
@@ -225,8 +225,7 @@ pub(crate) fn make_activity_row(event: &StepEvent, folder: &Path, now: i64) -> A
 }
 
 /// When the next try of a step that failed `count` times is due, Unix seconds: a second
-/// after the first failure, doubling to an hour (`docs/design/writes.md` §4.6).
-/// Pure.
+/// after the first failure, doubling to an hour. Pure.
 pub fn decide_next_try(count: u32, now: i64) -> i64 {
     let wait = BACKOFF_FIRST.as_secs().saturating_mul(1u64 << count.saturating_sub(1).min(20));
     now.saturating_add(wait.min(BACKOFF_MAX.as_secs()) as i64)

@@ -1,6 +1,6 @@
 //! The refresh tokens no account owns any more, deleted from the secret store at the daemon's start,
-//! then their accounts' folders given back and their directories removed
-//! (`docs/design/accounts.md` §4.4): only those this configuration records having made, and
+//! then their accounts' folders given back and their directories removed:
+//! only those this configuration records having made, and
 //! only while the secret store is open. The secret store is in memory; Microsoft is wiremock.
 
 mod common;

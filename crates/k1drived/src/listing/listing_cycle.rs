@@ -1,5 +1,5 @@
 //! One cycle of the cloud's change feed written into the rows: the pages read from the
-//! drive and given to the store page by page (`docs/design/sync.md` §5.1).
+//! drive and given to the store page by page.
 //!
 //! **State owned:** the turn (one cycle at a time). Which listing is under way, the cursor
 //! of its next page, the change cursor and the count the guard against an outdated listing
@@ -8,11 +8,10 @@
 //! between two cycles: a stop loses nothing.
 //!
 //! **Answers for:** the cycle writes the cloud versions only, and takes no tree lock and
-//! no lease of the folder: a `mkdir` does not wait behind a listing
-//! (`docs/design/sync.md` §3) — and the guard against an outdated listing
-//! (`docs/design/sync.md` §5.3): a page is given with the count read when its fetch began; what the
-//! store answers is outdated is read again and given again with the same cursor, and no
-//! cursor is asked from before a call has written it. What the folder does about it is the
+//! no lease of the folder: a `mkdir` does not wait behind a listing — and the guard against an
+//! outdated listing: a page is given with the count read when its fetch began; what the store
+//! answers is outdated is read again and given again with the same cursor, and no cursor is asked
+//! from before a call has written it. What the folder does about it is the
 //! plan's, which is woken after every page.
 //!
 //! **One cycle:**
@@ -35,17 +34,16 @@
 //!    the thumbnail filler nudged, `last_checked` written. The folder's counts on the bus
 //!    are not the cycle's: the plan's task, woken after every page, is their one writer.
 //!
-//! **A shared folder's cycle** ([`run_shared_folder`](ListingCycle::run_shared_folder),
-//! `docs/design/shared-folders.md` §3.4) lists a folder shared with the account in the same turn:
-//! no check of the account (the account's cycle checks it); the folder's drive opened
-//! (`CloudDrives::open`); the person's access read when it is due
-//! (`SharedFolderStates::is_access_due`, `CloudDrive::read_access`; a read that fails leaves the
-//! access as it was); then steps 2 to 5 for its file system, its pages read with
+//! **A shared folder's cycle** ([`run_shared_folder`](ListingCycle::run_shared_folder)) lists a
+//! folder shared with the account in the same turn: no check of the account (the account's cycle
+//! checks it); the folder's drive opened (`CloudDrives::open`); the person's access read when it is
+//! due (`SharedFolderStates::is_access_due`, `CloudDrive::read_access`; a read that fails leaves
+//! the access as it was); then steps 2 to 5 for its file system, its pages read with
 //! `CloudDrive::read_folder_changes` and its items read again in its drive. A refusal that says
 //! something of the folder (`shared_folder_states::decide_shared_folder_trouble`) is its trouble,
 //! and its listing is given up, so that nothing waits for one that may never end; a page the cloud
-//! gives of it clears the trouble. Neither is the account's trouble, and no `last_checked` is written.
-//! The account's cycle keeps the shortcuts its pages wrote, for the poller
+//! gives of it clears the trouble. Neither is the account's trouble, and no `last_checked` is
+//! written. The account's cycle keeps the shortcuts its pages wrote, for the poller
 //! ([`take_shortcuts_written`](ListingCycle::take_shortcuts_written)).
 //!
 //! A page the store refuses because its listing is not the one under way any more is
@@ -310,8 +308,7 @@ impl ListingCycle {
     }
 
     /// The targets of the shortcuts the account's pages wrote since the last call, which a
-    /// change inside may have made Graph write (`docs/design/shared-folders.md` §3.4): the
-    /// poller lists them next.
+    /// change inside may have made Graph write: the poller lists them next.
     pub(super) fn take_shortcuts_written(&self) -> HashSet<CloudItemReference> {
         std::mem::take(&mut *crate::panic::lock(&self.shortcuts_written))
     }
@@ -468,7 +465,7 @@ impl ListingCycle {
         Ok(())
     }
 
-    /// The drive the token reaches is the folder's (`docs/design/accounts.md` §6.1): asked of
+    /// The drive the token reaches is the folder's: asked of
     /// the cloud, the store and `config.toml`, decided by [`decide_drive_check`]. Then the drive
     /// is written where it is not yet: first the store's, which `write_listed_changes`
     /// refuses to work without, then `config.toml`'s, at the first cycle that sees it — the
@@ -666,7 +663,7 @@ impl ListingCycle {
 #[cfg(test)]
 pub(super) mod tests;
 
-/// The account's drive, as `config.toml` keeps it (`docs/design/accounts.md` §6.1): the
+/// The account's drive, as `config.toml` keeps it: the
 /// same-account check then survives a tree store rebuilt empty, whose `meta`
 /// has forgotten it.
 #[derive(Clone)]

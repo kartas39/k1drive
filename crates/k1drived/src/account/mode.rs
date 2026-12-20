@@ -1,7 +1,7 @@
 use super::*;
 
 impl AccountService {
-    /// `Account.SetMode` (`docs/design/accounts.md` §10): switches the account to `mode` — `read-only` or
+    /// `Account.SetMode`: switches the account to `mode` — `read-only` or
     /// `read-write` — and answers the URL of the sign-in the switch needs, empty when it
     /// needs none.
     ///
@@ -239,7 +239,7 @@ impl AccountService {
     }
 
     /// The token that could write goes; the next one comes from a refresh that asks for
-    /// `Files.Read` (`docs/design/writes.md` §2.3). The last step of a switch to read-only.
+    /// `Files.Read`. The last step of a switch to read-only.
     async fn give_write_token_up(&self) {
         self.tokens.invalidate().await;
         self.recompute_mode();
@@ -280,7 +280,7 @@ impl AccountService {
         config.read_write_export_allowed(&drive).then_some(drive)
     }
 
-    /// `TokenExport.ReadOnly` (`docs/design/desktop.md` §2.5; `docs/developing.md`, "Exporting an
+    /// `TokenExport.ReadOnly` (`docs/developing.md`, "Exporting an
     /// access token"): a token that can change nothing, whatever the
     /// account's mode.
     #[cfg(feature = "dev-tools")]
@@ -289,13 +289,12 @@ impl AccountService {
         self.tokens.read_only_token().await
     }
 
-    /// `TokenExport.ReadWrite`, for the test-account harness only (`docs/design/desktop.md` §2.5,
-    /// `docs/design/writes.md` §8.1; `docs/developing.md`, "Exporting an access token"):
-    /// refused `WritesNotAllowed` unless `write_test_drive_ids` lists the account's drive, and
-    /// `ModeNotGranted` unless the account is read-write and its token carries
-    /// `Files.ReadWrite`. The token itself is then asked which drive it reaches
-    /// (`GET /me/drive`): another than the listed one refuses it
-    /// `WritesNotAllowed`, and turns the account read-only.
+    /// `TokenExport.ReadWrite`, for the test-account harness only (`docs/developing.md`,
+    /// "Exporting an access token"): refused `WritesNotAllowed` unless `write_test_drive_ids` lists
+    /// the account's drive, and `ModeNotGranted` unless the account is read-write and its token
+    /// carries `Files.ReadWrite`. The token itself is then asked which drive it reaches (`GET
+    /// /me/drive`): another than the listed one refuses it `WritesNotAllowed`, and turns the
+    /// account read-only.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn read_write_token(&self) -> Result<String, ModeError> {
         self.refuse_while_waiting().map_err(ModeError::Failed)?;
@@ -331,7 +330,7 @@ impl AccountService {
     }
 }
 
-/// Why the account may not write to the cloud now (`docs/design/accounts.md` §10), from
+/// Why the account may not write to the cloud now, from
 /// `standing`, what `config.toml` says of its mode and drive (`ConfigStore::write_standing`;
 /// `None` when the file cannot be read), what its last token was granted, and the drive that
 /// token was last seen to reach (empty while none was). Pure: the one decision of it, which

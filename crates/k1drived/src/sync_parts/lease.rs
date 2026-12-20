@@ -1,7 +1,7 @@
 //! The folder's lease, as the plan's task sees it: what a step towards the folder must
 //! hold while it changes the folder, so that whoever changes what the folder is (a
-//! Forget, a bring-up, a switch of mode) waits for it (`docs/design/sync.md` §9.3).
-//! `account_folder/` hands it in; the task never sees what it is a lease on.
+//! Forget, a bring-up, a switch of mode) waits for it. `account_folder/` hands it in; the task
+//! never sees what it is a lease on.
 
 use std::future::Future;
 use std::pin::Pin;

@@ -1,5 +1,5 @@
 //! The secrets as files, for a machine without a desktop, whose session bus has no Secret
-//! Service (`docs/design/accounts.md` §9): each secret is a file of its own, of mode `0600`, in
+//! Service: each secret is a file of its own, of mode `0600`, in
 //! a directory of mode `0700`, which only the user and root read. `config.toml`'s
 //! `secret_store = "files"` chooses it.
 //!

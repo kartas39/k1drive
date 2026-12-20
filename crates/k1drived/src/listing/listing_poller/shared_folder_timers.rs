@@ -1,8 +1,9 @@
-//! When the listing of each folder shared with the account is due
-//! (`docs/design/shared-folders.md` §3.4): at once for one the rows did not have at the last look,
-//! at a refresh and at the sync's start, for one whose shortcut the account's listing wrote (Graph
-//! writes the pointer for some changes inside), and for one a full listing was asked for of, unless
-//! its last cycle failed or its drive did not list its changes; then by
+//! When the listing of each folder shared with the account is due: at once for one the rows did not
+//! have at the last look, at a refresh and at the sync's start, for one whose shortcut the
+//! account's listing wrote (Graph writes the pointer for some changes inside), and for one a full
+//! listing was asked for of, unless its last cycle failed or its drive did not list its changes:
+//! such a one is on the retry schedule, so that two folders whose cursors are refused time and
+//! again do not ask each other's listing without a wait. Then by
 //! [`decide_shared_folder_wait`](crate::listing::listing_poller::poll_wait::decide_shared_folder_wait)
 //! after each cycle. None waits for another: one whose listing stopped between two pages goes on
 //! from its next page at its own next cycle.

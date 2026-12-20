@@ -17,15 +17,14 @@ pub const FALLBACK_LABEL: &str = "Personal";
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
     /// The drives the development build may hand a read-write token out for
-    /// (`TokenExport.ReadWrite`; `docs/design/desktop.md` §2.5, `docs/design/writes.md` §8.1): the test accounts'. It decides
+    /// (`TokenExport.ReadWrite`): the test accounts'. It decides
     /// nothing else — an account's mode is the user's choice, whatever its drive. Empty, the
     /// default, hands none out: the developer install sets it to the test account's drive by
     /// hand, and nothing in the daemon writes it.
     #[serde(default, deserialize_with = "drives", skip_serializing_if = "Vec::is_empty")]
     pub write_test_drive_ids: Vec<DriveId>,
-    /// Whether every account holds its background work back on a metered connection
-    /// (`docs/design/writes.md` §6.3); `None` for yes. One setting for the
-    /// machine, not per account.
+    /// Whether every account holds its background work back on a metered connection;
+    /// `None` for yes. One setting for the machine, not per account.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pause_on_metered: Option<bool>,
     /// What every account does on battery: `sync`, `power-saver` or
@@ -33,7 +32,7 @@ pub struct Config {
     /// not know cannot make the whole file unreadable ([`Config::on_battery`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_battery: Option<String>,
-    /// Which proxy every connection goes through (`docs/design/accounts.md` §12): `system`,
+    /// Which proxy every connection goes through: `system`,
     /// `none` or `manual`; `None` for `system`. Kept as written, as `on_battery` is
     /// ([`Config::proxy`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -47,7 +46,7 @@ pub struct Config {
     /// password is the secret store's, never this file's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy_user_name: Option<String>,
-    /// Where the secrets are kept (`docs/design/accounts.md` §9); absent for the Secret
+    /// Where the secrets are kept; absent for the Secret
     /// Service. Changed only by `Accounts.SetSecretStore`.
     #[serde(default, skip_serializing_if = "SecretStoreSetting::is_secret_service")]
     pub secret_store: SecretStoreSetting,
@@ -77,7 +76,8 @@ pub struct TransfersConfig {
     /// A folder served through FUSE: how many bytes of a file that is not downloaded may be read
     /// before the whole file is downloaded. Up to there each read fetches its own bytes from
     /// the cloud, so a program that only looks at the start of a file (a file manager finding
-    /// its type) downloads nothing more. 0 downloads the file at its first read.
+    /// its type) downloads nothing more, and one that reads it all gets it in one download whose
+    /// hash is checked. 0 downloads the file at its first read.
     /// [`DOWNLOAD_AFTER`] when missing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) download_after: Option<i64>,
@@ -193,11 +193,11 @@ pub struct AccountConfig {
     /// The account's registered folder; `None` when it has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) root: Option<RootConfig>,
-    /// Names of local files that are never uploaded (`docs/design/writes.md` §3), shell globs;
-    /// `None` for the defaults (`local::ignore::DEFAULT_PATTERNS`).
+    /// Names of local files that are never uploaded, shell globs; `None` for the defaults
+    /// (`local::ignore::DEFAULT_PATTERNS`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) ignore: Option<Vec<String>>,
-    /// The name a conflict copy carries (`docs/design/writes.md` §5); empty for the host's
+    /// The name a conflict copy carries; empty for the host's
     /// (`local::machine_name::default_machine_name`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) machine_name: String,
@@ -205,9 +205,9 @@ pub struct AccountConfig {
     /// `None` for yes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) thumbnails: Option<bool>,
-    /// The user's pause of the account (`Folder.Pause`, `docs/design/writes.md` §6.3):
-    /// paused until then, unix seconds, 0 for until resumed; absent while not paused. A
-    /// time that has passed is no pause, and stays here until the section is written again.
+    /// The user's pause of the account (`Folder.Pause`): paused until then, unix seconds, 0 for
+    /// until resumed; absent while not paused. A time that has passed is no pause, and stays here
+    /// until the section is written again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) paused_until: Option<i64>,
     /// How many gigabytes of the free space of the disk the account's folder is on the
@@ -253,7 +253,7 @@ impl AccountConfig {
 
     /// Whether its app registration is one its service signs in with: a OneDrive account's
     /// is any ([`AppRegistration::read`] takes every pair); a Google Drive account's is a
-    /// client ID of Google's, with no tenant (`docs/design/google-drive.md` §7.2).
+    /// client ID of Google's, with no tenant.
     pub(crate) fn registration_fits_service(&self) -> bool {
         match self.service {
             crate::cloud_service::CloudService::OneDrive => true,
@@ -291,7 +291,7 @@ pub struct HoldSettings {
     pub on_battery: OnBattery,
 }
 
-/// What every account does on battery (`docs/design/writes.md` §6.3).
+/// What every account does on battery.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum OnBattery {
     /// The battery changes nothing.
@@ -344,7 +344,8 @@ pub struct RootConfig {
     pub(crate) path: PathBuf,
     /// The root id the folder carried when it was registered (`user.k1drive.root`).
     pub(crate) id: String,
-    /// The account's service as `config.toml` spells it: the folder is listed from its drive.
+    /// The account's service as `config.toml` spells it, `onedrive` as earlier versions wrote it:
+    /// the folder is listed from its drive.
     /// Any other value is kept as it is, and the folder is not brought up (`FolderLifecycle`).
     pub(crate) source: String,
     /// Whether this daemon excluded the folder from Baloo, so a Forget takes off only an
@@ -352,8 +353,7 @@ pub struct RootConfig {
     pub(crate) baloo_excluded: bool,
 }
 
-/// Where the daemon keeps its secrets, the refresh tokens and the manual proxy's password
-/// (`docs/design/accounts.md` §9).
+/// Where the daemon keeps its secrets, the refresh tokens and the manual proxy's password.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecretStoreKind {
     /// The desktop's, over the session bus: KWallet, GNOME Keyring.
@@ -385,7 +385,7 @@ impl SecretStoreKind {
     }
 }
 
-/// `config.toml`'s `secret_store` (`docs/design/accounts.md` §9): a store this version knows —
+/// `config.toml`'s `secret_store`: a store this version knows —
 /// the Secret Service when the key is absent — or a value it does not know, kept as it is and
 /// written back so. While it is one it does not know, no secret is read from either store and
 /// nothing is deleted from either, and `Accounts.LastError` says what to do, until
@@ -438,7 +438,7 @@ impl<'de> Deserialize<'de> for SecretStoreSetting {
     }
 }
 
-/// An account's mode (`docs/design/writes.md` §2.1): read-only, the default, or read-write. The mode in
+/// An account's mode: read-only, the default, or read-write. The mode in
 /// `config.toml` is the one the user chose; the account runs read-write only while its token
 /// carries `Files.ReadWrite` and reaches the drive recorded for it (`AccountService::mode`).
 /// A value this version does not know loads as
@@ -545,21 +545,20 @@ impl Config {
     }
 
     /// The account other than `except` that has `drive` recorded, if one has: a drive is one
-    /// account (`docs/design/accounts.md` §6). The one look for it, whoever is about to
+    /// account. The one look for it, whoever is about to
     /// take the drive: a sign-in, `ConfigStore::record_drive`, a listing cycle.
     pub fn find_account_with_drive(&self, drive: &DriveId, except: Option<&AccountId>) -> Option<&AccountConfig> {
         self.accounts.iter().find(|a| Some(&a.id) != except && a.drive_id.as_ref() == Some(drive))
     }
 
-    /// Whether `TokenExport.ReadWrite` may hand out a token for `drive` (`docs/design/desktop.md`
-    /// §2.5): only for a drive listed in `write_test_drive_ids`, and for none while the list
-    /// is empty, as it is by default. It is asked for nothing else: the list does not decide
-    /// an account's mode.
+    /// Whether `TokenExport.ReadWrite` may hand out a token for `drive`: only for a drive listed in
+    /// `write_test_drive_ids`, and for none while the list is empty, as it is by default. It is
+    /// asked for nothing else: the list does not decide an account's mode.
     pub fn read_write_export_allowed(&self, drive: &DriveId) -> bool {
         self.write_test_drive_ids.contains(drive)
     }
 
-    /// The validation at load (`docs/design/accounts.md` §4.2): one entry per account, in file order, `Some`
+    /// The validation at load: one entry per account, in file order, `Some`
     /// with the reason when the account is *held*. An account is held when its id is not
     /// an account id (it would not fit an object path or a file path), when its app
     /// registration is not one of its service's (a Google Drive account's needs a client ID of

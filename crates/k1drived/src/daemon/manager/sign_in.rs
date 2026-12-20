@@ -79,7 +79,7 @@ impl AccountManager {
     }
 
     /// `Accounts.SignInToService`: [`sign_in`](Self::sign_in) for a new account of `service`,
-    /// whose app registration is the person's own alone (`docs/design/google-drive.md` §7.4):
+    /// whose app registration is the person's own alone:
     /// its `client_id` and `client_secret`, kept with the account. Refused `InvalidArgs` for a
     /// service that is not one, a client ID the service does not take, or an empty secret.
     pub(crate) async fn sign_in_to_service(
@@ -123,8 +123,8 @@ impl AccountManager {
 
     /// A sign-in for a new account with `new`, asking for the scope of `mode`, which
     /// `start` starts: its number, and what `start` gave to tell the user. Refused, with
-    /// nothing started, while the start waits for the Secret Service
-    /// (`docs/design/accounts.md` §9.1), when `config.toml` cannot be read or `start` cannot start it (the
+    /// nothing started, while the start waits for the Secret Service,
+    /// when `config.toml` cannot be read or `start` cannot start it (the
     /// listener cannot be bound, Microsoft gives no device code). One under way is ended as
     /// `cancelled` only once nothing can refuse the new one any more: a refused call ends
     /// nothing. The attempt is started before `changing` is taken: a device code is asked of

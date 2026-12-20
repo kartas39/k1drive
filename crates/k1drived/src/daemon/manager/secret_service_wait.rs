@@ -1,4 +1,4 @@
-//! The daemon before the wallet (`docs/design/accounts.md` §9.1): at a start, the Secret
+//! The daemon before the wallet: at a start, the Secret
 //! Service `config.toml` names may not be on the session bus yet, as KWallet before the
 //! person opens it, or have no default collection yet, as KWallet before a wallet is made.
 //!

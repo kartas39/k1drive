@@ -1,6 +1,6 @@
-//! The secrets: each account's refresh token, and the manual proxy's password
-//! (`docs/design/accounts.md` §4.4, §12). They are kept in the store `config.toml`'s
-//! `secret_store` names (§9, [`SecretStoreSetting::open`]): the Secret Service
+//! The secrets: each account's refresh token, and the manual proxy's password.
+//! They are kept in the store `config.toml`'s
+//! `secret_store` names ([`SecretStoreSetting::open`]): the Secret Service
 //! ([`SecretServiceStore`]), or files ([`SecretFileStore`]); a value this version does not
 //! know opens neither ([`NoStore`]). The tests' store, in memory, is
 //! `crate::account::testing::SecretMemoryStore`.
@@ -28,9 +28,8 @@ pub enum SecretId {
     /// An account's own: in the Secret Service, `application=k1drive,
     /// kind=account-refresh-token, account=<id>`.
     AccountToken(AccountId),
-    /// The client secret of an account's own app registration, where its service has one
-    /// (`docs/design/google-drive.md` §4): in the Secret Service, `application=k1drive,
-    /// kind=account-client-secret, account=<id>`.
+    /// The client secret of an account's own app registration, where its service has one:
+    /// in the Secret Service, `application=k1drive, kind=account-client-secret, account=<id>`.
     AccountClientSecret(AccountId),
     /// The password of the manual proxy at `address` for `user`: in the Secret Service,
     /// `application=k1drive, kind=proxy-password, proxy=<address>, user=<user>`. By both, so
@@ -60,20 +59,20 @@ pub trait SecretStore: Send + Sync {
     async fn delete_while_open(&self, slot: &SecretId) -> Result<(), SecretError>;
     /// Whether the store answers, with no unlock asked and no prompt shown: refused
     /// [`SecretError::Unavailable`] when it is not there. A switch goes to no store that does
-    /// not answer (`docs/design/accounts.md` §9). Files and a store in memory always answer.
+    /// not answer. Files and a store in memory always answer.
     async fn answers(&self) -> Result<(), SecretError> {
         Ok(())
     }
     /// Deletes every proxy password it keeps, of whatever login, with no prompt shown: only a
-    /// store that is this configuration's alone does, the files in its state directory
-    /// (`docs/design/accounts.md` §9). One that other configurations share, the Secret
+    /// store that is this configuration's alone does, the files in its state directory.
+    /// One that other configurations share, the Secret
     /// Service, refuses [`SecretError::Other`]: from it, a proxy password is deleted by name,
     /// when it is known to be this configuration's.
     async fn delete_every_proxy_password(&self) -> Result<(), SecretError> {
         Err(SecretError::Other("other configurations share this store: a proxy password is deleted from it by name only".into()))
     }
     /// What of the store is not there now, asked with nothing started, unlocked or shown: the
-    /// start asks before it reads any secret (`docs/design/accounts.md` §9.1). `None`: nothing,
+    /// start asks before it reads any secret. `None`: nothing,
     /// as files and a store in memory always.
     async fn missing(&self) -> Option<Missing> {
         None
@@ -82,8 +81,8 @@ pub trait SecretStore: Send + Sync {
     async fn wait_for(&self, _missing: Missing) {}
 }
 
-/// What of the store is not there yet, which the start waits for (`docs/design/accounts.md`
-/// §9.1). Ordered: the store itself is missing what its default collection is.
+/// What of the store is not there yet, which the start waits for. Ordered: the store itself is
+/// missing what its default collection is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Missing {
     /// Its default collection, where the sign-ins are kept: the restore of an account the store
@@ -129,7 +128,7 @@ impl SecretStoreSetting {
 
 /// The store a `secret_store` this version does not know opens: every call is refused
 /// [`SecretError::Other`], so that no secret is read, written or deleted in either store
-/// until `Accounts.SetSecretStore` names one (`docs/design/accounts.md` §9).
+/// until `Accounts.SetSecretStore` names one.
 pub struct NoStore {
     /// `secret_store`, as `config.toml` has it.
     value: String,
@@ -175,7 +174,7 @@ impl SecretStore for NoStore {
 /// The label of an account's token before its email is known.
 pub(super) const UNNAMED_LABEL: &str = "K1Drive refresh token";
 
-/// One account's refresh token (`docs/design/accounts.md` §4.4), and its app registration's
+/// One account's refresh token, and its app registration's
 /// client secret where its service has one, in the store `config.toml` names at each call:
 /// once `Accounts.SetSecretStore` changed it, the next token goes to the other store.
 pub(crate) struct AccountSecrets {
@@ -386,8 +385,8 @@ const ALIAS_ANSWER: std::time::Duration = std::time::Duration::from_secs(5);
 /// What of the Secret Service on `connection` is not there ([`SecretStore::missing`]), with
 /// nothing started: [`Missing::Store`] when its name has no owner and the bus cannot start one
 /// for it (`ListActivatableNames`, as for GNOME Keyring); [`Missing::DefaultCollection`] when
-/// the owner's alias `default` is no collection (`/`), as KWallet's before any wallet is made
-/// (`docs/design/accounts.md` §9.1). One the bus can start is asked nothing more: it makes its
+/// the owner's alias `default` is no collection (`/`), as KWallet's before any wallet is made.
+/// One the bus can start is asked nothing more: it makes its
 /// default collection when one is first needed. A bus or an owner that does not answer counts
 /// as there: the calls that follow say what is wrong.
 pub(crate) async fn secret_service_missing(connection: &zbus::Connection) -> Option<Missing> {
@@ -455,7 +454,7 @@ async fn reach_secret_service(connection: &zbus::Connection) -> Result<oo7::dbus
 
 /// Whether the default collection of the Secret Service on `connection` has an item with
 /// `attributes`, locked or not, with no unlock asked ([`SecretStore::exists`]). No default
-/// collection keeps no item: the first secret stored makes it (`docs/design/accounts.md` §9.1).
+/// collection keeps no item: the first secret stored makes it.
 async fn default_collection_has(connection: &zbus::Connection, attributes: &HashMap<&str, String>) -> Result<bool, SecretError> {
     // Service-level search (unlike `Collection::search_items`) reports locked items too, so
     // presence can be checked without unlocking the store. But it also searches every

@@ -1,9 +1,9 @@
-//! The per-account mode (`docs/design/writes.md` §2), against a fake Microsoft (wiremock) and
-//! over a private bus. Any signed-in account may be switched to read-write, whatever
-//! `write_test_drive_ids` lists: that list limits `TokenExport.ReadWrite` alone. Read-only →
-//! read-write is written only once the grant arrives; a cancelled, refused, narrower or foreign sign-in
-//! changes nothing; read-write → read-only is a subset refresh; `TokenExport`'s token stays
-//! read-only; a read-write account whose token cannot write runs read-only.
+//! The per-account mode, against a fake Microsoft (wiremock) and over a private bus. Any signed-in
+//! account may be switched to read-write, whatever `write_test_drive_ids` lists: that list limits
+//! `TokenExport.ReadWrite` alone. Read-only → read-write is written only once the grant arrives; a
+//! cancelled, refused, narrower or foreign sign-in changes nothing; read-write → read-only is a
+//! subset refresh; `TokenExport`'s token stays read-only; a read-write account whose token cannot
+//! write runs read-only.
 
 mod common;
 

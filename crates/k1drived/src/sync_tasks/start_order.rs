@@ -245,7 +245,7 @@ pub(crate) struct FolderStartInput {
     /// made now must share them with it.
     pub(crate) kept: Option<KeptFolderParts>,
     /// Cancelled at the daemon's end: the requests of the start are cut, and the start goes
-    /// on without their answers, for the stop to end what it made (`docs/design/sync.md` §9.3).
+    /// on without their answers, for the stop to end what it made.
     pub(crate) daemon_end: CancellationToken,
 }
 

@@ -1,5 +1,7 @@
 //! "Always keep on this device": pins put on and taken off. A pin is a row of the folder's
-//! tree store, kept by its mount, which downloads what a pin keeps.
+//! tree store, kept by its mount, which downloads what a pin keeps. The mark is written first and
+//! the downloads follow, so a crash in between loses nothing: the plan of the next start finds the
+//! pinned files that are not on disk.
 
 use std::path::PathBuf;
 

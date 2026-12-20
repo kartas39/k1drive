@@ -10,8 +10,7 @@
 //! cloud is full is NOT here: that is `CloudSpace`'s, and holds content alone.
 //!
 //! **Answers for:** the third source of what the bus shows of what waits — paused, signed
-//! out, held back by the cloud (`docs/design/writes.md` §6.1, §7) — and that no step
-//! towards the cloud, and no download of a
+//! out, held back by the cloud — and that no step towards the cloud, and no download of a
 //! pinned file, starts or goes on meanwhile. Steps towards the folder and of the rows are
 //! never held by it.
 //!
@@ -235,8 +234,7 @@ impl SendingHolds {
         self.change(|holds| holds.is_folder_read_only = is_read_only);
     }
 
-    /// The cloud throttled a step, naming `retry_after` or nothing (`docs/design/writes.md`
-    /// §6.2).
+    /// The cloud throttled a step, naming `retry_after` or nothing.
     pub fn throttle(&self, retry_after: Option<Duration>, now: i64) {
         self.change(|holds| holds.throttle(retry_after, now));
     }

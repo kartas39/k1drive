@@ -1,7 +1,7 @@
-//! The states of the folders shared with the account that it has shortcuts to
-//! (`docs/design/shared-folders.md` §3.2): per cloud file system, the person's access as last read
-//! and the trouble its last listing met; the account's consent to reach all files; and the folders
-//! whose access changed since the plan's task last announced them.
+//! The states of the folders shared with the account that it has shortcuts to:
+//! per cloud file system, the person's access as last read and the trouble its last listing met;
+//! the account's consent to reach all files; and the folders whose access changed since the plan's
+//! task last announced them.
 //!
 //! **State owned:** those, in memory: a start of the sync reads every access again, and each
 //! listing says its trouble again. Times are of the account's clock, which it is made with.
@@ -44,7 +44,9 @@ pub(crate) enum SharedFolderTrouble {
     /// The shared folder answered `403` or `404`: the owner stopped sharing it or deleted it,
     /// or the token of a work or school account may not reach files shared with it.
     FolderRefused,
-    /// The owner's drive does not list a folder's changes.
+    /// The owner's drive does not list a folder's changes. It is not walked by `/children`
+    /// instead: that is a request per directory each cycle, thousands on a large library, and a
+    /// second way to list for a rare drive (limitations log F314).
     ChangesNotListed,
 }
 
@@ -129,7 +131,8 @@ pub(crate) fn decide_shared_folder_hold(state: &KnownSharedFolder, consent: AllF
 
 /// Whether the items in a shared folder in `state` take changes: not in a folder shared to view
 /// only, nor in one whose changes are not listed, where a file written would meet names it
-/// cannot see. An access not known is taken as `Write`: the cloud's `403` then answers. Pure.
+/// cannot see. An access not known is taken as `Write`: the cloud's `403` then answers, and a
+/// change is kept and waits, rather than refused by what was true before the start. Pure.
 pub(crate) fn is_shared_folder_writable(state: &KnownSharedFolder) -> bool {
     state.trouble != Some(SharedFolderTrouble::ChangesNotListed) && state.access.as_ref().map(|reading| reading.access) != Some(ItemAccess::Read)
 }

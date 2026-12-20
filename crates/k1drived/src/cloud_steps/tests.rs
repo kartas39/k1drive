@@ -739,9 +739,9 @@ async fn a_step_that_names_an_item_of_another_drive_sends_nothing() {
     assert_eq!((folder.count("POST", "children"), folder.records()), (0, vec![]));
 }
 
-/// A step about an item of a drive the folder opened goes to that drive, under its own address
-/// (`docs/design/account-drives.md` §3); a move into a directory of another drive is refused, and
-/// nothing is sent: the service moves nothing across drives.
+/// A step about an item of a drive the folder opened goes to that drive, under its own address;
+/// a move into a directory of another drive is refused, and nothing is sent: the service moves
+/// nothing across drives.
 #[tokio::test]
 async fn a_step_about_a_drive_the_folder_opened_goes_to_it_and_nothing_moves_across_drives() {
     let other = k1drive_tree::DriveId::new("b!D1").expect("a drive id");
@@ -765,7 +765,7 @@ async fn a_step_about_a_drive_the_folder_opened_goes_to_it_and_nothing_moves_acr
 /// drive, and the session's answer, an item of that drive in the shortcut's target, is the
 /// commit: the file is bound in that drive, below the shortcut's row, and nothing is sent again.
 /// So too when the answer of the last part is lost: the session is kept, and the next try finds
-/// it ended and reads the file where it was sent (`docs/design/shared-folders.md` §3.3, §3.5).
+/// it ended and reads the file where it was sent.
 #[tokio::test]
 async fn a_new_file_in_a_shared_folder_goes_up_in_one_session_and_its_answer_or_its_read_is_committed() {
     for is_answer_lost in [false, true] {
@@ -802,7 +802,7 @@ async fn a_new_file_in_a_shared_folder_goes_up_in_one_session_and_its_answer_or_
 }
 
 /// A `NoSpace` of a drive shared with the account is the owner's drive full: the account's quota
-/// is not read, and its cloud is not full (`docs/design/shared-folders.md` §3.5).
+/// is not read, and its cloud is not full.
 #[tokio::test]
 async fn a_full_drive_of_a_folder_shared_with_the_account_is_the_owners_and_not_the_accounts() {
     let other = k1drive_tree::DriveId::new("b!D1").expect("a drive id");

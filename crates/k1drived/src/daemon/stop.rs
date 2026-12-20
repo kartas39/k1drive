@@ -3,10 +3,9 @@
 //! way — and nothing new is sent. What the store is writing finishes, and each folder is
 //! closed: its mount taken off, its write bits removed. Then the process exits. What was
 //! cut is the crash's to recover: an upload goes on from where the service says its
-//! session stands (`docs/design/writes.md` §4.3), and a request on record whose answer was
-//! lost is read at the next start (`docs/design/sync.md` §7.4). Nothing here waits for the
-//! network, and nothing is bounded: systemd's `TimeoutStopSec` kills a stop that hangs. A
-//! second signal ends the wait at once, and the mounts still over a folder are taken off
+//! session stands, and a request on record whose answer was lost is read at the next start. Nothing
+//! here waits for the network, and nothing is bounded: systemd's `TimeoutStopSec` kills a stop that
+//! hangs. A second signal ends the wait at once, and the mounts still over a folder are taken off
 //! before the exit.
 //!
 //! The daemon stops the same way, and exits with a failure, when one of the

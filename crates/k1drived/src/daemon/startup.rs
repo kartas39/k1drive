@@ -35,7 +35,7 @@ fn lock_config(config_file: &Path) -> anyhow::Result<nix::fcntl::Flock<std::fs::
     })
 }
 
-/// Starts the daemon's accounts on `builder`'s bus (`docs/design/accounts.md` §3.2):
+/// Starts the daemon's accounts on `builder`'s bus:
 ///
 /// 1. `config.toml` loaded, an earlier version's made today's first — refused while another
 ///    k1drived holds the bus name, or holds `config.toml.lock`, which is taken before the
@@ -43,7 +43,7 @@ fn lock_config(config_file: &Path) -> anyhow::Result<nix::fcntl::Flock<std::fs::
 /// 2. every account brought up: its session restored, and the folder `config.toml`
 ///    records for it taken up;
 /// 3. `/io/github/kartas39/K1Drive/Accounts` and every account's object exported, and only then
-///    `io.github.kartas39.K1Drive.Daemon` claimed; then the check for a newer release started (§13);
+///    `io.github.kartas39.K1Drive.Daemon` claimed; then the check for a newer release started;
 /// 4. every folder brought up: mounted, and its sync started; beside it, this
 ///    configuration's secrets deleted from the store not in use
 ///    ([`AccountManager::clear_store_not_in_use`]), then the refresh tokens no account owns

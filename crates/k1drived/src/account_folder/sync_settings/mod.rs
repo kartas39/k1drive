@@ -36,8 +36,8 @@ pub struct SyncSettings {
     /// What background work runs now (`conditions::running`): the one place every reader
     /// of the pause asks, with the account's settings. A start hands it to the sync.
     running: Arc<Running>,
-    /// The account's ignore list (`docs/design/writes.md` §3): the folder's mount reads it,
-    /// `SetIgnorePatterns` changes it. A start hands it to the sync.
+    /// The account's ignore list: the folder's mount reads it, `SetIgnorePatterns` changes it. A
+    /// start hands it to the sync.
     ignore: SharedIgnore,
     /// The pause as it is shown, and the timer that ends a timed one.
     pause_clock: PauseClock,
@@ -93,8 +93,7 @@ impl SyncSettings {
     }
 
     /// Publishes the settings as they are taken now (`Folder.Thumbnails`, `FreeSpaceReserve`,
-    /// `IgnorePatterns`; `docs/design/writes.md` §3 for the ignore list): every change of them
-    /// is shown by this.
+    /// `IgnorePatterns`): every change of them is shown by this.
     fn publish_settings(&self) {
         // Read under the state's own lock: of two changes at once, the one published last
         // read last, so what is published is what is taken.

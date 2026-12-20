@@ -1,11 +1,12 @@
-//! The accounts of one daemon (`docs/design/accounts.md` §3, §8): the manager at `/io/github/kartas39/K1Drive/Accounts` —
+//! The accounts of one daemon: the manager at `/io/github/kartas39/K1Drive/Accounts` —
 //! `io.github.kartas39.K1Drive.Accounts`, `io.github.kartas39.K1Drive.Files` and the `ObjectManager` — and, for each
 //! account, its `Account`, its folder's interfaces (`Folder`, `Transfers`, `UploadQueue`,
 //! `Conflicts`, `LocalScan`, `ActivityLog`) and `TokenExport` at `/io/github/kartas39/K1Drive/Accounts/<id>`.
 //!
-//! [`startup::start`] is the daemon's startup, in the order of §3.2: `config.toml` loaded, keys
-//! of an older layout moved, every account brought up, every object exported, and only then the
-//! bus name claimed.
+//! [`startup::start`] is the daemon's startup, and says its order.
+//!
+//! Each account has its own mount, store, transfer pool, listing and plan's task, so a fault in
+//! one account takes down only its own folder.
 
 pub mod allocator;
 pub mod build_version;

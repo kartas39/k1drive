@@ -48,7 +48,7 @@ fn one_account(dir: &std::path::Path) -> (Arc<ConfigStore>, Arc<SecretMemoryStor
     (config, service, files, secrets)
 }
 
-/// `docs/design/accounts.md` §4.4: the token is in the store `config.toml` names at each call,
+/// The token is in the store `config.toml` names at each call,
 /// the Secret Service until it says files; labelled with the email once it is known.
 #[tokio::test]
 async fn the_token_is_in_the_store_the_configuration_names() {
@@ -71,7 +71,7 @@ async fn the_token_is_in_the_store_the_configuration_names() {
     assert_eq!((files.current(&own), service.current(&own).as_deref()), (None, Some("RT-1")), "only the store named");
 }
 
-/// `docs/design/accounts.md` §9.1: a Secret Service whose name nobody owns, and that the bus
+/// A Secret Service whose name nobody owns, and that the bus
 /// cannot start, is missing; the wait for it ends when a program takes the name, and not before.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_secret_service_is_waited_for_until_its_name_has_an_owner() {
@@ -93,7 +93,7 @@ async fn the_secret_service_is_waited_for_until_its_name_has_an_owner() {
     drop(wallet);
 }
 
-/// `docs/design/accounts.md` §9.1: a Secret Service whose name has an owner, while its alias
+/// A Secret Service whose name has an owner, while its alias
 /// `default` is no collection (`/`), misses only that collection: a wait for the store ends at
 /// once, and `exists` finds no secret, as in a collection that keeps none. The wait for the
 /// collection ends once a collection made is the default one.
@@ -121,7 +121,7 @@ async fn a_secret_service_with_no_default_collection_is_waited_for_until_it_has_
     assert!(!default_collection_has(&daemon, &token).await.unwrap(), "no item");
 }
 
-/// `docs/design/accounts.md` §9.1: a Secret Service the bus can start, as GNOME Keyring, misses
+/// A Secret Service the bus can start, as GNOME Keyring, misses
 /// nothing though nobody owns its name, and asking so starts nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_secret_service_the_bus_can_start_is_there_and_the_check_starts_nothing() {
@@ -138,7 +138,7 @@ async fn a_secret_service_the_bus_can_start_is_there_and_the_check_starts_nothin
     assert!(!started.exists(), "nothing started");
 }
 
-/// `docs/design/accounts.md` §9: whatever is asked of the Secret Service, the first call it gets is
+/// Whatever is asked of the Secret Service, the first call it gets is
 /// the read of its `Collections`, with no other until that is answered, all on the store's one
 /// connection; every session it is asked for is plain, and none is left open.
 /// This service asks before it unlocks, so the prompt is gone through on that connection too.
@@ -182,7 +182,7 @@ async fn a_locked_wallet_with_a_token(slot: &SecretId) -> (k1drive_dbus::testing
     (bus, wallet, store)
 }
 
-/// `docs/design/accounts.md` §9: a wallet that reads as locked, and is open by KWallet's own
+/// A wallet that reads as locked, and is open by KWallet's own
 /// word, is unlocked by its prompt and the secret deleted, whichever program KWallet is.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wallet_that_kwallet_says_is_open_is_unlocked_for_a_delete_that_asks_nothing() {
@@ -200,7 +200,7 @@ async fn a_wallet_that_kwallet_says_is_open_is_unlocked_for_a_delete_that_asks_n
     }
 }
 
-/// `docs/design/accounts.md` §9: with any other word of KWallet's the delete is refused, the
+/// With any other word of KWallet's the delete is refused, the
 /// secret stays, and no prompt is so much as asked for.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_locked_wallet_that_kwallet_does_not_say_is_open_is_left_alone() {
@@ -225,7 +225,7 @@ async fn a_locked_wallet_that_kwallet_does_not_say_is_open_is_left_alone() {
     }
 }
 
-/// `docs/design/accounts.md` §9: whoever KWallet asks whether to allow the access to the open
+/// Whoever KWallet asks whether to allow the access to the open
 /// wallet, and says no, keeps the secret.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_open_wallet_that_refuses_the_access_keeps_the_secret() {
