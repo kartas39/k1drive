@@ -287,7 +287,7 @@ impl FolderFact {
     fn tell(self, given: &mut SyncPlanInput) {
         match self {
             FolderFact::ListingUnderWay => {
-                given.listings_under_way.insert(ListingRoot::Drive);
+                given.listings_under_way.insert(CloudFileSystemId::OWN);
             }
             FolderFact::CloudFull => given.is_cloud_full = true,
         }

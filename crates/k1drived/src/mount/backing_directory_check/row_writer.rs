@@ -57,6 +57,12 @@ impl<'a, 'store> RowWriter<'a, 'store> {
         self.item_store.bind_item(item, &reference).map_err(to_refused)
     }
 
+    /// `directory`, which was made and bound for an entry marked with the shared folder `folder`,
+    /// shows that folder.
+    pub(super) fn show_shared_folder(&mut self, directory: LocalItemId, folder: &CloudItemReference) -> Result<(), UnresolvedReason> {
+        self.item_store.show_shared_folder_by_mark(directory, folder).map_err(to_refused)
+    }
+
     /// What a finding of a file's content writes to the row of `item`, whose content on
     /// disk is `file`. `was_open_for_writing` and `was_on_disk` are what the row said when
     /// it was read. A row a writer held open is never found unchanged

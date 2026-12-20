@@ -2,7 +2,7 @@
 //! store whose drive, `d1`, and root, `R`, a full listing told of.
 
 use crate::model::{ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, DriveId, ItemTag, Placement};
-use crate::{ListingRoot, TreeStore};
+use crate::{CloudFileSystemId, TreeStore};
 
 /// The item `item_id` of the tests' drive.
 pub(crate) fn reference(item_id: &str) -> CloudItemReference {
@@ -97,7 +97,7 @@ pub(crate) fn listed_shortcut(id: &str, parent: &str, name: &str, target: &str) 
 pub(crate) fn store_with_listed_root() -> TreeStore {
     let mut store = TreeStore::in_memory().unwrap();
     store.set_drive_id("d1").unwrap();
-    let listing = store.item_store().begin_full_listing(ListingRoot::Drive).unwrap();
+    let listing = store.item_store().begin_full_listing(CloudFileSystemId::OWN).unwrap();
     let outcome = store.item_store().write_listed_changes(listing.id, &[listed_root()], listing.began_at_count, &ChangePageEnd::UpToDate("link-0".into())).unwrap();
     assert!(outcome.is_cursor_written());
     store
@@ -105,7 +105,7 @@ pub(crate) fn store_with_listed_root() -> TreeStore {
 
 /// A listing of changes that begins now, says `changes` in one page and ends.
 pub(crate) fn write_listing_of_changes(store: &mut TreeStore, changes: &[CloudChange]) {
-    let listing = store.item_store().begin_delta_listing(ListingRoot::Drive).unwrap();
+    let listing = store.item_store().begin_delta_listing(CloudFileSystemId::OWN).unwrap();
     let outcome = store.item_store().write_listed_changes(listing.id, changes, listing.began_at_count, &ChangePageEnd::UpToDate("link".into())).unwrap();
     assert!(outcome.is_cursor_written(), "the listing left something to read again: {outcome:?}");
     assert!(outcome.changes.iter().all(|change| *change == crate::ListedChangeOutcome::Written), "the listing was not written whole: {outcome:?}");

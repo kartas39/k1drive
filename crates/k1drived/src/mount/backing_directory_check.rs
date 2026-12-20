@@ -23,18 +23,19 @@
 //!   decision of [`disk_finding`], which has no disk and no store in it, and written
 //!   through [`row_writer`], which writes through [`ItemStore`].
 //!
-//! The marks on disk are read for three things and no more: the whole-copy state and the
+//! The marks on disk are read for four things and no more: the whole-copy state and the
 //! content tag of the entry at a row's own place (a clean copy or a changed one; a copy that
 //! landed before its row, also where a record says a download was to land there); the id
 //! on an entry no row has, when no row at all has that id and no other entry carries it
-//! (a store that was rebuilt); and the mark on an entry that becomes a new item, which is
-//! taken off. Nothing is matched by a mark across places: of the entries that carry an id
+//! (a store that was rebuilt); the shared folder on such a directory, which is shown at it again
+//! (`docs/design/shared-folders.md` §3.3); and the mark on an entry that becomes a new item, which
+//! is taken off. Nothing is matched by a mark across places: of the entries that carry an id
 //! only their number is kept, and an id that several carry — a second name of a file, a
 //! copy made with its marks — binds none of them. What the check writes of marks is
 //! [`mark_change`]'s decision: the id of its item on the own entry of an item the cloud
-//! has, and a mark taken off a new item. Of a file that has several names no mark is
-//! written or taken off, and its content tag mark is not asked: the marks are the file's, and
-//! another name of it may be another item's.
+//! has, and a mark taken off a new item; and on a shortcut's directory the folder it shows. Of a
+//! file that has several names no mark is written or taken off, and its content tag mark is not
+//! asked: the marks are the file's, and another name of it may be another item's.
 //!
 //! A part of the backing directory that cannot be read is left as it is: no row in it or
 //! below it is changed, and they are held ([`DiskFindings::list_held_items`]) and said.
@@ -169,10 +170,11 @@ impl<'a> BackingDirectoryCheck<'a> {
     /// of them may be what a record puts back.
     pub(in crate::mount) fn run(&self, item_store: &mut ItemStore<'_>) -> Result<DiskFindings, TreeError> {
         let standing_place_changes = StandingPlaceChanges::settle(self.backing_directory, self.upload_rules, item_store)?;
+        let file_systems = item_store.reader().read_cloud_file_systems()?;
         let rows = ItemRows::new(item_store.list_items()?);
         let contents = BackingDirectoryContents::read(self.backing_directory);
         let writer = RowWriter::new(item_store, self.upload_rules);
-        Ok(PlaceWalk::new(self.backing_directory, self.drive_id, &rows, &contents, &standing_place_changes, writer).walk())
+        Ok(PlaceWalk::new(self.backing_directory, self.drive_id, &file_systems, &rows, &contents, &standing_place_changes, writer).walk())
     }
 }
 

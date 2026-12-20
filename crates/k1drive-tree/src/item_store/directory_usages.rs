@@ -2,8 +2,7 @@
 //! page is made of, counted in one pass over the rows.
 //!
 //! **State owned:** [`DirectoryUsages`], a directory's local item id to the bytes and files
-//! below it, and the directories of the folders shared with the account
-//! (`find_directories_in_shared_folders`), for one state of the store and one block size. The
+//! below it, and the directories of the folders shared with the account, for one state of the store and one block size. The
 //! connection that reads the space keeps the last one
 //! ([`TreeStore::read_space_breakdown`](crate::TreeStore)); nothing of it is written to the
 //! store.
@@ -22,6 +21,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::space_breakdown::{read_file_usage, SpaceUsage, COUNTED_COLUMNS};
 use super::ItemReader;
+use crate::cloud_file_system::CloudFileSystemId;
 use crate::model::{ItemKind, LocalItemId};
 use crate::{TreeError, MAX_CHAIN};
 
@@ -85,27 +85,21 @@ fn sum_up(own: &HashMap<LocalItemId, SpaceUsage>, parents: &HashMap<LocalItemId,
     below
 }
 
-/// The directories of the folders shared with the account: each shortcut of `shortcuts`, and
-/// what is below one, by the directory each is in (`parents`). Pure.
-fn find_directories_in_shared_folders(shortcuts: &HashSet<LocalItemId>, parents: &HashMap<LocalItemId, LocalItemId>) -> HashSet<LocalItemId> {
-    if shortcuts.is_empty() {
-        return HashSet::new();
-    }
-    let is_in_shared_folder = |directory: &LocalItemId| std::iter::successors(Some(directory), |at| parents.get(at)).take(MAX_CHAIN).any(|at| shortcuts.contains(at));
-    parents.keys().filter(|directory| is_in_shared_folder(directory)).copied().collect()
-}
-
 impl ItemReader<'_> {
     /// The usages of every directory in the state `data_version`, which is this read
     /// transaction's, with files on disk counted in blocks of `block_size`: one pass over the
-    /// rows, then [`find_directories_in_shared_folders`] and [`sum_up`].
+    /// rows, then [`sum_up`]. A directory is of a folder shared with the account by the cloud file
+    /// system inside it.
     pub(super) fn read_directory_usages(&self, data_version: i64, block_size: u64) -> Result<DirectoryUsages, TreeError> {
         let mut own: HashMap<LocalItemId, SpaceUsage> = HashMap::new();
         let mut parents: HashMap<LocalItemId, LocalItemId> = HashMap::new();
-        let mut shortcuts: HashSet<LocalItemId> = HashSet::new();
+        let mut in_shared_folders: HashSet<LocalItemId> = HashSet::new();
         // Through an index each row would be looked for by its key: the table is read as it lies.
-        let mut statement = self.conn().prepare_cached(&format!("SELECT local_item_id, local_parent_id, kind, target_item_id IS NOT NULL, {COUNTED_COLUMNS} FROM items NOT INDEXED WHERE local_parent_id IS NOT NULL"))?;
-        let mut rows = statement.query([])?;
+        let mut statement = self.conn().prepare_cached(&format!(
+            "SELECT local_item_id, local_parent_id, kind, cloud_file_system_id != ?1 OR local_item_id IN (SELECT shown_at_id FROM cloud_file_systems WHERE cloud_file_systems.cloud_file_system_id != ?1), {COUNTED_COLUMNS}
+             FROM items NOT INDEXED WHERE local_parent_id IS NOT NULL"
+        ))?;
+        let mut rows = statement.query([CloudFileSystemId::OWN.as_i64()])?;
         while let Some(row) = rows.next()? {
             let parent = LocalItemId::new(row.get(1)?);
             match ItemKind::decode(&row.get::<_, String>(2)?) {
@@ -114,12 +108,11 @@ impl ItemReader<'_> {
                     let directory = LocalItemId::new(row.get(0)?);
                     parents.insert(directory, parent);
                     if row.get(3)? {
-                        shortcuts.insert(directory);
+                        in_shared_folders.insert(directory);
                     }
                 }
             }
         }
-        let in_shared_folders = find_directories_in_shared_folders(&shortcuts, &parents);
         for directory in &in_shared_folders {
             if let Some(usage) = own.get_mut(directory) {
                 *usage = usage.clear_cloud_figures();

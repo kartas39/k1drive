@@ -71,7 +71,7 @@ impl TaskFixture {
         let task = SyncPlanTask::new(SyncPlanTaskParts {
             store: fixture.store.clone(),
             sync_plan_wake: Arc::clone(&fixture.sync_plan_wake),
-            shortcut_states: Arc::clone(&fixture.shortcut_states),
+            shared_folder_states: Arc::clone(&fixture.shared_folder_states),
             step_runners: fixture.step_runners_stand_in(),
             session_cancellations: SessionCancellations::new(graph.clone(), LostAnswers::new(graph, Arc::clone(&fixture.tree_lock)), Arc::clone(&fixture.running_steps)),
             running_steps: Arc::clone(&fixture.running_steps),

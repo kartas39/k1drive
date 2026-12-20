@@ -55,8 +55,8 @@ impl PlanFaults {
         self.full_listings_asked.insert(item);
     }
 
-    /// A listing ended; `is_full_listing_requested` is whether the store still keeps a
-    /// request of a full listing (`ItemReader::is_full_listing_requested`). One it keeps has
+    /// A listing ended; `is_full_listing_requested` is whether the store still keeps a request of a
+    /// full listing, of any cloud file system (`ItemReader::list_full_listings_requested`). One it keeps has
     /// not begun: the listing that ended is not the one asked for, and nothing is forgotten.
     /// Else the items asked for are: a plan that still answers their fault asks again.
     pub(crate) fn note_listing_ended(&mut self, is_full_listing_requested: bool) {

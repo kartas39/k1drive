@@ -16,6 +16,10 @@ pub const XATTR_ROOT: &str = "user.k1drive.root";
 /// On a OneDrive folder's root directory: the drive id of the account it shows. A folder
 /// forgotten by one account is refused to another that is not the same drive.
 pub const XATTR_DRIVE: &str = "user.k1drive.drive";
+/// On a shortcut's directory in the backing directory: the folder shared with the account that it
+/// shows, as `<drive id>/<folder id>`. The check at start writes it, and reads it in a store that was
+/// lost (`docs/design/shared-folders.md` §3.3).
+pub const XATTR_CLOUD_FILE_SYSTEM: &str = "user.k1drive.cloud-file-system";
 pub const XATTR_CONTENT_TAG: &str = "user.k1drive.ctag";
 pub const XATTR_PROGRESS: &str = "user.k1drive.progress";
 /// "Always keep on this device": `"1"` on every item a pin holds for, its own or a

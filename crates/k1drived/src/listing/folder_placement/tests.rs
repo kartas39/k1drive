@@ -67,7 +67,7 @@ mod listed_into_items {
 
     use k1drive_cloud::{ChangeCursor, ChangeFeedFrom, ChangePageEnd, CloudDrive};
     use k1drive_onedrive::OneDrive;
-    use k1drive_tree::{CloudChange, CloudItemKind, CloudItemState, ContentVersion, FolderVisibility, ItemKind, ListedChangeOutcome, ListingRoot, ListingUnderWay, Placement, TreeStore};
+    use k1drive_tree::{CloudChange, CloudItemKind, CloudItemState, ContentVersion, FolderVisibility, ItemKind, ListedChangeOutcome, CloudFileSystemId, ListingUnderWay, Placement, TreeStore};
 
     use super::{place_in_folder, reference};
     use crate::fake_onedrive::{FakeGraph, FakeItem, ROOT};
@@ -164,10 +164,10 @@ mod listed_into_items {
             let mut store = TreeStore::in_memory().unwrap();
             store.set_drive_id("D").unwrap();
 
-            let full = store.item_store().begin_full_listing(ListingRoot::Drive).unwrap();
+            let full = store.item_store().begin_full_listing(CloudFileSystemId::OWN).unwrap();
             let cursor = list(&graph, &mut store, &full, ChangeFeedFrom::Beginning).await;
-            assert_eq!(store.change_cursor(ListingRoot::Drive).unwrap(), Some(cursor.clone()));
-            assert_eq!(store.item_store().find_listing_under_way(ListingRoot::Drive).unwrap(), None);
+            assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), Some(cursor.clone()));
+            assert_eq!(store.item_store().find_listing_under_way(CloudFileSystemId::OWN).unwrap(), None);
             let root = store.item_store().find_bound_item(&reference(ROOT)).unwrap().unwrap();
             assert_eq!(root.local_item_id, k1drive_tree::LocalItemId::ROOT);
             assert_rows_say_what_the_fake_has(&graph, &mut store, &["DOCS", "OLD", "A", "B", "C"]);
@@ -179,7 +179,7 @@ mod listed_into_items {
                 cloud.add(folder("NEW", ROOT, "New"));
                 cloud.add_file("N", "NEW", "n.txt", b"new");
             });
-            let changes = store.item_store().begin_delta_listing(ListingRoot::Drive).unwrap();
+            let changes = store.item_store().begin_delta_listing(CloudFileSystemId::OWN).unwrap();
             let next_cursor = list(&graph, &mut store, &changes, ChangeFeedFrom::Cursor(cursor.clone())).await;
             assert_ne!(next_cursor, cursor);
             assert_rows_say_what_the_fake_has(&graph, &mut store, &["DOCS", "A", "B", "NEW", "N"]);

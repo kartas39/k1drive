@@ -287,6 +287,14 @@ fn a_directory_of_a_shared_folder_that_holds_what_cannot_be_shown_says_it_is_the
     assert_eq!(list_obstacles(&activity), [RemovalObstacle::ItemsNotShown, RemovalObstacle::OwnersItemsNotShown]);
 }
 
+/// The account has the shortcut `shortcut` to the directory the cloud has at `path` in a shared
+/// folder: that is shown at the shortcut, and the next listing says so of its place in the folder.
+fn show_at_shortcut(fixture: &ItemFixture, path: &str, shortcut: LocalItemId) {
+    let folder = ItemFixture::cloud_reference_of(path);
+    fixture.show_shared_folder(shortcut, folder.drive_id.as_str(), folder.item_id.as_str());
+    assert!(fixture.list_cloud_directory(path).is_shown_at_shortcut());
+}
+
 /// In a shared folder, a directory that holds a folder the account has a shortcut to: the folder
 /// shows that one at its shortcut and nothing in the directory, and removing the directory would
 /// take it from its owner. The user is told which shortcut, also where an item that cannot be shown
@@ -300,12 +308,9 @@ fn a_directory_that_holds_a_folder_shown_at_its_own_shortcut_is_not_removed() {
         fixture.show_cloud_directory(directory);
     }
     fixture.list_cloud_file_not_placed("shared/docs/a", b"of no kind", k1drive_tree::SkipReason::Unsupported);
-    let [inner, shortcut] = ["shared/docs/b", "Inner"].map(|path| fixture.find_item_at(path).unwrap().local_item_id);
+    let shortcut = fixture.find_item_at("Inner").unwrap().local_item_id;
     assert_eq!(operations.remove("shared/docs/b", ItemKind::Directory), Ok(()));
-    fixture.write_rows(move |store| {
-        store.bench_sql(&format!("UPDATE items SET placement = 'skipped:shown-at-shortcut' WHERE local_item_id = {inner}"))?;
-        store.bench_sql(&format!("UPDATE items SET (target_drive_id, target_item_id) = (SELECT cloud_drive_id, cloud_item_id FROM items WHERE local_item_id = {inner}) WHERE local_item_id = {shortcut}"))
-    });
+    show_at_shortcut(fixture, "shared/docs/b", shortcut);
     assert_eq!(operations.remove("shared/docs", ItemKind::Directory), Err(Errno::ENOTEMPTY));
     assert_eq!(list_told(&activity), [fixture.folder().join("shared/docs").display().to_string()]);
     assert_eq!(list_obstacles(&activity), [RemovalObstacle::ShownAtShortcut { shortcut: fixture.folder().join("Inner").display().to_string() }]);
@@ -322,13 +327,9 @@ fn a_directory_whose_shortcut_is_not_shown_says_it_holds_the_owners_items() {
     for directory in ["shared/docs", "shared/docs/b"] {
         fixture.show_cloud_directory(directory);
     }
-    let inner = fixture.find_item_at("shared/docs/b").unwrap().local_item_id;
     let shortcut = fixture.list_cloud_directory("Inner").local_item_id;
     assert_eq!(operations.remove("shared/docs/b", ItemKind::Directory), Ok(()));
-    fixture.write_rows(move |store| {
-        store.bench_sql(&format!("UPDATE items SET placement = 'skipped:shown-at-shortcut' WHERE local_item_id = {inner}"))?;
-        store.bench_sql(&format!("UPDATE items SET (target_drive_id, target_item_id) = (SELECT cloud_drive_id, cloud_item_id FROM items WHERE local_item_id = {inner}) WHERE local_item_id = {shortcut}"))
-    });
+    show_at_shortcut(fixture, "shared/docs/b", shortcut);
     assert_eq!(operations.remove("shared/docs", ItemKind::Directory), Err(Errno::ENOTEMPTY));
     assert_eq!(list_obstacles(&activity), [RemovalObstacle::OwnersItemsNotShown]);
 }

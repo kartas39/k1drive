@@ -72,7 +72,7 @@ pub(crate) fn blank(number: i64, kind: ItemKind) -> Item {
         is_executable: false,
         duplicate_number: None,
         cloud_web_link_extension: None,
-        shortcut_target: None,
+        cloud_file_system: crate::CloudFileSystemId::OWN,
     }
 }
 
@@ -200,8 +200,8 @@ pub(crate) fn input(items: Vec<Item>) -> SyncPlanInput {
         pinned_items: BTreeSet::new(),
         destinations_of_running_steps: BTreeSet::new(),
         listings_under_way: BTreeSet::new(),
-        own_drive: DriveId::new("d1"),
-        owner_drives_under_listing: HashSet::new(),
+        cloud_file_systems: CloudFileSystems::new(vec![CloudFileSystem { id: CloudFileSystemId::OWN, folder: reference("root"), shown_at: ROOT, inside: None }]),
+        full_listings_to_end: BTreeSet::new(),
         is_cloud_full: false,
         computer_name: "pc".to_owned(),
         places_taken_in_cloud: BTreeMap::new(),
@@ -215,7 +215,7 @@ pub(crate) fn input(items: Vec<Item>) -> SyncPlanInput {
         cloud_item_count_below,
         shown_item_count_in,
         name_rule: crate::folded_name::ONEDRIVES,
-        shortcut_holds: BTreeMap::new(),
+        shared_folder_holds: BTreeMap::new(),
         confirmed_removals: BTreeSet::new(),
     }
 }

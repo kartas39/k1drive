@@ -43,7 +43,7 @@ fn agreed_file() -> Item {
         is_executable: false,
         duplicate_number: None,
         cloud_web_link_extension: None,
-        shortcut_target: None,
+        cloud_file_system: k1drive_tree::CloudFileSystemId::OWN,
     }
 }
 
@@ -783,7 +783,7 @@ fn the_queues_status_is_published_from_the_rows_the_answers_and_the_running_uplo
 /// that can't upload: `named.txt`, refused for good.
 struct SharedQueueFixture {
     fixture: ItemFixture,
-    shared: LocalItemId,
+    shared: k1drive_tree::CloudFileSystemId,
     named: LocalItemId,
     state: SyncStateHandle,
 }
@@ -792,8 +792,7 @@ impl SharedQueueFixture {
     fn new() -> Self {
         let fixture = ItemFixture::new();
         fixture.sending_holds.set_listing_ended();
-        let shared = fixture.show_cloud_directory("trips").local_item_id;
-        fixture.write_rows(move |store| store.bench_sql(&format!("UPDATE items SET target_drive_id = 'd2', target_item_id = 'T' WHERE local_item_id = {shared}")));
+        let shared = fixture.show_shared_folder(fixture.show_cloud_directory("trips").local_item_id, "d2", "T");
         let named = fixture.make_own_file("named.txt", b"12");
         let id = named.local_item_id;
         fixture.write_rows(move |store| {
@@ -806,14 +805,10 @@ impl SharedQueueFixture {
 
     /// The owner's items at `paths`, shown: a directory at one that ends in `/`, else a file.
     fn show<const COUNT: usize>(&self, paths: [&str; COUNT]) -> [LocalItemId; COUNT] {
-        let items = paths.map(|path| match path.strip_suffix('/') {
+        paths.map(|path| match path.strip_suffix('/') {
             Some(directory) => self.fixture.show_cloud_directory(directory).local_item_id,
             None => self.fixture.show_cloud_file(path, path.as_bytes()).local_item_id,
-        });
-        for item in items {
-            self.fixture.write_rows(move |store| store.bench_sql(&format!("UPDATE items SET cloud_drive_id = 'd2' WHERE local_item_id = {item}")));
-        }
-        items
+        })
     }
 
     fn remove(&self, item: LocalItemId) {

@@ -41,8 +41,9 @@ use std::path::PathBuf;
 
 use fuser::Errno;
 use k1drive_dbus::RemovalObstacle;
-use k1drive_tree::{ContentPresence, Item, ItemKind, ItemReader, ItemsNeverShown, ListingRoot, LocalItemId, LocalVersionChange, PlaceChangeRecord, PlaceChangeRowWrite, TreeError};
+use k1drive_tree::{CloudFileSystemId, ContentPresence, Item, ItemKind, ItemReader, ItemsNeverShown, LocalItemId, LocalVersionChange, PlaceChangeRecord, PlaceChangeRowWrite, TreeError};
 
+use super::super::shared_folder_writability::find_file_system_of;
 use super::{decide_place_errno, ItemWriteOperations};
 use crate::folder::disk::make_aside_entry_name;
 
@@ -115,9 +116,9 @@ fn read_removal_obstacle(reader: &ItemReader<'_>, folder: &std::path::Path, dire
             return Ok(RemovalObstacle::ShownAtShortcut { shortcut: folder.join(path).display().to_string() });
         }
     }
-    Ok(match reader.find_listing_root(directory)? {
-        ListingRoot::Drive => RemovalObstacle::ItemsNotShown,
-        ListingRoot::Shortcut(_) => RemovalObstacle::OwnersItemsNotShown,
+    Ok(match find_file_system_of(reader, directory)? {
+        CloudFileSystemId::OWN => RemovalObstacle::ItemsNotShown,
+        _ => RemovalObstacle::OwnersItemsNotShown,
     })
 }
 

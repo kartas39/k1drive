@@ -111,7 +111,7 @@ use crate::config::Mode;
 use crate::sync_parts::published_plan::PublishedPlan;
 use crate::folder::root::SyncRoot;
 use crate::sync_parts::running_steps::RunningSteps;
-use crate::sync_parts::shortcut_states::ShortcutStates;
+use crate::sync_parts::shared_folder_states::SharedFolderStates;
 use crate::sync_parts::sync_plan_wake::SyncPlanWake;
 use crate::folder_steps::FolderSteps;
 use crate::mount::{FolderStepParts, ItemMount, StartCheckFindings, TakeDownReport};
@@ -142,7 +142,7 @@ pub(crate) struct KeptFolderParts {
     pub(crate) mount: Arc<ItemMount>,
     pub(crate) sync_plan_wake: Arc<SyncPlanWake>,
     /// The states of the folders shared with the account: the mount reads them.
-    pub(crate) shortcut_states: Arc<ShortcutStates>,
+    pub(crate) shared_folder_states: Arc<SharedFolderStates>,
     pub(crate) running_steps: Arc<RunningSteps>,
     pub(crate) published_plan: Arc<PublishedPlan>,
     /// The folder's drive: the one the check at start was given when the mount was built
@@ -219,7 +219,7 @@ pub(crate) struct FolderStartInput {
     /// What holds all sending now.
     pub(crate) standing_holds: StandingSendingHolds,
     /// The account's consent to reach all files, as it stands now: what a folder shared with a
-    /// work or school account that refuses its listing is held by (`ShortcutStates::set_consent`).
+    /// work or school account that refuses its listing is held by (`SharedFolderStates::set_consent`).
     /// Its changes afterwards are set by the owner's watcher.
     pub(crate) all_files_consent: AllFilesConsent,
     /// Unix seconds: the account's clock.
@@ -255,7 +255,7 @@ pub(crate) struct StartedFolder {
     pub(crate) mount: Arc<ItemMount>,
     pub(crate) tasks: SyncTasks,
     pub(crate) sync_plan_wake: Arc<SyncPlanWake>,
-    pub(crate) shortcut_states: Arc<ShortcutStates>,
+    pub(crate) shared_folder_states: Arc<SharedFolderStates>,
     pub(crate) running_steps: Arc<RunningSteps>,
     pub(crate) published_plan: Arc<PublishedPlan>,
     pub(crate) cloud_space: Arc<CloudSpace>,
@@ -353,9 +353,9 @@ pub(crate) async fn start_folder_sync(input: FolderStartInput) -> Result<Started
     };
 
     // The drives of the folders shared with the account the rows have, before anything reads an item of them.
-    open_shortcut_drives(&input.drives, &store).await;
+    open_shared_folder_drives(&input.drives, &store).await;
     let sync_plan_wake = Arc::new(SyncPlanWake::new());
-    let shortcut_states = Arc::new(ShortcutStates::new(Arc::clone(&input.clock)));
+    let shared_folder_states = Arc::new(SharedFolderStates::new(Arc::clone(&input.clock)));
     let running_steps = Arc::new(RunningSteps::new());
     let published_plan = Arc::new(PublishedPlan::new());
     let setup = ItemMountSetup {
@@ -371,7 +371,7 @@ pub(crate) async fn start_folder_sync(input: FolderStartInput) -> Result<Started
         tree_lock: Arc::clone(&input.tree_lock),
         ignore: Arc::clone(&input.ignore),
         sync_plan_wake: Arc::clone(&sync_plan_wake),
-        shortcut_states: Arc::clone(&shortcut_states),
+        shared_folder_states: Arc::clone(&shared_folder_states),
         running_steps: Arc::clone(&running_steps),
         published_plan: Arc::clone(&published_plan),
         take_down_report: Arc::clone(&input.take_down_report),
@@ -413,7 +413,7 @@ pub(crate) async fn start_folder_sync(input: FolderStartInput) -> Result<Started
         return Err(refuse(refusal));
     }
 
-    let parts = KeptFolderParts { store, mount, sync_plan_wake, shortcut_states, running_steps, published_plan, drive_id };
+    let parts = KeptFolderParts { store, mount, sync_plan_wake, shared_folder_states, running_steps, published_plan, drive_id };
     match start_sync_over_parts(&input, parts).await {
         Ok(started) => Ok(started),
         Err((refusal, parts)) => {
@@ -503,20 +503,20 @@ async fn start_sync_over_parts(input: &FolderStartInput, parts: KeptFolderParts)
     let cloud_space = Arc::new(CloudSpace::new(input.quota.clone()));
     // No read at all once the daemon's end came: the first plan then takes the cloud for not full.
     input.daemon_end.run_until_cancelled(read_quota_before_first_plan(input.drives.own().as_ref(), &cloud_space, &parts.store, (input.clock)())).await;
-    parts.shortcut_states.set_consent(input.all_files_consent);
+    parts.shared_folder_states.set_consent(input.all_files_consent);
     let tasks = start_sync_tasks(input, &parts, &sending_holds, &cloud_space);
-    let KeptFolderParts { store, mount, sync_plan_wake, shortcut_states, running_steps, published_plan, drive_id } = parts;
-    Ok(StartedFolder { store, mount, tasks, sync_plan_wake, shortcut_states, running_steps, published_plan, cloud_space, drive_id })
+    let KeptFolderParts { store, mount, sync_plan_wake, shared_folder_states, running_steps, published_plan, drive_id } = parts;
+    Ok(StartedFolder { store, mount, tasks, sync_plan_wake, shared_folder_states, running_steps, published_plan, cloud_space, drive_id })
 }
 
-/// Opens the drive of every shortcut's target the rows of `store` have (`CloudDrives::open`),
-/// before the mount or a step reads an item of one: a shortcut's listing opens a new one's
-/// itself. A store that cannot be read opens none, and each shortcut's listing opens its own.
-async fn open_shortcut_drives(drives: &CloudDrives, store: &Store) {
-    match store.read_items(|items| items.list_shortcuts()).await {
-        Ok(shortcuts) => {
-            for shortcut in shortcuts {
-                drives.open(&shortcut.target.drive_id);
+/// Opens the drive of every shared folder the rows of `store` have (`CloudDrives::open`), before
+/// the mount or a step reads an item of one: the listing of a new one opens its drive itself. A
+/// store that cannot be read opens none, and each shared folder's listing opens its own.
+async fn open_shared_folder_drives(drives: &CloudDrives, store: &Store) {
+    match store.read_items(|items| items.read_cloud_file_systems()).await {
+        Ok(file_systems) => {
+            for shared in file_systems.list_shared_folders() {
+                drives.open(&shared.folder.drive_id);
             }
         }
         Err(error) => tracing::warn!("the folders shared with the account could not be read: {error}"),
@@ -625,7 +625,7 @@ async fn read_quota_before_first_plan(drive: &dyn CloudDrive, space: &CloudSpace
 /// (`SendingHold::FirstListingNotEnded`).
 #[allow(clippy::too_many_arguments)]
 fn start_sync_tasks(input: &FolderStartInput, parts: &KeptFolderParts, sending_holds: &Arc<crate::sync_parts::sending_holds::SendingHolds>, cloud_space: &Arc<CloudSpace>) -> SyncTasks {
-    let KeptFolderParts { store, mount, sync_plan_wake, shortcut_states, running_steps, published_plan, drive_id } = parts;
+    let KeptFolderParts { store, mount, sync_plan_wake, shared_folder_states, running_steps, published_plan, drive_id } = parts;
     let stop = CancellationToken::new();
     let cloud = CloudAccess { drives: input.drives.clone(), pool: Arc::clone(&input.pool), drive_id: drive_id.clone(), store: store.clone(), clock: Arc::clone(&input.clock) };
     let lost_answers = LostAnswers::new(cloud.clone(), Arc::clone(&input.tree_lock));
@@ -642,7 +642,7 @@ fn start_sync_tasks(input: &FolderStartInput, parts: &KeptFolderParts, sending_h
     let thumbnail_nudge = Arc::new(tokio::sync::Notify::new());
     let listing_cycle = ListingCycle::new(ListingCycleSetup {
         drives: input.drives.clone(),
-        shortcut_states: Arc::clone(shortcut_states),
+        shared_folder_states: Arc::clone(shared_folder_states),
         store: store.clone(),
         sync_plan_wake: Arc::clone(sync_plan_wake),
         state: input.state.clone(),
@@ -676,7 +676,7 @@ fn start_sync_tasks(input: &FolderStartInput, parts: &KeptFolderParts, sending_h
     let plan = SyncPlanTask::new(SyncPlanTaskParts {
         store: store.clone(),
         sync_plan_wake: Arc::clone(sync_plan_wake),
-        shortcut_states: Arc::clone(shortcut_states),
+        shared_folder_states: Arc::clone(shared_folder_states),
         step_runners,
         session_cancellations,
         running_steps: Arc::clone(running_steps),

@@ -82,6 +82,7 @@ use super::super::item_handles::ClosingWriter;
 use super::super::mount_take_down::TakeDownCause;
 use super::super::item_handles::{CloseOutcome, Fh, WriterRank};
 use super::super::place_changes::DirectoryMarks;
+use super::super::shared_folder_writability::find_file_system_of;
 use super::{read_size_and_time, to_system_time, ItemWriteOperations};
 
 #[cfg(test)]
@@ -192,8 +193,8 @@ impl ItemWriteOperations {
     /// store's thread nor the one reading thread the plan and the bus share.
     pub(in crate::mount) fn find_file_to_fill(&self, node: LocalItemId, new_size: Option<u64>) -> Result<FileToFill, Errno> {
         self.access_mode_switch.check_read_write()?;
-        self.check_root_writable(|| {
-            self.read_connections.read(|reader| reader.find_listing_root(node)).map_err(|error| {
+        self.check_file_system_writable(|| {
+            self.read_connections.read(|reader| find_file_system_of(reader, node)).map_err(|error| {
                 tracing::warn!("the folder of a file to be written could not be read: {error}");
                 Errno::EIO
             })

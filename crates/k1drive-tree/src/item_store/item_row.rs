@@ -17,10 +17,10 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use super::item_pins::forget_pins_of_rows;
 use super::{refuse, NOT_PLACED};
+use crate::cloud_file_system::CloudFileSystemId;
 use crate::model::{ContentPresence, ContentVersion, DriveId, Item, ItemKind, ItemPlace, ItemVersion, LocalItemId, CloudItemId, CloudItemReference, Placement, PLACED};
 use crate::path_column::{path_from, path_value};
 use crate::duplicate_number::{keep_number, name_in_cloud, show_with_number};
-use crate::listing_root::{walk_to_listing_root, ListingRoot, RootStep, Shortcut};
 use crate::sync_plan::is_same_content_but_for_time;
 use crate::FoldedName;
 use crate::{meta, TreeError};
@@ -36,7 +36,7 @@ pub(super) const ITEM_COLUMNS: &str = "local_item_id, cloud_drive_id, cloud_item
      synced_parent_id, synced_name, synced_size, synced_mtime, synced_mtime_nsec, synced_hash, synced_content_tag, synced_change_count, \
      content_presence, \
      before_write_size, before_write_mtime, before_write_mtime_nsec, before_write_hash, before_write_content_tag, before_write_change_count, \
-     placement, is_name_ignored, confirmed_at_count, target_drive_id, target_item_id, is_executable, unsent_since";
+     placement, is_name_ignored, confirmed_at_count, cloud_file_system_id, is_executable, unsent_since";
 
 /// The column of [`ITEM_COLUMNS`] that is read and never written here: the schema keeps it
 /// with every write of a local version or of a synced place or content (the triggers
@@ -165,8 +165,7 @@ mod column_index {
     pub(super) const PLACEMENT: usize = column(ITEM_COLUMNS, "placement");
     pub(super) const IS_NAME_IGNORED: usize = column(ITEM_COLUMNS, "is_name_ignored");
     pub(super) const CONFIRMED_AT_COUNT: usize = column(ITEM_COLUMNS, "confirmed_at_count");
-    pub(super) const TARGET_DRIVE_ID: usize = column(ITEM_COLUMNS, "target_drive_id");
-    pub(super) const TARGET_ITEM_ID: usize = column(ITEM_COLUMNS, "target_item_id");
+    pub(super) const CLOUD_FILE_SYSTEM_ID: usize = column(ITEM_COLUMNS, "cloud_file_system_id");
     pub(super) const IS_EXECUTABLE: usize = column(ITEM_COLUMNS, "is_executable");
     pub(super) const UNSENT_SINCE: usize = column(ITEM_COLUMNS, "unsent_since");
 }
@@ -222,14 +221,11 @@ fn place_from(row: &rusqlite::Row<'_>, parent: usize, name: usize) -> rusqlite::
 
 /// An [`Item`] read from a query that selects [`ITEM_COLUMNS`].
 pub(super) fn item_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
-    let reference = |drive: usize, item: usize| -> rusqlite::Result<Option<CloudItemReference>> {
-        let (drive_id, item_id): (Option<String>, Option<String>) = (row.get(drive)?, row.get(item)?);
-        Ok(match (drive_id.and_then(DriveId::new), item_id) {
-            (Some(drive_id), Some(item_id)) => Some(CloudItemReference { drive_id, item_id: CloudItemId::new(item_id) }),
-            _ => None,
-        })
+    let (drive_id, item_id): (Option<String>, Option<String>) = (row.get(column_index::CLOUD_DRIVE_ID)?, row.get(column_index::CLOUD_ITEM_ID)?);
+    let cloud_item = match (drive_id.and_then(DriveId::new), item_id) {
+        (Some(drive_id), Some(item_id)) => Some(CloudItemReference { drive_id, item_id: CloudItemId::new(item_id) }),
+        _ => None,
     };
-    let cloud_item = reference(column_index::CLOUD_DRIVE_ID, column_index::CLOUD_ITEM_ID)?;
     let local_item_id = LocalItemId::new(row.get(column_index::LOCAL_ITEM_ID)?);
     // The folder shows what has a local place, and the root, which has none.
     let local = match place_from(row, column_index::LOCAL_PARENT_ID, column_index::LOCAL_NAME)? {
@@ -262,7 +258,7 @@ pub(super) fn item_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
         unsent_since: row.get::<_, Option<i64>>(column_index::UNSENT_SINCE)?.map(|stamp| stamp.max(0) as u64),
         duplicate_number: row.get(column_index::DUPLICATE_NUMBER)?,
         cloud_web_link_extension: row.get(column_index::CLOUD_WEB_LINK_EXTENSION)?,
-        shortcut_target: reference(column_index::TARGET_DRIVE_ID, column_index::TARGET_ITEM_ID)?,
+        cloud_file_system: CloudFileSystemId::new(row.get(column_index::CLOUD_FILE_SYSTEM_ID)?),
     })
 }
 
@@ -302,9 +298,6 @@ pub(super) struct CloudVersionFacts<'a> {
     pub(super) mime: Option<&'a str>,
     pub(super) duplicate_number: Option<u32>,
     pub(super) web_link_extension: Option<&'a str>,
-    /// The folder of another drive a shortcut points to: written by a listing alone, with
-    /// the cloud version ([`set_cloud_version`]).
-    pub(super) shortcut_target: Option<&'a CloudItemReference>,
 }
 
 /// The values of the `cloud_` columns, in their order: the place, the content, the item
@@ -328,7 +321,7 @@ fn values_of(item: &Item, rule: NameRule) -> Vec<Value> {
     values.push(item.kind.as_str().to_owned().into());
     values.extend(folded_place_values(local.and_then(|local| local.place.as_ref()), rule));
     values.extend(content_values(local.and_then(|local| local.content.as_ref())));
-    let facts = CloudVersionFacts { item_tag: item.cloud_item_tag.as_ref(), mime: item.cloud_mime.as_deref(), duplicate_number: item.duplicate_number, web_link_extension: item.cloud_web_link_extension.as_deref(), shortcut_target: None };
+    let facts = CloudVersionFacts { item_tag: item.cloud_item_tag.as_ref(), mime: item.cloud_mime.as_deref(), duplicate_number: item.duplicate_number, web_link_extension: item.cloud_web_link_extension.as_deref() };
     values.extend(cloud_values(item.cloud.as_ref(), facts, rule));
     values.extend(place_values(item.synced_place.as_ref()));
     values.extend(content_values(item.synced_content.as_ref()));
@@ -337,15 +330,8 @@ fn values_of(item: &Item, rule: NameRule) -> Vec<Value> {
     values.push(crate::model::encode_placement(item.placement).into());
     values.push(i64::from(item.is_name_ignored).into());
     values.push((item.confirmed_at_count as i64).into());
-    // A shortcut's target is of its cloud version, and goes with it.
-    let target = item.shortcut_target.as_ref().filter(|_| item.cloud.as_ref().is_some_and(|cloud| cloud.place.is_some()));
-    values.extend(target_values(target));
+    values.push(item.cloud_file_system.as_i64().into());
     values
-}
-
-/// The values of the two columns of a shortcut's target.
-fn target_values(target: Option<&CloudItemReference>) -> [Value; 2] {
-    [target.map(|target| target.drive_id.as_str().to_owned()).into(), target.map(|target| target.item_id.as_str().to_owned()).into()]
 }
 
 /// The names of [`ITEM_COLUMNS`] but the first, the key, [`UNSENT_SINCE`], which the
@@ -354,8 +340,8 @@ fn written_columns() -> impl Iterator<Item = &'static str> {
     ITEM_COLUMNS.split(',').map(str::trim).skip(1).filter(|column| *column != UNSENT_SINCE && *column != IS_EXECUTABLE)
 }
 
-/// A new row: an item of `kind` with this binding and this local version, and nothing
-/// agreed on for it yet. The id the row was given.
+/// A new row: an item of `kind` with this binding and this local version, of the cloud file
+/// system `file_system`, and nothing agreed on for it yet. The id the row was given.
 pub(super) fn insert_item(
     conn: &Connection,
     kind: ItemKind,
@@ -363,6 +349,7 @@ pub(super) fn insert_item(
     local: Option<&ItemVersion>,
     content_presence: ContentPresence,
     is_name_ignored: bool,
+    file_system: CloudFileSystemId,
 ) -> Result<LocalItemId, TreeError> {
     check_names(local, None)?;
     check_cloud_item_id(cloud_item)?;
@@ -371,9 +358,10 @@ pub(super) fn insert_item(
     values.extend(content_values(local.and_then(|local| local.content.as_ref())));
     values.push(content_presence.as_str().to_owned().into());
     values.push(i64::from(is_name_ignored).into());
+    values.push(file_system.as_i64().into());
     let content = CONTENT_COLUMNS.map(|column| format!("local_{column}")).join(", ");
     let places = (1..=values.len()).map(|n| format!("?{n}")).collect::<Vec<_>>().join(", ");
-    let sql = format!("INSERT INTO items (cloud_drive_id, cloud_item_id, kind, local_parent_id, local_name, local_folded_name, {content}, content_presence, is_name_ignored) VALUES ({places})");
+    let sql = format!("INSERT INTO items (cloud_drive_id, cloud_item_id, kind, local_parent_id, local_name, local_folded_name, {content}, content_presence, is_name_ignored, cloud_file_system_id) VALUES ({places})");
     conn.prepare_cached(&sql)?.execute(rusqlite::params_from_iter(values))?;
     let made = LocalItemId::new(conn.last_insert_rowid());
     write_is_below_ignored_directory(conn, made)?;
@@ -495,17 +483,18 @@ fn cloud_columns() -> Vec<String> {
 
 /// What the cloud has of `item` is `cloud` from now on, as the folder shows it
 /// ([`shown_cloud_version`]), with what `facts` says beside it, this kind, this placement and
-/// this target of a shortcut, and nothing else of the row is written: the kind with the version
-/// and the target, as the schema's checks hold them to one another. `seen_in_full_listing`: the
+/// the file system `file_system`, that inside the directory of the version, and nothing else of
+/// the row is written: the kind with the version,
+/// as the schema's checks hold them to one another. `seen_in_full_listing`: the
 /// id of the full listing that says so, when one does; the row keeps what it has otherwise. A
 /// name is kept as the cloud gave it and is not asked to be the name of a directory entry:
 /// whether the folder can show the item is its placement.
-pub(super) fn set_cloud_version(conn: &Connection, item: LocalItemId, kind: ItemKind, cloud: &ItemVersion, facts: CloudVersionFacts<'_>, placement: Placement, seen_in_full_listing: Option<u64>) -> Result<(), TreeError> {
+#[allow(clippy::too_many_arguments)]
+pub(super) fn set_cloud_version(conn: &Connection, item: LocalItemId, kind: ItemKind, cloud: &ItemVersion, facts: CloudVersionFacts<'_>, placement: Placement, file_system: CloudFileSystemId, seen_in_full_listing: Option<u64>) -> Result<(), TreeError> {
     let mut values = cloud_values(Some(cloud), facts, meta::name_rule(conn)?);
     let mut sets: Vec<String> = cloud_columns().iter().enumerate().map(|(n, column)| format!("{column} = ?{}", n + 1)).collect();
-    values.extend(target_values(facts.shortcut_target));
-    sets.push(format!("target_drive_id = ?{}", values.len() - 1));
-    sets.push(format!("target_item_id = ?{}", values.len()));
+    values.push(file_system.as_i64().into());
+    sets.push(format!("cloud_file_system_id = ?{}", values.len()));
     values.push(crate::model::encode_placement(placement).into());
     sets.push(format!("placement = ?{}", values.len()));
     values.push(kind.as_str().to_owned().into());
@@ -613,23 +602,13 @@ pub(super) fn list_below_in_cloud(conn: &Connection, directory: LocalItemId) -> 
     Ok(items)
 }
 
-/// Of `items`, the items the cloud has below a shortcut that is one of them: what is in a
-/// folder of another drive, which its owner keeps whatever is done to the shortcut.
-pub(super) fn list_in_shared_folders(conn: &Connection, items: &[Item]) -> Result<HashSet<LocalItemId>, TreeError> {
-    let mut below = HashSet::new();
-    for shortcut in items.iter().filter(|item| item.shortcut_target.is_some()) {
-        below.extend(list_below_in_cloud(conn, shortcut.local_item_id)?.into_iter().map(|row| row.local_item_id));
-    }
-    Ok(below)
-}
-
 /// SQL that takes the cloud version from the rows it is run for: no version, no item tag,
 /// no MIME type, and the placement of an item the cloud does not have. Nothing else of a row
 /// is written. `found_by`: how the statement finds its rows, the empty text or an
 /// `INDEXED BY`, so that a statement an index cannot serve fails and reads no table whole.
 fn clear_cloud_version_sql(found_by: &str) -> String {
     let sets = cloud_columns().iter().map(|column| format!("{column} = NULL")).collect::<Vec<_>>().join(", ");
-    format!("UPDATE items {found_by} SET {sets}, target_drive_id = NULL, target_item_id = NULL, placement = '{PLACED}'")
+    format!("UPDATE items {found_by} SET {sets}, placement = '{PLACED}'")
 }
 
 /// The item ids of the cloud a query answers, one a row.
@@ -648,29 +627,30 @@ const BELOW_IN_CLOUD: &str = "WITH RECURSIVE below(id) AS (
          SELECT child.local_item_id FROM below JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = below.id)
      SELECT id FROM below";
 
-/// SQL for "what the rows say the cloud has in the directory `?1` and below it, as far as a
-/// row stamped after the count `?2`": the walk of [`BELOW_IN_CLOUD`] that finds such a
-/// row, says so of it (`is_left`) and does not go on from it: what is below a row left to
-/// be read again is not asked of. To be followed by a `SELECT` from `below(id, is_left)`.
-const BELOW_IN_CLOUD_AS_FAR_AS_LEFT: &str = "WITH RECURSIVE below(id, is_left) AS (
-         SELECT local_item_id, confirmed_at_count > ?2 FROM items INDEXED BY items_cloud_place WHERE cloud_parent_id = ?1
+/// SQL for "what of the file system `?2` the rows say the cloud has in the directory `?1` and
+/// below it": [`BELOW_IN_CLOUD`] as far as another file system, which is there with its shortcut
+/// and not with the directory.
+const BELOW_IN_FILE_SYSTEM: &str = "WITH RECURSIVE below(id) AS (
+         SELECT local_item_id FROM items INDEXED BY items_cloud_place WHERE cloud_parent_id = ?1 AND cloud_file_system_id = ?2
          UNION
-         SELECT child.local_item_id, child.confirmed_at_count > ?2 FROM below JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = below.id WHERE NOT below.is_left)";
+         SELECT child.local_item_id FROM below JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = below.id WHERE child.cloud_file_system_id = ?2)
+     SELECT id FROM below";
+
+/// SQL for [`BELOW_IN_FILE_SYSTEM`] as far as a row stamped after the count `?3`: the walk that
+/// finds such a row says so of it (`is_left`) and does not go on from it: what is below a row
+/// left to be read again is not asked of. To be followed by a `SELECT` from `below(id, is_left)`.
+const BELOW_IN_FILE_SYSTEM_AS_FAR_AS_LEFT: &str = "WITH RECURSIVE below(id, is_left) AS (
+         SELECT local_item_id, confirmed_at_count > ?3 FROM items INDEXED BY items_cloud_place WHERE cloud_parent_id = ?1 AND cloud_file_system_id = ?2
+         UNION
+         SELECT child.local_item_id, child.confirmed_at_count > ?3 FROM below JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = below.id WHERE NOT below.is_left AND child.cloud_file_system_id = ?2)";
 
 /// The item ids of the cloud of the rows stamped after the count `left_after_count` that a
-/// walk down from `directory` meets, by what the rows say the cloud has in it and below it:
-/// the rows a removal of `directory` would have to pass. None when the removal can be
-/// written whole.
-pub(super) fn list_left_below_in_cloud(conn: &Connection, directory: LocalItemId, left_after_count: u64) -> Result<Vec<CloudItemId>, TreeError> {
-    let sql = format!("SELECT cloud_item_id FROM items WHERE local_item_id IN ({BELOW_IN_CLOUD_AS_FAR_AS_LEFT} SELECT id FROM below WHERE is_left)");
-    list_cloud_item_ids(conn, &sql, [directory.as_i64(), left_after_count as i64])
-}
-
-/// What the rows say the cloud has in `directory` is in `other` from now on, under the names it
-/// has: one statement, whatever is in it. What is below follows its directory.
-pub(super) fn move_children_in_cloud(conn: &Connection, directory: LocalItemId, other: LocalItemId) -> Result<(), TreeError> {
-    conn.prepare_cached("UPDATE items SET cloud_parent_id = ?2 WHERE cloud_parent_id = ?1")?.execute([directory.as_i64(), other.as_i64()])?;
-    Ok(())
+/// walk down from `directory` meets, by what of `file_system` the rows say the cloud has in it
+/// and below it: the rows a removal of `directory` would have to pass. None when the removal can
+/// be written whole.
+pub(super) fn list_left_below_in_cloud(conn: &Connection, directory: LocalItemId, file_system: CloudFileSystemId, left_after_count: u64) -> Result<Vec<CloudItemId>, TreeError> {
+    let sql = format!("SELECT cloud_item_id FROM items WHERE local_item_id IN ({BELOW_IN_FILE_SYSTEM_AS_FAR_AS_LEFT} SELECT id FROM below WHERE is_left)");
+    list_cloud_item_ids(conn, &sql, [directory.as_i64(), file_system.as_i64(), left_after_count as i64])
 }
 
 /// The placement of `item`, which the cloud has, is `placement` from now on; nothing else of the
@@ -678,17 +658,6 @@ pub(super) fn move_children_in_cloud(conn: &Connection, directory: LocalItemId, 
 pub(super) fn set_placement(conn: &Connection, item: LocalItemId, placement: Placement) -> Result<(), TreeError> {
     conn.prepare_cached("UPDATE items SET placement = ?2 WHERE local_item_id = ?1 AND cloud_parent_id IS NOT NULL")?.execute(params![item.as_i64(), encode_placement(placement)])?;
     Ok(())
-}
-
-/// The folders inside shared folders that were shown at a shortcut of their own
-/// ([`Item::is_shown_at_shortcut`]) and that no shortcut points to any more, by local item id.
-pub(super) fn list_left_by_shortcuts(conn: &Connection) -> Result<Vec<LocalItemId>, TreeError> {
-    let sql = format!(
-        "SELECT local_item_id FROM items INDEXED BY items_not_placed WHERE {NOT_PLACED} AND placement = ?1
-            AND NOT EXISTS (SELECT 1 FROM items shortcut INDEXED BY items_shortcut WHERE shortcut.target_drive_id = items.cloud_drive_id AND shortcut.target_item_id = items.cloud_item_id)
-         ORDER BY local_item_id"
-    );
-    list_local_item_ids(conn, &sql, [encode_shown_at_shortcut()])
 }
 
 /// The folders shown at a shortcut of their own ([`Item::is_shown_at_shortcut`]), and every
@@ -714,156 +683,101 @@ fn list_local_item_ids(conn: &Connection, sql: &str, values: impl rusqlite::Para
     Ok(ids)
 }
 
-/// What the rows say the cloud has in `directory` and below it has no cloud version from
-/// now on, all of it: one statement, whatever is below.
-pub(super) fn clear_cloud_versions_below(conn: &Connection, directory: LocalItemId) -> Result<(), TreeError> {
-    forget_pins_of_rows(conn, &format!("WHERE local_item_id IN ({BELOW_IN_CLOUD})"), [directory.as_i64()])?;
-    conn.prepare_cached(&format!("{} WHERE local_item_id IN ({BELOW_IN_CLOUD})", clear_cloud_version_sql("")))?.execute([directory.as_i64()])?;
+/// What of `file_system` the rows say the cloud has in `directory` and below it has no cloud
+/// version from now on, all of it: one statement, whatever is below.
+pub(super) fn clear_cloud_versions_below(conn: &Connection, directory: LocalItemId, file_system: CloudFileSystemId) -> Result<(), TreeError> {
+    let values = [directory.as_i64(), file_system.as_i64()];
+    forget_pins_of_rows(conn, &format!("WHERE local_item_id IN ({BELOW_IN_FILE_SYSTEM})"), values)?;
+    conn.prepare_cached(&format!("{} WHERE local_item_id IN ({BELOW_IN_FILE_SYSTEM})", clear_cloud_version_sql("")))?.execute(values)?;
     Ok(())
 }
 
 /// The cloud confirmed the removal of `directory`, or of a file, to a step, as the confirmation
-/// of the count `count`: all the rows say the cloud has in it and below it has no cloud version
+/// of the count `count`: all of its file system, `file_system`, that the rows say the cloud has in
+/// it and below it has no cloud version
 /// and nothing agreed on from now on, and the stamp `count`, so that a page fetched before the
 /// removal does not bring any of it back. One statement, whatever is below. An item the folder
 /// shows all the same — the cloud moved it into a file's inside, and it has not left the folder
 /// yet — keeps what was agreed on: it is one the cloud removed, which the plan decides.
-pub(super) fn confirm_removal_below(conn: &Connection, directory: LocalItemId, count: u64) -> Result<(), TreeError> {
-    let synced = ["parent_id", "name", "size", "mtime", "mtime_nsec", "hash", "content_tag", "change_count"].map(|column| format!("synced_{column} = CASE WHEN local_parent_id IS NULL THEN NULL ELSE synced_{column} END")).join(", ");
-    let sql = format!("{}, {synced}, confirmed_at_count = ?2 WHERE local_item_id IN ({BELOW_IN_CLOUD})", clear_cloud_version_sql(""));
-    forget_pins_of_rows(conn, &format!("WHERE local_item_id IN ({BELOW_IN_CLOUD})"), [directory.as_i64()])?;
-    conn.prepare_cached(&sql)?.execute([directory.as_i64(), count as i64])?;
+pub(super) fn confirm_removal_below(conn: &Connection, directory: LocalItemId, file_system: CloudFileSystemId, count: u64) -> Result<(), TreeError> {
+    let synced = synced_columns().map(|column| format!("{column} = CASE WHEN local_parent_id IS NULL THEN NULL ELSE {column} END")).collect::<Vec<_>>().join(", ");
+    let sql = format!("{}, {synced}, confirmed_at_count = ?3 WHERE local_item_id IN ({BELOW_IN_FILE_SYSTEM})", clear_cloud_version_sql(""));
+    forget_pins_of_rows(conn, &format!("WHERE local_item_id IN ({BELOW_IN_FILE_SYSTEM})"), [directory.as_i64(), file_system.as_i64()])?;
+    conn.prepare_cached(&sql)?.execute([directory.as_i64(), file_system.as_i64(), count as i64])?;
     Ok(())
 }
 
-/// SQL for "the row has a place in the cloud, and the full listing of the id `?1` did not
-/// list it": what the index `items_seen_in_full_listing` finds.
-const UNSEEN_IN_FULL_LISTING: &str = "cloud_parent_id IS NOT NULL AND seen_in_full_listing < ?1";
+/// The names of the `synced_` columns: the place and the content.
+fn synced_columns() -> impl Iterator<Item = String> {
+    ["parent_id", "name"].into_iter().chain(CONTENT_COLUMNS).map(|column| format!("synced_{column}"))
+}
 
-/// SQL for "what the rows say the cloud has below a row that the full listing of the id
-/// `?1` did not list and that was stamped after the count `?2`": below a row the listing's
-/// end leaves to be read again, at any depth.
+/// SQL for "the row is of the file system `?3` and has a place in the cloud, and neither its full
+/// listing of the id `?1` listed it nor another's full listing that is under way": what the index
+/// `items_cloud_file_system` finds.
+const UNSEEN_IN_FULL_LISTING: &str = "cloud_file_system_id = ?3 AND seen_in_full_listing < ?1 AND cloud_parent_id IS NOT NULL
+    AND seen_in_full_listing NOT IN (SELECT listing_id FROM cloud_file_systems WHERE is_listing_full = 1 AND cloud_file_systems.cloud_file_system_id != ?3)";
+
+/// SQL for "what the rows say the cloud has below a row of the file system `?3` that the full
+/// listing of the id `?1` did not list and that was stamped after the count `?2`": below a row the
+/// listing's end leaves to be read again, at any depth.
 const BELOW_LEFT_UNSEEN: &str = "WITH RECURSIVE below(id) AS (
-         SELECT child.local_item_id FROM items unseen INDEXED BY items_seen_in_full_listing JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = unseen.local_item_id
-             WHERE unseen.cloud_parent_id IS NOT NULL AND unseen.seen_in_full_listing < ?1 AND unseen.confirmed_at_count > ?2
+         SELECT child.local_item_id FROM items unseen INDEXED BY items_cloud_file_system JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = unseen.local_item_id
+             WHERE unseen.cloud_file_system_id = ?3 AND unseen.seen_in_full_listing < ?1 AND unseen.cloud_parent_id IS NOT NULL AND unseen.confirmed_at_count > ?2
          UNION
          SELECT child.local_item_id FROM below JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = below.id)
      SELECT id FROM below";
 
-/// SQL for "what the rows say the cloud has in the shortcut's row `?3` and below it, as far
-/// as the rows of other shortcuts": the items its listing lists, each shortcut met among them
-/// with them, and nothing that shortcut's own listing lists.
-const BELOW_SHORTCUT: &str = "WITH RECURSIVE below(id) AS (
-         SELECT local_item_id FROM items INDEXED BY items_cloud_place WHERE cloud_parent_id = ?3
-         UNION
-         SELECT child.local_item_id FROM below JOIN items parent ON parent.local_item_id = below.id JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = below.id
-             WHERE parent.target_item_id IS NULL)
-     SELECT id FROM below";
-
-/// SQL for "what the rows say the cloud has below any shortcut's row": all that is in a shared
-/// folder.
-const BELOW_ANY_SHORTCUT: &str = "WITH RECURSIVE below(id) AS (
-         SELECT child.local_item_id FROM items shortcut INDEXED BY items_shortcut JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = shortcut.local_item_id
-             WHERE shortcut.target_item_id IS NOT NULL
-         UNION
-         SELECT child.local_item_id FROM below JOIN items child INDEXED BY items_cloud_place ON child.cloud_parent_id = below.id)
-     SELECT id FROM below";
-
-/// The drives of the rows' bindings other than the account's, `own_drive`: the owners'. By the
-/// index of the bindings, on both sides of the account's, whose rows are not read.
-pub(super) fn list_owner_drives(conn: &Connection, own_drive: &DriveId) -> Result<Vec<DriveId>, TreeError> {
-    let of_drives = |side: &str| format!("SELECT cloud_drive_id FROM items INDEXED BY items_cloud_item WHERE cloud_item_id IS NOT NULL AND cloud_drive_id {side} ?1");
-    let mut statement = conn.prepare_cached(&format!("{} UNION {}", of_drives("<"), of_drives(">")))?;
-    let drives = statement.query_map([own_drive.as_str()], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
-    Ok(drives.into_iter().filter_map(DriveId::new).collect())
-}
-
-/// What the rows say the cloud has in the owner's drive `drive` below no shortcut has no cloud
-/// version from now on.
-pub(super) fn clear_cloud_versions_in_no_shared_folder(conn: &Connection, drive: &DriveId) -> Result<(), TreeError> {
-    let in_none = format!("WHERE cloud_item_id IS NOT NULL AND cloud_drive_id = ?1 AND cloud_parent_id IS NOT NULL AND local_item_id NOT IN ({BELOW_ANY_SHORTCUT})");
-    forget_pins_of_rows(conn, &format!("INDEXED BY items_cloud_item {in_none}"), [drive.as_str()])?;
-    conn.prepare_cached(&format!("{} {in_none}", clear_cloud_version_sql("INDEXED BY items_cloud_item")))?.execute([drive.as_str()])?;
-    Ok(())
-}
-
-/// What the cloud has, by the rows, of what the listing of `root` lists
-/// ([`crate::listing_root`]) that its full listing of the id `full_listing` did not list has no
-/// cloud version from now on, but the rows stamped after the count `left_after_count` and all
-/// the rows say is below one of those: they are left, and the item ids of the cloud of the
-/// stamped ones answered. Two statements whatever was not seen, by the index of the listing
-/// that saw a row. The drive's root takes the items of the account's own drive, `own_drive`,
-/// wherever the rows have them; a shortcut's root what is below its row, as far as the rows of
-/// other shortcuts. An item of an owner's drive below no shortcut is not among either
-/// ([`clear_cloud_versions_in_no_shared_folder`]).
-pub(super) fn clear_cloud_versions_unseen(conn: &Connection, root: ListingRoot, own_drive: &DriveId, full_listing: u64, left_after_count: u64) -> Result<Vec<CloudItemId>, TreeError> {
-    let (of_root, of_root_value): (_, rusqlite::types::Value) = match root {
-        ListingRoot::Drive => ("cloud_drive_id = ?3".to_owned(), own_drive.as_str().to_owned().into()),
-        ListingRoot::Shortcut(shortcut) => (format!("local_item_id IN ({BELOW_SHORTCUT})"), shortcut.as_i64().into()),
-    };
-    let values: [rusqlite::types::Value; 3] = [(full_listing as i64).into(), (left_after_count as i64).into(), of_root_value];
-    let left = list_cloud_item_ids(conn, &format!("SELECT cloud_item_id FROM items INDEXED BY items_seen_in_full_listing WHERE {UNSEEN_IN_FULL_LISTING} AND confirmed_at_count > ?2 AND {of_root}"), rusqlite::params_from_iter(&values))?;
-    let unseen = format!("WHERE {UNSEEN_IN_FULL_LISTING} AND confirmed_at_count <= ?2 AND {of_root} AND local_item_id NOT IN ({BELOW_LEFT_UNSEEN})");
-    forget_pins_of_rows(conn, &format!("INDEXED BY items_seen_in_full_listing {unseen}"), rusqlite::params_from_iter(&values))?;
-    let sql = format!("{} {unseen}", clear_cloud_version_sql("INDEXED BY items_seen_in_full_listing"));
-    conn.prepare_cached(&sql)?.execute(rusqlite::params_from_iter(&values))?;
+/// What the cloud has, by the rows, of the file system `file_system` that its full listing of the
+/// id `full_listing` did not list has no cloud version from now on, but the rows stamped after
+/// the count `left_after_count` and all the rows say is below one of those: they are left, and
+/// the item ids of the cloud of the stamped ones answered. Left too, and not answered, is what
+/// another file system's full listing under way has seen: it says the item is there, in a
+/// directory it has yet to name as its own (`docs/design/shared-folders.md` §3.4). Two statements
+/// whatever was not seen, by the index of the rows of a file system by the listing that saw them.
+pub(super) fn clear_cloud_versions_unseen(conn: &Connection, file_system: CloudFileSystemId, full_listing: u64, left_after_count: u64) -> Result<Vec<CloudItemId>, TreeError> {
+    let values = [full_listing as i64, left_after_count as i64, file_system.as_i64()];
+    let left = list_cloud_item_ids(conn, &format!("SELECT cloud_item_id FROM items INDEXED BY items_cloud_file_system WHERE {UNSEEN_IN_FULL_LISTING} AND confirmed_at_count > ?2"), values)?;
+    let unseen = format!("WHERE {UNSEEN_IN_FULL_LISTING} AND confirmed_at_count <= ?2 AND local_item_id NOT IN ({BELOW_LEFT_UNSEEN})");
+    if file_system == CloudFileSystemId::OWN {
+        forget_pins_of_rows(conn, &format!("INDEXED BY items_cloud_file_system {unseen}"), values)?;
+    }
+    conn.prepare_cached(&format!("{} {unseen}", clear_cloud_version_sql("INDEXED BY items_cloud_file_system")))?.execute(values)?;
     Ok(left)
 }
 
+/// No row of `file_system` has a cloud version from now on: its shortcut is gone.
+pub(super) fn clear_cloud_versions_of(conn: &Connection, file_system: CloudFileSystemId) -> Result<(), TreeError> {
+    let rows = "INDEXED BY items_cloud_file_system WHERE cloud_file_system_id = ?1 AND cloud_parent_id IS NOT NULL";
+    forget_pins_of_rows(conn, rows, [file_system.as_i64()])?;
+    conn.prepare_cached(&format!("{} WHERE cloud_file_system_id = ?1 AND cloud_parent_id IS NOT NULL", clear_cloud_version_sql("INDEXED BY items_cloud_file_system")))?.execute([file_system.as_i64()])?;
+    Ok(())
+}
+
+/// What was agreed on of the items of `file_system` that the folder does not show is forgotten:
+/// they were removed here with the directory it was shown at, and no removal of them is meant.
+pub(super) fn forget_synced_of_items_not_shown(conn: &Connection, file_system: CloudFileSystemId) -> Result<(), TreeError> {
+    let synced = synced_columns().map(|column| format!("{column} = NULL")).collect::<Vec<_>>().join(", ");
+    let sql = format!("UPDATE items INDEXED BY items_cloud_file_system SET {synced} WHERE cloud_file_system_id = ?1 AND local_parent_id IS NULL");
+    conn.prepare_cached(&sql)?.execute([file_system.as_i64()])?;
+    Ok(())
+}
+
 /// The rows that are a binding and nothing else, that no row names as its parent on any
-/// side, and that were not stamped after the count `left_after_count`, go. Found by the index of such rows.
+/// side and no shared folder is shown at, and that were not stamped after the count `left_after_count`, go. Found by the index of such rows.
 /// A row that goes names no parent, so none of them holds another.
 pub(super) fn delete_rows_of_binding_alone(conn: &Connection, left_after_count: u64) -> Result<(), TreeError> {
     let rows = format!(
         "INDEXED BY items_binding_alone WHERE {BINDING_ALONE} AND confirmed_at_count <= ?1
             AND NOT EXISTS (SELECT 1 FROM items child WHERE child.local_parent_id = items.local_item_id)
             AND NOT EXISTS (SELECT 1 FROM items child WHERE child.cloud_parent_id = items.local_item_id)
-            AND NOT EXISTS (SELECT 1 FROM items child WHERE child.synced_parent_id = items.local_item_id)"
+            AND NOT EXISTS (SELECT 1 FROM items child WHERE child.synced_parent_id = items.local_item_id)
+            AND NOT EXISTS (SELECT 1 FROM cloud_file_systems WHERE shown_at_id = items.local_item_id)"
     );
     // A pin follows its binding, and the binding goes with its row.
     forget_pins_of_rows(conn, &rows, [left_after_count as i64])?;
     conn.prepare_cached(&format!("DELETE FROM items {rows}"))?.execute([left_after_count as i64])?;
     Ok(())
-}
-
-/// The root `item` is listed by ([`crate::listing_root`]'s rule), its rows read one by one up
-/// from it: the drive's for an id with no row.
-pub(super) fn find_listing_root(conn: &Connection, item: LocalItemId) -> Result<ListingRoot, TreeError> {
-    let mut statement = conn.prepare_cached("SELECT target_item_id IS NOT NULL, COALESCE(cloud_parent_id, local_parent_id, synced_parent_id) FROM items WHERE local_item_id = ?1")?;
-    let mut step = |id: LocalItemId| -> Result<Option<RootStep>, TreeError> {
-        let found: Option<(bool, Option<i64>)> = statement.query_row([id.as_i64()], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
-        Ok(found.map(|(is_shortcut, directory)| RootStep { is_shortcut, directory: directory.map(LocalItemId::new) }))
-    };
-    let Some(own) = step(item)? else { return Ok(ListingRoot::Drive) };
-    walk_to_listing_root(own.directory, step)
-}
-
-/// The root of what is in `directory`: its own when it is a shortcut's row, else the one it is
-/// in, by the walk of [`find_listing_root`] from the directory itself.
-pub(super) fn find_listing_root_within(conn: &Connection, directory: LocalItemId) -> Result<ListingRoot, TreeError> {
-    let mut statement = conn.prepare_cached("SELECT target_item_id IS NOT NULL, COALESCE(cloud_parent_id, local_parent_id, synced_parent_id) FROM items WHERE local_item_id = ?1")?;
-    let step = |id: LocalItemId| -> Result<Option<RootStep>, TreeError> {
-        let found: Option<(bool, Option<i64>)> = statement.query_row([id.as_i64()], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
-        Ok(found.map(|(is_shortcut, directory)| RootStep { is_shortcut, directory: directory.map(LocalItemId::new) }))
-    };
-    walk_to_listing_root(Some(directory), step)
-}
-
-/// Every shortcut's row with its target, by local item id. Found by the index of such rows.
-pub(super) fn list_shortcuts(conn: &Connection) -> Result<Vec<Shortcut>, TreeError> {
-    let mut statement = conn.prepare_cached("SELECT local_item_id, target_drive_id, target_item_id FROM items INDEXED BY items_shortcut WHERE target_item_id IS NOT NULL ORDER BY local_item_id")?;
-    let rows = statement.query_map([], |row| Ok((LocalItemId::new(row.get(0)?), row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?.collect::<Result<Vec<_>, _>>()?;
-    Ok(rows.into_iter().filter_map(|(shortcut, drive, item)| Some(Shortcut { shortcut, target: CloudItemReference { drive_id: DriveId::new(drive)?, item_id: CloudItemId::new(item) } })).collect())
-}
-
-/// Whether the folder shows a shortcut below `directory`, at any depth: the directories above the
-/// shortcuts shown, each read once.
-pub(super) fn is_shortcut_shown_below(conn: &Connection, directory: LocalItemId) -> Result<bool, TreeError> {
-    let sql = "WITH RECURSIVE above(id) AS (
-            SELECT local_parent_id FROM items INDEXED BY items_shortcut WHERE target_item_id IS NOT NULL AND local_parent_id IS NOT NULL
-            UNION SELECT items.local_parent_id FROM above JOIN items ON items.local_item_id = above.id WHERE items.local_parent_id IS NOT NULL
-        ) SELECT EXISTS (SELECT 1 FROM above WHERE id = ?1)";
-    Ok(conn.prepare_cached(sql)?.query_row([directory.as_i64()], |row| row.get(0))?)
 }
 
 /// Every row, by local item id.

@@ -718,7 +718,7 @@ async fn a_new_file_in_a_shared_folder_goes_up_in_one_session_and_its_answer_or_
     for is_answer_lost in [false, true] {
         let fixture = ItemFixture::new();
         let shortcut = fixture.show_cloud_directory("shared").local_item_id;
-        fixture.write_rows(move |store| store.bench_sql(&format!("UPDATE items SET target_drive_id = 'd2', target_item_id = 'T' WHERE local_item_id = {shortcut}")));
+        fixture.show_shared_folder(shortcut, "d2", "T");
         let made = fixture.make_own_file("shared/trip.txt", b"some bytes").local_item_id;
         let item = fixture.versions_of(made);
         let folder = StepsFolder::start(fixture).await;

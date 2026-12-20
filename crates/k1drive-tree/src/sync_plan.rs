@@ -33,14 +33,14 @@
 //! before another, the other waits for its item, and the plan made after the step sees it
 //! done. One step per item.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use k1drive_cloud::NameRule;
 use k1drive_fs::directory_entry_name::check_directory_entry_name;
 use k1drive_reason::Reason;
 
-use crate::listing_root::{find_listing_root, ListingRoot};
-use crate::model::{DriveId, FolderVisibility, Item, ItemKind, ItemPlace, LocalItemId};
+use crate::cloud_file_system::{CloudFileSystem, CloudFileSystemId, CloudFileSystems};
+use crate::model::{FolderVisibility, Item, ItemKind, ItemPlace, LocalItemId};
 use crate::{OwnUploadContent, TemporaryName};
 
 /// The name of a conflict copy.
@@ -68,7 +68,7 @@ mod sending_obstacle;
 /// Whether a removal in a shared folder is sent, or waits for the person's answer.
 mod shared_removal;
 /// What holds back what is sent into a shared folder.
-mod shortcut_hold;
+mod shared_folder_hold;
 /// What one side did to one item since the two sides last agreed.
 mod side_change;
 /// One thing the plan does, with the versions it was planned from.
@@ -83,7 +83,7 @@ pub(crate) use removed_directory::{decide_directory_removal, is_directory_remove
 pub(crate) use shared_removal::{decide_shared_removal, is_removed_here, SharedRemoval, SharedRemovalCase};
 pub(crate) use side_change::is_same_content_but_for_time;
 pub(crate) use side_change::{compare_local_content, ContentChange};
-pub use shortcut_hold::ShortcutHold;
+pub use shared_folder_hold::SharedFolderHold;
 pub use sync_step::{FolderStep, FolderStepKind, ItemVersions, CloudStep, RowStep, RowStepKind, SyncStep};
 pub use tried_step::TriedStep;
 
@@ -205,19 +205,19 @@ pub struct SyncPlanInput {
     pub destinations_of_running_steps: BTreeSet<LocalItemId>,
     /// The files a pin holds for, their own or that of a directory above them.
     pub pinned_items: BTreeSet<LocalItemId>,
-    /// The roots whose listing is being written into the rows
-    /// ([`ItemReader::list_roots_under_way`](crate::ItemReader::list_roots_under_way)): an
-    /// item waits for the listing of its own root alone ([`crate::listing_root`]), so that
-    /// a shortcut's listing that does not end holds nothing of the drive's.
-    pub listings_under_way: BTreeSet<ListingRoot>,
-    /// The account's own drive; `None` while the store does not know it. An item of another is
-    /// its owner's.
-    pub own_drive: Option<DriveId>,
-    /// The owners' drives a shortcut's listing is being written of
-    /// ([`ItemReader::list_owner_drives_under_listing`](crate::ItemReader::list_owner_drives_under_listing)):
-    /// what an item of one that is in no shared folder by the rows waits for, as a page to come
-    /// may say where its directory is.
-    pub owner_drives_under_listing: HashSet<DriveId>,
+    /// The cloud file systems of the account, with the directory each is shown at
+    /// ([`ItemReader::read_cloud_file_systems`](crate::ItemReader::read_cloud_file_systems)).
+    pub cloud_file_systems: CloudFileSystems,
+    /// Those whose listing is being written into the rows
+    /// ([`ItemReader::list_listings_under_way`](crate::ItemReader::list_listings_under_way)): an
+    /// item waits for that of its own ([`Item::cloud_file_system`]), so that a shared folder's
+    /// listing that does not end holds nothing of the account's.
+    pub listings_under_way: BTreeSet<CloudFileSystemId>,
+    /// Those a full listing of which is under way, or was asked for
+    /// ([`ItemReader::list_full_listings_requested`](crate::ItemReader::list_full_listings_requested)):
+    /// what is gone from one shared folder may be in another in the same drive
+    /// (`docs/design/shared-folders.md` §3.4).
+    pub full_listings_to_end: BTreeSet<CloudFileSystemId>,
     /// How the cloud tells names of one directory apart: what the plan folds every name by
     /// ([`FoldedName`](crate::FoldedName)), the store's rule.
     pub name_rule: NameRule,
@@ -295,13 +295,12 @@ pub struct SyncPlanInput {
     /// has where the folder cannot show it: how many items the folder shows in it, counted
     /// by the store in the reading the rows are of.
     pub shown_item_count_in: BTreeMap<LocalItemId, u64>,
-    /// What holds back what is sent into each shared folder that is held, by its
-    /// shortcut's row: of every item its root lists (`crate::listing_root`), nothing is sent
-    /// that the hold keeps ([`ShortcutHold`]). The caller gives the holds of the shortcuts'
-    /// rights and troubles, and the plan's reading those of the first listings. *Not
+    /// What holds back what is sent into each shared folder that is held: of every item of it,
+    /// nothing is sent that the hold keeps ([`SharedFolderHold`]). The caller gives the holds of
+    /// the folders' rights and troubles, and the plan's reading those of the first listings. *Not
     /// enforced*: a hold not given sends what it would have held, which the cloud refuses
     /// or a later listing answers.
-    pub shortcut_holds: BTreeMap<LocalItemId, ShortcutHold>,
+    pub shared_folder_holds: BTreeMap<CloudFileSystemId, SharedFolderHold>,
     /// The items whose removal here the person said is sent to the owner of the shared folder
     /// they are in ([`ItemMemory::is_removal_confirmed`](crate::ItemMemory)). A removal in a
     /// shared folder not named here waits for the person
@@ -438,9 +437,7 @@ fn find_folder_visibility(input: &SyncPlanInput, items: &PlanItems<'_>, item: &I
 /// the rows say the cloud has the directory: one it removed, and one no listing told of yet,
 /// keep their binding and are nothing to send into. Nor is a directory that is left here,
 /// or one cloud has where the folder cannot show it. What is sent into a shortcut's directory
-/// goes into the shared folder it points to, its target (`docs/design/shared-folders.md` §3.5);
-/// and so it does from the old directory of a folder that a shortcut came to, while that still
-/// stands in another shared folder.
+/// goes into the shared folder shown at it (`docs/design/shared-folders.md` §3.5).
 fn find_local_directory_binding(input: &SyncPlanInput, items: &PlanItems<'_>, item: &Item) -> LocalDirectoryBinding {
     let Some(place) = item.local.as_ref().and_then(|local| local.place.as_ref()) else { return LocalDirectoryBinding::NoLocalPlace };
     let id = place.parent_local_item_id;
@@ -448,8 +445,7 @@ fn find_local_directory_binding(input: &SyncPlanInput, items: &PlanItems<'_>, it
     if input.ignored_items.contains(&id) {
         return LocalDirectoryBinding::LeftHere(id);
     }
-    match directory.cloud.as_ref().and(directory.contents_binding().cloned()) {
-        Some(target) if directory.is_shown_at_shortcut() => LocalDirectoryBinding::Bound(target),
+    match directory.cloud.as_ref().and_then(|_| input.cloud_file_systems.find_contents_binding(directory).cloned()) {
         Some(_) if find_folder_visibility(input, items, directory) == FolderVisibility::CannotBeShown => LocalDirectoryBinding::CannotBeShown(id),
         Some(directory) => LocalDirectoryBinding::Bound(directory),
         None => LocalDirectoryBinding::NotBound(id),
@@ -563,50 +559,32 @@ fn is_left_by_start_up_check(input: &SyncPlanInput, items: &PlanItems<'_>, item:
             }))
 }
 
-/// The root `item` is listed by, as far as the plan needs it: the drive's for an item of the
-/// account's own drive that was not removed here while no listing is under way and no shared
-/// folder is held, which is all the plan asks a root for.
-fn find_root_of_item(input: &SyncPlanInput, items: &PlanItems<'_>, item: &Item) -> ListingRoot {
-    if input.listings_under_way.is_empty() && input.shortcut_holds.is_empty() && !is_removed_here(item) && !is_in_owners_drive(input, item) {
-        return ListingRoot::Drive;
-    }
-    find_listing_root(item, |id| items.find(id))
+/// Whether a listing that may yet say otherwise of `item` is being written: that of its own cloud
+/// file system; and for an item of a shared folder the account's, while that says its shortcut is
+/// gone, or has not named it yet: whether the folder can show the item is then not known.
+fn is_listing_under_way(input: &SyncPlanInput, items: &PlanItems<'_>, item: &Item) -> bool {
+    let is_shortcut_listed = || match input.cloud_file_systems.find(item.cloud_file_system) {
+        Some(shared) if shared.id != CloudFileSystemId::OWN => items.find(shared.shown_at).is_some_and(|shortcut| shortcut.cloud.is_none()),
+        Some(_) | None => false,
+    };
+    input.listings_under_way.contains(&item.cloud_file_system) || input.listings_under_way.contains(&CloudFileSystemId::OWN) && is_shortcut_listed()
 }
 
-/// Whether the item of the cloud that `item` is bound to is in another drive than the account's.
-fn is_in_owners_drive(input: &SyncPlanInput, item: &Item) -> bool {
-    match (&input.own_drive, &item.cloud_item) {
-        (Some(own_drive), Some(binding)) => binding.drive_id != *own_drive,
-        (None, _) | (_, None) => false,
-    }
+/// Whether a full listing may say that the owner of the shared folder `item` is of has it still,
+/// there or in another folder the account has (`docs/design/shared-folders.md` §3.4): one of a
+/// folder in the same drive is asked for or under way. Not one of a folder that cannot be read: it
+/// may never end.
+fn may_be_in_full_listing(input: &SyncPlanInput, item: &Item) -> bool {
+    let shared_folders = || input.cloud_file_systems.list_shared_folders();
+    let Some(own) = shared_folders().find(|shared| shared.id == item.cloud_file_system) else { return false };
+    let can_be_listed = |shared: &CloudFileSystem| input.shared_folder_holds.get(&shared.id).is_none_or(|hold| hold.lets_it_be_listed());
+    shared_folders().any(|other| other.folder.drive_id == own.folder.drive_id && input.full_listings_to_end.contains(&other.id) && can_be_listed(other))
 }
 
-/// Whether the cloud has `item`, listed by `root`, in an owner's drive and in no shared folder, as
-/// far as the rows say: a listing that stopped between two pages named it before its directory, or
-/// its shortcut is gone (`docs/design/shared-folders.md` §3.4).
-fn is_in_no_shared_folder(input: &SyncPlanInput, item: &Item, root: ListingRoot) -> bool {
-    root == ListingRoot::Drive && item.cloud.is_some() && is_in_owners_drive(input, item)
-}
-
-/// Whether a listing that may yet say otherwise of `item`, listed by `root`, is being written: its
-/// root's, and for one in no shared folder that of any shortcut into its drive.
-fn is_listing_under_way(input: &SyncPlanInput, item: &Item, root: ListingRoot) -> bool {
-    let is_owners_drive_listed = || item.cloud_item.as_ref().is_some_and(|binding| input.owner_drives_under_listing.contains(&binding.drive_id));
-    input.listings_under_way.contains(&root) || is_in_no_shared_folder(input, item, root) && is_owners_drive_listed()
-}
-
-/// What holds back what is sent of an item listed by `root`: its shared folder's hold.
-fn find_shortcut_hold(input: &SyncPlanInput, root: ListingRoot) -> Option<ShortcutHold> {
-    match root {
-        ListingRoot::Drive => None,
-        ListingRoot::Shortcut(shortcut) => input.shortcut_holds.get(&shortcut).copied(),
-    }
-}
-
-/// The case in which the removal of `item`, listed by `root`, is sent to the owner of a shared
-/// folder or waits; but for what is below a directory ([`describe_items`]).
-fn describe_removal(input: &SyncPlanInput, items: &PlanItems<'_>, item: &Item, root: ListingRoot) -> SharedRemovalCase {
-    if root == ListingRoot::Drive || !is_removed_here(item) {
+/// The case in which the removal of `item` is sent to the owner of a shared folder or waits; but
+/// for what is below a directory ([`describe_items`]).
+fn describe_removal(input: &SyncPlanInput, items: &PlanItems<'_>, item: &Item) -> SharedRemovalCase {
+    if item.cloud_file_system == CloudFileSystemId::OWN || !is_removed_here(item) {
         return SharedRemovalCase::OfAccount;
     }
     let shown_with_its_name = item.synced_place.as_ref().map(|place| items.list_shown_with_name(place.parent_local_item_id, &items.fold(&place.name))).unwrap_or_default();
@@ -640,12 +618,12 @@ fn describe_items<'a>(input: &'a SyncPlanInput, items: &PlanItems<'_>) -> Vec<It
 fn describe_item<'a>(input: &SyncPlanInput, items: &PlanItems<'_>, item: &'a Item) -> ItemCase<'a> {
     let id = item.local_item_id;
     let folder_visibility = find_folder_visibility(input, items, item);
-    let root = find_root_of_item(input, items, item);
     ItemCase {
         item,
         folder_visibility,
-        is_listing_under_way: is_listing_under_way(input, item, root),
-        is_in_no_shared_folder: is_in_no_shared_folder(input, item, root),
+        is_listing_under_way: is_listing_under_way(input, items, item),
+        may_be_in_full_listing: may_be_in_full_listing(input, item),
+        is_shortcut: input.cloud_file_systems.find_shown_at(id).is_some(),
         name_rule: input.name_rule,
         has_running_step: input.items_with_running_step.contains(&id),
         is_open_for_writing: input.items_open_for_writing.contains(&id),
@@ -663,7 +641,7 @@ fn describe_item<'a>(input: &SyncPlanInput, items: &PlanItems<'_>, item: &'a Ite
             [shown.synced_place.as_ref(), shown.cloud.as_ref().and_then(|cloud| cloud.place.as_ref())].into_iter().flatten().any(|place| place.parent_local_item_id == id)
         }),
         below_in_cloud: Vec::new(),
-        removal: describe_removal(input, items, item, root),
+        removal: describe_removal(input, items, item),
         sending: SendingConditions {
             is_ignored: input.ignored_items.contains(&id),
             name_refusal: input.name_refusals.get(&id).cloned(),
@@ -672,7 +650,7 @@ fn describe_item<'a>(input: &SyncPlanInput, items: &PlanItems<'_>, item: &'a Ite
             is_cloud_full: input.is_cloud_full,
             refusal: input.sending_refusals.get(&id).cloned(),
             next_try: input.next_tries.get(&(id, TriedStep::TowardsCloud)).cloned(),
-            shortcut_hold: find_shortcut_hold(input, root),
+            shared_folder_hold: input.shared_folder_holds.get(&item.cloud_file_system).copied(),
             now: input.now,
         },
     }
@@ -751,7 +729,7 @@ pub fn make_sync_plan(input: &SyncPlanInput) -> SyncPlan {
     answers.overrule(directory_binding::wait_for_directories_that_give_up_their_binding(&cases, &answers));
     answers.overrule(name_exchange::break_circles_of_names(&cases, &items, &name_contests.sendings_that_wait, &answers));
     answers.overrule(tried_step::hold_steps_until_next_try(&input.next_tries, input.now, &answers));
-    let waiting_for_listing: BTreeSet<LocalItemId> = cases.iter().filter(|case| case.is_listing_under_way).map(|case| case.item.local_item_id).collect();
+    let waiting_for_listing: BTreeSet<LocalItemId> = cases.iter().filter(|case| case.may_be_listed_yet()).map(|case| case.item.local_item_id).collect();
     let is_listing_under_way = |item: LocalItemId| waiting_for_listing.contains(&item);
     answers.overrule(wait_chain::end_waits_for_other_items(&is_listing_under_way, &items, &answers));
     let waiting_for_the_user: BTreeSet<LocalItemId> = wait_chain::list_items_that_wait_for_the_user(&answers).into_iter().collect();

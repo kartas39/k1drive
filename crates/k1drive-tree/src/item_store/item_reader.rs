@@ -47,7 +47,6 @@
 // test: an_item_not_shown_is_found_at_its_name_as_cloud_compares_names
 // test: the_shown_directories_are_read_the_root_first_bounded_and_past_rows_with_no_path
 // test: a_shortcut_shown_below_a_directory_is_found_at_any_depth
-use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
@@ -55,9 +54,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use super::item_row::{self, item_from, left_here, name_value, CONTENT_COLUMNS, ITEM_COLUMNS};
 use super::{find_folder_visibility, find_path, is_ignored, list_rows_up_in_cloud, refuse};
-use crate::model::{DriveId, FolderVisibility, Item, ItemKind, LocalItemId, CloudItemId, CloudItemReference, Placement, SkipReason};
+use crate::model::{FolderVisibility, Item, ItemKind, LocalItemId, CloudItemId, CloudItemReference, Placement, SkipReason};
 use crate::step_memory::find_mismatched_item;
-use crate::listing_root::{ListingRoot, Shortcut};
+use crate::cloud_file_system::CloudFileSystemId;
 use crate::sync_plan::leave_out_inside_of_files;
 use crate::{FoldedName, ListingUnderWay, Store, TreeError, TreeStore, MAX_CHAIN};
 
@@ -314,69 +313,30 @@ impl ItemReader<'_> {
         item_row::list_children_with_folded_name(self.conn(), directory, name)
     }
 
-    /// The listing of `root` the store was given the beginning of and not the end. Called
-    /// for the folder's "listing" state on the bus, and by the listing cycle of the root.
-    pub fn find_listing_under_way(&self, root: ListingRoot) -> Result<Option<ListingUnderWay>, TreeError> {
-        ListingUnderWay::find(self.conn(), root)
+    /// The listing of `file_system` the store was given the beginning of and not the end. Called
+    /// for the folder's "listing" state on the bus, and by the listing cycle.
+    pub fn find_listing_under_way(&self, file_system: CloudFileSystemId) -> Result<Option<ListingUnderWay>, TreeError> {
+        ListingUnderWay::find(self.conn(), file_system)
     }
 
-    /// The roots whose listing is under way, the drive's first: what a plan's item waits for
-    /// is its own root's (`SyncPlanInput::listings_under_way`).
-    pub fn list_roots_under_way(&self) -> Result<Vec<ListingRoot>, TreeError> {
-        super::cloud_versions::list_roots_under_way(self.conn())
+    /// The listings under way, of every cloud file system: a plan's item waits for that of its own
+    /// (`SyncPlanInput::listings_under_way`).
+    pub fn list_listings_under_way(&self) -> Result<Vec<ListingUnderWay>, TreeError> {
+        ListingUnderWay::list(self.conn())
     }
 
-    /// The owners' drives a listing of a shortcut into which is under way: what an item of one
-    /// waits for while no row leads from it to its shortcut
-    /// (`SyncPlanInput::owner_drives_under_listing`).
-    pub fn list_owner_drives_under_listing(&self) -> Result<HashSet<DriveId>, TreeError> {
-        let under_way: HashSet<ListingRoot> = self.list_roots_under_way()?.into_iter().collect();
-        Ok(self.list_shortcuts()?.into_iter().filter(|shortcut| under_way.contains(&ListingRoot::Shortcut(shortcut.shortcut))).map(|shortcut| shortcut.target.drive_id).collect())
+    /// The cloud file systems a full listing was asked for of and has not begun
+    /// (`SyncPlanInput::full_listings_to_end`).
+    pub fn list_full_listings_requested(&self) -> Result<Vec<CloudFileSystemId>, TreeError> {
+        super::full_listing_request::list_full_listings_requested(self.conn())
     }
 
-    /// The account's own drive, as the store knows it.
-    pub fn find_own_drive(&self) -> Result<Option<DriveId>, TreeError> {
-        Ok(crate::meta::get(self.conn(), crate::meta::DRIVE_ID)?.and_then(DriveId::new))
-    }
-
-    /// Every shortcut's row with its target: the listings of the shortcuts are of these.
-    pub fn list_shortcuts(&self) -> Result<Vec<Shortcut>, TreeError> {
-        item_row::list_shortcuts(self.conn())
-    }
-
-    /// Whether the folder shows a shortcut below `directory`, at any depth. The mount's, for a
-    /// directory renamed into a shared folder.
-    pub fn is_shortcut_shown_below(&self, directory: LocalItemId) -> Result<bool, TreeError> {
-        item_row::is_shortcut_shown_below(self.conn(), directory)
-    }
-
-    /// The shortcuts whose first listing has not ended: those with no change cursor. A full
+    /// The shared folders whose first listing has not ended: those with no change cursor. A full
     /// listing under way has none either, which the plan waits for all the same.
-    pub fn list_shortcuts_not_listed(&self) -> Result<Vec<LocalItemId>, TreeError> {
-        let mut not_listed = Vec::new();
-        for shortcut in self.list_shortcuts()? {
-            if super::find_change_cursor(self.conn(), ListingRoot::Shortcut(shortcut.shortcut))?.is_none() {
-                not_listed.push(shortcut.shortcut);
-            }
-        }
-        Ok(not_listed)
-    }
-
-    /// The shortcuts whose listing stopped between two pages: those that keep the cursor of its
-    /// next page. The poller lists no other shortcut into the same drive before it ended.
-    pub fn list_shortcuts_listed_in_part(&self) -> Result<Vec<LocalItemId>, TreeError> {
-        super::cloud_versions::list_shortcuts_listed_in_part(self.conn())
-    }
-
-    /// The root `item` is listed by (`crate::listing_root`): the drive's for an id with no row.
-    pub fn find_listing_root(&self, item: LocalItemId) -> Result<ListingRoot, TreeError> {
-        item_row::find_listing_root(self.conn(), item)
-    }
-
-    /// The root of what is in `directory`: the directory's own when it is a shortcut's row,
-    /// else the one the directory is in. The mount's, for a change made in a directory.
-    pub fn find_listing_root_within(&self, directory: LocalItemId) -> Result<ListingRoot, TreeError> {
-        item_row::find_listing_root_within(self.conn(), directory)
+    pub fn list_shared_folders_not_listed(&self) -> Result<Vec<CloudFileSystemId>, TreeError> {
+        let mut statement = self.conn().prepare_cached("SELECT cloud_file_system_id FROM cloud_file_systems WHERE change_cursor IS NULL AND cloud_file_system_id != ?1 ORDER BY cloud_file_system_id")?;
+        let found = statement.query_map([CloudFileSystemId::OWN.as_i64()], |row| row.get(0).map(CloudFileSystemId::new))?.collect::<Result<_, _>>()?;
+        Ok(found)
     }
 }
 
@@ -429,23 +389,19 @@ impl ItemReader<'_> {
     /// Nor is an item of a shared folder, when the directory is its shortcut's or has the
     /// shortcut below it: the removal takes the shortcut alone, and what the owner has that was
     /// never shown stays the owner's. But inside a shared folder, a folder the folder shows at a
-    /// shortcut of its own ([`Item::is_shown_at_shortcut`]) is one of these whatever was agreed on
-    /// of it before that shortcut came: the removal would take it from the owner. Once the shortcut
-    /// is gone, it is only not shown yet: the next full listing brings it back.
+    /// shortcut of its own ([`Item::is_shown_at_shortcut`]) is one of these: the removal would take
+    /// it from the owner.
     pub fn find_cloud_items_never_shown_below(&self, directory: LocalItemId) -> Result<ItemsNeverShown, TreeError> {
-        if item_row::find_item(self.conn(), directory)?.is_some_and(|row| row.shortcut_target.is_some()) {
-            return Ok(ItemsNeverShown::Nothing);
-        }
+        let file_systems = self.read_cloud_file_systems()?;
+        let Some(directory) = item_row::find_item(self.conn(), directory)?.filter(|directory| file_systems.find_shown_at(directory.local_item_id).is_none()) else { return Ok(ItemsNeverShown::Nothing) };
         let mut never_shown = ItemsNeverShown::Nothing;
-        let below = item_row::list_below_in_cloud(self.conn(), directory)?;
-        let in_shared_folders = item_row::list_in_shared_folders(self.conn(), &below)?;
+        let below = item_row::list_below_in_cloud(self.conn(), directory.local_item_id)?;
         for row in leave_out_inside_of_files(&below) {
-            if in_shared_folders.contains(&row.local_item_id) {
+            if row.cloud_file_system != directory.cloud_file_system {
                 continue;
             }
-            if row.is_shown_at_shortcut() && row.local.is_none() {
-                let shortcut = self.list_shortcuts()?.into_iter().find(|shortcut| Some(&shortcut.target) == row.cloud_item.as_ref());
-                never_shown = never_shown.max(shortcut.map_or(ItemsNeverShown::NotShownYet, |shortcut| ItemsNeverShown::ShownAtShortcut(shortcut.shortcut)));
+            if let Some(shared) = row.cloud_item.as_ref().filter(|_| row.is_shown_at_shortcut()).and_then(|folder| file_systems.find_of_folder(folder)) {
+                never_shown = never_shown.max(ItemsNeverShown::ShownAtShortcut(shared.shown_at));
                 continue;
             }
             // What the folder shows, and what the two sides agreed on (removed here, the removal unsent), was shown.
@@ -645,11 +601,11 @@ impl ItemReader<'_> {
         Err(refuse(format!("the directories item {item} was agreed to be below do not end at one the folder shows")))
     }
 
-    /// Whether a full listing of `root` was asked for and has not begun
+    /// Whether a full listing of `file_system` was asked for and has not begun
     /// ([`ItemStore::request_full_listing`](super::ItemStore::request_full_listing)).
     /// Called by the listing cycle when it decides how to begin.
-    pub fn is_full_listing_requested(&self, root: ListingRoot) -> Result<bool, TreeError> {
-        super::full_listing_request::is_full_listing_requested(self.conn(), root)
+    pub fn is_full_listing_requested(&self, file_system: CloudFileSystemId) -> Result<bool, TreeError> {
+        super::full_listing_request::is_full_listing_requested(self.conn(), file_system)
     }
 }
 

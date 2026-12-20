@@ -3,7 +3,7 @@ use crate::model::ItemKind;
 use crate::sync_plan::tests::{hashed_here, id, listed, made_directory, made_file, moved_here, moved_in_cloud, synced_file, with_content_here, written_here, ROOT};
 
 fn claim<'a>(claimant: &'a Item, holder: Option<NameHolder<'a>>) -> NameClaim<'a> {
-    NameClaim { claimant, is_left_here: false, holder, has_earlier_rival: false, is_answered_taken: false, holder_cannot_be_shown: false, has_the_name_in_cloud: false, is_listing_under_way: false }
+    NameClaim { claimant, is_left_here: false, holder, has_earlier_rival: false, is_answered_taken: false, holder_cannot_be_shown: false, holder_is_shortcut: false, has_the_name_in_cloud: false, is_listing_under_way: false }
 }
 
 #[test]
@@ -52,9 +52,8 @@ fn two_new_directories_and_two_new_files_of_one_hash_are_one_item() {
 #[test]
 fn a_new_directory_steps_aside_for_a_shortcut_and_is_one_with_an_ordinary_directory() {
     let ordinary = listed(3, ItemKind::Directory, ROOT, "Trips");
-    let shortcut = Item { shortcut_target: Some(crate::sync_plan::tests::reference("T")), ..ordinary.clone() };
     let new = made_directory(2, ROOT, "Trips");
-    assert_eq!(decide_name_contest(&claim(&new, Some(NameHolder::Stays(&shortcut)))), NameContestOutcome::StepsAside);
+    assert_eq!(decide_name_contest(&NameClaim { holder_is_shortcut: true, ..claim(&new, Some(NameHolder::Stays(&ordinary))) }), NameContestOutcome::StepsAside);
     assert_eq!(decide_name_contest(&claim(&new, Some(NameHolder::Stays(&ordinary)))), NameContestOutcome::MergesWith(id(3)));
 }
 

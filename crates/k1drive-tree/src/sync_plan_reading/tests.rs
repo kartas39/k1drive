@@ -4,11 +4,11 @@
 use super::*;
 use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_gone, listed_root, listed_shortcut, not_placed, other_reference, store_with_listed_root, write_listing_of_changes};
 use crate::item_store::tests::shown_items::{assert_rules_hold, bound, listed_content, show, show_listed_file};
-use crate::item_store::tests::shared_folder::SharedFolder;
+use crate::item_store::tests::shared_folder::{shared_folder_id, write_full_listing, SharedFolder};
 use crate::item_store::tests::{make_file, place};
-use crate::model::{ChangePageEnd, CloudChange, LocalVersionChange};
+use crate::model::{ChangePageEnd, LocalVersionChange};
 use crate::sync_plan::make_temporary_name;
-use crate::{ConfirmedItem, FactStanding, FolderStep, CloudStep, ItemVersions, ItemsNeverShown, ListingRoot, PlanFault, Refusal, RefusedVersion, RowStep, StepCommitOutcome, SyncStep, TreeStore, WaitReason};
+use crate::{ConfirmedItem, FactStanding, FolderStep, CloudStep, ItemVersions, ItemsNeverShown, CloudFileSystemId, PlanFault, Refusal, RefusedVersion, RowStep, StepCommitOutcome, SyncStep, TreeStore, WaitReason};
 
 #[test]
 fn each_case_of_a_reading_is_enough_or_reads_more() {
@@ -38,7 +38,7 @@ fn facts() -> CallerFacts {
         next_tries: BTreeMap::new(),
         items_read_at_once: 100,
         is_pinned_files_reader_asked: true,
-        shortcut_holds: Default::default(),
+        shared_folder_holds: Default::default(),
     }
 }
 
@@ -154,24 +154,23 @@ fn the_holders_of_every_temporary_name_the_plan_tries_until_a_free_one_are_given
     }
 }
 
-/// A hold the caller knows comes first, then a first listing that has not ended; a shortcut
+/// A hold the caller knows comes first, then a first listing that has not ended; a folder
 /// listed holds nothing (`docs/design/shared-folders.md` §3.5).
 #[test]
-fn a_shortcut_whose_first_listing_has_not_ended_is_held_unless_the_caller_holds_it() {
+fn a_shared_folder_whose_first_listing_has_not_ended_is_held_by_it_unless_it_cannot_be_read() {
     let mut store = store_with_listed_root();
     write_listing_of_changes(&mut store, &[listed_shortcut("S", "R", "listed", "T"), listed_shortcut("V", "R", "viewed", "U"), listed_shortcut("N", "R", "new", "W")]);
-    let [listed, viewed, new] = ["S", "V", "N"].map(|id| bound(&mut store, id).local_item_id);
-    for shortcut in [listed, viewed] {
-        let listing = store.item_store().begin_full_listing(ListingRoot::Shortcut(shortcut)).unwrap();
-        let outcome = store.item_store().write_listed_changes(listing.id, &[], listing.began_at_count, &ChangePageEnd::UpToDate("folder-link".into())).unwrap();
-        assert!(outcome.is_cursor_written());
+    let [listed, viewed, new] = ["T", "U", "W"].map(|folder| shared_folder_id(&mut store, folder));
+    for folder in [listed, viewed] {
+        write_full_listing(&mut store, folder, &[], "folder-link");
     }
-    let holds = |store: &mut TreeStore, caller: &[LocalItemId]| {
-        let facts = CallerFacts { shortcut_holds: caller.iter().map(|shortcut| (*shortcut, ShortcutHold::ReadOnly)).collect(), ..facts() };
-        store.read_items(|items| describe_shortcut_holds(items, &facts)).unwrap()
+    let holds = |store: &mut TreeStore, folder: CloudFileSystemId, hold: SharedFolderHold| {
+        let facts = CallerFacts { shared_folder_holds: BTreeMap::from([(folder, hold)]), ..facts() };
+        store.read_items(|items| describe_shared_folder_holds(items, &facts)).unwrap()
     };
-    assert_eq!(holds(&mut store, &[viewed]), BTreeMap::from([(viewed, ShortcutHold::ReadOnly), (new, ShortcutHold::FirstListingNotEnded)]));
-    assert_eq!(holds(&mut store, &[new]), BTreeMap::from([(new, ShortcutHold::ReadOnly)]));
+    assert_eq!(holds(&mut store, viewed, SharedFolderHold::ReadOnly), BTreeMap::from([(viewed, SharedFolderHold::ReadOnly), (new, SharedFolderHold::FirstListingNotEnded)]));
+    assert_eq!(holds(&mut store, new, SharedFolderHold::ReadOnly), BTreeMap::from([(new, SharedFolderHold::FirstListingNotEnded)]));
+    assert_eq!(holds(&mut store, new, SharedFolderHold::Unreachable), BTreeMap::from([(new, SharedFolderHold::Unreachable)]));
 }
 
 /// The person's answer reaches the plan from what the steps remember: the removal of the
@@ -184,57 +183,70 @@ fn the_removals_the_person_confirmed_are_given_to_the_plan() {
     assert_eq!(step_of(&plan(&mut shared.store, &facts()), file), None);
     let wait = plan(&mut shared.store, &facts()).plan.waits.into_iter().find(|wait| wait.item == file).map(|wait| wait.reason);
     assert_eq!(wait, Some(WaitReason::User(Reason::RemovalNotConfirmed)));
-    assert_eq!(shared.store.item_store().confirm_removals(shared.shortcut).unwrap(), 1);
+    assert_eq!(shared.store.item_store().confirm_removals(shared.id).unwrap(), 1);
     assert!(matches!(step_of(&plan(&mut shared.store, &facts()), file), Some(SyncStep::Cloud(CloudStep::SendFileRemoval { .. }))));
 }
 
 /// The shared folder of the fixture with the owner's directory `B` in it, shown with the file `C`,
-/// and then a shortcut to `B` itself, shown in the root, whose first listing named `C`: the rows
-/// of `B`, of `C` and of the new shortcut. The first shortcut's later listing is one of changes.
-fn shared_folder_with_a_shortcut_into_it() -> (SharedFolder, [LocalItemId; 3]) {
+/// and then a shortcut to `B` itself, whose first listing named `C`: the rows of `B`, at which the
+/// folder is shown by itself now, and of `C`, and its file system.
+fn shared_folder_with_one_inside() -> (SharedFolder, [LocalItemId; 2], CloudFileSystemId) {
     let mut shared = SharedFolder::listed();
     let directory = shared.show_directory("B", "T", "b");
     let file = shared.show_file("C", "B", "c");
     write_listing_of_changes(&mut shared.store, &[listed_shortcut("S2", "R", "inner", "B")]);
-    let inner = show(&mut shared.store, "S2");
+    let inner = shared_folder_id(&mut shared.store, "B");
     let in_folder = [in_other_drive(listed_file("C", "B", "c", (3, "h-C"), "e-C"))];
-    let listing = shared.store.item_store().begin_full_listing(ListingRoot::Shortcut(inner)).unwrap();
-    shared.store.item_store().write_listed_changes(listing.id, &in_folder, listing.began_at_count, &ChangePageEnd::UpToDate("inner-link".into())).unwrap();
+    write_full_listing(&mut shared.store, inner, &in_folder, "inner-link");
     shared.list(&in_folder);
-    (shared, [directory, file, inner])
+    (shared, [directory, file], inner)
 }
 
-/// What is made in the new shortcut is sent into its target, and once confirmed it is in the new
-/// shortcut, where the folder shows it: not in the directory the target had in the first one.
+/// A directory the folder shows in a shared folder gets a shortcut of its own: the same directory
+/// moves to the shortcut's place, with what is in it, and nothing is downloaded or removed. What was
+/// made in it before that goes into the owner's folder all the same.
 #[test]
-fn a_file_made_in_a_shortcut_to_a_folder_shown_before_is_confirmed_in_that_shortcut() {
-    let (mut shared, [_, _, inner]) = shared_folder_with_a_shortcut_into_it();
-    let file = make_file(&mut shared.store, inner, "new.txt");
-    let Some(SyncStep::Cloud(CloudStep::SendNewFile { item, parent, name, .. })) = step_of(&plan(&mut shared.store, &facts()), file) else { panic!("the file is not sent") };
-    assert_eq!(parent, other_reference("B"));
-    let made = ConfirmedItem { web_link_extension: None, item: other_reference("N"), parent: other_reference("B"), name: name.clone(), content: Some(listed_content("h-N")), item_tag: "e-N".into() };
-    assert_eq!(shared.store.item_store().commit_send_new_file(&item, &parent, &name, &made, None).unwrap(), StepCommitOutcome::Written);
-    let row = shared.row(file);
-    let in_inner = Some(place(inner, "new.txt"));
-    assert_eq!((row.cloud.and_then(|cloud| cloud.place), row.synced_place), (in_inner.clone(), in_inner));
-}
+fn a_directory_whose_folder_gets_a_shortcut_moves_there_with_what_is_in_it() {
+    let (mut shared, [directory, file], inner) = shared_folder_with_one_inside();
+    let made = make_file(&mut shared.store, directory, "new.txt");
+    let reading = plan(&mut shared.store, &facts());
+    let Some(SyncStep::Folder(FolderStep::MoveItem { item, .. })) = step_of(&reading, directory) else { panic!("{:?}", reading.plan) };
+    let Some(SyncStep::Cloud(CloudStep::SendNewFile { item: new, parent, name, .. })) = step_of(&reading, made) else { panic!("{:?}", reading.plan) };
+    assert_eq!((reading.plan.steps.len(), parent.clone()), (2, other_reference("B")), "{:?}", reading.plan.steps);
 
-/// The directory the target had in the first shortcut is taken off the folder, and what was in
-/// it goes to the new shortcut. Removed here before the plan did it, it is no removal of the
-/// owner's folder: nothing is asked, and no answer sends one.
-#[test]
-fn the_directory_a_new_shortcuts_target_had_is_no_removal_of_the_owners_folder() {
-    let (mut shared, [directory, file, inner]) = shared_folder_with_a_shortcut_into_it();
-    let Some(SyncStep::Folder(FolderStep::MoveItem { item, .. })) = step_of(&plan(&mut shared.store, &facts()), file) else { panic!("{:?}", plan(&mut shared.store, &facts()).plan) };
     assert_eq!(shared.store.item_store().commit_move_item(&item, false, None).unwrap(), StepCommitOutcome::Written);
-    assert_eq!(shared.row(file).local.and_then(|local| local.place), Some(place(inner, "c")));
-    assert!(matches!(step_of(&plan(&mut shared.store, &facts()), directory), Some(SyncStep::Folder(_))), "taken off the folder: {:?}", plan(&mut shared.store, &facts()).plan);
+    let confirmed = ConfirmedItem { web_link_extension: None, item: other_reference("N"), parent: other_reference("B"), name: name.clone(), content: Some(listed_content("h-N")), item_tag: "e-N".into() };
+    assert_eq!(shared.store.item_store().commit_send_new_file(&new, &parent, &name, &confirmed, None).unwrap(), StepCommitOutcome::Written);
+    assert_eq!(shared.row(directory).local.unwrap().place, Some(place(ROOT, "inner")));
+    let row = shared.row(made);
+    assert_eq!((row.cloud.unwrap().place, row.synced_place, row.cloud_file_system), (Some(place(directory, "new.txt")), Some(place(directory, "new.txt")), inner));
+    assert_eq!(shared.row(file).local.unwrap().place, Some(place(directory, "c")));
+    let settled = plan(&mut shared.store, &facts()).plan;
+    assert_eq!((settled.steps, settled.faults), (vec![], vec![]));
+    assert_rules_hold(&mut shared.store);
 
+    // The shortcut goes: the directory moves back, and nothing is lost.
+    write_listing_of_changes(&mut shared.store, &[listed_gone("S2")]);
+    let reading = plan(&mut shared.store, &facts());
+    assert!(matches!(step_of(&reading, directory), Some(SyncStep::Folder(FolderStep::MoveItem { .. }))), "{:?}", reading.plan);
+    assert_eq!((reading.plan.steps.len(), reading.plan.faults), (1, vec![]));
+}
+
+/// Removed here once its folder has a shortcut of its own, the directory is the shortcut's: the
+/// removal takes the shortcut alone, asks nothing, and the owner keeps the folder.
+#[test]
+fn a_directory_removed_after_its_folder_got_a_shortcut_takes_the_shortcut_alone() {
+    let (mut shared, [directory, file], _) = shared_folder_with_one_inside();
+    shared.remove(file);
     shared.remove(directory);
     assert_eq!(shared.store.item_store().reader().list_removals_to_confirm().unwrap(), []);
-    assert_eq!(shared.store.item_store().confirm_removals(shared.shortcut).unwrap(), 0);
     let steps = plan(&mut shared.store, &facts()).plan.steps;
-    assert!(!steps.iter().any(|step| matches!(step, SyncStep::Cloud(_))), "{steps:?}");
+    let [SyncStep::Cloud(CloudStep::SendShortcutRemoval { item })] = steps.as_slice() else { panic!("{steps:?}") };
+    assert_eq!(item.local_item_id, directory);
+    assert_eq!(shared.store.item_store().commit_send_shortcut_removal(item).unwrap(), StepCommitOutcome::Written);
+    // The folder is in the outer one again, as the cloud has it, and is shown there.
+    let steps = plan(&mut shared.store, &facts()).plan.steps;
+    assert!(matches!(steps.as_slice(), [SyncStep::Folder(FolderStep::ShowItem { item })] if item.local_item_id == shared.find("B").unwrap().local_item_id), "{steps:?}");
     assert_rules_hold(&mut shared.store);
 }
 
@@ -251,18 +263,18 @@ fn no_removal_takes_a_folder_that_is_shown_at_a_shortcut_of_its_own_from_its_own
         shared.remove(above);
         assert_eq!(shared.store.item_store().reader().list_removals_to_confirm().unwrap().len(), 2);
         if is_confirmed {
-            assert_eq!(shared.store.item_store().confirm_removals(shared.shortcut).unwrap(), 2);
+            assert_eq!(shared.store.item_store().confirm_removals(shared.id).unwrap(), 2);
         }
         let planned_before = step_of(&plan(&mut shared.store, &facts()), above);
         assert_eq!(matches!(planned_before, Some(SyncStep::Cloud(CloudStep::SendDirectoryRemoval { .. }))), is_confirmed, "{planned_before:?}");
 
         write_listing_of_changes(&mut shared.store, &[listed_shortcut("S2", "R", "inner", "B")]);
         assert_eq!(shared.store.item_store().reader().list_removals_to_confirm().unwrap(), []);
-        assert_eq!(shared.store.item_store().confirm_removals(shared.shortcut).unwrap(), 0);
-        for item in [directory, above] {
-            let Some(SyncStep::Row(RowStep::ForgetSyncedVersion { item })) = step_of(&plan(&mut shared.store, &facts()), item) else { panic!("{:?}", plan(&mut shared.store, &facts()).plan) };
-            assert!(!shared.store.item_store().can_directory_removal_be_sent(&item, &[], &BTreeSet::new(), &BTreeSet::new()).unwrap());
-        }
+        assert_eq!(shared.store.item_store().confirm_removals(shared.id).unwrap(), 0);
+        let reading = plan(&mut shared.store, &facts());
+        assert!(matches!(step_of(&reading, directory), Some(SyncStep::Folder(FolderStep::ShowItem { .. }))), "shown at the shortcut, as new: {:?}", reading.plan);
+        let Some(SyncStep::Row(RowStep::ForgetSyncedVersion { item })) = step_of(&reading, above) else { panic!("{:?}", reading.plan) };
+        assert!(!shared.store.item_store().can_directory_removal_be_sent(&item, &[], &BTreeSet::new(), &BTreeSet::new()).unwrap());
         if let Some(SyncStep::Cloud(CloudStep::SendDirectoryRemoval { item, below })) = planned_before {
             assert!(!shared.store.item_store().can_directory_removal_be_sent(&item, &below, &BTreeSet::new(), &BTreeSet::new()).unwrap(), "the step before its request leaves");
         }
@@ -301,34 +313,9 @@ fn a_directory_holding_a_folder_that_is_shown_at_its_own_shortcut_is_not_empty()
     }
 }
 
-/// What a program makes in the old directory of a folder that a shortcut came to goes into the
-/// owner's folder, and from there to the shortcut, where the folder shows it.
-#[test]
-fn a_file_made_in_the_old_directory_of_a_shortcuts_target_goes_to_the_shortcut() {
-    let (mut shared, [directory, _, inner]) = shared_folder_with_a_shortcut_into_it();
-    let file = make_file(&mut shared.store, directory, "new.txt");
-    let Some(SyncStep::Cloud(CloudStep::SendNewFile { item, parent, name, .. })) = step_of(&plan(&mut shared.store, &facts()), file) else { panic!("{:?}", plan(&mut shared.store, &facts()).plan) };
-    assert_eq!(parent, other_reference("B"));
-    let made = ConfirmedItem { web_link_extension: None, item: other_reference("N"), parent: other_reference("B"), name: name.clone(), content: Some(listed_content("h-N")), item_tag: "e-N".into() };
-    assert_eq!(shared.store.item_store().commit_send_new_file(&item, &parent, &name, &made, None).unwrap(), StepCommitOutcome::Written);
-    let Some(SyncStep::Folder(FolderStep::MoveItem { item, .. })) = step_of(&plan(&mut shared.store, &facts()), file) else { panic!("{:?}", plan(&mut shared.store, &facts()).plan) };
-    assert_eq!(shared.store.item_store().commit_move_item(&item, true, None).unwrap(), StepCommitOutcome::Written);
-    let row = shared.row(file);
-    let in_inner = Some(place(inner, "new.txt"));
-    assert_eq!((row.local.and_then(|local| local.place), row.synced_place), (in_inner.clone(), in_inner));
-    assert_rules_hold(&mut shared.store);
-}
-
 /// The items the plan asks a full listing for.
 fn list_items_needing_a_full_listing(store: &mut TreeStore) -> Vec<LocalItemId> {
     plan(store, &facts()).plan.faults.iter().filter_map(|fault| if let PlanFault::FullListingNeeded(item) = fault { Some(*item) } else { None }).collect()
-}
-
-/// A full listing of `root` that says `changes` in one page and ends.
-fn write_full_listing(store: &mut TreeStore, root: ListingRoot, changes: &[CloudChange]) {
-    let listing = store.item_store().begin_full_listing(root).unwrap();
-    let outcome = store.item_store().write_listed_changes(listing.id, changes, listing.began_at_count, &ChangePageEnd::UpToDate("full-link".into())).unwrap();
-    assert!(outcome.is_cursor_written(), "{outcome:?}");
 }
 
 /// A shared folder that shows the file `X`, moved by its owner into a directory `D` whose place no
@@ -336,7 +323,7 @@ fn write_full_listing(store: &mut TreeStore, root: ListingRoot, changes: &[Cloud
 fn shared_folder_listed_in_part() -> (SharedFolder, LocalItemId) {
     let mut shared = SharedFolder::listed();
     let file = shared.show_file("X", "T", "x.txt");
-    let listing = shared.store.item_store().begin_full_listing(ListingRoot::Shortcut(shared.shortcut)).unwrap();
+    let listing = shared.store.item_store().begin_full_listing(shared.id).unwrap();
     let page = [in_other_drive(listed_file("X", "D", "x.txt", (3, "h-X"), "e-X2"))];
     shared.store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &ChangePageEnd::NextPage("page-2".into())).unwrap();
     (shared, file)
@@ -349,7 +336,7 @@ fn a_shortcut_a_full_listing_does_not_name_goes_with_what_was_in_it() {
     let mut shared = SharedFolder::listed();
     let directory = shared.show_directory("D", "T", "d");
     let file = shared.show_file("X", "D", "x.txt");
-    write_full_listing(&mut shared.store, ListingRoot::Drive, &[listed_root()]);
+    write_full_listing(&mut shared.store, CloudFileSystemId::OWN, &[listed_root()], "full-link");
     for item in [shared.shortcut, directory, file] {
         assert_eq!(shared.row(item).cloud, None);
     }
@@ -369,11 +356,10 @@ fn what_a_listing_of_a_shared_folder_wrote_in_part_waits_for_it() {
         assert!(reading.plan.waits.iter().any(|wait| wait.item == file && wait.reason == WaitReason::Listing), "{:?}", reading.plan.waits);
     };
     waits(&mut shared);
-    write_full_listing(&mut shared.store, ListingRoot::Drive, &[listed_root(), listed_shortcut("S", "R", "shared", "T")]);
+    write_full_listing(&mut shared.store, CloudFileSystemId::OWN, &[listed_root(), listed_shortcut("S", "R", "shared", "T")], "full-link");
     assert!(shared.row(file).cloud.is_some());
     waits(&mut shared);
-    let root = ListingRoot::Shortcut(shared.shortcut);
-    let listing = shared.store.item_store().begin_full_listing(root).unwrap();
+    let listing = shared.store.item_store().begin_full_listing(shared.id).unwrap();
     waits(&mut shared);
     let page = [in_other_drive(listed_file("X", "D", "x.txt", (3, "h-X"), "e-X2")), in_other_drive(listed_directory("D", "T", "d", "e-D"))];
     shared.store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &ChangePageEnd::UpToDate("folder-link-2".into())).unwrap();
@@ -381,21 +367,84 @@ fn what_a_listing_of_a_shared_folder_wrote_in_part_waits_for_it() {
     assert!(shared.row(file).cloud.is_some());
 }
 
-/// The shortcut goes while the listing of its folder stopped between two pages: what that wrote is
-/// in no shared folder, no listing names it again, and one full listing of the account's drive
-/// takes it. Another shortcut into the owner's drive whose listing only began keeps none of it.
+/// The shortcut goes while the listing of its folder stopped between two pages: what that wrote goes
+/// with it, and no full listing is asked for, whether another folder of the owner's is shared or not.
 #[test]
-fn what_a_listing_wrote_in_part_goes_after_its_shortcut_with_one_full_listing() {
-    let (mut shared, file) = shared_folder_listed_in_part();
-    write_listing_of_changes(&mut shared.store, &[listed_shortcut("S2", "R", "other", "T2")]);
-    write_listing_of_changes(&mut shared.store, &[listed_gone("S")]);
-    assert_eq!(list_items_needing_a_full_listing(&mut shared.store), [file]);
+fn what_a_listing_wrote_in_part_goes_with_its_shortcut_and_no_full_listing() {
+    for is_another_shared in [false, true] {
+        let (mut shared, file) = shared_folder_listed_in_part();
+        if is_another_shared {
+            write_listing_of_changes(&mut shared.store, &[listed_shortcut("S2", "R", "other", "T2")]);
+            let other = shared_folder_id(&mut shared.store, "T2");
+            shared.store.item_store().begin_full_listing(other).unwrap();
+        }
+        write_listing_of_changes(&mut shared.store, &[listed_gone("S")]);
+        assert_eq!(shared.row(file).cloud, None);
+        assert_eq!(list_items_needing_a_full_listing(&mut shared.store), []);
+        assert!(matches!(step_of(&plan(&mut shared.store, &facts()), file), Some(SyncStep::Folder(FolderStep::RemoveItem { .. }))));
+        assert_eq!(shared.store.item_store().reader().list_full_listings_requested().unwrap(), []);
+        assert_rules_hold(&mut shared.store);
+    }
+}
 
-    let other = bound(&mut shared.store, "S2").local_item_id;
-    shared.store.item_store().begin_full_listing(ListingRoot::Shortcut(other)).unwrap();
-    write_full_listing(&mut shared.store, ListingRoot::Drive, &[listed_root(), listed_shortcut("S2", "R", "other", "T2")]);
-    assert_eq!(shared.row(file).cloud, None);
-    assert_eq!(list_items_needing_a_full_listing(&mut shared.store), []);
+/// The cursor of a shared folder is refused, its full listing stops between two pages, and its
+/// shortcut goes: no row is left that no listing names, and nothing asks for a full listing.
+#[test]
+fn a_refused_cursor_leaves_no_row_that_no_listing_names() {
+    let mut shared = SharedFolder::listed();
+    let directory = shared.show_directory("D", "T", "d");
+    let file = shared.show_file("X", "D", "x.txt");
+    let listing = shared.store.item_store().begin_full_listing_after_refused_cursor(shared.id).unwrap();
+    let page = [in_other_drive(listed_file("Y", "E", "y.txt", (3, "h-Y"), "e-Y"))];
+    shared.store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &ChangePageEnd::NextPage("page-2".into())).unwrap();
+    assert_eq!(list_items_needing_a_full_listing(&mut shared.store), [], "all of it waits for the listing under way");
+
+    write_listing_of_changes(&mut shared.store, &[listed_gone("S")]);
+    assert_eq!((shared.find("Y"), shared.find("E")), (None, None));
+    assert_eq!([directory, file].map(|item| shared.row(item).cloud), [None, None]);
+    let reading = plan(&mut shared.store, &facts());
+    assert_eq!(reading.plan.faults, []);
+    assert!(matches!(step_of(&reading, file), Some(SyncStep::Folder(FolderStep::RemoveItem { .. }))), "{:?}", reading.plan);
+    assert_rules_hold(&mut shared.store);
+}
+
+/// The owner moves a directory from one shared folder to another: the cursors of both are refused,
+/// and no removal is named. The first folder's full listing does not have the directory; nothing is
+/// removed here, nor is what was changed here sent as new, until the second's full listing has ended,
+/// which the first's asked for. Then the directory is moved, with what is in it.
+#[test]
+fn a_folder_moved_to_another_shared_folder_is_moved_here_once_that_is_listed() {
+    let mut shared = SharedFolder::listed();
+    let directory = shared.show_directory("D", "T", "d");
+    let file = shared.show_file("X", "D", "x.txt");
+    write_listing_of_changes(&mut shared.store, &[listed_shortcut("S2", "R", "second", "U")]);
+    let second_directory = show(&mut shared.store, "S2");
+    let second = shared_folder_id(&mut shared.store, "U");
+    write_full_listing(&mut shared.store, second, &[], "second-link");
+    let made = make_file(&mut shared.store, shared.shortcut, "new.txt");
+
+    let listing = shared.store.item_store().begin_full_listing_after_refused_cursor(shared.id).unwrap();
+    assert!(shared.store.item_store().write_listed_changes(listing.id, &[], listing.began_at_count, &ChangePageEnd::UpToDate("folder-link-2".into())).unwrap().is_cursor_written());
+    let is_waiting = |shared: &mut SharedFolder, when: &str| {
+        let reading = plan(&mut shared.store, &facts());
+        for item in [directory, file] {
+            assert!(reading.plan.waits.iter().any(|wait| wait.item == item && wait.reason == WaitReason::Listing), "{when}: {:?}", reading.plan);
+        }
+        assert!(matches!(step_of(&reading, made), Some(SyncStep::Cloud(CloudStep::SendNewFile { .. }))), "{when}: an upload does not wait: {:?}", reading.plan);
+        assert_eq!((reading.plan.steps.len(), reading.plan.faults), (1, vec![]), "{when}");
+    };
+    is_waiting(&mut shared, "asked for");
+    let listing = shared.store.item_store().begin_full_listing(second).unwrap();
+    is_waiting(&mut shared, "begun");
+    let arrived = [in_other_drive(listed_file("X", "D", "x.txt", (3, "h-X"), "e-X")), in_other_drive(listed_directory("D", "U", "d", "e-D2"))];
+    shared.store.item_store().write_listed_changes(listing.id, &arrived, listing.began_at_count, &ChangePageEnd::UpToDate("second-link-2".into())).unwrap();
+
+    let reading = plan(&mut shared.store, &facts());
+    assert!(matches!(step_of(&reading, directory), Some(SyncStep::Folder(FolderStep::MoveItem { .. }))), "{:?}", reading.plan);
+    assert_eq!((step_of(&reading, file), reading.plan.faults), (None, vec![]), "the file goes with its directory");
+    assert_eq!(shared.row(directory).cloud.unwrap().place, Some(place(second_directory, "d")));
+    assert_eq!(shared.store.item_store().reader().list_full_listings_requested().unwrap(), [], "each was listed once");
+    assert_rules_hold(&mut shared.store);
 }
 
 /// The owner removes the directory while the listing is stopped, and the listing begins anew: its
@@ -409,25 +458,22 @@ fn what_a_listing_wrote_in_part_goes_at_the_end_of_the_one_begun_anew() {
             shared.show_directory("D", "T", "d");
             let file = shared.show_file("X", "T", "x.txt");
             shared.list(&[listed_gone("D")]);
-            let root = ListingRoot::Shortcut(shared.shortcut);
-            let listing = shared.store.item_store().begin_full_listing(root).unwrap();
+            let listing = shared.store.item_store().begin_full_listing(shared.id).unwrap();
             let page = [in_other_drive(listed_file("X", "D", "x.txt", (3, "h-X"), "e-X2"))];
             shared.store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &ChangePageEnd::NextPage("page-2".into())).unwrap();
             (shared, file)
         } else {
             shared_folder_listed_in_part()
         };
-        let root = ListingRoot::Shortcut(shared.shortcut);
-        write_full_listing(&mut shared.store, root, &[]);
+        write_full_listing(&mut shared.store, shared.id, &[], "folder-link-2");
         assert_eq!(shared.row(file).cloud, None, "the directory shown before: {was_directory_shown}");
         assert_eq!(list_items_needing_a_full_listing(&mut shared.store), [], "the directory shown before: {was_directory_shown}");
     }
 }
 
-/// What a listing wrote in part is the owner's also while no row leads from it to its shortcut: a
+/// What a listing wrote in part is the owner's also before a page says where its directory is: a
 /// program removes the file here, and nothing is sent to the owner's drive, nobody having been
-/// asked. The listing that goes on says whose folder it is in, and the removal waits for the
-/// answer there; once its shortcut is gone, the full listing that is asked for ends it.
+/// asked. Once its shortcut is gone, nothing of it is left to agree on.
 #[test]
 fn a_removal_of_what_a_listing_wrote_in_part_is_not_sent() {
     let (mut shared, file) = shared_folder_listed_in_part();
@@ -436,9 +482,7 @@ fn a_removal_of_what_a_listing_wrote_in_part_is_not_sent() {
     assert_eq!((reading.plan.steps, reading.plan.faults), (vec![], vec![]));
 
     write_listing_of_changes(&mut shared.store, &[listed_gone("S")]);
+    assert_eq!(shared.store.item_store().find_item(file).unwrap(), None, "gone from both sides");
     let reading = plan(&mut shared.store, &facts());
-    assert_eq!(step_of(&reading, file), None);
-    assert_eq!(reading.plan.faults, [PlanFault::FullListingNeeded(file)]);
-    write_full_listing(&mut shared.store, ListingRoot::Drive, &[listed_root()]);
-    assert!(matches!(step_of(&plan(&mut shared.store, &facts()), file), Some(SyncStep::Row(RowStep::AgreeOnRemoval { .. }))));
+    assert_eq!((step_of(&reading, file), reading.plan.faults), (None, vec![]));
 }

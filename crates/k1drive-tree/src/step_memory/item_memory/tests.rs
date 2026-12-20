@@ -39,7 +39,7 @@ fn row(local: Option<ItemVersion>, is_bound: bool, is_synced: bool) -> Item {
         is_executable: false,
         duplicate_number: None,
         cloud_web_link_extension: None,
-        shortcut_target: None,
+        cloud_file_system: crate::CloudFileSystemId::OWN,
     }
 }
 

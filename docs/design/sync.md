@@ -206,7 +206,8 @@ A full listing runs for a file system's first listing, after a `410`, when OneDr
 of a stopped full listing, after the start-up check bound entries by their marks
 ([mount.md](mount.md) §7.4), after a OneDrive store of a version before 36 was migrated
 ([shared-folders.md](shared-folders.md) §3.3), after the cursor of another shared folder of the same
-owner was refused (§3.4 there), and when the plan finds rows no listing will mend
+owner was refused (§3.4 there), after items came out of a shared folder that is inside another into
+that other one (§3.3 there), and when the plan finds rows no listing will mend
 (`PlanFault::FullListingNeeded`). A request for one is kept across a stop. At its end every row of its
 file system it did not see is taken as gone.
 

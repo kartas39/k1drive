@@ -1,21 +1,21 @@
 use super::*;
 use crate::item_store::tests::listed_drive::{in_other_drive, listed_file, listed_notebook, listed_shortcut, other_reference, write_listing_of_changes};
-use crate::item_store::tests::shared_folder::SharedFolder;
+use crate::item_store::tests::shared_folder::{shared_folder_id, write_full_listing, SharedFolder};
 use crate::item_store::tests::shown_items::{assert_rules_hold, show, show_listed_file};
 use crate::item_store::tests::make_file;
 use crate::model::LocalVersionChange;
-use crate::{ChangePageEnd, ListingRoot, StepCommitOutcome};
+use crate::StepCommitOutcome;
 
 /// The items that wait for an answer, all of the shared folder of the fixture.
 fn waiting(shared: &mut SharedFolder) -> Vec<LocalItemId> {
-    let shortcut = shared.shortcut;
+    let folder = shared.id;
     let removals = shared.store.item_store().reader().list_removals_to_confirm().unwrap();
-    assert!(removals.iter().all(|removal| removal.shortcut == shortcut), "{removals:?}");
+    assert!(removals.iter().all(|removal| removal.shared_folder == folder), "{removals:?}");
     removals.into_iter().map(|removal| removal.item).collect()
 }
 
 #[test]
-fn the_removals_of_a_shared_folder_wait_for_an_answer_each_with_its_shortcut() {
+fn the_removals_of_a_shared_folder_wait_for_an_answer_each_with_its_folder() {
     let mut shared = SharedFolder::listed();
     let directory = shared.show_directory("D", "T", "d");
     let (first, second) = (shared.show_file("F", "D", "f"), shared.show_file("G", "T", "g"));
@@ -67,10 +67,10 @@ fn a_confirmed_removal_waits_no_more_and_one_made_again_is_asked_anew() {
     let mut shared = SharedFolder::listed();
     let (first, later) = (shared.show_file("F", "T", "f"), shared.show_file("G", "T", "g"));
     shared.remove(first);
-    let shortcut = shared.shortcut;
-    assert_eq!(shared.store.item_store().confirm_removals(shortcut).unwrap(), 1);
+    let folder = shared.id;
+    assert_eq!(shared.store.item_store().confirm_removals(folder).unwrap(), 1);
     assert_eq!(waiting(&mut shared), []);
-    assert_eq!(shared.store.item_store().confirm_removals(shortcut).unwrap(), 0, "answered already");
+    assert_eq!(shared.store.item_store().confirm_removals(folder).unwrap(), 0, "answered already");
     // The answer is for what was asked: a later removal waits for one of its own.
     shared.remove(later);
     assert_eq!(waiting(&mut shared), [later]);
@@ -104,12 +104,12 @@ fn a_restored_removal_is_an_item_of_the_cloud_the_folder_does_not_show_yet() {
     let mut shared = SharedFolder::listed();
     let directory = shared.show_directory("D", "T", "d");
     let (file, confirmed) = (shared.show_file("F", "D", "f"), shared.show_file("G", "T", "g"));
-    let shortcut = shared.shortcut;
+    let folder = shared.id;
     shared.remove(confirmed);
-    assert_eq!(shared.store.item_store().confirm_removals(shortcut).unwrap(), 1);
+    assert_eq!(shared.store.item_store().confirm_removals(folder).unwrap(), 1);
     shared.remove(file);
     shared.remove(directory);
-    assert_eq!(shared.store.item_store().restore_removed(shortcut).unwrap(), 2);
+    assert_eq!(shared.store.item_store().restore_removed(folder).unwrap(), 2);
     for item in [directory, file] {
         let row = shared.row(item);
         assert!(row.local.is_none() && row.cloud.is_some() && row.synced_place.is_none() && row.unsent_since.is_none(), "{row:?}");
@@ -129,17 +129,16 @@ fn an_answer_is_for_one_shared_folder() {
     let mut shared = SharedFolder::listed();
     let file = shared.show_file("F", "T", "f");
     write_listing_of_changes(&mut shared.store, &[listed_shortcut("S2", "R", "second", "T2")]);
-    let second = show(&mut shared.store, "S2");
-    let listing = shared.store.item_store().begin_full_listing(ListingRoot::Shortcut(second)).unwrap();
-    let page = [in_other_drive(listed_file("H", "T2", "h", (3, "h-H"), "e-H"))];
-    assert!(shared.store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &ChangePageEnd::UpToDate("link-2".into())).unwrap().is_cursor_written());
+    show(&mut shared.store, "S2");
+    let second = shared_folder_id(&mut shared.store, "T2");
+    write_full_listing(&mut shared.store, second, &[in_other_drive(listed_file("H", "T2", "h", (3, "h-H"), "e-H"))], "link-2");
     let row = shared.store.item_store().find_bound_item(&other_reference("H")).unwrap().unwrap();
     let other = row.local_item_id;
     assert_eq!(shared.store.item_store().commit_show_item(&ItemVersions::of(&row), false).unwrap(), StepCommitOutcome::Written);
     shared.remove(file);
     shared.remove(other);
     let removals = shared.store.item_store().reader().list_removals_to_confirm().unwrap();
-    assert_eq!(removals, [RemovalToConfirm { shortcut: shared.shortcut, item: file }, RemovalToConfirm { shortcut: second, item: other }]);
+    assert_eq!(removals, [RemovalToConfirm { shared_folder: shared.id, item: file }, RemovalToConfirm { shared_folder: second, item: other }]);
     assert_eq!(shared.store.item_store().confirm_removals(second).unwrap(), 1);
     assert_eq!(waiting(&mut shared), [file]);
 }

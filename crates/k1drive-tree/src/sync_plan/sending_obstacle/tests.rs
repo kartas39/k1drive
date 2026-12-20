@@ -15,7 +15,7 @@ fn conditions() -> SendingConditions {
         is_cloud_full: false,
         refusal: None,
         next_try: None,
-        shortcut_hold: None,
+        shared_folder_hold: None,
         now: 500,
     }
 }
@@ -86,8 +86,8 @@ fn what_cloud_refused_and_what_is_tried_again_later_is_not_sent() {
 
 #[test]
 fn a_hold_of_the_shared_folder_is_said_before_what_the_item_is() {
-    let held = SendingConditions { shortcut_hold: Some(ShortcutHold::ReadOnly), name_refusal: Some(Reason::NameSpaces), is_cloud_full: true, ..conditions() };
-    let read_only = Some(SendingObstacle::ShortcutHeld(Reason::SharedReadOnly));
+    let held = SendingConditions { shared_folder_hold: Some(SharedFolderHold::ReadOnly), name_refusal: Some(Reason::NameSpaces), is_cloud_full: true, ..conditions() };
+    let read_only = Some(SendingObstacle::SharedFolderHeld(Reason::SharedReadOnly));
     assert_eq!(obstacles(&held), [read_only.clone(), read_only.clone(), read_only.clone(), read_only.clone(), read_only]);
     let ignored = SendingConditions { is_ignored: true, ..held };
     assert_eq!(obstacles(&ignored)[0], Some(SendingObstacle::Ignored), "an ignored item is never sent, wherever it is");

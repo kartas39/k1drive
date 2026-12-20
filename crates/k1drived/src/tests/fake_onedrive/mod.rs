@@ -112,6 +112,16 @@ pub(crate) fn logged_route(request: &Request) -> String {
     }
 }
 
+/// An item moved to another directory of its drive ([`Cloud::rename`]): what the deltas of the
+/// folders it left and came into answer of it.
+struct Move {
+    /// How many changes the drive had before it: a cursor up to this one is older.
+    after: usize,
+    item: String,
+    from: String,
+    to: String,
+}
+
 #[derive(Default)]
 pub struct Cloud {
     pub(crate) items: BTreeMap<String, FakeItem>,
@@ -139,6 +149,8 @@ pub struct Cloud {
     /// Every item that changed, in order: the delta feed's cursor is a
     /// position in it, as Graph's is.
     changes: Vec<String>,
+    /// The moves between two directories, in order.
+    moves: Vec<Move>,
     /// Each delta answers the whole drive again, whatever its token: a feed
     /// that repeats what did not change (an opt-in; Graph may do it).
     pub(crate) full_deltas: bool,
@@ -398,8 +410,12 @@ impl Cloud {
 
     /// A rename or move made in OneDrive.
     pub fn rename(&mut self, id: &str, parent: &str, name: &str) {
+        let after = self.changes.len();
         let item_tag = self.tag("e", id);
         let old = self.items[id].parent.clone();
+        if let Some(from) = old.clone().filter(|old| old != parent) {
+            self.moves.push(Move { after, item: id.into(), from, to: parent.into() });
+        }
         let item = self.items.get_mut(id).expect("no such item");
         item.name = name.into();
         item.parent = Some(parent.into());
@@ -525,13 +541,38 @@ impl Cloud {
         }
     }
 
+    /// Whether the delta of `scope` refuses the cursor `from`, as measured
+    /// (`docs/design/shared-folders.md` §1.8, F1 and F2): a directory was moved out of the folder
+    /// since, or into it from another folder shared with the account, or the folder itself was
+    /// moved, or a directory it is in.
+    fn is_cursor_refused(&self, scope: Option<&str>, from: usize) -> bool {
+        let Some(folder) = scope else { return false };
+        self.moves.iter().filter(|moved| moved.after >= from && self.items.get(&moved.item).is_some_and(|item| item.folder)).any(|moved| {
+            let (was_in_it, is_in_it) = (self.is_in_scope(&moved.from, scope), self.is_in_scope(&moved.to, scope));
+            let is_from_shared_folder = self.permissions.keys().any(|shared| self.is_in_scope(&moved.from, Some(shared)));
+            self.is_in_scope(folder, Some(&moved.item)) || (was_in_it && !is_in_it) || (!was_in_it && is_in_it && is_from_shared_folder)
+        })
+    }
+
+    /// Whether a file was moved out of `scope` since cursor `from`: its delta names it gone, by its
+    /// id (F6, measured).
+    fn is_file_moved_out(&self, id: &str, scope: Option<&str>, from: usize) -> bool {
+        self.moves.iter().any(|moved| moved.after >= from && moved.item == id && self.is_in_scope(&moved.from, scope)) && !self.is_in_scope(id, scope)
+    }
+
     /// What changed in `scope` since cursor `from`, each item once, as it is now — a
-    /// deleted one as deleted — with the link to go on from.
+    /// deleted one, or a file moved out of it, as deleted — with the link to go on from.
     fn delta_since(&self, scope: Option<&str>, from: usize) -> Value {
         let mut seen = std::collections::HashSet::new();
         let mut value = Vec::new();
         for id in self.changes.iter().skip(from) {
-            if !seen.insert(id.clone()) || !self.is_in_scope(id, scope) {
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            if self.is_file_moved_out(id, scope, from) {
+                value.push(json!({ "id": id, "deleted": {} }));
+            }
+            if !self.is_in_scope(id, scope) {
                 continue;
             }
             if let Some(item) = self.items.get(id) {
@@ -546,6 +587,9 @@ impl Cloud {
     /// The answer of a delta of `scope` to `request`: from its token, or the whole of it.
     fn delta_answer(&self, scope: Option<&str>, request: &Request) -> ResponseTemplate {
         let from = request.url.query_pairs().find(|(k, _)| k == "token").and_then(|(_, v)| v.strip_prefix('t').and_then(|n| n.parse::<usize>().ok()));
+        if from.is_some_and(|from| self.is_cursor_refused(scope, from)) {
+            return error(410, "resyncRequired");
+        }
         let body = match from {
             Some(from) if !self.full_deltas => self.delta_since(scope, from),
             _ => self.delta_of(scope),

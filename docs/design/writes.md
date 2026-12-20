@@ -425,7 +425,8 @@ held.
 A folder shared with the account has holds of its own, on the items below its shortcut alone
 (`SharedFolderHold`, from `SharedFolderStates`): `ReadOnly` while it is shared to view only (the entry is
 `waiting`, with the reason `shared-read-only`, and goes once the owner gives Edit back),
-`Unreachable`, `NotGranted` (the reason `not-granted`) and `ChangesNotListed`
+`Unreachable`, `NotGranted` (the reason `not-granted`), `ChangesNotListed`, and
+`FirstListingNotEnded` while its first listing has not ended
 ([shared-folders.md](shared-folders.md) §3.6). The queue's `Hold` property names the first hold in
 this order. Only two holds change an entry's own state: `FolderReadOnly` makes it `waiting`, and
 `Paused` makes it `paused`. Under any other hold, `Unreachable` for one, an entry keeps its own

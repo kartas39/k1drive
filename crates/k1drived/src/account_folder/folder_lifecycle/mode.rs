@@ -139,7 +139,7 @@ impl FolderLifecycle {
     ///    `SendingHolds::set_writes_refusal`. This is the ONE place that sets and ends
     ///    them from outside the sync, and it applies the snapshots in their order: no
     ///    hold set from an older snapshot outlives a newer one. The consent to reach all
-    ///    files goes to the running sync's `ShortcutStates` (what holds a shared folder
+    ///    files goes to the running sync's `SharedFolderStates` (what holds a shared folder
     ///    that refuses its listing); a change lists the shortcuts again (`refresh`);
     /// 3. a folder whose sync could not start because no drive was known
     ///    (`Why::DriveNotKnown`) started again, inside a change, when the snapshot or
@@ -158,7 +158,7 @@ impl FolderLifecycle {
         let (signed_in_again, waits_for_drive) = {
             let folder = self.folder.read().await;
             let signed_in_again = folder.running().and_then(|started| {
-                if started.shortcut_states.set_consent(snapshot.all_files_consent) {
+                if started.shared_folder_states.set_consent(snapshot.all_files_consent) {
                     started.tasks.poll().refresh();
                 }
                 let sending_holds = started.tasks.sending_holds();

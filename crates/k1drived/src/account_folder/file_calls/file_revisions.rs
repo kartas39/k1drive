@@ -40,7 +40,7 @@
 use std::path::Path;
 
 use k1drive_cloud::{CloudError, CloudItemState, FileRevision, ItemTag, RevisionId, WritePrecondition};
-use k1drive_tree::{FileSyncState, ListingRoot};
+use k1drive_tree::FileSyncState;
 
 use crate::cloud_service::CloudService;
 use crate::mount::{AccessMode, FilesRefusal, ItemPathStatus};
@@ -56,7 +56,7 @@ pub(crate) struct RestoreCase {
     /// Whether the folder takes changes now (`AccessModeSwitch`).
     pub(crate) access_mode: AccessMode,
     /// Whether the file is in a folder shared with the account that takes no change now
-    /// (`shortcut_states::is_shortcut_writable`): shared to view only, or its changes not listed.
+    /// (`shared_folder_states::is_shared_folder_writable`): shared to view only, or its changes not listed.
     pub(crate) is_in_unwritable_share: bool,
     /// The first of what holds all sending to the cloud now (`SendingHolds::find`).
     pub(crate) sending_hold: Option<SendingHold>,
@@ -239,7 +239,7 @@ impl FileCalls {
     /// with it: the folder's registration. At the last check `first` is what the first
     /// answered: a folder registered since is another, and its file is not the one that was
     /// checked. `shown` is the file's path, as a refusal says it. The shared folder the file is
-    /// in, if any, is read from the store: its listing root.
+    /// in, if any, is read from its row.
     async fn check_restore(&self, first: Option<&SyncRoot>, file: &ItemPathStatus, sync_state: FileSyncState, shown: &str) -> Result<SyncRoot, SyncError> {
         let published = self.read_published_folder();
         let (Some(record), Some(parts), Some(holds), Some(_)) = (published.record.as_ref(), published.parts.as_ref(), published.sending_holds.as_ref(), published.running()) else {
@@ -248,12 +248,12 @@ impl FileCalls {
         if first.is_some_and(|first| !is_same_folder(first, &record.root)) {
             return Err(SyncError::ItemChanged(format!("{shown} is in another folder now, registered after its versions were read")));
         }
-        let unwritable = parts.shortcut_states.list_unwritable();
+        let unwritable = parts.shared_folder_states.list_unwritable();
         let item = file.item;
         let is_in_unwritable_share = !unwritable.is_empty()
-            && match parts.store.read_items(move |reader| reader.find_listing_root(item)).await.map_err(|e| SyncError::Store(e.to_string()))? {
-                ListingRoot::Shortcut(shortcut) => unwritable.contains(&shortcut),
-                ListingRoot::Drive => false,
+            && match parts.store.read_items(move |reader| reader.find_item(item)).await.map_err(|e| SyncError::Store(e.to_string()))? {
+                Some(row) => unwritable.contains(&row.cloud_file_system),
+                None => false,
             };
         let now = self.clock.now();
         let case = RestoreCase {

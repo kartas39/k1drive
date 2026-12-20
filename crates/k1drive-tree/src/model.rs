@@ -4,6 +4,8 @@
 
 use std::ffi::OsString;
 
+use crate::cloud_file_system::CloudFileSystemId;
+
 pub use k1drive_cloud::{ChangeCursor, ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentTag, DriveId, ItemTag, Placement, SkipReason};
 
 /// A row's `placement` while the item is in the folder, as stored.
@@ -288,11 +290,10 @@ pub struct Item {
     /// writes (`docs/design/google-drive.md` §5). `None` for every other item, and for one
     /// the cloud does not have.
     pub cloud_web_link_extension: Option<String>,
-    /// The folder of another drive this directory's shortcut points to, as the drive's
-    /// listing wrote it with the cloud version, and with it taken
-    /// (`docs/design/shared-folders.md` §3.3): what is in it is listed from there. `None`
-    /// but for a shortcut's row.
-    pub shortcut_target: Option<CloudItemReference>,
+    /// The cloud file system the item is of: that inside the directory it is in, the cloud's
+    /// where the cloud has it, else the folder's (`crate::cloud_file_system`). Its listing is the
+    /// one that says the item is gone.
+    pub cloud_file_system: CloudFileSystemId,
 }
 
 /// Whether the folder can show an item as the cloud has it
@@ -326,13 +327,6 @@ pub enum FileSyncState {
 }
 
 impl Item {
-    /// The item of the cloud what this directory holds is sent into: a shortcut's target, the
-    /// shared folder it points to, else the item the row is bound to
-    /// (`docs/design/shared-folders.md` §3.5).
-    pub fn contents_binding(&self) -> Option<&CloudItemReference> {
-        self.shortcut_target.as_ref().or(self.cloud_item.as_ref())
-    }
-
     /// Whether the item is a folder inside a shared folder that a shortcut of the account's points
     /// to: the folder shows it, and what is in it, at that shortcut, and not here
     /// (`docs/design/shared-folders.md` §3.3).

@@ -83,7 +83,7 @@ pub(super) fn make_kept_parts(fixture: &ItemFixture) -> KeptFolderParts {
         store: fixture.store.clone(),
         mount: fixture.build_mount(),
         sync_plan_wake: Arc::clone(&fixture.sync_plan_wake),
-        shortcut_states: Arc::clone(&fixture.shortcut_states),
+        shared_folder_states: Arc::clone(&fixture.shared_folder_states),
         running_steps: Arc::clone(&fixture.running_steps),
         published_plan: Arc::clone(&fixture.published_plan),
         drive_id: fixture.drive_id(),

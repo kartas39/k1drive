@@ -189,10 +189,8 @@ fn a_pin_is_set_by_the_stores_job_and_the_plan_woken() {
 #[test]
 fn the_removals_of_a_shared_folder_are_answered_by_its_path_and_the_plan_woken() {
     let fixture = ItemFixture::new();
-    let shared = fixture.show_cloud_directory("trips").local_item_id;
+    fixture.show_shared_folder(fixture.show_cloud_directory("trips").local_item_id, "d2", "T");
     let files_below = ["trips/a.txt", "trips/b.txt", "trips/c.txt"].map(|path| fixture.show_cloud_file(path, b"content").local_item_id);
-    fixture.write_rows(move |store| store.bench_sql(&format!("UPDATE items SET target_drive_id = 'd2', target_item_id = 'T' WHERE local_item_id = {shared}")));
-    fixture.write_rows(move |store| store.bench_sql(&format!("UPDATE items SET cloud_drive_id = 'd2' WHERE local_parent_id = {shared}")));
     let remove = |item| fixture.write_rows(move |store| store.item_store().apply(&LocalVersionChange::Removed { item }).map(drop));
     let files = make_files_interface(&fixture);
     let run = fixture.runtime();

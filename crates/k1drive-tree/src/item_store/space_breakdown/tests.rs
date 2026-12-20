@@ -4,10 +4,10 @@ use std::os::unix::ffi::OsStrExt;
 use super::*;
 use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_shortcut, other_reference, store_with_listed_root, write_listing_of_changes};
 use crate::item_store::tests::{made, make_directory, make_file};
+use crate::item_store::tests::shared_folder::{shared_folder_id, write_full_listing};
 use crate::item_store::tests::shown_items::{show, show_listed_directory};
-use crate::model::{ChangePageEnd, ContentPresence, ItemPlace};
+use crate::model::{ContentPresence, ItemPlace};
 use crate::sync_plan::ItemVersions;
-use crate::ListingRoot;
 
 const ROOT: LocalItemId = LocalItemId::ROOT;
 const BLOCK: u64 = 4096;
@@ -101,8 +101,8 @@ fn a_file_not_uploaded_counts_on_this_device_alone_and_one_not_downloaded_in_the
 fn what_is_in_a_shared_folder_counts_on_this_device_alone() {
     let mut store = store_with_a_tree();
     write_listing_of_changes(&mut store, &[listed_shortcut("S", "A", "shared", "T")]);
-    let shortcut = show(&mut store, "S");
-    let listing = store.item_store().begin_full_listing(ListingRoot::Shortcut(shortcut)).unwrap();
+    show(&mut store, "S");
+    let folder = shared_folder_id(&mut store, "T");
     let page = [
         in_other_drive(listed_directory("T", "OWNER-ROOT", "Shared", "e-T")),
         in_other_drive(listed_file("O1", "T", "here", (5000, "O1"), "e-O1")),
@@ -110,7 +110,7 @@ fn what_is_in_a_shared_folder_counts_on_this_device_alone() {
         in_other_drive(listed_file("O2", "OD", "here too", (100, "O2"), "e-O2")),
         in_other_drive(listed_file("O3", "OD", "there", (70_000, "O3"), "e-O3")),
     ];
-    store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &ChangePageEnd::UpToDate("shared-link".into())).unwrap();
+    write_full_listing(&mut store, folder, &page, "shared-link");
     let [here, albums, here_too, _] = ["O1", "OD", "O2", "O3"].map(|id| {
         let listed = store.item_store().find_bound_item(&other_reference(id)).unwrap().unwrap();
         store.item_store().commit_show_item(&ItemVersions::of(&listed), false).unwrap();

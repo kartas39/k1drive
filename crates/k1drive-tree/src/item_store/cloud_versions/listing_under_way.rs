@@ -1,8 +1,12 @@
 //! The listing under way: what the store keeps of a listing from its beginning to its end,
-//! of each listing root (`docs/design/shared-folders.md` §3.4) — in `meta` for the drive's
-//! listing, in `shortcut_listings` for a shortcut's —, and the one place those keys are read
-//! and written. A listing is begun here, goes on here from page to page, and ends here; what
-//! ends a page is decided here ([`decide_page_end`]), from typed cases and with nothing read.
+//! of each cloud file system (`docs/design/shared-folders.md` §3.4), and where the next listing
+//! of changes is read from.
+//!
+//! **State owned:** of a row of `cloud_file_systems`, `change_cursor`, `listing_id`,
+//! `is_listing_full`, `listing_began_at_count` and `listing_next_page`, and in `meta` the count
+//! the ids come from: read and written here alone. A listing is begun here, goes on here from page
+//! to page, and ends here or is given up; what ends a page is decided here ([`decide_page_end`]),
+//! from typed cases and with nothing read.
 //!
 //! **A page says which listing it is a page of.** A listing gets an id when it begins
 //! ([`ListingId`]): a full one and a listing of changes alike, each begun by its own call.
@@ -11,22 +15,19 @@
 //! later one, or of one that ended. No page begins a listing by itself, so the pages of a
 //! full listing that was not begun cannot be taken as a listing of changes.
 //!
-//! One listing of a root is under way at a time: one that begins gives up the one before of
-//! that root, and the listings of other roots go on. While a full listing is under way its
-//! root has no change cursor, so no listing of changes can be begun beside it. Listing ids
-//! come from one count of the store, so a page's id names its root too, and a row's mark of
-//! the full listing that saw it is one column.
+//! One listing of a file system is under way at a time: one that begins gives up the one before,
+//! and the listings of the others go on. While a full listing is under way its file system has no
+//! change cursor, so no listing of changes can be begun beside it. Listing ids come from one count
+//! of the store, so a page's id names its file system too, and a row's mark of the full listing
+//! that saw it is one column.
 
 use k1drive_cloud::{ChangeCursor, ChangePageEnd};
-use rusqlite::{Connection, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use super::confirmed_cloud_version::read_confirmation_count;
-use crate::item_store::full_listing_request::forget_full_listing_request;
-use crate::item_store::item_row::find_item;
-use crate::item_store::shortcut_listings::{self, find_with, list_of_key};
+use crate::cloud_file_system::CloudFileSystemId;
+use crate::item_store::full_listing_request::{ask_full_listing, forget_full_listing_request, FullListingCause};
 use crate::item_store::{refuse, ItemStore};
-use crate::listing_root::ListingRoot;
-use crate::model::LocalItemId;
 use crate::{meta, TreeError};
 
 impl ItemStore<'_> {
@@ -37,8 +38,20 @@ impl ItemStore<'_> {
     /// that was under way is given up for this one, with the cursor of its next page: a page
     /// of it that comes later is refused. The change cursor is forgotten in the same
     /// transaction: while a full listing is under way the store has none.
-    pub fn begin_full_listing(&mut self, root: ListingRoot) -> Result<ListingUnderWay, TreeError> {
-        self.write(|tx| ListingUnderWay::begin(tx, root, ListingKind::Full))
+    pub fn begin_full_listing(&mut self, file_system: CloudFileSystemId) -> Result<ListingUnderWay, TreeError> {
+        self.write(|tx| ListingUnderWay::begin(tx, file_system, ListingKind::Full))
+    }
+
+    /// [`begin_full_listing`](Self::begin_full_listing) of a file system whose cursor the cloud
+    /// refused. What its owner moved from one shared folder into another is named gone by neither,
+    /// and both cursors are refused (`docs/design/shared-folders.md` §3.4): a full listing of every
+    /// other shared folder in the drive is asked for in the same transaction, so that what this
+    /// listing does not see is taken for gone only once each of them has said it does not have it.
+    pub fn begin_full_listing_after_refused_cursor(&mut self, file_system: CloudFileSystemId) -> Result<ListingUnderWay, TreeError> {
+        self.write(|tx| {
+            ask_full_listing(tx, FullListingCause::CursorRefusedInDrive(file_system))?;
+            ListingUnderWay::begin(tx, file_system, ListingKind::Full)
+        })
     }
 
     /// A listing of changes begins: what is asked from the change cursor the store has. The
@@ -47,8 +60,18 @@ impl ItemStore<'_> {
     /// the cursor of its next page: what was stopped is asked again from the change cursor.
     /// Refused when the store has no change cursor, as it has none before the first full
     /// listing ended and while one is under way: a full listing is begun then.
-    pub fn begin_delta_listing(&mut self, root: ListingRoot) -> Result<ListingUnderWay, TreeError> {
-        self.write(|tx| ListingUnderWay::begin(tx, root, ListingKind::Delta))
+    pub fn begin_delta_listing(&mut self, file_system: CloudFileSystemId) -> Result<ListingUnderWay, TreeError> {
+        self.write(|tx| ListingUnderWay::begin(tx, file_system, ListingKind::Delta))
+    }
+
+    /// The listing of `file_system` that is under way is given up, where one is: the cloud does not
+    /// let the folder be read (`docs/design/shared-folders.md` §3.9), so it may never end, and
+    /// nothing waits for it. The next one begins anew.
+    pub fn give_up_listing(&mut self, file_system: CloudFileSystemId) -> Result<(), TreeError> {
+        self.write(|tx| {
+            tx.prepare_cached(&format!("UPDATE cloud_file_systems SET {NOTHING_UNDER_WAY} WHERE cloud_file_system_id = ?1"))?.execute([file_system.as_i64()])?;
+            Ok(())
+        })
     }
 
     /// The listing the store was given the beginning of and not the end, each until a page
@@ -58,29 +81,18 @@ impl ItemStore<'_> {
     /// otherwise of. A listing that was stopped goes on with the id found here only from
     /// the next page's cursor the store kept of it: an id names one enumeration of the cloud, so a
     /// full listing asked from the start is begun anew, with a new id.
-    pub fn find_listing_under_way(&self, root: ListingRoot) -> Result<Option<ListingUnderWay>, TreeError> {
-        ListingUnderWay::find(&self.store.conn, root)
+    pub fn find_listing_under_way(&self, file_system: CloudFileSystemId) -> Result<Option<ListingUnderWay>, TreeError> {
+        ListingUnderWay::find(&self.store.conn, file_system)
     }
 }
 
-/// The roots whose listing is under way: the drive's and the shortcuts'.
-pub(in crate::item_store) fn list_roots_under_way(conn: &Connection) -> Result<Vec<ListingRoot>, TreeError> {
-    let mut roots: Vec<ListingRoot> = list_of_key(conn, meta::LISTING_UNDER_WAY)?.into_iter().map(|(shortcut, _)| ListingRoot::Shortcut(shortcut)).collect();
-    if meta::get(conn, meta::LISTING_UNDER_WAY)?.is_some() {
-        roots.insert(0, ListingRoot::Drive);
-    }
-    Ok(roots)
-}
+/// The columns of a listing under way, as they are while none is.
+const NOTHING_UNDER_WAY: &str = "listing_id = NULL, is_listing_full = NULL, listing_began_at_count = NULL, listing_next_page = NULL";
 
-/// The shortcuts whose listing stopped between two pages: those that keep the cursor of its next
-/// page. One query.
-pub(in crate::item_store) fn list_shortcuts_listed_in_part(conn: &Connection) -> Result<Vec<LocalItemId>, TreeError> {
-    Ok(list_of_key(conn, meta::LISTING_NEXT_PAGE)?.into_iter().map(|(shortcut, _)| shortcut).collect())
-}
-
-/// The change cursor of `root`'s listing, where its next listing of changes is asked from.
-pub(crate) fn find_change_cursor(conn: &Connection, root: ListingRoot) -> Result<Option<ChangeCursor>, TreeError> {
-    Ok(shortcut_listings::get(conn, root, meta::CHANGE_CURSOR)?.map(ChangeCursor::new))
+/// The change cursor of `file_system`, where its next listing of changes is asked from.
+pub(crate) fn find_change_cursor(conn: &Connection, file_system: CloudFileSystemId) -> Result<Option<ChangeCursor>, TreeError> {
+    let cursor: Option<Option<String>> = conn.prepare_cached("SELECT change_cursor FROM cloud_file_systems WHERE cloud_file_system_id = ?1")?.query_row([file_system.as_i64()], |row| row.get(0)).optional()?;
+    Ok(cursor.flatten().map(ChangeCursor::new))
 }
 
 /// What tells one listing from another: the number the store gave it when it began, which
@@ -116,8 +128,8 @@ pub enum ListingKind {
 /// ([`ItemStore::find_listing_under_way`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListingUnderWay {
-    /// Where it reads from.
-    pub root: ListingRoot,
+    /// What it lists.
+    pub file_system: CloudFileSystemId,
     /// What its pages are given with.
     pub id: ListingId,
     pub kind: ListingKind,
@@ -174,66 +186,65 @@ pub(super) fn decide_page_end(kind: ListingKind, page_end: &ChangePageEnd, writt
     }
 }
 
-/// A count the store keeps one of; 0 before it was first raised.
-fn read_count(conn: &Connection, root: ListingRoot, key: &str) -> Result<u64, TreeError> {
-    Ok(shortcut_listings::get(conn, root, key)?.and_then(|count| count.parse().ok()).unwrap_or(0))
-}
-
 impl ListingUnderWay {
-    /// [`ItemStore::find_listing_under_way`]: a listing of `root` is under way while the store
-    /// keeps its id.
-    pub(in crate::item_store) fn find(conn: &Connection, root: ListingRoot) -> Result<Option<Self>, TreeError> {
-        let get = |key: &str| shortcut_listings::get(conn, root, key);
-        let Some(id) = get(meta::LISTING_UNDER_WAY)?.and_then(|id| id.parse().ok()) else { return Ok(None) };
-        let kind = if get(meta::FULL_LISTING_UNDER_WAY)?.is_some() { ListingKind::Full } else { ListingKind::Delta };
-        Ok(Some(Self { root, id: ListingId(id), kind, began_at_count: read_count(conn, root, meta::LISTING_BEGAN_AT_COUNT)?, next_page: get(meta::LISTING_NEXT_PAGE)?.map(ChangeCursor::new) }))
+    /// [`ItemStore::find_listing_under_way`]: a listing is under way while the store keeps its id.
+    pub(in crate::item_store) fn find(conn: &Connection, file_system: CloudFileSystemId) -> Result<Option<Self>, TreeError> {
+        Ok(Self::list_where(conn, "cloud_file_system_id = ?1", [file_system.as_i64()])?.pop())
     }
 
-    /// A listing of `root` and of `kind` begins, at the count of confirmations the store has
-    /// reached, with the next id; the one of that root that was under way is given up. A full
-    /// listing forgets the root's change cursor, and takes away the request for one
-    /// (`full_listing_request`). Refused, with nothing written, for a listing of changes of a
-    /// root that has no change cursor, and for a shortcut's root that is no shortcut's row.
-    pub(super) fn begin(tx: &Transaction<'_>, root: ListingRoot, kind: ListingKind) -> Result<Self, TreeError> {
-        if let ListingRoot::Shortcut(shortcut) = root {
-            if find_item(tx, shortcut)?.and_then(|row| row.shortcut_target).is_none() {
-                return Err(refuse(format!("item {shortcut} is no shortcut: no listing of its target begins")));
-            }
-        }
+    /// Those of every file system.
+    pub(in crate::item_store) fn list(conn: &Connection) -> Result<Vec<Self>, TreeError> {
+        Self::list_where(conn, "TRUE", [])
+    }
+
+    /// Those of the file systems whose row `condition` holds for with `values`.
+    fn list_where(conn: &Connection, condition: &str, values: impl rusqlite::Params) -> Result<Vec<Self>, TreeError> {
+        let sql = format!("SELECT cloud_file_system_id, listing_id, is_listing_full, listing_began_at_count, listing_next_page FROM cloud_file_systems WHERE listing_id IS NOT NULL AND {condition} ORDER BY cloud_file_system_id");
+        let mut statement = conn.prepare_cached(&sql)?;
+        let found = statement.query_map(values, |row| {
+            Ok(Self {
+                file_system: CloudFileSystemId::new(row.get(0)?),
+                id: ListingId(row.get::<_, i64>(1)? as u64),
+                kind: if row.get(2)? { ListingKind::Full } else { ListingKind::Delta },
+                began_at_count: row.get::<_, i64>(3)? as u64,
+                next_page: row.get::<_, Option<String>>(4)?.map(ChangeCursor::new),
+            })
+        })?;
+        Ok(found.collect::<Result<_, _>>()?)
+    }
+
+    /// A listing of `file_system` and of `kind` begins, at the count of confirmations the store has
+    /// reached, with the next id; the one of it that was under way is given up. A full listing
+    /// forgets the change cursor, and takes away the request for one (`full_listing_request`).
+    /// Refused, with nothing written, for a listing of changes of a file system that has no change
+    /// cursor, and for a file system the store does not have.
+    pub(super) fn begin(tx: &Transaction<'_>, file_system: CloudFileSystemId, kind: ListingKind) -> Result<Self, TreeError> {
+        let listed: u64 = meta::get(tx, meta::LISTING_COUNT)?.and_then(|count| count.parse().ok()).unwrap_or(0);
+        let listing = Self { file_system, id: ListingId(listed + 1), kind, began_at_count: read_confirmation_count(tx)?, next_page: None };
         match kind {
-            ListingKind::Full => {
-                shortcut_listings::set(tx, root, meta::CHANGE_CURSOR, None)?;
-                // What was asked for begins.
-                forget_full_listing_request(tx, root)?;
-            }
-            ListingKind::Delta if find_change_cursor(tx, root)?.is_none() => {
+            ListingKind::Full => forget_full_listing_request(tx, file_system)?,
+            ListingKind::Delta if find_change_cursor(tx, file_system)?.is_none() => {
                 return Err(refuse("the store has no change cursor to ask a listing of changes from: a full listing is begun".to_owned()));
             }
             ListingKind::Delta => {}
         }
-        let listing = Self { root, id: ListingId(read_count(tx, ListingRoot::Drive, meta::LISTING_COUNT)? + 1), kind, began_at_count: read_confirmation_count(tx)?, next_page: None };
-        let set = |key: &str, value: Option<&str>| shortcut_listings::set(tx, root, key, value);
+        let sql = "UPDATE cloud_file_systems SET change_cursor = CASE WHEN ?3 THEN NULL ELSE change_cursor END, listing_id = ?2, is_listing_full = ?3, listing_began_at_count = ?4, listing_next_page = NULL WHERE cloud_file_system_id = ?1";
+        let begun = tx.prepare_cached(sql)?.execute(params![file_system.as_i64(), listing.id.0 as i64, kind == ListingKind::Full, listing.began_at_count as i64])?;
+        if begun == 0 {
+            return Err(refuse(format!("the store has no cloud file system {file_system}: no listing of it begins")));
+        }
         meta::set(tx, meta::LISTING_COUNT, Some(&listing.id.to_string()))?;
-        set(meta::LISTING_UNDER_WAY, Some(&listing.id.to_string()))?;
-        set(meta::FULL_LISTING_UNDER_WAY, (kind == ListingKind::Full).then_some("1"))?;
-        set(meta::LISTING_BEGAN_AT_COUNT, Some(&listing.began_at_count.to_string()))?;
-        set(meta::LISTING_NEXT_PAGE, None)?;
         Ok(listing)
     }
 
-    /// The listing under way, for a page that says it is a page of `listing` and that its
-    /// fetch began at the count `fetch_began_at_count`: of the drive's root or of the shortcut
-    /// that keeps the id. Refused when the page is not that listing's: no root has it under
-    /// way — it ended, or its root gave it up for another; the fetch is said to have begun
-    /// at a count the store has not reached, or before the listing began.
+    /// The listing under way, for a page that says it is a page of `listing` and that its fetch
+    /// began at the count `fetch_began_at_count`: of whichever file system keeps the id. Refused
+    /// when the page is not that listing's: none has it under way — it ended, or was given up for
+    /// another; the fetch is said to have begun at a count the store has not reached, or before
+    /// the listing began.
     pub(super) fn find_of_page(conn: &Connection, listing: ListingId, fetch_began_at_count: u64) -> Result<Self, TreeError> {
-        let id = listing.to_string();
-        let root = match meta::get(conn, meta::LISTING_UNDER_WAY)? {
-            Some(under_way) if under_way == id => Some(ListingRoot::Drive),
-            _ => find_with(conn, meta::LISTING_UNDER_WAY, &id)?.map(ListingRoot::Shortcut),
-        };
-        let Some(under_way) = root.map(|root| Self::find(conn, root)).transpose()?.flatten() else {
-            return Err(refuse(format!("the page is of the listing {listing}, which no root has under way: it ended, or the store gave it up for another")));
+        let Some(under_way) = Self::list_where(conn, "listing_id = ?1", [listing.0 as i64])?.pop() else {
+            return Err(refuse(format!("the page is of the listing {listing}, which no cloud file system has under way: it ended, or the store gave it up for another")));
         };
         if fetch_began_at_count > read_confirmation_count(conn)? {
             return Err(refuse(format!("a fetch cannot have begun at the count {fetch_began_at_count}: the store has not counted so many confirmations")));
@@ -253,19 +264,15 @@ impl ListingUnderWay {
     /// The count after which a row that is a binding and nothing else was stamped to be
     /// left at this end of a page: at a listing's end the count it began at, as every page
     /// of it passed the rows of the removals confirmed before — and no later than the count
-    /// any other root's listing under way began at, whose pages may be older than such a
+    /// any other file system's listing under way began at, whose pages may be older than such a
     /// removal; while it goes on 0, so that only a row that was never stamped goes.
     pub(super) fn binding_alone_left_after_count(&self, conn: &Connection, end: PageEnd) -> Result<u64, TreeError> {
         if end != PageEnd::ListingEnds {
             return Ok(0);
         }
-        let mut count = self.began_at_count;
-        for root in list_roots_under_way(conn)? {
-            if root != self.root {
-                count = count.min(read_count(conn, root, meta::LISTING_BEGAN_AT_COUNT)?);
-            }
-        }
-        Ok(count)
+        let sql = "SELECT MIN(listing_began_at_count) FROM cloud_file_systems WHERE listing_id IS NOT NULL AND cloud_file_system_id != ?1";
+        let of_others: Option<i64> = conn.prepare_cached(sql)?.query_row([self.file_system.as_i64()], |row| row.get(0))?;
+        Ok(of_others.map_or(self.began_at_count, |count| self.began_at_count.min(count as u64)))
     }
 
     /// Writes what `end` says becomes of `page_end` and of the listing: nothing; the
@@ -273,17 +280,12 @@ impl ListingUnderWay {
     /// more.
     pub(super) fn write_page_end(&self, tx: &Transaction<'_>, end: PageEnd, page_end: &ChangePageEnd) -> Result<(), TreeError> {
         let (ChangePageEnd::NextPage(cursor) | ChangePageEnd::UpToDate(cursor)) = page_end;
-        let set = |key: &str, value: Option<&str>| shortcut_listings::set(tx, self.root, key, value);
-        match end {
-            PageEnd::CursorNotWritten | PageEnd::FullListingSweeps => {}
-            PageEnd::NextPageWritten => set(meta::LISTING_NEXT_PAGE, Some(cursor.as_str()))?,
-            PageEnd::ListingEnds => {
-                set(meta::CHANGE_CURSOR, Some(cursor.as_str()))?;
-                for key in [meta::LISTING_UNDER_WAY, meta::FULL_LISTING_UNDER_WAY, meta::LISTING_BEGAN_AT_COUNT, meta::LISTING_NEXT_PAGE] {
-                    set(key, None)?;
-                }
-            }
-        }
+        let set = match end {
+            PageEnd::CursorNotWritten | PageEnd::FullListingSweeps => return Ok(()),
+            PageEnd::NextPageWritten => "listing_next_page = ?2".to_owned(),
+            PageEnd::ListingEnds => format!("change_cursor = ?2, {NOTHING_UNDER_WAY}"),
+        };
+        tx.prepare_cached(&format!("UPDATE cloud_file_systems SET {set} WHERE cloud_file_system_id = ?1"))?.execute(params![self.file_system.as_i64(), cursor.as_str()])?;
         Ok(())
     }
 }

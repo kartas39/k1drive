@@ -22,11 +22,13 @@
 // test: the_pinned_to_download_are_read_while_the_reader_is_asked_and_not_otherwise
 // test: the_holders_of_every_conflict_copy_name_the_plan_tries_until_a_free_one_are_given
 // test: the_holders_of_every_temporary_name_the_plan_tries_until_a_free_one_are_given
-// test: a_shortcut_whose_first_listing_has_not_ended_is_held_unless_the_caller_holds_it
+// test: a_shared_folder_whose_first_listing_has_not_ended_is_held_by_it_unless_it_cannot_be_read
 // test: the_removals_the_person_confirmed_are_given_to_the_plan
 // test: a_shortcut_a_full_listing_does_not_name_goes_with_what_was_in_it
 // test: what_a_listing_of_a_shared_folder_wrote_in_part_waits_for_it
-// test: what_a_listing_wrote_in_part_goes_after_its_shortcut_with_one_full_listing
+// test: what_a_listing_wrote_in_part_goes_with_its_shortcut_and_no_full_listing
+// test: a_refused_cursor_leaves_no_row_that_no_listing_names
+// test: a_folder_moved_to_another_shared_folder_is_moved_here_once_that_is_listed
 // test: what_a_listing_wrote_in_part_goes_at_the_end_of_the_one_begun_anew
 // test: a_removal_of_what_a_listing_wrote_in_part_is_not_sent
 
@@ -35,9 +37,10 @@ use std::ffi::OsString;
 
 use k1drive_reason::Reason;
 
-use crate::item_store::{is_differing, ItemReader, PinnedDownloadTotal};
+use crate::cloud_file_system::CloudFileSystemId;
+use crate::item_store::{is_differing, ItemReader, ListingKind, PinnedDownloadTotal};
 use crate::model::{FolderVisibility, Item, ItemKind, ItemPlace, LocalItemId};
-use crate::sync_plan::{is_directory_removed_here, list_conflict_copy_names, list_temporary_names, make_sync_plan, NextTry, ShortcutHold, SyncPlan, SyncPlanInput, TriedStep, WaitReason};
+use crate::sync_plan::{is_directory_removed_here, list_conflict_copy_names, list_temporary_names, make_sync_plan, NextTry, SharedFolderHold, SyncPlan, SyncPlanInput, TriedStep, WaitReason};
 use crate::{ItemMemory, TreeError};
 
 /// What only the caller of a plan knows of the folder as a whole, as values, for one plan.
@@ -73,11 +76,11 @@ pub struct CallerFacts {
     /// pinned directories: a pinned file may be missing its content. When not, no pinned
     /// file is given for its download alone.
     pub is_pinned_files_reader_asked: bool,
-    /// What holds back what is sent into each shared folder, by its shortcut's row, as the
-    /// caller knows the shortcut's rights and troubles. The plan's `shortcut_holds` are
-    /// these; and for a shortcut with none of them whose first listing has not ended, as the
-    /// store says it (`ItemReader::list_shortcuts_not_listed`), `FirstListingNotEnded`.
-    pub shortcut_holds: BTreeMap<LocalItemId, ShortcutHold>,
+    /// What holds back what is sent into each shared folder, as the caller knows the folder's
+    /// rights and troubles. The plan's `shared_folder_holds` are these; and for a folder with none
+    /// of them but `ReadOnly` whose first listing has not ended, as the store says it
+    /// (`ItemReader::list_shared_folders_not_listed`), `FirstListingNotEnded`.
+    pub shared_folder_holds: BTreeMap<CloudFileSystemId, SharedFolderHold>,
 }
 
 /// What only the caller of a plan knows of one row it is given: asked once of each row.
@@ -490,6 +493,7 @@ fn describe_folder(items: &ItemReader<'_>, facts: &CallerFacts) -> Result<SyncPl
             destinations_of_running_steps.extend(items.find_bound_item(destination)?.map(|row| row.local_item_id));
         }
     }
+    let listings_under_way = items.list_listings_under_way()?;
     Ok(SyncPlanInput {
         items: Vec::new(),
         folder_visibility: BTreeMap::new(),
@@ -500,9 +504,9 @@ fn describe_folder(items: &ItemReader<'_>, facts: &CallerFacts) -> Result<SyncPl
         items_with_running_step,
         destinations_of_running_steps,
         pinned_items: BTreeSet::new(),
-        listings_under_way: items.list_roots_under_way()?.into_iter().collect(),
-        own_drive: items.find_own_drive()?,
-        owner_drives_under_listing: items.list_owner_drives_under_listing()?,
+        cloud_file_systems: items.read_cloud_file_systems()?,
+        listings_under_way: listings_under_way.iter().map(|listing| listing.file_system).collect(),
+        full_listings_to_end: listings_under_way.iter().filter(|listing| listing.kind == ListingKind::Full).map(|listing| listing.file_system).chain(items.list_full_listings_requested()?).collect(),
         name_rule: items.name_rule()?,
         is_cloud_full: facts.is_cloud_full,
         computer_name: facts.computer_name.clone(),
@@ -516,17 +520,19 @@ fn describe_folder(items: &ItemReader<'_>, facts: &CallerFacts) -> Result<SyncPl
         items_left_by_start_up_check: BTreeSet::new(),
         cloud_item_count_below: BTreeMap::new(),
         shown_item_count_in: BTreeMap::new(),
-        shortcut_holds: describe_shortcut_holds(items, facts)?,
+        shared_folder_holds: describe_shared_folder_holds(items, facts)?,
         confirmed_removals: BTreeSet::new(),
     })
 }
 
-/// The holds of the shared folders, the first that holds of each shortcut the rows have: the
-/// caller's; its first listing that has not ended.
-fn describe_shortcut_holds(items: &ItemReader<'_>, facts: &CallerFacts) -> Result<BTreeMap<LocalItemId, ShortcutHold>, TreeError> {
-    let mut holds = facts.shortcut_holds.clone();
-    for shortcut in items.list_shortcuts_not_listed()? {
-        holds.entry(shortcut).or_insert(ShortcutHold::FirstListingNotEnded);
+/// The holds of the shared folders, the first that holds of each: that the folder cannot be read,
+/// as the caller says; that its first listing has not ended; that it is shared to view only.
+fn describe_shared_folder_holds(items: &ItemReader<'_>, facts: &CallerFacts) -> Result<BTreeMap<CloudFileSystemId, SharedFolderHold>, TreeError> {
+    let mut holds = facts.shared_folder_holds.clone();
+    for shared_folder in items.list_shared_folders_not_listed()? {
+        if holds.get(&shared_folder).is_none_or(|hold| hold.lets_it_be_listed()) {
+            holds.insert(shared_folder, SharedFolderHold::FirstListingNotEnded);
+        }
     }
     Ok(holds)
 }

@@ -29,7 +29,7 @@ fn lookup(fixture: &ItemFixture) -> Arc<ItemLookup> {
         Arc::clone(&fixture.download_states),
         Arc::clone(&fixture.directories_with_downloads),
         Arc::clone(&fixture.access_mode_switch),
-        Arc::clone(&fixture.shortcut_states),
+        Arc::clone(&fixture.shared_folder_states),
         Arc::clone(&fixture.running_steps),
         Arc::clone(&fixture.published_plan),
         Arc::clone(&fixture.backing_directory),
@@ -540,9 +540,9 @@ fn a_shortcuts_directory_says_the_access_to_its_shared_folder_and_nothing_else_d
     let lookup = lookup(&fixture);
     let shared = fixture.show_cloud_directory("shared").local_item_id;
     let docs = fixture.show_cloud_directory("docs").local_item_id;
-    fixture.write_rows(move |store| store.bench_sql(&format!("UPDATE items SET target_drive_id = 'b!D1', target_item_id = 'T' WHERE local_item_id = {shared}")));
+    let file_system = fixture.show_shared_folder(shared, "b!D1", "T");
     assert_eq!(find_xattr(&fixture, &lookup, shared, XATTR_SHARED).unwrap(), "unknown");
-    fixture.shortcut_states.set_access(shared, k1drive_cloud::ItemShare { access: k1drive_cloud::ItemAccess::Read, owner: None });
+    fixture.shared_folder_states.set_access(file_system, k1drive_cloud::ItemShare { access: k1drive_cloud::ItemAccess::Read, owner: None });
     assert_eq!(find_xattr(&fixture, &lookup, shared, XATTR_SHARED).unwrap(), "read");
     for node in [docs, ROOT] {
         assert_eq!(errno_of(find_xattr(&fixture, &lookup, node, XATTR_SHARED)), Some(Errno::ENODATA));

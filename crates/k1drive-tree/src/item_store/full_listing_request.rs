@@ -1,31 +1,31 @@
-//! A full listing that was asked for and has not begun, of each listing root, kept across a
+//! A full listing that was asked for and has not begun, of each cloud file system, kept across a
 //! stop of the daemon.
 //!
-//! **State owned:** one key of each root's: of `meta` for the drive's listing, of
-//! `shortcut_listings` for a shortcut's. Set by [`ItemStore::request_full_listing`], for the
-//! root its cause names; taken away by `begin_full_listing` of that root, in its transaction.
+//! **State owned:** `cloud_file_systems.full_listing_requested`, the words of who asked. Set by
+//! [`ItemStore::request_full_listing`], for the file systems its cause names, and by the store
+//! itself where a write of its own leaves something for one to say; taken away by
+//! `begin_full_listing` of that file system, in its transaction.
 //!
 //! **Answers for:** the plan's `PlanFault::FullListingNeeded`, the check at start, a OneDrive
 //! store migrated to version 36 (`schema::old_store`) and a listing cycle that failed part-way
-//! reaching the next cycle, also after a restart; and a folder inside a shared folder coming
-//! back there once the shortcut it was shown at is gone (`docs/design/shared-folders.md` §3.3).
-//! That one is asked for by its row, with no key: a row that says it is shown at a shortcut
-//! ([`Item::is_shown_at_shortcut`](crate::Item::is_shown_at_shortcut)), while no shortcut points
-//! to it, asks for a full listing of the root it is in, as no listing of changes names again
-//! what is in it. The beginning of that listing makes it an item like any other.
+//! reaching the next cycle, also after a restart; that what a shared folder's owner moved out of
+//! it is looked for in the other folders of the drive before it is taken for gone; and that the
+//! outer of two folders says again what it left to the inner one
+//! (`docs/design/shared-folders.md` §3.3, §3.4).
 //!
 //! **Tested without the rest:**
 // test: a_full_listing_that_was_asked_for_is_still_asked_for_after_the_store_is_opened_again
 // test: beginning_a_full_listing_takes_the_request_away
 // test: beginning_a_listing_of_changes_leaves_the_request
-// test: a_folder_whose_own_shortcut_is_gone_asks_for_a_full_listing_of_the_root_it_is_in
-use rusqlite::Connection;
+// test: a_cause_names_the_file_systems_it_is_asked_of
+use rusqlite::{params, Connection, OptionalExtension};
 
-use super::item_row::{find_listing_root, list_left_by_shortcuts, list_shortcuts, set_placement};
-use super::{shortcut_listings, ItemStore};
-use crate::listing_root::ListingRoot;
-use crate::model::{LocalItemId, Placement};
-use crate::{meta, TreeError};
+use super::cloud_file_systems::read_cloud_file_systems;
+use super::item_row::find_item;
+use super::ItemStore;
+use crate::cloud_file_system::CloudFileSystemId;
+use crate::model::LocalItemId;
+use crate::TreeError;
 
 /// Why a full listing is asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,57 +41,65 @@ pub enum FullListingCause {
     /// §3.3), and a OneNote notebook a directory (`docs/design/cloud-services.md` §6.4). A listing
     /// of changes says neither while the item does not change.
     MissingCloudFacts,
+    /// The cursor of this shared folder was refused: what it does not have any more may be in
+    /// another folder of the same owner's, whose cursor then was refused too (§3.4).
+    CursorRefusedInDrive(CloudFileSystemId),
+    /// Rows came to this file system that the listing of a folder inside it wrote: it left what
+    /// it said of them to that one, and may have said something newer (§3.3).
+    RowsOfInnerFolder(CloudFileSystemId),
 }
 
-/// Whether a full listing of `root` was asked for and has not begun.
-pub(super) fn is_full_listing_requested(conn: &Connection, root: ListingRoot) -> Result<bool, TreeError> {
-    Ok(shortcut_listings::get(conn, root, meta::FULL_LISTING_REQUESTED)?.is_some() || !list_left_by_shortcuts_in(conn, root)?.is_empty())
+/// The file systems a full listing was asked for of and has not begun.
+pub(super) fn list_full_listings_requested(conn: &Connection) -> Result<Vec<CloudFileSystemId>, TreeError> {
+    let mut statement = conn.prepare_cached("SELECT cloud_file_system_id FROM cloud_file_systems WHERE full_listing_requested IS NOT NULL ORDER BY cloud_file_system_id")?;
+    let found = statement.query_map([], |row| row.get(0).map(CloudFileSystemId::new))?.collect::<Result<_, _>>()?;
+    Ok(found)
 }
 
-/// Asks, in the transaction behind `conn`, that the next listing of each root `cause` names
-/// ([`list_roots_of`]) be a full one: asking twice is asking once, and the first cause is the one
-/// kept.
+/// Whether a full listing of `file_system` was asked for and has not begun.
+pub(super) fn is_full_listing_requested(conn: &Connection, file_system: CloudFileSystemId) -> Result<bool, TreeError> {
+    let requested: Option<bool> = conn.prepare_cached("SELECT full_listing_requested IS NOT NULL FROM cloud_file_systems WHERE cloud_file_system_id = ?1")?.query_row([file_system.as_i64()], |row| row.get(0)).optional()?;
+    Ok(requested.unwrap_or(false))
+}
+
+/// Asks, in the transaction behind `conn`, that the next listing of each file system `cause` names
+/// ([`list_file_systems_of`]) be a full one: asking twice is asking once, and the first cause is
+/// the one kept.
 pub(crate) fn ask_full_listing(conn: &Connection, cause: FullListingCause) -> Result<(), TreeError> {
-    for root in list_roots_of(conn, cause)? {
-        if is_full_listing_requested(conn, root)? {
+    for file_system in list_file_systems_of(conn, cause)? {
+        if is_full_listing_requested(conn, file_system)? {
             continue;
         }
-        tracing::info!("a full listing of {root:?} is asked for: {}", cause.describe());
-        shortcut_listings::set(conn, root, meta::FULL_LISTING_REQUESTED, Some(&cause.describe()))?;
+        tracing::info!("a full listing of the cloud file system {file_system} is asked for: {}", cause.describe());
+        conn.prepare_cached("UPDATE cloud_file_systems SET full_listing_requested = ?2 WHERE cloud_file_system_id = ?1")?.execute(params![file_system.as_i64(), cause.describe()])?;
     }
     Ok(())
 }
 
-/// The listing roots a full listing is asked of for `cause`: for a fault of the plan, the root of
-/// its item (`crate::listing_root`); for entries bound by their marks, every root, as an entry's
-/// root is not known before its rows are listed; for facts an earlier store did not keep, the
-/// drive, the only root it had.
-fn list_roots_of(conn: &Connection, cause: FullListingCause) -> Result<Vec<ListingRoot>, TreeError> {
+/// The file systems a full listing is asked of for `cause`: for a fault of the plan, that of its
+/// item; for entries bound by their marks, every one, as any of them may be behind what was
+/// found; for facts an earlier store did not keep, the account's own, the only one it had; for a
+/// refused cursor, every other shared folder in the drive.
+fn list_file_systems_of(conn: &Connection, cause: FullListingCause) -> Result<Vec<CloudFileSystemId>, TreeError> {
+    let shared_folders = || -> Result<Vec<_>, TreeError> { Ok(read_cloud_file_systems(conn)?.list_shared_folders().map(|shared| (shared.id, shared.folder.drive_id.clone())).collect()) };
     Ok(match cause {
-        FullListingCause::PlanFault(item) => vec![find_listing_root(conn, item)?],
-        FullListingCause::BoundByMarkAtStart => std::iter::once(ListingRoot::Drive).chain(list_shortcuts(conn)?.into_iter().map(|shortcut| ListingRoot::Shortcut(shortcut.shortcut))).collect(),
-        FullListingCause::MissingCloudFacts => vec![ListingRoot::Drive],
+        FullListingCause::PlanFault(item) => find_item(conn, item)?.map(|row| row.cloud_file_system).into_iter().collect(),
+        FullListingCause::BoundByMarkAtStart => std::iter::once(CloudFileSystemId::OWN).chain(shared_folders()?.into_iter().map(|(id, _)| id)).collect(),
+        FullListingCause::MissingCloudFacts => vec![CloudFileSystemId::OWN],
+        FullListingCause::CursorRefusedInDrive(refused) => {
+            let shared_folders = shared_folders()?;
+            let drive = shared_folders.iter().find(|(id, _)| *id == refused).map(|(_, drive)| drive.clone());
+            shared_folders.into_iter().filter(|(id, in_drive)| *id != refused && Some(in_drive) == drive.as_ref()).map(|(id, _)| id).collect()
+        }
+        FullListingCause::RowsOfInnerFolder(outer) => vec![outer],
     })
 }
 
-/// A full listing of `root` begins: what was asked for is under way. Called by the beginning
-/// of a full listing, in its transaction.
-pub(super) fn forget_full_listing_request(conn: &Connection, root: ListingRoot) -> Result<(), TreeError> {
-    for folder in list_left_by_shortcuts_in(conn, root)? {
-        set_placement(conn, folder, Placement::Placed)?;
-    }
-    shortcut_listings::set(conn, root, meta::FULL_LISTING_REQUESTED, None)
-}
-
-/// The folders `root` lists that were shown at a shortcut that is gone.
-fn list_left_by_shortcuts_in(conn: &Connection, root: ListingRoot) -> Result<Vec<LocalItemId>, TreeError> {
-    let mut folders = Vec::new();
-    for folder in list_left_by_shortcuts(conn)? {
-        if find_listing_root(conn, folder)? == root {
-            folders.push(folder);
-        }
-    }
-    Ok(folders)
+/// A full listing of `file_system` begins: what was asked for is under way. Called by the
+/// beginning of a full listing, in its transaction.
+pub(super) fn forget_full_listing_request(conn: &Connection, file_system: CloudFileSystemId) -> Result<(), TreeError> {
+    conn.prepare_cached("UPDATE cloud_file_systems SET full_listing_requested = NULL WHERE cloud_file_system_id = ?1")?.execute([file_system.as_i64()])?;
+    Ok(())
 }
 
 impl FullListingCause {
@@ -101,16 +109,18 @@ impl FullListingCause {
             Self::PlanFault(item) => format!("the plan cannot judge item {item}"),
             Self::BoundByMarkAtStart => "the check at start bound an entry by its mark".to_owned(),
             Self::MissingCloudFacts => "the rows say no shortcut's target, and not which directories are OneNote notebooks".to_owned(),
+            Self::CursorRefusedInDrive(refused) => format!("the cursor of {refused}, a folder in the same drive, was refused"),
+            Self::RowsOfInnerFolder(_) => "what the listing of a folder inside it wrote is its own now".to_owned(),
         }
     }
 }
 
 impl ItemStore<'_> {
-    /// Asks that the next listing of each root `cause` names be a full one ([`list_roots_of`]).
-    /// Called by the plan's task for a fault of the plan, and by the start of a folder whose
-    /// check bound entries by their marks. One transaction; asking twice is asking once, and the
-    /// first cause is the one kept. The cause is for the journal. Asked for while a full listing
-    /// of the root is under way, it is the next one that is asked for.
+    /// Asks that the next listing of each file system `cause` names be a full one
+    /// ([`list_file_systems_of`]). Called by the plan's task for a fault of the plan, and by the
+    /// start of a folder whose check bound entries by their marks. One transaction; asking twice is
+    /// asking once, and the first cause is the one kept. The cause is for the journal. Asked for
+    /// while a full listing is under way, it is the next one that is asked for.
     pub fn request_full_listing(&mut self, cause: FullListingCause) -> Result<(), TreeError> {
         self.write(|tx| ask_full_listing(tx, cause))
     }

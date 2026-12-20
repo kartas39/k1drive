@@ -1,9 +1,11 @@
 use crate::item_store::tests::{hashed, is_refused, is_refused_by_schema, item, make_directory, make_file, place, reference, synced};
 use crate::item_store::item_row::write_item;
-use crate::item_store::tests::listed_drive::other_reference;
+use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_shortcut, other_reference, store_with_listed_root, write_listing_of_changes};
+use crate::item_store::tests::shared_folder::{find_shared_folder, SharedFolder};
+use crate::item_store::tests::shown_items::{assert_rules_hold, bound};
 use crate::model::{ContentPresence, FileSyncState, Item, ItemKind, LocalItemId, LocalVersionChange};
 use super::take_over_binding;
-use crate::{ListingRoot, TreeError, TreeStore};
+use crate::{CloudFileSystemId, TreeError, TreeStore};
 
 const ROOT: LocalItemId = LocalItemId::ROOT;
 
@@ -104,7 +106,7 @@ fn give_up_binding_leaves_the_item_local_and_a_new_row_takes_the_binding() {
             is_executable: false,
             duplicate_number: None,
             cloud_web_link_extension: None,
-            shortcut_target: None,
+            cloud_file_system: crate::CloudFileSystemId::OWN,
         }
     );
     assert_eq!(bound_to(&mut store, "A"), Some(taker));
@@ -329,7 +331,7 @@ fn bind_item_refuses_a_reference_of_a_shown_item_and_an_item_that_has_a_binding(
 #[test]
 fn make_cloud_item_makes_a_row_with_the_binding_and_the_kind_alone() {
     let mut store = TreeStore::in_memory().unwrap();
-    let parent = store.item_store().make_cloud_item(&reference("P"), ItemKind::Directory).unwrap();
+    let parent = store.item_store().make_cloud_item(&reference("P"), ItemKind::Directory, CloudFileSystemId::OWN).unwrap();
     assert_eq!(
         item(&mut store, parent),
         Item {
@@ -351,12 +353,12 @@ fn make_cloud_item_makes_a_row_with_the_binding_and_the_kind_alone() {
             is_executable: false,
             duplicate_number: None,
             cloud_web_link_extension: None,
-            shortcut_target: None,
+            cloud_file_system: crate::CloudFileSystemId::OWN,
         }
     );
-    let file = store.item_store().make_cloud_item(&reference("F"), ItemKind::File).unwrap();
+    let file = store.item_store().make_cloud_item(&reference("F"), ItemKind::File, CloudFileSystemId::OWN).unwrap();
     assert_eq!((item(&mut store, file).kind, item(&mut store, file).file_sync_state()), (ItemKind::File, None));
-    assert!(is_refused(store.item_store().make_cloud_item(&reference("P"), ItemKind::Directory)));
+    assert!(is_refused(store.item_store().make_cloud_item(&reference("P"), ItemKind::Directory, CloudFileSystemId::OWN)));
     assert_eq!(bound_to(&mut store, "P"), Some(parent));
 }
 
@@ -368,12 +370,11 @@ fn a_binding_with_an_empty_item_id_is_refused() {
     let mut store = TreeStore::in_memory().unwrap();
     let local = make_file(&mut store, ROOT, "local");
     assert!(is_refused(store.item_store().bind_item(local, &reference(""))));
-    assert!(is_refused(store.item_store().make_cloud_item(&reference(""), ItemKind::Directory)));
+    assert!(is_refused(store.item_store().make_cloud_item(&reference(""), ItemKind::Directory, CloudFileSystemId::OWN)));
     assert_eq!((item(&mut store, local).cloud_item, bound_to(&mut store, "")), (None, None));
 
-    store.set_meta(crate::meta::ROOT_ITEM_ID, Some("")).unwrap();
     store.set_drive_id("d1").unwrap();
-    assert_eq!(item(&mut store, ROOT).cloud_item, None);
+    assert_eq!(item(&mut store, ROOT).cloud_item, None, "nothing says the drive's root yet");
 }
 
 /// `id`, which is bound, as the cloud has it at `at` with the item tag `item_tag`, stamped and seen
@@ -394,14 +395,6 @@ fn with_cloud_version(store: &mut TreeStore, id: LocalItemId, at: crate::model::
     row
 }
 
-/// The directory `id`, which the cloud has at `at`, is a shortcut to the folder `T`.
-fn with_shortcut_target(store: &mut TreeStore, id: LocalItemId, at: crate::model::ItemPlace) -> Item {
-    let mut row = with_cloud_version(store, id, at, "e-S");
-    row.shortcut_target = Some(other_reference("T"));
-    write_item(&store.conn, &row).unwrap();
-    row
-}
-
 fn seen_in_full_listing(store: &TreeStore, id: LocalItemId) -> u64 {
     crate::item_store::item_row::find_seen_in_full_listing(&store.conn, id).unwrap()
 }
@@ -413,9 +406,9 @@ fn seen_in_full_listing(store: &TreeStore, id: LocalItemId) -> u64 {
 #[test]
 fn an_item_that_takes_a_binding_takes_what_cloud_has_under_it() {
     let mut store = TreeStore::in_memory().unwrap();
-    let listed = store.item_store().make_cloud_item(&reference("P"), ItemKind::Directory).unwrap();
+    let listed = store.item_store().make_cloud_item(&reference("P"), ItemKind::Directory, CloudFileSystemId::OWN).unwrap();
     let listed_row = with_cloud_version(&mut store, listed, place(ROOT, "Photos"), "e-P");
-    let child = store.item_store().make_cloud_item(&reference("C"), ItemKind::File).unwrap();
+    let child = store.item_store().make_cloud_item(&reference("C"), ItemKind::File, CloudFileSystemId::OWN).unwrap();
     with_cloud_version(&mut store, child, place(listed, "child"), "e-C");
     let local = make_directory(&mut store, ROOT, "Photos");
     let before = item(&mut store, local);
@@ -430,39 +423,54 @@ fn an_item_that_takes_a_binding_takes_what_cloud_has_under_it() {
     assert_eq!(store.item_store().find_item(listed).unwrap(), None);
 }
 
-/// A shortcut's row that gives its binding up gives its target with it: the row that is the
-/// shortcut from then on has no change cursor, and nothing of the listing of the row before is
-/// left, so that its folder is listed anew, whole.
+/// A shortcut's row that gives its binding up gives the shared folder with it: it is shown at the
+/// row that is the shortcut from then on, with its change cursor and the rows in it, and the
+/// directory here is one of the account's own.
 #[test]
-fn the_row_that_takes_a_shortcut_over_is_listed_anew() {
-    let mut store = TreeStore::in_memory().unwrap();
-    store.set_drive_id("d1").unwrap();
-    let shortcut = make_directory(&mut store, ROOT, "Trips");
-    synced(&mut store, shortcut, "S");
-    with_shortcut_target(&mut store, shortcut, place(ROOT, "Trips"));
-    let listing = store.item_store().begin_full_listing(ListingRoot::Shortcut(shortcut)).unwrap();
-    store.item_store().write_listed_changes(listing.id, &[], listing.began_at_count, &crate::model::ChangePageEnd::UpToDate("folder-link".into())).unwrap();
-    assert_eq!(store.change_cursor(ListingRoot::Shortcut(shortcut)).unwrap(), Some("folder-link".into()));
+fn the_row_that_takes_a_shortcut_over_shows_its_folder() {
+    let mut shared = SharedFolder::listed();
+    let shown = shared.show_file("F", "T", "f");
+    shared.list(&[in_other_drive(listed_file("G", "T", "g", (3, "h-g"), "e-G"))]);
+    let made = make_file(&mut shared.store, shared.shortcut, "made");
 
-    let taker = store.item_store().give_up_binding(shortcut, false).unwrap();
-    assert_eq!((item(&mut store, taker).shortcut_target, item(&mut store, shortcut).shortcut_target), (Some(other_reference("T")), None));
-    assert_eq!(store.change_cursor(ListingRoot::Shortcut(taker)).unwrap(), None);
-    let listings = store.conn.query_row("SELECT COUNT(*) FROM shortcut_listings", [], |row| row.get::<_, i64>(0)).unwrap();
-    assert_eq!(listings, 0);
+    let taker = shared.store.item_store().give_up_binding(shared.shortcut, false).unwrap();
+    let found = find_shared_folder(&mut shared.store, "T").unwrap();
+    assert_eq!((found.id, found.shown_at), (shared.id, taker));
+    assert_eq!(shared.store.change_cursor(shared.id).unwrap(), Some("folder-link".into()));
+    assert_eq!(shared.row(shown).cloud_file_system, shared.id);
+    let listed = shared.find("G").unwrap();
+    assert_eq!((listed.cloud.unwrap().place, listed.cloud_file_system), (Some(place(taker, "g")), shared.id));
+    assert_eq!((shared.row(shared.shortcut).cloud_file_system, shared.row(made).cloud_file_system), (CloudFileSystemId::OWN, CloudFileSystemId::OWN), "what is made here goes into the account's own files");
+    assert_rules_hold(&mut shared.store);
 }
 
 /// A directory made here under the name of a shortcut is no shortcut: what is in it is the
 /// person's, and what is in the shortcut is its owner's. Neither row changes.
 #[test]
 fn a_directory_is_never_merged_with_a_shortcut() {
-    let mut store = TreeStore::in_memory().unwrap();
-    let shortcut = store.item_store().make_cloud_item(&reference("S"), ItemKind::Directory).unwrap();
-    let shortcut_row = with_shortcut_target(&mut store, shortcut, place(ROOT, "Trips"));
+    let mut store = store_with_listed_root();
+    write_listing_of_changes(&mut store, &[listed_shortcut("S", "R", "Trips", "T")]);
+    let shortcut_row = bound(&mut store, "S");
+    let shortcut = shortcut_row.local_item_id;
     let local = make_directory(&mut store, ROOT, "Trips");
     let local_row = item(&mut store, local);
     assert!(is_refused(store.item_store().merge_items(local, shortcut)));
     assert!(is_refused(store.item_store().bind_item(local, &reference("S"))));
     assert_eq!((item(&mut store, local), item(&mut store, shortcut)), (local_row, shortcut_row));
+}
+
+/// The check at start binds a directory of the account's own files that the mark says is the
+/// owner's, moved out of the shared folder while no daemon ran: what was made in it is of the
+/// file system the cloud has it in.
+#[test]
+fn a_directory_merged_with_one_of_a_shared_folder_has_what_was_made_in_it_there() {
+    let mut shared = SharedFolder::listed();
+    shared.list(&[in_other_drive(listed_directory("D", "T", "d", "e-D"))]);
+    let here = make_directory(&mut shared.store, ROOT, "d");
+    let made = make_file(&mut shared.store, here, "made");
+    shared.store.item_store().bind_item(here, &other_reference("D")).unwrap();
+    assert_eq!([here, made].map(|item| shared.row(item).cloud_file_system), [shared.id; 2]);
+    assert_rules_hold(&mut shared.store);
 }
 
 /// The same of a file: with its duplicate number and its web link extension, which say what
@@ -487,7 +495,7 @@ fn give_up_binding_hands_what_cloud_has_to_the_row_that_takes_the_binding() {
     let directory = make_directory(&mut store, ROOT, "Photos");
     synced(&mut store, directory, "P");
     let listed_row = with_cloud_version(&mut store, directory, place(ROOT, "Photos"), "e-P");
-    let child = store.item_store().make_cloud_item(&reference("C"), ItemKind::File).unwrap();
+    let child = store.item_store().make_cloud_item(&reference("C"), ItemKind::File, CloudFileSystemId::OWN).unwrap();
     with_cloud_version(&mut store, child, place(directory, "child"), "e-C");
 
     let taker = store.item_store().give_up_binding(directory, false).unwrap();

@@ -93,7 +93,7 @@ pub(super) fn make_row(id: i64, kind: ItemKind) -> Item {
         is_executable: false,
         duplicate_number: None,
         cloud_web_link_extension: None,
-        shortcut_target: None,
+        cloud_file_system: k1drive_tree::CloudFileSystemId::OWN,
     }
 }
 
@@ -161,7 +161,7 @@ impl OperationsFixture {
             Arc::clone(&fixture.access_mode_switch),
             Arc::clone(&fixture.running_steps),
             Arc::clone(&fixture.sync_plan_wake),
-            Arc::clone(&fixture.shortcut_states),
+            Arc::clone(&fixture.shared_folder_states),
             Arc::clone(&fixture.mount_take_down),
             report,
             fixture.folder(),
@@ -373,9 +373,9 @@ fn a_read_only_folder_refuses_every_operation_before_anything_is_read() {
 /// `access`, with `shared/inner.txt` in it: its id and the file's.
 pub(super) fn show_shared_folder(operations: &OperationsFixture, access: k1drive_cloud::ItemAccess) -> (LocalItemId, LocalItemId) {
     let shared = operations.fixture.show_cloud_directory("shared").local_item_id;
-    operations.fixture.write_rows(move |store| store.bench_sql(&format!("UPDATE items SET target_drive_id = 'd2', target_item_id = 'T' WHERE local_item_id = {shared}")));
+    let file_system = operations.fixture.show_shared_folder(shared, "d2", "T");
     let inner = operations.fixture.show_cloud_file("shared/inner.txt", b"inner").local_item_id;
-    operations.fixture.shortcut_states.set_access(shared, k1drive_cloud::ItemShare { access, owner: None });
+    operations.fixture.shared_folder_states.set_access(file_system, k1drive_cloud::ItemShare { access, owner: None });
     (shared, inner)
 }
 
@@ -406,7 +406,7 @@ fn a_folder_shared_to_view_only_refuses_every_change_in_it_and_its_shortcut_is_r
 /// is refused `EPERM` into another shared folder, and moves among the account's own items; so a
 /// directory of the account's that holds a shortcut.
 #[test]
-fn a_rename_between_two_listing_roots_is_exdev_and_of_a_shortcut_eperm() {
+fn a_rename_between_two_cloud_file_systems_is_exdev_and_of_a_shortcut_eperm() {
     let operations = OperationsFixture::new();
     show_shared_folder(&operations, k1drive_cloud::ItemAccess::Write);
     operations.fixture.make_own_file("mine.txt", b"mine");
@@ -416,7 +416,7 @@ fn a_rename_between_two_listing_roots_is_exdev_and_of_a_shortcut_eperm() {
     operations.rename("shared/inner.txt", "shared/renamed.txt").expect("a rename within the shared folder");
 
     let second = operations.fixture.show_cloud_directory("second").local_item_id;
-    operations.fixture.write_rows(move |store| store.bench_sql(&format!("UPDATE items SET target_drive_id = 'd3', target_item_id = 'T3' WHERE local_item_id = {second}")));
+    operations.fixture.show_shared_folder(second, "d3", "T3");
     assert_eq!(operations.rename("second", "shared/second"), Err(Errno::EPERM));
     assert!(operations.fixture.find_item_at("second").is_some(), "nothing moved");
     operations.fixture.make_own_directory("mine");

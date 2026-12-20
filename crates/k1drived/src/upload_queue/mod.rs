@@ -868,14 +868,14 @@ pub(crate) fn read_items_not_shown(items: &ItemReader<'_>, answers: &BTreeMap<Lo
 /// each shared folder, at its shortcut's full path, by path. Called inside
 /// `Store::read_items`.
 fn read_removals_to_confirm(items: &ItemReader<'_>, removals: &[RemovalToConfirm], folder: &Path) -> Result<Vec<RemovalsToConfirm>, TreeError> {
-    let mut counts: BTreeMap<LocalItemId, u64> = BTreeMap::new();
-    for removal in removals {
-        *counts.entry(removal.shortcut).or_default() += 1;
-    }
     let mut waiting = Vec::new();
-    for (shortcut, count) in counts {
-        if let Some(path) = items.find_path(shortcut)? {
-            waiting.push(RemovalsToConfirm { path: describe_full_path(folder, &path), count: saturate(count) });
+    for shared in items.read_cloud_file_systems()?.list_shared_folders() {
+        let count = removals.iter().filter(|removal| removal.shared_folder == shared.id).count();
+        if count == 0 {
+            continue;
+        }
+        if let Some(path) = items.find_path(shared.shown_at)? {
+            waiting.push(RemovalsToConfirm { path: describe_full_path(folder, &path), count: saturate(count as u64) });
         }
     }
     waiting.sort_by(|one, other| one.path.cmp(&other.path));

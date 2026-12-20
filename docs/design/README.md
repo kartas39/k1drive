@@ -225,7 +225,7 @@ schema in `crates/k1drive-tree/src/schema.rs`.
 | `cloud_file_systems` | The account's own drive and each folder shared with it: where it is shown, its listing under way and its change cursor |
 | `activity` | The activity log |
 | `conflicts` | Conflict copies and the files they came from |
-| `meta` | Schema version, drive, the rule of names, the listing under way and its change cursor, counters |
+| `meta` | Schema version, the rule of names, counters |
 
 Triggers keep `unsent_since` and the per-folder counts for emblems, so no writer can forget them.
 

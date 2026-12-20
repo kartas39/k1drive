@@ -71,31 +71,45 @@ fn a_marked_entry_no_row_has_is_bound_in_the_drive_of_the_nearest_directory_of_c
     assert_eq!(f.row("y.bin").unwrap().cloud_item, Some(reference("d1", "Y")));
 }
 
-/// A shortcut's directory: what is in it no row has is bound in its target's drive, and the
-/// directory is marked with that drive for a store lost afterwards; that store binds what is in
-/// it so, and the directory itself in the folder's drive.
+/// Two shortcuts' directories into one drive: what is in each that no row has is bound in that
+/// drive, as an item of the folder shown there, and each directory is marked with its folder. A
+/// store lost afterwards has both folders again from the marks, with what is in them.
 #[test]
-fn what_is_in_a_shortcuts_directory_is_bound_in_its_targets_drive_also_after_a_lost_store() {
-    let mut f = folder();
-    let shortcut = f.cloud_directory("shared", "S");
-    f.make_shortcut(shortcut, "d2", "T");
-    f.write("shared/x.bin", b"x");
-    f.mark_copy("shared/x.bin", "X");
-    f.check();
-    assert_eq!(f.row("shared/x.bin").unwrap().cloud_item, Some(reference("d2", "X")));
-    assert_eq!(f.contents_drive_of("shared").as_deref(), Some("d2"));
+fn what_is_in_a_shortcuts_directory_is_of_its_shared_folder_also_after_a_lost_store() {
+    let mut kept = folder();
+    for (path, id, target) in [("shared", "S", "T"), ("other", "S2", "U")] {
+        let shortcut = kept.cloud_directory(path, id);
+        kept.make_shortcut(shortcut, "d2", target);
+        kept.make_directory(format!("{path}/inner"));
+        kept.mark_directory(format!("{path}/inner"), &format!("{target}-I"));
+    }
+    kept.write("shared/x.bin", b"x");
+    kept.mark_copy("shared/x.bin", "X");
+    assert_shows_shared_folders(&mut kept);
+    assert_eq!([kept.shared_folder_mark_of("shared"), kept.shared_folder_mark_of("other"), kept.shared_folder_mark_of("shared/inner")], [Some("d2/T".to_owned()), Some("d2/U".to_owned()), None]);
 
-    let mut f = folder();
-    f.make_directory("shared");
-    f.mark_directory("shared", "S");
-    f.mark_contents_drive("shared", "d2");
-    f.make_directory("shared/inner");
-    f.mark_directory("shared/inner", "I");
-    f.write("shared/inner/x.bin", b"x");
-    f.mark_copy("shared/inner/x.bin", "X");
-    f.check();
-    for (path, drive, id) in [("shared", "d1", "S"), ("shared/inner", "d2", "I"), ("shared/inner/x.bin", "d2", "X")] {
-        assert_eq!(f.row(path).unwrap().cloud_item, Some(reference(drive, id)), "{path}");
+    let mut lost = folder();
+    for (path, id, target) in [("shared", "S", "T"), ("other", "S2", "U")] {
+        lost.make_directory(path);
+        lost.mark_directory(path, id);
+        lost.mark_shared_folder(path, &format!("d2/{target}"));
+        lost.make_directory(format!("{path}/inner"));
+        lost.mark_directory(format!("{path}/inner"), &format!("{target}-I"));
+    }
+    lost.write("shared/x.bin", b"x");
+    lost.mark_copy("shared/x.bin", "X");
+    assert_shows_shared_folders(&mut lost);
+}
+
+/// After a check of `f`, `shared` is the shortcut `S` with the folder `T` of `d2` and `other` `S2`
+/// with `U`, each with what is in it.
+fn assert_shows_shared_folders(f: &mut Folder) {
+    assert_eq!(f.check().unresolved(), []);
+    let file_systems = f.store.item_store().reader().read_cloud_file_systems().unwrap();
+    for (path, drive, id, folder) in [("shared", "d1", "S", "ROOT"), ("shared/inner", "d2", "T-I", "T"), ("shared/x.bin", "d2", "X", "T"), ("other", "d1", "S2", "ROOT"), ("other/inner", "d2", "U-I", "U")] {
+        let row = f.row(path).unwrap();
+        assert_eq!(row.cloud_item, Some(reference(drive, id)), "{path}");
+        assert_eq!(file_systems.find(row.cloud_file_system).unwrap().folder, reference(drive, folder), "{path}");
     }
 }
 
@@ -185,7 +199,7 @@ fn a_row_bound_by_a_mark_is_bound_with_nothing_agreed_on() {
 #[test]
 fn an_entry_marked_with_an_id_a_row_the_folder_does_not_show_has_is_new() {
     let mut f = folder();
-    let listed = f.store.item_store().make_cloud_item(&reference("d1", "A"), ItemKind::File).unwrap();
+    let listed = f.store.item_store().make_cloud_item(&reference("d1", "A"), ItemKind::File, k1drive_tree::CloudFileSystemId::OWN).unwrap();
     f.write("a.txt", b"aaa");
     f.mark_copy("a.txt", "A");
     let before = f.item(listed);

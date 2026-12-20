@@ -1,5 +1,5 @@
 use k1drive_cloud::CloudError;
-use k1drive_tree::{ItemStore, ListingKind, ListingUnderWay, LocalItemId, TreeStore};
+use k1drive_tree::{CloudFileSystemId, ItemStore, ListingKind, ListingUnderWay, TreeStore};
 
 use super::*;
 
@@ -8,7 +8,7 @@ fn listing_under_way(kind: ListingKind, next_page: Option<&str>) -> ListingUnder
     let mut store = TreeStore::in_memory().expect("a store");
     store.set_drive_id("d1").expect("the drive");
     let mut items: ItemStore<'_> = store.item_store();
-    let mut listing = items.begin_full_listing(ListingRoot::Drive).expect("a full listing");
+    let mut listing = items.begin_full_listing(CloudFileSystemId::OWN).expect("a full listing");
     listing.kind = kind;
     listing.next_page = next_page.map(ChangeCursor::from);
     listing
@@ -25,8 +25,6 @@ fn failed() -> CloudError {
 fn transient() -> CloudError {
     CloudError::Transient("no connection".into())
 }
-
-const ROOTS: [ListingRoot; 2] = [ListingRoot::Drive, ListingRoot::Shortcut(LocalItemId::ROOT)];
 
 const ORIGINS: [PageCursorOrigin; 3] = [PageCursorOrigin::KeptChangeCursor, PageCursorOrigin::KeptNextPage, PageCursorOrigin::GivenInThisCycle];
 
@@ -80,54 +78,51 @@ fn a_full_listing_asked_for_wins_over_a_change_cursor_and_not_over_one_under_way
 #[test]
 fn an_expired_feed_begins_a_full_listing() {
     for origin in ORIGINS {
-        assert_eq!(decide_page_refusal(&CloudError::ChangeFeedExpired, origin, FullListingAllowance::Unused, ListingRoot::Drive), AfterPageRefusal::BeginFullListing);
+        assert_eq!(decide_page_refusal(&CloudError::ChangeFeedExpired, origin, FullListingAllowance::Unused), AfterPageRefusal::BeginFullListing);
     }
 }
 
 #[test]
 fn a_refused_next_page_the_store_kept_begins_a_full_listing() {
-    for root in ROOTS {
-        for error in [CloudError::NotFound, failed()] {
-            assert_eq!(decide_page_refusal(&error, PageCursorOrigin::KeptNextPage, FullListingAllowance::Unused, root), AfterPageRefusal::BeginFullListing, "{error:?}");
-        }
+    for error in [CloudError::NotFound, failed()] {
+        assert_eq!(decide_page_refusal(&error, PageCursorOrigin::KeptNextPage, FullListingAllowance::Unused), AfterPageRefusal::BeginFullListing, "{error:?}");
     }
 }
 
 /// The walk of a whole Google Drive goes on from the page it kept after a 403.
 #[test]
-fn a_kept_next_page_that_is_forbidden_begins_a_full_listing_of_a_shortcut_alone() {
-    let decided = |error: &CloudError| ROOTS.map(|root| decide_page_refusal(error, PageCursorOrigin::KeptNextPage, FullListingAllowance::Unused, root));
+fn a_kept_next_page_that_is_forbidden_is_kept() {
     for error in [CloudError::Forbidden, CloudError::Unsupported] {
-        assert_eq!(decided(&error), [AfterPageRefusal::FailCycle, AfterPageRefusal::BeginFullListing], "{error:?}");
+        assert_eq!(decide_page_refusal(&error, PageCursorOrigin::KeptNextPage, FullListingAllowance::Unused), AfterPageRefusal::FailCycle, "{error:?}");
     }
 }
 
 #[test]
 fn a_refused_change_cursor_fails_the_cycle() {
-    assert_eq!(decide_page_refusal(&CloudError::NotFound, PageCursorOrigin::KeptChangeCursor, FullListingAllowance::Unused, ListingRoot::Drive), AfterPageRefusal::FailCycle);
-    assert_eq!(decide_page_refusal(&failed(), PageCursorOrigin::KeptChangeCursor, FullListingAllowance::Unused, ListingRoot::Drive), AfterPageRefusal::FailCycle);
+    assert_eq!(decide_page_refusal(&CloudError::NotFound, PageCursorOrigin::KeptChangeCursor, FullListingAllowance::Unused), AfterPageRefusal::FailCycle);
+    assert_eq!(decide_page_refusal(&failed(), PageCursorOrigin::KeptChangeCursor, FullListingAllowance::Unused), AfterPageRefusal::FailCycle);
 }
 
 #[test]
 fn a_refused_cursor_of_this_cycle_fails_the_cycle() {
-    assert_eq!(decide_page_refusal(&CloudError::NotFound, PageCursorOrigin::GivenInThisCycle, FullListingAllowance::Unused, ListingRoot::Drive), AfterPageRefusal::FailCycle);
-    assert_eq!(decide_page_refusal(&failed(), PageCursorOrigin::GivenInThisCycle, FullListingAllowance::Unused, ListingRoot::Drive), AfterPageRefusal::FailCycle);
+    assert_eq!(decide_page_refusal(&CloudError::NotFound, PageCursorOrigin::GivenInThisCycle, FullListingAllowance::Unused), AfterPageRefusal::FailCycle);
+    assert_eq!(decide_page_refusal(&failed(), PageCursorOrigin::GivenInThisCycle, FullListingAllowance::Unused), AfterPageRefusal::FailCycle);
 }
 
 #[test]
 fn any_other_trouble_with_the_cloud_fails_the_cycle() {
     for origin in ORIGINS {
-        assert_eq!(decide_page_refusal(&CloudError::SignedOut, origin, FullListingAllowance::Unused, ListingRoot::Drive), AfterPageRefusal::FailCycle);
-        assert_eq!(decide_page_refusal(&transient(), origin, FullListingAllowance::Unused, ListingRoot::Drive), AfterPageRefusal::FailCycle);
-        assert_eq!(decide_page_refusal(&CloudError::Throttled { retry_after: None }, origin, FullListingAllowance::Unused, ListingRoot::Drive), AfterPageRefusal::FailCycle);
+        assert_eq!(decide_page_refusal(&CloudError::SignedOut, origin, FullListingAllowance::Unused), AfterPageRefusal::FailCycle);
+        assert_eq!(decide_page_refusal(&transient(), origin, FullListingAllowance::Unused), AfterPageRefusal::FailCycle);
+        assert_eq!(decide_page_refusal(&CloudError::Throttled { retry_after: None }, origin, FullListingAllowance::Unused), AfterPageRefusal::FailCycle);
     }
 }
 
 #[test]
 fn a_second_refusal_in_one_cycle_begins_no_second_full_listing() {
     for origin in ORIGINS {
-        assert_eq!(decide_page_refusal(&CloudError::ChangeFeedExpired, origin, FullListingAllowance::Used, ListingRoot::Drive), AfterPageRefusal::FailCycle);
+        assert_eq!(decide_page_refusal(&CloudError::ChangeFeedExpired, origin, FullListingAllowance::Used), AfterPageRefusal::FailCycle);
     }
-    assert_eq!(decide_page_refusal(&CloudError::NotFound, PageCursorOrigin::KeptNextPage, FullListingAllowance::Used, ListingRoot::Drive), AfterPageRefusal::FailCycle);
-    assert_eq!(decide_page_refusal(&failed(), PageCursorOrigin::KeptNextPage, FullListingAllowance::Used, ListingRoot::Drive), AfterPageRefusal::FailCycle);
+    assert_eq!(decide_page_refusal(&CloudError::NotFound, PageCursorOrigin::KeptNextPage, FullListingAllowance::Used), AfterPageRefusal::FailCycle);
+    assert_eq!(decide_page_refusal(&failed(), PageCursorOrigin::KeptNextPage, FullListingAllowance::Used), AfterPageRefusal::FailCycle);
 }

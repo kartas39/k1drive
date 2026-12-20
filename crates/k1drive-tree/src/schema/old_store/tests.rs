@@ -6,7 +6,7 @@ use rusqlite::Connection;
 use super::*;
 use crate::item_store::tests::shown_items::{assert_counts_below_hold, bound, show_listed_directory, show_listed_file, store_in_file_with_listed_root};
 use crate::model::{ContentPresence, ContentVersion, ItemKind, ItemPlace, LocalItemId, LocalVersionChange};
-use crate::{ActivityKind, ActivityRow, ConflictRow, ListingRoot, TreeStore};
+use crate::{ActivityKind, ActivityRow, ConflictRow, CloudFileSystemId, TreeStore};
 
 fn store_path(dir: &tempfile::TempDir) -> PathBuf {
     dir.path().join("tree.sqlite")
@@ -35,7 +35,7 @@ fn a_store_of_todays_version_is_used() {
     let (mut store, origin) = TreeStore::open_with_origin(&path).unwrap();
     assert_eq!(origin, StoreOrigin::Kept);
     assert!(store.item_store().find_item(file).unwrap().is_some(), "what it held is there");
-    assert_eq!(store.change_cursor(ListingRoot::Drive).unwrap(), Some("link".into()));
+    assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), Some("link".into()));
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn a_store_of_an_older_version_is_rebuilt_and_never_migrated() {
         let (mut store, origin) = TreeStore::open_with_origin(&path).unwrap();
         assert_eq!(origin, StoreOrigin::MadeEmpty, "version {version}");
         assert_eq!(store.item_store().find_item(file).unwrap(), None, "nothing of the old store is carried over");
-        assert_eq!(store.change_cursor(ListingRoot::Drive).unwrap(), None, "the first listing is a full one");
+        assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), None, "the first listing is a full one");
         assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
         drop(store);
         assert_eq!(TreeStore::open_with_origin(&path).unwrap().1, StoreOrigin::Kept, "rebuilt once, then kept");
@@ -101,14 +101,24 @@ fn name_as_before_34(conn: &Connection) {
     conn.execute_batch(&batch).unwrap();
 }
 
-/// Gives the store behind `conn`, made at this build's version, the shape of version 35: no
-/// target of a shortcut, no table of the shortcuts' listings, no confirmation of a removal, the
-/// pins by the item id alone, no index of web links, and the triggers of a row's parents by which
-/// the cloud had items only below a directory.
+/// Gives the store behind `conn`, made at this build's version, the shape of version 35: what is
+/// known of the account's own cloud file system in `meta`, no table of them and no column that says
+/// a row's, no confirmation of a removal, the pins by the item id alone, no index of web links, and
+/// the triggers of a row's parents by which the cloud had items only below a directory.
 fn shape_as_before_36(conn: &Connection) {
     conn.execute_batch(
-        "DROP TRIGGER shortcut_listings_target_changed; DROP TRIGGER shortcut_listings_item_gone; DROP TABLE shortcut_listings;
-         DROP INDEX items_shortcut; ALTER TABLE items DROP COLUMN target_item_id; ALTER TABLE items DROP COLUMN target_drive_id;
+        "INSERT INTO meta (key, value) SELECT 'drive_id', drive_id FROM cloud_file_systems WHERE drive_id IS NOT NULL
+             UNION ALL SELECT 'root_item_id', folder_id FROM cloud_file_systems WHERE folder_id IS NOT NULL
+             UNION ALL SELECT 'change_cursor', change_cursor FROM cloud_file_systems WHERE change_cursor IS NOT NULL
+             UNION ALL SELECT 'listing_under_way', CAST(listing_id AS TEXT) FROM cloud_file_systems WHERE listing_id IS NOT NULL
+             UNION ALL SELECT 'full_listing_under_way', CAST(listing_id AS TEXT) FROM cloud_file_systems WHERE is_listing_full
+             UNION ALL SELECT 'listing_began_at_count', CAST(listing_began_at_count AS TEXT) FROM cloud_file_systems WHERE listing_id IS NOT NULL
+             UNION ALL SELECT 'listing_next_page', listing_next_page FROM cloud_file_systems WHERE listing_next_page IS NOT NULL;
+         DROP TRIGGER items_parent_kept; DROP TRIGGER cloud_file_systems_kept; DROP TABLE cloud_file_systems;
+         DROP INDEX items_cloud_file_system; ALTER TABLE items DROP COLUMN cloud_file_system_id;
+         CREATE INDEX items_seen_in_full_listing ON items(seen_in_full_listing) WHERE cloud_parent_id IS NOT NULL;
+         CREATE TRIGGER items_parent_kept BEFORE DELETE ON items WHEN OLD.local_item_id = 1
+             BEGIN SELECT RAISE(ABORT, 'items: the root''s row is not deleted'); END;
          ALTER TABLE step_memory DROP COLUMN is_removal_confirmed;
          CREATE TABLE pins_of_35 (id TEXT PRIMARY KEY, is_kept INTEGER NOT NULL DEFAULT 1);
          INSERT INTO pins_of_35 (id, is_kept) SELECT id, is_kept FROM pins; DROP TABLE pins; ALTER TABLE pins_of_35 RENAME TO pins;
@@ -123,11 +133,11 @@ fn shape_as_before_36(conn: &Connection) {
     .unwrap();
 }
 
-/// Every row of every table but `items`, `meta` and `pins`, as SQLite holds its values,
+/// Every row of every table but `items`, `meta`, `pins` and the cloud file systems', as SQLite holds its values,
 /// whatever the columns are named; but the null a column version 36 added has in every row.
 fn rows_of_tables(conn: &Connection) -> Vec<(String, Vec<String>)> {
     let tables: Vec<String> = conn
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('items', 'meta', 'pins', 'shortcut_listings') ORDER BY name")
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('items', 'meta', 'pins', 'cloud_file_systems', 'sqlite_sequence') ORDER BY name")
         .unwrap()
         .query_map([], |row| row.get(0))
         .unwrap()
@@ -223,8 +233,8 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
         assert_eq!(origin, StoreOrigin::Kept, "version {version}: nothing is rebuilt");
         assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
         assert_eq!([directory, file, made].map(|item| store.item_store().find_item(item).unwrap()), rows, "the rows are as they were");
-        assert_eq!(store.change_cursor(ListingRoot::Drive).unwrap(), Some("link".into()), "the cursor is kept");
-        assert!(store.item_store().reader().is_full_listing_requested(ListingRoot::Drive).unwrap(), "version {version}: the drive is listed anew, its shortcuts with their targets and its notebooks as files");
+        assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), Some("link".into()), "the cursor is kept");
+        assert!(store.item_store().reader().is_full_listing_requested(CloudFileSystemId::OWN).unwrap(), "version {version}: the drive is listed anew, its shortcuts with their targets and its notebooks as files");
         assert_eq!(store.pins().unwrap(), [crate::item_store::tests::listed_drive::reference("F")], "the pins are kept, each with the drive of its binding");
         assert_eq!(rows_of_tables(&store.conn), held, "version {version}: the activity, the conflicts and the step memory are as they were");
         let counts = store.item_store().reader().find_counts_below(directory).unwrap();
@@ -273,7 +283,7 @@ fn a_shortcut_an_older_build_skipped_as_shared_is_written_with_its_target_after_
         CloudChange::Present(state) => CloudChange::Present(k1drive_cloud::CloudItemState { placement: Placement::Skipped(SkipReason::Shared), ..state }),
         other => other,
     };
-    let listing = store.item_store().begin_delta_listing(ListingRoot::Drive).unwrap();
+    let listing = store.item_store().begin_delta_listing(CloudFileSystemId::OWN).unwrap();
     let page = [skipped_as_shared(listed_file("S", "R", "Trips", (0, "h-s"), "e-S")), listed_file("F", "R", "f", (3, "h-f"), "e-F")];
     store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &ChangePageEnd::UpToDate("link".into())).unwrap();
     let before = bound(&mut store, "S");
@@ -283,15 +293,49 @@ fn a_shortcut_an_older_build_skipped_as_shared_is_written_with_its_target_after_
     set_stored_version(&path, "35");
 
     let mut store = TreeStore::open(&path).unwrap();
-    assert!(store.item_store().reader().is_full_listing_requested(ListingRoot::Drive).unwrap());
-    let listing = store.item_store().begin_full_listing(ListingRoot::Drive).unwrap();
+    assert!(store.item_store().reader().is_full_listing_requested(CloudFileSystemId::OWN).unwrap());
+    let listing = store.item_store().begin_full_listing(CloudFileSystemId::OWN).unwrap();
     let page = [listed_root(), listed_shortcut("S", "R", "Trips", "T"), listed_file("F", "R", "f", (3, "h-f"), "e-F")];
     let outcome = store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &ChangePageEnd::UpToDate("link-2".into())).unwrap();
     assert!(outcome.changes.iter().all(|change| *change == crate::ListedChangeOutcome::Written), "{outcome:?}");
     let shortcut = bound(&mut store, "S");
     assert_eq!((shortcut.local_item_id, shortcut.kind, shortcut.placement), (before.local_item_id, ItemKind::Directory, Placement::Placed));
-    assert_eq!(shortcut.shortcut_target, Some(crate::item_store::tests::listed_drive::other_reference("T")));
+    let shared = crate::item_store::tests::shared_folder::find_shared_folder(&mut store, "T").expect("the shortcut's folder");
+    assert_eq!((shared.shown_at, shared.inside), (shortcut.local_item_id, None));
     crate::item_store::tests::shown_items::assert_rules_hold(&mut store);
+}
+
+/// What `meta` kept of the account's own drive — the drive and its root, the change cursor, the
+/// listing under way with the page it goes on from — is the own cloud file system's after the step
+/// to 36, and `meta` has none of it: the listing goes on, and ends.
+#[test]
+fn the_cursor_and_the_listing_under_way_meta_kept_are_the_own_file_systems_after_the_step_to_36() {
+    use crate::item_store::tests::listed_drive::{listed_file, listed_root, reference};
+    for is_full in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_path(&dir);
+        let mut store = store_in_file_with_listed_root(&path);
+        let begun = if is_full { store.item_store().begin_full_listing(CloudFileSystemId::OWN) } else { store.item_store().begin_delta_listing(CloudFileSystemId::OWN) }.unwrap();
+        store.item_store().write_listed_changes(begun.id, &[listed_root()], begun.began_at_count, &crate::ChangePageEnd::NextPage("page-2".into())).unwrap();
+        let before = store.item_store().find_listing_under_way(CloudFileSystemId::OWN).unwrap();
+        let cursor = store.change_cursor(CloudFileSystemId::OWN).unwrap();
+        assert_eq!(cursor.is_some(), !is_full);
+        drop(store);
+        shape_as_before_36(&Connection::open(&path).unwrap());
+        set_stored_version(&path, "35");
+
+        let mut store = TreeStore::open(&path).unwrap();
+        assert_eq!((store.item_store().find_listing_under_way(CloudFileSystemId::OWN).unwrap(), store.change_cursor(CloudFileSystemId::OWN).unwrap()), (before, cursor), "full: {is_full}");
+        let own = store.item_store().reader().read_cloud_file_systems().unwrap().find(CloudFileSystemId::OWN).cloned().unwrap();
+        assert_eq!((own.folder, own.shown_at), (reference("R"), LocalItemId::ROOT));
+        for key in META_KEYS_BEFORE_36 {
+            assert_eq!(store.meta(key).unwrap(), None, "{key}");
+        }
+        let page = [listed_file("F", "R", "f", (3, "h-f"), "e-F")];
+        assert!(store.item_store().write_listed_changes(begun.id, &page, begun.began_at_count, &crate::ChangePageEnd::UpToDate("link-2".into())).unwrap().is_cursor_written());
+        assert_eq!(bound(&mut store, "F").cloud_file_system, CloudFileSystemId::OWN);
+        crate::item_store::tests::shown_items::assert_rules_hold(&mut store);
+    }
 }
 
 /// A personal drive whose id begins with a zero, which an older build stored as Graph gave it,
@@ -313,7 +357,7 @@ fn a_personal_drive_id_stored_without_its_leading_zero_is_given_it_by_the_step_t
 
     let mut store = TreeStore::open(&path).unwrap();
     let drive = crate::model::DriveId::new("024470056f5c3e43").unwrap();
-    assert_eq!(store.meta("drive_id").unwrap().as_deref(), Some(drive.as_str()));
+    assert_eq!(store.drive_id().unwrap().as_deref(), Some(drive.as_str()));
     let reference = crate::model::CloudItemReference { drive_id: drive.clone(), item_id: crate::model::CloudItemId::new("F") };
     assert_eq!(store.item_store().find_bound_item(&reference).unwrap().map(|row| row.local_item_id), Some(file), "the row is found by its binding");
     assert_eq!(store.pins().unwrap(), [reference]);
@@ -346,14 +390,14 @@ fn a_store_before_36_that_holds_a_notebook_as_a_directory_has_it_as_a_file_after
 
         let (mut store, origin) = TreeStore::open_with_origin(&path).unwrap();
         assert_eq!(origin, StoreOrigin::Kept, "version {version}");
-        assert!(store.meta("full_listing_requested").unwrap().is_some(), "version {version}: a full listing is asked for");
-        assert_eq!(store.change_cursor(ListingRoot::Drive).unwrap(), Some("link".into()));
+        assert!(store.item_store().reader().is_full_listing_requested(CloudFileSystemId::OWN).unwrap(), "version {version}: a full listing is asked for");
+        assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), Some("link".into()));
         let before = bound(&mut store, "NB");
         assert_eq!((before.kind, before.placement), (ItemKind::Directory, Placement::Skipped(SkipReason::Unsupported)));
         let never_shown = store.item_store().reader().find_cloud_items_never_shown_below(docs).unwrap();
         assert_eq!(never_shown, crate::ItemsNeverShown::CannotBeShown, "version {version}: until the listing the directory that holds it is not removed");
 
-        let listing = store.item_store().begin_full_listing(ListingRoot::Drive).unwrap();
+        let listing = store.item_store().begin_full_listing(CloudFileSystemId::OWN).unwrap();
         let page = [listed_root(), listed_directory("D", "R", "docs", "e-D"), section, listed_notebook("NB", "D", "Notes")];
         let outcome = store.item_store().write_listed_changes(listing.id, &page, listing.began_at_count, &crate::ChangePageEnd::UpToDate("link-2".into())).unwrap();
         assert!(outcome.changes.iter().all(|change| *change == crate::ListedChangeOutcome::Written), "version {version}: {outcome:?}");
@@ -362,7 +406,7 @@ fn a_store_before_36_that_holds_a_notebook_as_a_directory_has_it_as_a_file_after
         assert_eq!(notebook.cloud.unwrap().place, Some(ItemPlace { parent_local_item_id: docs, name: "Notes.onenote.html".into() }));
         assert_eq!(bound(&mut store, "S").cloud.unwrap().place.unwrap().parent_local_item_id, before.local_item_id);
         assert_eq!(store.item_store().find_folder_visibility(before.local_item_id).unwrap(), FolderVisibility::CanBeShown);
-        assert_eq!(store.meta("full_listing_requested").unwrap(), None, "version {version}: and none is asked for again");
+        assert!(!store.item_store().reader().is_full_listing_requested(CloudFileSystemId::OWN).unwrap(), "version {version}: and none is asked for again");
         crate::item_store::tests::shown_items::show(&mut store, "NB");
         crate::item_store::tests::shown_items::assert_rules_hold(&mut store);
     }

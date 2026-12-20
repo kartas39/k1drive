@@ -18,9 +18,14 @@
 //! removal the cloud confirmed, of an item and of all it had in it),
 //! `clear_cloud_version`, `clear_cloud_versions_below` and
 //! `clear_cloud_versions_unseen` (a listing's removal, what it takes below, and what a
-//! full listing did not see), and `delete_rows_of_binding_alone`. A mark of an item the
+//! full listing did not see), `clear_cloud_versions_of` (a shared folder whose shortcut is
+//! gone), and `delete_rows_of_binding_alone`. A mark of an item the
 //! folder still shows goes with the cloud's version of it, before the plan takes the item
-//! off the folder: there is nothing left in the cloud that the pin could keep here.
+//! off the folder: there is nothing left in the cloud that the pin could keep here. But what the
+//! full listing of a shared folder did not see may be in another folder of its owner's, whose
+//! listing has yet to say so (`docs/design/shared-folders.md` §3.4): its mark goes with its row.
+//! The mark of a directory that takes another binding as a shortcut comes or goes follows it
+//! (`move_pin`); that of a shared folder's directory goes when the folder does.
 //!
 //! **Answers for:** `Files.Pin` / `Unpin` / `FreeUp`; whether a directory a pin holds for
 //! has a gap below it, which its emblem shows ([`ItemReader::has_exception_below`]); and
@@ -127,10 +132,24 @@ fn forget_pins_below(conn: &Connection, directory: LocalItemId) -> Result<usize,
 /// follows `FROM items` — an index to find them by, or none, and the `WHERE` — with
 /// `values` for its parameters. Called by the statements of `item_row` that take the
 /// the cloud version from several rows at once, or delete them, each before its own
-/// statement and with that statement's own words for the rows.
+/// statement and with that statement's own words for the rows. Not the pin of a directory a shared
+/// folder is shown at: the folder stands until the account's listing ends, its shortcut may be
+/// added again, and the pin goes with the folder (`cloud_file_systems::remove`).
 pub(super) fn forget_pins_of_rows(conn: &Connection, rows: &str, values: impl rusqlite::Params) -> Result<(), TreeError> {
-    conn.prepare_cached(&format!("DELETE FROM pins WHERE (drive_id, id) IN (SELECT cloud_drive_id, cloud_item_id FROM items {rows})"))?.execute(values)?;
+    let sql = format!(
+        "DELETE FROM pins WHERE (drive_id, id) IN (SELECT cloud_drive_id, cloud_item_id FROM items {rows})
+            AND (drive_id, id) NOT IN (SELECT cloud_drive_id, cloud_item_id FROM items WHERE local_item_id IN (SELECT shown_at_id FROM cloud_file_systems) AND cloud_item_id IS NOT NULL)"
+    );
+    conn.prepare_cached(&sql)?.execute(values)?;
     Ok(())
+}
+
+/// The mark of `from` is that of `to` from now on, where `to` has none: the directory the folder
+/// shows has the binding `to` in place of `from`.
+pub(super) fn move_pin(conn: &Connection, from: &CloudItemReference, to: &CloudItemReference) -> Result<(), TreeError> {
+    let [from_values, to_values] = [from, to].map(binding_values);
+    conn.prepare_cached("UPDATE OR IGNORE pins SET drive_id = ?3, id = ?4 WHERE drive_id = ?1 AND id = ?2")?.execute([from_values[0], from_values[1], to_values[0], to_values[1]])?;
+    forget_pin_of_binding(conn, from)
 }
 
 /// Takes the pin off `binding`, when it has one. Called inside the transaction of

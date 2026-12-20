@@ -38,7 +38,7 @@ fn end_wait_without_end(is_listing_under_way: bool, item: LocalItemId) -> ItemDe
 ///   another in a circle nothing broke: a listing under way may yet say otherwise;
 ///   with none, a fault.
 ///
-/// `is_listing_under_way` says it of each waiting item's own root (`crate::listing_root`).
+/// `is_listing_under_way` says it of each waiting item, as `ItemCase::may_be_listed_yet` does.
 pub(crate) fn end_waits_for_other_items(is_listing_under_way: &dyn Fn(LocalItemId) -> bool, items: &PlanItems<'_>, answers: &ItemAnswers) -> Vec<Overruling> {
     let mut answers = OverruledAnswers::of(answers);
     let waiting: Vec<LocalItemId> = answers.items().iter().copied().filter(|item| find_item_waited_for(&answers, *item).is_some()).collect();

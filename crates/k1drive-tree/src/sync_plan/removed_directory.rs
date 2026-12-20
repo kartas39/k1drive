@@ -37,8 +37,7 @@
 //! that answer itself.
 //!
 //! Inside a shared folder, a folder that has a shortcut of its own in the account's files is shown
-//! there and not here: it is the owner's still, and no directory above it is removed in the cloud,
-//! whatever was agreed on of it before its shortcut came.
+//! there and not here: it is the owner's still, and no directory above it is removed in the cloud.
 //!
 //! Removed in the cloud: it goes here once the folder shows nothing in it; where what it
 //! holds is the user's own, it stays, gives up its binding and is sent again. A directory
@@ -86,7 +85,7 @@ pub(crate) enum ItemBelowRemovedDirectory {
     /// it, is not settled, or the check at start could not decide it.
     IsHeldBack(LocalItemId),
     /// A folder inside the shared folder the directory is in, which the folder shows at a shortcut
-    /// of its own ([`Item::is_shown_at_shortcut`]), also where it showed it here before.
+    /// of its own ([`Item::is_shown_at_shortcut`]).
     ShownAtShortcut(LocalItemId),
     /// A file the folder showed, which the user removed here, and whose content the cloud changed
     /// since — not this folder's own upload, which is no change of the cloud's: by itself it comes
@@ -122,8 +121,8 @@ pub(crate) struct BelowRemovedDirectoryFacts {
     /// it sent (`find_own_upload_content`): no change of the cloud's, so that a file
     /// removed here does not come back for it, and is removed here like any other.
     pub(crate) is_content_own_upload: bool,
-    /// It is below a shortcut that is itself below the directory: the directory's removal takes
-    /// nothing of it.
+    /// It is of another cloud file system than the directory, the one of a shortcut below it: the
+    /// directory's removal takes nothing of it.
     pub(crate) is_in_shared_folder: bool,
 }
 
@@ -257,13 +256,13 @@ pub(crate) fn list_below_removed_directories(cases: &[ItemCase<'_>], items: &Pla
     let held: HashSet<LocalItemId> = cases.iter().filter(|case| find_hold(case).is_some()).map(|case| case.item.local_item_id).collect();
     let left_by_uploads: HashSet<LocalItemId> = cases.iter().filter(|case| case.is_left_by_upload).map(|case| case.item.local_item_id).collect();
     let own_upload_contents: HashSet<LocalItemId> = cases.iter().filter(|case| case.cloud_content_origin == CloudContentOrigin::OwnUpload).map(|case| case.item.local_item_id).collect();
-    let describe = |row: &Item, in_shared_folders: &HashSet<LocalItemId>| {
+    let describe = |row: &Item, directory: &Item| {
         let below = row.local_item_id;
         let facts = BelowRemovedDirectoryFacts {
             is_held_back: held.contains(&below),
             is_left_by_upload: left_by_uploads.contains(&below),
             is_content_own_upload: own_upload_contents.contains(&below),
-            is_in_shared_folder: in_shared_folders.contains(&below),
+            is_in_shared_folder: row.cloud_file_system != directory.cloud_file_system,
         };
         ItemBelowRemovedDirectory::of(row, facts)
     };
@@ -272,9 +271,7 @@ pub(crate) fn list_below_removed_directories(cases: &[ItemCase<'_>], items: &Pla
         .filter(|case| is_directory_removed_here(case.item))
         .map(|case| {
             let rows: Vec<&Item> = items.list_below_in_cloud(case.item.local_item_id).into_iter().filter_map(|below| items.find(below)).collect();
-            let shortcuts = rows.iter().filter(|row| row.shortcut_target.is_some()).map(|row| row.local_item_id);
-            let in_shared_folders: HashSet<LocalItemId> = shortcuts.flat_map(|shortcut| items.list_below_in_cloud(shortcut)).collect();
-            (case.item.local_item_id, leave_out_inside_of_files(&rows).into_iter().map(|row| describe(row, &in_shared_folders)).collect())
+            (case.item.local_item_id, leave_out_inside_of_files(&rows).into_iter().map(|row| describe(row, case.item)).collect())
         })
         .collect()
 }

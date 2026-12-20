@@ -7,7 +7,8 @@
 # reachable or its owner's drive full; what is removed in one, which waits for the person's answer
 # or for the folder itself to go, as it does when it is moved out; a shortcut, and a folder that
 # holds one, moved within the account's files alone; a shortcut that comes to a folder inside
-# another's, and one that comes to the name of a directory made here; and a shortcut removed here
+# another's, a folder the owner moves from one shared folder into another, and a shortcut that
+# comes to the name of a directory made here; and a shortcut removed here
 # or on the web, which removes the shortcut and nothing that is shared, and one into a SharePoint
 # library, which is not synced.
 # Sourced by guest.sh; each scenario has a folder of its own (scenario_folder.sh).
@@ -540,7 +541,8 @@ file_replaced_in_a_shared_folder_goes_unasked_and_a_shortcut_stays_in_the_accoun
 # A shortcut that comes to a folder inside another shared folder, which the folder shows already:
 # that folder is shown at its own shortcut from then on and nowhere else, with what was downloaded
 # of it; the directory it is in looks empty and cannot be removed; what is made there goes into it;
-# and removed here, it is the shortcut that goes, and the folder is where its owner has it again.
+# and removed here, it is the shortcut that goes, and the folder is where its owner has it again. So
+# too when the shortcut is removed on the web, and then with what was downloaded of it.
 shortcut_to_a_folder_inside_a_shared_one_takes_it_over_and_removes_nothing() {
     begin_folder
     seed_shared_folder write
@@ -585,6 +587,55 @@ shortcut_to_a_folder_inside_a_shared_one_takes_it_over_and_removes_nothing() {
     check_sent
     check "nothing waits for an answer" "$(daemon removals)" ""
     check "Ann's drive holds all of it" "$(onedrive drive d2 paths)" "Trips Trips/plans Trips/plans/sub Trips/plans/sub/c.txt Trips/plans/sub/new.txt Trips/x.txt Trips/y.txt"
+    check "nothing was removed in it" "$(onedrive count DELETE drives/d2)" 0
+
+    downloads=$(onedrive count GET drives/d2/dl/C)
+    onedrive shortcut S3 R Again d2 B > /dev/null
+    check_after_refresh 30 "with a shortcut again, the folder is shown at it" folder_has Again/c.txt
+    onedrive trash S3 > /dev/null
+    check_after_refresh 30 "that removed on the web, it is in the other again" folder_has Trips/plans/sub/c.txt
+    check_state Trips/plans/sub/c.txt hydrated
+    check_folder_holds Trips/plans/sub/c.txt 'in the inner folder'
+    check "with what was downloaded of it" "$(onedrive count GET drives/d2/dl/C)" "$downloads"
+    check "and nothing else" "$(listing)" "Trips Trips/plans Trips/plans/sub Trips/plans/sub/c.txt Trips/plans/sub/new.txt Trips/x.txt Trips/y.txt"
+}
+
+# A folder the owner moves from one shared folder into another, which OneDrive says by refusing the
+# cursors of both: it is in the other with what was downloaded of it and with a change not sent yet,
+# which goes to it there.
+folder_the_owner_moves_into_another_shared_folder_goes_there_with_its_downloads() {
+    begin_folder
+    seed_shared_folder write
+    onedrive drive d2 folder P R Plans > /dev/null
+    onedrive access d2 P write > /dev/null
+    onedrive shortcut S2 R Plans d2 P > /dev/null
+    onedrive drive d2 folder B T sub > /dev/null
+    printf 'read before' > "$SRC/seed-C"
+    printf 'changed here' > "$SRC/seed-E"
+    onedrive drive d2 file C B c.txt "$SRC/seed-C" > /dev/null
+    onedrive drive d2 file E B e.txt "$SRC/seed-E" > /dev/null
+    register_folder
+    wait_for 20 folder_has Trips/sub/e.txt
+    wait_for 20 folder_has Plans
+    download Trips/sub/c.txt
+    download Trips/sub/e.txt
+    local downloads
+    downloads=$(onedrive count GET drives/d2/dl/C)
+    onedrive outage on > /dev/null
+    user "printf ' and unsent' >> Trips/sub/e.txt"
+    wait_for 10 upload_queue_has_rows
+    onedrive drive d2 rename B P sub > /dev/null
+    onedrive outage off > /dev/null
+    check_after_refresh 60 "the folder is in the other shared folder" folder_has Plans/sub/c.txt
+    check_within 20 "and not where it was" listing_is "Plans Plans/sub Plans/sub/c.txt Plans/sub/e.txt Trips Trips/x.txt"
+    check_state Plans/sub/c.txt hydrated
+    check_folder_holds Plans/sub/c.txt 'read before'
+    check "what was downloaded of it is not downloaded again" "$(onedrive count GET drives/d2/dl/C)" "$downloads"
+    check_folder_holds Plans/sub/e.txt 'changed here and unsent'
+    check_within 90 "the change goes to the file where it is now" shared_drive_holds Plans/sub/e.txt "$(expected 'changed here and unsent')"
+    check_sent 60
+    check "nothing waits for an answer" "$(daemon removals)" ""
+    check "Ann's drive holds each once" "$(onedrive drive d2 paths)" "Plans Plans/sub Plans/sub/c.txt Plans/sub/e.txt Trips Trips/x.txt"
     check "nothing was removed in it" "$(onedrive count DELETE drives/d2)" 0
 }
 
@@ -644,6 +695,7 @@ shared_folders() {
         removals_in_a_shared_folder_wait_across_a_restart_for_their_answer \
         file_replaced_in_a_shared_folder_goes_unasked_and_a_shortcut_stays_in_the_accounts_files \
         shortcut_to_a_folder_inside_a_shared_one_takes_it_over_and_removes_nothing \
+        folder_the_owner_moves_into_another_shared_folder_goes_there_with_its_downloads \
         directory_made_here_at_the_name_of_a_shortcut_that_comes_stays_the_accounts \
         shortcut_removed_in_the_folder_goes_and_what_is_shared_stays \
         shortcut_removed_on_the_web_takes_the_folder_and_keeps_an_unsent_change \

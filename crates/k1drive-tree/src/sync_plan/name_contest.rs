@@ -47,6 +47,8 @@ pub(crate) struct NameClaim<'a> {
     pub(crate) is_answered_taken: bool,
     /// The folder cannot show the holder as the cloud has it.
     pub(crate) holder_cannot_be_shown: bool,
+    /// A shared folder is shown at the holder.
+    pub(crate) holder_is_shortcut: bool,
     /// The cloud has the claimant in that directory already, under a name that is this one
     /// as the plan compares names: the claimant is renamed here within that fold.
     pub(crate) has_the_name_in_cloud: bool,
@@ -124,7 +126,7 @@ pub(crate) fn decide_name_contest(claim: &NameClaim<'_>) -> NameContestOutcome {
         Some(NameHolder::Stays(holder)) => holder,
     };
     let is_new_in_cloud = holder.local.is_none() && holder.synced_place.is_none() && holder.synced_content.is_none();
-    if claim.is_left_here || claimant.cloud_item.is_some() || !is_new_in_cloud || claim.holder_cannot_be_shown || holder.shortcut_target.is_some() || claimant.kind != holder.kind {
+    if claim.is_left_here || claimant.cloud_item.is_some() || !is_new_in_cloud || claim.holder_cannot_be_shown || claim.holder_is_shortcut || claimant.kind != holder.kind {
         return NameContestOutcome::StepsAside;
     }
     let content = |version: &'_ Option<ItemVersion>| version.as_ref().and_then(|version| version.content.clone());
@@ -198,6 +200,7 @@ pub(crate) fn settle_name_contests(
     let case_of: BTreeMap<LocalItemId, &ItemCase<'_>> = cases.iter().map(|case| (case.item.local_item_id, case)).collect();
     let is_left_here = |item: LocalItemId| case_of.get(&item).is_some_and(|case| case.sending.is_ignored);
     let cannot_be_shown = |item: LocalItemId| case_of.get(&item).is_some_and(|case| case.folder_visibility == FolderVisibility::CannotBeShown);
+    let is_shortcut = |item: LocalItemId| case_of.get(&item).is_some_and(|case| case.is_shortcut);
     let mut sendings_that_wait = BTreeMap::new();
     let mut names_given: BTreeSet<(LocalItemId, FoldedName)> = BTreeSet::new();
     for (id, case) in &case_of {
@@ -219,6 +222,7 @@ pub(crate) fn settle_name_contests(
         let is_own_leftover = |holder: &LocalItemId| items_left_by_uploads.get(holder) == Some(&Some(id));
         let holder = in_cloud.iter().filter(|holder| **holder != id && !is_own_leftover(holder)).filter_map(|holder| items.find(*holder)).find(has_the_place);
         let holder_cannot_be_shown = holder.is_some_and(|holder| cannot_be_shown(holder.local_item_id));
+        let holder_is_shortcut = holder.is_some_and(|holder| is_shortcut(holder.local_item_id));
         let holder = holder.map(|holder| {
             if answers.is_held(holder.local_item_id) {
                 NameHolder::IsHeldBack(holder.local_item_id)
@@ -242,6 +246,7 @@ pub(crate) fn settle_name_contests(
             has_earlier_rival,
             is_answered_taken: places_taken_in_cloud.get(&id) == Some(place),
             holder_cannot_be_shown,
+            holder_is_shortcut,
             has_the_name_in_cloud: in_cloud.contains(&id),
             is_listing_under_way: case.is_listing_under_way,
         };

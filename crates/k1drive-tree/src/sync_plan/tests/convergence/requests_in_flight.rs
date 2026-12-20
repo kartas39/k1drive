@@ -74,7 +74,7 @@ impl World {
     }
 
     fn check_rules_of_rows(&mut self, after: &str) -> Result<(), Failure> {
-        let is_listing_under_way = self.store.item_store().find_listing_under_way(ListingRoot::Drive).unwrap().is_some();
+        let is_listing_under_way = self.store.item_store().find_listing_under_way(CloudFileSystemId::OWN).unwrap().is_some();
         find_broken_rule(&rows(&mut self.store), is_listing_under_way).map_or(Ok(()), |rule| Err(format!("after {after}: {rule}")))
     }
 
@@ -252,7 +252,7 @@ impl World {
     /// with what was read again of the items a refused request named. It began after
     /// every request whose answer was lost: those are settled. Whether it said anything.
     pub(super) fn list_drive_changes(&mut self) -> Result<bool, Failure> {
-        let listing = self.store.item_store().begin_delta_listing(ListingRoot::Drive).unwrap();
+        let listing = self.store.item_store().begin_delta_listing(CloudFileSystemId::OWN).unwrap();
         let page = self.fetch_page();
         let said_anything = !page.is_empty();
         self.write_page(listing.id, page, listing.began_at_count)?;
@@ -349,7 +349,7 @@ impl World {
                 self.changes.change_cloud(drive);
             }
             if self.requests.held_page.is_none() {
-                let listing = self.store.item_store().begin_delta_listing(ListingRoot::Drive).unwrap();
+                let listing = self.store.item_store().begin_delta_listing(CloudFileSystemId::OWN).unwrap();
                 let page = self.fetch_page();
                 // The page may be written before the answers that are on their way: what
                 // those requests sent is then known by the listing first.
