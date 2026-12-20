@@ -507,6 +507,11 @@ of the directory with it), and the plan sees one directory the cloud moved, and 
   So it does for a while also when its owner had moved it out of the outer one, and that one's
   full listing is between two pages: the outer one's row of it stands until that ends. The folder is
   shown there online-only until the full listing asked for; nothing is sent for it to its owner.
+  Where the shortcut was removed on the web instead, and the account's listing ends without it in that
+  window, the directory here moves into the outer folder, and a file in it that is still not sent when
+  the full listing asked for ends is sent as new into a directory made there, not into the account's
+  own files (§3.9): nothing is lost, but whoever the outer folder is shared with sees it. Accepted: to
+  wait for the outer one's listing before the rows go is a mechanism for a rare case.
 - **A shortcut comes to a folder the outer one shows**: the row takes the shortcut's binding and
   place; a new row keeps the owner's, with the placement `shown-at-shortcut`; what is below the
   directory is the new file system's.
