@@ -1,5 +1,5 @@
-/* A library preloaded into gnome-keyring-daemon 48 to 51 by the test of #441: it makes every
- * program's first call meet the fault of
+/* A library preloaded into gnome-keyring-daemon 48 to 51 by the secret store's test: it makes
+ * every program's first call meet the fault of
  * https://gitlab.gnome.org/GNOME/gnome-keyring/-/work_items/206, which by itself is rare, and
  * changes nothing else.
  *

@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::num::NonZeroUsize;
+use std::pin::pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -55,14 +56,29 @@ impl Contents {
     }
 }
 
+/// What becomes of a read of the service's `Collections`.
+#[derive(Clone, Copy, PartialEq)]
+enum CollectionsRead {
+    AnsweredAtOnce,
+    /// The next one is to be held back.
+    ToBeHeld,
+    /// One has come, and gets no answer until this is `AnsweredAtOnce` again.
+    Held,
+}
+
 /// What its objects on the bus work on.
 #[derive(Clone)]
 struct WalletState {
     contents: Arc<Mutex<Contents>>,
     open_sessions: Arc<watch::Sender<u32>>,
+    collections_read: Arc<watch::Sender<CollectionsRead>>,
 }
 
 impl WalletState {
+    fn collections(&self) -> Vec<OwnedObjectPath> {
+        self.contents.lock().unwrap().collection.then(|| path(COLLECTION)).into_iter().collect()
+    }
+
     async fn make_collection(&self, server: &ObjectServer) {
         self.contents.lock().unwrap().collection = true;
         server.at(COLLECTION, FakeCollection(self.clone())).await.unwrap();
@@ -81,9 +97,13 @@ pub(super) struct FakeWallet {
 impl FakeWallet {
     /// One that owns the Secret Service's name on `bus`, with no collection yet.
     pub async fn on(bus: &k1drive_dbus::testing::TestBus) -> Self {
-        let state = WalletState { contents: Arc::default(), open_sessions: Arc::new(watch::Sender::new(0)) };
+        let state = WalletState {
+            contents: Arc::default(),
+            open_sessions: Arc::new(watch::Sender::new(0)),
+            collections_read: Arc::new(watch::Sender::new(CollectionsRead::AnsweredAtOnce)),
+        };
         let service = FakeSecretService(state.clone());
-        // Its messages are read only between two operations: none of them may fill the queue.
+        // Its messages are read only when its calls are asked for: until then they must fit the queue.
         let connection = bus.builder().serve_at(SECRET_SERVICE_PATH, service).max_queued(NonZeroUsize::new(1024).unwrap()).build().await.unwrap();
         let received = zbus::MessageStream::from(&connection);
         connection.request_name(SECRET_SERVICE).await.unwrap();
@@ -103,24 +123,45 @@ impl FakeWallet {
     }
 
     /// What `operation` answers. Its calls are to come from `caller` alone, the first of them the
-    /// read of the service's `Collections`, and it is to close every session it opens.
+    /// read of the service's `Collections`, with no other before that is answered, and it is to
+    /// close every session it opens.
     pub async fn run_checked<T>(&mut self, caller: &zbus::Connection, operation: impl Future<Output = T>) -> T {
+        let mut operation = pin!(operation);
+        let caller_name = caller.unique_name().unwrap().to_string();
+
+        self.state.collections_read.send_replace(CollectionsRead::ToBeHeld);
+        let mut collections_read = self.state.collections_read.subscribe();
+        let calls_while_held = async {
+            collections_read.wait_for(|read| *read == CollectionsRead::Held).await.unwrap();
+            // What the operation sends with no answer yet comes before this, on the same connection.
+            ping(caller).await;
+            self.calls().await
+        };
+        let calls = tokio::time::timeout(BOUND, async {
+            tokio::select! {
+                biased;
+                _ = &mut operation => panic!("the operation ends with no answer to a read of Collections"),
+                calls = calls_while_held => calls,
+            }
+        });
+        let calls = calls.await.expect("the operation reads Collections");
+        let opening = format!("org.freedesktop.DBus.Properties.Get {SECRET_SERVICE_INTERFACE} Collections");
+        let expected = [opening, "org.freedesktop.DBus.Peer.Ping".to_owned()].map(|call| (caller_name.clone(), call));
+        assert_eq!(calls, expected, "the read of Collections, and nothing more until it is answered");
+
+        self.state.collections_read.send_replace(CollectionsRead::AnsweredAtOnce);
         let said = tokio::time::timeout(BOUND, operation).await.expect("the operation ends");
         let mut open_sessions = self.state.open_sessions.subscribe();
         tokio::time::timeout(BOUND, open_sessions.wait_for(|open| *open == 0)).await.expect("its sessions are closed").unwrap();
-
         let calls = self.calls().await;
-        let caller = caller.unique_name().unwrap().as_str();
-        assert!(calls.iter().all(|(sender, _)| sender == caller), "all from {caller}: {calls:?}");
-        let opening = format!("org.freedesktop.DBus.Properties.Get {SECRET_SERVICE_INTERFACE} Collections");
-        assert_eq!(calls.first().map(|(_, call)| call.as_str()), Some(opening.as_str()), "{calls:?}");
+        assert!(calls.iter().all(|(sender, _)| *sender == caller_name), "all from {caller_name}: {calls:?}");
         said
     }
 
     /// Each call it got since this was last asked: who sent it, and what it calls.
     async fn calls(&mut self) -> Vec<(String, String)> {
         let marker = self.marker.unique_name().unwrap().to_string();
-        self.marker.call_method(Some(SECRET_SERVICE), SECRET_SERVICE_PATH, Some("org.freedesktop.DBus.Peer"), "Ping", &()).await.unwrap();
+        ping(&self.marker).await;
         let mut calls = Vec::new();
         loop {
             let message = self.received.next().await.unwrap().unwrap();
@@ -141,13 +182,26 @@ impl FakeWallet {
     }
 }
 
+/// Calls the wallet from `connection`, to no effect.
+async fn ping(connection: &zbus::Connection) {
+    connection.call_method(Some(SECRET_SERVICE), SECRET_SERVICE_PATH, Some("org.freedesktop.DBus.Peer"), "Ping", &()).await.unwrap();
+}
+
 struct FakeSecretService(WalletState);
 
 #[zbus::interface(name = "org.freedesktop.Secret.Service")]
 impl FakeSecretService {
     #[zbus(property)]
-    fn collections(&self) -> Vec<OwnedObjectPath> {
-        self.0.contents.lock().unwrap().collection.then(|| path(COLLECTION)).into_iter().collect()
+    async fn collections(&self) -> Vec<OwnedObjectPath> {
+        self.0.collections_read.send_if_modified(|read| {
+            let hold = *read == CollectionsRead::ToBeHeld;
+            if hold {
+                *read = CollectionsRead::Held;
+            }
+            hold
+        });
+        self.0.collections_read.subscribe().wait_for(|read| *read == CollectionsRead::AnsweredAtOnce).await.unwrap();
+        self.0.collections()
     }
 
     async fn open_session(
@@ -178,7 +232,7 @@ impl FakeSecretService {
 
     fn read_alias(&self, name: &str) -> OwnedObjectPath {
         assert_eq!(name, "default");
-        self.collections().pop().unwrap_or_else(no_path)
+        self.0.collections().pop().unwrap_or_else(no_path)
     }
 
     /// The items found unlocked, then those found locked.

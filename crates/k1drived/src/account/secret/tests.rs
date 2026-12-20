@@ -108,7 +108,8 @@ async fn a_secret_service_the_bus_can_start_is_there_and_the_check_starts_nothin
 }
 
 /// `docs/design/accounts.md` §9: whatever is asked of the Secret Service, the first call it gets is
-/// the read of its `Collections`, all on the store's one connection, and no session is left open.
+/// the read of its `Collections`, with no other until that is answered, all on the store's one
+/// connection, and no session is left open.
 /// This service has no encryption and asks before it unlocks, so the plain session and the prompt
 /// are gone through on that connection too.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
