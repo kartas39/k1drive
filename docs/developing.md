@@ -1,7 +1,7 @@
 # Developing K1Drive
 
 How to build K1Drive, install a development copy and run the tests. The checklist before you
-push is in [CONTRIBUTING.md](../CONTRIBUTING.md). How it works: [design/](design/README.md).
+push is in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Build dependencies
 
@@ -58,8 +58,8 @@ journalctl --user -u k1drived --grep '\[Personal\]'    # the account labelled Pe
 ```
 
 Each line names its level, the account whose work it is by its label, and the module it comes
-from, and the journal keeps it at that priority ([design/README.md](design/README.md), "The
-log"). For debug detail, run
+from, and the journal keeps it at that priority
+([k1drive-logging](../crates/k1drive-logging/src/lib.rs)). For debug detail, run
 `systemctl --user edit k1drived`, add these lines, and run `systemctl --user restart k1drived`.
 Delete the lines the same way when you are done.
 
@@ -155,13 +155,13 @@ it with `podman run -d --systemd=always … scripts/check-packages.sh --boot`, t
 in a container of `debian:13`, makes the AppImage of those programs and plugins, and
 `scripts/check-appimage.sh APPIMAGE`, as root in a clean container of `debian:12`, `debian:13` or
 `archlinux`, checks it. Try an AppImage you built in a container too: on your own machine it
-installs into your `~/.local` and restarts your service. Why:
-[design/packaging.md](design/packaging.md) §2, §6 and §7.
+installs into your `~/.local` and restarts your service. Why: the heads of those scripts and of
+`packaging/appimage/AppRun`.
 
 ## Switching from the developer install to the packages
 
 The development install's files take precedence over the packages'
-([design/packaging.md](design/packaging.md) §5). Remove it first:
+(`scripts/dev-install.sh`). Remove it first:
 
 ```
 scripts/dev-uninstall.sh
@@ -239,7 +239,7 @@ tests/fuse-probe/run.sh kio_trash                      # by name only; needs Qt 
 ## A new reason or refusal
 
 The daemon sends codes. What a code means to a person is written once, in
-`crates/k1drive-text` ([design/desktop.md](design/desktop.md) §2.6). For a new code:
+`crates/k1drive-text`. For a new code:
 
 1. **The code:** a variant with its key in `crates/k1drive-reason/src/lib.rs` (`Reason`,
    `WaitsFor`), or a name in `crates/k1drive-dbus/src/refusal.rs` (`Refusal`).
@@ -251,7 +251,7 @@ The daemon sends codes. What a code means to a person is written once, in
    the catalogue.
 
 A refusal whose sentence needs more than its name (the path it is about, why) gets it as a value
-(`RefusalValues`, [design/desktop.md](design/desktop.md) §2.4): the daemon puts it there in
+(`RefusalValues`, `crates/k1drive-dbus/src/refusal.rs`): the daemon puts it there in
 `crates/k1drived/src/dbus/fault.rs`, and no client reads it out of the message.
 
 ```
@@ -283,7 +283,7 @@ k1drivectl --account <account> dev export-access-token --read-write --out <file>
 ## The guarded upload harness
 
 `k1drive-write-test` (`tests/write-account/`) checks, against OneDrive itself, what the uploads
-assume of it ([design/writes.md](design/writes.md)). It writes, so it runs only against a separate
+assume of it. It writes, so it runs only against a separate
 test account, never your own. It refuses to start unless every guard holds:
 
 1. `--graph-test-drive` is the drive both tokens reach, and `write_test_drive_ids` in the
@@ -314,8 +314,8 @@ check failed, and 2 when a guard refused: `REFUSED` before anything was written,
 
 ### Google Drive's test account
 
-`--service google-drive` checks what is assumed of Google Drive
-([design/google-drive.md](design/google-drive.md) §10) by the same guards in Google's terms:
+`--service google-drive` checks what is assumed of Google Drive by the same guards in Google's
+terms:
 
 1. `--google-test-drive` is the id of the test account's My Drive root, which the token reaches,
    and `write_test_drive_ids` lists it. The root is read first, before anything is written: a
@@ -342,6 +342,6 @@ cargo run -p k1drive-write-test -- --service google-drive --google-test-drive <r
 rm ~/kd-google.token
 ```
 
-Most of its checks are measurements, printed as `LOOK` lines for the design. Whether a second
+Most of its checks are measurements, printed as `LOOK` lines, to be read by hand. Whether a second
 sign-in of the account gives a refresh token again is seen by a run with a new `--google-token`
 file: the sign-in says so, or refuses for want of one.

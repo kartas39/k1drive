@@ -13,7 +13,8 @@ and downloads when you open it. To do the same tasks in a terminal, see [command
 4. Choose **Sign In…**, and sign in to Microsoft in your browser. The window waits until you do.
    If the browser closed or showed nothing, choose **Open Browser Again**, or **Copy Sign-In
    Link** and open it yourself; **Cancel** adds no account.
-5. Choose an empty folder, such as a new `~/OneDrive`.
+5. Choose an empty folder, such as a new `~/OneDrive`. Its filesystem must have `O_TMPFILE`,
+   sparse files and `user.*` extended attributes; K1Drive checks it.
 
 Your files appear in the folder, and take no space until you open them. If your organization
 blocks K1Drive, see [Your own app registration](app-registration.md).

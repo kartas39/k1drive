@@ -19,8 +19,11 @@ cargo test --workspace
 ```
 
 `scripts/dev-uninstall.sh` removes the development copy. The Dolphin plugins, the packages, the
-daemon's log and the other test suites are in [docs/developing.md](docs/developing.md). How it
-works: [docs/design/](docs/design/README.md).
+daemon's log and the other test suites are in [docs/developing.md](docs/developing.md).
+
+How it works, and why, is in the code's own comments. Start at `crates/k1drived/src/lib.rs`, or
+read them with their links: `cargo doc --workspace --no-deps --document-private-items --open`. A
+reason goes into a comment where it applies; there is no design document beside the code.
 
 ## Before you push
 
@@ -83,7 +86,7 @@ comment that says what it holds. These rules hold for every change:
    `SyncSettings`, `FileCalls`, `UnsyncedItems`, `FolderActivity`) but the private ones carries
    `#[tracing::instrument(parent = &self.span, …)]`, and every method of `KernelRequests`'
    `Filesystem` opens with `let _span = self.span.enter();`. So each line of an account's work
-   names the account ([docs/design/README.md](docs/design/README.md), "The log").
+   names the account (`crates/k1drived/src/task_start.rs`).
 
 Test code is exempt from rules 3, 7 and 9. `k1drive-cloud`, `k1drive-oauth`, `k1drive-onedrive` and
 `k1drive-tree` know nothing of the daemon; the compiler keeps that order. A technical limit you

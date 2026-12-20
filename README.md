@@ -91,8 +91,7 @@ empty folder. Upgrading and removing: see the [user guide](docs/user-guide.md#up
   adding a Google Drive.
 - [SECURITY.md](SECURITY.md): what runs with which rights, your credentials, reporting a
   vulnerability.
-- For contributors: [CONTRIBUTING.md](CONTRIBUTING.md), [Developing](docs/developing.md),
-  [Design](docs/design/README.md).
+- For contributors: [CONTRIBUTING.md](CONTRIBUTING.md), [Developing](docs/developing.md).
 
 ## License
 

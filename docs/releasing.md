@@ -7,8 +7,8 @@ programs, and checks it in clean containers. It installs the packages from the r
 container of every supported release, and upgrades to them from the release before for apt, dnf and
 zypper. It publishes them and the AppImages on GitHub Releases, and then deploys the repository to
 GitHub Pages. It runs no tests: the pull requests ran them
-([developing.md](developing.md#tests)). How the packages are built:
-[design/packaging.md](design/packaging.md) §2; the package repository: §6 there.
+([developing.md](developing.md#tests)). How the packages are built: `scripts/build-deb.sh` and
+the scripts it names; the package repository: `scripts/build-package-repository.sh`.
 
 ## Checklist
 
@@ -105,10 +105,11 @@ A published version keeps its tag and its release. A fix to it is released as th
 ## The signing key
 
 The packages and the repository are signed with a key made for K1Drive's packages alone
-([design/packaging.md](design/packaging.md) §6): RSA 4096, for signing only, with no expiry, named
+(`scripts/build-package-repository.sh`): RSA 4096, for signing only, with no expiry, named
 `KOneDrive packages` as it was made before the rename, with the fingerprint
 `145E 4B52 8FDC 2ED9 8ADF 58EE C379 20A8 9213 8E88`. The user guide and the README show that
-fingerprint.
+fingerprint. An expiry would make every user import the key again, which no package manager does
+by itself; a key that leaks is revoked instead.
 
 - **In the packages:** the public key is `packaging/repository/k1drive.asc`, which `k1drived`
   brings with the repository's configuration. A release checks that it signs with this key.
