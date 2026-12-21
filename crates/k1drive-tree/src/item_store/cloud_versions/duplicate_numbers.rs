@@ -1,7 +1,7 @@
 //! The duplicate numbers a listing that ends gives, where the folder would show two items of the
 //! cloud under one name of a directory: every holder of the shown name but one is shown under a
 //! number from then on, the first from 2 whose name is free in the directory
-//! ([`crate::duplicate_number`]), put into its own name ([`make_shown_name`]).
+//! ([`crate::duplicate_number`]), put into its own name ([`make_shown_name`](crate::make_shown_name)).
 //!
 //! **When.** At the end of a listing, in its last page's transaction, to the items of its file
 //! system alone, and never while one of it is under way: a swap of two names split over two pages
@@ -9,7 +9,7 @@
 //! written as the cloud's place: given between two listings it would read as a rename made in the
 //! cloud, and could undo a rename made here that is not sent yet.
 //!
-//! **Which** ([`decide_numbered`]). Google Drive holds any number of items under one name
+//! **Which** (`decide_numbered`). Google Drive holds any number of items under one name
 //! (`NameRule::NotUnique`): of the holders, the item the folder shows under it keeps it, else the
 //! one the two sides agree is there, else the one of the lowest id. An item shown here keeps its
 //! path when another of its name comes, made in Drive or by a request of this folder a moment
