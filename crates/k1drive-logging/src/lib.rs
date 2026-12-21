@@ -12,7 +12,7 @@
 //! Every line has its level word, as that is what shows an error in a log read without the
 //! journal's priorities: a pasted report, `podman logs`, the window's service log. One account's
 //! lines are found by their text, its label in brackets:
-//! `journalctl --user -u k1drived --grep '\[kartas39\]'`. The service's own lines (the start and
+//! `journalctl --user -u k1drived --grep '\[Personal\]'`. The service's own lines (the start and
 //! the stop, a metered connection, the battery, the network, the check for a new version) name no
 //! account.
 //!
