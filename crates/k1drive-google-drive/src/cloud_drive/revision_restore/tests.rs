@@ -75,8 +75,8 @@ struct Faults {
     lose_answer_at: Option<u64>,
     /// Where the session stands is answered `500`.
     status_fails: bool,
-    /// The session takes no more than this many bytes of the next part.
-    take_at_most: Option<u64>,
+    /// The session takes no more than this many bytes of the part sent at this offset.
+    take_at_most: Option<(u64, u64)>,
     /// The version's bytes are refused `403` for this reason, as Google refuses an unmarked old
     /// one.
     refuse_download: Option<&'static str>,
@@ -190,7 +190,13 @@ impl Cloud {
                 }
                 let (size, taken) = self.session.as_mut().unwrap();
                 assert_eq!(first, taken.len() as u64, "a part sent from where the session stands");
-                let takes = self.faults.take_at_most.take().map_or(request.body.len(), |most| request.body.len().min(most as usize));
+                let takes = match self.faults.take_at_most {
+                    Some((at, most)) if at == first => {
+                        self.faults.take_at_most = None;
+                        request.body.len().min(most as usize)
+                    }
+                    _ => request.body.len(),
+                };
                 taken.extend_from_slice(&request.body[..takes]);
                 if taken.len() as u64 == *size {
                     let content = std::mem::take(taken);
@@ -338,9 +344,13 @@ async fn a_part_whose_answer_is_lost_goes_on_from_where_the_session_stands() {
 
 #[tokio::test]
 async fn a_part_google_took_less_of_goes_on_from_where_it_stopped() {
-    let (server, cloud) = start(OLD, Faults { take_at_most: Some(2), ..Faults::default() }).await;
+    let (server, cloud) = start(OLD, Faults { take_at_most: Some((0, 2)), ..Faults::default() }).await;
     assert_eq!(restore(&server, &cloud, &Gate::open()).await, Ok(RevisionRestore::Made), "the bytes read again are not hashed again");
     assert_eq!(ranges(&server, "GET", "range").await, ["bytes=0-2", "bytes=2-4", "bytes=5-7"]);
+    assert_eq!(head(&cloud).1, OLD);
+    let (server, cloud) = start(OLD, Faults { take_at_most: Some((6, 1)), ..Faults::default() }).await;
+    assert_eq!(restore(&server, &cloud, &Gate::open()).await, Ok(RevisionRestore::Made), "the last part, taken short, is the last part again");
+    assert_eq!(ranges(&server, "PUT", "content-range").await, ["bytes 0-2/8", "bytes 3-5/8", "bytes 6-7/8", "bytes 7-7/8"]);
     assert_eq!(head(&cloud).1, OLD);
 }
 
@@ -362,7 +372,7 @@ async fn a_last_part_whose_answer_is_lost_is_made_when_the_session_says_so() {
 
 #[tokio::test]
 async fn a_session_that_goes_no_further_or_past_the_end_ends_the_restore_with_nothing_restored() {
-    let (server, cloud) = start(OLD, Faults { take_at_most: Some(0), ..Faults::default() }).await;
+    let (server, cloud) = start(OLD, Faults { take_at_most: Some((0, 0)), ..Faults::default() }).await;
     match restore(&server, &cloud, &Gate::open()).await {
         Err(CloudError::Transient(why)) => assert!(why.ends_with(NOTHING_RESTORED), "{why}"),
         other => panic!("{other:?}"),
