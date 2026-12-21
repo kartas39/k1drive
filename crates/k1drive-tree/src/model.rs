@@ -149,6 +149,15 @@ pub struct ItemPlace {
     pub name: OsString,
 }
 
+/// Where the cloud has an item: the directory, by the client's own number, and the name the cloud
+/// itself has the item under there ([`Item::cloud_own_name`]). What the cloud answers is in these
+/// terms; the place the folder shows it at is made from it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PlaceByOwnName {
+    pub parent_local_item_id: LocalItemId,
+    pub own_name: String,
+}
+
 /// What tells one content of a file from another, with its size and its modification time
 /// (`mtime` in whole Unix seconds, `mtime_nsec` the rest of it: 0 for a time the cloud gave).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -268,8 +277,8 @@ pub struct Item {
     /// [`ItemStore::find_folder_visibility`](crate::ItemStore::find_folder_visibility) asks. `Placed` for an
     /// item the cloud does not have.
     pub placement: Placement,
-    /// The upload rules ignore the item's own name. Whether the item is left here is not
-    /// stored: [`ItemStore::is_ignored`](crate::ItemStore::is_ignored) derives it.
+    /// The upload rules ignore the name of the item itself. Whether the item is left here is
+    /// not stored: [`ItemStore::is_ignored`](crate::ItemStore::is_ignored) derives it.
     pub is_name_ignored: bool,
     /// The count of confirmations at which the cloud last confirmed something of the item to
     /// a step of the client; 0 when it never did. The stamp of the guard against an outdated
@@ -293,15 +302,24 @@ pub struct Item {
     /// the reader of what is unsent leaves such an item out.
     pub unsent_since: Option<u64>,
     /// The number the folder shows the cloud's item under, where another item of the
-    /// directory has its name in the cloud (`duplicate_number::show_with_number`): the row's
-    /// cloud name is the name shown, number and all. `None` for an item shown under the
-    /// cloud's own name, and for one the cloud does not have.
+    /// directory is shown under the same name (`duplicate_number::show_with_number`): the row's
+    /// cloud name is the name shown, number and all. `None` for an item shown without one, and
+    /// for one the cloud does not have.
     pub duplicate_number: Option<u32>,
     /// The web link extension the cloud name ends with (`.gsheet.html`): the item is a web
     /// link, a file of a few hundred bytes that opens its page, whose content no step
     /// writes (`docs/design/google-drive.md` §5). `None` for every other item, and for one
     /// the cloud does not have.
     pub cloud_web_link_extension: Option<String>,
+    /// The name the cloud itself has the item under: with no web link extension, number or
+    /// shortening of the folder's. A row has one exactly where the cloud has a place for the item,
+    /// and the name in that place, the one the folder shows it under, is made from it
+    /// ([`make_shown_name`](crate::make_shown_name)) and never the other way round. It is kept
+    /// because a shown name cannot be taken back to the cloud's: a name longer than Linux takes
+    /// is shown shortened, and two names may come out the same. What holds a name in the cloud
+    /// where names are unique, what a move that sends no name leaves, and what a lost answer to
+    /// a move is checked by, are this name.
+    pub cloud_own_name: Option<String>,
     /// The cloud file system the item is of: that inside the directory it is in, the cloud's
     /// where the cloud has it, else the folder's (`crate::cloud_file_system`). Its listing is the
     /// one that says the item is gone.

@@ -12,6 +12,14 @@ pub(crate) fn place(parent: LocalItemId, name: &str) -> ItemPlace {
     ItemPlace { parent_local_item_id: parent, name: name.into() }
 }
 
+/// `row` with the name the cloud has its item under, as a test that writes a row by hand gives
+/// it: the name the row is shown under in the cloud, for a row with no web link extension and no
+/// number; none where the cloud has no place of it.
+pub(crate) fn named_as_shown(mut row: Item) -> Item {
+    row.cloud_own_name = row.cloud.as_ref().and_then(|cloud| cloud.place.as_ref()).map(|place| place.name.to_str().expect("a name of the cloud is text").to_owned());
+    row
+}
+
 /// A content the cloud has, told by `hash`.
 pub(super) fn hashed(hash: &str) -> ContentVersion {
     ContentVersion::Hashed { size: 3, mtime: 100, mtime_nsec: 0, hash: Some(hash.into()), content_tag: Some(format!("c-{hash}").into()) }
@@ -141,6 +149,7 @@ fn the_root_is_item_1_a_directory_with_no_place() {
             is_executable: false,
             duplicate_number: None,
             cloud_web_link_extension: None,
+            cloud_own_name: None,
             cloud_file_system: crate::CloudFileSystemId::OWN,
         }
     );
@@ -293,8 +302,8 @@ fn make_named(store: &mut TreeStore, kind: ItemKind, parent: LocalItemId, name: 
     store.item_store().apply(&LocalVersionChange::Made { kind, place: place(parent, name), content, is_name_ignored, replaced: None }).unwrap()
 }
 
-/// Whether an item is left here is derived, never written over a subtree: its own name is
-/// ignored, or that of a directory above it that the cloud does not have. A directory that
+/// Whether an item is left here is derived, never written over a subtree: the name of the item
+/// itself is ignored, or that of a directory above it that the cloud does not have. A directory that
 /// holds a lock file and an ignored directory is renamed: the lock file and what is in the
 /// ignored directory are still left here, and the rest is not.
 #[test]
@@ -311,7 +320,7 @@ fn a_renamed_directory_leaves_what_was_ignored_in_it_ignored() {
 
     store.item_store().apply(&LocalVersionChange::Moved { item: proj, place: place(ROOT, "proj2"), is_name_ignored: false }).unwrap();
     assert_eq!(all.map(|id| store.item_store().is_ignored(id).unwrap()), before, "a new name of the directory changes nothing below it");
-    assert_eq!(all.map(|id| item(&mut store, id).is_name_ignored), [false, true, true, false, false], "each row says what the rules say of its own name");
+    assert_eq!(all.map(|id| item(&mut store, id).is_name_ignored), [false, true, true, false, false], "each row says what the rules say of the name of its item");
 
     // The directory itself gets an ignored name: all in it is left here, and no row below
     // it is written; with its former name back, each is as before.
@@ -340,7 +349,7 @@ fn a_directory_of_cloud_with_an_ignored_name_does_not_ignore_what_is_in_it() {
 }
 
 /// An item the cloud has is never left here, whatever the upload rules say of a name: a file
-/// of the cloud whose own name is ignored, a file of the cloud below an ignored directory that
+/// of the cloud whose name itself is ignored, a file of the cloud below an ignored directory that
 /// the cloud does not have, and a file made with an ignored name where a file of the cloud
 /// was removed, which takes that file's binding over. The same file with no binding is.
 #[test]
@@ -565,7 +574,7 @@ fn a_made_file_does_not_replace_a_confirmed_removal_nor_an_item_the_folder_never
     let never_shown = store.item_store().make_cloud_item(&reference("N"), ItemKind::File, crate::CloudFileSystemId::OWN).unwrap();
     let mut row = item(&mut store, never_shown);
     row.cloud = Some(ItemVersion { place: Some(place(ROOT, "new")), content: Some(hashed("N")) });
-    write_item(&store.conn, &row).unwrap();
+    write_item(&store.conn, &named_as_shown(row)).unwrap();
     let before = store.item_store().list_items().unwrap();
 
     for replaced in [confirmed, never_shown] {
@@ -989,6 +998,21 @@ fn a_name_that_is_no_name_of_a_directory_entry_is_refused() {
     assert_eq!(path(&mut store, file), Some(PathBuf::from("dir/file")));
     let long = "я".repeat(200);
     store.item_store().apply(&made(place(dir, &long), ItemKind::File)).unwrap();
+}
+
+/// A row has the name the cloud itself has the item under exactly where the cloud has a place
+/// for it: the folder shows the item under a name made of it, and cannot take one back from
+/// what it shows. Refused with a place and no own name, and with an own name and no place.
+#[test]
+fn a_row_has_an_own_name_where_the_cloud_has_a_place_and_nowhere_else() {
+    let mut store = TreeStore::in_memory().unwrap();
+    let file = make_file(&mut store, ROOT, "file");
+    let row = synced(&mut store, file, "F");
+    let in_cloud = Item { cloud: row.local.clone(), ..row.clone() };
+    assert!(is_refused(write_item(&store.conn, &Item { cloud_own_name: None, ..in_cloud.clone() })), "a place and no own name");
+    assert!(is_refused(write_item(&store.conn, &Item { cloud_own_name: Some("file".into()), ..row.clone() })), "an own name and no place");
+    write_item(&store.conn, &Item { cloud_own_name: Some("file".into()), ..in_cloud }).unwrap();
+    assert_eq!(item(&mut store, file).cloud_own_name.as_deref(), Some("file"));
 }
 
 /// A drive id is never the empty text, in a row as in a `DriveId`: a row that says so would

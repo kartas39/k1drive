@@ -43,6 +43,7 @@ fn agreed_file() -> Item {
         is_executable: false,
         duplicate_number: None,
         cloud_web_link_extension: None,
+        cloud_own_name: Some("a".to_owned()),
         cloud_file_system: k1drive_tree::CloudFileSystemId::OWN,
     }
 }
@@ -444,11 +445,11 @@ fn a_running_upload_is_shown_under_its_items_path() {
 #[test]
 fn an_item_not_shown_that_is_still_here_says_its_path_and_what_keeps_it() {
     let mut item = agreed_file();
-    item.placement = Placement::Skipped(SkipReason::NameTooLong);
-    let not_shown = ItemNotShown { item, cloud_path: PathBuf::from("docs/long"), reason: SkipReason::NameTooLong };
+    item.placement = Placement::Skipped(SkipReason::PersonalVault);
+    let not_shown = ItemNotShown { item, cloud_path: PathBuf::from("docs/vault"), reason: SkipReason::PersonalVault };
     let row = |local_path: Option<&str>, answer: Option<ItemAnswer>| describe_item_not_shown(&not_shown, local_path.map(Path::new), answer.as_ref(), Path::new(FOLDER));
     let gone = row(None, for_user(Reason::OpenForWriting));
-    assert_eq!(gone, NotInFolder { path: "/folder/docs/long".into(), reason: "name-too-long".into(), waits: String::new(), here: String::new() });
+    assert_eq!(gone, NotInFolder { path: "/folder/docs/vault".into(), reason: "personal-vault".into(), waits: String::new(), here: String::new() });
     let cases: Vec<(Option<ItemAnswer>, &str)> = vec![
         (for_user(Reason::OpenForWriting), "open-for-writing:/folder/docs/here"),
         (None, "cycle"),

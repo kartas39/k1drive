@@ -63,7 +63,7 @@ pub(super) struct RemoveCase {
     pub(super) is_empty: bool,
     /// What the cloud has in the directory to be removed, at any depth, that is not shown in
     /// it and was not removed here (`ItemReader::find_cloud_items_never_shown_below`): items
-    /// the folder cannot show (a name too long, the Personal Vault…), a folder it shows at a
+    /// the folder cannot show (the Personal Vault, a shortcut to a shared file…), a folder it shows at a
     /// shortcut of its own, or items a listing brought that no step has shown yet. In each case
     /// the directory is not removed here: `rmdir` answers `ENOTEMPTY`, as for one the folder
     /// shows something in — the shown files in it were removed as asked, each by its own unlink,

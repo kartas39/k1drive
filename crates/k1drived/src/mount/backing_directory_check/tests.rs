@@ -221,7 +221,7 @@ impl Folder {
         self.store
             .bench_sql(&format!(
                 "UPDATE items SET synced_parent_id = local_parent_id, synced_name = local_name, \
-                     cloud_parent_id = local_parent_id, cloud_name = local_name, cloud_folded_name = local_folded_name, cloud_item_tag = 'e-{cloud_id}'{content} \
+                     cloud_parent_id = local_parent_id, cloud_name = local_name, cloud_folded_name = local_folded_name, cloud_own_name = local_name, cloud_item_tag = 'e-{cloud_id}'{content} \
                    WHERE local_item_id = {id}"
             ))
             .unwrap();

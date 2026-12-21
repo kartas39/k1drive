@@ -185,6 +185,25 @@ fn a_name_of_the_daemons_own_and_the_trash_are_refused() {
     assert_eq!(operations.list_records(), []);
 }
 
+/// A name of 255 bytes is made; one of 256, which the kernel hands on, is `ENAMETOOLONG`, with
+/// nothing on record, on disk or in a row.
+#[test]
+fn a_name_longer_than_linux_takes_is_refused_before_anything_is_written() {
+    let operations = OperationsFixture::new();
+    let longest = format!("{}.txt", "я".repeat(125));
+    assert_eq!(longest.len(), 254);
+    for (name, kind) in [(format!("{longest}x"), MadeKind::File), ("d".repeat(255), MadeKind::Directory)] {
+        assert!(operations.make(&name, kind).is_ok(), "{} bytes", name.len());
+    }
+    for kind in [MadeKind::Directory, MadeKind::File, MadeKind::FileOpenedForWriting] {
+        let name = format!("{longest}xy");
+        assert_eq!(operations.make(&name, kind).map(|made| made.fh), Err(Errno::ENAMETOOLONG), "{kind:?}");
+        assert!(operations.fixture.find_item_at(&name).is_none());
+    }
+    assert_eq!(operations.list_records(), []);
+    operations.fixture.assert_rows_and_disk_agree();
+}
+
 #[test]
 fn a_name_that_is_taken_is_refused_before_the_disk_is_touched() {
     let operations = OperationsFixture::new();

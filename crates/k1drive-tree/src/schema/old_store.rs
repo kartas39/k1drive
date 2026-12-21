@@ -23,19 +23,31 @@
 //!
 //! **The migration steps**, in one transaction:
 //!
-//! - version 36, to a store of version 31, 33, 34 or 35. For the folders shared with the account
-//!   it adds the columns [`COLUMNS_OF_36`] of `items` and `step_memory` and the index of a cloud
-//!   file system's rows, the table `cloud_file_systems`, and the drive of every pin. Every row is
-//!   of the account's own file system, whose row in the table takes what `meta` kept of it: the
-//!   drive, the change cursor, the listing under way and the full listing asked for; its root is
-//!   the one row 1 is bound to. `pins` is made anew, each pin with the drive of its binding's row,
-//!   as a store before 36 has one drive; a pin of no row was of nothing and goes. A personal
-//!   drive's id of 15 digits, which Graph gave without its leading zero, is given it in every
-//!   column that names a drive and in `meta`, as `DriveId` spells it from 36 on. For the OneNote
-//!   notebooks, which are files from then on (`docs/design/cloud-services.md` §6.4), it makes the
-//!   index of web links and the triggers of a row's parents anew: the cloud may have items below a
-//!   file; and a notebook the store holds as a directory (a row placed `skipped:onenote`) is one of
-//!   a kind the folder cannot show. And a OneDrive store asks for one full listing
+//! - version 37, to a store of version 31, 33, 34, 35 or 36. For the names longer than Linux takes,
+//!   which the folder shows shortened from then on ([`crate::shown_name`]), it adds the columns
+//!   [`COLUMNS_OF_37`] of `items` and `request_records`. Every row the cloud has a place of is given
+//!   the name the cloud has it under: its shown one, without the number and a web link's extension
+//!   where it has them. A row whose shown name is longer than Linux takes is shown under the
+//!   shortened one, whatever its placement: a folder shown at its own shortcut may be placed again
+//!   with no listing naming it. A row skipped as too long is placed, or one of a reserved name where
+//!   its name begins so; the plan shows it as an item that came, and the end of the next listing
+//!   numbers two shortened to one. No full listing is asked for: until it ended the rows would have
+//!   wrong own names. The index of web links goes, for the index of the rows shown under another
+//!   name than their own, and a move on record is given the own name it leaves its item under. A
+//!   numbered row whose name was cut for its number keeps what the cut left as its own name until a
+//!   listing names its item; nothing is sent by it;
+//! - version 36, to a store of version 31, 33, 34 or 35. For the folders shared with the account it
+//!   adds the columns [`COLUMNS_OF_36`] of `items` and `step_memory` and the index of a cloud file
+//!   system's rows, the table `cloud_file_systems`, and the drive of every pin. Every row is of the
+//!   account's own file system, whose row in the table takes what `meta` kept of it: the drive, the
+//!   change cursor, the listing under way and the full listing asked for; its root is the one row 1
+//!   is bound to. `pins` is made anew, each pin with the drive of its binding's row, as a store
+//!   before 36 has one drive; a pin of no row was of nothing and goes. A personal drive's id of 15
+//!   digits, which Graph gave without its leading zero, is given it in every column that names a
+//!   drive and in `meta`, as `DriveId` spells it from 36 on. For the OneNote notebooks, which are
+//!   files from then on, it makes the triggers of a row's parents anew: the cloud may have items
+//!   below a file; and a notebook the store holds as a directory (a row placed `skipped:onenote`)
+//!   is one of a kind the folder cannot show. And a OneDrive store asks for one full listing
 //!   ([`FullListingCause::MissingCloudFacts`](crate::FullListingCause::MissingCloudFacts)), which
 //!   writes the two kinds of rows an older build wrote otherwise, as a listing of changes names
 //!   neither while it does not change: a shortcut, a file skipped as shared there, is a directory
@@ -62,6 +74,7 @@
 // test: a_store_of_an_older_version_is_rebuilt_and_never_migrated
 // test: a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held
 // test: a_store_before_36_that_holds_a_notebook_as_a_directory_has_it_as_a_file_after_one_full_listing
+// test: a_store_of_36_is_given_own_names_and_shows_a_long_name_shortened_with_no_full_listing
 // test: a_column_of_a_store_before_34_is_named_as_the_clouds_and_any_other_keeps_its_name
 // test: a_shortcut_an_older_build_skipped_as_shared_is_written_with_its_target_after_the_step_to_36
 // test: a_personal_drive_id_stored_without_its_leading_zero_is_given_it_by_the_step_to_36
@@ -73,19 +86,26 @@
 // test: the_version_a_stores_file_says_is_read_without_changing_the_file
 // test: a_stores_file_that_cannot_be_opened_is_an_error_and_no_version
 
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 
+use k1drive_cloud::web_link::strip_extension;
 use k1drive_cloud::NameRule;
+use k1drive_fs::directory_entry_name::{NAME_MAX, RESERVED_PREFIX};
 
-use super::{at_version, cloud_indexes, parent_kept_trigger, parent_triggers, web_links_index, CLOUD_FILE_SYSTEM_INDEX, COLUMNS_OF_35, COLUMNS_OF_36, PARENT_TRIGGERS, PINS_TABLE, SCHEMA_VERSION};
+use super::{at_version, cloud_indexes, parent_kept_trigger, parent_triggers, CLOUD_FILE_SYSTEM_INDEX, COLUMNS_OF_35, COLUMNS_OF_36, COLUMNS_OF_37, NOT_UNDER_OWN_NAME_INDEX, PARENT_TRIGGERS, PINS_TABLE, SCHEMA_VERSION};
 use crate::item_store::{ask_full_listing, cloud_file_systems_schema, count_below_anew, counts_below_schema, FullListingCause, COUNTS_BELOW_COLUMNS, COUNTS_BELOW_TRIGGERS, NOT_PLACED};
 use crate::model::{encode_placement, LocalItemId, Placement, SkipReason};
-use crate::{meta, TreeError};
+use crate::path_column::{path_from, path_value};
+use crate::shown_name::make_shown_name;
+use crate::{meta, FoldedName, TreeError};
 
-/// The versions before this build's: those a store is brought from in place ([`migrate`]).
-const MIGRATED_VERSIONS: [&str; 4] = ["31", "33", "34", "35"];
+/// The versions before this build's, the oldest first: those a store is brought from in place
+/// ([`migrate`]).
+const MIGRATED_VERSIONS: [&str; 5] = ["31", "33", "34", "35", "36"];
 
 /// The indexes of `items` whose names said `onedrive` before version 34, dropped by
 /// [`migrate`] and made anew under today's names (`schema::cloud_indexes`).
@@ -173,23 +193,29 @@ pub fn decide_old_store(stored: &StoredVersion) -> OldStoreDecision {
 /// Brings the store behind `conn`, which is of `stored`, one of [`MIGRATED_VERSIONS`], to
 /// this build's version: before 34, version 34's renames ([`rename_for_34`]) and the counts
 /// below each directory ([`count_below_for_33`]); before 35, version 35's columns
-/// ([`COLUMNS_OF_35`]); then version 36's step ([`bring_to_36`]). One transaction with the
-/// version's number: a crash or an error leaves the store at the version it had.
+/// ([`COLUMNS_OF_35`]); before 36, version 36's step ([`bring_to_36`]); then version 37's
+/// ([`bring_to_37`]). One transaction with the version's number: a crash or an error leaves the
+/// store at the version it had.
 fn migrate(conn: &Connection, stored: &StoredVersion) -> Result<(), TreeError> {
     let version = match stored {
         StoredVersion::Version(version) => version.as_str(),
         StoredVersion::NoStore | StoredVersion::NoVersion | StoredVersion::NotADatabase => "",
     };
-    let (is_before_34, is_before_35) = (!matches!(version, "34" | "35"), version != "35");
+    let place = |version: &str| MIGRATED_VERSIONS.iter().position(|migrated| *migrated == version);
+    // A version this build does not migrate is never given here; were it, every step is taken.
+    let is_before = |later: &str| place(version).unwrap_or(0) < place(later).unwrap_or(MIGRATED_VERSIONS.len());
     at_version(conn, SCHEMA_VERSION, |tx| {
-        if is_before_34 {
+        if is_before("34") {
             rename_for_34(tx)?;
             count_below_for_33(tx)?;
         }
-        if is_before_35 {
+        if is_before("35") {
             add_columns(tx, &COLUMNS_OF_35)?;
         }
-        bring_to_36(tx)
+        if is_before("36") {
+            bring_to_36(tx)?;
+        }
+        bring_to_37(tx)
     })
 }
 
@@ -258,16 +284,122 @@ fn add_cloud_file_systems_for_36(tx: &Connection) -> Result<(), TreeError> {
     ))?)
 }
 
-/// The index of web links, and the triggers of a row's parents, which let the cloud have items
-/// below a file: part of version 36's step. A OneNote notebook's directory keeps its version in
+/// The triggers of a row's parents, which let the cloud have items below a file: part of version
+/// 36's step. A OneNote notebook's directory keeps its version in
 /// the cloud and is one the folder cannot show (`skipped:unsupported`) until the full listing
 /// says it is a file; so the removal of a directory that holds it is sent no sooner than the
 /// folder showed it.
 fn let_files_hold_items_for_36(tx: &Connection) -> Result<(), TreeError> {
     let drops: String = PARENT_TRIGGERS.iter().map(|trigger| format!("DROP TRIGGER {trigger};")).collect();
-    tx.execute_batch(&format!("{drops} {} {}", parent_triggers(), web_links_index()))?;
+    tx.execute_batch(&format!("{drops} {}", parent_triggers()))?;
     let unsupported = encode_placement(Placement::Skipped(SkipReason::Unsupported));
     tx.execute(&format!("UPDATE items INDEXED BY items_not_placed SET placement = ?1 WHERE {NOT_PLACED} AND placement = 'skipped:onenote'"), [unsupported])?;
+    Ok(())
+}
+
+/// Version 37's step in the store behind `tx`, in its order: the columns, the own name of every
+/// row, of a move on record, the shortened names, the rows skipped as too long, the index.
+fn bring_to_37(tx: &Connection) -> Result<(), TreeError> {
+    add_columns(tx, &COLUMNS_OF_37)?;
+    tx.execute_batch(&format!(
+        "DROP INDEX IF EXISTS items_web_links;
+         {NOT_UNDER_OWN_NAME_INDEX}
+         UPDATE items SET cloud_own_name = cloud_name WHERE cloud_name IS NOT NULL;"
+    ))?;
+    give_own_names_for_37(tx)?;
+    give_moves_their_own_name_for_37(tx)?;
+    shorten_long_names_for_37(tx)?;
+    let reserved = encode_placement(Placement::Skipped(SkipReason::ReservedName));
+    let placed = encode_placement(Placement::Placed);
+    // A byte's prefix: GLOB compares letters as they are, as the folder's own check does.
+    tx.execute(
+        &format!("UPDATE items INDEXED BY items_not_placed SET placement = CASE WHEN cloud_name GLOB '{RESERVED_PREFIX}*' THEN ?1 ELSE ?2 END WHERE {NOT_PLACED} AND placement = 'skipped:name-too-long'"),
+        params![reserved, placed],
+    )?;
+    Ok(())
+}
+
+/// The rows of `items` the cloud has a place of, as `(local item id, shown name, web link
+/// extension, duplicate number)`, of those `filter` keeps.
+fn list_cloud_names_for_37(tx: &Connection, filter: &str) -> Result<Vec<(i64, OsString, Option<String>, Option<u32>)>, TreeError> {
+    let mut statement = tx.prepare(&format!("SELECT local_item_id, cloud_name, cloud_web_link_extension, duplicate_number FROM items WHERE cloud_name IS NOT NULL AND ({filter})"))?;
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, path_from(row.get_ref(1)?).into_os_string(), row.get(2)?, row.get(3)?)))?.collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// The own name of a row shown under a number or with a web link's extension: its shown name
+/// without the two, as the build before shows it ([`name_before_number_of_36`]). Part of version
+/// 37's step.
+fn give_own_names_for_37(tx: &Connection) -> Result<(), TreeError> {
+    for (id, shown, extension, number) in list_cloud_names_for_37(tx, "duplicate_number IS NOT NULL OR cloud_web_link_extension IS NOT NULL")? {
+        let before_number = number.map_or_else(|| shown.clone(), |number| name_before_number_of_36(&shown, extension.as_deref(), number));
+        let Some(before_number) = before_number.to_str() else { continue };
+        let own_name = strip_extension(before_number, extension.as_deref().unwrap_or_default());
+        tx.execute("UPDATE items SET cloud_own_name = ?2 WHERE local_item_id = ?1", params![id, own_name])?;
+    }
+    Ok(())
+}
+
+/// The name a build before 37 shows under `number` from: `shown` without the mark ` (number)`
+/// it put before the last dot of the name, or before a web link's extension, and `shown` where
+/// that is not there. Of a name cut for its mark, what was kept of it. Pure.
+fn name_before_number_of_36(shown: &OsStr, extension: Option<&str>, number: u32) -> OsString {
+    let name = shown.as_bytes();
+    let extension = extension.map(str::as_bytes).filter(|extension| name.len() > extension.len() && name.ends_with(extension)).unwrap_or_default();
+    let (before_extension, extension) = name.split_at(name.len() - extension.len());
+    let (stem, last_part) = match before_extension.iter().rposition(|byte| *byte == b'.') {
+        Some(dot) if dot > 0 => before_extension.split_at(dot),
+        _ => (before_extension, &[][..]),
+    };
+    let mark = format!(" ({number})");
+    match (stem.strip_suffix(mark.as_bytes()), last_part.strip_suffix(mark.as_bytes())) {
+        (Some(kept), _) => OsString::from_vec([kept, last_part, extension].concat()),
+        (None, Some(kept)) => OsString::from_vec([stem, kept, extension].concat()),
+        (None, None) => shown.to_owned(),
+    }
+}
+
+/// A move on record is given the own name it leaves its item under: the row's own name where it
+/// is shown under the name the move sent, the name sent without a web link's extension
+/// otherwise. A record whose name is no text keeps none, and is read as no record. Part of
+/// version 37's step, after the rows have their own names and before a long one is shortened.
+fn give_moves_their_own_name_for_37(tx: &Connection) -> Result<(), TreeError> {
+    let moves = {
+        let mut statement = tx.prepare(
+            "SELECT request_records.local_item_id, request_records.name, items.cloud_name IS request_records.name, items.cloud_own_name, items.cloud_web_link_extension
+               FROM request_records JOIN items ON items.local_item_id = request_records.local_item_id WHERE request_records.kind = 'send-move'",
+        )?;
+        let moves = statement
+            .query_map([], |row| Ok((row.get::<_, i64>(0)?, path_from(row.get_ref(1)?).into_os_string(), row.get::<_, bool>(2)?, row.get::<_, Option<String>>(3)?, row.get::<_, Option<String>>(4)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        moves
+    };
+    for (id, sent, is_shown_as_sent, own_name, extension) in moves {
+        let own_name_after = match (is_shown_as_sent, own_name) {
+            (true, Some(own_name)) => Some(own_name),
+            _ => sent.to_str().map(|sent| strip_extension(sent, extension.as_deref().unwrap_or_default()).to_owned()),
+        };
+        tx.execute("UPDATE request_records SET own_name_after = ?2 WHERE local_item_id = ?1", params![id, own_name_after])?;
+    }
+    Ok(())
+}
+
+/// A row whose shown name is longer than Linux takes is shown under the name
+/// [`make_shown_name`] gives it, with its folded form. The bytes are counted: SQLite's `length`
+/// of a text counts its letters. Part of version 37's step.
+fn shorten_long_names_for_37(tx: &Connection) -> Result<(), TreeError> {
+    let rule = meta::name_rule(tx)?;
+    let rows = list_cloud_names_for_37(tx, &format!("length(CAST(cloud_name AS BLOB)) > {NAME_MAX}"))?;
+    for (id, _, extension, number) in rows {
+        let own_name: Option<String> = tx.query_row("SELECT cloud_own_name FROM items WHERE local_item_id = ?1", [id], |row| row.get(0))?;
+        let Some(own_name) = own_name else { continue };
+        let shown = make_shown_name(&own_name, extension.as_deref(), number);
+        let folded = FoldedName::of(&shown, rule);
+        tx.execute(
+            "UPDATE items SET cloud_name = ?2, cloud_folded_name = ?3 WHERE local_item_id = ?1",
+            params![id, path_value(Path::new(&shown)), path_value(Path::new(folded.as_os_str()))],
+        )?;
+    }
     Ok(())
 }
 

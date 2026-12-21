@@ -56,13 +56,25 @@ pub(super) fn find_broken_rule(items: &[Item], is_listing_under_way: bool) -> Op
                 return Some(format!("item {id} was agreed to be in item {}, which is no directory", place.parent_local_item_id));
             }
         }
-        if let Some(place) = place_of(&item.cloud).filter(|_| !is_listing_under_way) {
+        let cloud_place = place_of(&item.cloud);
+        if cloud_place.is_some() != item.cloud_own_name.is_some() {
+            return Some(format!("item {id} has an own name where the cloud has no place of it, or none where it has"));
+        }
+        if let (Some(place), Some(own_name)) = (cloud_place, &item.cloud_own_name) {
+            let shown = k1drive_tree::make_shown_name(own_name, item.cloud_web_link_extension.as_deref(), item.duplicate_number);
+            if place.name != shown {
+                return Some(format!("item {id} is shown under {:?} in the cloud, and its own name {own_name:?} is shown as {shown:?}", place.name));
+            }
+        }
+        if let Some(place) = cloud_place.filter(|_| !is_listing_under_way) {
             let parent = by_id.get(&place.parent_local_item_id);
             if !parent.is_some_and(|parent| parent.cloud.is_some()) {
                 return Some(format!("OneDrive has item {id} in item {}, which OneDrive does not have", place.parent_local_item_id));
             }
-            // The very name: of two names that fold to one, the cloud is the judge.
-            if !cloud_names.insert((place.parent_local_item_id, place.name.clone())) {
+            // The very name: of two names that fold to one, the cloud is the judge. Two own names
+            // can be shown as one, shortened or a web link's with its extension, until the end of
+            // the next listing numbers one of them.
+            if !cloud_names.insert((place.parent_local_item_id, place.name.clone(), item.cloud_own_name.clone())) {
                 return Some(format!("OneDrive has two items under {:?} in item {}", place.name, place.parent_local_item_id));
             }
             if !ends_at_root(&by_id, id, |item| place_of(&item.cloud)) {

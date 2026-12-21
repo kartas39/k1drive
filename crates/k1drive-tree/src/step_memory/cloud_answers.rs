@@ -14,7 +14,7 @@ use super::memory_row::{self, read_memory};
 use super::mismatched_item_removals::{find_removal, list_files_of};
 use super::{change_kept_memory, forget_mismatched_item};
 use crate::cloud_file_system::CloudFileSystemId;
-use crate::item_store::{find_inside, list_web_links_by_name_in_cloud};
+use crate::item_store::{find_inside, list_items_by_own_name};
 use crate::model::{CloudItemReference, ContentTag, ItemPlace, ItemTag, LocalItemId};
 use crate::path_column::path_from;
 use crate::{FoldedName, TreeError};
@@ -60,13 +60,14 @@ pub(super) fn taken_name_triggers() -> String {
 /// compares names, in that directory: the listing is the cloud's answer about the directory, and
 /// the item that held the name was never listed there, or left before any listing named it. While
 /// its listing is under way nothing is asked: its later pages may still name the holder. The end of
-/// another file system's listing says nothing of the directory. A web link holds
-/// the name the cloud itself has it under, which is not the one its row says
-/// (`list_web_links_by_name_in_cloud`).
+/// another file system's listing says nothing of the directory. An item holds the name the cloud
+/// itself has it under, which is not the one the folder shows it under for a web link, a name
+/// shown shortened and one shown under a number (`list_items_by_own_name`).
 pub(crate) fn forget_taken_names_cloud_lacks(conn: &Connection, file_system: CloudFileSystemId) -> Result<(), TreeError> {
-    // The items whose taken name no row but a web link's says, with that name: the web links are asked below.
+    // The items whose taken name no row says but one shown under another name than its own, with
+    // that name: those rows are asked below, by their own names.
     let with_no_holder = "SELECT local_item_id, taken_parent_id, taken_holder_name FROM step_memory WHERE taken_parent_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM items
-          WHERE cloud_parent_id = step_memory.taken_parent_id AND cloud_folded_name = step_memory.taken_holder_folded_name AND cloud_web_link_extension IS NULL AND items.local_item_id != step_memory.local_item_id)";
+          WHERE cloud_parent_id = step_memory.taken_parent_id AND cloud_folded_name = step_memory.taken_holder_folded_name AND cloud_own_name IS cloud_name AND items.local_item_id != step_memory.local_item_id)";
     let found = {
         let mut statement = conn.prepare_cached(with_no_holder)?;
         let found = statement.query_map([], |row| Ok((LocalItemId::new(row.get(0)?), LocalItemId::new(row.get(1)?), path_from(row.get_ref(2)?).into_os_string())))?.collect::<Result<Vec<_>, _>>()?;
@@ -77,8 +78,8 @@ pub(crate) fn forget_taken_names_cloud_lacks(conn: &Connection, file_system: Clo
         if find_inside(conn, directory)? != file_system {
             continue;
         }
-        let web_links = list_web_links_by_name_in_cloud(conn, directory, &FoldedName::of(&holder_name, rule))?;
-        if web_links.iter().all(|web_link| web_link.local_item_id == item) {
+        let holders = list_items_by_own_name(conn, directory, &FoldedName::of(&holder_name, rule))?;
+        if holders.iter().all(|holder| holder.local_item_id == item) {
             conn.prepare_cached(&format!("UPDATE step_memory SET {} WHERE local_item_id = ?1", memory_row::TAKEN_NAME_CLEARED))?.execute([item.as_i64()])?;
         }
     }

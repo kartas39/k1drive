@@ -1,11 +1,16 @@
 //! The items the rows say the cloud has under one name of a directory.
 //!
-//! Under the same name, byte for byte, OneDrive has one item: two rows that say otherwise
-//! are rows of a listing that is being written, page by page — the page that moves the
-//! first away is still to come — or rows a full listing mends. Google Drive holds any
-//! number of items under one name (`NameRule::NotUnique`): the listing that ends gives
-//! every one but the first a duplicate number (`item_store`'s `duplicate_numbers`), and
-//! until it ended the second waits for it.
+//! OneDrive has one item under each own name, the name it has the item under itself
+//! (`Item::cloud_own_name`): two rows of the very own name are rows of a listing that is being
+//! written, page by page — the page that moves the first away is still to come — or rows a full
+//! listing mends. Two items of two own names, also of two that fold to one (as two shown names
+//! below), can be shown under one name, two long names shortened to one: the end of a listing
+//! gives the second a duplicate number (`item_store`'s `duplicate_numbers`), which a number
+//! written between two listings would not do safely (it would read as a rename in the cloud, and
+//! undo one made here and not sent), so until then the second waits for it, also after a move and
+//! after the update of the store.
+//! Google Drive holds any number of items under one name (`NameRule::NotUnique`): the listing
+//! that ends numbers every one but the first, and until it ended the second waits for it.
 //!
 //! Under two names the plan's own rule folds to one (`FoldedName`), the cloud is the
 //! judge: once no listing is under way it has listed both, so they are two items, and each
@@ -18,14 +23,16 @@
 //! by the places the steps bring them to (`wait_for_items_brought_to_the_same_name`).
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 
 use k1drive_cloud::NameRule;
 
 use super::item_decision::{ItemAnswers, ItemCase, ItemDecision, Overruling};
+use super::move_cycle::is_moved_here_alone;
 use super::plan_items::PlanItems;
 use super::sync_step::{FolderStep, SyncStep};
 use super::{PlanFault, WaitReason};
-use crate::model::{ItemPlace, LocalItemId};
+use crate::model::{Item, ItemPlace, LocalItemId};
 use crate::FoldedName;
 
 /// What stands against an item coming to the place the cloud has it at, among the other
@@ -34,9 +41,12 @@ use crate::FoldedName;
 pub(crate) enum EarlierNameHolder {
     /// No row with a lower id has a name that folds to the item's.
     None,
-    /// One has the very name.
+    /// One is shown under the very name, and has the very own name of the item.
     OfSameName,
-    /// One has another name that folds to the item's.
+    /// One is shown under the very name, and has another own name, also one that folds to
+    /// the item's: the end of a listing numbers one of the two.
+    OfSameShownName,
+    /// One is shown under another name that folds to the item's.
     OfNameFoldedToOne,
 }
 
@@ -45,14 +55,17 @@ pub(crate) enum EarlierNameHolder {
 ///
 /// - While a listing is under way it waits for the listing, whichever way the names are
 ///   one.
-/// - With none under way, the very name on two rows is, under a rule of one item per name,
-///   what the cloud cannot have: a full listing mends the rows. Under
+/// - One shown name of two own names is two items under either rule, and the second waits
+///   for the next listing's end, which gives it its number.
+/// - With none under way, the very own name on two rows is, under a rule of one item per
+///   name, what the cloud cannot have: a full listing mends the rows. Under
 ///   `NameRule::NotUnique` it is two items, and the second waits for the next listing's
 ///   end, which gives it its number: one a step of this folder confirmed since the last.
 ///   Two names that fold to one are two items.
 pub(crate) fn decide_second_holder(item: LocalItemId, earlier: EarlierNameHolder, is_listing_under_way: bool, rule: NameRule) -> Option<ItemDecision> {
     match (earlier, is_listing_under_way, rule) {
         (EarlierNameHolder::None, ..) => None,
+        (EarlierNameHolder::OfSameShownName, ..) => Some(ItemDecision::Wait(WaitReason::Listing)),
         (EarlierNameHolder::OfSameName | EarlierNameHolder::OfNameFoldedToOne, true, _) => Some(ItemDecision::Wait(WaitReason::Listing)),
         (EarlierNameHolder::OfSameName, false, NameRule::Unique(_)) => Some(ItemDecision::Fault(PlanFault::FullListingNeeded(item))),
         (EarlierNameHolder::OfSameName, false, NameRule::NotUnique) => Some(ItemDecision::Wait(WaitReason::Listing)),
@@ -62,23 +75,63 @@ pub(crate) fn decide_second_holder(item: LocalItemId, earlier: EarlierNameHolder
 
 /// Of the items the cloud is said to have under one name of a directory, the one with the
 /// lowest id is shown or moved here to that place by this plan; what becomes of every other
-/// one is [`decide_second_holder`].
+/// one is [`decide_second_holder`]. So also of an item that waits for another one which the
+/// folder shows at that place and the cloud has there as well: that one holds the name
+/// whatever its id, and has nothing to do that would free it.
 pub(crate) fn bring_one_holder_of_each_name_here(cases: &[ItemCase<'_>], items: &PlanItems<'_>, answers: &ItemAnswers) -> Vec<Overruling> {
     let mut overrulings = Vec::new();
     for case in cases {
         let id = case.item.local_item_id;
-        let comes_to_clouds_place = matches!(answers.find(id), Some(ItemDecision::Step(SyncStep::Folder(FolderStep::ShowItem { .. } | FolderStep::MoveItem { .. } | FolderStep::TakeMoveBack { .. }))));
-        let Some(place) = case.item.cloud.as_ref().and_then(|cloud| cloud.place.as_ref()).filter(|_| comes_to_clouds_place) else { continue };
-        let earlier: Vec<LocalItemId> = items.list_in_cloud_with_name(place.parent_local_item_id, &items.fold(&place.name)).into_iter().filter(|holder| *holder < id).collect();
-        let has_same_name = |holder: &LocalItemId| items.find(*holder).and_then(|row| row.cloud.as_ref()).and_then(|cloud| cloud.place.as_ref()).is_some_and(|held| held.name == place.name);
-        let earlier = match (earlier.is_empty(), earlier.iter().any(has_same_name)) {
-            (true, _) => EarlierNameHolder::None,
-            (false, true) => EarlierNameHolder::OfSameName,
-            (false, false) => EarlierNameHolder::OfNameFoldedToOne,
+        let Some(place) = find_cloud_place(case.item) else { continue };
+        let earlier: Vec<LocalItemId> = match answers.find(id) {
+            Some(ItemDecision::Step(SyncStep::Folder(FolderStep::ShowItem { .. } | FolderStep::MoveItem { .. } | FolderStep::TakeMoveBack { .. }))) => {
+                items.list_in_cloud_with_name(place.parent_local_item_id, &items.fold(&place.name)).into_iter().filter(|holder| *holder < id).collect()
+            }
+            Some(ItemDecision::Wait(WaitReason::AnotherItem(shown))) if is_shown_and_held_at(items, *shown, place) => vec![*shown],
+            _ => continue,
         };
+        let earlier = decide_earlier_holder(items, case.item, place, &earlier);
         overrulings.extend(decide_second_holder(id, earlier, case.is_listing_under_way, items.name_rule()).map(|decision| Overruling::of(id, decision)));
     }
     overrulings
+}
+
+fn find_cloud_place(row: &Item) -> Option<&ItemPlace> {
+    row.cloud.as_ref().and_then(|cloud| cloud.place.as_ref())
+}
+
+/// Whether the folder shows `shown` at `place`, and the cloud has it under a name there that
+/// folds to that one's.
+fn is_shown_and_held_at(items: &PlanItems<'_>, shown: LocalItemId, place: &ItemPlace) -> bool {
+    let Some(row) = items.find(shown) else { return false };
+    let is_shown_there = row.local.as_ref().and_then(|local| local.place.as_ref()) == Some(place);
+    is_shown_there && find_cloud_place(row).is_some_and(|held| held.parent_local_item_id == place.parent_local_item_id && items.fold(&held.name) == items.fold(&place.name))
+}
+
+/// What the `earlier` holders of the name `place`, at which the cloud has `item`, are to it:
+/// one of the same own name counts first, as the numbers leave such two alone, then one of
+/// the same shown name. Own names are told apart by their bytes, as the numbers tell them: two
+/// that fold to one are two items the cloud listed, as two such shown names are. Under a rule of
+/// one item per name a holder of another own name that was moved here and not in the cloud, its
+/// move not sent, is none: it leaves the name once the move is sent, and the numbers leave it out
+/// until then, so that no listing would end a wait for it.
+fn decide_earlier_holder(items: &PlanItems<'_>, item: &Item, place: &ItemPlace, earlier: &[LocalItemId]) -> EarlierNameHolder {
+    // A row the cloud has a place for has an own name; the shown one stands in where it has none.
+    let own_name = |row: &Item, place: &ItemPlace| row.cloud_own_name.as_deref().map_or(place.name.as_os_str(), OsStr::new).to_owned();
+    let item_own_name = own_name(item, place);
+    let is_left_out = |row: &Item| matches!(items.name_rule(), NameRule::Unique(_)) && is_moved_here_alone(row);
+    let kinds: Vec<EarlierNameHolder> = earlier
+        .iter()
+        .filter_map(|holder| items.find(*holder))
+        .filter_map(|row| find_cloud_place(row).map(|held| (row, held)))
+        .filter_map(|(row, held)| match (held.name == place.name, own_name(row, held) == item_own_name) {
+            (true, true) => Some(EarlierNameHolder::OfSameName),
+            (true, false) if is_left_out(row) => None,
+            (true, false) => Some(EarlierNameHolder::OfSameShownName),
+            (false, _) => Some(EarlierNameHolder::OfNameFoldedToOne),
+        })
+        .collect();
+    [EarlierNameHolder::OfSameName, EarlierNameHolder::OfSameShownName, EarlierNameHolder::OfNameFoldedToOne].into_iter().find(|kind| kinds.contains(kind)).unwrap_or(EarlierNameHolder::None)
 }
 
 /// An item that comes back from under its temporary name (`ShowItemAtLocalPlace`) waits for

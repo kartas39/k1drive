@@ -521,9 +521,14 @@ open for writing goes up once the program closes it.
 - **Moving a file to another account's folder is slow.** It downloads, goes to the first
   account's recycle bin, and uploads to the other as a new file. [F124](limitations/F124.md)
 - **Something in OneDrive is not in the folder**: the Personal Vault, shortcuts to a shared file or
-  to a SharePoint library, very long names, a file OneDrive gives no valid size for. Issues lists
-  them. Use OneDrive on the web.
+  to a SharePoint library, a file OneDrive gives no valid size for. Issues lists them. Use OneDrive
+  on the web.
   [P7](limitations/P7.md)
+- **A file with a very long name shows as `Its beginning…its end.pdf`.** Linux takes names of up to
+  255 bytes; OneDrive and Google Drive keep the whole name, also when you move the file. A copy
+  made here has the short name, and a rename here gives the cloud the name you type. Two such
+  names that differ only in the middle get a number, `… (2).pdf`.
+  [F316](limitations/F316.md)
 - **A OneNote notebook is a file, `Notes.onenote.html`, that opens in the browser, and refuses
   changes.** It is a link to the notebook in OneNote for the web: its sections stay in OneDrive.
   Edit it there; rename, move or delete it here as any file, and the notebook follows.
@@ -573,7 +578,7 @@ open for writing goes up once the program closes it.
   to give out an old version. Open the file's versions in Google Drive on the web, choose **Keep
   forever** on that version, then restore it in K1Drive.
 - **Something in Google Drive is not in the folder**: shared drives, "Shared with me", names with a
-  `/`, very long names. Issues lists what it found. Use Google Drive on the web.
+  `/`. Issues lists what it found. Use Google Drive on the web.
   [F310](limitations/F310.md)
 
 ## Troubleshooting

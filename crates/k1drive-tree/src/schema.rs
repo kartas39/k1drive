@@ -30,7 +30,7 @@ pub use old_store::{decide_old_store, find_stored_version, OldStoreDecision, Sto
 /// A change of what a table holds, a column, an index, a trigger or a
 /// stored word is a new version and a new step: nothing is added to a store
 /// outside one.
-pub const SCHEMA_VERSION: &str = "36";
+pub const SCHEMA_VERSION: &str = "37";
 
 /// The columns version 35 added, each with its table, as the table is made with it and as
 /// a store of a version before is given it (`old_store`): of `items`, the duplicate number
@@ -50,6 +50,16 @@ pub(crate) const COLUMNS_OF_35: [(&str, &str); 3] = [
 pub(crate) const COLUMNS_OF_36: [(&str, &str); 2] = [
     ("items", "cloud_file_system_id INTEGER NOT NULL DEFAULT 1"),
     ("step_memory", "is_removal_confirmed INTEGER CHECK (is_removal_confirmed IS NULL OR (is_removal_confirmed = 1 AND unsent_since IS NOT NULL))"),
+];
+
+/// The columns version 37 added, each with its table, as the table is made with them and as a
+/// store of a version before is given them (`old_store`): of `items`, the name the cloud itself
+/// has an item under ([`Item::cloud_own_name`](crate::Item::cloud_own_name)), only beside a cloud
+/// name; of `request_records`, the own name a move leaves its item under, which a lost answer to
+/// it is checked by.
+pub(crate) const COLUMNS_OF_37: [(&str, &str); 2] = [
+    ("items", "cloud_own_name TEXT CHECK (cloud_own_name IS NULL OR cloud_name IS NOT NULL)"),
+    ("request_records", "own_name_after TEXT"),
 ];
 
 /// The columns of `added` of `table`, as they stand in its `CREATE TABLE`: after its last
@@ -121,7 +131,7 @@ pub(crate) const PINS_TABLE: &str = "CREATE TABLE pins (drive_id TEXT NOT NULL, 
 ///   stamp when the two first differ, leave a stamp that is there, and take it when they agree.
 ///   `items_unsent` holds the unsent rows by their stamp, but those of items left here, which are
 ///   never sent: a bounded read of what is unsent reads none of them. `is_name_ignored` is what the
-///   upload rules say of the item's own name, and of nothing below it. `is_below_ignored_directory`
+///   upload rules say of the name of the item itself, and of nothing below it. `is_below_ignored_directory`
 ///   says that a directory above the item in the folder has an ignored name and no binding: it is
 ///   derived from the rows above, and kept by the writers of a local place, of `is_name_ignored`
 ///   and of a binding ([`crate::item_store`]'s `item_row`), so that the index of what is unsent can
@@ -191,7 +201,7 @@ fn schema() -> String {
              seen_in_full_listing INTEGER NOT NULL DEFAULT 0,
              unsent_since INTEGER,
              is_executable INTEGER NOT NULL DEFAULT 0,
-             {counts_below_columns}{columns_of_35}{columns_of_36},
+             {counts_below_columns}{columns_of_35}{columns_of_36}{columns_of_37},
              CHECK (kind IN ('{file}', '{directory}')),
              CHECK ((cloud_drive_id IS NULL) = (cloud_item_id IS NULL)),
              CHECK (cloud_drive_id != '' AND cloud_item_id != ''),
@@ -214,7 +224,7 @@ fn schema() -> String {
          CREATE INDEX items_synced_place ON items(synced_parent_id, synced_name) WHERE synced_parent_id IS NOT NULL;
          CREATE INDEX items_local_folded_place ON items(local_parent_id, local_folded_name) WHERE local_parent_id IS NOT NULL;
          {cloud_indexes}
-         {web_links_index}
+         {not_under_own_name_index}
          CREATE INDEX items_binding_alone ON items(confirmed_at_count) WHERE {binding_alone};
          CREATE INDEX items_shown_against_placement ON items(local_item_id) WHERE {shown_against_placement};
          CREATE INDEX items_unsent ON items(unsent_since) WHERE unsent_since IS NOT NULL AND NOT {left_here};
@@ -248,6 +258,7 @@ fn schema() -> String {
         counts_below_columns = COUNTS_BELOW_COLUMNS.map(|(_, column)| column).join(", "),
         columns_of_35 = added_columns(&COLUMNS_OF_35, "items"),
         columns_of_36 = added_columns(&COLUMNS_OF_36, "items"),
+        columns_of_37 = added_columns(&COLUMNS_OF_37, "items"),
         cloud_file_system_index = CLOUD_FILE_SYSTEM_INDEX,
         parent_kept_trigger = parent_kept_trigger(),
         cloud_file_systems = cloud_file_systems_schema(),
@@ -260,7 +271,7 @@ fn schema() -> String {
         not_placed = NOT_PLACED,
         has_thumbnail_type = HAS_THUMBNAIL_TYPE,
         parent_triggers = parent_triggers(),
-        web_links_index = web_links_index(),
+        not_under_own_name_index = NOT_UNDER_OWN_NAME_INDEX,
         local_content = content("local"),
         cloud_content = content("cloud"),
         placed = PLACED,
@@ -294,12 +305,11 @@ fn cloud_indexes() -> String {
     )
 }
 
-/// The index of the web links of a directory of the cloud, which are found by the name the cloud
-/// itself has them under ([`crate::item_store`]'s `list_web_links_by_name_in_cloud`): made with
-/// the schema, and by the migration to version 36 (`old_store`).
-fn web_links_index() -> &'static str {
-    "CREATE INDEX items_web_links ON items(cloud_parent_id) WHERE cloud_web_link_extension IS NOT NULL;"
-}
+/// The index of the items of a directory of the cloud the folder shows under another name than
+/// their own, which are found by their own name ([`crate::item_store`]'s `list_items_by_own_name`):
+/// web links, long names shown shortened, names shown under a number. Few rows, none of an
+/// ordinary directory. Made with the schema, and by version 37's step (`old_store`).
+pub(crate) const NOT_UNDER_OWN_NAME_INDEX: &str = "CREATE INDEX items_not_under_own_name ON items(cloud_parent_id) WHERE cloud_own_name IS NOT cloud_name;";
 
 /// The trigger that keeps a row while another row or a cloud file system names it: made with the
 /// schema, and anew by the migration to version 36 (`old_store`), which has the file systems.

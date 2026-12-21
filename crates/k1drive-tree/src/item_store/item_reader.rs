@@ -84,8 +84,8 @@ pub enum ItemsNeverShown {
     Nothing,
     /// Items a listing brought that no step has shown yet: they appear by themselves.
     NotShownYet,
-    /// At least one item the folder cannot show at all (a name too long, the Personal
-    /// Vault…): it stays in the cloud whatever is done here.
+    /// At least one item the folder cannot show at all (the Personal Vault, a shortcut to a
+    /// shared file…): it stays in the cloud whatever is done here.
     CannotBeShown,
     /// A folder that is shown at this shortcut, its own, and not in the directory
     /// ([`Item::is_shown_at_shortcut`]).
@@ -115,7 +115,9 @@ impl ItemReader<'_> {
         if rows_up.iter().skip(1).any(|above| above.placement != Placement::Placed || above.kind == ItemKind::File) {
             return Ok(None);
         }
-        let cloud_path = rows_up.iter().rev().filter_map(|row| row.cloud.as_ref()?.place.as_ref()).map(|place| &place.name).collect();
+        // The path in the cloud, which `Folder.Skipped` gives: of the names the cloud itself has, a
+        // directory above being shown shortened, or a web link with its extension.
+        let cloud_path = rows_up.iter().rev().filter_map(|row| row.cloud_own_name.as_deref()).collect();
         Ok(Some(ItemNotShown { item: row, cloud_path, reason }))
     }
 }
@@ -274,8 +276,8 @@ impl ItemReader<'_> {
         find_path(self.conn(), item)
     }
 
-    /// Whether `item` is left here: it has no binding, and its own name is ignored or that
-    /// of a directory above it that has none. Called for the plan's `ignored_items` and
+    /// Whether `item` is left here: it has no binding, and the name of the item itself is
+    /// ignored, or that of a directory above it that has none. Called for the plan's `ignored_items` and
     /// the queue's answers.
     pub fn is_ignored(&self, item: LocalItemId) -> Result<bool, TreeError> {
         is_ignored(self.conn(), item)
@@ -430,16 +432,16 @@ impl ItemReader<'_> {
 
     /// The items that hold `name` in the cloud, as it compares names, in `directory`, though
     /// the folder shows nothing there: those it cannot show by their own placement (the
-    /// Personal Vault…), and the web links it shows under that name and their extension (a
-    /// OneNote notebook `Notes`, shown as `Notes.onenote.html`:
-    /// [`item_row::list_web_links_by_name_in_cloud`]). Those not placed first, each part by
+    /// Personal Vault…), and those it shows under another name than their own (a OneNote
+    /// notebook `Notes`, shown as `Notes.onenote.html`; a long name, shown shortened; a name shown
+    /// under a number: [`item_row::list_items_by_own_name`]). Those not placed first, each part by
     /// local item id. Called by the mount's mkdir, mknod, create and rename, in the job that
     /// reads their case: a name one of these holds is refused (`EEXIST`). One read of the
-    /// index `items_cloud_folded_place` and one of `items_web_links`.
+    /// index `items_cloud_folded_place` and one of `items_not_under_own_name`.
     pub fn list_items_not_shown_at(&self, directory: LocalItemId, name: &FoldedName) -> Result<Vec<Item>, TreeError> {
         let sql = format!("SELECT {ITEM_COLUMNS} FROM items INDEXED BY items_cloud_folded_place WHERE cloud_parent_id = ?1 AND cloud_folded_name = ?2 AND {NOT_PLACED} ORDER BY local_item_id");
         let mut holders = self.list_items(&sql, params![directory.as_i64(), name_value(name.as_os_str())])?;
-        holders.extend(item_row::list_web_links_by_name_in_cloud(self.conn(), directory, name)?);
+        holders.extend(item_row::list_items_by_own_name(self.conn(), directory, name)?);
         Ok(holders)
     }
 

@@ -142,7 +142,7 @@ fn a_new_file_renamed_during_its_upload_is_committed_under_its_sessions_name() {
     let session = said(&mut store, file).upload_session.expect("a rename leaves the bytes");
     let at = session.empty_file_place.expect("of a new file");
     let content = ContentVersion::Hashed { size: 0, mtime: 200, mtime_nsec: 0, hash: Some("h-new".into()), content_tag: Some("c-new".into()) };
-    let made = ConfirmedItem { web_link_extension: None, item: reference("NEW"), parent: reference("D"), name: at.name.clone(), content: Some(content), item_tag: "e-NEW".into() };
+    let made = ConfirmedItem { web_link_extension: None, item: reference("NEW"), parent: reference("D"), name: at.name.clone().into_string().unwrap(), content: Some(content), item_tag: "e-NEW".into() };
     assert_eq!(store.item_store().commit_send_new_file(&planned_from, &reference("D"), OsStr::new(&at.name), &made, Some(&session.address)).unwrap(), StepCommitOutcome::Written);
     let row = item(&mut store, file);
     assert_eq!((row.local.unwrap().place, row.cloud.unwrap().place, row.synced_place), (Some(place(docs, "final")), Some(at.clone()), Some(at)));

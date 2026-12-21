@@ -61,7 +61,7 @@ pub(in crate::cloud_steps) fn versions(cloud_item_tag: Option<&str>, synced_cont
 #[test]
 fn an_answer_is_confirmed_with_the_name_the_cloud_stored() {
     let confirmed = to_confirmed_item(&answered_file(), &drive(), KnownContent::Nothing).expect("readable");
-    assert_eq!(confirmed.name, OsStr::new("Report.TXT"));
+    assert_eq!(confirmed.name, "Report.TXT");
     assert_eq!((confirmed.item.item_id.as_str(), confirmed.parent.item_id.as_str(), confirmed.item_tag.as_str()), ("F1", "P1", "e-1"));
 }
 

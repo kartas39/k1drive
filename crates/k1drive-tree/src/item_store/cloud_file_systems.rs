@@ -271,6 +271,8 @@ pub(super) fn show_shortcut(tx: &Transaction<'_>, shortcut: LocalItemId, folder:
                         let kept = make_cloud_item(tx, folder, ItemKind::Directory, row.cloud_file_system)?;
                         let mut kept_row = find_item(tx, kept)?.ok_or_else(|| refuse(format!("item {kept} has no row")))?;
                         kept_row.cloud = row.cloud;
+                        kept_row.cloud_own_name = row.cloud_own_name;
+                        kept_row.duplicate_number = row.duplicate_number;
                         kept_row.cloud_item_tag = row.cloud_item_tag;
                         kept_row.confirmed_at_count = row.confirmed_at_count;
                         kept_row.placement = Placement::Skipped(SkipReason::ShownAtShortcut);

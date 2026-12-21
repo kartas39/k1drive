@@ -239,6 +239,26 @@ fn a_file_not_on_disk_is_renamed_with_no_disk_change() {
     operations.fixture.assert_rows_and_disk_agree();
 }
 
+/// A rename to a name of 256 bytes is `ENAMETOOLONG` and changes nothing, for a file on disk
+/// and for one that is not, whose rename touches the rows alone; one of 255 is made.
+#[test]
+fn a_rename_to_a_name_longer_than_linux_takes_is_refused_also_for_a_file_not_on_disk() {
+    let operations = OperationsFixture::new();
+    let remote = operations.fixture.show_cloud_file("remote.txt", b"in OneDrive").local_item_id;
+    let own = operations.fixture.make_own_file("own.txt", b"mine").local_item_id;
+    for (from, id) in [("remote.txt", remote), ("own.txt", own)] {
+        let too_long = format!("{from}-{}", "x".repeat(256 - from.len() - 1));
+        assert_eq!(too_long.len(), 256);
+        assert_eq!(operations.rename(from, &too_long), Err(Errno::ENAMETOOLONG), "{from}");
+        assert_eq!(operations.id(from), id, "{from} stays where it was");
+        let longest = &too_long[..255];
+        assert_eq!(operations.rename(from, longest), Ok(()), "{from}");
+        assert_eq!(operations.id(longest), id);
+    }
+    assert_eq!(operations.list_records(), []);
+    operations.fixture.assert_rows_and_disk_agree();
+}
+
 #[test]
 fn a_file_not_on_disk_renamed_over_a_file_on_disk_sets_that_one_aside() {
     let operations = OperationsFixture::new();

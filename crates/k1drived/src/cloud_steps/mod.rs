@@ -108,6 +108,9 @@
 // test: a_notebooks_move_sends_its_name_without_the_extension
 // test: a_notebooks_move_to_a_taken_name_answers_the_holder_of_the_name_the_cloud_stores
 // test: a_numbered_notebooks_move_into_a_directory_that_holds_its_name_answers_the_holder
+// test: a_shortened_file_moved_and_changed_keeps_its_whole_name_and_a_rename_sends_the_name_typed
+// test: a_move_of_an_item_whose_binding_went_to_a_file_saved_over_it_keeps_that_rows_own_name
+// test: a_numbered_shortened_files_move_where_onedrive_has_its_long_name_answers_the_holder
 // test: a_move_to_where_the_rows_say_cloud_has_the_item_sends_nothing
 // test: each_case_answered_with_no_valid_size_is_committed_with_the_size_the_step_knows
 // test: a_move_of_a_file_changed_in_cloud_that_has_no_valid_size_is_left_to_a_listing
@@ -703,10 +706,12 @@ impl CloudSteps {
     /// is there already, an answer lost and the rows merged since —: the item is read (`read_item`)
     /// and committed as it is; one that cannot be read as an item is `ItemChanged`, for a listing to
     /// bring. An item with no guard is `StepFailure::AnswerUnreadable`. Answer:
-    /// the item's state as a `ConfirmedItem`: the name the cloud stored. `NameTaken`: `NameTaken`
-    /// with the holder's name as the cloud spells it (`NameHolders::find_holder_name`, of the
-    /// name sent, or of the one the cloud keeps where none is, `name_in_cloud`) and the
-    /// place the step memory names (the directory of the place of `item.local`, under `name`);
+    /// the item's state as a `ConfirmedItem`: the name the cloud stored. The record and the request
+    /// carry the own name the item is to have after the move: the name sent, or where none is,
+    /// the own name of the row the item's binding is in now (a file saved over it has it by then);
+    /// with no such row the rows changed. `NameTaken`: `NameTaken`
+    /// with the holder's name as the cloud spells it (`NameHolders::find_holder_name`, of that own
+    /// name) and the place the step memory names (the directory of the place of `item.local`, under `name`);
     /// `Transient` when nothing holds the name by now. `ItemChanged`: the item is read once
     /// (`LostAnswers::read_request_outcome` with `SentRequest::SendMove`): there already under the
     /// place sent is this step's own earlier request and is adopted; anything else is
@@ -731,15 +736,19 @@ impl CloudSteps {
             Ok(name_here) => name_here,
             Err(refusal) => return StepOutcome::Refused(refusal),
         };
-        let (bound, moved_item) = (parent.clone(), item.local_item_id);
-        let read = self.cloud.store.read_items(move |items| Ok((items.find_bound_item(&bound)?.map(|row| row.local_item_id), items.find_item(moved_item)?)));
+        let (bound, moved_binding) = (parent.clone(), cloud_item.clone());
+        let read = self.cloud.store.read_items(move |items| Ok((items.find_bound_item(&bound)?.map(|row| row.local_item_id), items.find_bound_item(&moved_binding)?)));
         let (parent_row, row) = match read.await {
-            Ok(read) => read,
+            Ok((parent_row, Some(row))) => (parent_row, row),
+            Ok((_, None)) => return StepOutcome::RowsChanged(RowsChangedFollowUp::CycleWanted),
             Err(error) => return fail_store(error),
         };
         let cloud_place = item.cloud.as_ref().and_then(|cloud| cloud.place.as_ref());
         let is_name_other = cloud_place.is_none_or(|place| place.name != name);
-        let sent_name = is_name_other.then(|| to_stored_name(row.as_ref(), name_here).to_owned());
+        let sent_name = is_name_other.then(|| to_stored_name(Some(&row), name_here).to_owned());
+        // A move that sends no name keeps the one the cloud has: a long one the folder shows
+        // shortened, a web link's without its extension, a name shown under a number.
+        let Some(own_name_after) = sent_name.clone().or_else(|| row.cloud_own_name.clone()) else { return StepOutcome::RowsChanged(RowsChangedFollowUp::CycleWanted) };
         let is_directory_other = match (cloud_place, parent_row) {
             (Some(place), Some(parent_row)) => place.parent_local_item_id != parent_row,
             _ => true,
@@ -763,11 +772,11 @@ impl CloudSteps {
                 Err(error) => Err(StepOutcome::Refused(decide_read_refusal(error))),
             }
         } else {
-            let recorded = RecordedRequest::SendMove { parent: parent.clone(), name: name.to_owned() };
+            let recorded = RecordedRequest::SendMove { parent: parent.clone(), name: name.to_owned(), own_name_after: own_name_after.clone() };
             if let Err(outcome) = self.remember_before_request(item, Some(name), Some(recorded)).await {
                 return outcome;
             }
-            let request = SentRequest::SendMove { parent, name };
+            let request = SentRequest::SendMove { parent, name, own_name_after: &own_name_after };
             let change = ItemMove { name: sent_name.clone(), parent: is_directory_other.then(|| parent.item_id.clone()), mtime: None };
             let answered = {
                 let _slot = self.cloud.pool.acquire(Class::Metadata).await;
@@ -780,9 +789,7 @@ impl CloudSteps {
                 },
                 Err(error) => match decide_refusal(&error) {
                     RefusedRequest::NameExists => {
-                        // A move that sends no name keeps the one the cloud has.
-                        let stored_name = sent_name.map(std::ffi::OsString::from).or_else(|| row.as_ref().and_then(k1drive_tree::name_in_cloud)).unwrap_or_else(|| name.to_owned());
-                        let outcome = match self.name_holders.find_holder_name(parent, &stored_name).await {
+                        let outcome = match self.name_holders.find_holder_name(parent, OsStr::new(&own_name_after)).await {
                             Ok(Some(holder_name)) => describe_name_taken(item, name, holder_name),
                             Ok(None) => StepOutcome::Refused(StepRefusal::Transient { detail: "nothing holds the name the item is moved to in the cloud any more".to_owned() }),
                             Err(outcome) => outcome,

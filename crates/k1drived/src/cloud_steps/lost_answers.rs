@@ -47,10 +47,12 @@
 // test: a_file_of_the_name_is_the_steps_own_only_with_the_hash_sent_unbound_and_no_sessions_empty_file
 // test: a_new_item_made_with_a_requested_id_is_told_by_that_id
 // test: a_request_about_an_item_is_told_by_what_the_item_is_now
+// test: a_move_of_an_item_shown_under_another_name_is_told_by_its_own_name
 // test: a_request_that_went_through_is_confirmed_though_the_file_has_no_valid_size
 // test: an_item_that_went_through_and_cannot_be_read_as_one_is_the_failure
 // test: a_failed_read_is_certain_when_the_cloud_answered_so
 // test: the_request_of_a_record_is_the_request_that_was_sent
+// test: a_record_of_a_move_is_told_by_the_own_name_on_record_and_not_by_the_row
 // test: the_settled_removal_of_a_directory_with_a_notebook_in_it_takes_the_notebooks_inside
 
 use std::ffi::{OsStr, OsString};
@@ -77,8 +79,9 @@ pub(crate) enum SentRequest<'a> {
     SendNewFile { parent: &'a CloudItemReference, name: &'a OsStr, sent_hash: &'a ContentHash, sent_size: u64, requested_id: Option<&'a CloudItemId> },
     /// The content of `sent_hash` sent into the item. Read: `read_item`.
     SendContent { sent_hash: &'a ContentHash, sent_size: u64 },
-    /// The item sent into `parent` under `name`. Read: `read_item`.
-    SendMove { parent: &'a CloudItemReference, name: &'a OsStr },
+    /// The item sent into `parent` under `name`, which the cloud is to have it under as
+    /// `own_name_after` (`RecordedRequest::SendMove`). Read: `read_item`.
+    SendMove { parent: &'a CloudItemReference, name: &'a OsStr, own_name_after: &'a str },
     /// The removal of the item, a file or a directory. Read: `read_item`.
     SendRemoval,
 }
@@ -109,7 +112,7 @@ impl<'a> SentRequest<'a> {
             RecordedRequest::MakeDirectory { parent, name, requested_id } => SentRequest::MakeDirectory { parent, name, requested_id: requested_id.as_ref() },
             RecordedRequest::SendNewFile { parent, name, sent_hash, requested_id } => SentRequest::SendNewFile { parent, name, sent_hash, sent_size: 0, requested_id: requested_id.as_ref() },
             RecordedRequest::SendContent { sent_hash } => SentRequest::SendContent { sent_hash, sent_size: 0 },
-            RecordedRequest::SendMove { parent, name } => SentRequest::SendMove { parent, name },
+            RecordedRequest::SendMove { parent, name, own_name_after } => SentRequest::SendMove { parent, name, own_name_after },
             RecordedRequest::SendFileRemoval | RecordedRequest::SendDirectoryRemoval | RecordedRequest::SendShortcutRemoval => SentRequest::SendRemoval,
         }
     }
@@ -231,7 +234,7 @@ pub(crate) fn decide_lost_answer_fate(request: &SentRequest<'_>, item: &ItemVers
             false => Ok(name_held(found, name)),
         },
         SentRequest::SendContent { sent_hash, .. } if has_sent_content(found, sent_hash) => went_through(found),
-        SentRequest::SendMove { parent, name } if found.parent.as_ref().is_some_and(|at| at.item_id.as_str().eq_ignore_ascii_case(parent.item_id.as_str())) && k1drive_tree::name_in_store_of(found) == *name => {
+        SentRequest::SendMove { parent, own_name_after, .. } if found.parent.as_ref().is_some_and(|at| at.item_id.as_str().eq_ignore_ascii_case(parent.item_id.as_str())) && found.name == *own_name_after => {
             went_through(found)
         }
         SentRequest::SendContent { .. } | SentRequest::SendMove { .. } | SentRequest::SendRemoval => {
@@ -268,7 +271,7 @@ fn commit_settled_request(store: &mut TreeStore, record: &RequestRecord, version
         (RecordedRequest::MakeDirectory { parent, name, .. }, Some(made)) => store.item_store().commit_make_directory(versions, parent, name, made),
         (RecordedRequest::SendNewFile { parent, name, .. }, Some(made)) => store.item_store().commit_send_new_file(versions, parent, name, made, None),
         (RecordedRequest::SendContent { .. }, Some(sent)) => store.item_store().commit_send_content(versions, sent, None),
-        (RecordedRequest::SendMove { parent, name }, Some(moved)) => store.item_store().commit_send_move(versions, parent, name, moved),
+        (RecordedRequest::SendMove { parent, name, .. }, Some(moved)) => store.item_store().commit_send_move(versions, parent, name, moved),
         (RecordedRequest::SendFileRemoval, None) => store.item_store().commit_send_file_removal(versions),
         (RecordedRequest::SendDirectoryRemoval, None) => {
             // Of all the rows say the cloud has below the directory, as they are now, what the two sides agreed on: the commit asks that it is what was removed here, and that there is nothing else.

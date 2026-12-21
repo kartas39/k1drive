@@ -29,13 +29,14 @@ fn stamped(confirmed_at_count: u64, cloud_item_tag: Option<&str>) -> Item {
         is_executable: false,
         duplicate_number: None,
         cloud_web_link_extension: None,
+        cloud_own_name: cloud_item_tag.map(|_| "a".to_owned()),
         cloud_file_system: crate::CloudFileSystemId::OWN,
     }
 }
 
 /// The row of the directory `D`, item 3.
 fn directory_row() -> Item {
-    Item { local_item_id: LocalItemId::new(3), cloud_item: Some(reference("D")), kind: ItemKind::Directory, cloud: Some(ItemVersion { place: Some(place(ROOT, "D")), content: None }), ..stamped(0, Some("e-D")) }
+    Item { local_item_id: LocalItemId::new(3), cloud_item: Some(reference("D")), kind: ItemKind::Directory, cloud: Some(ItemVersion { place: Some(place(ROOT, "D")), content: None }), cloud_own_name: Some("D".to_owned()), ..stamped(0, Some("e-D")) }
 }
 
 /// The row of the directory `D` with no cloud version, stamped at `confirmed_at_count`:
@@ -150,7 +151,7 @@ fn a_listed_item_is_written_outdated_or_refused_by_what_it_says_and_the_rows_it_
 /// each. What is no web link, and what is listed of no row, is as it was listed.
 #[test]
 fn a_web_link_listed_of_a_directory_the_folder_has_is_a_directory_it_cannot_show() {
-    let web_link = |item_id: &str| ListedItem { name: "Notes.onenote.html".into(), web_link_extension: Some(".onenote.html".to_owned()), ..listed_file(item_id, Some("R"), "e-2") };
+    let web_link = |item_id: &str| ListedItem { name: "Notes".into(), web_link_extension: Some(".onenote.html".to_owned()), ..listed_file(item_id, Some("R"), "e-2") };
     let synced_not_here = Item { local: None, ..shown(directory_row()) };
     for (what, row, is_parent_here_or_agreed) in [
         ("shown", shown(directory_row()), false),
@@ -158,7 +159,7 @@ fn a_web_link_listed_of_a_directory_the_folder_has_is_a_directory_it_cannot_show
         ("never shown, with something of the folder's in it", directory_row(), true),
     ] {
         let fitted = fit_to_kind_of_row(web_link("D"), Some(&row), is_parent_here_or_agreed);
-        assert_eq!((fitted.kind, fitted.name.to_str(), fitted.placement), (ItemKind::Directory, Some("Notes"), Placement::Skipped(SkipReason::Unsupported)), "{what}");
+        assert_eq!((fitted.kind, fitted.name.as_str(), fitted.placement), (ItemKind::Directory, "Notes", Placement::Skipped(SkipReason::Unsupported)), "{what}");
         assert_eq!((fitted.content, fitted.mime, fitted.web_link_extension), (None, None, None), "{what}");
         assert_eq!(fitted.item_tag, Some("e-2".into()), "{what}: the version listed, so that it is not asked for again");
     }
@@ -227,7 +228,7 @@ fn a_file_listed_with_no_valid_size_has_the_one_its_row_knows_of_the_same_conten
         ("no row", sizeless(Some("c-1")), None, 0, no_valid_size),
         ("a row with nothing in the cloud", sizeless(Some("c-1")), Some(Item { cloud: None, ..row(7, Some("c-1"), Placement::Placed) }), 0, no_valid_size),
         ("a row whose size is none", sizeless(Some("c-1")), Some(row(0, Some("c-1"), no_valid_size)), 0, no_valid_size),
-        ("a row not shown for another reason, whose size may be none", sizeless(Some("c-1")), Some(row(0, Some("c-1"), Placement::Skipped(SkipReason::NameTooLong))), 0, no_valid_size),
+        ("a row not shown for another reason, whose size may be none", sizeless(Some("c-1")), Some(row(0, Some("c-1"), Placement::Skipped(SkipReason::ReservedName))), 0, no_valid_size),
         ("a size the listing gives", ListedItem { content: content(9, Some("c-1")), ..listed_file("A", Some("D"), "e-2") }, Some(row(7, Some("c-1"), Placement::Placed)), 9, Placement::Placed),
     ] {
         let kept = keep_known_size(listed.clone(), row.as_ref());

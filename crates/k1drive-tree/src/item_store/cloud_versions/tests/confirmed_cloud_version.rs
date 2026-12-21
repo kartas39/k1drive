@@ -16,7 +16,7 @@ fn a_confirmation_writes_the_version_and_the_item_tag_and_stamps_the_row_with_th
     assert_eq!(count(&mut store), 0);
 
     assert_eq!(store.item_store().confirm_cloud_version(a, &present(d, "moved", Some("22"), "e-A-22")).unwrap(), 1);
-    assert_eq!(item(&mut store, a), Item { cloud: version(d, "moved", Some("22")), cloud_item_tag: Some("e-A-22".into()), cloud_mime: None, confirmed_at_count: 1, ..before });
+    assert_eq!(item(&mut store, a), Item { cloud: version(d, "moved", Some("22")), cloud_item_tag: Some("e-A-22".into()), cloud_mime: None, confirmed_at_count: 1, cloud_own_name: Some("moved".to_owned()), ..before });
     assert_eq!(store.item_store().confirm_cloud_version(b, &present(ROOT, "b", Some("1"), "e-B-1")).unwrap(), 2);
     assert_eq!(store.item_store().confirm_cloud_version(a, &present(ROOT, "a", Some("333"), "e-A-333")).unwrap(), 3);
     assert_eq!((item(&mut store, a).confirmed_at_count, item(&mut store, b).confirmed_at_count, count(&mut store)), (3, 2, 3));
@@ -57,7 +57,7 @@ fn a_confirmation_that_cannot_be_is_refused_and_raises_no_count() {
     let here = make_file(&mut store, ROOT, "made-here");
     let shown = make_file(&mut store, ROOT, "shown");
     synced(&mut store, shown, "S");
-    let changed_here = ConfirmedCloudVersion::Present { web_link_extension: None, version: ItemVersion { place: Some(place(ROOT, "a")), content: Some(ContentVersion::ChangedHere { size: 1, mtime: 1, mtime_nsec: 0, change_count: 1 }) }, item_tag: "e".into() };
+    let changed_here = present_as(ItemVersion { place: Some(place(ROOT, "a")), content: Some(ContentVersion::ChangedHere { size: 1, mtime: 1, mtime_nsec: 0, change_count: 1 }) }, "e");
     let rows = every_row(&mut store);
     for (what, item_id, confirmed) in [
         ("an id with no row", LocalItemId::new(999), present(ROOT, "x", Some("1"), "e")),

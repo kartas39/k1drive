@@ -93,6 +93,7 @@ pub(super) fn make_row(id: i64, kind: ItemKind) -> Item {
         is_executable: false,
         duplicate_number: None,
         cloud_web_link_extension: None,
+        cloud_own_name: None,
         cloud_file_system: k1drive_tree::CloudFileSystemId::OWN,
     }
 }

@@ -1,35 +1,27 @@
-//! The duplicate number: the number the folder shows a second item of one name in a
+//! The duplicate number: the number the folder shows a second item of one shown name in a
 //! directory of the cloud under, where the cloud holds any number of items under one name
-//! (`NameRule::NotUnique`, `docs/design/google-drive.md` §6.2).
+//! (`NameRule::NotUnique`), and where two long names are shortened to one
+//! ([`crate::shown_name`]).
 //!
 //! **State owned:** none; the number of a row is `items.duplicate_number`, beside the cloud
 //! name it is shown in (`items.cloud_name` holds the name as the folder shows it, number and
 //! all), and is written by the writers of a cloud name alone
 //! ([`item_store`](crate::item_store)'s `item_row` and `cloud_versions`).
 //!
-//! **Answers for:** how a name is shown with a number ([`show_with_number`]); the name a row is
-//! shown under a number from ([`cloud_name_before_number`]), and the one the cloud itself has
-//! it under ([`name_in_cloud`]); whether a row keeps its number when the cloud names it again
-//! ([`keep_number`]): while the cloud's name stays, so a path does not change under the person
-//! when the other item goes, and not once it changed; and which number an item is given: the
-//! first from 2 whose shown name is free in the directory ([`find_free_number`]). And where a
-//! mark stands in a name, a number's and a conflict copy's alike ([`add_mark`]).
+//! **Answers for:** how a name is shown with a number ([`show_with_number`]), and which number an
+//! item is given: the first from 2 whose shown name is free in the directory
+//! ([`find_free_number`]). And where a mark stands in a name, a number's and a conflict copy's
+//! alike ([`add_mark`]).
 //!
 //! **Tested without the rest:**
 // test: a_number_stands_before_the_last_dot_and_before_a_web_links_extension
-// test: the_name_before_a_number_is_the_name_it_was_shown_from
-// test: the_name_in_the_cloud_has_neither_the_number_nor_a_web_links_extension
 // test: a_name_too_long_for_its_number_is_cut_between_two_letters
-// test: a_row_keeps_its_number_while_the_clouds_name_stays_and_loses_it_when_it_changes
 // test: the_number_given_is_the_first_whose_name_is_free
 
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
-use k1drive_cloud::web_link::strip_extension;
 use k1drive_fs::directory_entry_name::NAME_MAX;
-
-use crate::model::Item;
 
 /// The first number an item is shown under: the first holder of a name is shown as it is.
 pub(crate) const FIRST_NUMBER: u32 = 2;
@@ -74,50 +66,6 @@ fn split_at_mark<'a>(name: &'a OsStr, extension: Option<&str>) -> (&'a [u8], &'a
         _ => (before_extension, &[][..]),
     };
     (stem, last_part, extension)
-}
-
-/// The name `shown` is shown under `number` from: `shown` without the mark ` (number)`
-/// [`show_with_number`] put in it, and `shown` itself where the mark is not there. Of a name
-/// cut for its mark, what was kept of it, the mark being after its last part where that was
-/// cut. Pure.
-fn name_before_number(shown: &OsStr, extension: Option<&str>, number: u32) -> OsString {
-    let (stem, last_part, extension) = split_at_mark(shown, extension);
-    let mark = format!(" ({number})");
-    match (stem.strip_suffix(mark.as_bytes()), last_part.strip_suffix(mark.as_bytes())) {
-        (Some(kept), _) => OsString::from_vec([kept, last_part, extension].concat()),
-        (None, Some(kept)) => OsString::from_vec([stem, kept, extension].concat()),
-        (None, None) => shown.to_owned(),
-    }
-}
-
-/// The name the cloud has `row`'s item under in its directory, as the folder shows it but under
-/// no number: the cloud's version's name without the mark of the row's number, with the web
-/// link extension of a web link. What a number is chosen from. `None` for a row the cloud has no
-/// place of. Pure.
-pub(crate) fn cloud_name_before_number(row: &Item) -> Option<OsString> {
-    let shown = &row.cloud.as_ref()?.place.as_ref()?.name;
-    Some(match row.duplicate_number {
-        Some(number) => name_before_number(shown, row.cloud_web_link_extension.as_deref(), number),
-        None => shown.clone(),
-    })
-}
-
-/// The name the cloud itself has `row`'s item under: without the number the folder shows it
-/// under, and a web link's without its extension. What a move that sends no name leaves, and
-/// what another item cannot be named where names are unique. `None` for a row the cloud has no
-/// place of. Pure.
-pub fn name_in_cloud(row: &Item) -> Option<OsString> {
-    let name = cloud_name_before_number(row)?;
-    let extension = row.cloud_web_link_extension.as_deref().unwrap_or_default();
-    Some(name.to_str().map_or_else(|| name.clone(), |name| strip_extension(name, extension).into()))
-}
-
-/// The number a row keeps when the cloud names its item `name` from now on: the one it had
-/// (`number`, in the name it was shown under, `shown`) while the cloud's name is the one it
-/// was given for, and none once the cloud names it otherwise. Pure.
-pub(crate) fn keep_number(shown: Option<&OsStr>, number: Option<u32>, name: &OsStr, extension: Option<&str>) -> Option<u32> {
-    let number = number?;
-    (shown? == show_with_number(name, extension, number)).then_some(number)
 }
 
 /// The first number from [`FIRST_NUMBER`] under which `name` is shown under a name

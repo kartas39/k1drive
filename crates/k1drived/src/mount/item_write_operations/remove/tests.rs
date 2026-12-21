@@ -336,7 +336,7 @@ fn a_directory_whose_shortcut_is_not_shown_says_it_holds_the_owners_items() {
 
 /// What is in a OneNote notebook, which the folder never shows, keeps no directory: the
 /// notebook, a file, is removed as any, and the directory after it. A notebook the folder
-/// cannot show (here of a name too long with its extension) keeps it, as any such item.
+/// cannot show (here of a reserved name) keeps it, as any such item.
 #[test]
 fn a_directory_with_a_notebook_in_it_is_removed_by_an_rm_r() {
     let (operations, activity) = operations_with_activity();
@@ -350,8 +350,8 @@ fn a_directory_with_a_notebook_in_it_is_removed_by_an_rm_r() {
     assert_eq!(list_told(&activity), Vec::<String>::new());
 
     fixture.show_cloud_directory("more");
-    let too_long = fixture.list_cloud_notebook(&format!("more/{}", "n".repeat(244)));
-    assert_eq!(too_long.placement, k1drive_tree::Placement::Skipped(k1drive_tree::SkipReason::NameTooLong));
+    let reserved = fixture.list_cloud_notebook("more/.k1drive-notes");
+    assert_eq!(reserved.placement, k1drive_tree::Placement::Skipped(k1drive_tree::SkipReason::ReservedName));
     assert_eq!(operations.remove("more", ItemKind::Directory), Err(Errno::ENOTEMPTY));
     assert_eq!(list_told(&activity), [fixture.folder().join("more").display().to_string()]);
     assert!(fixture.find_item_at("more").is_some_and(|row| row.local.is_some() && row.unsent_since.is_none()), "nothing goes to OneDrive");

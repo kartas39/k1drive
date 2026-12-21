@@ -153,6 +153,7 @@ fn a_shortcut_to_a_folder_the_outer_one_shows_takes_its_directory() {
     let row = shared.row(directory);
     assert_eq!((row.cloud_item.clone(), cloud_place(&row), row.cloud_file_system), (Some(reference("S2")), Some(&place(ROOT, "inner")), CloudFileSystemId::OWN));
     assert_eq!(row.local.unwrap().place, Some(place(shared.shortcut, "b")), "the directory here is the same one, which the plan moves");
+    assert_eq!((row.cloud_own_name.as_deref(), row.duplicate_number), (Some("inner"), None), "the shortcut's own name, and no number");
     let found = find_shared_folder(&mut shared.store, "B").unwrap();
     assert_eq!((found.shown_at, found.inside), (directory, Some(shared.id)));
     let in_it = shared.row(file);
@@ -161,6 +162,7 @@ fn a_shortcut_to_a_folder_the_outer_one_shows_takes_its_directory() {
     let folder_row = shared.find("B").unwrap();
     assert!(folder_row.is_shown_at_shortcut() && folder_row.local.is_none());
     assert_eq!((cloud_place(&folder_row), folder_row.cloud_file_system), (Some(&place(shared.shortcut, "b")), shared.id));
+    assert_eq!(folder_row.cloud_own_name.as_deref(), Some("b"));
     assert_rules_hold(&mut shared.store);
 }
 

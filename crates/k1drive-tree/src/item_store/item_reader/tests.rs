@@ -336,7 +336,7 @@ fn what_is_inside_a_file_is_neither_listed_nor_counted_as_not_shown() {
     assert_eq!(
         reader.list_items_not_shown(None, 10).unwrap(),
         [
-            ItemNotShown { item: no_page, cloud_path: PathBuf::from("No page.onenote.html"), reason: SkipReason::Unsupported },
+            ItemNotShown { item: no_page, cloud_path: PathBuf::from("No page"), reason: SkipReason::Unsupported },
             ItemNotShown { item: long, cloud_path: PathBuf::from("a/long"), reason: SkipReason::Unsupported },
             ItemNotShown { item: longer, cloud_path: PathBuf::from("a/longer"), reason: SkipReason::Unsupported },
             ItemNotShown { item: vault, cloud_path: PathBuf::from("vault"), reason: SkipReason::Unsupported },
@@ -361,7 +361,7 @@ fn below_a_directory_what_is_inside_a_file_is_never_shown_as_the_file_is() {
     let a = show_listed_directory(&mut store, "A", "R", "a");
     write_listing_of_changes(&mut store, &[not_placed(listed_notebook("NB", "A", "Notes"))]);
     write_listing_of_changes(&mut store, &inside_of("NB"));
-    assert_eq!(never_shown_below(&mut store, a), ItemsNeverShown::CannotBeShown, "a notebook with no page, or of a name too long with its extension");
+    assert_eq!(never_shown_below(&mut store, a), ItemsNeverShown::CannotBeShown, "a notebook with no page");
 }
 
 #[test]

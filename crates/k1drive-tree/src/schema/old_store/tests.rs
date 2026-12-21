@@ -101,11 +101,24 @@ fn name_as_before_34(conn: &Connection) {
     conn.execute_batch(&batch).unwrap();
 }
 
-/// Gives the store behind `conn`, made at this build's version, the shape of version 35: what is
+/// Gives the store behind `conn`, made at this build's version, the shape of version 36: no own
+/// name of a row and of a move on record, and the index of web links in place of the one of the
+/// rows shown under another name than their own.
+fn shape_as_before_37(conn: &Connection) {
+    conn.execute_batch(
+        "DROP INDEX items_not_under_own_name; ALTER TABLE items DROP COLUMN cloud_own_name; ALTER TABLE request_records DROP COLUMN own_name_after;
+         CREATE INDEX items_web_links ON items(cloud_parent_id) WHERE cloud_web_link_extension IS NOT NULL;",
+    )
+    .unwrap();
+}
+
+/// Gives the store behind `conn`, made at this build's version, the shape of version 35 (after
+/// that of 36, [`shape_as_before_37`]): what is
 /// known of the account's own cloud file system in `meta`, no table of them and no column that says
 /// a row's, no confirmation of a removal, the pins by the item id alone, no index of web links, and
 /// the triggers of a row's parents by which the cloud had items only below a directory.
 fn shape_as_before_36(conn: &Connection) {
+    shape_as_before_37(conn);
     conn.execute_batch(
         "INSERT INTO meta (key, value) SELECT 'drive_id', drive_id FROM cloud_file_systems WHERE drive_id IS NOT NULL
              UNION ALL SELECT 'root_item_id', folder_id FROM cloud_file_systems WHERE folder_id IS NOT NULL
@@ -134,7 +147,7 @@ fn shape_as_before_36(conn: &Connection) {
 }
 
 /// Every row of every table but `items`, `meta`, `pins` and the cloud file systems', as SQLite holds its values,
-/// whatever the columns are named; but the null a column version 36 added has in every row.
+/// whatever the columns are named; but the columns versions 36 and 37 added at the end of a table.
 fn rows_of_tables(conn: &Connection) -> Vec<(String, Vec<String>)> {
     let tables: Vec<String> = conn
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('items', 'meta', 'pins', 'cloud_file_systems', 'sqlite_sequence') ORDER BY name")
@@ -147,7 +160,7 @@ fn rows_of_tables(conn: &Connection) -> Vec<(String, Vec<String>)> {
         .into_iter()
         .map(|table| {
             let mut statement = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
-            let width = statement.column_names().filter(|column| *column != "is_removal_confirmed").count();
+            let width = statement.column_names().filter(|column| !["is_removal_confirmed", "own_name_after"].contains(column)).count();
             let mut rows: Vec<String> = statement
                 .query_map([], |row| (0..width).map(|at| row.get::<_, rusqlite::types::Value>(at)).collect::<Result<Vec<_>, _>>().map(|values| format!("{values:?}")))
                 .unwrap()
@@ -184,15 +197,17 @@ fn a_column_of_a_store_before_34_is_named_as_the_clouds_and_any_other_keeps_its_
 
 #[test]
 fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
-    // Each is this build's without what version 36 added ([`shape_as_before_36`]), but for 35
-    // without the columns of version 35 too, and but for 34 and 35 under the names before version
-    // 34. Version 31: without the columns of what a directory counts below it and without the
-    // triggers that keep them. Version 33: with all of them.
+    // Each is this build's without what version 37 added ([`shape_as_before_37`]), but for 36
+    // without what version 36 added ([`shape_as_before_36`]), but for 35 and 36 without the columns
+    // of version 35 too, and but for 34 to 36 under the names before version 34. Version 31:
+    // without the columns of what a directory counts below it and without the triggers that keep
+    // them. Version 33: with all of them.
     let older_shapes = [
         ("31", "ALTER TABLE items DROP COLUMN files_below; ALTER TABLE items DROP COLUMN online_only_below; ALTER TABLE items DROP COLUMN unsent_below;"),
         ("33", ""),
         ("34", ""),
         ("35", ""),
+        ("36", ""),
     ];
     for (version, shape) in older_shapes {
         assert_eq!(decide_old_store(&StoredVersion::Version(version.to_owned())), OldStoreDecision::Migrate, "version {version}");
@@ -212,13 +227,17 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
         assert_eq!(store.step_memory().remember_mismatched_item(file, &left).unwrap(), crate::step_memory::MismatchedItemStanding::LeftToRemove);
         drop(store);
         let conn = Connection::open(&path).unwrap();
-        let is_before_34 = !matches!(version, "34" | "35");
-        shape_as_before_36(&conn);
+        let is_before_34 = !matches!(version, "34" | "35" | "36");
+        if version == "36" {
+            shape_as_before_37(&conn);
+        } else {
+            shape_as_before_36(&conn);
+        }
         if is_before_34 {
             conn.execute_batch("DROP TRIGGER items_counts_below_insert; DROP TRIGGER items_counts_below_update; DROP TRIGGER items_counts_below_delete;").unwrap();
         }
         conn.execute_batch(shape).unwrap();
-        for (table, column) in COLUMNS_OF_35.iter().filter(|_| version != "35") {
+        for (table, column) in COLUMNS_OF_35.iter().filter(|_| !matches!(version, "35" | "36")) {
             let name = column.split_whitespace().next().unwrap();
             conn.execute_batch(&format!("ALTER TABLE {table} DROP COLUMN {name};")).unwrap();
         }
@@ -234,7 +253,8 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
         assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
         assert_eq!([directory, file, made].map(|item| store.item_store().find_item(item).unwrap()), rows, "the rows are as they were");
         assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), Some("link".into()), "the cursor is kept");
-        assert!(store.item_store().reader().is_full_listing_requested(CloudFileSystemId::OWN).unwrap(), "version {version}: the drive is listed anew, its shortcuts with their targets and its notebooks as files");
+        let is_listed_anew = version != "36";
+        assert_eq!(store.item_store().reader().is_full_listing_requested(CloudFileSystemId::OWN).unwrap(), is_listed_anew, "version {version}: the drive is listed anew before 36, its shortcuts with their targets and its notebooks as files");
         assert_eq!(store.pins().unwrap(), [crate::item_store::tests::listed_drive::reference("F")], "the pins are kept, each with the drive of its binding");
         assert_eq!(rows_of_tables(&store.conn), held, "version {version}: the activity, the conflicts and the step memory are as they were");
         let counts = store.item_store().reader().find_counts_below(directory).unwrap();
@@ -413,6 +433,105 @@ fn a_store_before_36_that_holds_a_notebook_as_a_directory_has_it_as_a_file_after
         crate::item_store::tests::shown_items::show(&mut store, "NB");
         crate::item_store::tests::shown_items::assert_rules_hold(&mut store);
     }
+}
+
+/// A store of 36 is given the name the cloud has each item under, shows a long one shortened and
+/// what it skipped as too long, and asks for no full listing. An ordinary row keeps its name as its
+/// own; a web link and a numbered row are given theirs without the extension and the number. A
+/// file of a Cyrillic name of 130 letters, which SQLite's `length` counts as 130 and is 264
+/// bytes, a long directory with a file in it, and a long folder shown at its own shortcut are shown
+/// shortened; a long name with the reserved prefix is reserved. A move on record is given the own
+/// name it leaves its item under. Then the long file is shown as an item that came.
+#[test]
+fn a_store_of_36_is_given_own_names_and_shows_a_long_name_shortened_with_no_full_listing() {
+    use crate::item_store::tests::listed_drive::{listed_directory, listed_file, listed_notebook, reference, write_listing_of_changes};
+    use crate::model::{Placement, SkipReason};
+    use crate::step_memory::{RecordedRequest, RequestRecord};
+
+    let long_file = format!("{}.txt", "ж".repeat(130));
+    let long_directory = "d".repeat(300);
+    let reserved = format!(".k1drive-{}", "x".repeat(300));
+    let long_folder = "s".repeat(300);
+    let dir = tempfile::tempdir().unwrap();
+    let path = store_path(&dir);
+    let mut store = store_in_file_with_listed_root(&path);
+    let file = show_listed_file(&mut store, "F", "R", "f", "h1");
+    write_listing_of_changes(
+        &mut store,
+        &[
+            listed_notebook("NB", "R", "Notes"),
+            listed_file("N", "R", "Report (2).pdf", (3, "h2"), "e-N"),
+            listed_file("L", "R", "long-file", (3, "h3"), "e-L"),
+            listed_directory("LD", "R", "long-directory", "e-LD"),
+            listed_file("LF", "LD", "inside", (3, "h4"), "e-LF"),
+            listed_file("X", "R", "reserved", (3, "h5"), "e-X"),
+            listed_directory("S", "R", "long-folder", "e-S"),
+        ],
+    );
+    let move_of = |item: LocalItemId, item_id: &str, name: &str| RequestRecord {
+        item,
+        cloud_item: Some(reference(item_id)),
+        request: RecordedRequest::SendMove { parent: reference("R"), name: name.into(), own_name_after: "set by the step".to_owned() },
+        sent_at: 1,
+    };
+    let (notebook, numbered) = (bound(&mut store, "NB").local_item_id, bound(&mut store, "N").local_item_id);
+    for record in [move_of(file, "F", "g"), move_of(numbered, "N", "Report (2).pdf"), move_of(notebook, "NB", "Plans.onenote.html")] {
+        store.step_memory().remember_request_record(&record).unwrap();
+    }
+    drop(store);
+    let conn = Connection::open(&path).unwrap();
+    shape_as_before_37(&conn);
+    conn.execute("UPDATE items SET duplicate_number = 2 WHERE cloud_item_id = 'N'", []).unwrap();
+    for (item_id, name, placement) in [("L", &long_file, "skipped:name-too-long"), ("LD", &long_directory, "skipped:name-too-long"), ("X", &reserved, "skipped:name-too-long"), ("S", &long_folder, "skipped:shown-at-shortcut")] {
+        conn.execute("UPDATE items SET cloud_name = ?2, cloud_folded_name = ?2, placement = ?3 WHERE cloud_item_id = ?1", [item_id, name, placement]).unwrap();
+    }
+    drop(conn);
+    set_stored_version(&path, "36");
+
+    let (mut store, origin) = TreeStore::open_with_origin(&path).unwrap();
+    assert_eq!(origin, StoreOrigin::Kept);
+    assert!(!store.item_store().reader().is_full_listing_requested(CloudFileSystemId::OWN).unwrap(), "no full listing is asked for");
+    let said = |store: &mut TreeStore, item_id: &str| {
+        let row = bound(store, item_id);
+        let shown = row.cloud.as_ref().and_then(|cloud| cloud.place.as_ref()).map(|place| place.name.clone().into_string().unwrap());
+        (shown, row.cloud_own_name.clone(), row.placement)
+    };
+    let as_shown = |own: &str| crate::make_shown_name(own, None, None).into_string().unwrap();
+    let cases = [
+        ("F", "f".to_owned(), "f".to_owned(), Placement::Placed),
+        ("NB", "Notes.onenote.html".to_owned(), "Notes".to_owned(), Placement::Placed),
+        ("N", "Report (2).pdf".to_owned(), "Report.pdf".to_owned(), Placement::Placed),
+        ("L", as_shown(&long_file), long_file.clone(), Placement::Placed),
+        ("LD", as_shown(&long_directory), long_directory.clone(), Placement::Placed),
+        ("LF", "inside".to_owned(), "inside".to_owned(), Placement::Placed),
+        ("X", as_shown(&reserved), reserved.clone(), Placement::Skipped(SkipReason::ReservedName)),
+        ("S", as_shown(&long_folder), long_folder.clone(), Placement::Skipped(SkipReason::ShownAtShortcut)),
+    ];
+    for (item_id, shown, own, placement) in cases {
+        assert_eq!(said(&mut store, item_id), (Some(shown.clone()), Some(own), placement), "{item_id}");
+        let folded = crate::FoldedName::of(std::ffi::OsStr::new(&shown), crate::folded_name::ONEDRIVES);
+        let directory = bound(&mut store, item_id).cloud.unwrap().place.unwrap().parent_local_item_id;
+        let holders = store.item_store().list_children_in_cloud_with_folded_name(directory, &folded).unwrap();
+        assert_eq!(holders.iter().map(|holder| holder.cloud_item.clone()).collect::<Vec<_>>(), [Some(reference(item_id))], "{item_id}: found by its folded name");
+    }
+    assert!(as_shown(&long_file).len() <= crate::shown_name::SHORTENED_MAX);
+    assert_eq!(bound(&mut store, "N").duplicate_number, Some(2));
+    let records = store.read_items(|items| items.list_request_records(10)).unwrap();
+    let own_names_after: Vec<(LocalItemId, String)> = records
+        .into_iter()
+        .map(|record| match record.request {
+            RecordedRequest::SendMove { own_name_after, .. } => (record.item, own_name_after),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(own_names_after, [(file, "g".to_owned()), (notebook, "Plans".to_owned()), (numbered, "Report.pdf".to_owned())]);
+
+    let long = bound(&mut store, "L").local_item_id;
+    let changed = store.read_items(|items| items.list_changed_in_cloud(None, 100)).unwrap();
+    assert!(changed.iter().any(|row| row.local_item_id == long), "the plan finds the long file as an item that came");
+    crate::item_store::tests::shown_items::show(&mut store, "L");
+    assert_eq!(bound(&mut store, "L").local.unwrap().place.unwrap().name, std::ffi::OsString::from(as_shown(&long_file)));
+    crate::item_store::tests::shown_items::assert_rules_hold(&mut store);
 }
 
 #[test]

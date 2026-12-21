@@ -5,7 +5,7 @@ use crate::item_store::item_row::write_item;
 use crate::item_store::tests::{is_refused, is_refused_by_schema, item, make_directory, make_file, place, reference, synced};
 use crate::item_store::tests::listed_drive::{listed_directory, listed_gone, listed_notebook, listed_root, listed_state, with_reserved_name};
 use crate::item_store::tests::shown_items::show;
-use crate::model::{ChangeCursor, ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemState, ContentPresence, ContentVersion, FolderVisibility, Item, ItemKind, ItemVersion, LocalItemId, LocalVersionChange, Placement, SkipReason};
+use crate::model::{PlaceByOwnName, ChangeCursor, ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemState, ContentPresence, ContentVersion, FolderVisibility, Item, ItemKind, ItemVersion, LocalItemId, LocalVersionChange, Placement, SkipReason};
 use crate::{ConfirmedCloudVersion, CloudFileSystemId, TreeStore};
 
 const ROOT: LocalItemId = LocalItemId::ROOT;
@@ -37,6 +37,13 @@ fn content(version: &str) -> ContentVersion {
 
 fn version(parent: LocalItemId, name: &str, content_version: Option<&str>) -> Option<ItemVersion> {
     Some(ItemVersion { place: Some(place(parent, name)), content: content_version.map(content) })
+}
+
+/// A confirmation that the cloud has `version` of an item under `item_tag`, under the name of its
+/// place as its own: no web link.
+fn present_as(version: ItemVersion, item_tag: &str) -> ConfirmedCloudVersion {
+    let place = version.place.map(|place| PlaceByOwnName { parent_local_item_id: place.parent_local_item_id, own_name: place.name.into_string().unwrap() });
+    ConfirmedCloudVersion::Present { place, content: version.content, item_tag: item_tag.into(), web_link_extension: None }
 }
 
 /// What follows a page of a listing that goes on.
@@ -158,7 +165,7 @@ fn cloud_side(store: &mut TreeStore) -> BTreeMap<String, String> {
 /// writes that the two sides agree on it. The count the row was stamped with.
 fn confirm(store: &mut TreeStore, item_id: LocalItemId, cloud: Option<ItemVersion>, item_tag: Option<&str>) -> u64 {
     let confirmed = match (cloud, item_tag) {
-        (Some(version), Some(item_tag)) => ConfirmedCloudVersion::Present { web_link_extension: None, version, item_tag: item_tag.into() },
+        (Some(version), Some(item_tag)) => present_as(version, item_tag),
         (None, None) => ConfirmedCloudVersion::Removed,
         said => panic!("a confirmation is a version with its item tag, or a removal: {said:?}"),
     };
@@ -173,7 +180,8 @@ fn confirm(store: &mut TreeStore, item_id: LocalItemId, cloud: Option<ItemVersio
 /// What one row says of the cloud side cannot contradict itself, whoever writes it: a
 /// place is a parent and a name; a file the cloud has, has a content there, and nothing else
 /// has one; a content the cloud gave is told by no change count; no row is its own parent;
-/// the root has no place; and there is no cloud version and no item tag without a binding.
+/// the root has no place; there is no cloud version and no item tag without a binding; and no
+/// own name where the cloud has no name.
 #[test]
 fn the_schema_refuses_an_cloud_version_that_contradicts_its_row() {
     let store = TreeStore::in_memory().unwrap();
@@ -195,6 +203,7 @@ fn the_schema_refuses_an_cloud_version_that_contradicts_its_row() {
         ("a content of OneDrive told by a change count", "UPDATE items SET cloud_change_count = 1 WHERE local_item_id = 6"),
         ("a place with no binding", "UPDATE items SET cloud_parent_id = 1, cloud_name = 'made-here', cloud_folded_name = 'made-here' WHERE local_item_id = 7"),
         ("an item tag with no binding", "UPDATE items SET cloud_item_tag = 'e' WHERE local_item_id = 7"),
+        ("an own name where the cloud has no name", "UPDATE items SET cloud_own_name = 'gone' WHERE local_item_id = 8"),
         ("a binding gone from a row with an OneDrive version", "UPDATE items SET cloud_drive_id = NULL, cloud_item_id = NULL WHERE local_item_id = 5"),
         ("the root with a place", "UPDATE items SET cloud_parent_id = 5, cloud_name = 'root', cloud_folded_name = 'root' WHERE local_item_id = 1"),
         ("no placement", "UPDATE items SET placement = NULL WHERE local_item_id = 5"),
@@ -262,8 +271,8 @@ fn the_roots_item_is_row_1() {
 #[test]
 fn an_item_the_client_did_not_know_gets_a_row_with_what_the_listing_says() {
     let mut store = listed_store();
-    let CloudChange::Present(long) = file("L", "R", "long", "1") else { unreachable!() };
-    write(&mut store, &[directory("D", "R", "Docs"), file("A", "D", "a.txt", "1"), CloudChange::Present(CloudItemState { placement: Placement::Skipped(SkipReason::NameTooLong), ..long })]);
+    let CloudChange::Present(vault) = file("L", "R", "vault", "1") else { unreachable!() };
+    write(&mut store, &[directory("D", "R", "Docs"), file("A", "D", "a.txt", "1"), CloudChange::Present(CloudItemState { placement: Placement::Skipped(SkipReason::PersonalVault), ..vault })]);
     let docs = listed(&mut store, "D");
     assert_eq!(
         docs,
@@ -286,15 +295,16 @@ fn an_item_the_client_did_not_know_gets_a_row_with_what_the_listing_says() {
             is_executable: false,
             duplicate_number: None,
             cloud_web_link_extension: None,
+            cloud_own_name: Some("Docs".to_owned()),
             cloud_file_system: crate::CloudFileSystemId::OWN,
         }
     );
     let a = listed(&mut store, "A");
     assert_eq!(
         a,
-        Item { local_item_id: a.local_item_id, cloud_item: Some(reference("A")), kind: ItemKind::File, cloud: version(docs.local_item_id, "a.txt", Some("1")), cloud_item_tag: Some("e-A-1".into()), cloud_mime: Some("text/plain".into()), ..docs.clone() }
+        Item { local_item_id: a.local_item_id, cloud_item: Some(reference("A")), kind: ItemKind::File, cloud: version(docs.local_item_id, "a.txt", Some("1")), cloud_item_tag: Some("e-A-1".into()), cloud_mime: Some("text/plain".into()), cloud_own_name: Some("a.txt".to_owned()), ..docs.clone() }
     );
-    assert_eq!(listed(&mut store, "L").placement, Placement::Skipped(SkipReason::NameTooLong));
+    assert_eq!(listed(&mut store, "L").placement, Placement::Skipped(SkipReason::PersonalVault));
 }
 
 /// A name the folder keeps for itself, as the daemon's placement says it, is written as placed
@@ -397,7 +407,7 @@ fn a_parent_named_before_it_arrives_gets_its_row_at_its_first_mention() {
     assert_eq!(store.item_store().find_folder_visibility(a.local_item_id).unwrap(), FolderVisibility::NotKnownYet, "its directory was never listed");
 
     write(&mut store, &[directory("D", "R", "Docs")]);
-    assert_eq!(listed(&mut store, "D"), Item { cloud: version(ROOT, "Docs", None), cloud_item_tag: Some("e-D".into()), ..docs });
+    assert_eq!(listed(&mut store, "D"), Item { cloud: version(ROOT, "Docs", None), cloud_item_tag: Some("e-D".into()), cloud_own_name: Some("Docs".to_owned()), ..docs });
     assert_eq!(store.item_store().find_folder_visibility(a.local_item_id).unwrap(), FolderVisibility::CanBeShown);
 
     write(&mut store, &[file("C", "N", "c", "1"), directory("N", "M", "N"), directory("M", "R", "M")]);
@@ -489,7 +499,7 @@ fn a_listing_writes_nothing_of_a_row_but_what_cloud_has() {
     assert!(before.content_before_write.is_some() && before.content_presence == ContentPresence::OnDisk && before.synced_content.is_some());
 
     write(&mut store, &[file("A", "R", "renamed", "22")]);
-    assert_eq!(item(&mut store, report), Item { cloud: version(ROOT, "renamed", Some("22")), cloud_item_tag: Some("e-A-22".into()), cloud_mime: Some("text/plain".into()), ..before.clone() });
+    assert_eq!(item(&mut store, report), Item { cloud: version(ROOT, "renamed", Some("22")), cloud_item_tag: Some("e-A-22".into()), cloud_mime: Some("text/plain".into()), cloud_own_name: Some("renamed".to_owned()), ..before.clone() });
 
     write(&mut store, &[gone("A")]);
     assert_eq!(item(&mut store, report), before, "gone from OneDrive, and the row stays for the plan");
@@ -542,7 +552,7 @@ fn an_item_listed_gone_has_no_cloud_version_and_a_row_left_with_its_binding_alon
     assert!(bound(&mut store, "U").is_some());
 
     write(&mut store, &[gone("D"), gone("A"), gone("K"), gone("X"), gone("never-known")]);
-    assert_eq!(item(&mut store, kept), Item { cloud: None, cloud_item_tag: None, cloud_mime: None, ..before });
+    assert_eq!(item(&mut store, kept), Item { cloud: None, cloud_item_tag: None, cloud_mime: None, cloud_own_name: None, ..before });
     for id in ["D", "A", "X", "U", "never-known"] {
         assert_eq!(bound(&mut store, id), None, "{id}");
     }
@@ -802,7 +812,7 @@ fn a_directory_moved_with_ten_thousand_items_below_it_is_one_row_written() {
 }
 
 fn present(parent: LocalItemId, name: &str, content_version: Option<&str>, item_tag: &str) -> ConfirmedCloudVersion {
-    ConfirmedCloudVersion::Present { web_link_extension: None, version: version(parent, name, content_version).unwrap(), item_tag: item_tag.into() }
+    present_as(version(parent, name, content_version).unwrap(), item_tag)
 }
 
 /// The guard against an outdated listing: a page fetched before a confirmation and written
@@ -1328,7 +1338,7 @@ fn whether_the_folder_can_show_an_item_is_one_of_four_cases() {
             directory("D", "R", "D"),
             directory("E", "D", "E"),
             file("A", "E", "a", "1"),
-            skipped(file("L", "D", "long", "1"), SkipReason::NameTooLong),
+            skipped(file("L", "D", ".k1drive-l", "1"), SkipReason::ReservedName),
             skipped(directory("V", "R", "Vault"), SkipReason::PersonalVault),
             directory("W", "V", "W"),
             file("B", "W", "b", "1"),
@@ -1483,8 +1493,8 @@ fn the_0_of_a_row_with_no_valid_size_is_never_taken_for_the_size_of_a_shown_file
     };
     let CloudChange::Present(state) = file("A", "R", "a.txt", "one") else { panic!("a file") };
     let sizeless = |placement: Placement| CloudChange::Present(CloudItemState { placement, content: state.content.clone().map(|content| CloudContent { size: None, ..content }), ..state.clone() });
-    let (too_long, no_valid_size) = (Placement::Skipped(SkipReason::NameTooLong), Placement::Skipped(SkipReason::NoValidSize));
-    assert_eq!(list(sizeless(too_long)), (too_long, Some(0)));
+    let (reserved, no_valid_size) = (Placement::Skipped(SkipReason::ReservedName), Placement::Skipped(SkipReason::NoValidSize));
+    assert_eq!(list(sizeless(reserved)), (reserved, Some(0)));
     assert_eq!(list(sizeless(Placement::Placed)), (no_valid_size, Some(0)), "renamed in the cloud, its content as it was");
     assert_eq!(list(sizeless(Placement::Placed)), (no_valid_size, Some(0)), "named again");
     assert_eq!(list(file("A", "R", "a.txt", "one")), (Placement::Placed, Some(3)));

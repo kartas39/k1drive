@@ -92,12 +92,13 @@ fn move_children_of_binding(conn: &Connection, from: LocalItemId, to: LocalItemI
 }
 
 /// What is the cloud's of `from` is `to`'s: the binding, the cloud version, its item tag, the
-/// MIME type of its content, its duplicate number and web link extension, the file system it is
+/// MIME type of its content, its own name, duplicate number and web link extension, the file system it is
 /// of, the placement and the stamp. `from` keeps none of it but the file system, which the caller
 /// says again where its row stays.
 fn move_cloud_side(from: &mut Item, to: &mut Item) {
     to.cloud_item = from.cloud_item.take();
     to.cloud = from.cloud.take();
+    to.cloud_own_name = from.cloud_own_name.take();
     to.cloud_item_tag = from.cloud_item_tag.take();
     to.cloud_mime = from.cloud_mime.take();
     to.duplicate_number = from.duplicate_number.take();

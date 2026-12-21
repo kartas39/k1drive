@@ -71,7 +71,7 @@
 
 use crate::model::{ContentHash, ItemTag};
 use std::collections::BTreeSet;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 
 use rusqlite::{Connection, Transaction};
 
@@ -86,7 +86,7 @@ use crate::step_memory::{
     carry_content, find_mismatched_item, forget_confirmed_request, forget_ended_upload_session, forget_temporary_name_unless_at, forget_temporary_names_of_items_cloud_lacks, ConfirmedRequest, UploadSessionAddress,
 };
 use super::{check_can_hold, check_directory, check_empty, find_item_at, refuse, ItemStore};
-use crate::model::{ContentPresence, ContentVersion, Item, ItemKind, ItemPlace, ItemVersion, LocalItemId, CloudItemReference};
+use crate::model::{ContentPresence, ContentVersion, Item, ItemKind, ItemPlace, ItemVersion, LocalItemId, CloudItemReference, PlaceByOwnName};
 use crate::sync_plan::{compare_local_content, decide_directory_removal, leave_out_inside_of_files, BelowRemovedDirectoryFacts, ContentChange, DirectoryRemovalOutcome, ItemBelowRemovedDirectory, ItemVersions};
 use crate::{ConfirmedCloudVersion, FoldedName, TreeError};
 
@@ -106,10 +106,10 @@ pub struct ConfirmedItem {
     pub item: CloudItemReference,
     /// The directory the cloud has the item in.
     pub parent: CloudItemReference,
-    /// The name the cloud stored, which may be another than was sent, with the web link
-    /// extension the folder shows it with ([`name_in_store_of`](crate::name_in_store_of)).
-    pub name: OsString,
-    /// The web link extension `name` ends with, of a web link.
+    /// The name the cloud stored, which may be another than was sent: its own
+    /// ([`Item::cloud_own_name`](crate::Item::cloud_own_name)).
+    pub name: String,
+    /// The web link extension the folder shows `name` with, of a web link.
     pub web_link_extension: Option<String>,
     /// A file's content, told as the cloud tells one ([`ContentVersion::Hashed`]); `None` for
     /// a directory.
@@ -476,8 +476,9 @@ fn read_row(conn: &Connection, item: LocalItemId) -> Result<Item, TreeError> {
 /// nothing written, when no row has the binding of the directory the cloud has it in.
 fn confirm_item(tx: &Transaction<'_>, item: LocalItemId, confirmed: &ConfirmedItem) -> Result<bool, TreeError> {
     let Some(directory) = find_bound_directory(tx, &confirmed.parent)? else { return Ok(false) };
-    let version = ItemVersion { place: Some(ItemPlace { parent_local_item_id: directory, name: confirmed.name.clone() }), content: confirmed.content.clone() };
-    confirm_cloud_version(tx, item, &ConfirmedCloudVersion::Present { version, item_tag: confirmed.item_tag.clone(), web_link_extension: confirmed.web_link_extension.clone() })?;
+    let place = PlaceByOwnName { parent_local_item_id: directory, own_name: confirmed.name.clone() };
+    let present = ConfirmedCloudVersion::Present { place: Some(place), content: confirmed.content.clone(), item_tag: confirmed.item_tag.clone(), web_link_extension: confirmed.web_link_extension.clone() };
+    confirm_cloud_version(tx, item, &present)?;
     Ok(true)
 }
 
