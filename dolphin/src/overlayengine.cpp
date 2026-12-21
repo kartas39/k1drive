@@ -48,6 +48,8 @@ OverlayEngine::~OverlayEngine()
 
 QStringList OverlayEngine::overlays(const QUrl &url)
 {
+    // The attributes are read by path, so an address that is not file:// --
+    // as search results and Recent Files give -- shows no emblem.
     if (!url.isLocalFile()) {
         return {};
     }

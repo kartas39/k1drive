@@ -1,6 +1,6 @@
 //! What the space below a directory of the folder is made of, level by level
 //! ([`SpaceBreakdown`]): what the window's Space page shows of a folder, read from the rows,
-//! never by a walk of the folder ("The Space page").
+//! never by a walk of the folder.
 //!
 //! **State owned:** none; the decision of what is too small to be shown (`SmallestEntry`) and
 //! the readers. What is below each directory comes from its sums (`directory_usages`),

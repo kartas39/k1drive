@@ -123,8 +123,8 @@ public:
         // The calls are the menu's own: with the menu discarded they are
         // not made, and before the answer there are no paths to make them with.
         connect(menu->alwaysKeep, &QAction::triggered, menu, [this, menu](bool checked) {
-            // Windows-like (D-A): unchecking it only unpins -- it never
-            // frees space on its own, "Free up space" does that.
+            // As on Windows, unchecking it only unpins -- it never frees
+            // space on its own, "Free up space" does that.
             m_client->start(checked ? k1drive::Operation::AlwaysKeep : k1drive::Operation::Unpin, menu->paths, menu->service);
         });
 

@@ -205,9 +205,11 @@
          the last level holds what is below it. What is smaller is one
          entry of its directory, smaller-items, with no name and items its
          count. A file and a directory with nothing below it have no
-         entries. Refused OutsideRoot for a path in no account's folder,
-         NotManaged for a name the folder does not show, NoRoot and NotUp
-         as the other calls. -->
+         entries. A name that is not UTF-8 is sent with U+FFFD for what is
+         not, so a call made with that text finds no such item, or another
+         one of that name. Refused OutsideRoot for a path in no account's
+         folder, NotManaged for a name the folder does not show, NoRoot and
+         NotUp as the other calls. -->
     <method name="SpaceBreakdown">
       <arg name="path" type="s" direction="in"/>
       <arg name="levels" type="u" direction="in"/>

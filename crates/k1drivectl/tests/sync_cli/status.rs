@@ -67,11 +67,9 @@ async fn binary_status_says_when_the_check_at_start_of_a_read_only_folder_finish
     assert!(line.starts_with("Local scan:             last finished ") && line.contains(" ago (took "), "{line}");
 }
 
-/// `sync skipped` with no folder registered at all: there is nothing to be
-/// signed in about, and nothing OneDrive-related to say either — a plain
-/// statement of the actual reason, not the empty "Nothing is skipped."
-/// that would otherwise print (the silent-looking kind of success of `docs/design/desktop.md`
-/// §11.1, where an unrecognised state shows no emblem).
+/// `sync skipped` with no folder registered at all: there is nothing to be signed in about, and
+/// nothing OneDrive-related to say either — a plain statement of the actual reason, not the empty
+/// "Nothing is skipped." that would otherwise print.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn binary_skipped_with_no_folder_registered_says_so() {
     let f = harness().await;

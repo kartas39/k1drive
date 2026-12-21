@@ -1031,9 +1031,8 @@ private Q_SLOTS:
         QCOMPARE(m_fake->menuCalls(), (QList<QStringList>{all, all}));
     }
 
-    /// D-A: unchecking an already-checked "Always keep on this device"
-    /// calls Unpin, never FreeUp -- the files stay downloaded, as on
-    /// Windows.
+    /// Unchecking an already-checked "Always keep on this device" calls
+    /// Unpin, never FreeUp -- the files stay downloaded, as on Windows.
     void uncheckingAlwaysKeepCallsUnpinNotFreeUp()
     {
         Tree tree;

@@ -197,7 +197,7 @@ impl ItemReader<'_> {
     /// Whether an item the folder shows below `directory`, at any depth, has an exception
     /// of its own. Found from the exceptions up — there are few — and not from the
     /// directory down. For the pin of a directory a pin holds for: one with an exception
-    /// below it is held with a gap (`docs/design/desktop.md` §11.1).
+    /// below it is held with a gap.
     pub fn has_exception_below(&self, directory: LocalItemId) -> Result<bool, TreeError> {
         let sql = format!(
             "WITH RECURSIVE above(id, depth) AS (

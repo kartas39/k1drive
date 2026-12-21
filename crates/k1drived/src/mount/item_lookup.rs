@@ -212,13 +212,12 @@ pub(super) fn decide_state_attribute(sync_state: Option<FileSyncState>, is_downl
     }
 }
 
-/// What `user.k1drive.state` says of a directory the folder shows, by what is below it
-/// at any depth (`docs/design/desktop.md` §11.1): `None` for one with no binding, which
-/// the cloud has not yet; `hydrating` while a file below it is being downloaded
-/// (`is_downloading_below`); else `online-only` while files below it are not on disk; else
-/// `hydrated`: every file below it is on disk. An empty one, with no file of the cloud below
-/// it, keeps nothing on this device: `online-only`, but `hydrated` where a pin holds for it
-/// (`is_pinned`), which keeps on disk whatever comes. Pure.
+/// What `user.k1drive.state` says of a directory the folder shows, by what is below it at any
+/// depth: `None` for one with no binding, which the cloud has not yet; `hydrating` while a file
+/// below it is being downloaded (`is_downloading_below`); else `online-only` while files below it
+/// are not on disk; else `hydrated`: every file below it is on disk. An empty one, with no file of
+/// the cloud below it, keeps nothing on this device: `online-only`, but `hydrated` where a pin
+/// holds for it (`is_pinned`), which keeps on disk whatever comes. Pure.
 pub(super) fn decide_directory_state(is_bound: bool, is_pinned: bool, is_downloading_below: bool, below: CountsBelow) -> Option<State> {
     match below {
         _ if !is_bound => None,
@@ -627,11 +626,10 @@ pub(super) fn decide_sync_mark(item: &Item, is_ignored: bool, has_running_step: 
     }
 }
 
-/// The sync mark of a directory the folder shows, by its own (`own`, [`decide_sync_mark`])
-/// and by what is below it at any depth (`docs/design/desktop.md` §11.1): `Blocked` when
-/// it is blocked itself or an item below it is (`is_blocked_below`); else its own
-/// `Uploading` or `Pending`; else `Pending` while `unsent_items_below` items below it
-/// are unsent; else none. Pure.
+/// The sync mark of a directory the folder shows, by its own (`own`, [`decide_sync_mark`]) and by
+/// what is below it at any depth: `Blocked` when it is blocked itself or an item below it is
+/// (`is_blocked_below`); else its own `Uploading` or `Pending`; else `Pending` while
+/// `unsent_items_below` items below it are unsent; else none. Pure.
 pub(super) fn decide_directory_sync_mark(own: Option<SyncMark>, is_blocked_below: bool, unsent_items_below: u64) -> Option<SyncMark> {
     match (own, is_blocked_below, unsent_items_below) {
         (Some(SyncMark::Blocked), _, _) | (_, true, _) => Some(SyncMark::Blocked),

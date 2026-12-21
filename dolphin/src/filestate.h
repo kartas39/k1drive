@@ -35,8 +35,7 @@ inline constexpr char SharedAttribute[] = "user.k1drive.shared";
 
 /// What `user.k1drive.state` says. A folder's says what is below it, at any
 /// depth: `hydrating` while a file below it is being downloaded, else
-/// `online-only` while a file below it is not on disk, else `hydrated`
-/// (`docs/design/desktop.md` §11.1).
+/// `online-only` while a file below it is not on disk, else `hydrated`.
 enum class ItemState {
     /// A regular file or a directory with no `user.k1drive.state`: not in
     /// OneDrive (yet).
@@ -83,9 +82,9 @@ enum class Pin {
     Partial,
 };
 
-/// Following the design (`docs/design/desktop.md` §11.1): the shape says
-/// whether everything is on disk -- a check -- or not -- a cloud --, and the
-/// green fill whether a pin holds: whole, or with something below excepted.
+/// The shape says whether everything is on disk -- a check -- or not -- a
+/// cloud --, and the green fill whether a pin holds: whole, or with something
+/// below excepted.
 /// The syncing glyph for an item moving between states, for one pinned but
 /// not yet downloaded and for one waiting to be uploaded; an error sign for
 /// one whose upload is blocked. A folder shows the same by what is below it.

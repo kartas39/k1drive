@@ -1,6 +1,6 @@
 //! How many files, how many online-only files and how many unsent items each directory the
 //! folder shows has below it, at any depth: what a folder's emblem is answered from without a
-//! walk of what it holds (`docs/design/desktop.md` §11.1).
+//! walk of what it holds.
 //!
 //! **State owned:** three columns of `items`, `files_below`, `online_only_below` and
 //! `unsent_below`, on the row of every directory (0 on a file's), and the three triggers that

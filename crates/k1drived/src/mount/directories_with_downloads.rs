@@ -1,5 +1,5 @@
 //! Which directories of the folder have a file being downloaded below them, at any depth:
-//! what a folder's state attribute says `hydrating` by (`docs/design/desktop.md` §11.1).
+//! what a folder's state attribute says `hydrating` by.
 //!
 //! **State owned:** per directory, how many downloads run below it. Changed by the
 //! downloader alone, through the guard one download holds ([`DownloadGuard`]): its
