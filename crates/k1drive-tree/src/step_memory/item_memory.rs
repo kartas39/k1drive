@@ -194,6 +194,11 @@ impl MismatchedItem {
 /// item from the first request of the exchange until the cloud confirmed it at another
 /// place.
 ///
+/// It is asked for three things. A listing that names the item there writes it as placed,
+/// though the name is a reserved one (`is_at_temporary_name`). The plan does not move the
+/// folder to that name, and sends the item on to `toward`. And an item the folder does
+/// not show any more comes back at `toward`, not under that name (`ShowItemAtLocalPlace`).
+///
 /// *Voided by:* the commit of a request the cloud confirmed the item at another place by —
 /// a move ([`ItemMemory::forget_confirmed_request`]), the making of a new item
 /// (`forget_temporary_name_unless_at`) — or removed

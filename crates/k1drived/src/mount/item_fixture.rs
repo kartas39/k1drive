@@ -657,9 +657,11 @@ impl ItemFixture {
     }
 
     /// A listing of changes that begins now, says `changes` in one page and ends: what a
-    /// cycle of the delta listing writes. Every change must be written whole. It ends
-    /// with the change cursor the store had, which stays the store's.
+    /// cycle of the delta listing writes, each change placed as the cycle places it
+    /// (`place_in_folder`). Every change must be written whole. It ends with the change
+    /// cursor the store had, which stays the store's.
     pub fn write_listing(&self, changes: Vec<CloudChange>) {
+        let changes: Vec<CloudChange> = changes.into_iter().map(crate::listing::folder_placement::place_in_folder).collect();
         let listed = self.write_rows(move |store| {
             let cursor = store.change_cursor(CloudFileSystemId::OWN)?.unwrap_or_else(|| ChangeCursor::new("link-0"));
             let listing = store.item_store().begin_delta_listing(CloudFileSystemId::OWN)?;
@@ -718,7 +720,7 @@ impl ItemFixture {
     pub(crate) fn list_cloud_notebook(&self, path: &str) -> Item {
         let notebook = CloudItemState { web_link_extension: Some(".onenote.html".to_owned()), ..self.make_listed_state(path, CloudItemKind::File, Some(b"its page")) };
         let section = self.make_listed_state(&format!("{path}/Untitled Section.one"), CloudItemKind::File, Some(b"section"));
-        self.write_listing([notebook, section].map(|state| crate::listing::folder_placement::place_in_folder(CloudChange::Present(state))).to_vec());
+        self.write_listing(vec![CloudChange::Present(notebook), CloudChange::Present(section)]);
         self.find_listed(path)
     }
 

@@ -2,7 +2,8 @@
 //! ([`SyncPlanInput::temporary_names`]): the name a request of this folder gave it in the
 //! middle of an exchange of names. The folder is never brought to that name, the item is
 //! sent on to its place here, and the row a listing made of a new item under it is the
-//! item itself.
+//! item itself. An item the folder does not show comes back at the place it was on its way
+//! to, not under that name.
 
 use super::*;
 use crate::TemporaryName;
@@ -155,4 +156,83 @@ fn a_row_under_the_temporary_name_an_item_with_a_binding_remembers_is_shown() {
     given.temporary_names = [remembered(2, place(ROOT, "x"))].into();
     assert_eq!(answer(&given, 3), folder_step(FolderStep::ShowItem { item: versions(&given, 3) }));
     assert_eq!(answer(&given, 2), Answer::Nothing);
+}
+
+/// The file 2 of an exchange of `a.txt` and `b.txt` cut short, removed here since, and
+/// changed in the cloud, which has it under its temporary name: it was on its way to
+/// `b.txt`.
+fn removed_under_temporary_name() -> Item {
+    removed_here(with_content_in_cloud(moved_in_cloud(synced_file(2, ROOT, "a.txt"), ROOT, &swap_name(2)), hashed("theirs")))
+}
+
+fn show_at(given: &SyncPlanInput, number: i64, at: ItemPlace) -> Answer {
+    folder_step(FolderStep::ShowItemAtLocalPlace { item: versions(given, number), place: at })
+}
+
+/// It comes back at `b.txt`, not under the temporary name the mount hides: also while the
+/// other file still has that name in the cloud, which its own move then frees.
+#[test]
+fn a_file_removed_here_that_the_cloud_has_under_its_temporary_name_comes_back_where_it_was_going() {
+    let other = moved_here(synced_file(3, ROOT, "b.txt"), ROOT, "a.txt");
+    let mut given = input(vec![removed_under_temporary_name(), other]);
+    assert_eq!(answer(&given, 2), folder_step(FolderStep::ShowItem { item: versions(&given, 2) }), "not told: under the temporary name");
+    given.temporary_names = [remembered(2, place(ROOT, "b.txt"))].into();
+    assert_eq!(answer(&given, 2), show_at(&given, 2, place(ROOT, "b.txt")));
+    assert_eq!(answer(&given, 3), send_move(&given, 3, "a.txt"));
+}
+
+/// A directory removed here, of which nothing is agreed on any more (`ForgetSyncedVersion`):
+/// it comes back so too.
+#[test]
+fn a_directory_of_which_nothing_is_agreed_on_comes_back_from_under_its_temporary_name_where_it_was_going() {
+    let mut given = input(vec![listed(2, ItemKind::Directory, ROOT, &swap_name(2))]);
+    given.temporary_names = [remembered(2, place(ROOT, "d"))].into();
+    assert_eq!(answer(&given, 2), show_at(&given, 2, place(ROOT, "d")));
+}
+
+/// The folder shows something else at `b.txt`, or at a name that folds to it: the file comes
+/// back under a conflict copy's name, and what holds the name keeps it.
+#[test]
+fn an_item_that_comes_back_from_under_its_temporary_name_takes_a_conflict_copys_name_where_its_name_is_taken_here() {
+    for holder in ["b.txt", "B.TXT"] {
+        let mut given = input(vec![removed_under_temporary_name(), synced_file(3, ROOT, holder)]);
+        given.temporary_names = [remembered(2, place(ROOT, "b.txt"))].into();
+        assert_eq!(answer(&given, 2), show_at(&given, 2, place(ROOT, "b-pc.txt")), "{holder}");
+        assert_eq!(answer(&given, 3), Answer::Nothing, "{holder}");
+    }
+}
+
+/// Another step of the same plan brings an item to `b.txt` (`wait_for_items_brought_to_the_same_name`):
+/// the file waits for it, as all steps of one plan may run in any order. The next plan,
+/// with that item shown, shows the file under a conflict copy's name at once.
+#[test]
+fn an_item_that_comes_back_from_under_its_temporary_name_waits_for_another_brought_to_its_name() {
+    let mut given = input(vec![removed_under_temporary_name(), listed(3, ItemKind::File, ROOT, "b.txt")]);
+    given.temporary_names = [remembered(2, place(ROOT, "b.txt"))].into();
+    assert_eq!(answer(&given, 3), folder_step(FolderStep::ShowItem { item: versions(&given, 3) }));
+    assert_eq!(answer(&given, 2), Answer::Wait(WaitReason::AnotherItem(id(3))));
+    let mut given = input(vec![removed_under_temporary_name(), synced_file(3, ROOT, "b.txt")]);
+    given.temporary_names = [remembered(2, place(ROOT, "b.txt"))].into();
+    assert_eq!(answer(&given, 2), show_at(&given, 2, place(ROOT, "b-pc.txt")));
+}
+
+/// The name it was on its way to and every conflict copy's name of it are taken: the plan
+/// says so, as for any conflict copy.
+#[test]
+fn an_item_that_comes_back_from_under_its_temporary_name_with_every_name_taken_is_a_fault() {
+    let names = std::iter::once(std::ffi::OsString::from("b.txt")).chain(crate::sync_plan::conflict_copy_name::list_conflict_copy_names("b.txt".as_ref(), None, "pc"));
+    let holders = names.enumerate().map(|(index, name)| synced_file(index as i64 + 3, ROOT, &name.to_string_lossy()));
+    let mut given = input(std::iter::once(removed_under_temporary_name()).chain(holders).collect());
+    given.temporary_names = [remembered(2, place(ROOT, "b.txt"))].into();
+    assert_eq!(answer(&given, 2), Answer::OtherFault(PlanFault::NoFreeName(id(2))));
+}
+
+/// An item the folder does not show that the cloud has elsewhere than under its temporary
+/// name is shown at the cloud's place.
+#[test]
+fn an_item_not_shown_that_the_cloud_has_elsewhere_than_under_its_temporary_name_is_shown_there() {
+    let elsewhere = removed_here(with_content_in_cloud(moved_in_cloud(synced_file(2, ROOT, "a.txt"), ROOT, "elsewhere.txt"), hashed("theirs")));
+    let mut given = input(vec![elsewhere]);
+    given.temporary_names = [remembered(2, place(ROOT, "b.txt"))].into();
+    assert_eq!(answer(&given, 2), folder_step(FolderStep::ShowItem { item: versions(&given, 2) }));
 }

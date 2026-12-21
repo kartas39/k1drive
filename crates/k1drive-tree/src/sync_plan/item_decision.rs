@@ -17,7 +17,7 @@ use super::shared_removal::{decide_shared_removal, SharedRemoval, SharedRemovalC
 use super::side_change::{compare_local_content, is_same_content_but_for_time, ContentChange, PlaceChange, SideChange};
 use super::sync_step::{FolderStep, ItemVersions, CloudStep, RowStep, SyncStep};
 use super::{ExclusionReason, PlanFault, WaitReason};
-use crate::model::{ContentPresence, FolderVisibility, Item, ItemKind, LocalItemId, CloudItemReference};
+use crate::model::{ContentPresence, FolderVisibility, Item, ItemKind, ItemPlace, LocalItemId, CloudItemReference};
 
 /// What the plan answers for one item by itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -174,7 +174,20 @@ pub(crate) enum LocalDirectoryBinding {
     NoLocalPlace,
 }
 
-/// Whether the folder can take the place the cloud has an item at.
+/// Where the folder would show an item it does not show now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PlaceToShowAt {
+    /// Where the cloud has it.
+    OfCloud,
+    /// The cloud has it under its temporary name ([`TemporaryName`](crate::TemporaryName)):
+    /// here instead, at the place it was on its way to or under a conflict copy's name of it.
+    InsteadOfTemporaryName(ItemPlace),
+    /// So too, and neither the name it was on its way to nor any conflict copy's name of it is
+    /// free.
+    NoFreeName,
+}
+
+/// Whether the folder can take the place it would show an item at ([`PlaceToShowAt`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LocalPlaceAvailability {
     /// The folder shows the directory, and nothing but the item itself has the name there.
@@ -210,7 +223,7 @@ pub(crate) enum CloudContentOrigin {
     Cloud,
     /// What an upload of this folder into the item left there in place of what it sent
     /// ([`OwnUploadContent`](crate::OwnUploadContent)): no change of the cloud's. The local
-    /// content stands.
+    /// content stands, unless it is exactly the one agreed on ([`decide_content`]).
     OwnUpload,
 }
 
@@ -241,7 +254,10 @@ pub(crate) struct ItemCase<'a> {
     pub(crate) is_sent_into_by_running_step: bool,
     pub(crate) is_pinned: bool,
     pub(crate) local_directory: LocalDirectoryBinding,
+    /// Whether the folder can take the place of `place_to_show_at`.
     pub(crate) local_place_availability: LocalPlaceAvailability,
+    /// Where the folder would show the item, which matters while it does not show it.
+    pub(crate) place_to_show_at: PlaceToShowAt,
     /// An upload of this folder left the item in the cloud with other content than was
     /// sent, and it waits to be removed there.
     pub(crate) is_left_by_upload: bool,
@@ -557,9 +573,10 @@ fn decide_new_here(case: &ItemCase<'_>) -> ItemDecision {
 
 /// Removed here, is there in the cloud.
 ///
-/// - A file whose content the cloud changed comes back, and where the folder cannot show it,
-///   what was agreed on is forgotten, so that its row is that of an item of the cloud the
-///   folder cannot show. A content an upload of this folder left
+/// - A file whose content the cloud changed comes back ([`show_cloud_item`]: one the cloud
+///   has under its temporary name, at the place it was on its way to), and where the folder
+///   cannot show it, what was agreed on is forgotten, so that its row is that of an item of
+///   the cloud the folder cannot show. A content an upload of this folder left
 ///   ([`CloudContentOrigin::OwnUpload`]) is no change of the cloud's: the removal is
 ///   sent.
 /// - The removal of any other file is sent, guarded by the item tag, also when the cloud moved
@@ -600,7 +617,10 @@ fn decide_removed_here(case: &ItemCase<'_>, cloud_content: ContentChange) -> Ite
 
 /// An item of the cloud the folder does not show appears here, where the folder can show
 /// it: new in the cloud, or coming back. An item the folder cannot show does not, and that
-/// is said only once no listing is under way.
+/// is said only once no listing is under way. Every way back goes through here, so this
+/// alone decides where an item comes back ([`PlaceToShowAt`]): one the cloud has under its
+/// temporary name, at the place it was on its way to (`ShowItemAtLocalPlace`), and its move
+/// is sent after; at a conflict copy's name of it where that place is taken here.
 fn show_cloud_item(case: &ItemCase<'_>) -> ItemDecision {
     match case.folder_visibility {
         FolderVisibility::NotKnownYet => wait_for_listing(case),
@@ -608,7 +628,11 @@ fn show_cloud_item(case: &ItemCase<'_>) -> ItemDecision {
         FolderVisibility::CannotBeShown => ItemDecision::Exclusion(ExclusionReason::CannotBeShown),
         FolderVisibility::NotInCloud => row_fault(case),
         FolderVisibility::CanBeShown => match case.local_place_availability {
-            LocalPlaceAvailability::Free => folder_step(FolderStep::ShowItem { item: case.versions() }),
+            LocalPlaceAvailability::Free => match &case.place_to_show_at {
+                PlaceToShowAt::OfCloud => folder_step(FolderStep::ShowItem { item: case.versions() }),
+                PlaceToShowAt::InsteadOfTemporaryName(place) => folder_step(FolderStep::ShowItemAtLocalPlace { item: case.versions(), place: place.clone() }),
+                PlaceToShowAt::NoFreeName => ItemDecision::Fault(PlanFault::NoFreeName(case.item.local_item_id)),
+            },
             LocalPlaceAvailability::DirectoryNotShown(directory) | LocalPlaceAvailability::DirectoryRemovedHere(directory) => ItemDecision::Wait(WaitReason::AnotherItem(directory)),
             LocalPlaceAvailability::NameTaken(holder) | LocalPlaceAvailability::IsTemporaryNameOf(holder) => ItemDecision::Wait(WaitReason::AnotherItem(holder)),
             LocalPlaceAvailability::NameUnusable => ItemDecision::Exclusion(ExclusionReason::CannotBeShown),
@@ -750,28 +774,6 @@ pub(crate) fn decide_place(case: &ItemCase<'_>, here: PlaceChange, in_cloud: Pla
     }
 }
 
-/// How the content here stands that is the one agreed on while the cloud has what an upload
-/// of this folder left: what the row can be made unsent by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AgreedContentHere {
-    /// Nothing of it is on disk (its space was freed up): there is nothing to hash.
-    NotOnDisk,
-    /// The copy of what the cloud had, with its content tag: hashed here, it is a content of this
-    /// folder's own, which is not the one agreed on any more.
-    CleanCopy,
-    /// A content of this folder's own already, with no content tag: hashing it changes nothing.
-    HashedHere,
-}
-
-/// [`AgreedContentHere`] of `item`, a file whose local content is the one agreed on.
-fn find_agreed_content_here(item: &Item) -> AgreedContentHere {
-    match item.local.as_ref().and_then(|local| local.content.as_ref()) {
-        _ if item.content_presence == ContentPresence::NotOnDisk => AgreedContentHere::NotOnDisk,
-        Some(crate::model::ContentVersion::Hashed { content_tag: Some(_), .. }) => AgreedContentHere::CleanCopy,
-        Some(crate::model::ContentVersion::Hashed { content_tag: None, .. } | crate::model::ContentVersion::ChangedHere { .. }) | None => AgreedContentHere::HashedHere,
-    }
-}
-
 /// The table "its content", for a file both sides have.
 ///
 /// - Same on both sides: nothing, unless the content versions are not one yet though the
@@ -786,32 +788,45 @@ fn find_agreed_content_here(item: &Item) -> AgreedContentHere {
 /// - Changed on both sides: the same hash, agree; another, both are kept, the local one
 ///   giving up the binding; not known without a hash, the local content is hashed.
 /// - Not the one agreed on in the cloud, and what an upload of this folder left there
-///   ([`CloudContentOrigin::OwnUpload`]): no change of the cloud's. The local content
-///   stands and is sent, whatever was done to it here; the file does not take the cloud's,
-///   and nothing is kept beside it. Where the content here is the one agreed on (the user
-///   put it back after the upload) the row is not unsent, and a sending needs an unsent
-///   row: the store keeps what a sending remembers — its failed tries, its upload session
-///   — under the stamp of the unsent change. So the content is hashed first
-///   (`HashLocalContent`): written as a content of this folder's own, with no content tag, it is
-///   not the one agreed on any more, the row is unsent, and the plan made after it sends
-///   it ([`AgreedContentHere`]).
+///   ([`CloudContentOrigin::OwnUpload`]): no change of the cloud's while the content here
+///   is not exactly the one agreed on. That content stands and is sent, whatever was done
+///   to it here; the file does not take the cloud's, and nothing is kept beside it. A file
+///   whose content here is exactly the one agreed on takes the cloud's, whoever put it
+///   there: nothing of the user's is left to send, and a sending needs an unsent row (the
+///   store keeps what a sending remembers, its failed tries and its upload session, under
+///   the stamp of the unsent change).
+///
+/// "Exactly" compares the whole content version, not the hash alone. A file put back to the
+/// agreed bytes and hashed here has no content tag, while the agreed content has one: that
+/// is the user's change, and it is sent. After a merge the agreed content may have no
+/// content tag either; then a file put back with the same time too is exactly the agreed
+/// one, and nothing tells the two apart.
+///
+/// How the content here comes to be exactly the agreed one while the cloud has an own
+/// upload's. Not after a lost answer: only an answer whose hash is not that of what was sent writes
+/// the fact (`check_sent_content` in the daemon). Not after the user put the old content
+/// back: every write through the mount makes the content `ChangedHere`, which is never the
+/// agreed one. It takes two uploads in a row that the cloud stores with other content than
+/// was sent: the second one's fact replaces the first one's, the first one's content is
+/// taken for the cloud's, and then the second one's is listed. SharePoint document
+/// libraries rewrite Office files so (measured on one work tenant, 2026-12-18), and K1Drive
+/// does not sync those; a person's OneDrive for Business on that tenant did not, and no
+/// report of it was found for a personal OneDrive. A tenant with a policy of its own is not
+/// ruled out, so such a row gets this answer, which ends at once with both sides equal,
+/// also for a file whose space was freed up.
 pub(crate) fn decide_content(case: &ItemCase<'_>, here: ContentChange, in_cloud: ContentChange) -> ItemDecision {
     let item = case.item;
     let local = item.local.as_ref().and_then(|local| local.content.as_ref());
     let cloud = item.cloud.as_ref().and_then(|cloud| cloud.content.as_ref());
-    match (here, in_cloud, case.cloud_content_origin) {
-        (ContentChange::Same, ContentChange::Same, _) if local == item.synced_content.as_ref() && is_same_content_but_for_time(cloud, item.synced_content.as_ref()) => ItemDecision::NothingToDo,
-        (ContentChange::Same, ContentChange::Same, _) => row_step(RowStep::AgreeOnContent { item: case.versions() }),
-        (ContentChange::Same, ContentChange::Changed | ContentChange::NotKnownWithoutHash, CloudContentOrigin::Cloud) => folder_step(FolderStep::TakeCloudContent { item: case.versions() }),
-        // What an upload of this folder left in the cloud, and the content here is the one agreed on (the user put it back after the upload): the row is not unsent, so nothing of a sending can be kept for it.
-        (ContentChange::Same, ContentChange::Changed | ContentChange::NotKnownWithoutHash, CloudContentOrigin::OwnUpload) if item.unsent_since.is_none() => match find_agreed_content_here(item) {
-            AgreedContentHere::CleanCopy => row_step(RowStep::HashLocalContent { item: case.versions() }),
-            AgreedContentHere::NotOnDisk | AgreedContentHere::HashedHere => find_decision_not_to_send(case, SentPart::Content).unwrap_or_else(|| cloud_step(CloudStep::SendContent { item: case.versions() })),
-        },
-        (ContentChange::Changed | ContentChange::NotKnownWithoutHash, ContentChange::Same, _) | (_, ContentChange::Changed | ContentChange::NotKnownWithoutHash, CloudContentOrigin::OwnUpload) => {
-            find_decision_not_to_send(case, SentPart::Content).unwrap_or_else(|| cloud_step(CloudStep::SendContent { item: case.versions() }))
-        }
-        (ContentChange::Changed | ContentChange::NotKnownWithoutHash, ContentChange::Changed | ContentChange::NotKnownWithoutHash, CloudContentOrigin::Cloud) => match compare_local_content(local, cloud) {
+    let send_content = || find_decision_not_to_send(case, SentPart::Content).unwrap_or_else(|| cloud_step(CloudStep::SendContent { item: case.versions() }));
+    let is_sent_over_own_upload = case.cloud_content_origin == CloudContentOrigin::OwnUpload && local != item.synced_content.as_ref();
+    match (here, in_cloud) {
+        (ContentChange::Same, ContentChange::Same) if local == item.synced_content.as_ref() && is_same_content_but_for_time(cloud, item.synced_content.as_ref()) => ItemDecision::NothingToDo,
+        (ContentChange::Same, ContentChange::Same) => row_step(RowStep::AgreeOnContent { item: case.versions() }),
+        (_, ContentChange::Changed | ContentChange::NotKnownWithoutHash) if is_sent_over_own_upload => send_content(),
+        (ContentChange::Same, ContentChange::Changed | ContentChange::NotKnownWithoutHash) => folder_step(FolderStep::TakeCloudContent { item: case.versions() }),
+        (ContentChange::Changed | ContentChange::NotKnownWithoutHash, ContentChange::Same) => send_content(),
+        (ContentChange::Changed | ContentChange::NotKnownWithoutHash, ContentChange::Changed | ContentChange::NotKnownWithoutHash) => match compare_local_content(local, cloud) {
             ContentChange::Same => row_step(RowStep::AgreeOnContent { item: case.versions() }),
             ContentChange::Changed => row_step(RowStep::GiveUpBinding { item: case.versions() }),
             ContentChange::NotKnownWithoutHash => row_step(RowStep::HashLocalContent { item: case.versions() }),

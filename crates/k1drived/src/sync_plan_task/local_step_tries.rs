@@ -2,8 +2,7 @@
 //! step failed, when the next is due and why the last failed. They are of the steps the
 //! store keeps no try of: the steps towards the folder, the steps of the rows alone, and
 //! a step towards the cloud planned from a row that is not unsent (a move owed to the cloud
-//! after a killed exchange of names; a content that is this folder's own upload, sent
-//! again after the user put the agreed content back) — and, for any step towards the cloud,
+//! after a killed exchange of names) — and, for any step towards the cloud,
 //! a try the store could not be written ([`LocalStep::describe`]). They are what makes
 //! such a step wait, and the plan is told of them (`SyncPlanInput::next_tries`) together
 //! with what the store keeps of the tries of what is sent to the cloud.

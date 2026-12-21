@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::item_store::tests::listed_drive::reference;
-use crate::model::{CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemState, ContentVersion, Item, ItemKind, LocalItemId, Placement};
+use crate::model::{CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemState, ContentVersion, Item, ItemKind, LocalItemId, Placement, SkipReason};
 use crate::{ConfirmedItem, FoldedName, ItemVersions, CloudStep};
 
 /// The id of the drive's root in these tests.
@@ -19,6 +19,11 @@ pub(crate) struct DriveItem {
     pub(crate) content: Option<(u64, i64)>,
     /// Whether the folder can show it, by its own placement.
     pub(crate) is_placed: bool,
+    /// Its name is one the folder keeps for itself, and the folder gave it that name here
+    /// (`MoveToTemporaryName`) before it sent it so: a listing says it as any other reserved
+    /// name, and the folder loses it (#469). These tests leave that out: such an item is
+    /// listed as placed.
+    pub(crate) is_named_so_here: bool,
     /// The item tag the cloud has it under: every change of it gives another.
     pub(crate) item_tag: String,
     /// The content this client sent into it, while no other client wrote into it since.
@@ -28,7 +33,7 @@ pub(crate) struct DriveItem {
 impl DriveItem {
     /// An item another client makes: one the folder can show.
     pub(crate) fn new(parent: &str, name: &str, kind: CloudItemKind, content: Option<(u64, i64)>) -> Self {
-        Self { parent: parent.to_owned(), name: name.to_owned(), kind, content, is_placed: true, item_tag: String::new(), sent_content: None }
+        Self { parent: parent.to_owned(), name: name.to_owned(), kind, content, is_placed: true, is_named_so_here: false, item_tag: String::new(), sent_content: None }
     }
 }
 
@@ -68,7 +73,8 @@ impl CloudChanges {
             let content = cloud.content.as_ref().map(|content| (content.size(), content.mtime().0));
             let kind = if row.kind == ItemKind::File { CloudItemKind::File } else { CloudItemKind::Directory };
             let item_tag = row.cloud_item_tag.as_ref().map_or_else(String::new, |tag| tag.as_str().to_owned());
-            items.insert(id, DriveItem { parent: id_of[&place.parent_local_item_id].clone(), name: place.name.to_string_lossy().into_owned(), kind, content, is_placed: row.placement == Placement::Placed, item_tag, sent_content: None });
+            let is_named_so_here = is_reserved(&place.name.to_string_lossy()) && row.local.as_ref().and_then(|local| local.place.as_ref()) == Some(place);
+            items.insert(id, DriveItem { parent: id_of[&place.parent_local_item_id].clone(), name: place.name.to_string_lossy().into_owned(), kind, content, is_placed: row.placement == Placement::Placed, is_named_so_here, item_tag, sent_content: None });
         }
         Self { items, listed: Vec::new(), item_tag_count }
     }
@@ -184,7 +190,12 @@ impl CloudChanges {
             kind: item.kind,
             content,
             item_tag: Some(item.item_tag.as_str().into()),
-            placement: if item.is_placed { Placement::Placed } else { Placement::Skipped(crate::model::SkipReason::Unsupported) },
+            // As the daemon's placement says it.
+            placement: match () {
+                () if !item.is_placed => Placement::Skipped(SkipReason::Unsupported),
+                () if is_reserved(&item.name) && !item.is_named_so_here => Placement::Skipped(SkipReason::ReservedName),
+                () => Placement::Placed,
+            },
             child_count: None, created_at: None,
             web_link_extension: None,
             shortcut_target: None,
@@ -219,6 +230,7 @@ impl CloudChanges {
     pub(crate) fn request(&mut self, step: &CloudStep) -> RequestOutcome {
         let versions = step.item();
         let content_of = |versions: &ItemVersions| versions.local.as_ref().and_then(|local| local.content.as_ref()).map(|content| (content.size(), content.mtime().0));
+        let is_named_so_here = |name: &str| is_reserved(name) && versions.local.as_ref().and_then(|local| local.place.as_ref()).is_some_and(|place| place.name.to_string_lossy() == name);
         let is_directory = |drive: &Self, id: &str| id == ROOT_ID || drive.items.get(id).is_some_and(|item| item.kind == CloudItemKind::Directory);
         if let CloudStep::MakeDirectory { parent, name, .. } | CloudStep::SendNewFile { parent, name, .. } = step {
             let (parent, name) = (parent.item_id.as_str(), name.to_string_lossy().into_owned());
@@ -231,7 +243,7 @@ impl CloudChanges {
             self.item_tag_count += 1;
             let (id, content) = (format!("N{}", self.item_tag_count), content_of(versions));
             let kind = if content.is_some() { CloudItemKind::File } else { CloudItemKind::Directory };
-            self.items.insert(id.clone(), DriveItem { sent_content: content, ..DriveItem::new(parent, &name, kind, content) });
+            self.items.insert(id.clone(), DriveItem { sent_content: content, is_named_so_here: is_named_so_here(&name), ..DriveItem::new(parent, &name, kind, content) });
             self.change(&id);
             return RequestOutcome::Confirmed(self.confirm(&id));
         }
@@ -259,11 +271,16 @@ impl CloudChanges {
                 if !self.is_name_free(&id, parent, &name) {
                     return RequestOutcome::NameTaken;
                 }
-                self.items.insert(id.clone(), DriveItem { parent: parent.to_owned(), name, ..item });
+                self.items.insert(id.clone(), DriveItem { parent: parent.to_owned(), is_named_so_here: is_named_so_here(&name), name, ..item });
                 self.change(&id);
             }
             CloudStep::MakeDirectory { .. } | CloudStep::SendNewFile { .. } => unreachable!("answered above"),
         }
         RequestOutcome::Confirmed(self.confirm(&id))
     }
+}
+
+/// Whether `name` is one the folder keeps for itself.
+fn is_reserved(name: &str) -> bool {
+    name.starts_with(k1drive_fs::directory_entry_name::RESERVED_PREFIX)
 }

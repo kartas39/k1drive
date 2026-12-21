@@ -15,7 +15,8 @@
 //! user gets a conflict copy of his own file against this folder's failed upload — once
 //! per upload if the cloud rewrites what it is sent. With it the plan can tell the case;
 //! the content is then sent again (`cloud_steps::content_upload`,
-//! `docs/design/writes.md` §4.3).
+//! `docs/design/writes.md` §4.3), unless the content here is exactly the one agreed on:
+//! the file then takes the cloud's (`decide_content` in the sync plan).
 //!
 //! **Tested without the rest:**
 // test: the_fact_is_answered_while_clouds_content_is_the_one_the_upload_left

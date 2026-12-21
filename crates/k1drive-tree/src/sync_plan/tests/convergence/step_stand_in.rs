@@ -89,6 +89,7 @@ impl StepStandIn {
                 let mut items = store.item_store();
                 match step {
                     FolderStep::ShowItem { item } => items.commit_show_item(item, is_name_ignored(&item.cloud.as_ref().and_then(|cloud| cloud.place.clone()).expect("OneDrive has it").name)),
+                    FolderStep::ShowItemAtLocalPlace { item, place } => items.commit_show_item_at_local_place(item, place, is_name_ignored(&place.name)),
                     FolderStep::MoveItem { item } => items.commit_move_item(item, is_name_ignored(&item.cloud.as_ref().and_then(|cloud| cloud.place.clone()).expect("OneDrive has it").name), None),
                     FolderStep::TakeMoveBack { item } => items.commit_take_move_back(item, is_name_ignored(&item.cloud.as_ref().and_then(|cloud| cloud.place.clone()).expect("OneDrive has it").name), None),
                     FolderStep::TakeCloudContent { item } => items.commit_take_cloud_content(item, None),
@@ -161,8 +162,21 @@ impl StepStandIn {
         }
     }
 
+    /// What the daemon does before the request of `step` leaves (`remember_before_request`):
+    /// a name the item is sent under that is not its name here is kept as its temporary name.
+    pub(crate) fn remember_before_request(store: &mut TreeStore, step: &CloudStep) {
+        if let CloudStep::MakeDirectory { item, name, .. } | CloudStep::SendNewFile { item, name, .. } | CloudStep::SendMove { item, name, .. } = step {
+            let toward = local_place(item);
+            if toward.name != *name {
+                // The store refuses it for an item whose row went, and the step then changes nothing.
+                let _ = store.step_memory().remember_temporary_name(item.local_item_id, &crate::TemporaryName { name: name.clone(), toward });
+            }
+        }
+    }
+
     fn run_cloud_step(&mut self, store: &mut TreeStore, step: &CloudStep) -> StepOutcome {
         let id = step.item().local_item_id;
+        Self::remember_before_request(store, step);
         if let CloudStep::MakeDirectory { item, parent, name } | CloudStep::SendNewFile { item, parent, name } | CloudStep::SendMove { item, parent, name } = step {
             if Self::is_name_taken(store, id, parent, name) {
                 self.remember_taken(store, item, name);

@@ -116,7 +116,7 @@ pub use upload_session_openings::{OpeningTry, OpeningWindow, UPLOAD_SESSION_OPEN
 
 pub(crate) use mismatched_item_removals::list_removals as list_mismatched_item_removals;
 pub(crate) use cloud_answers::{
-    forget_mismatched_item_listed_changed, forget_taken_names_cloud_lacks, forget_temporary_name_unless_at, forget_temporary_names_of_items_cloud_lacks,
+    forget_mismatched_item_listed_changed, forget_taken_names_cloud_lacks, forget_temporary_name_unless_at, forget_temporary_names_of_items_cloud_lacks, is_at_temporary_name,
 };
 pub(crate) use refusal_reasons::{count_refusal_reasons, count_space_refusals, list_refusal_reasons, list_space_refusal_reasons};
 pub(crate) use request_records::list_records as list_request_records;

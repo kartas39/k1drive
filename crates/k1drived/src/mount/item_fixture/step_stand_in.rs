@@ -117,6 +117,7 @@ impl Answers {
                 let mut items = store.item_store();
                 match step {
                     FolderStep::ShowItem { item } => items.commit_show_item(item, self.is_name_ignored(&cloud_name(item))),
+                    FolderStep::ShowItemAtLocalPlace { item, place } => items.commit_show_item_at_local_place(item, place, self.is_name_ignored(&place.name)),
                     FolderStep::MoveItem { item } => items.commit_move_item(item, self.is_name_ignored(&cloud_name(item)), None),
                     FolderStep::TakeMoveBack { item } => items.commit_take_move_back(item, self.is_name_ignored(&cloud_name(item)), None),
                     FolderStep::TakeCloudContent { item } => items.commit_take_cloud_content(item, None),

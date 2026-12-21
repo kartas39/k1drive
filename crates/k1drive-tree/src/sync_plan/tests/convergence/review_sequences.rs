@@ -4,7 +4,8 @@
 //! state it ends in: what the cloud has, and what the folder shows.
 
 use super::*;
-use crate::item_store::tests::listed_drive::not_placed;
+use crate::item_store::tests::listed_drive::{not_placed, with_reserved_name};
+use super::plan_input::COMPUTER_NAME;
 
 fn find(world: &mut World, parent: LocalItemId, name: &str) -> LocalItemId {
     world.store.item_store().find_item_at(parent, name.as_ref()).unwrap().unwrap_or_else(|| panic!("the folder does not show {name}")).local_item_id
@@ -351,7 +352,9 @@ fn plan_sending_under_temporary_name(world: &mut World) -> (LocalItemId, std::ff
 /// The exchange of names killed in the middle. `mv g t; mv c.txt g; mv t c.txt`: the plan
 /// sends one of the two to its temporary name. That request goes through — the steps
 /// remember the name, the cloud has the file under it — and the daemon dies before the
-/// commit; the listing after the start names the file there. The plans that follow send
+/// commit; the listing after the start names the file there, under a name the daemon's
+/// placement says the folder keeps for itself. It is the temporary name the steps keep, so
+/// the row says the folder can show the item, which it does. The plans that follow send
 /// the other file to the name that is free now, and then this one on from its temporary
 /// name: no step brings the folder to that name.
 ///
@@ -370,8 +373,9 @@ fn an_exchange_of_names_killed_under_the_temporary_name_ends_with_the_names_exch
     let toward = local_place(&sent).unwrap();
     world.store.step_memory().remember_temporary_name(through, &crate::TemporaryName { name: temporary_name.clone(), toward }).unwrap();
     let (item_id, size) = (sent.cloud_item.as_ref().unwrap().item_id.as_str().to_owned(), sent.cloud.as_ref().and_then(|cloud| cloud.content.as_ref()).unwrap().size());
-    write_listing_of_changes(&mut world.store, &[listed_file(&item_id, "R", &temporary_name.to_string_lossy(), (size, &format!("h{size}-1000")), "e-under-temporary-name")]);
-    assert_eq!(cloud_place(&row(&mut world, through)), Some(place(ROOT, &temporary_name.to_string_lossy())));
+    write_listing_of_changes(&mut world.store, &[with_reserved_name(listed_file(&item_id, "R", &temporary_name.to_string_lossy(), (size, &format!("h{size}-1000")), "e-under-temporary-name"))]);
+    let listed = row(&mut world, through);
+    assert_eq!((cloud_place(&listed), listed.placement), (Some(place(ROOT, &temporary_name.to_string_lossy())), Placement::Placed));
     assert!(world.store.item_store().reader().find_item_memory(through).unwrap().temporary_name.is_some(), "a listing that names the item under the name keeps it");
 
     assert_eq!(run_and_tell_steps(&mut world), [format!("{other}:SendMove"), format!("{through}:SendMove")]);
@@ -386,7 +390,9 @@ fn an_exchange_of_names_killed_under_the_temporary_name_ends_with_the_names_exch
 /// `mv c.txt t; mkdir c.txt; mv t c.txt/c.txt`: the new directory
 /// is made in the cloud under its temporary name, as the name it takes is the file's still.
 /// The request goes through and its answer is lost; after the start a listing makes a row
-/// of the directory the cloud has under that name. The plan merges the two rows, sends the
+/// of the directory the cloud has under that name, which the daemon's placement says the
+/// folder keeps for itself: it is the temporary name the new directory keeps, so the row
+/// says the folder can show it. The plan merges the two rows, sends the
 /// file into the directory, and the directory on to its name.
 ///
 /// End: the cloud has the directory `c.txt` with the file `c.txt` in it, as the folder
@@ -401,8 +407,10 @@ fn a_directory_made_under_its_temporary_name_whose_answer_was_lost_is_merged_and
     let (through, temporary_name) = plan_sending_under_temporary_name(&mut world);
     assert_eq!(through, directory);
     world.store.step_memory().remember_temporary_name(directory, &crate::TemporaryName { name: temporary_name.clone(), toward: place(ROOT, "c.txt") }).unwrap();
-    write_listing_of_changes(&mut world.store, &[listed_directory("MADE", "R", &temporary_name.to_string_lossy(), "e-made")]);
-    let listed = world.store.item_store().find_bound_item(&cloud_reference("MADE")).unwrap().unwrap().local_item_id;
+    write_listing_of_changes(&mut world.store, &[with_reserved_name(listed_directory("MADE", "R", &temporary_name.to_string_lossy(), "e-made"))]);
+    let listed = world.store.item_store().find_bound_item(&cloud_reference("MADE")).unwrap().unwrap();
+    assert_eq!(listed.placement, Placement::Placed);
+    let listed = listed.local_item_id;
     assert!(listed != directory);
 
     assert_eq!(run_and_tell_steps(&mut world), [format!("{directory}:MergeItems"), format!("{file}:SendMove"), format!("{directory}:SendMove")]);
@@ -473,5 +481,218 @@ fn a_content_the_own_upload_left_in_cloud_is_sent_again_and_confirmed() {
     assert_eq!((hash_of(&content(&sent.local)), hash_of(&content(&sent.cloud)), sent.unsent_since), ("h99-7000".into(), "h99-7000".into(), None));
     assert_eq!((local_place(&sent), sent.synced_content.is_some()), (Some(place(a, "e.txt")), true));
     assert_eq!(world.store.item_store().reader().find_own_upload_content(file).unwrap(), None);
+    assert_nothing_is_left_to_plan(&mut world);
+}
+
+// -- an exchange of names cut short: what else happens
+
+/// The exchange of the names of `first` and `second` cut short: `mv first t; mv second
+/// first; mv t second`, and the plan sends one of the two to its temporary name. That
+/// request goes through — the steps keep the name, the cloud has the item under it — and
+/// the daemon stops before the next. The listing after the start names the item there, as
+/// the daemon's placement says such a name. The item sent so, and the other.
+fn cut_exchange_short(world: &mut World, first: LocalItemId, second: LocalItemId) -> (LocalItemId, LocalItemId) {
+    let (first_name, second_name) = (local_place(&row(world, first)).unwrap().name, local_place(&row(world, second)).unwrap().name);
+    move_here(world, first, ROOT, "t");
+    move_here(world, second, ROOT, &first_name.to_string_lossy());
+    move_here(world, first, ROOT, &second_name.to_string_lossy());
+    let (through, temporary_name) = plan_sending_under_temporary_name(world);
+    let toward = local_place(&row(world, through)).unwrap();
+    world.store.step_memory().remember_temporary_name(through, &crate::TemporaryName { name: temporary_name, toward }).unwrap();
+    let content = row(world, through).cloud.and_then(|cloud| cloud.content).map(|content| content.size());
+    list_under_temporary_name(world, through, content.map(|size| (size, format!("h{size}-1000"))), "e-under-temporary-name");
+    (through, if through == first { second } else { first })
+}
+
+/// A listing names `item` under the temporary name the steps keep for it, in the root, with
+/// `content` for a file and the item tag `item_tag`.
+fn list_under_temporary_name(world: &mut World, item: LocalItemId, content: Option<(u64, String)>, item_tag: &str) {
+    let id = row(world, item).cloud_item.unwrap().item_id.as_str().to_owned();
+    let name = world.store.item_store().reader().find_item_memory(item).unwrap().temporary_name.expect("a temporary name is kept").name;
+    let name = name.to_string_lossy();
+    let listed = match content {
+        Some((size, hash)) => listed_file(&id, "R", &name, (size, &hash), item_tag),
+        None => listed_directory(&id, "R", &name, item_tag),
+    };
+    write_listing_of_changes(&mut world.store, &[with_reserved_name(listed)]);
+}
+
+/// The cloud changed the content of `item`, a file it has under its temporary name.
+fn change_under_temporary_name(world: &mut World, item: LocalItemId) {
+    list_under_temporary_name(world, item, Some((777, "h777-2000".to_owned())), "e-changed-elsewhere");
+}
+
+/// Both sides have `item` at `place`, agreed on, and the cloud's content hash is `hash`.
+fn assert_at(world: &mut World, item: LocalItemId, at: &ItemPlace, hash: Option<&str>) {
+    let row = row(world, item);
+    assert_eq!((local_place(&row), cloud_place(&row), row.synced_place.clone(), row.unsent_since), (Some(at.clone()), Some(at.clone()), Some(at.clone()), None), "item {item}");
+    if let Some(hash) = hash {
+        assert_eq!(row.cloud.and_then(|cloud| cloud.content).map(|content| hash_of(&content)), Some(hash.into()), "item {item}");
+    }
+}
+
+/// Two directories, nobody removes anything. The directory under its temporary name stays
+/// in the folder with all that is in it, and the exchange goes on.
+///
+/// End: the two directories have each other's names on both sides, each with what it had in
+/// it, and the copies on disk are still there.
+#[test]
+fn an_exchange_of_two_directories_cut_short_ends_with_the_names_exchanged_and_all_in_them_shown() {
+    let mut world = World::new(1);
+    let (a, d) = (find(&mut world, ROOT, "a"), find(&mut world, ROOT, "d"));
+    let in_them: Vec<(LocalItemId, Option<ItemPlace>, ContentPresence)> =
+        rows(&mut world.store).into_iter().filter(|row| local_place(row).is_some_and(|place| [a, d].contains(&place.parent_local_item_id))).map(|row| (row.local_item_id, local_place(&row), row.content_presence)).collect();
+    cut_exchange_short(&mut world, a, d);
+
+    run_and_tell_steps(&mut world);
+    assert_at(&mut world, a, &place(ROOT, "d"), None);
+    assert_at(&mut world, d, &place(ROOT, "a"), None);
+    for (item, at, presence) in in_them {
+        let row = row(&mut world, item);
+        assert_eq!((local_place(&row), cloud_place(&row), row.content_presence), (at.clone(), at, presence), "item {item}");
+    }
+    assert_nothing_is_left_to_plan(&mut world);
+}
+
+/// Nothing else: the file of the cut exchange is removed here and changed elsewhere. It
+/// comes back at the name it was on its way to, here first, and the cloud gets that name
+/// after it.
+///
+/// End: the two files have each other's names on both sides, the one that came back with
+/// the cloud's content.
+#[test]
+fn a_file_of_a_cut_exchange_removed_here_and_changed_elsewhere_comes_back_at_its_name() {
+    let mut world = World::new(1);
+    let (g, c) = (find(&mut world, ROOT, "g"), find(&mut world, ROOT, "c.txt"));
+    let (through, other) = cut_exchange_short(&mut world, g, c);
+    let toward = local_place(&row(&mut world, through)).unwrap();
+    let other_place = local_place(&row(&mut world, other)).unwrap();
+    remove(&mut world, through);
+    change_under_temporary_name(&mut world, through);
+
+    let ran = run_and_tell_steps(&mut world);
+    assert_eq!(ran.first(), Some(&format!("{through}:ShowItemAtLocalPlace")), "{ran:?}");
+    assert_at(&mut world, through, &toward, Some("h777-2000"));
+    assert_at(&mut world, other, &other_place, None);
+    assert_nothing_is_left_to_plan(&mut world);
+}
+
+/// The other file is removed here too, and was not changed elsewhere: its removal is sent,
+/// and the file that was changed comes back at its name.
+#[test]
+fn a_file_of_a_cut_exchange_comes_back_at_its_name_while_the_other_is_removed() {
+    let mut world = World::new(1);
+    let (g, c) = (find(&mut world, ROOT, "g"), find(&mut world, ROOT, "c.txt"));
+    let (through, other) = cut_exchange_short(&mut world, g, c);
+    let toward = local_place(&row(&mut world, through)).unwrap();
+    remove(&mut world, through);
+    remove(&mut world, other);
+    change_under_temporary_name(&mut world, through);
+
+    let ran = run_and_tell_steps(&mut world);
+    assert!(ran.contains(&format!("{other}:SendFileRemoval")), "{ran:?}");
+    assert_at(&mut world, through, &toward, Some("h777-2000"));
+    let other = row(&mut world, other);
+    assert_eq!((&other.local, &other.cloud), (&None, &None));
+    assert_nothing_is_left_to_plan(&mut world);
+}
+
+/// Something else has the name here by then: the user made a new file there. The file that
+/// comes back takes a conflict copy's name of it, and the new file keeps its name.
+#[test]
+fn a_file_of_a_cut_exchange_comes_back_as_a_conflict_copy_where_its_name_is_taken_here() {
+    let mut world = World::new(1);
+    let (g, c) = (find(&mut world, ROOT, "g"), find(&mut world, ROOT, "c.txt"));
+    let (through, _) = cut_exchange_short(&mut world, g, c);
+    let toward = local_place(&row(&mut world, through)).unwrap();
+    remove(&mut world, through);
+    let made = make_file(&mut world, ROOT, &toward.name.to_string_lossy());
+    change_under_temporary_name(&mut world, through);
+
+    run_and_tell_steps(&mut world);
+    let copy_name = crate::sync_plan::conflict_copy_name::make_conflict_copy_name(&toward.name, None, COMPUTER_NAME, 1);
+    assert_at(&mut world, through, &place(ROOT, &copy_name.to_string_lossy()), Some("h777-2000"));
+    assert_at(&mut world, made, &toward, None);
+    assert_nothing_is_left_to_plan(&mut world);
+}
+
+/// Both files are removed here and changed elsewhere. The other one comes back at its name
+/// in the cloud, which is the name the file of the cut exchange was on its way to, in the
+/// same plan: the file waits for it, and the next plan shows it under a conflict copy's
+/// name at once.
+#[test]
+fn a_file_of_a_cut_exchange_waits_for_the_other_brought_to_its_name_and_comes_back_as_a_conflict_copy() {
+    let mut world = World::new(1);
+    let (g, c) = (find(&mut world, ROOT, "g"), find(&mut world, ROOT, "c.txt"));
+    let (through, other) = cut_exchange_short(&mut world, g, c);
+    let toward = local_place(&row(&mut world, through)).unwrap();
+    let other_in_cloud = cloud_place(&row(&mut world, other)).unwrap();
+    assert_eq!(other_in_cloud, toward, "none of the other's requests left");
+    remove(&mut world, through);
+    remove(&mut world, other);
+    change_under_temporary_name(&mut world, through);
+    let other_id = row(&mut world, other).cloud_item.unwrap().item_id.as_str().to_owned();
+    write_listing_of_changes(&mut world.store, &[listed_file(&other_id, "R", &toward.name.to_string_lossy(), (555, "h555-2000"), "e-other-changed")]);
+
+    let (_, plan) = plan_next_steps(&mut world.store, &world.facts);
+    assert!(plan.waits.contains(&ItemWait { item: through, reason: WaitReason::AnotherItem(other) }), "{plan:?}");
+    let ran = run_and_tell_steps(&mut world);
+    assert!(ran.contains(&format!("{through}:ShowItemAtLocalPlace")) && ran.contains(&format!("{other}:ShowItem")), "{ran:?}");
+    let copy_name = crate::sync_plan::conflict_copy_name::make_conflict_copy_name(&toward.name, None, COMPUTER_NAME, 1);
+    assert_at(&mut world, through, &place(ROOT, &copy_name.to_string_lossy()), Some("h777-2000"));
+    assert_at(&mut world, other, &toward, Some("h555-2000"));
+    assert_nothing_is_left_to_plan(&mut world);
+}
+
+/// Nobody removes it, but the cloud refuses the other file's request for good, so the file
+/// waits for the name until the user acts, and meanwhile it is changed both here and
+/// elsewhere: the two are kept. The user's keeps the name it was on its way to, and the
+/// cloud's comes back under a conflict copy's name of it, from under the temporary name its
+/// new row takes over.
+///
+/// End: the user's file is here at its name, the cloud's at the copy's name on both sides,
+/// and what is left waits for the user's answer to the refusal.
+#[test]
+fn a_file_of_a_cut_exchange_changed_on_both_sides_keeps_the_users_at_its_name_and_the_clouds_beside_it() {
+    let mut world = World::new(1);
+    let (g, c) = (find(&mut world, ROOT, "g"), find(&mut world, ROOT, "c.txt"));
+    let (through, other) = cut_exchange_short(&mut world, g, c);
+    let (toward, other_place) = (local_place(&row(&mut world, through)).unwrap(), local_place(&row(&mut world, other)).unwrap());
+    let (unsent_since, other_version) = (row(&mut world, other).unsent_since, row(&mut world, other).local.unwrap());
+    let refusal = crate::Refusal { reason: Reason::Forbidden, version: crate::RefusedVersion::Shown(other_version) };
+    assert_eq!(world.store.step_memory().remember_refusal(other, unsent_since, &refusal).unwrap(), crate::FactStanding::StillSaid);
+    world.store.item_store().set_content_presence(through, ContentPresence::OnDisk).unwrap();
+    apply(&mut world, LocalVersionChange::OpenedForWriting { item: through });
+    apply(&mut world, LocalVersionChange::ClosedChanged { item: through, size: 99, mtime: 7000, mtime_nsec: 5 });
+    let cloud_item = row(&mut world, through).cloud_item.unwrap();
+    change_under_temporary_name(&mut world, through);
+
+    let ran = run_and_tell_steps(&mut world);
+    let clouds = world.store.item_store().find_bound_item(&cloud_item).unwrap().expect("the cloud's version has a row").local_item_id;
+    assert_eq!(ran[..2], [format!("{through}:GiveUpBinding"), format!("{clouds}:ShowItemAtLocalPlace")], "{ran:?}");
+    let copy_name = crate::sync_plan::conflict_copy_name::make_conflict_copy_name(&toward.name, None, COMPUTER_NAME, 1);
+    assert_at(&mut world, clouds, &place(ROOT, &copy_name.to_string_lossy()), Some("h777-2000"));
+    let users = row(&mut world, through);
+    assert_eq!((local_place(&users), users.local.and_then(|local| local.content).map(|content| hash_of(&content))), (Some(toward), Some("h99-7000".into())));
+    assert_eq!(local_place(&row(&mut world, other)), Some(other_place));
+    let plan = plan_every_item(&mut world.store, &world.facts);
+    assert_eq!((plan.steps.len(), plan.faults.len(), plan.exclusions.len()), (0, 0, 0), "{plan:?}");
+}
+
+/// The file of the cut exchange is removed here and was not changed elsewhere: its removal
+/// is sent, from under the temporary name, and the other file takes its new name.
+#[test]
+fn a_file_of_a_cut_exchange_removed_here_and_not_changed_elsewhere_is_removed_in_cloud() {
+    let mut world = World::new(1);
+    let (g, c) = (find(&mut world, ROOT, "g"), find(&mut world, ROOT, "c.txt"));
+    let (through, other) = cut_exchange_short(&mut world, g, c);
+    let other_place = local_place(&row(&mut world, other)).unwrap();
+    remove(&mut world, through);
+
+    let ran = run_and_tell_steps(&mut world);
+    assert!(ran.contains(&format!("{through}:SendFileRemoval")), "{ran:?}");
+    let removed = row(&mut world, through);
+    assert_eq!((&removed.local, &removed.cloud), (&None, &None));
+    assert_at(&mut world, other, &other_place, None);
     assert_nothing_is_left_to_plan(&mut world);
 }

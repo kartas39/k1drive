@@ -108,6 +108,33 @@ pub(crate) fn forget_temporary_name_unless_at(conn: &Connection, item: LocalItem
     change_kept_memory(conn, item, |memory| memory.forget_temporary_name_unless_at(place))
 }
 
+/// Whether `place`, where a listing says `item` is, is a name a request of this folder gave
+/// it: the temporary name kept for `item`, or for an item with no binding yet, a new one
+/// whose request's answer was lost (the listing's row is then merged with it). One read, by
+/// the index of the temporary names. The name is kept before its request leaves, so it is
+/// kept whenever a listing can name the item there.
+///
+/// A listing writes such an item as placed though its name is a reserved one
+/// (`write_listed_item`): the folder shows it all through an exchange of names, also when the
+/// exchange is cut short and a listing comes in between. Were it written as the reserved name
+/// it is, it would leave the folder, a directory with all that is in it, and stay away.
+///
+/// It is the store that asks, as it writes the row, and not the placement of the daemon nor
+/// the plan. The placement is pure and does not know the store, so it cannot tell this
+/// folder's name from one another computer, or an earlier store of this one, left in the
+/// cloud: such an item would come into the folder under a name the mount hides. Were the
+/// plan to excuse the item, every reader of the placement would need the same excuse:
+/// what is below the directory, the directory things are sent into, the count and list of
+/// what cannot be shown, and the mount's names that are not shown.
+pub(crate) fn is_at_temporary_name(conn: &Connection, item: LocalItemId, place: &ItemPlace) -> Result<bool, TreeError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM step_memory INDEXED BY step_memory_temporary_name JOIN items USING (local_item_id)
+              WHERE temporary_name IS NOT NULL AND temporary_toward_parent_id = ?1 AND temporary_name = ?2 AND (local_item_id = ?3 OR items.cloud_item_id IS NULL))",
+        )?
+        .query_row(rusqlite::params![place.parent_local_item_id.as_i64(), memory_row::name_value(&place.name), item.as_i64()], |row| row.get(0))?)
+}
+
 /// The temporary name of every item of `file_system` the rows say the cloud does not have is
 /// forgotten: after a listing of it, or a step in it, wrote that the cloud removed items, however
 /// many, in its transaction. One statement, by the index of the temporary names.

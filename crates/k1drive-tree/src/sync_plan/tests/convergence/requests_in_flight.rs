@@ -18,6 +18,7 @@
 //! the plan ends, nothing is lost of what the rows had then, and the rows say the cloud has
 //! what it has.
 
+use super::step_stand_in::StepStandIn;
 use super::drive::RequestOutcome;
 use super::step_rules::find_what_a_directory_removal_must_not_take;
 use super::*;
@@ -140,6 +141,7 @@ impl World {
         match (step, self.drive.is_some()) {
             (SyncStep::Cloud(sending), true) => {
                 self.check_request_can_leave(sending)?;
+                StepStandIn::remember_before_request(&mut self.store, sending);
                 let answer = self.drive().request(sending);
                 self.end_step(sending, answer)
             }
@@ -164,6 +166,7 @@ impl World {
     /// its answer is, or its answer is lost.
     fn let_request_leave(&mut self, step: &CloudStep) -> Result<(), Failure> {
         self.check_request_can_leave(step)?;
+        StepStandIn::remember_before_request(&mut self.store, step);
         let rounds_left = self.what_facts_are_drawn_with.below(2);
         match self.what_facts_are_drawn_with.below(3) {
             0 => {
