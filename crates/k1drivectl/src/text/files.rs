@@ -45,13 +45,13 @@ pub fn free_up_text(freed: &FreedSpace) -> String {
     format!("Freed {files} {} ({}).", if files == 1 { "file" } else { "files" }, human_bytes(bytes))
 }
 
-/// `sync versions`: a file's revisions, newest first, one a line in aligned columns; the
-/// first is its current content, and is marked so. What OneDrive did not say is "—"; a
-/// name is printed on its line whatever it holds. A revision is what OneDrive, and every
-/// text here, calls a version: `version` names a version of an item in the store.
-pub fn revisions_text(revisions: &[FileRevision]) -> String {
+/// `sync versions`: a file's revisions in `service`, newest first, one a line in aligned
+/// columns; the first is its current content, and is marked so. What the cloud did not say is
+/// "—"; a name is printed on its line whatever it holds. A revision is what the clouds, and
+/// every text here, call a version: `version` names a version of an item in the store.
+pub fn revisions_text(revisions: &[FileRevision], service: CloudService) -> String {
     if revisions.is_empty() {
-        return "OneDrive keeps no versions of this file.\n".to_owned();
+        return format!("{} keeps no versions of this file.\n", service.name());
     }
     const MISSING: &str = "—";
     let one_line = |name: &str| name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
@@ -100,25 +100,26 @@ pub fn decide_revision_choice(revisions: &[FileRevision], id: &str) -> RevisionC
     }
 }
 
-/// `sync restore-version` of an id that is no revision of the file, or of its current one.
-pub fn revision_choice_text(choice: RevisionChoice, path: &str, id: &str) -> Option<String> {
+/// `sync restore-version` of an id that is no revision of the file in `service`, or of its
+/// current one.
+pub fn revision_choice_text(choice: RevisionChoice, path: &str, id: &str, service: CloudService) -> Option<String> {
     match choice {
         RevisionChoice::Earlier => None,
         RevisionChoice::Current => Some(format!("version {id} is the current content of {path} already, so there is nothing to restore")),
         RevisionChoice::NotListed => {
-            Some(format!("{path} has no version {id} in OneDrive. `k1drivectl sync versions` with the file lists those it has"))
+            Some(format!("{path} has no version {id} in {}. `k1drivectl sync versions` with the file lists those it has", service.name()))
         }
     }
 }
 
 /// The question `sync restore-version` asks before it restores.
-pub fn restore_question(path: &str, id: &str) -> String {
-    format!("Make version {id} the current content of {path} in OneDrive? The current content stays among its versions. [y/N] ")
+pub fn restore_question(path: &str, id: &str, service: CloudService) -> String {
+    format!("Make version {id} the current content of {path} in {}? The current content stays among its versions. [y/N] ", service.name())
 }
 
 /// `sync restore-version`, done.
-pub fn restored_text(path: &str, id: &str) -> String {
-    format!("Version {id} is now the current content of {path} in OneDrive. The file here follows at the next sync.")
+pub fn restored_text(path: &str, id: &str, service: CloudService) -> String {
+    format!("Version {id} is now the current content of {path} in {}. The file here follows at the next sync.", service.name())
 }
 
 /// `sync hydrate`, done.

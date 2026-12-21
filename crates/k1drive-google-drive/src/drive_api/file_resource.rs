@@ -1,6 +1,8 @@
 //! What the Drive API answers in: a file's resource ([`FileResource`]) and the fields asked of
-//! it ([`FILE_FIELDS`]), a page of files ([`FileList`]) and of changes ([`ChangeList`]), and who
-//! the account is and how full its drive ([`About`]). Only the fields the client uses.
+//! it ([`FILE_FIELDS`]), a page of files ([`FileList`]) and of changes ([`ChangeList`]), a revision
+//! of a file's content ([`RevisionResource`], [`REVISION_FIELDS`]) and a page of them
+//! ([`RevisionList`]), and who the account is and how full its drive ([`About`]). Only the fields
+//! the client uses.
 //!
 //! Google writes a 64-bit number as text (`"size": "1024"`); both forms are read.
 //!
@@ -8,6 +10,7 @@
 //!
 //! **Tested without the rest:**
 // test: a_files_resource_is_read_with_its_numbers_as_text
+// test: a_revision_is_read_with_its_size_as_text
 
 use serde::{Deserialize, Deserializer};
 
@@ -60,6 +63,37 @@ impl FileResource {
     }
 }
 
+/// The fields of a revision `revisions.list` and `revisions.get` are asked for. Without `fields`
+/// Google answers neither its size, its MD5 nor who saved it.
+pub const REVISION_FIELDS: &str = "id,modifiedTime,size,md5Checksum,lastModifyingUser(displayName)";
+
+/// One revision of a file's content, as `revisions.list` and `revisions.get` answer it with
+/// [`REVISION_FIELDS`]. A file's `headRevisionId` names the one that is its content.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevisionResource {
+    pub id: String,
+    /// The time sent with the content's upload (measured 2026-12-20).
+    #[serde(default)]
+    pub modified_time: Option<String>,
+    #[serde(default, deserialize_with = "number_or_text")]
+    pub size: Option<u64>,
+    #[serde(default)]
+    pub md5_checksum: Option<String>,
+    #[serde(default)]
+    pub last_modifying_user: Option<AboutUser>,
+}
+
+/// A page of `revisions.list`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevisionList {
+    #[serde(default)]
+    pub revisions: Vec<RevisionResource>,
+    #[serde(default)]
+    pub next_page_token: Option<String>,
+}
+
 /// A page of `files.list`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,7 +142,7 @@ pub struct About {
     pub storage_quota: StorageQuota,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AboutUser {
     #[serde(default)]

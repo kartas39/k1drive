@@ -20,8 +20,8 @@
 use crate::cloud_item::{CloudItemId, CloudItemState, ContentTag, ItemTag};
 
 /// What a write changes, which says what of a [`WritePrecondition`] guards it: a content
-/// (an upload into an existing file), or the item itself (a move, a removal, a revision
-/// restored).
+/// (an upload into an existing file, a revision restored by sending it), or the item itself (a
+/// move, a removal, a revision restored by the service's own request).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteKind {
     Content,

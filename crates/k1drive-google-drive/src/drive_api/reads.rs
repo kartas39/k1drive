@@ -2,8 +2,9 @@
 //! one file ([`DriveApiClient::get_file`]), a page of a query of files
 //! ([`DriveApiClient::list_files`]), the change feed ([`DriveApiClient::start_page_token`],
 //! [`DriveApiClient::list_changes`]), a file's bytes from an offset
-//! ([`DriveApiClient::download`]) and a thumbnail ([`DriveApiClient::thumbnail`]). Each waits
-//! out Google's asking to wait ([`Throttle::Wait`]).
+//! ([`DriveApiClient::download`], by [`DriveApiClient::download_from`], which a revision's bytes
+//! are read by too) and a thumbnail ([`DriveApiClient::thumbnail`]). Each waits out Google's
+//! asking to wait ([`Throttle::Wait`]).
 //!
 //! **State owned:** none.
 //!
@@ -100,11 +101,17 @@ impl DriveApiClient {
 
     /// The bytes of the file `id` from `from` up to `end` (not included), or to its end.
     pub async fn download(&self, id: &str, from: u64, end: Option<u64>) -> Result<Download, ApiError> {
+        let mut url = self.api_url(&["files", id]);
+        url.query_pairs_mut().append_pair("alt", "media");
+        self.download_from(url, from, end).await
+    }
+
+    /// The bytes `url` serves (an `alt=media` address) from `from` up to `end` (not included), or
+    /// to their end: asked by `Range`, and skipped up to `from` where Google sends them all.
+    pub(crate) async fn download_from(&self, url: Url, from: u64, end: Option<u64>) -> Result<Download, ApiError> {
         if end.is_some_and(|end| end <= from) {
             return Ok(Download { served_from: from, stream: Box::new(tokio::io::empty()) });
         }
-        let mut url = self.api_url(&["files", id]);
-        url.query_pairs_mut().append_pair("alt", "media");
         // `Range` names the last byte wanted, not the first one past it.
         let range = match end {
             Some(end) => Some(format!("bytes={from}-{}", end - 1)),

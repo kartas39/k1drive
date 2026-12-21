@@ -5,7 +5,7 @@
 //! A `LOOK` line is a measurement to be read by hand; what was measured is in that table.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use k1drive_cloud::{
@@ -86,6 +86,8 @@ impl Run {
                 }
             };
         }
+        // First: a refusal of the guard in a check before it would leave it unrun.
+        check!("a file's revisions: the list, an unmarked one's download, a range, a mark, a delete", self.revisions());
         check!("names: one name twice, and names that differ by case, are all taken", self.names_not_unique());
         check!("a name's Unicode is kept as sent", self.unicode_kept());
         check!("an empty file sent whole has the MD5 of no bytes; one made of metadata alone", self.empty_files());
@@ -133,6 +135,138 @@ impl Run {
     async fn feed_token(&self) -> Result<String, String> {
         let (status, start) = self.api.send(Method::GET, &["drive", "v3", "changes", "startPageToken"], &[], None).await?;
         start.get("startPageToken").and_then(Value::as_str).filter(|_| status == 200).map(str::to_owned).ok_or(format!("startPageToken answered {status}"))
+    }
+
+    /// `content` written whole into the file `previous` names, guarded by its content alone, as a
+    /// restore's would be; into a new file `revisions.bin` with none. Its time is `mtime`.
+    async fn write_whole(&self, previous: Option<&CloudItemState>, content: &Bytes, mtime: i64) -> Result<CloudItemState, CloudError> {
+        let target = match previous {
+            None => UploadTarget::NewFile { parent: id(&self.folder), name: "revisions.bin".into(), requested_id: None },
+            Some(state) => {
+                let head = state.content.as_ref().and_then(|content| content.content_tag.clone());
+                UploadTarget::Existing { item: state.item.item_id.clone(), precondition: WritePrecondition { cloud_content_tag: head, ..WritePrecondition::default() } }
+            }
+        };
+        let session = self.drive.open_upload(&target, content.len() as u64, mtime).await?;
+        match self.drive.send_upload_part(&target, &session, &part_of(content, 0, content.len() as u64)).await? {
+            UploadPartAnswer::Done(made) => Ok(*made),
+            UploadPartAnswer::More(_) => Err(CloudError::Transient("the one part did not make the file".into())),
+        }
+    }
+
+    /// Every revision Google lists of `file`, every page.
+    async fn list_revisions(&self, file: &str) -> Result<Vec<Value>, String> {
+        let fields = "nextPageToken,revisions(id,modifiedTime,keepForever,md5Checksum,size,lastModifyingUser(displayName))";
+        let mut revisions = Vec::new();
+        let mut page: Option<String> = None;
+        loop {
+            let mut pairs = vec![("pageSize", "1000"), ("fields", fields)];
+            if let Some(token) = page.as_deref() {
+                pairs.push(("pageToken", token));
+            }
+            let (status, answer) = self.api.send(Method::GET, &["drive", "v3", "files", file, "revisions"], &pairs, None).await?;
+            if status != 200 {
+                return Err(format!("revisions.list answered {status}: {answer}"));
+            }
+            revisions.extend(answer.get("revisions").and_then(Value::as_array).cloned().unwrap_or_default());
+            match answer.get("nextPageToken").and_then(Value::as_str) {
+                Some(next) => page = Some(next.to_owned()),
+                None => return Ok(revisions),
+            }
+        }
+    }
+
+    /// The revision `revision` of `file` downloaded (`alt=media`), from `range` where given: its
+    /// status with the reason of a refusal, and what was served.
+    async fn download_revision(&self, file: &str, revision: &str, range: Option<&str>) -> Result<(u16, String, Option<String>, Bytes), String> {
+        let (status, served, body) = self.api.read_bytes(&["drive", "v3", "files", file, "revisions", revision], &[("alt", "media")], range).await?;
+        let reason = match status {
+            200..=299 => String::new(),
+            _ => serde_json::from_slice::<Value>(&body).ok().and_then(|answer| answer.pointer("/error/errors/0/reason").and_then(Value::as_str).map(str::to_owned)).unwrap_or_default(),
+        };
+        Ok((status, reason, served, body))
+    }
+
+    /// What a restore of an earlier version rests on (#454). One file written three times, whose
+    /// times are not in the order of the writes: the list right after and 10 s later; an earlier
+    /// revision, not marked, downloaded whole and by a range; the head downloaded; a mark, then
+    /// the downloads again and the head; a delete of the marked one; the list after it. Only this
+    /// file of the run folder is marked, and the run folder's delete deletes it whole.
+    async fn revisions(&self) -> Outcome {
+        let contents: Vec<(&str, Bytes, i64)> = [("A", 1000usize, 30i64), ("B", 2000, 10), ("C", 3000, 20)]
+            .into_iter()
+            .enumerate()
+            .map(|(n, (name, length, offset))| (name, (0..length).map(|i| ((i * (n + 3) + n) % 251) as u8).collect(), T0 + 100 + offset))
+            .collect();
+        let mut state = step!("writing A", self.write_whole(None, &contents[0].1, contents[0].2).await);
+        for (name, bytes, mtime) in &contents[1..] {
+            state = step!(format!("writing {name}"), self.write_whole(Some(&state), bytes, *mtime).await);
+        }
+        let file = state.item.item_id.as_str().to_owned();
+        let head = state.content.as_ref().and_then(|content| content.content_tag.clone()).map(|tag| tag.as_str().to_owned()).unwrap_or_default();
+        let which = |revision: &Value| -> &str {
+            let md5 = revision.get("md5Checksum").and_then(Value::as_str);
+            contents.iter().find(|(_, bytes, _)| Some(Md5Hasher::of(bytes).as_str()) == md5).map_or("?", |(name, _, _)| *name)
+        };
+        let shown = |revisions: &[Value]| -> String {
+            let rows: Vec<String> = revisions
+                .iter()
+                .map(|revision| {
+                    let at = revision.get("modifiedTime").and_then(Value::as_str).unwrap_or("no time");
+                    let sent = contents.iter().find(|(name, _, _)| *name == which(revision)).map(|(_, _, mtime)| *mtime);
+                    let time = match (revision.get("modifiedTime").and_then(Value::as_str).and_then(k1drive_cloud::timestamps::parse_rfc3339), sent) {
+                        (Some(listed), Some(sent)) if listed == sent => "the time sent",
+                        (Some(_), Some(_)) => "not the time sent",
+                        _ => "?",
+                    };
+                    let head_mark = if revision.get("id").and_then(Value::as_str) == Some(head.as_str()) { " head" } else { "" };
+                    let who = if revision.pointer("/lastModifyingUser/displayName").is_some() { "who" } else { "no who" };
+                    format!("{}{head_mark} size {} md5 {} {at} ({time}) keepForever {} {who}", which(revision), revision["size"], if revision.get("md5Checksum").is_some() { "yes" } else { "no" }, revision["keepForever"])
+                })
+                .collect();
+            format!("{} listed [{}]", revisions.len(), rows.join(" | "))
+        };
+        let mut found = Vec::new();
+        let listed = step!("the list right after", self.list_revisions(&file).await);
+        found.push(format!("right after: {}", shown(&listed)));
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        let later = step!("the list 10 s later", self.list_revisions(&file).await);
+        found.push(format!("10 s later: {}", shown(&later)));
+        let ids: Vec<&str> = later.iter().filter_map(|revision| revision.get("id").and_then(Value::as_str)).collect();
+        found.push(format!("an id is {} characters, of [{}]", head.len(), describe_alphabet(&head)));
+        // The earliest: A's, else the first that is not the head.
+        let Some(earlier) = later.iter().find(|revision| which(revision) == "A").or_else(|| later.iter().find(|revision| revision.get("id").and_then(Value::as_str) != Some(head.as_str()))) else {
+            found.push("no revision but the head is listed".into());
+            return Manual(found.join("; "));
+        };
+        let earlier_id = earlier.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let expected = contents.iter().find(|(name, _, _)| *name == which(earlier)).map(|(_, bytes, _)| bytes.clone());
+        let matches = |body: &Bytes, from: usize, to: usize| expected.as_ref().is_some_and(|bytes| bytes.len() >= to && body[..] == bytes[from..to]);
+        let whole_length = expected.as_ref().map_or(0, Bytes::len);
+
+        let (status, reason, _, body) = step!("the unmarked download", self.download_revision(&file, &earlier_id, None).await);
+        found.push(format!("{} unmarked, whole: {status} {reason} {} bytes, its content: {}", which(earlier), body.len(), matches(&body, 0, whole_length)));
+        let (status, reason, served, body) = step!("the unmarked range", self.download_revision(&file, &earlier_id, Some("bytes=100-399")).await);
+        found.push(format!("unmarked, bytes=100-399: {status} {reason} Content-Range {served:?}, {} bytes, those bytes: {}", body.len(), matches(&body, 100, 400)));
+        let (status, reason, _, body) = step!("the head's download", self.download_revision(&file, &head, None).await);
+        found.push(format!("the head, unmarked: {status} {reason} {} bytes", body.len()));
+
+        let (status, marked) = step!("the mark", self.api.send(Method::PATCH, &["drive", "v3", "files", &file, "revisions", &earlier_id], &[("fields", "id,keepForever")], Some(&json!({ "keepForever": true }))).await);
+        found.push(format!("marked: {status} keepForever {}", marked["keepForever"]));
+        let (_, after_mark) = step!("the head after the mark", self.raw(&file, "headRevisionId").await);
+        found.push(format!("the head after the mark is the same: {}", after_mark["headRevisionId"].as_str() == Some(head.as_str())));
+        let (status, reason, _, body) = step!("the marked download", self.download_revision(&file, &earlier_id, None).await);
+        found.push(format!("marked, whole: {status} {reason} {} bytes, its content: {}", body.len(), matches(&body, 0, whole_length)));
+        let (status, reason, served, body) = step!("the marked range", self.download_revision(&file, &earlier_id, Some("bytes=100-399")).await);
+        found.push(format!("marked, bytes=100-399: {status} {reason} Content-Range {served:?}, {} bytes, those bytes: {}", body.len(), matches(&body, 100, 400)));
+
+        let (status, answer) = step!("the delete of the marked one", self.api.send(Method::DELETE, &["drive", "v3", "files", &file, "revisions", &earlier_id], &[], None).await);
+        let reason = answer.pointer("/error/errors/0/reason").and_then(Value::as_str).unwrap_or_default();
+        found.push(format!("its delete: {status} {reason}"));
+        let after = step!("the list after the delete", self.list_revisions(&file).await);
+        let gone = !after.iter().any(|revision| revision.get("id").and_then(Value::as_str) == Some(earlier_id.as_str()));
+        found.push(format!("after it: {} listed, the deleted one gone: {gone}; of the ids before, {} are left", after.len(), ids.iter().filter(|id| after.iter().any(|revision| revision.get("id").and_then(Value::as_str) == Some(**id))).count()));
+        Manual(found.join("; "))
     }
 
     async fn names_not_unique(&self) -> Outcome {
@@ -378,4 +512,13 @@ impl Run {
         let write = narrowed.make_directory(&id(&self.folder), "written-read-only", None).await;
         Manual(format!("granted {granted}; a folder made with that token: {:?}", write.map(|made| made.name)))
     }
+}
+
+/// Which kinds of character `id` is made of, without the id itself.
+fn describe_alphabet(id: &str) -> String {
+    let kinds = [("a-z", id.chars().any(|c| c.is_ascii_lowercase())), ("A-Z", id.chars().any(|c| c.is_ascii_uppercase())), ("0-9", id.chars().any(|c| c.is_ascii_digit()))];
+    let mut found: Vec<String> = kinds.iter().filter(|(_, any)| *any).map(|(kind, _)| (*kind).to_owned()).collect();
+    let others: std::collections::BTreeSet<char> = id.chars().filter(|c| !c.is_ascii_alphanumeric()).collect();
+    found.extend(others.into_iter().map(String::from));
+    found.join(" ")
 }

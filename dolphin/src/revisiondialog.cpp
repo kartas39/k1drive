@@ -13,6 +13,7 @@
 #include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -21,19 +22,42 @@ namespace k1drive
 
 namespace
 {
-/// The column a row keeps its revision's id in, under Qt::UserRole.
+/// The column a row keeps its revision's id in, under IdRole, and its name,
+/// under NameRole.
 constexpr int IdColumn = 0;
+constexpr int IdRole = Qt::UserRole;
+constexpr int NameRole = Qt::UserRole + 1;
+
+/// When a version was saved, as the locale writes a date and a time, and with the seconds:
+/// two versions saved within one minute are two rows a person tells apart.
+QString savedAt(const QLocale &locale, qint64 seconds)
+{
+    QString format = locale.dateTimeFormat(QLocale::ShortFormat);
+    // The minutes are `mm` or, in some locales, `m`.
+    if (!format.contains(QLatin1Char('s'))) {
+        format.replace(QRegularExpression(QStringLiteral("(m+)")), QStringLiteral("\\1:ss"));
+    }
+    return locale.toString(QDateTime::fromSecsSinceEpoch(seconds), format);
+}
 } // namespace
 
-RevisionDialog::RevisionDialog(const QString &path, QWidget *parent)
+RevisionDialog::RevisionDialog(const QString &path, const QString &service, QWidget *parent)
     : QDialog(parent)
     , m_client(new SyncClient(QDBusConnection::sessionBus(), this))
     , m_path(path)
+    , m_service(service)
     , m_status(new QLabel(this))
     , m_list(new QTreeWidget(this))
 {
-    setAttribute(Qt::WA_DeleteOnClose);
     setObjectName(QStringLiteral("k1drive_revision_dialog"));
+    // Close, Escape and the window's own button all come here. A restore's
+    // answer is heard by the dialog alone, so while one runs the dialog stays,
+    // hidden; otherwise it goes.
+    connect(this, &QDialog::finished, this, [this]() {
+        if (!m_restoring) {
+            deleteLater();
+        }
+    });
     setWindowTitle(i18nc("@title:window", "Version History — %1", fileName(path)));
     resize(640, 360);
 
@@ -42,11 +66,11 @@ RevisionDialog::RevisionDialog(const QString &path, QWidget *parent)
     m_status->setWordWrap(true);
 
     m_list->setObjectName(QStringLiteral("k1drive_revisions"));
-    m_list->setHeaderLabels({i18nc("@title:column", "Version"), i18nc("@title:column", "Modified"), i18nc("@title:column", "Modified by"), i18nc("@title:column", "Size")});
+    m_list->setHeaderLabels({i18nc("@title:column", "Modified"), i18nc("@title:column", "Modified by"), i18nc("@title:column", "Size")});
     m_list->setRootIsDecorated(false);
     m_list->setAlternatingRowColors(true);
     m_list->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    m_list->header()->setSectionResizeMode(2, QHeaderView::Stretch);
+    m_list->header()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_list->header()->setStretchLastSection(false);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
@@ -80,8 +104,8 @@ void RevisionDialog::load(const QString &notice)
     m_etag.clear();
     m_list->clear();
     updateButtons();
-    say(notice.isEmpty() ? i18nc("@info", "Asking OneDrive for the versions of “%1”…", fileName(m_path)) : notice);
-    m_client->askRevisions(m_path, this, [this, notice](const std::optional<FileRevisions> &revisions, const QString &why) {
+    say(notice.isEmpty() ? i18nc("@info", "Asking %1 for the versions of “%2”…", m_service, fileName(m_path)) : notice);
+    m_client->askRevisions(m_path, m_service, this, [this, notice](const std::optional<FileRevisions> &revisions, const QString &why) {
         m_busy = false;
         if (revisions) {
             fill(*revisions, notice);
@@ -97,15 +121,17 @@ void RevisionDialog::fill(const FileRevisions &revisions, const QString &notice)
     m_etag = revisions.etag;
     const QLocale locale;
     for (const FileRevision &revision : revisions.revisions) {
+        // A version is named by its time; one with none by its id.
+        const QString name = revision.modifiedAt > 0 ? savedAt(locale, revision.modifiedAt) : revision.id;
         // The first is the file's content now.
-        const QString id = m_list->topLevelItemCount() == 0 ? i18nc("@item:intable the version that is the file's content now", "%1 (current)", revision.id) : revision.id;
-        const QString modified = revision.modifiedAt > 0 ? locale.toString(QDateTime::fromSecsSinceEpoch(revision.modifiedAt), QLocale::ShortFormat) : QString();
+        const QString shown = m_list->topLevelItemCount() == 0 ? i18nc("@item:intable the version that is the file's content now", "%1 (current)", name) : name;
         const QString size = revision.size >= 0 ? locale.formattedDataSize(revision.size) : QString();
-        auto *row = new QTreeWidgetItem(m_list, {id, modified, revision.modifiedBy, size});
-        row->setData(IdColumn, Qt::UserRole, revision.id);
+        auto *row = new QTreeWidgetItem(m_list, {shown, revision.modifiedBy, size});
+        row->setData(IdColumn, IdRole, revision.id);
+        row->setData(IdColumn, NameRole, name);
     }
     if (revisions.revisions.isEmpty()) {
-        const QString none = i18nc("@info", "OneDrive keeps no versions of “%1”.", fileName(m_path));
+        const QString none = i18nc("@info", "%1 keeps no versions of “%2”.", m_service, fileName(m_path));
         say(notice.isEmpty() ? none : notice + QLatin1Char('\n') + none);
     } else {
         say(notice);
@@ -126,36 +152,54 @@ void RevisionDialog::askToRestore()
     if (!m_restore->isEnabled() || selected.isEmpty()) {
         return;
     }
-    const QString id = selected.first()->data(IdColumn, Qt::UserRole).toString();
+    const QString id = selected.first()->data(IdColumn, IdRole).toString();
+    const QString name = selected.first()->data(IdColumn, NameRole).toString();
     auto *question = new QMessageBox(QMessageBox::Question,
                                      i18nc("@title:window", "Restore Version"),
-                                     i18nc("@info",
-                                           "Make version %1 the current content of “%2” in OneDrive? The current content stays among its versions.",
-                                           id,
-                                           fileName(m_path)),
+                                     i18nc("@info %1 is when the version was saved",
+                                           "Make the version of %1 the current content of “%2” in %3? The current content stays among its versions.",
+                                           name,
+                                           fileName(m_path),
+                                           m_service),
                                      QMessageBox::Yes | QMessageBox::Cancel,
                                      this);
     question->setTextFormat(Qt::PlainText);
     question->setAttribute(Qt::WA_DeleteOnClose);
     question->setDefaultButton(QMessageBox::Cancel);
     question->button(QMessageBox::Yes)->setText(i18nc("@action:button", "Restore"));
-    connect(question, &QMessageBox::finished, this, [this, id](int answer) {
+    connect(question, &QMessageBox::finished, this, [this, id, name](int answer) {
         if (answer == QMessageBox::Yes) {
-            restore(id);
+            restore(id, name);
         }
     });
     question->open();
 }
 
-void RevisionDialog::restore(const QString &revisionId)
+void RevisionDialog::restore(const QString &revisionId, const QString &name)
 {
     m_busy = true;
+    m_restoring = true;
     updateButtons();
-    say(i18nc("@info", "Restoring version %1 in OneDrive…", revisionId));
-    m_client->restoreRevision(m_path, m_etag, revisionId, this, [this, revisionId](const QString &why) {
+    say(i18nc("@info %1 is when the version was saved", "Restoring the version of %1 in %2…", name, m_service));
+    m_client->restoreRevision(m_path, m_etag, revisionId, m_service, this, [this, name](const QString &why) {
         m_busy = false;
+        m_restoring = false;
+        // Closed while it ran: a restore made needs nothing more said, and one
+        // that was not brings the dialog back with why.
+        if (!isVisible()) {
+            if (why.isEmpty()) {
+                deleteLater();
+                return;
+            }
+            show();
+            raise();
+        }
         if (why.isEmpty()) {
-            load(i18nc("@info", "Version %1 is now the current content of “%2” in OneDrive. The file here follows at the next sync.", revisionId, fileName(m_path)));
+            load(i18nc("@info %1 is when the version was saved",
+                       "“%2” has the content of the version of %1 in %3 now. The file here follows at the next sync.",
+                       name,
+                       fileName(m_path),
+                       m_service));
             return;
         }
         say(why);

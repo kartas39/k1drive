@@ -412,8 +412,7 @@ Right-click a file or folder. Under **OneDrive**, or **Google Drive**:
 - **Free Up Space** makes it online-only again, and stops keeping it.
 - **Open in OneDrive**, or **Open in Google Drive**, opens its page on the web, to share it or see
   its versions.
-- **Version History…** lists the earlier versions OneDrive keeps of one file, and restores one.
-  It is not offered for a Google Drive file: see its versions on the web.
+- **Version History…** lists the earlier versions the cloud keeps of one file, and restores one.
 
 A folder shared with you also carries the shared emblem, and the read-only one beside it when you
 can only view it ([Folders shared with you](#folders-shared-with-you)).
@@ -480,10 +479,13 @@ file. It appears in the folder again, and **Sync Now** on Status brings it at on
 never uploaded cannot be restored.
 
 **Get back an earlier version of a file?** In Dolphin, right-click the file and choose **Version
-History…**. Select a version and choose **Restore**. It becomes the file's content in OneDrive, and
+History…**. Select a version and choose **Restore**. It becomes the file's content in the cloud, and
 the content it replaces stays among the versions. The file here follows at the next sync. This
 needs two-way sync, and the file closed and uploaded. From a terminal:
 `k1drivectl sync versions <file>`, then `k1drivectl sync restore-version <file> <version>`.
+In Google Drive, K1Drive downloads the version and uploads it as the file's content, which takes
+as long as both: closing the dialog meanwhile does not stop it, and the dialog comes back if it
+fails. Google keeps a version for 30 days, or fewer where a file has 100.
 
 **Keep a folder on this computer?** In Dolphin, choose **Always Keep on This Device**, or run
 `k1drivectl sync pin <folder>`. Status shows how much is left to download. Kept files are not
@@ -568,8 +570,12 @@ open for writing goes up once the program closes it.
 - **A change made in Google Drive takes up to a minute to come here.** Google tells changes at once
   only to a server on the internet or to a Google Cloud project of your own with billing turned on.
   **Sync Now** on Status brings it at once. [F309](limitations/F309.md)
-- **An edit made in Google Drive just as you save the file here is overwritten.** Find it among
-  the file's versions in Google Drive on the web. [F306](limitations/F306.md)
+- **An edit made in Google Drive just as you save the file here, or restore a version of it, is
+  overwritten.** Find it among the file's versions in Google Drive on the web.
+  [F306](limitations/F306.md)
+- **"Google Drive gives out this version only when it is marked Keep forever."** Google may refuse
+  to give out an old version. Open the file's versions in Google Drive on the web, choose **Keep
+  forever** on that version, then restore it in K1Drive.
 - **Something in Google Drive is not in the folder**: shared drives, "Shared with me", names with a
   `/`. Issues lists what it found. Use Google Drive on the web.
   [F310](limitations/F310.md)
@@ -635,7 +641,6 @@ The folder is your **My Drive**. Everything this guide says of OneDrive holds fo
 - **Google Docs, Sheets and Slides** are links: opening one opens it in the browser.
   [F307](limitations/F307.md)
 - **Deleting** sends the item to Google Drive's trash. Restore it from there.
-- **Version History…** is not offered: see a file's versions on the web.
 - **The space shown** is your Google account's, Gmail and Google Photos included.
 - **A change made in Google Drive** comes within a minute. [F309](limitations/F309.md)
 - **Shared drives and "Shared with me"** are not in the folder. [F310](limitations/F310.md)

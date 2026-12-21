@@ -146,48 +146,41 @@ std::optional<FileRevisions> revisionsFrom(const QDBusMessage &reply)
     }
     return FileRevisions{arguments.at(0).toString(), qdbus_cast<QList<FileRevision>>(arguments.at(1).value<QDBusArgument>())};
 }
-
-/// The service whose versions RevisionDialog shows: OneDrive's alone, since Files.Menu
-/// offers "Version History…" for no other.
-QString revisionsService()
-{
-    return serviceName(QStringLiteral("onedrive"));
-}
 } // namespace
 
-void SyncClient::askRevisions(const QString &path, QObject *context, const std::function<void(const std::optional<FileRevisions> &, const QString &why)> &answered)
+void SyncClient::askRevisions(const QString &path, const QString &service, QObject *context, const std::function<void(const std::optional<FileRevisions> &, const QString &why)> &answered)
 {
     QDBusMessage call = QDBusMessage::createMethodCall(ServiceName, ObjectPath, InterfaceName, QStringLiteral("Revisions"));
     call << path;
     auto *watcher = new QDBusPendingCallWatcher(sent(m_bus, call, CallTimeout), context);
-    connect(watcher, &QDBusPendingCallWatcher::finished, context, [path, answered](QDBusPendingCallWatcher *finished) {
+    connect(watcher, &QDBusPendingCallWatcher::finished, context, [path, service, answered](QDBusPendingCallWatcher *finished) {
         finished->deleteLater();
         const QDBusMessage reply = finished->reply();
         if (reply.type() == QDBusMessage::ErrorMessage) {
-            answered(std::nullopt, refusalText(Operation::RevisionHistory, {path, reply.errorName(), reply.errorMessage(), revisionsService()}));
+            answered(std::nullopt, refusalText(Operation::RevisionHistory, {path, reply.errorName(), reply.errorMessage(), service}));
             return;
         }
         const std::optional<FileRevisions> revisions = revisionsFrom(reply);
         if (!revisions) {
             const QString signature = reply.signature();
             answered(std::nullopt,
-                     refusalText(Operation::RevisionHistory, {path, QStringLiteral("org.freedesktop.DBus.Error.InvalidSignature"), signature, revisionsService()}));
+                     refusalText(Operation::RevisionHistory, {path, QStringLiteral("org.freedesktop.DBus.Error.InvalidSignature"), signature, service}));
             return;
         }
         answered(revisions, QString());
     });
 }
 
-void SyncClient::restoreRevision(const QString &path, const QString &etag, const QString &revisionId, QObject *context, const std::function<void(const QString &why)> &answered)
+void SyncClient::restoreRevision(const QString &path, const QString &etag, const QString &revisionId, const QString &service, QObject *context, const std::function<void(const QString &why)> &answered)
 {
     QDBusMessage call = QDBusMessage::createMethodCall(ServiceName, ObjectPath, InterfaceName, QStringLiteral("RestoreRevision"));
     call << path << etag << revisionId;
     auto *watcher = new QDBusPendingCallWatcher(sent(m_bus, call, CallTimeout), context);
-    connect(watcher, &QDBusPendingCallWatcher::finished, context, [path, answered](QDBusPendingCallWatcher *finished) {
+    connect(watcher, &QDBusPendingCallWatcher::finished, context, [path, service, answered](QDBusPendingCallWatcher *finished) {
         finished->deleteLater();
         const QDBusMessage reply = finished->reply();
         if (reply.type() == QDBusMessage::ErrorMessage) {
-            answered(refusalText(Operation::RestoreRevision, {path, reply.errorName(), reply.errorMessage(), revisionsService()}));
+            answered(refusalText(Operation::RestoreRevision, {path, reply.errorName(), reply.errorMessage(), service}));
         } else {
             answered(QString());
         }

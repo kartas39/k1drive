@@ -3,8 +3,8 @@
 //! ([`DriveApiClient::send_session_part`]), and where it stands
 //! ([`DriveApiClient::session_status`]). Google takes the content only at its last part; a
 //! session's address is a credential, sent no token and never logged; it is kept a week. A
-//! part's bytes are read from its content while they go (`UploadPart::reads`): none is held
-//! whole. Each request to a session says its length: a streamed body has none of its own, and
+//! part's bytes are read from its content while they go (`UploadPart::reads`): a local file's
+//! are never held whole, a revision's restored are (`cloud_drive::revision_restore`). Each request to a session says its length: a streamed body has none of its own, and
 //! hyper says none for the status query's no bytes, which Google answers `411`.
 //!
 //! **State owned:** none.

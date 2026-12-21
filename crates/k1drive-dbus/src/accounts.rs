@@ -161,11 +161,12 @@ pub trait Files {
     /// `NotUploaded` for an item OneDrive does not have yet, `NotSignedIn`,
     /// and `Unreachable` when OneDrive does not answer.
     fn web_url(&self, path: &str) -> zbus::Result<String>;
-    /// The revisions OneDrive keeps of the file at `path`, newest first, and its eTag now.
-    /// Asks OneDrive and changes nothing.
+    /// The revisions the cloud keeps of the file at `path`, newest first, and its tag now.
+    /// Asks the cloud and changes nothing.
     fn revisions(&self, path: &str) -> zbus::Result<crate::rows::FileRevisions>;
-    /// Makes revision `revision_id` the current content of the file at `path` in OneDrive,
-    /// while the file there is still what `etag` (from `revisions`) says.
+    /// Makes revision `revision_id` the current content of the file at `path` in the cloud,
+    /// while the file there is still what `etag` (from `revisions`) says. Google Drive's is a
+    /// download and an upload, answered when they end.
     fn restore_revision(&self, path: &str, etag: &str, revision_id: &str) -> zbus::Result<()>;
     /// What a context menu may offer for the selection `paths`, under the keys of
     /// `dbus/io.github.kartas39.K1Drive.Files.xml`: `paths`, `always-keep`, `free-up`, `free-up-why`,
