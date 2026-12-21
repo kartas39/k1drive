@@ -902,7 +902,7 @@ fn find_step_the_callers_facts_refuse(given: &SyncPlanInput, plan: &SyncPlan) ->
 /// Whether the cloud has another of the given items under the shown name it has `item` under,
 /// and under another own name: the end of the next listing numbers one of the two.
 fn is_numbered_by_the_next_listing(given: &SyncPlanInput, item: LocalItemId) -> bool {
-    let held = |row: &Item| Some((row.cloud.as_ref()?.place.as_ref()?.clone(), FoldedName::of(std::ffi::OsStr::new(row.cloud_own_name.as_deref()?), given.name_rule)));
+    let held = |row: &Item| Some((row.cloud.as_ref()?.place.as_ref()?.clone(), row.cloud_own_name.clone()?));
     let Some((place, own_name)) = given.items.iter().find(|row| row.local_item_id == item).and_then(held) else { return false };
     given.items.iter().filter(|row| row.local_item_id != item).filter_map(held).any(|(other_place, other_own_name)| other_place == place && other_own_name != own_name)
 }

@@ -328,8 +328,10 @@ fn of_own_name(mut item: Item, own_name: &str) -> Item {
 /// Two items the cloud has under two long names that are shortened to one, which the end of the
 /// next listing tells apart by a number: the second waits for it, with no listing under way, and
 /// is no fault, also once the folder shows the first there; and so two items of one name under
-/// Google Drive's rule. Two rows of one own name under OneDrive's rule are what the cloud cannot
-/// have, which a full listing mends, though a holder of another own name is there too.
+/// Google Drive's rule. So also under OneDrive's rule two own names that fold to one and differ in
+/// their bytes, as the cloud listed both. Two rows of the very own name under OneDrive's rule are
+/// what the cloud cannot have, which a full listing mends, though a holder of another own name is
+/// there too.
 #[test]
 fn of_two_items_shown_under_one_name_the_second_waits_for_the_listing_that_numbers_it() {
     let [first, second] = ['a', 'b'].map(|middle| format!("{}{middle}{}.pdf", "x".repeat(160), "z".repeat(140)));
@@ -349,6 +351,12 @@ fn of_two_items_shown_under_one_name_the_second_waits_for_the_listing_that_numbe
         assert_eq!(answer(&given, 3), Answer::Wait(WaitReason::Listing), "{rule:?}: the folder shows the first");
         assert_eq!(make_sync_plan(&given).faults, [], "{rule:?}");
     }
+
+    let [composed, not_composed] = ["\u{e9}", "e\u{301}"].map(|middle| format!("{}{middle}{}.pdf", "x".repeat(160), "z".repeat(140)));
+    assert_eq!(crate::make_shown_name(&composed, None, None), shown.as_str());
+    let given = input(vec![new_in_cloud(2, &composed), new_in_cloud(3, &not_composed)]);
+    assert_eq!(answer(&given, 3), Answer::Wait(WaitReason::Listing), "an é of one letter and of two");
+    assert_eq!(make_sync_plan(&given).faults, []);
 
     let given = input(vec![new_in_cloud(2, &first), new_in_cloud(3, &second), new_in_cloud(4, &second)]);
     assert_eq!(answer(&given, 3), Answer::Wait(WaitReason::Listing));

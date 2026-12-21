@@ -187,12 +187,20 @@ fn long_names_shortened_to_one(differ: [char; 2]) -> [String; 2] {
 
 /// Two long names shortened to one come in one listing: once it ends the second is shown under a
 /// number, each name is one Linux takes, and the two differ. Under OneDrive's rule and under Google
-/// Drive's; and of Google Drive two files of one and the same long name too. The plan's steps then
-/// show both.
+/// Drive's; under OneDrive's also two names that differ in their bytes and that its rule folds to
+/// one, an é written as one letter and as two, or a letter of each case; and of Google Drive two
+/// files of one and the same long name too. The plan's steps then show both.
 #[test]
 fn two_long_names_shortened_to_one_are_told_apart_by_a_number() {
     let [first, second] = long_names_shortened_to_one(['A', 'B']);
-    for (what, store, names) in [("OneDrive", listed_store(), [first.clone(), second.clone()]), ("Google Drive", google_store(), [first.clone(), second.clone()]), ("one name in Google Drive", google_store(), [first.clone(), first.clone()])] {
+    let composed_and_not = ["\u{e9}", "e\u{301}"].map(|middle| format!("{}{middle}{}.pdf", "a".repeat(200), "z".repeat(100)));
+    for (what, store, names) in [
+        ("OneDrive", listed_store(), [first.clone(), second.clone()]),
+        ("OneDrive, an é of one letter and of two", listed_store(), composed_and_not),
+        ("OneDrive, a letter of each case", listed_store(), long_names_shortened_to_one(['A', 'a'])),
+        ("Google Drive", google_store(), [first.clone(), second.clone()]),
+        ("one name in Google Drive", google_store(), [first.clone(), first.clone()]),
+    ] {
         let mut store = store;
         write(&mut store, &[file("A", "R", &names[0], "1"), file("B", "R", &names[1], "2")]);
         let shortened = crate::make_shown_name(&names[0], None, None);

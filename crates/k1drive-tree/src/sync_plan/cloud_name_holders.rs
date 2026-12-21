@@ -1,13 +1,14 @@
 //! The items the rows say the cloud has under one name of a directory.
 //!
 //! OneDrive has one item under each own name, the name it has the item under itself
-//! (`Item::cloud_own_name`), as it compares names: two rows of one own name are rows of a
-//! listing that is being written, page by page — the page that moves the first away is still to
-//! come — or rows a full listing mends. Two items of two own names can be shown under one name,
-//! two long names shortened to one: the end of a listing gives the second a duplicate number
-//! (`item_store`'s `duplicate_numbers`), which a number written between two listings would not
-//! do safely (it would read as a rename in the cloud, and undo one made here and not sent), so
-//! until then the second waits for it, also after a move and after the update of the store.
+//! (`Item::cloud_own_name`): two rows of the very own name are rows of a listing that is being
+//! written, page by page — the page that moves the first away is still to come — or rows a full
+//! listing mends. Two items of two own names, also of two that fold to one (as two shown names
+//! below), can be shown under one name, two long names shortened to one: the end of a listing
+//! gives the second a duplicate number (`item_store`'s `duplicate_numbers`), which a number
+//! written between two listings would not do safely (it would read as a rename in the cloud, and
+//! undo one made here and not sent), so until then the second waits for it, also after a move and
+//! after the update of the store.
 //! Google Drive holds any number of items under one name (`NameRule::NotUnique`): the listing
 //! that ends numbers every one but the first, and until it ended the second waits for it.
 //!
@@ -39,10 +40,10 @@ use crate::FoldedName;
 pub(crate) enum EarlierNameHolder {
     /// No row with a lower id has a name that folds to the item's.
     None,
-    /// One is shown under the very name, and has an own name that folds to the item's.
+    /// One is shown under the very name, and has the very own name of the item.
     OfSameName,
-    /// One is shown under the very name, and has another own name: the end of a listing
-    /// numbers one of the two.
+    /// One is shown under the very name, and has another own name, also one that folds to
+    /// the item's: the end of a listing numbers one of the two.
     OfSameShownName,
     /// One is shown under another name that folds to the item's.
     OfNameFoldedToOne,
@@ -108,12 +109,14 @@ fn is_shown_and_held_at(items: &PlanItems<'_>, shown: LocalItemId, place: &ItemP
 
 /// What the `earlier` holders of the name `place`, at which the cloud has `item`, are to it:
 /// one of the same own name counts first, as the numbers leave such two alone, then one of
-/// the same shown name. Under a rule of one item per name a holder of another own name that
-/// was moved here, its move not sent, is none: it leaves the name once the move is sent, and
-/// the numbers leave it out until then, so that no listing would end a wait for it.
+/// the same shown name. Own names are told apart by their bytes, as the numbers tell them: two
+/// that fold to one are two items the cloud listed, as two such shown names are. Under a rule of
+/// one item per name a holder of another own name that was moved here, its move not sent, is
+/// none: it leaves the name once the move is sent, and the numbers leave it out until then, so
+/// that no listing would end a wait for it.
 fn decide_earlier_holder(items: &PlanItems<'_>, item: &Item, place: &ItemPlace, earlier: &[LocalItemId]) -> EarlierNameHolder {
     // A row the cloud has a place for has an own name; the shown one stands in where it has none.
-    let own_name = |row: &Item, place: &ItemPlace| items.fold(row.cloud_own_name.as_deref().map_or(place.name.as_os_str(), OsStr::new));
+    let own_name = |row: &Item, place: &ItemPlace| row.cloud_own_name.as_deref().map_or(place.name.as_os_str(), OsStr::new).to_owned();
     let item_own_name = own_name(item, place);
     let is_moved_here_unsent = |row: &Item| row.local.as_ref().and_then(|local| local.place.as_ref()).is_some_and(|local| row.synced_place.as_ref() != Some(local));
     let is_left_out = |row: &Item| matches!(items.name_rule(), NameRule::Unique(_)) && is_moved_here_unsent(row);
