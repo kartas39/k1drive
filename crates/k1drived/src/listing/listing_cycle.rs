@@ -11,8 +11,8 @@
 //! no lease of the folder: a `mkdir` does not wait behind a listing — and the guard against an
 //! outdated listing: a page is given with the count read when its fetch began; what the store
 //! answers is outdated is read again and given again with the same cursor, and no cursor is asked
-//! from before a call has written it. What the folder does about it is the
-//! plan's, which is woken after every page.
+//! from before a call has written it. What the folder does about it is the plan's, which is woken
+//! after every page.
 //!
 //! **One cycle:**
 //!
@@ -465,15 +465,14 @@ impl ListingCycle {
         Ok(())
     }
 
-    /// The drive the token reaches is the folder's: asked of
-    /// the cloud, the store and `config.toml`, decided by [`decide_drive_check`]. Then the drive
-    /// is written where it is not yet: first the store's, which `write_listed_changes`
-    /// refuses to work without, then `config.toml`'s, at the first cycle that sees it — the
-    /// write is of the account's record alone and needs no lock of the folder. Nothing is
-    /// kept here of a drive written: whether it is asked of `config.toml` itself, so the
-    /// write is done by one cycle. The mark of the drive on the folder's own directory
-    /// (`folder::root::mark_drive`) is not written here: the cycle does not know the
-    /// folder's path.
+    /// The drive the token reaches is the folder's: asked of the cloud, the store and
+    /// `config.toml`, decided by [`decide_drive_check`]. Then the drive is written where it is
+    /// not yet: first the store's, which `write_listed_changes` refuses to work without, then
+    /// `config.toml`'s, at the first cycle that sees it — the write is of the account's record
+    /// alone and needs no lock of the folder. Nothing is kept here of a drive written: whether
+    /// it is asked of `config.toml` itself, so the write is done by one cycle. The mark of the
+    /// drive on the folder's own directory (`folder::root::mark_drive`) is not written here: the
+    /// cycle does not know the folder's path.
     async fn check_account(&self, cancel: &CancellationToken) -> Result<(), CycleError> {
         let id = cancellable(cancel, self.drives.own().read_drive_id()).await?.map_err(describe_cloud_error)?.as_str().to_owned();
         let stored = self.store.call(|store| store.drive_id()).await?;
@@ -663,9 +662,8 @@ impl ListingCycle {
 #[cfg(test)]
 pub(super) mod tests;
 
-/// The account's drive, as `config.toml` keeps it: the
-/// same-account check then survives a tree store rebuilt empty, whose `meta`
-/// has forgotten it.
+/// The account's drive, as `config.toml` keeps it: the same-account check
+/// then survives a tree store rebuilt empty, whose `meta` has forgotten it.
 #[derive(Clone)]
 pub(crate) struct DriveRecord {
     pub(crate) store: Arc<crate::config::ConfigStore>,

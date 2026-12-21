@@ -118,13 +118,12 @@ impl AccountSection {
 
     /// The account's `[accounts.root]` made to say `root`. `Err` when the file could not be
     /// written, or could not be read: what could not be read is never overwritten. The
-    /// account's drive stays: it is the account's, not the folder's.
-    /// The account's own record of its folder says the same
-    /// ([`save_folder_record`](Self::save_folder_record)): written after a folder is, and
-    /// removed before no folder is. A record that outlived its folder in `config.toml` would
-    /// have the start's clean-up give back a folder forgotten long before, should the account
-    /// leave `config.toml`; so a record that cannot be removed leaves `config.toml` as it was,
-    /// and the folder recorded in both.
+    /// account's drive stays: it is the account's, not the folder's. The account's own record
+    /// of its folder says the same ([`save_folder_record`](Self::save_folder_record)): written
+    /// after a folder is, and removed before no folder is. A record that outlived its folder
+    /// in `config.toml` would have the start's clean-up give back a folder forgotten long
+    /// before, should the account leave `config.toml`; so a record that cannot be removed
+    /// leaves `config.toml` as it was, and the folder recorded in both.
     pub(crate) fn save_root(&self, root: Option<&RootConfig>) -> Result<(), SyncError> {
         if root.is_none() {
             self.remove_folder_record()?;

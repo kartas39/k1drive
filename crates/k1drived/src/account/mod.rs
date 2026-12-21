@@ -427,9 +427,9 @@ impl AccountService {
         &self.id
     }
 
-    /// `Account.Mode`: the mode the account runs in. Read-write only while
-    /// `config.toml` says so, and its last token carried `Files.ReadWrite` and was seen to
-    /// reach the drive recorded for it; [`recompute_mode`](Self::recompute_mode) keeps it.
+    /// `Account.Mode`: the mode the account runs in. Read-write only while `config.toml`
+    /// says so, and its last token carried `Files.ReadWrite` and was seen to reach the
+    /// drive recorded for it; [`recompute_mode`](Self::recompute_mode) keeps it.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub fn mode(&self) -> Mode {
         self.state.get().mode
@@ -512,9 +512,9 @@ impl AccountService {
     }
 
     /// The client secret of the account's app registration, read from the secret store for a
-    /// sign-in of the registration it has: `None` for a
-    /// service that has none. `Err` says why there is none to sign in with: not kept (a change
-    /// of the secret store does not move it), or the store did not give it.
+    /// sign-in of the registration it has: `None` for a service that has none. `Err` says why
+    /// there is none to sign in with: not kept (a change of the secret store does not move
+    /// it), or the store did not give it.
     async fn kept_client_secret(&self) -> Result<Option<String>, String> {
         if self.service.sign_in_rule().client_secret != k1drive_cloud::Use::Used {
             return Ok(None);
@@ -531,14 +531,14 @@ impl AccountService {
         access_scopes(self.service)
     }
 
-    /// Works out the mode the account runs in and the consent to
-    /// reach all files for that mode (`all_files_consent::decide_all_files_consent`); publishes
-    /// both, says in `LastError` why an account runs read-only against `config.toml` — or holds
-    /// more than it asked for — and makes every refresh ask for that mode's scope, with the wider
-    /// permission where the grant has the consent. A read-write account whose token lost
-    /// `Files.ReadWrite` asks for `Files.Read`: a subset of what it was granted, which Microsoft
-    /// never refuses, where asking for more than the grant would fail as `invalid_grant` and sign
-    /// the account out. Read-write needs all of:
+    /// Works out the mode the account runs in and the consent to reach all files for that mode
+    /// (`all_files_consent::decide_all_files_consent`); publishes both, says in `LastError` why
+    /// an account runs read-only against `config.toml` — or holds more than it asked for — and
+    /// makes every refresh ask for that mode's scope, with the wider permission where the grant
+    /// has the consent. A read-write account whose token lost `Files.ReadWrite` asks for
+    /// `Files.Read`: a subset of what it was granted, which Microsoft never refuses, where asking
+    /// for more than the grant would fail as `invalid_grant` and sign the account out. Read-write
+    /// needs all of:
     ///
     /// - `config.toml` saying read-write;
     /// - a drive recorded for the account, as the file says now;
@@ -676,9 +676,9 @@ impl AccountService {
 
     /// The start's, in place of [`startup`](Self::startup), while the Secret Service
     /// `config.toml` names is not on the bus: the account waits for it, and nothing is asked
-    /// of the store (`SignInState::WaitingForSecretService`).
-    /// Its name, email and quota are the account cache's meanwhile, which needs no store.
-    /// `startup` ends the wait once the store is there.
+    /// of the store (`SignInState::WaitingForSecretService`). Its name, email and quota are
+    /// the account cache's meanwhile, which needs no store. `startup` ends the wait once the
+    /// store is there.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub fn wait_for_secret_service(&self) {
         let cached = crate::account::cache::load(&self.cache);
@@ -713,8 +713,8 @@ impl AccountService {
     /// default collection, for an account that [`was_signed_in`](Self::was_signed_in): its
     /// restore waits for the collection that may keep its sign-in, and it is shown signed out
     /// meanwhile, as with no sign-in kept, with nothing of its cache; the cache stays for the
-    /// restore. One that waited for the store itself waits no
-    /// more. A sign-in goes on as for any account signed out.
+    /// restore. One that waited for the store itself waits no more. A sign-in goes on as for
+    /// any account signed out.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) fn defer_restore(&self) {
         self.state.update(|s| {

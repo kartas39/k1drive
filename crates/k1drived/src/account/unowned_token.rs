@@ -1,8 +1,8 @@
 //! Which refresh tokens in the secret store no account owns any more, and what is done with
-//! each: what an adding that failed after storing its token
-//! left there, and the token of an account taken out of `config.toml` by hand, each with the
-//! account's folder and directory. Nothing here asks the store or the disk; the daemon's start
-//! does what this decides (`daemon::manager::unowned_tokens`).
+//! each: what an adding that failed after storing its token left there, and the token of an
+//! account taken out of `config.toml` by hand, each with the account's folder and directory.
+//! Nothing here asks the store or the disk; the daemon's start does what this decides
+//! (`daemon::manager::unowned_tokens`).
 //!
 //! The Secret Service is the user's, and another configuration's daemon may keep its accounts'
 //! tokens in it too (the trial of `tests/fuse-probe/try-on-host.sh` beside the installed one),

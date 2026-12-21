@@ -154,8 +154,8 @@ pub(super) fn decide_file_to_fill(row: &Item, new_size: Option<u64>) -> Result<F
 }
 
 /// A web link's content is written by no program: `EACCES`, as its mode, which has no write
-/// bit, says. An editor's save would otherwise send an
-/// HTML file into a Google document, which Google refuses for good. Pure.
+/// bit, says. An editor's save would otherwise send an HTML file into a Google document,
+/// which Google refuses for good. Pure.
 fn refuse_web_link(row: &Item) -> Result<(), Errno> {
     match row.is_web_link() {
         true => Err(Errno::EACCES),

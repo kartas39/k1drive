@@ -192,9 +192,9 @@ async fn the_proxy_is_a_choice_and_an_address_kept() {
     }
 }
 
-/// A hand-edited file whose accounts collide loads every account, holds each
-/// later one that collides, and is not rewritten. A drive id collides only within a service; a
-/// Google Drive account with a tenant or another client ID than Google's is held.
+/// A hand-edited file whose accounts collide loads every account, holds each later one that
+/// collides, and is not rewritten. A drive id collides only within a service; a Google Drive
+/// account with a tenant or another client ID than Google's is held.
 #[tokio::test]
 async fn colliding_accounts_are_held_and_the_file_is_not_rewritten() {
     let dir = tempfile::tempdir().unwrap();

@@ -66,11 +66,11 @@ pub(crate) enum SharedFolderCycleEnd {
     ChangesNotListed,
 }
 
-/// How long after the end of a shared folder's last cycle its next one is due;
-/// `None`: not by the clock, only at a refresh and the folder's start. Pure. After a cycle that
-/// ended, its interval; after a failure, the retry schedule's wait, and beyond its end the
-/// interval; a drive that lists no folder's changes answers the same until something changes, and
-/// is not asked by the clock.
+/// How long after the end of a shared folder's last cycle its next one is due; `None`: not by the
+/// clock, only at a refresh and the folder's start. Pure. After a cycle that ended, its interval;
+/// after a failure, the retry schedule's wait, and beyond its end the interval; a drive that
+/// lists no folder's changes answers the same until something changes, and is not asked by the
+/// clock.
 pub(crate) fn decide_shared_folder_wait(schedule: &Schedule, end: SharedFolderCycleEnd) -> Option<Duration> {
     match end {
         SharedFolderCycleEnd::Ended => Some(schedule.shared_folder_interval),

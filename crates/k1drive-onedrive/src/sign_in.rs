@@ -1,7 +1,6 @@
-//! Microsoft's sign-in values: where an app
-//! registration signs in ([`Endpoints`]), what each access mode asks for and what a granted
-//! scope says ([`ACCESS_SCOPES`]), and the host the redirect names ([`REDIRECT_HOST`]). The
-//! sign-in itself is `k1drive-oauth`'s.
+//! Microsoft's sign-in values: where an app registration signs in ([`Endpoints`]), what
+//! each access mode asks for and what a granted scope says ([`ACCESS_SCOPES`]), and the
+//! host the redirect names ([`REDIRECT_HOST`]). The sign-in itself is `k1drive-oauth`'s.
 //!
 //! **Tested without the rest:** the authority of each kind of tenant, the scope of each mode,
 //! the reading of a granted scope, and the token requests going to the tenant's endpoint.

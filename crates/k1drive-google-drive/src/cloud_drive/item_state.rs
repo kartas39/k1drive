@@ -1,6 +1,6 @@
-//! What a Drive file is to the cloud's side: the state of an
-//! item ([`to_item_state`]), the change of the feed an entry is ([`to_change`]), and the tag a
-//! move or a removal must still find ([`item_tag_of`]).
+//! What a Drive file is to the cloud's side: the state of an item ([`to_item_state`]), the
+//! change of the feed an entry is ([`to_change`]), and the tag a move or a removal must still
+//! find ([`item_tag_of`]).
 //!
 //! **State owned:** none: pure functions.
 //!

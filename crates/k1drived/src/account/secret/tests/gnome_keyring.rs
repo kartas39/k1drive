@@ -40,10 +40,10 @@ impl Keyring {
     }
 }
 
-/// Every operation is the first thing a keyring just started hears
-/// from the store, over the connection the store had to the one before, and that keyring takes
-/// the first call before it makes the store its client, every time. Each operation does its work
-/// all the same, and the keyring runs on.
+/// Every operation is the first thing a keyring just started hears from the store, over the
+/// connection the store had to the one before, and that keyring takes the first call before it
+/// makes the store its client, every time. Each operation does its work all the same, and the
+/// keyring runs on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore]
 async fn every_operation_passes_a_gnome_keyring_that_registers_its_clients_late() {

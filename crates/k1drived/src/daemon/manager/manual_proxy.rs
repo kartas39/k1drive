@@ -1,8 +1,8 @@
 //! The proxy every connection goes through, as the manager changes it:
-//! the choice (`Accounts.SetProxy`), the manual proxy kept
-//! (`Accounts.SetManualProxy`), and its password, which the secret store keeps
-//! ([`SecretId::ProxyPassword`]) and nothing else: it comes in as `SetManualProxy`'s argument,
-//! and is never in `config.toml`, a property, a signal, the journal or a refusal's text.
+//! the choice (`Accounts.SetProxy`), the manual proxy kept (`Accounts.SetManualProxy`), and
+//! its password, which the secret store keeps ([`SecretId::ProxyPassword`]) and nothing else:
+//! it comes in as `SetManualProxy`'s argument, and is never in `config.toml`, a property, a
+//! signal, the journal or a refusal's text.
 //!
 //! **State owned:** none of its own. The manager's `proxy_configuration` and the setting of
 //! its resolver change here alone, under the manager's `changing`, and together

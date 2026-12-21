@@ -1,9 +1,9 @@
-//! What an account's service is made of in the daemon: the
-//! addresses of every service (`ServiceEndpoints`), what an account's drives are opened with
-//! (`connect`, `DriveConnection`), and each service's own values of a sign-in
-//! (`access_scopes`, `oauth_endpoints`, `redirect_host`). Which services there are is
-//! `k1drive-cloud`'s `CloudService`. A sentence in the words of an account's service is said
-//! through `ForService`, here, below every layer, as `Display` is; the sentences are
+//! What an account's service is made of in the daemon: the addresses of every service
+//! (`ServiceEndpoints`), what an account's drives are opened with (`connect`,
+//! `DriveConnection`), and each service's own values of a sign-in (`access_scopes`,
+//! `oauth_endpoints`, `redirect_host`). Which services there are is `k1drive-cloud`'s
+//! `CloudService`. A sentence in the words of an account's service is said through
+//! `ForService`, here, below every layer, as `Display` is; the sentences are
 //! `crate::sentences`'s.
 //!
 //! **State owned:** the account's one transfer pool and one reachability, in its connection,

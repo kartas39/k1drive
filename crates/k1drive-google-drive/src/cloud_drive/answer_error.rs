@@ -1,6 +1,6 @@
 //! What a Drive API request that failed is, by what the daemon does next:
-//! [`to_cloud_error`]. A refusal of the change feed, a
-//! session's end and a create with an id already made are their callers' to read first.
+//! [`to_cloud_error`]. A refusal of the change feed, a session's end and a create with
+//! an id already made are their callers' to read first.
 //!
 //! **State owned:** none: a pure function.
 //!

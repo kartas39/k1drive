@@ -127,14 +127,13 @@ pub(crate) fn check_root_candidate(path: &Path, check: RootCheck) -> Result<(), 
 ///
 /// `Folder.Register` ([`RootCheck::New`]) takes only an empty folder, whatever root id it
 /// carries: a folder forgotten with files in it is the user's plain files, and is not taken
-/// back. The folder `config.toml` records
-/// ([`RootCheck::Recorded`]) is brought up as it is: when it carries a valid
-/// `user.k1drive.root` it is a root the daemon (this run or a previous one) already claimed,
-/// and it is *expected* to be full: downloaded files, the user's own, subdirectories.
-/// Refusing it as `NotEmpty` would make every restart unregister every root the moment
-/// anything had been written into it, which is always, immediately after the first
-/// registration. The empty check therefore runs for a bring-up only when the folder has
-/// no root id of its own.
+/// back. The folder `config.toml` records ([`RootCheck::Recorded`]) is brought up as it is:
+/// when it carries a valid `user.k1drive.root` it is a root the daemon (this run or a
+/// previous one) already claimed, and it is *expected* to be full: downloaded files, the
+/// user's own, subdirectories. Refusing it as `NotEmpty` would make every restart unregister
+/// every root the moment anything had been written into it, which is always, immediately
+/// after the first registration. The empty check therefore runs for a bring-up only when the
+/// folder has no root id of its own.
 ///
 /// # The probe runs first
 ///
@@ -289,9 +288,9 @@ pub(crate) async fn forget_drive(path: &Path) {
 }
 
 /// Writes `drive` on the registered root as the drive it shows
-/// (`user.k1drive.drive`), when it carries none yet — through a
-/// window in the folder's missing write bits (`with_owner_write`), like every attribute
-/// the daemon writes in a folder without them. Whether it was written. Blocking.
+/// (`user.k1drive.drive`), when it carries none yet — through a window in the folder's
+/// missing write bits (`with_owner_write`), like every attribute the daemon writes in a
+/// folder without them. Whether it was written. Blocking.
 ///
 /// A folder remembers its account's drive so that another account cannot adopt
 /// it once it is forgotten: a registration of a folder that carries another

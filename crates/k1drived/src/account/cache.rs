@@ -18,9 +18,9 @@ pub struct AccountInfo {
     pub quota: QuotaFigures,
     /// Unix time in seconds.
     pub fetched_at: u64,
-    /// The last token response's `scope`: what decides, at the next start,
-    /// whether a read-write account's refresh may ask for `Files.ReadWrite` again. Empty for
-    /// nothing granted: read-only.
+    /// The last token response's `scope`: what decides, at the next start, whether a
+    /// read-write account's refresh may ask for `Files.ReadWrite` again. Empty for nothing
+    /// granted: read-only.
     pub granted_scopes: String,
     /// The drive the account's token was last seen to reach: at the next start the account is
     /// read-write only if it is the drive `config.toml` records. Empty for not seen: read-only

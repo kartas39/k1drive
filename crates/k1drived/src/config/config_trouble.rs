@@ -1,6 +1,6 @@
 //! What is wrong with `config.toml` or with an account in it, as cases with their data:
-//! why an account is held back ([`AccountHold`]), and what
-//! `Accounts.LastError` says ([`ConfigTrouble`]). Their sentences are `crate::sentences`'s.
+//! why an account is held back ([`AccountHold`]), and what `Accounts.LastError` says
+//! ([`ConfigTrouble`]). Their sentences are `crate::sentences`'s.
 
 use std::path::PathBuf;
 

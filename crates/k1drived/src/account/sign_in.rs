@@ -326,9 +326,8 @@ impl AccountService {
 
     /// Signs the account out here alone, as [`sign_out`](Self::sign_out) does, and leaves its
     /// refresh token in the secret store, for the caller to delete: a switch of the secret
-    /// store, which deletes it by name from the store it leaves.
-    /// Asks no secret store, so it cannot fail; a refresh in flight has stored its rotated
-    /// token when this returns.
+    /// store, which deletes it by name from the store it leaves. Asks no secret store, so it
+    /// cannot fail; a refresh in flight has stored its rotated token when this returns.
     ///
     /// The account stays held until the caller drops what this returns: no sign-in stores its
     /// token and no refresh starts meanwhile, so neither puts one in the store being left

@@ -191,8 +191,8 @@ fn shared(told: &Told<'_>, refusal: &Refusal) -> String {
         Refusal::NoAccount => "that account is gone: it was removed meanwhile. `k1drivectl \
              account list` shows the accounts there are"
             .to_owned(),
-        // The folders of two accounts never nest. The daemon's
-        // message names the other account. "Used by another account", as the window says it.
+        // The folders of two accounts never nest. The daemon's message names the other
+        // account. "Used by another account", as the window says it.
         Refusal::Overlaps => format!(
             "{path} is used by another account: {detail}. Choose a folder outside every other \
              account's folder (`k1drivectl account list` shows them)"

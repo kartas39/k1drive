@@ -44,8 +44,8 @@ impl FolderLifecycle {
     /// Refused before anything is touched for a path that does not start at `/` (the
     /// daemon's own working directory is nobody's folder), when nobody is signed in, when
     /// the daemon was given no drive to show, or when a folder is already recorded.
-    /// The path recorded is the one the kernel resolves
-    /// (`root::register_root`): no `..`, no symbolic link.
+    /// The path recorded is the one the kernel resolves (`root::register_root`): no `..`,
+    /// no symbolic link.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn register_root(&self, path: &Path) -> Result<(), SyncError> {
         if !path.is_absolute() {
@@ -81,11 +81,10 @@ impl FolderLifecycle {
         self.register(stopped, path).await
     }
 
-    /// Holds this account's folder back: `config.toml` gives
-    /// the account an id, a label, a drive or a folder an earlier account
-    /// has. The folder is not brought up, `State` reads `error`,
-    /// `LastError` says why, and a registration is refused the same way. The folder it
-    /// records is held as recorded, for a Forget.
+    /// Holds this account's folder back: `config.toml` gives the account an id, a
+    /// label, a drive or a folder an earlier account has. The folder is not brought
+    /// up, `State` reads `error`, `LastError` says why, and a registration is refused
+    /// the same way. The folder it records is held as recorded, for a Forget.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) async fn hold_back(&self, hold: &AccountHold) {
         tracing::warn!("{}", FolderTrouble::HeldBack { hold: hold.clone() }.said(self.service()));
@@ -94,9 +93,9 @@ impl FolderLifecycle {
         self.restore_in(&mut stopped).await;
     }
 
-    /// A folder that is, is inside, or contains another
-    /// account's folder is refused, naming that account. Called with the
-    /// registry's `registering` held, so that two accounts cannot both pass it.
+    /// A folder that is, is inside, or contains another account's folder is
+    /// refused, naming that account. Called with the registry's `registering`
+    /// held, so that two accounts cannot both pass it.
     async fn check_overlap(&self, path: &Path) -> Result<(), SyncError> {
         match self.wiring.registry.overlapping(self.id(), path).await? {
             Some(label) => Err(SyncError::Overlaps(label)),
@@ -182,8 +181,8 @@ impl FolderLifecycle {
     }
 
     /// The folder remembers its account's drive once the drive is known:
-    /// from its registration on, or, for a folder
-    /// registered before its account's drive was known, from the first bring-up after.
+    /// from its registration on, or, for a folder registered before its account's
+    /// drive was known, from the first bring-up after.
     async fn mark_drive(&self, root: &SyncRoot) {
         let Some(drive) = self.wiring.account_section.read_drive().map(DriveId::into_string) else { return };
         let (marked, shown) = (root.clone(), root.path.display().to_string());

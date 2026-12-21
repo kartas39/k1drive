@@ -17,10 +17,10 @@ pub const FALLBACK_LABEL: &str = "Personal";
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
     /// The drives the development build may hand a read-write token out for
-    /// (`TokenExport.ReadWrite`): the test accounts'. It decides
-    /// nothing else — an account's mode is the user's choice, whatever its drive. Empty, the
-    /// default, hands none out: the developer install sets it to the test account's drive by
-    /// hand, and nothing in the daemon writes it.
+    /// (`TokenExport.ReadWrite`): the test accounts'. It decides nothing else — an account's
+    /// mode is the user's choice, whatever its drive. Empty, the default, hands none out:
+    /// the developer install sets it to the test account's drive by hand, and nothing in the
+    /// daemon writes it.
     #[serde(default, deserialize_with = "drives", skip_serializing_if = "Vec::is_empty")]
     pub write_test_drive_ids: Vec<DriveId>,
     /// Whether every account holds its background work back on a metered connection;
@@ -32,8 +32,8 @@ pub struct Config {
     /// not know cannot make the whole file unreadable ([`Config::on_battery`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_battery: Option<String>,
-    /// Which proxy every connection goes through: `system`,
-    /// `none` or `manual`; `None` for `system`. Kept as written, as `on_battery` is
+    /// Which proxy every connection goes through: `system`, `none` or `manual`;
+    /// `None` for `system`. Kept as written, as `on_battery` is
     /// ([`Config::proxy`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<String>,
@@ -345,8 +345,8 @@ pub struct RootConfig {
     /// The root id the folder carried when it was registered (`user.k1drive.root`).
     pub(crate) id: String,
     /// The account's service as `config.toml` spells it, `onedrive` as earlier versions wrote it:
-    /// the folder is listed from its drive.
-    /// Any other value is kept as it is, and the folder is not brought up (`FolderLifecycle`).
+    /// the folder is listed from its drive. Any other value is kept as it is, and the folder is
+    /// not brought up (`FolderLifecycle`).
     pub(crate) source: String,
     /// Whether this daemon excluded the folder from Baloo, so a Forget takes off only an
     /// exclusion it added.
@@ -385,11 +385,11 @@ impl SecretStoreKind {
     }
 }
 
-/// `config.toml`'s `secret_store`: a store this version knows —
-/// the Secret Service when the key is absent — or a value it does not know, kept as it is and
-/// written back so. While it is one it does not know, no secret is read from either store and
-/// nothing is deleted from either, and `Accounts.LastError` says what to do, until
-/// `Accounts.SetSecretStore` names a store.
+/// `config.toml`'s `secret_store`: a store this version knows — the Secret Service when the
+/// key is absent — or a value it does not know, kept as it is and written back so. While it
+/// is one it does not know, no secret is read from either store and nothing is deleted from
+/// either, and `Accounts.LastError` says what to do, until `Accounts.SetSecretStore` names a
+/// store.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SecretStoreSetting {
     Known(SecretStoreKind),
@@ -438,11 +438,11 @@ impl<'de> Deserialize<'de> for SecretStoreSetting {
     }
 }
 
-/// An account's mode: read-only, the default, or read-write. The mode in
-/// `config.toml` is the one the user chose; the account runs read-write only while its token
-/// carries `Files.ReadWrite` and reaches the drive recorded for it (`AccountService::mode`).
-/// A value this version does not know loads as
-/// read-only, is logged, and is written back as read-only.
+/// An account's mode: read-only, the default, or read-write. The mode in `config.toml` is
+/// the one the user chose; the account runs read-write only while its token carries
+/// `Files.ReadWrite` and reaches the drive recorded for it (`AccountService::mode`). A value
+/// this version does not know loads as read-only, is logged, and is written back as
+/// read-only.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Mode {
     #[default]
@@ -545,8 +545,8 @@ impl Config {
     }
 
     /// The account other than `except` that has `drive` recorded, if one has: a drive is one
-    /// account. The one look for it, whoever is about to
-    /// take the drive: a sign-in, `ConfigStore::record_drive`, a listing cycle.
+    /// account. The one look for it, whoever is about to take the drive: a sign-in,
+    /// `ConfigStore::record_drive`, a listing cycle.
     pub fn find_account_with_drive(&self, drive: &DriveId, except: Option<&AccountId>) -> Option<&AccountConfig> {
         self.accounts.iter().find(|a| Some(&a.id) != except && a.drive_id.as_ref() == Some(drive))
     }
@@ -558,15 +558,14 @@ impl Config {
         self.write_test_drive_ids.contains(drive)
     }
 
-    /// The validation at load: one entry per account, in file order, `Some`
-    /// with the reason when the account is *held*. An account is held when its id is not
-    /// an account id (it would not fit an object path or a file path), when its app
-    /// registration is not one of its service's (a Google Drive account's needs a client ID of
-    /// Google's, and takes no tenant), or when it repeats
-    /// an earlier account's id, label (whatever the case) or drive, or its folder has an
-    /// earlier folder's root id, or is, is inside or contains an earlier folder. One held
-    /// for its id is not loaded at all; any other is loaded, but its folder is not brought
-    /// up (`AccountManager::load`). Nothing is rewritten.
+    /// The validation at load: one entry per account, in file order, `Some` with the reason
+    /// when the account is *held*. An account is held when its id is not an account id (it
+    /// would not fit an object path or a file path), when its app registration is not one of
+    /// its service's (a Google Drive account's needs a client ID of Google's, and takes no
+    /// tenant), or when it repeats an earlier account's id, label (whatever the case) or
+    /// drive, or its folder has an earlier folder's root id, or is, is inside or contains an
+    /// earlier folder. One held for its id is not loaded at all; any other is loaded, but its
+    /// folder is not brought up (`AccountManager::load`). Nothing is rewritten.
     pub(crate) fn holds(&self) -> Vec<Option<AccountHold>> {
         self.accounts
             .iter()

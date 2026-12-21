@@ -1,6 +1,6 @@
-//! `Account.SetAppRegistration`: the account signs in again
-//! with another app registration, and takes it only once that sign-in reached the account's
-//! own drive. Its folder, its files, its pins and what is not uploaded stay as they are.
+//! `Account.SetAppRegistration`: the account signs in again with another app registration,
+//! and takes it only once that sign-in reached the account's own drive. Its folder, its
+//! files, its pins and what is not uploaded stay as they are.
 
 use super::*;
 
@@ -46,10 +46,9 @@ impl AccountService {
 
     /// `Account.SetAppRegistrationWithSecret`: [`set_app_registration`](Self::set_app_registration)
     /// for an account whose service's app registration is a client ID and a client secret.
-    /// The secret goes to the secret store with the
-    /// sign-in's refresh token, once the sign-in reached the account's own drive. Refused
-    /// `InvalidAppRegistration` for a OneDrive account, a client ID that is not Google's and an
-    /// empty secret.
+    /// The secret goes to the secret store with the sign-in's refresh token, once the sign-in
+    /// reached the account's own drive. Refused `InvalidAppRegistration` for a OneDrive account, a
+    /// client ID that is not Google's and an empty secret.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn set_app_registration_with_secret(self: &Arc<Self>, client_id: &str, client_secret: &str) -> Result<String, AccountError> {
         if self.service.sign_in_rule().client_secret != k1drive_cloud::Use::Used {

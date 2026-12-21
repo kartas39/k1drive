@@ -390,8 +390,7 @@ jobs:
   # run takes no environment, and signs with a key made for the run. The site is
   # kept as the Pages artifact: the install checks install from it, the upgrade
   # check upgrades from the release before in it, publish takes the release's
-  # packages from it, and
-  # deploy publishes it.
+  # packages from it, and deploy publishes it.
   repository:
     needs: [version, build-rpm]
     runs-on: ubuntu-latest

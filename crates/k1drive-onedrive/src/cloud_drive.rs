@@ -1,5 +1,5 @@
-//! OneDrive as a cloud drive: [`OneDrive`], the
-//! `k1drive_cloud::CloudDrive` of one drive over Graph's client ([`DriveClient`]).
+//! OneDrive as a cloud drive: [`OneDrive`], the `k1drive_cloud::CloudDrive` of one
+//! drive over Graph's client ([`DriveClient`]).
 //!
 //! **State owned:** the drive the token reaches, once read: an item whose answer names no
 //! drive is of it, and it is read when an answer first needs it. The address of who signed in,

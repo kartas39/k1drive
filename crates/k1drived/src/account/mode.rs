@@ -330,13 +330,13 @@ impl AccountService {
     }
 }
 
-/// Why the account may not write to the cloud now, from
-/// `standing`, what `config.toml` says of its mode and drive (`ConfigStore::write_standing`;
-/// `None` when the file cannot be read), what its last token was granted, and the drive that
-/// token was last seen to reach (empty while none was). Pure: the one decision of it, which
-/// the account's mode, `LastError` and the folder's hold on sending all take. `None` when it
-/// may write, and for an account `config.toml` says is read-only: that is the user's choice,
-/// no refusal. Otherwise the first that holds:
+/// Why the account may not write to the cloud now, from `standing`, what `config.toml` says
+/// of its mode and drive (`ConfigStore::write_standing`; `None` when the file cannot be
+/// read), what its last token was granted, and the drive that token was last seen to reach
+/// (empty while none was). Pure: the one decision of it, which the account's mode,
+/// `LastError` and the folder's hold on sending all take. `None` when it may write, and for
+/// an account `config.toml` says is read-only: that is the user's choice, no refusal.
+/// Otherwise the first that holds:
 ///
 /// - `config.toml` cannot be read: whatever it said, nothing is written (fail closed);
 /// - it records no drive for the account;

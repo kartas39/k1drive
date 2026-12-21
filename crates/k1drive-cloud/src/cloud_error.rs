@@ -1,6 +1,6 @@
 //! What a request to the service came back with, by what the daemon does next
-//! ([`CloudError`]). Every implementation maps its
-//! answers onto it; the daemon never reads a status.
+//! ([`CloudError`]). Every implementation maps its answers onto it; the
+//! daemon never reads a status.
 //!
 //! **State owned:** none.
 //!

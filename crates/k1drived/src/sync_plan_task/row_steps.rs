@@ -155,9 +155,8 @@ impl RowSteps {
     /// stop cancels, which then ends within one read: the hashes running are never more than
     /// their limit (`HASHES_AT_ONCE`); then, under the tree lock,
     /// `commit_hash_local_content(item, hash)`: the plan made after it can ask whether the
-    /// two sides have the same content. The commit writes the content as
-    /// hashed; the check at start tells a clean copy by the local content against the
-    /// synced one, not by that.
+    /// two sides have the same content. The commit writes the content as hashed; the check at
+    /// start tells a clean copy by the local content against the synced one, not by that.
     async fn run_hash_local_content(&self, item: &ItemVersions) -> StepOutcome {
         let (content_files, versions, hasher) = (Arc::clone(&self.content_files), item.clone(), self.drive.content_hasher());
         let stop = CancellationToken::new();

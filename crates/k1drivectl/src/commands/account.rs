@@ -220,11 +220,11 @@ fn consent_sign_in_page(to: &str, url: &str, service: CloudService) -> String {
     }
 }
 
-/// `account app-registration`: the app registration the chosen
-/// account signs in with, or a change to `asked`, a client ID and a tenant, two empty strings
-/// for K1Drive's own. A change opens the sign-in the daemon answers with, as `login` does —
-/// with `device_code`, a sign-in on any device — and waits until the account has the new
-/// registration or says why it has not.
+/// `account app-registration`: the app registration the chosen account signs in with, or a
+/// change to `asked`, a client ID and a tenant, two empty strings for K1Drive's own. A change
+/// opens the sign-in the daemon answers with, as `login` does — with `device_code`, a sign-in
+/// on any device — and waits until the account has the new registration or says why it has
+/// not.
 async fn app_registration(daemon: &Daemon, option: Option<&str>, asked: Option<(String, String)>, device_code: bool) -> anyhow::Result<()> {
     let chosen = daemon.chosen(option).await?;
     let (label, tag, service) = (chosen.account.label.clone(), chosen.tag(), chosen.account.service);

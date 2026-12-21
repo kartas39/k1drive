@@ -30,8 +30,8 @@ pub enum WriteKind {
 
 /// What the item must still be for a write to be made, as the step's row knows it. An
 /// implementation enforces it in the request where the service can, and by reading the item
-/// just before the write where it cannot; a write it
-/// does not hold for is [`CloudError::ItemChanged`](crate::cloud_error::CloudError::ItemChanged).
+/// just before the write where it cannot; a write it does not hold for is
+/// [`CloudError::ItemChanged`](crate::cloud_error::CloudError::ItemChanged).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WritePrecondition {
     /// The item's tag the step was planned from.

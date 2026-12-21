@@ -1,9 +1,8 @@
-//! The check for a newer release: the package site's
-//! `latest.json` ([`latest_release_address`]) is asked once a day, and an hour later again when it
-//! did not answer ([`run`]), through the service's client and so through the proxy set. A release
-//! newer than the running service is `Accounts.NewerRelease` ([`newer`]); the window tells it,
-//! `k1drivectl status` says it. The check cannot be turned off: it is one request a day, and each
-//! release is told once.
+//! The check for a newer release: the package site's `latest.json` ([`latest_release_address`]) is
+//! asked once a day, and an hour later again when it did not answer ([`run`]), through the
+//! service's client and so through the proxy set. A release newer than the running service is
+//! `Accounts.NewerRelease` ([`newer`]); the window tells it, `k1drivectl status` says it. The
+//! check cannot be turned off: it is one request a day, and each release is told once.
 //!
 //! **State owned:** none; what was found is the accounts manager's.
 //!

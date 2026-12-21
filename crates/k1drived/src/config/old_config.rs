@@ -1,7 +1,6 @@
 //! A `config.toml` an earlier version wrote, made today's at the start: the one place that
-//! knows an earlier format of it. [`make_current`] runs
-//! before the file is read, under its lock, and writes the file once; today's file goes
-//! through it untouched.
+//! knows an earlier format of it. [`make_current`] runs before the file is read, under its
+//! lock, and writes the file once; today's file goes through it untouched.
 //!
 //! What it changes, by the releases that wrote the format:
 //!

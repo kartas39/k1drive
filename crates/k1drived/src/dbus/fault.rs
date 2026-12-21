@@ -15,9 +15,8 @@ use crate::account_folder::SyncError;
 ///
 /// Every interface refuses through this one type, each error of the daemon through its own
 /// `From`: the folder's and `Files` under the daemon's own names, `SetMode` and
-/// `TokenExport` under theirs, and an argument that is not
-/// one (a label, a client ID, a tenant, a mode, an ignore pattern) under the bus's own
-/// `InvalidArgs`.
+/// `TokenExport` under theirs, and an argument that is not one (a label, a client ID, a
+/// tenant, a mode, an ignore pattern) under the bus's own `InvalidArgs`.
 #[derive(Debug)]
 pub(crate) enum Fault {
     /// Anything zbus itself reports, passed through unchanged; it goes out under
@@ -171,9 +170,8 @@ fn values_of(error: &SyncError) -> RefusalValues {
     }
 }
 
-/// The named refusals of `SetMode` and `TokenExport`; a mode
-/// that is not one is refused under the bus's own `InvalidArgs`, as `SetLabel` refuses a
-/// label.
+/// The named refusals of `SetMode` and `TokenExport`; a mode that is not one is refused
+/// under the bus's own `InvalidArgs`, as `SetLabel` refuses a label.
 impl From<ModeError> for Fault {
     fn from(error: ModeError) -> Self {
         match error {

@@ -98,9 +98,9 @@ BuildRequires:  desktop-file-utils
 BuildRequires:  systemd-rpm-macros
 
 # Every Requires: below that is not one of ours names a library or a package that Fedora and
-# openSUSE both have, since the release's RPMs serve both.
-# The window is a client of the daemon's own build: the D-Bus interfaces carry
-# no version. Nothing of KDE or Qt: that is all k1drive-kde's.
+# openSUSE both have, since the release's RPMs serve both. The window is a client of the
+# daemon's own build: the D-Bus interfaces carry no version. Nothing of KDE or Qt: that is
+# all k1drive-kde's.
 Requires:       k1drived%{?_isa} = %{version}-%{release}
 # The window picks the folder through the desktop portal's file chooser, and a
 # backend of it draws the dialog. Where the desktop has its own (Plasma's -kde,
@@ -148,8 +148,8 @@ Requires:       ca-certificates
 Requires:       (dbus or dbus-service)
 # The scripts that start the daemon in each user manager.
 Requires:       /usr/bin/systemctl
-# What the move from KOneDrive runs, which goes with it: the
-# wallet's secret-tool and busctl, the folders' marks, and the old programs ended.
+# What the move from KOneDrive runs, which goes with it: the wallet's secret-tool
+# and busctl, the folders' marks, and the old programs ended.
 Requires:       /usr/bin/secret-tool
 Requires:       /usr/bin/busctl
 Requires:       /usr/bin/getfattr

@@ -39,11 +39,11 @@ pub(crate) struct Downloaded {
 
 /// Streams the file's bytes into `target`, from `resume` if there is one, and checks them:
 /// what to commit, or the errno to answer with (`guards::End::Fail`).
-/// A download into a staging file, which becomes the item's copy once it is whole.
-/// The file may hold the start of an earlier download of the item, with its checkpoint: that one is
-/// continued when it is of the same version. `size` is the item's size as its row has it; `split`,
-/// for a large file that nothing waits to open, downloads it in parallel parts where the source's
-/// hash allows parts (`ContentSource::content_hasher_at`).
+/// A download into a staging file, which becomes the item's copy once it is whole. The file may
+/// hold the start of an earlier download of the item, with its checkpoint: that one is continued
+/// when it is of the same version. `size` is the item's size as its row has it; `split`, for a
+/// large file that nothing waits to open, downloads it in parallel parts where the source's hash
+/// allows parts (`ContentSource::content_hasher_at`).
 pub(crate) async fn download_staged(file: &File, item: &CloudItemReference, size: u64, source: &dyn ContentSource, split: Option<&Split>) -> Result<Downloaded, i32> {
     let target = Target::new(file.try_clone().map_err(|e| errno_of(&e))?);
     let tuning = Tuning::default();

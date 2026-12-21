@@ -174,10 +174,10 @@ impl Registry {
     }
 
     /// The label of an account other than `me` whose folder `path` is, is
-    /// inside, or contains: compared by component on the
-    /// resolved paths, and by `(st_dev, st_ino)` for the same directory
-    /// reached another way. A folder counts whether it is registered, held,
-    /// or only recorded in `config.toml`.
+    /// inside, or contains: compared by component on the resolved paths,
+    /// and by `(st_dev, st_ino)` for the same directory reached another
+    /// way. A folder counts whether it is registered, held, or only
+    /// recorded in `config.toml`.
     ///
     /// The paths are looked at on a blocking thread, in one section. A section the runtime
     /// gave up at its own end is an `Err`: the check was not made, and the registration is

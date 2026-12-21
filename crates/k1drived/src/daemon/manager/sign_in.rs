@@ -123,12 +123,12 @@ impl AccountManager {
 
     /// A sign-in for a new account with `new`, asking for the scope of `mode`, which
     /// `start` starts: its number, and what `start` gave to tell the user. Refused, with
-    /// nothing started, while the start waits for the Secret Service,
-    /// when `config.toml` cannot be read or `start` cannot start it (the
-    /// listener cannot be bound, Microsoft gives no device code). One under way is ended as
-    /// `cancelled` only once nothing can refuse the new one any more: a refused call ends
-    /// nothing. The attempt is started before `changing` is taken: a device code is asked of
-    /// Microsoft, which no change of the accounts waits for.
+    /// nothing started, while the start waits for the Secret Service, when `config.toml`
+    /// cannot be read or `start` cannot start it (the listener cannot be bound, Microsoft
+    /// gives no device code). One under way is ended as `cancelled` only once nothing can
+    /// refuse the new one any more: a refused call ends nothing. The attempt is started
+    /// before `changing` is taken: a device code is asked of Microsoft, which no change of
+    /// the accounts waits for.
     ///
     /// The sign-in ends once: when its attempt ends ([`finish_sign_in`](Self::finish_sign_in)),
     /// at a [`cancel_sign_in`](Self::cancel_sign_in), or at the next sign-in.

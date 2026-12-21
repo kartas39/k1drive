@@ -296,12 +296,14 @@ impl AccountManager {
         self.accounts().iter().map(|a| a.path.clone()).collect()
     }
 
-    /// Loads every account `config.toml` holds, in file order (step 4):
-    /// the session restored from the secret store and the cache — or, while the start waits
-    /// for the store ([`await_secret_store`](Self::await_secret_store)), the account waiting
-    /// for it — and its folder taken up, down until [`resume_all`](Self::resume_all) brings it up. An account that repeats an earlier one's id, label, drive
-    /// or folder is loaded but held back; one whose id cannot name an object or a
-    /// directory, or repeats an id, is not loaded at all, and `Accounts.LastError` says so.
+    /// Loads every account `config.toml` holds, in file order (step 2 of
+    /// [`startup::start`](crate::daemon::startup::start)): the session restored from the secret
+    /// store and the cache — or, while the start waits for the store
+    /// ([`await_secret_store`](Self::await_secret_store)), the account waiting for it — and its
+    /// folder taken up, down until [`resume_all`](Self::resume_all) brings it up. An account that
+    /// repeats an earlier one's id, label, drive or folder is loaded but held back; one whose id
+    /// cannot name an object or a directory, or repeats an id, is not loaded at all, and
+    /// `Accounts.LastError` says so.
     pub(crate) async fn load(&self) {
         let config = self.config.snapshot();
         for (entry, held) in config.accounts.iter().zip(config.holds()) {
@@ -432,15 +434,15 @@ impl AccountManager {
         Ok(account)
     }
 
-    /// `Accounts.Remove`: the folder forgotten exactly as
-    /// `Folder.Unregister` forgets it — never refused for what is unsent: the caller warns
-    /// first, by `UploadQueue.UnsentCount()` —, its tree
-    /// store with it — then a sign-in under way cancelled, the refresh token and the cached
-    /// name and quota deleted, the account taken out of `config.toml`, its token deleted from
-    /// the store not in use too, where a switch may have left it, its directory deleted
-    /// with what is left in it, and its object off the bus. The folder's files and the
-    /// kept copies are kept. A store not in use that does not delete the token keeps the
-    /// directory, the record by which a start deletes it; the account is removed all the same.
+    /// `Accounts.Remove`: the folder forgotten exactly as `Folder.Unregister` forgets it —
+    /// never refused for what is unsent: the caller warns first, by
+    /// `UploadQueue.UnsentCount()` —, its tree store with it — then a sign-in under way
+    /// cancelled, the refresh token and the cached name and quota deleted, the account taken
+    /// out of `config.toml`, its token deleted from the store not in use too, where a switch
+    /// may have left it, its directory deleted with what is left in it, and its object off the
+    /// bus. The folder's files and the kept copies are kept. A store not in use that does not
+    /// delete the token keeps the directory, the record by which a start deletes it; the
+    /// account is removed all the same.
     ///
     /// A removal that fails after the account was retired — the sign-in cannot be deleted,
     /// or the account cannot be taken out of `config.toml` — leaves the account as an

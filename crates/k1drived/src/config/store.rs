@@ -186,8 +186,8 @@ impl ConfigStore {
     ///
     /// `secret_store` is not taken from the file: the running daemon's stays, and changes only
     /// through [`set_secret_store`](Self::set_secret_store), within the switch of the store. A
-    /// file that says otherwise — edited meanwhile, or written
-    /// by a switch whose write failed after the rename — is written back with the store in use.
+    /// file that says otherwise — edited meanwhile, or written by a switch whose write failed
+    /// after the rename — is written back with the store in use.
     pub fn update<R, E: From<ConfigError>>(&self, change: impl FnOnce(&mut Config) -> Result<R, E>) -> Result<R, E> {
         let mut inner = self.lock();
         if let Some(why) = &inner.poisoned {

@@ -120,14 +120,13 @@ impl AccountManager {
     /// switch could not delete from the store it left, or that a stop in the middle of one
     /// left there, are deleted now ([`delete_secrets`](Self::delete_secrets)), under
     /// `changing`. From the files, which are this configuration's alone, everything goes, so that
-    /// no secret in plain text outlives a start; from
-    /// the Secret Service, which others share, only the accounts' tokens, whose ids are this
-    /// configuration's: a proxy password there may be another configuration's with the same
-    /// login, and only a switch, which knows it was this one's, deletes it. A store that is
-    /// not there, as the Secret Service on a machine without a desktop, is passed by quietly;
-    /// a locked one waits for a start that finds it open. Nothing is touched while
-    /// `config.toml` is missing, cannot be read or is poisoned, or names a store this version
-    /// does not know.
+    /// no secret in plain text outlives a start; from the Secret Service, which others share,
+    /// only the accounts' tokens, whose ids are this configuration's: a proxy password there may
+    /// be another configuration's with the same login, and only a switch, which knows it was this
+    /// one's, deletes it. A store that is not there, as the Secret Service on a machine without a
+    /// desktop, is passed by quietly; a locked one waits for a start that finds it open. Nothing
+    /// is touched while `config.toml` is missing, cannot be read or is poisoned, or names a store
+    /// this version does not know.
     pub async fn clear_store_not_in_use(&self) {
         let _changing = self.changing.lock().await;
         if self.config.current().is_none() {
@@ -151,9 +150,8 @@ impl AccountManager {
     /// use, where a switch may have left them: `Accounts.Remove` and the start's clean-up of
     /// the tokens no account owns delete them from both stores, and keep the account's
     /// directory, the record by which a start finds them, until they are gone from both.
-    /// A store that is not there has none. No password
-    /// is asked for, and each delete waits at most [`STORE_ANSWER`]. `Err` says which store keeps
-    /// one, and why.
+    /// A store that is not there has none. No password is asked for, and each delete waits at
+    /// most [`STORE_ANSWER`]. `Err` says which store keeps one, and why.
     pub(super) async fn delete_token_from_store_not_in_use(&self, id: &AccountId) -> Result<(), String> {
         let Some(unused) = self.config.secret_store().kind().map(SecretStoreKind::other) else {
             return Err("config.toml names no store this version knows".to_owned());

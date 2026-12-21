@@ -1,6 +1,6 @@
-//! The daemon before the wallet: at a start, the Secret
-//! Service `config.toml` names may not be on the session bus yet, as KWallet before the
-//! person opens it, or have no default collection yet, as KWallet before a wallet is made.
+//! The daemon before the wallet: at a start, the Secret Service `config.toml` names may
+//! not be on the session bus yet, as KWallet before the person opens it, or have no
+//! default collection yet, as KWallet before a wallet is made.
 //!
 //! - **No store.** The daemon asks nothing of it: each account waits
 //!   (`SignInState::WaitingForSecretService`), its folder is brought up as at any start, and

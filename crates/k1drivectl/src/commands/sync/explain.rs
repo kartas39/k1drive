@@ -157,11 +157,11 @@ pub(super) fn absolute_str(path: &str) -> anyhow::Result<String> {
 
 /// `path` as `sync register` hands it to the daemon: absolute, and nothing looked at of the
 /// folder itself, since whether it can be the account's folder, there at all included, is
-/// the daemon's to say. The directory the name is in is
-/// resolved when it is there, as [`absolute_str`] resolves it: a symbolic link given as the
-/// last component reaches the daemon as the link, which it refuses as a folder; resolved
-/// here, `sync register <link>` would register the link's target instead. With no such
-/// directory, the path is made absolute against the working directory by its letters.
+/// the daemon's to say. The directory the name is in is resolved when it is there, as
+/// [`absolute_str`] resolves it: a symbolic link given as the last component reaches the
+/// daemon as the link, which it refuses as a folder; resolved here, `sync register <link>`
+/// would register the link's target instead. With no such directory, the path is made
+/// absolute against the working directory by its letters.
 pub(super) fn folder_path_str(path: &str) -> anyhow::Result<String> {
     let given = std::path::Path::new(path);
     let resolved = match (given.parent(), given.file_name()) {

@@ -348,8 +348,8 @@ impl FolderSteps {
     /// (`ItemStore::commit_show_items`, each item with whether its name is ignored, a
     /// directory before what is in it — the items are put in that order here,
     /// [`order_shown_items`]); each answered by itself, in the order given;
-    /// `Appeared` announced for those written (never was here). A first
-    /// listing of N items is a few jobs, not N.
+    /// `Appeared` announced for those written (never was here). A first listing of N items
+    /// is a few jobs, not N.
     pub(crate) async fn run_show_items(self: &Arc<Self>, items: Vec<ItemVersions>) -> Vec<StepOutcome> {
         let (steps, count) = (Arc::clone(self), items.len());
         let shown = self.write_operation_thread.run_and_wait(move || steps.show_items(&items)).await;

@@ -60,8 +60,8 @@ pub fn added_text(outcome: &str, message: &str, service: CloudService) -> Result
     }
 }
 
-/// `account list`: a table of every account, in the order they were added —
-/// id, label, service, email, sign-in state, mode, app registration, and the folder with its
+/// `account list`: a table of every account, in the order they were added — id, label,
+/// service, email, sign-in state, mode, app registration, and the folder with its
 /// `Folder.State`.
 pub fn account_list_text(rows: &[AccountRow]) -> String {
     if rows.is_empty() {

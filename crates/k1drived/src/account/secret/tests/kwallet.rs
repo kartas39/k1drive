@@ -104,10 +104,10 @@ async fn default_wallet_is_locked(session_bus: &zbus::Connection) -> bool {
     service.read_alias("default").await.unwrap().expect("there is a wallet").is_locked().await.unwrap()
 }
 
-/// Every operation does its work in KWallet, one after another in
-/// one that runs, and as the first thing one just started hears from the store, over the
-/// connection the store had to the one before; with the wallet open since the login, and with it
-/// locked, where only the delete that asks the user nothing is refused.
+/// Every operation does its work in KWallet, one after another in one that runs, and as the
+/// first thing one just started hears from the store, over the connection the store had to the
+/// one before; with the wallet open since the login, and with it locked, where only the delete
+/// that asks the user nothing is refused.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore]
 async fn every_operation_passes_kwallet() {

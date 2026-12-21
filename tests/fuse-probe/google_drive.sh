@@ -1,8 +1,8 @@
-# The scenarios of Google Drive's own cases: two items of one
-# name, a Google document as a link to its page, new items made with the ids asked for, a
-# download checked by its MD5, and a change in Drive during an upload. The rest of the suite is
-# the common code, and runs over the fake OneDrive. Sourced by guest.sh; each scenario has a
-# folder of its own over a fake Google Drive (scenario_folder.sh).
+# The scenarios of Google Drive's own cases: two items of one name, a Google document as a link
+# to its page, new items made with the ids asked for, a download checked by its MD5, and a
+# change in Drive during an upload. The rest of the suite is the common code, and runs over the
+# fake OneDrive. Sourced by guest.sh; each scenario has a folder of its own over a fake Google
+# Drive (scenario_folder.sh).
 
 # seed_google_file <id> <parent id> <name> <text>, seed_google_random <id> <parent id> <name>
 # <bytes>: a file in Google Drive; what it holds stays in $SRC/seed-<id>.

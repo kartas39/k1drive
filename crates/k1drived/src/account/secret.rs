@@ -1,9 +1,8 @@
 //! The secrets: each account's refresh token, and the manual proxy's password.
-//! They are kept in the store `config.toml`'s
-//! `secret_store` names ([`SecretStoreSetting::open`]): the Secret Service
-//! ([`SecretServiceStore`]), or files ([`SecretFileStore`]); a value this version does not
-//! know opens neither ([`NoStore`]). The tests' store, in memory, is
-//! `crate::account::testing::SecretMemoryStore`.
+//! They are kept in the store `config.toml`'s `secret_store` names
+//! ([`SecretStoreSetting::open`]): the Secret Service ([`SecretServiceStore`]), or files
+//! ([`SecretFileStore`]); a value this version does not know opens neither ([`NoStore`]).
+//! The tests' store, in memory, is `crate::account::testing::SecretMemoryStore`.
 //!
 //! Each account keeps its token as a secret of its own ([`SecretId::AccountToken`], through
 //! [`AccountSecrets`]), and, where its service has one, the client secret of its app
@@ -65,15 +64,15 @@ pub trait SecretStore: Send + Sync {
     }
     /// Deletes every proxy password it keeps, of whatever login, with no prompt shown: only a
     /// store that is this configuration's alone does, the files in its state directory.
-    /// One that other configurations share, the Secret
-    /// Service, refuses [`SecretError::Other`]: from it, a proxy password is deleted by name,
-    /// when it is known to be this configuration's.
+    /// One that other configurations share, the Secret Service, refuses
+    /// [`SecretError::Other`]: from it, a proxy password is deleted by name, when it is known
+    /// to be this configuration's.
     async fn delete_every_proxy_password(&self) -> Result<(), SecretError> {
         Err(SecretError::Other("other configurations share this store: a proxy password is deleted from it by name only".into()))
     }
     /// What of the store is not there now, asked with nothing started, unlocked or shown: the
-    /// start asks before it reads any secret. `None`: nothing,
-    /// as files and a store in memory always.
+    /// start asks before it reads any secret. `None`: nothing, as files and a store in memory
+    /// always.
     async fn missing(&self) -> Option<Missing> {
         None
     }
@@ -174,9 +173,9 @@ impl SecretStore for NoStore {
 /// The label of an account's token before its email is known.
 pub(super) const UNNAMED_LABEL: &str = "K1Drive refresh token";
 
-/// One account's refresh token, and its app registration's
-/// client secret where its service has one, in the store `config.toml` names at each call:
-/// once `Accounts.SetSecretStore` changed it, the next token goes to the other store.
+/// One account's refresh token, and its app registration's client secret where its service
+/// has one, in the store `config.toml` names at each call: once `Accounts.SetSecretStore`
+/// changed it, the next token goes to the other store.
 pub(crate) struct AccountSecrets {
     stores: SecretStores,
     config: Arc<ConfigStore>,
@@ -386,9 +385,9 @@ const ALIAS_ANSWER: std::time::Duration = std::time::Duration::from_secs(5);
 /// nothing started: [`Missing::Store`] when its name has no owner and the bus cannot start one
 /// for it (`ListActivatableNames`, as for GNOME Keyring); [`Missing::DefaultCollection`] when
 /// the owner's alias `default` is no collection (`/`), as KWallet's before any wallet is made.
-/// One the bus can start is asked nothing more: it makes its
-/// default collection when one is first needed. A bus or an owner that does not answer counts
-/// as there: the calls that follow say what is wrong.
+/// One the bus can start is asked nothing more: it makes its default collection when one is
+/// first needed. A bus or an owner that does not answer counts as there: the calls that follow
+/// say what is wrong.
 pub(crate) async fn secret_service_missing(connection: &zbus::Connection) -> Option<Missing> {
     let Ok(bus) = zbus::fdo::DBusProxy::new(connection).await else { return None };
     let Ok(name) = zbus::names::BusName::try_from(SECRET_SERVICE) else { return None };

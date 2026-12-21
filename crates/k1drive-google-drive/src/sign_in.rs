@@ -1,9 +1,9 @@
-//! Google's sign-in values: where an app registration signs
-//! in ([`Endpoints`]), what each access mode asks for and what a granted scope says
-//! ([`ACCESS_SCOPES`]), the host the redirect names ([`REDIRECT_HOST`]) and the parameters of
-//! the authorization address ([`AUTHORIZATION_PARAMETERS`]). The sign-in itself is
-//! `k1drive-oauth`'s; Google takes only the person's own app registration, with its client
-//! secret, and offers no device code for the drive's scopes.
+//! Google's sign-in values: where an app registration signs in ([`Endpoints`]), what each
+//! access mode asks for and what a granted scope says ([`ACCESS_SCOPES`]), the host the
+//! redirect names ([`REDIRECT_HOST`]) and the parameters of the authorization address
+//! ([`AUTHORIZATION_PARAMETERS`]). The sign-in itself is `k1drive-oauth`'s; Google takes only
+//! the person's own app registration, with its client secret, and offers no device code for
+//! the drive's scopes.
 //!
 //! **Why the person's own app** (Google's pages, read 2026-12-15). The scope that reaches every
 //! file, `…/auth/drive`, is restricted, as are `drive.readonly` and `drive.metadata.readonly`;

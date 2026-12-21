@@ -84,10 +84,10 @@ enum class Pin {
 
 /// The shape says whether everything is on disk -- a check -- or not -- a
 /// cloud --, and the green fill whether a pin holds: whole, or with something
-/// below excepted.
-/// The syncing glyph for an item moving between states, for one pinned but
-/// not yet downloaded and for one waiting to be uploaded; an error sign for
-/// one whose upload is blocked. A folder shows the same by what is below it.
+/// below excepted. The syncing glyph for an item moving between states, for
+/// one pinned but not yet downloaded and for one waiting to be uploaded; an
+/// error sign for one whose upload is blocked. A folder shows the same by
+/// what is below it.
 enum class Emblem {
     None,
     Cloud,

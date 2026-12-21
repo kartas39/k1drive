@@ -16,13 +16,13 @@ pub struct AccountInfo {
     pub service: CloudService,
 }
 
-/// The account `wanted` names: the one whose id is exactly `wanted`, or whose
-/// label or email is `wanted` whatever the case. The daemon refuses a label shaped like an id
-/// or already used, but a label may be an email, which may be another account's, and a
-/// hand-edited `config.toml` can still give two accounts one label, or one account another's
-/// id as its label: so every account any of the three names counts,
-/// and `Err` holds them all when there is not exactly one — none, or several, which a command
-/// must refuse rather than guess between (`account remove` asks nothing).
+/// The account `wanted` names: the one whose id is exactly `wanted`, or whose label or email
+/// is `wanted` whatever the case. The daemon refuses a label shaped like an id or already
+/// used, but a label may be an email, which may be another account's, and a hand-edited
+/// `config.toml` can still give two accounts one label, or one account another's id as its
+/// label: so every account any of the three names counts, and `Err` holds them all when there
+/// is not exactly one — none, or several, which a command must refuse rather than guess
+/// between (`account remove` asks nothing).
 pub fn resolve<'a>(accounts: &'a [AccountInfo], wanted: &str) -> Result<&'a AccountInfo, Vec<&'a AccountInfo>> {
     let wanted = wanted.trim();
     let lower = wanted.to_lowercase();

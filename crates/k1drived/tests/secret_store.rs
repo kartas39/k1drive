@@ -1,6 +1,6 @@
-//! Where the secrets are kept, over a private test bus: the
-//! switch of `Accounts.SetSecretStore`, the start's clean-up of the store not in use, and the
-//! manual proxy's password across a switch. Both stores are in memory.
+//! Where the secrets are kept, over a private test bus: the switch of
+//! `Accounts.SetSecretStore`, the start's clean-up of the store not in use, and the manual
+//! proxy's password across a switch. Both stores are in memory.
 
 mod common;
 
@@ -89,12 +89,12 @@ impl Daemon {
 const WAITING: &str = "waiting for the system's wallet, where the sign-ins are kept: open the wallet, or keep the secrets in \
      files (k1drivectl settings secret-store files)";
 
-/// A Secret Service that is not there at the start is asked
-/// nothing until it is. The account waits, and says so (`Account.State`, `Folder.Overall`); a
-/// sign-in, a sign-out, a switch of the mode, a removal and a new account's sign-in are refused
-/// with [`WAITING`]; the proxy goes without its password, and the files, not in use, are not
-/// cleared. When the store comes, with no restart, the account is signed in with the token kept
-/// there, the proxy takes its password, and the start's clean-up runs.
+/// A Secret Service that is not there at the start is asked nothing until it is. The account
+/// waits, and says so (`Account.State`, `Folder.Overall`); a sign-in, a sign-out, a switch of
+/// the mode, a removal and a new account's sign-in are refused with [`WAITING`]; the proxy goes
+/// without its password, and the files, not in use, are not cleared. When the store comes, with
+/// no restart, the account is signed in with the token kept there, the proxy takes its
+/// password, and the start's clean-up runs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_absent_store_holds_the_accounts_until_it_is_there() {
     let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
@@ -203,11 +203,11 @@ fn signed_in_and_never() -> tempfile::TempDir {
     dir
 }
 
-/// A Secret Service with no default collection yet, as KWallet's
-/// before a wallet is made, defers only the restore of an account that was signed in: it is
-/// shown signed out meanwhile, as on any start that finds no sign-in kept, and one never signed
-/// in is signed out as at any start. Once a collection is the default one, with no restart, the
-/// account is signed in with the token kept there.
+/// A Secret Service with no default collection yet, as KWallet's before a wallet is made,
+/// defers only the restore of an account that was signed in: it is shown signed out meanwhile,
+/// as on any start that finds no sign-in kept, and one never signed in is signed out as at any
+/// start. Once a collection is the default one, with no restart, the account is signed in with
+/// the token kept there.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_store_with_no_default_collection_defers_the_restore_of_the_accounts_signed_in() {
     let (service, files) = (Arc::new(SecretMemoryStore::default()), Arc::new(SecretMemoryStore::default()));
@@ -231,9 +231,9 @@ async fn a_store_with_no_default_collection_defers_the_restore_of_the_accounts_s
     assert_eq!(never.account.state().get().state, SignInState::SignedOut, "nothing to restore");
 }
 
-/// With no default collection in the Secret Service, a sign-in
-/// is not refused: a new account's begins, and that of an account whose restore waits signs it
-/// in, its token stored as in any store, which makes the collection.
+/// With no default collection in the Secret Service, a sign-in is not refused: a new account's
+/// begins, and that of an account whose restore waits signs it in, its token stored as in any
+/// store, which makes the collection.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_store_with_no_default_collection_lets_a_sign_in_make_it() {
     let server = wiremock::MockServer::start().await;
