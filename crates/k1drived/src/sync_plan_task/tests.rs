@@ -364,6 +364,29 @@ fn a_landing_another_item_waits_for_makes_a_plan() {
     assert!(landed(&held).is_plan_made_since_start, "the claimant is decided by the plan made once the step ended");
 }
 
+/// A file whose new version in OneDrive a listing wrote after the file's landing and before its
+/// step ended — the plan made for that listing gave it no step, its download running —: its
+/// landing makes a plan, which gives it its step, where another landing alone makes none.
+#[test]
+fn a_landing_of_a_file_changed_since_makes_a_plan() {
+    let task_fixture = TaskFixture::new();
+    let (fixture, task) = (&task_fixture.fixture, &task_fixture.task);
+    let [changed, alone] = ["c.txt", "d.txt"].map(|name| fixture.show_cloud_file(name, b"theirs"));
+    fixture.sending_holds.set_listing_ended();
+    let run = fixture.runtime();
+    let land = |file: &k1drive_tree::Item| {
+        let id = file.local_item_id;
+        fixture.write_rows(move |store| store.item_store().set_content_presence(id, k1drive_tree::ContentPresence::OnDisk));
+        EndedStep { step: SyncStep::Folder(FolderStep::DownloadContent { item: ItemVersions::of(file) }), outcome: StepOutcome::Written { events: Vec::new() }, plan_count_at_start: 0 }
+    };
+    let ended = land(&changed);
+    fixture.list_cloud_file("c.txt", b"changed in OneDrive");
+    let settled = run.block_on(task.settle_steps(vec![ended]));
+    assert!(settled.has_change && !settled.is_landings_alone, "a version written since its landing: a plan is made, {settled:?}");
+    let ended = land(&alone);
+    assert_eq!(run.block_on(task.settle_steps(vec![ended])), SettledSteps { is_landings_alone: true, ..SettledSteps::default() }, "a landing alone: no plan for it");
+}
+
 fn event(fixture: &ItemFixture, kind: ActivityKind, path: &str) -> ActivityRow {
     ActivityRow { at: 1_700_000_000, kind, path: fixture.disk_path(path).display().to_string(), detail: String::new() }
 }

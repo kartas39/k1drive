@@ -420,17 +420,22 @@ pub(crate) fn has_changed_anything(outcome: &StepOutcome, settlement: &StepSettl
 /// download and nothing more: a `DownloadContent` written, with nothing written to the step
 /// memory, no try of the task's but its own forgotten, no cycle asked for and no hold set, of a
 /// file no item waits for (`waited_for`: the items the last plan answered another item waits
-/// for, `PublishedPlan::list_items_waited_for`). It changes nothing another item's plan is made
-/// from — its file is on disk, out of the queue of the pinned files to download, and needs no
-/// step again —, so the plan's task makes no plan for it (`decide_round`): with thousands of
-/// pinned files downloading, a plan per landing would read the queue at every file.
+/// for, `PublishedPlan::list_items_waited_for`) and that did not change since it landed
+/// (`changed_since`: those whose row differs after the landing, `ItemReader::list_differing`).
+/// It changes nothing another item's plan is made from — its file is on disk, out of the queue
+/// of the pinned files to download, and needs no step again —, so the plan's task makes no
+/// plan for it (`decide_round`): with thousands of pinned files downloading, a plan per
+/// landing would read the queue at every file.
 ///
-/// A plan made while the file downloaded can have left another item waiting for it, held back
-/// by its running step: a new file here whose name the file holds in the cloud waits for it,
-/// and the plan made once its step ended decides (`name_contest`); so does a directory removed
-/// in the cloud that still shows it. Such a landing is no landing alone. Pure.
-pub(crate) fn is_landing_alone(step: &SyncStep, outcome: &StepOutcome, settlement: &StepSettlement, waited_for: &BTreeSet<LocalItemId>) -> bool {
+/// A plan made while the file downloaded, or after its landing's commit and before its step
+/// ended, gave the file no step, its step running: such a plan can have left another item
+/// waiting for it (a new file here whose name the file holds in the cloud, `name_contest`; a
+/// directory removed in the cloud that still shows it), or been made for a new version of the
+/// file in the cloud, or for a change of it here, written after the landing. Each of those
+/// landings is no landing alone, and the plan made once its step ended decides. Pure.
+pub(crate) fn is_landing_alone(step: &SyncStep, outcome: &StepOutcome, settlement: &StepSettlement, waited_for: &BTreeSet<LocalItemId>, changed_since: &BTreeSet<LocalItemId>) -> bool {
     !waited_for.contains(&step.local_item_id())
+        && !changed_since.contains(&step.local_item_id())
         && matches!(step, SyncStep::Folder(FolderStep::DownloadContent { .. }))
         && matches!(outcome, StepOutcome::Written { .. })
         && settlement.memory.is_empty()

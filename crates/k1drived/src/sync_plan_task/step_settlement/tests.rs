@@ -320,18 +320,20 @@ fn every_event_of_a_step_is_logged_as_its_contract_says() {
 }
 
 /// A download written is a landing alone; one that also asks for a cycle, sets a hold or
-/// counts a try, one of a file another item waits for, any other step written, and a download
-/// that was not written, are not.
+/// counts a try, one of a file another item waits for or that changed since it landed, any
+/// other step written, and a download that was not written, are not.
 #[test]
 fn a_landing_alone_is_a_download_written_with_nothing_else_kept_or_asked() {
     let download = SyncStep::Folder(FolderStep::DownloadContent { item: not_unsent(2) });
     let written = StepOutcome::Written { events: Vec::new() };
     let landed = decide_step_settlement(&download, &written, 0, NOW);
     let none = BTreeSet::new();
-    let is_landing_alone = |step: &SyncStep, outcome: &StepOutcome, settlement: &StepSettlement| is_landing_alone(step, outcome, settlement, &none);
+    let is_landing_alone = |step: &SyncStep, outcome: &StepOutcome, settlement: &StepSettlement| is_landing_alone(step, outcome, settlement, &none, &none);
     assert!(is_landing_alone(&download, &written, &landed));
-    assert!(!super::is_landing_alone(&download, &written, &landed, &[id(2)].into()), "another item waits for it: the plan made once it ended decides that item");
-    assert!(super::is_landing_alone(&download, &written, &landed, &[id(3)].into()), "it waits for another");
+    assert!(!super::is_landing_alone(&download, &written, &landed, &[id(2)].into(), &none), "another item waits for it: the plan made once it ended decides that item");
+    assert!(super::is_landing_alone(&download, &written, &landed, &[id(3)].into(), &none), "it waits for another");
+    assert!(!super::is_landing_alone(&download, &written, &landed, &none, &[id(2)].into()), "it changed since it landed: the plan made once it ended gives it its step");
+    assert!(super::is_landing_alone(&download, &written, &landed, &none, &[id(3)].into()), "another changed");
     assert!(has_changed_anything(&written, &landed), "it was written: what counts as a change stays as it is");
 
     for settlement in [

@@ -107,6 +107,7 @@
 // test: the_pinned_files_download_in_batches_of_the_queue_and_not_with_a_plan_each
 // test: a_step_left_that_is_held_holds_no_batch_of_the_queue
 // test: a_landing_another_item_waits_for_makes_a_plan
+// test: a_landing_of_a_file_changed_since_makes_a_plan
 // test: what_a_settlement_wrote_is_announced_and_the_conflicts_counted_again_unless_the_loop_is_stopping
 // test: a_download_that_would_not_leave_the_free_space_kept_is_held_and_said
 // test: the_pool_reaches_its_ceiling_while_there_is_work_beyond_its_slots_and_not_without
@@ -458,6 +459,10 @@ impl SyncPlanTask {
                     if causes.contains(&WakeCause::RefreshAsked) {
                         pinned_cursor.begin_anew();
                     } else {
+                        // A time reached alone goes on with the pass: a read with no step, or a wait that ended; an event may have freed held files.
+                        if !causes.is_empty() {
+                            pinned_cursor.begin_pass();
+                        }
                         let due = crate::panic::lock(&self.local_step_tries).list_downloads_due(last_plan_at, now);
                         pinned_cursor.come_back_to(due.into_iter().chain(downloads_left.iter().copied()));
                     }
@@ -1000,18 +1005,26 @@ impl SyncPlanTask {
         }
         let settlements: Vec<StepSettlement> = settled.iter().map(|(_, settlement)| settlement.clone()).collect();
         let (folder, logged_since_listing_ended, is_first_filling) = (parts.folder.clone(), self.logged_since_listing_ended.load(Ordering::SeqCst), self.first_filling.is_under_way());
-        let written = match parts.store.call(move |store| step_settlement::write_step_settlements(store, &settlements, &folder, logged_since_listing_ended, is_first_filling, now)).await {
-            Ok(written) => {
+        let landed: Vec<LocalItemId> = ended.iter().filter(|(step, outcome)| matches!((step, outcome), (SyncStep::Folder(FolderStep::DownloadContent { .. }), StepOutcome::Written { .. }))).map(|(step, _)| step.local_item_id()).collect();
+        let all_landed = landed.iter().copied().collect();
+        // On the writer, after the landings' commits: a version of a landed file written since, by a listing or here, is read.
+        let written = parts.store.call(move |store| {
+            let written = step_settlement::write_step_settlements(store, &settlements, &folder, logged_since_listing_ended, is_first_filling, now)?;
+            let changed_since = if landed.is_empty() { BTreeSet::new() } else { store.item_store().reader().list_differing(&landed)? };
+            Ok((written, changed_since))
+        });
+        let (written, changed_since) = match written.await {
+            Ok((written, changed_since)) => {
                 if let Some(error) = &written.activity_error {
                     tracing::warn!("cannot log the events of {} steps: {error}", settled.len());
                 }
                 self.logged_since_listing_ended.fetch_add(written.logged_count, Ordering::SeqCst);
-                written
+                (written, changed_since)
             }
-            // Nothing was kept in the store.
+            // Nothing was kept in the store, and the landed files are taken as changed: the plan made after decides them.
             Err(error) => {
                 tracing::warn!("cannot write what came of {} steps: {error}", settled.len());
-                step_settlement::SettlementsWritten::none(settled.iter().map(|(_, settlement)| settlement.item).collect())
+                (step_settlement::SettlementsWritten::none(settled.iter().map(|(_, settlement)| settlement.item).collect()), all_landed)
             }
         };
         // The task keeps a try of each step that had something to keep in the store and could not, so that it waits.
@@ -1045,7 +1058,7 @@ impl SyncPlanTask {
         // What was written and changed is said, once no step of these runs: the events, the sync marks of what was sent, the thumbnail filler.
         self.announce_settled_steps(&settled, &written.rows).await;
         let waited_for = parts.published_plan.list_items_waited_for();
-        let not_landings_alone = || ended.iter().zip(&settled).zip(&is_planned_since_start).filter(|(((step, outcome), (_, settlement)), _)| !step_settlement::is_landing_alone(step, outcome, settlement, &waited_for));
+        let not_landings_alone = || ended.iter().zip(&settled).zip(&is_planned_since_start).filter(|(((step, outcome), (_, settlement)), _)| !step_settlement::is_landing_alone(step, outcome, settlement, &waited_for, &changed_since));
         let has_change = not_landings_alone().any(|(((_, outcome), (_, settlement)), _)| step_settlement::has_changed_anything(outcome, settlement));
         let is_plan_made_since_start = not_landings_alone().any(|(_, is_planned)| *is_planned);
         let downloads_left = ended.iter().zip(&settled).filter(|((step, outcome), (_, settlement))| step_settlement::is_download_left(step, outcome, settlement)).map(|((step, _), _)| step.local_item_id()).collect();

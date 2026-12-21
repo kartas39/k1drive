@@ -574,3 +574,17 @@ fn the_shown_directories_are_read_the_root_first_bounded_and_past_rows_with_no_p
     assert_eq!(list(&mut store, Some(d1), 2), shown[2..]);
     assert_eq!(list(&mut store, Some(d3), 1), []);
 }
+
+/// A file shown as the cloud has it does not differ; one with a new version in the cloud, and
+/// one made here and not sent, do; an item the store has no row of is none of them.
+#[test]
+fn of_the_items_asked_those_that_differ_are_the_unsent_and_those_changed_in_the_cloud() {
+    let mut store = store_with_listed_root();
+    let agreed = show_listed_file(&mut store, "A", "R", "a", "h-a");
+    let changed = show_listed_file(&mut store, "C", "R", "c", "h-c");
+    write_listing_of_changes(&mut store, &[listed_file("C", "R", "c", (5, "h-c2"), "e-C2")]);
+    let unsent = make_file(&mut store, ROOT, "u");
+    let asked = [agreed, changed, unsent, LocalItemId::new(9999)];
+    let differing = store.read_items(move |reader| reader.list_differing(&asked)).unwrap();
+    assert_eq!(differing, [changed, unsent].into());
+}

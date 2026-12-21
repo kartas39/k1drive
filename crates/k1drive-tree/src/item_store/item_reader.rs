@@ -47,6 +47,8 @@
 // test: an_item_not_shown_is_found_at_its_name_as_cloud_compares_names
 // test: the_shown_directories_are_read_the_root_first_bounded_and_past_rows_with_no_path
 // test: a_shortcut_shown_below_a_directory_is_found_at_any_depth
+// test: of_the_items_asked_those_that_differ_are_the_unsent_and_those_changed_in_the_cloud
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
@@ -268,6 +270,20 @@ impl ItemReader<'_> {
     /// the key.
     pub fn is_pinned(&self, item: LocalItemId) -> Result<bool, TreeError> {
         super::pinned_queue::find_is_pinned(self.conn(), item)
+    }
+
+    /// Those of `items` whose row differs now (`item_row::is_differing`): unsent, or with
+    /// another place or content in the cloud than the one the two sides agreed on. What the
+    /// plan's task asks of the files that landed, after their landing: one that changed since
+    /// asks a plan. One read by the key each; an item with no row is none of them.
+    pub fn list_differing(&self, items: &[LocalItemId]) -> Result<BTreeSet<LocalItemId>, TreeError> {
+        let mut differing = BTreeSet::new();
+        for &item in items {
+            if self.find_item(item)?.is_some_and(|row| item_row::is_differing(&row)) {
+                differing.insert(item);
+            }
+        }
+        Ok(differing)
     }
 
     /// Whether `item` is in the queue of the pinned files to download (`pinned_queue`):

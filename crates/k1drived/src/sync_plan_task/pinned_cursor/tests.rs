@@ -26,17 +26,20 @@ fn the_cursor_moves_to_where_the_plan_found_work_and_the_read_is_full_until_it_w
     assert_eq!(cursor.from(), None);
 }
 
-/// A queue that grew while all of it was held (a pin, a listing that brought files below one):
-/// the reads go round it again, for the new files may download.
+/// The reads went round a queue all of it held, and an event came (a shared folder's first
+/// listing ended, a pin): the reads go round it again from where the cursor is, for the event
+/// may have freed any of its files.
 #[test]
-fn a_queue_that_grew_is_gone_round_anew() {
+fn an_event_begins_a_new_pass_from_where_the_cursor_is() {
     let mut cursor = PinnedCursor::default();
-    assert!(cursor.note_read(&read(1000, false, 1001, 2000), 1000));
-    assert!(!cursor.note_read(&read(1000, false, 1, 2000), 1000), "round the queue once");
-    assert!(cursor.note_read(&read(1000, false, 1001, 2500), 1000), "500 more: round it again");
-    assert!(cursor.note_read(&read(1000, false, 2001, 2500), 1000));
-    assert!(!cursor.note_read(&read(1000, false, 501, 2500), 1000), "and once round it, no more");
-    assert!(!cursor.note_read(&read(1000, false, 1501, 2400), 1000), "fewer files: nothing new to read");
+    assert!(cursor.note_read(&read(1000, false, 1001, 3000), 1000));
+    assert!(cursor.note_read(&read(1000, false, 2001, 3000), 1000));
+    assert!(!cursor.note_read(&read(1000, false, 1, 3000), 1000), "round the queue once");
+    cursor.begin_pass();
+    assert_eq!(cursor.from(), Some(LocalItemId::new(1)), "the cursor stays");
+    assert!(cursor.note_read(&read(1000, false, 1001, 3000), 1000), "round the queue again");
+    assert!(cursor.note_read(&read(1000, false, 2001, 3000), 1000));
+    assert!(!cursor.note_read(&read(1000, false, 1, 3000), 1000), "and once round it, no more");
 }
 
 /// The downloads whose try came due: the next read begins at the first of them, and the reads

@@ -17,18 +17,21 @@
 //! **The read is full** when it read as many files as it may: the queue holds more than this
 //! plan took. Then a round that settled only landings, with no download of the last plan
 //! waiting for a slot, makes the next plan (`decide_round`), and a plan that gave none of the
-//! files read a step — every one of them held — makes the next one at once, until the cursor
+//! files read a step — every one of them held — makes the next one at once, until the reads
 //! went once round the queue since the last plan that gave a pinned file a step, or since the
-//! queue grew (a pin, a listing that brought files below one). When every file of the queue is
-//! held, that is one pass over the queue, and then nothing until something changes.
+//! last plan made for an event ([`PinnedCursor::begin_pass`]). An event may free held files
+//! anywhere in the queue (a shared folder's first listing ended, a file closed, a pin that
+//! brought more), so the plan made for it begins a new pass from the cursor. When every file of
+//! the queue is held, that is one pass over the queue per event, and then nothing until the
+//! next.
 //!
-//! **State owned:** the cursor, how many files were read and given no step since the last plan
-//! that gave one or since the queue grew, and how many files the queue held at the last read.
-//! Changed by the plan's loop alone, with each plan; a restart begins at the queue's first file.
+//! **State owned:** the cursor, and how many files were read and given no step since the last
+//! plan that gave one or was made for an event. Changed by the plan's loop alone, with each
+//! plan; a restart begins at the queue's first file.
 //!
 //! **Tested without the rest:**
 // test: the_cursor_moves_to_where_the_plan_found_work_and_the_read_is_full_until_it_went_round
-// test: a_queue_that_grew_is_gone_round_anew
+// test: an_event_begins_a_new_pass_from_where_the_cursor_is
 // test: a_download_whose_try_came_due_is_read_next
 // test: a_refresh_reads_the_queue_anew_from_its_first_file
 
@@ -39,7 +42,6 @@ use k1drive_tree::{LocalItemId, PinnedFilesRead};
 pub(crate) struct PinnedCursor {
     from: Option<LocalItemId>,
     passed_over: u64,
-    queue_count: u64,
 }
 
 impl PinnedCursor {
@@ -51,14 +53,8 @@ impl PinnedCursor {
     /// A plan read `read` of the queue, at most `limit` files: the cursor moves where the read
     /// says, and the answer is whether the read is full (the module's doc).
     pub(crate) fn note_read(&mut self, read: &PinnedFilesRead, limit: usize) -> bool {
-        let is_queue_grown = read.queue_count > self.queue_count;
         self.from = read.next_from;
-        self.queue_count = read.queue_count;
-        self.passed_over = match (read.has_step, is_queue_grown) {
-            (true, _) => 0,
-            (false, true) => read.count as u64,
-            (false, false) => self.passed_over.saturating_add(read.count as u64),
-        };
+        self.passed_over = if read.has_step { 0 } else { self.passed_over.saturating_add(read.count as u64) };
         read.count >= limit && (read.has_step || self.passed_over < read.queue_count)
     }
 
@@ -71,6 +67,12 @@ impl PinnedCursor {
             self.from = Some(first);
             self.passed_over = 0;
         }
+    }
+
+    /// The plan to make is for an event, which may have freed held files anywhere in the
+    /// queue: the reads go round it anew from the cursor.
+    pub(crate) fn begin_pass(&mut self) {
+        self.passed_over = 0;
     }
 
     /// The person asked for a refresh, which makes every try due: the next read begins at the
