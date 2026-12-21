@@ -26,6 +26,7 @@ its text. An id is never given twice: a new entry takes the next number its lett
 - [F301](F301.md) — Only the user who runs the daemon reaches the sync folder
 - [F124](F124.md) — A move between two accounts is a download, a removal and an upload
 - [F316](F316.md) — A name longer than Linux allows is shown shortened
+- [F317](F317.md) — What the start-up check could not read waits until the folder's next start
 
 ## What OneDrive and Microsoft decide
 

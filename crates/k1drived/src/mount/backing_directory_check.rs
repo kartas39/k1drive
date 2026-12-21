@@ -42,7 +42,7 @@
 //! A part of the backing directory that cannot be read is left as it is: no row in it or
 //! below it is changed, and they are held ([`DiskFindings::list_held_items`]) and said.
 //! The folder is not held for it, and no other row is. They stay held while that mount is
-//! up: the next start looks at them again.
+//! up: the next start looks at them again (limitations log F317).
 //!
 //! It knows nothing of the plan, of the steps or of the mount's requests.
 
