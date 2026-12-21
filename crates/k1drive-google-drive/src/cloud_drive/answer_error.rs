@@ -17,6 +17,11 @@ use crate::drive_api::ApiError;
 pub(crate) const API_NOT_ENABLED: &str = "the Google Drive API is not enabled in the Google Cloud project of this app registration: \
      enable it in Google Cloud's console (APIs & Services, Library, Google Drive API), in the project the OAuth client is in";
 
+/// What a restore of a revision Google gives out only marked Keep Forever is refused with
+/// (`403 downloadRestrictedForRevision`): the person's step, which K1Drive does not take for
+/// them (`drive_api::revisions`).
+pub(crate) const REVISION_NOT_GIVEN: &str = "Google Drive gives out this version only when it is marked Keep forever. Mark it in Google Drive on the web, then restore it here.";
+
 /// The cloud error of `error`. A `401` after the token's renewal says nothing for certain of
 /// the token, as OneDrive's; Google refuses no name taken, so nothing is `NameTaken`.
 pub(crate) fn to_cloud_error(error: ApiError) -> CloudError {
@@ -30,6 +35,8 @@ pub(crate) fn to_cloud_error(error: ApiError) -> CloudError {
         _ if refusal.is_wait() => CloudError::Throttled { retry_after: refusal.retry_after },
         (403, "storageQuotaExceeded" | "quotaExceeded") => CloudError::NoSpace,
         (403, "accessNotConfigured") => CloudError::Failed(API_NOT_ENABLED.to_owned()),
+        // The guide's heading spells the reason so, its sample answer the other way.
+        (403, "downloadRestrictedForRevision" | "download_restricted_for_revision") => CloudError::Failed(REVISION_NOT_GIVEN.to_owned()),
         (403, _) => CloudError::Forbidden,
         (404, _) => CloudError::NotFound,
         (400, _) => CloudError::Refused(refusal.message),

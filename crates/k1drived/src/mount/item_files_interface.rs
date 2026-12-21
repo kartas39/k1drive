@@ -17,6 +17,7 @@
 // test: a_copy_that_still_takes_its_space_is_neither_freed_nor_kept
 // test: a_pin_is_set_by_the_stores_job_and_the_plan_woken
 // test: the_status_of_a_path_is_the_rows_sync_state_its_pin_and_what_runs_for_it
+// test: the_status_of_an_item_is_found_by_its_id_wherever_it_was_moved
 // test: the_removals_of_a_shared_folder_are_answered_by_its_path_and_the_plan_woken
 // test: a_directory_is_downloaded_file_by_file_and_a_failure_is_said_after_the_rest
 // test: a_free_up_after_the_thread_stopped_is_refused
@@ -182,6 +183,24 @@ impl ItemFilesInterface {
     /// the folder does not show and for an item with no binding.
     pub(crate) async fn find_path_status(&self, path: &Path) -> Result<ItemPathStatus, FilesRefusal> {
         let (item, is_pinned) = self.find_cloud_item(path).await?;
+        self.status_of(item, is_pinned)
+    }
+
+    /// The status of the item `id`, wherever the folder shows it now, as
+    /// [`find_path_status`](Self::find_path_status) answers it of its path: a rename does not
+    /// lose it. `NotInCloud` for an item the folder does not show any more, and for one with no
+    /// binding.
+    pub(crate) async fn find_item_status(&self, id: LocalItemId) -> Result<ItemPathStatus, FilesRefusal> {
+        let read = self.store.read_items(move |reader| {
+            let Some(item) = reader.find_item(id)?.filter(|item| item.local.is_some() && item.cloud_item.is_some()) else { return Ok(None) };
+            Ok(Some((reader.is_pinned(id)?, item)))
+        });
+        let (is_pinned, item) = read.await.map_err(to_refusal)?.ok_or(FilesRefusal::NotInCloud)?;
+        self.status_of(item, is_pinned)
+    }
+
+    /// The status of `item`, read with its pin, and what runs for it now.
+    fn status_of(&self, item: Item, is_pinned: bool) -> Result<ItemPathStatus, FilesRefusal> {
         let Some(cloud_item) = item.cloud_item.clone() else { return Err(FilesRefusal::NotInCloud) };
         let id = item.local_item_id;
         Ok(ItemPathStatus { item: id, kind: item.kind, cloud_item, sync_state: item.file_sync_state(), is_pinned, is_downloading: self.download_states.is_downloading(id), is_open_for_writing: self.item_handles.is_open_for_writing(id), is_web_link: item.is_web_link() })

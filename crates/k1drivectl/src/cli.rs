@@ -427,15 +427,16 @@ pub(crate) enum PathCmd {
         #[arg(long)]
         print: bool,
     },
-    /// List the versions OneDrive keeps of a file, newest first: the first is its current
-    /// content. The path decides the account; a Google Drive file's are not shown
-    // A revision is what OneDrive, and every text here, calls a version: `version` names a
+    /// List the versions the cloud keeps of a file, newest first: the first is its current
+    /// content. The path decides the account
+    // A revision is what the clouds, and every text here, call a version: `version` names a
     // version of an item in the store.
     #[command(name = "versions")]
     Revisions { path: String },
-    /// Make an earlier version of a file its current content in OneDrive, where the
+    /// Make an earlier version of a file its current content in the cloud, where the
     /// content it replaces stays among its versions; the file here follows at the next
-    /// sync. Asks first. The path decides the account
+    /// sync. Google Drive's is downloaded and uploaded again. Asks first. The path decides the
+    /// account
     #[command(name = "restore-version")]
     RestoreRevision {
         path: String,

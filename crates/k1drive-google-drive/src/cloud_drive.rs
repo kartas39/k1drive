@@ -9,7 +9,8 @@
 //! **Answers for:** the request of each operation (`crate::drive_api`), the read just before a
 //! guarded write (`read_before_write`) — an upload's last part's too, for Google takes the
 //! content only then —, the state it makes of an answer (`item_state`), its
-//! error (`answer_error`), the web links (`web_link`) and the full listing (`my_drive_walk`).
+//! error (`answer_error`), the web links (`web_link`), the full listing (`my_drive_walk`) and a
+//! file's revisions, a restore of one made by downloading it and uploading it (`revision_restore`).
 //! A create Google answers `409` with the requested id went through: the item is read by that id.
 //!
 //! **Tested without the rest**, against wiremock, an operation each:
@@ -33,6 +34,7 @@
 mod answer_error;
 mod item_state;
 mod my_drive_walk;
+mod revision_restore;
 mod web_link;
 
 use std::ffi::OsStr;
@@ -43,7 +45,7 @@ use async_trait::async_trait;
 use k1drive_cloud::timestamps::format_rfc3339;
 use k1drive_cloud::{
     ByteRange, ByteRanges, CaseOnlyRename, ChangeCursor, ChangeFeedFrom, ChangePage, ChangePageEnd, CloudCapabilities, CloudChange, CloudDrive, CloudError, CloudIdentity, CloudItemId, CloudItemKind,
-    CloudItemState, ContentHasher, ContentRead, ContentTag, DriveId, FileRevision, HashKind, ItemMove, NameRefusal, NameRule, PushChannel, PushChannelOffer, Quota, QuotaState, RevisionId, Thumbnail,
+    CloudItemState, ContentHasher, ContentRead, ContentTag, DriveId, FileRevision, HashKind, ItemMove, NameRefusal, NameRule, PushChannel, PushChannelOffer, Quota, QuotaState, RestoreGate, RevisionId, RevisionRestore, Thumbnail,
     ThumbnailSize, UnfinishedUpload, UploadPart, UploadPartAnswer, UploadProgress, UploadSession, UploadTarget, WriteKind, WritePrecondition,
 };
 use serde_json::{json, Map, Value};
@@ -135,11 +137,11 @@ impl GoogleDrive {
     }
 
     /// The existing file `id`, read before its content is written: a web link's is refused.
-    async fn read_before_content(&self, id: &CloudItemId, precondition: &WritePrecondition) -> Result<(), CloudError> {
+    async fn read_before_content(&self, id: &CloudItemId, precondition: &WritePrecondition) -> Result<CloudItemState, CloudError> {
         let (_, state) = self.read_before_write(id, precondition, WriteKind::Content).await?;
         match state.web_link_extension {
             Some(_) => Err(CloudError::Refused(WEB_LINK_CONTENT_REFUSAL.into())),
-            None => Ok(()),
+            None => Ok(state),
         }
     }
 
@@ -505,13 +507,14 @@ impl CloudDrive for GoogleDrive {
         }
     }
 
-    /// Drive v3 has no restore of a revision (`docs/design/google-drive.md` §3).
-    async fn list_revisions(&self, _item: &CloudItemId) -> Result<Vec<FileRevision>, CloudError> {
-        Err(CloudError::Unsupported)
+    async fn list_revisions(&self, item: &CloudItemId) -> Result<Vec<FileRevision>, CloudError> {
+        self.list_file_revisions(item).await
     }
 
-    async fn restore_revision(&self, _item: &CloudItemId, _revision: &RevisionId, _precondition: &WritePrecondition) -> Result<(), CloudError> {
-        Err(CloudError::Unsupported)
+    /// Drive v3 has no request for it: the revision is downloaded and uploaded as the file's
+    /// content (`revision_restore`).
+    async fn restore_revision(&self, item: &CloudItemId, revision: &RevisionId, precondition: &WritePrecondition, gate: &dyn RestoreGate) -> Result<RevisionRestore, CloudError> {
+        self.restore_parts(item, revision, precondition, gate, UPLOAD_PART_SIZE).await
     }
 
     async fn read_web_page(&self, item: &CloudItemId) -> Result<Option<Url>, CloudError> {

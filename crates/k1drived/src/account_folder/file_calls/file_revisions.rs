@@ -11,12 +11,17 @@
 //!
 //! **Answers for:** whether a restore may be sent now ([`decide_restore`], pure), and the thin
 //! steps around it: the folder's mount says which item a path is — nothing is opened, so
-//! nothing is downloaded —, the cloud is asked, and its answer becomes a refusal by name
-//! (`docs/design/desktop.md` §2.4). No lock of the folder is taken: an answer the cloud is slow
-//! to give keeps nobody else waiting, and nothing of the folder's parts is held while it is
+//! nothing is downloaded —, the cloud is asked, and its answer becomes a refusal by name.
+//! OneDrive restores by one request; Google Drive, which has
+//! none, downloads the version and uploads it a part at a time, and asks [`FolderCheck`] before
+//! each part: a pause, a switch to read-only or a save of the file here ends it there, with the
+//! file's content in the cloud as it was. No lock of the folder is taken: an answer the cloud is
+//! slow to give keeps no other call waiting, but for another restore of the account, which waits
+//! its turn (`FileCalls::restore_turn`); nothing of the folder's parts is held while it is
 //! awaited. The request is counted in `FileCalls`' `RestoreRequests` while it is in flight,
 //! so that a switch to read-only waits for it before the account gives its token up, whatever
-//! became of the folder's mount meanwhile.
+//! became of the folder's mount meanwhile. How each restore ended goes into the journal, by the
+//! item's number.
 //!
 //! **Tested without the rest:** [`decide_restore`], a test per case; the steps over the
 //! mount's fixture, with the cloud in wiremock.
@@ -36,13 +41,20 @@
 // test: an_answer_after_the_mount_was_made_again_asks_the_sync_that_runs_then_for_a_cycle
 // test: an_answer_after_another_folder_was_registered_tells_it_nothing
 // test: a_restored_revision_reaches_the_folder_through_the_next_sync
+// test: a_google_drive_restore_is_sent_a_part_at_a_time_and_asks_for_a_sync
+// test: a_pause_between_two_parts_ends_a_google_drive_restore_with_the_file_as_it_was
+// test: a_save_here_between_two_parts_ends_a_google_drive_restore_and_a_rename_does_not
+// test: a_second_restore_of_the_account_waits_for_the_first_to_end
+// test: a_version_google_drive_gives_out_only_marked_is_refused_with_the_persons_step
+// test: a_web_link_has_no_revisions
 
 use std::path::Path;
+use std::sync::Mutex;
 
-use k1drive_cloud::{CloudError, CloudItemState, FileRevision, ItemTag, RevisionId, WritePrecondition};
-use k1drive_tree::FileSyncState;
+use async_trait::async_trait;
+use k1drive_cloud::{CloudError, CloudItemState, FileRevision, ItemTag, RestoreGate, RevisionId, RevisionRestore, WritePrecondition};
+use k1drive_tree::{FileSyncState, LocalItemId};
 
-use crate::cloud_service::CloudService;
 use crate::mount::{AccessMode, FilesRefusal, ItemPathStatus};
 use crate::folder::root::SyncRoot;
 use crate::sync_parts::sending_holds::SendingHold;
@@ -80,7 +92,7 @@ pub enum RestoreRefusal {
     ReadOnly,
     #[error("the account's sync is paused")]
     Paused,
-    #[error("OneDrive asked the account to wait {seconds_left} s more")]
+    #[error("the cloud asked the account to wait {seconds_left} s more")]
     Throttled { seconds_left: u64 },
     #[error("the file is open for writing")]
     OpenForWriting,
@@ -94,10 +106,10 @@ pub enum RestoreRefusal {
     ModifiedHere,
 }
 
-/// Whether a restore may be sent in `case`. Pure.
+/// Whether a restore may be sent in `case`, or the next part of one go. Pure.
 ///
 /// Whatever holds all sending to the cloud holds a restore too, but for an unanswering
-/// Microsoft and a first listing that has not ended: the restore is guarded by the item tag read
+/// cloud and a first listing that has not ended: the restore is guarded by the item tag read
 /// just before it, not by the rows, and the cloud answers it or not right then. Then the
 /// folder must take changes, and the file must be closed for writing and hold nothing of its
 /// own that is not uploaded, and must not be in a folder shared with the account that takes no
@@ -137,29 +149,35 @@ impl FileCalls {
     pub(crate) async fn list_revisions(&self, path: &Path) -> Result<(String, Vec<FileRevision>), SyncError> {
         let (file, _) = self.find_cloud_file(path).await?;
         let drive = self.drive_of(&file.cloud_item)?;
-        let shown = path.display().to_string();
+        let (shown, service) = (path.display().to_string(), self.service_name());
         let id = &file.cloud_item.item_id;
-        let item_tag = read_item_tag(drive.read_item(id).await, &shown)?;
-        let revisions = drive.list_revisions(id).await.map_err(|error| read_refusal(error, &shown))?;
+        let item_tag = read_item_tag(drive.read_item(id).await, &shown, service)?;
+        let revisions = drive.list_revisions(id).await.map_err(|error| read_refusal(error, &shown, service))?;
         Ok((item_tag, revisions))
     }
 
     /// `Files.RestoreRevision`: makes revision `revision_id` the current content of the file
     /// at `path` in the cloud, while the file is what `item_tag` says was read of it
-    /// ([`list_revisions`](Self::list_revisions)). [`decide_restore`] is asked before
-    /// the cloud is, and again after: a program may have saved the file meanwhile. The
-    /// restore is sent once, guarded by the tag. A throttle holds all of the folder's
-    /// sending, as a step's does (`docs/design/writes.md` §6.2). Any other answer asks for a
-    /// sync, which brings the restored content here. Both go to the sync of this folder
-    /// that runs when the cloud answers: the one read before may have been replaced
-    /// meanwhile, and a folder registered since is told nothing.
+    /// ([`list_revisions`](Self::list_revisions)). One restore of the account runs at a time:
+    /// this one first waits for its turn. [`decide_restore`] is asked before the cloud is, and
+    /// again after ([`FolderCheck`]): a program may have saved the file meanwhile; where the
+    /// cloud is sent the version a part at a time, before each part too. The restore is sent
+    /// once, guarded by the tag. A throttle holds all of the folder's sending, as a step's
+    /// does. Any answer that may have changed the file asks for a sync, which brings the
+    /// restored content here. Both go to the sync of this folder that
+    /// runs when the cloud answers: the one read before may have been replaced meanwhile, and
+    /// a folder registered since is told nothing.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) async fn restore_revision(&self, path: &Path, item_tag: &str, revision_id: &str) -> Result<(), SyncError> {
         if item_tag.is_empty() || matches!(revision_id, "" | "." | "..") {
-            return Err(SyncError::InvalidArgs("a restore names a version and the eTag its list was read with".into()));
+            return Err(SyncError::InvalidArgs("a restore names a version and the tag its list was read with".into()));
         }
-        let shown = path.display().to_string();
-        let changed = || SyncError::ItemChanged(format!("{shown} changed in OneDrive after its versions were read"));
+        // Taken before anything else: a restore that waits has read nothing and holds nothing
+        // of the folder, and is checked in full when its turn comes. One sent a part at a time
+        // holds a part's bytes; without the turn every one asked for at once would.
+        let _turn = self.restore_turn.lock().await;
+        let (shown, service) = (path.display().to_string(), self.service_name());
+        let changed = || SyncError::ItemChanged(format!("{shown} changed in {service} after its versions were read"));
         let (file, sync_state) = self.find_cloud_file(path).await?;
         // Nothing of the folder's parts is held across the waits for the cloud: a store or a
         // mount held there would keep a take-down from ending. The folder is known by its
@@ -167,21 +185,23 @@ impl FileCalls {
         let folder = self.check_restore(None, &file, sync_state, &shown).await?;
         let drive = self.drive_of(&file.cloud_item)?;
         let id = &file.cloud_item.item_id;
-        if read_item_tag(drive.read_item(id).await, &shown)? != item_tag {
+        if read_item_tag(drive.read_item(id).await, &shown, service)? != item_tag {
             return Err(changed());
         }
-        let (checked, sync_state) = self.find_cloud_file(path).await?;
-        if (checked.item, &checked.cloud_item) != (file.item, &file.cloud_item) {
-            return Err(changed());
-        }
+        let check = FolderCheck { calls: self, file: &file, folder: &folder, shown: &shown, refusal: Mutex::new(None) };
         // Counted from before the last check: a switch to read-only either waits for it, or
         // has set the hold this check refuses.
         let request = self.restore_requests.begin();
-        self.check_restore(Some(&folder), &checked, sync_state, &shown).await?;
+        check.check().await?;
 
         let precondition = WritePrecondition { item_tag: Some(ItemTag::from(item_tag)), ..WritePrecondition::default() };
-        let answer = drive.restore_revision(id, &RevisionId::new(revision_id), &precondition).await;
+        let answer = drive.restore_revision(id, &RevisionId::new(revision_id), &precondition, &check).await;
         drop(request);
+        match &answer {
+            Ok(RevisionRestore::Made) => tracing::info!("item {}: a version {service} keeps is its content now", file.item),
+            Ok(RevisionRestore::Stopped) => tracing::info!("item {}: the restore of a version was stopped before its next part", file.item),
+            Err(error) => tracing::warn!("item {}: the restore of a version failed: {error}", file.item),
+        }
         // The sync of this folder that runs now has the answer; a folder registered since
         // is another, and is told nothing.
         let answered = self.read_published_folder();
@@ -189,49 +209,72 @@ impl FileCalls {
             Some(record) if is_same_folder(&record.root, &folder) => (answered.poll.as_ref(), answered.sending_holds.as_ref()),
             _ => (None, None),
         };
-        if !matches!(answer, Err(CloudError::Throttled { .. })) {
+        if !matches!(answer, Err(CloudError::Throttled { .. }) | Ok(RevisionRestore::Stopped)) {
             if let Some(poll) = poll {
                 poll.refresh();
             }
         }
         match answer {
-            Ok(()) => Ok(()),
+            Ok(RevisionRestore::Made) => Ok(()),
+            Ok(RevisionRestore::Stopped) => Err(check.take_refusal()),
             Err(CloudError::ItemChanged) => Err(changed()),
             Err(CloudError::NotFound) => {
-                Err(SyncError::ItemChanged(format!("{shown}, or its version {revision_id}, is not in OneDrive any more")))
+                Err(SyncError::ItemChanged(format!("{shown}, or its version {revision_id}, is not in {service} any more")))
             }
             Err(CloudError::Throttled { retry_after }) => {
                 if let Some(holds) = holds {
                     holds.throttle(retry_after, self.clock.now());
                 }
                 Err(SyncError::Throttled(match retry_after {
-                    Some(wait) => format!("OneDrive asked the account to wait {} s", wait.as_secs()),
-                    None => "OneDrive asked the account to wait".to_owned(),
+                    Some(wait) => format!("{service} asked the account to wait {} s", wait.as_secs()),
+                    None => format!("{service} asked the account to wait"),
                 }))
             }
             Err(CloudError::SignedOut) => Err(SyncError::NotSignedIn),
-            Err(CloudError::Transient(why)) => Err(SyncError::Unreachable(format!("{why}; the version may have been restored all the same"))),
-            Err(other) => Err(SyncError::Io(format!("OneDrive refused the restore of {shown}: {other}"))),
+            // The drive says whether the version may have been restored all the same: only it
+            // knows which request was lost.
+            Err(CloudError::Transient(why)) => Err(SyncError::Unreachable(why)),
+            Err(other) => Err(SyncError::Io(format!("{service} refused the restore of {shown}: {other}"))),
         }
     }
 
+    /// The name of the account's service, as a refusal says it.
+    fn service_name(&self) -> &'static str {
+        self.account_section.service().name()
+    }
+
     /// The file at `path`, as the folder's mount shows it, and its sync state: refused for
-    /// what the cloud does not have, for a folder, of which the cloud keeps no revisions, and
-    /// for an account of Google Drive, whose revisions are not shown: the Drive API restores none
-    /// (`docs/design/google-drive.md` §3).
+    /// what the cloud does not have, and for a folder and a web link, of which the cloud keeps no
+    /// revisions.
     async fn find_cloud_file(&self, path: &Path) -> Result<(ItemPathStatus, FileSyncState), SyncError> {
-        let service = self.account_section.service();
-        if service != CloudService::OneDrive {
-            return Err(SyncError::Unsupported { path: None, why: format!("{}: K1Drive does not show the versions {} keeps yet", path.display(), service.name()) });
-        }
         let status = match self.require_mount()?.files_interface().find_path_status(path).await {
             Ok(status) => status,
             Err(FilesRefusal::NotInCloud) => return Err(SyncError::NotInCloud(path.display().to_string())),
             Err(refused) => return Err(refused.into()),
         };
+        self.cloud_file_of(status, &path.display().to_string())
+    }
+
+    /// The file `item`, wherever the folder shows it now, as [`find_cloud_file`](Self::find_cloud_file)
+    /// finds it by its path: a rename made here or brought by a listing does not lose it. One
+    /// the folder does not show any more has changed.
+    async fn find_cloud_file_again(&self, item: LocalItemId, shown: &str) -> Result<(ItemPathStatus, FileSyncState), SyncError> {
+        let status = match self.require_mount()?.files_interface().find_item_status(item).await {
+            Ok(status) => status,
+            Err(FilesRefusal::NotInCloud) => return Err(SyncError::ItemChanged(format!("{shown} is not in the folder any more"))),
+            Err(refused) => return Err(refused.into()),
+        };
+        self.cloud_file_of(status, shown)
+    }
+
+    /// `status`, of what is shown as `shown`, with its sync state: a file of its own in the
+    /// cloud, which keeps versions of files alone.
+    fn cloud_file_of(&self, status: ItemPathStatus, shown: &str) -> Result<(ItemPathStatus, FileSyncState), SyncError> {
+        let service = self.service_name();
         match status.sync_state {
+            Some(_) if status.is_web_link => Err(SyncError::Unsupported { path: None, why: format!("{shown} is a link to a page in {service}: {service} keeps versions of files alone") }),
             Some(sync_state) => Ok((status, sync_state)),
-            None => Err(SyncError::Unsupported { path: None, why: format!("{} is a folder: OneDrive keeps versions of files alone", path.display()) }),
+            None => Err(SyncError::Unsupported { path: None, why: format!("{shown} is a folder: {service} keeps versions of files alone") }),
         }
     }
 
@@ -276,20 +319,66 @@ fn is_same_folder(a: &SyncRoot, b: &SyncRoot) -> bool {
     a.path == b.path && a.root_id == b.root_id
 }
 
+/// The check of the folder and of the file a restore makes before it sends, and again, as the
+/// drive's [`RestoreGate`], before each part it sends: the folder is the same registration, the
+/// item is still a file, of the same item in the cloud, and [`decide_restore`] lets it. Nothing of
+/// the folder's parts is held between two checks, so a take-down does not wait for a restore.
+pub(crate) struct FolderCheck<'a> {
+    calls: &'a FileCalls,
+    /// The file as it was found when the restore began.
+    file: &'a ItemPathStatus,
+    /// The folder's registration then.
+    folder: &'a SyncRoot,
+    /// The file's path then, as a refusal says it.
+    shown: &'a str,
+    /// Why the gate last said no: written by it alone, read by the restore once the drive
+    /// answered `Stopped`.
+    refusal: Mutex<Option<SyncError>>,
+}
+
+impl FolderCheck<'_> {
+    /// Whether the restore may go on now, or why not.
+    async fn check(&self) -> Result<(), SyncError> {
+        let (checked, sync_state) = self.calls.find_cloud_file_again(self.file.item, self.shown).await?;
+        if checked.cloud_item != self.file.cloud_item {
+            return Err(SyncError::ItemChanged(format!("{} changed in {} after its versions were read", self.shown, self.calls.service_name())));
+        }
+        self.calls.check_restore(Some(self.folder), &checked, sync_state, self.shown).await.map(|_| ())
+    }
+
+    /// Why the gate said no.
+    fn take_refusal(&self) -> SyncError {
+        crate::panic::lock(&self.refusal).take().unwrap_or_else(|| SyncError::Io(format!("the restore of {} was stopped", self.shown)))
+    }
+}
+
+#[async_trait]
+impl RestoreGate for FolderCheck<'_> {
+    async fn may_send_part(&self) -> bool {
+        match self.check().await {
+            Ok(()) => true,
+            Err(refusal) => {
+                *crate::panic::lock(&self.refusal) = Some(refusal);
+                false
+            }
+        }
+    }
+}
+
 /// The item tag out of the cloud's answer about the file shown as `shown`: a removed item
 /// is answered as not found.
-fn read_item_tag(answer: Result<CloudItemState, CloudError>, shown: &str) -> Result<String, SyncError> {
-    let item = answer.map_err(|error| read_refusal(error, shown))?;
-    item.item_tag.map(|tag| tag.as_str().to_owned()).filter(|item_tag| !item_tag.is_empty()).ok_or_else(|| SyncError::Io(format!("OneDrive gave no eTag for {shown}")))
+fn read_item_tag(answer: Result<CloudItemState, CloudError>, shown: &str, service: &str) -> Result<String, SyncError> {
+    let item = answer.map_err(|error| read_refusal(error, shown, service))?;
+    item.item_tag.map(|tag| tag.as_str().to_owned()).filter(|item_tag| !item_tag.is_empty()).ok_or_else(|| SyncError::Io(format!("{service} gave no tag of {shown}")))
 }
 
 /// What a read about the file shown as `shown` failed with, as the folder refuses.
-fn read_refusal(error: CloudError, shown: &str) -> SyncError {
+fn read_refusal(error: CloudError, shown: &str, service: &str) -> SyncError {
     match error {
         CloudError::SignedOut => SyncError::NotSignedIn,
         CloudError::Transient(why) => SyncError::Unreachable(why),
-        CloudError::NotFound => SyncError::ItemChanged(format!("{shown} is not in OneDrive any more")),
-        other => SyncError::Io(format!("asking OneDrive about the versions of {shown}: {other}")),
+        CloudError::NotFound => SyncError::ItemChanged(format!("{shown} is not in {service} any more")),
+        other => SyncError::Io(format!("asking {service} about the versions of {shown}: {other}")),
     }
 }
 

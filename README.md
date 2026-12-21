@@ -31,8 +31,8 @@ this computer or frees its space.
   <img src="dolphin/icons/syncing.svg" width="18" alt="syncing">
   <img src="dolphin/icons/upload-blocked.svg" width="18" alt="cannot upload">
   ([what they mean](docs/user-guide.md#dolphin)).
-- **Earlier versions of a file** in OneDrive: see them and restore one, in Dolphin or from the
-  command line.
+- **Earlier versions of a file** in OneDrive and Google Drive: see them and restore one, in
+  Dolphin or from the command line.
 - **Previews without downloading**: thumbnails of photos, videos and documents come from the
   cloud.
 - **Pause** for a few hours, or by itself on a metered connection or on battery.

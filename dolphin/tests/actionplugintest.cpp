@@ -15,11 +15,14 @@
 #include <QAction>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
+#include <QDateTime>
+#include <QDialogButtonBox>
 #include <QElapsedTimer>
 #include <QLabel>
 #include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -522,12 +525,12 @@ private Q_SLOTS:
         bool listed = true;
         QString notListed;
         QString notRestored;
-        client.askRevisions(file, &context, [&](const std::optional<k1drive::FileRevisions> &revisions, const QString &why) {
+        client.askRevisions(file, QStringLiteral("OneDrive"), &context, [&](const std::optional<k1drive::FileRevisions> &revisions, const QString &why) {
             ++answers;
             listed = revisions.has_value();
             notListed = why;
         });
-        client.restoreRevision(file, QStringLiteral("e1"), QStringLiteral("1.0"), &context, [&](const QString &why) {
+        client.restoreRevision(file, QStringLiteral("e1"), QStringLiteral("1.0"), QStringLiteral("OneDrive"), &context, [&](const QString &why) {
             ++answers;
             notRestored = why;
         });
@@ -656,10 +659,11 @@ private Q_SLOTS:
 
     /// "Version History…" is shown for one file as the daemon offers it --
     /// disabled for one OneDrive does not have yet -- and opens the list of
-    /// its revisions, the current one first. Restore asks first, is never
-    /// offered for the current one, names the eTag the list was read with,
-    /// and reads the list again once OneDrive restored it; a refusal is said
-    /// in the dialog in the catalogue's words.
+    /// its revisions, the current one first, each named by its time, or by
+    /// its id when it has none. Restore asks first, is never offered for the
+    /// current one, names the eTag the list was read with, and reads the list
+    /// again once OneDrive restored it; a refusal is said in the dialog in
+    /// the catalogue's words.
     void revisionHistoryListsTheRevisionsAndRestoresOneAfterTheQuestion()
     {
         Tree tree;
@@ -698,12 +702,13 @@ private Q_SLOTS:
         QVERIFY(list && restore && status);
         QTRY_COMPARE(list->topLevelItemCount(), 2);
         QCOMPARE(m_fake->calls(), QStringList{QStringLiteral("Revisions ") + notes});
-        QCOMPARE(list->topLevelItem(0)->text(0), QStringLiteral("2.0 (current)"));
-        QCOMPARE(list->topLevelItem(0)->text(2), QStringLiteral("Ada"));
-        QCOMPARE(list->topLevelItem(0)->text(3), QLocale().formattedDataSize(2048));
+        const QString saved = QLocale().toString(QDateTime::fromSecsSinceEpoch(1772359200), QLocale::ShortFormat);
+        QCOMPARE(list->topLevelItem(0)->text(0), saved + QStringLiteral(" (current)"));
+        QCOMPARE(list->topLevelItem(0)->text(1), QStringLiteral("Ada"));
+        QCOMPARE(list->topLevelItem(0)->text(2), QLocale().formattedDataSize(2048));
         QCOMPARE(list->topLevelItem(1)->text(0), QStringLiteral("1.0"));
         QCOMPARE(list->topLevelItem(1)->text(1), QString());
-        QCOMPARE(list->topLevelItem(1)->text(3), QString());
+        QCOMPARE(list->topLevelItem(1)->text(2), QString());
         list->setCurrentItem(list->topLevelItem(0));
         QVERIFY(!restore->isEnabled());
 
@@ -717,7 +722,7 @@ private Q_SLOTS:
         auto *question = dialog->findChild<QMessageBox *>();
         QVERIFY(question);
         QCOMPARE(question->text(),
-                 QStringLiteral("Make version 1.0 the current content of “notes.odt” in OneDrive? The current content stays among its versions."));
+                 QStringLiteral("Make the version of 1.0 the current content of “notes.odt” in OneDrive? The current content stays among its versions."));
         question->button(QMessageBox::Cancel)->click();
         QTRY_VERIFY(!dialog->findChild<QMessageBox *>());
         QTest::qWait(100);
@@ -734,12 +739,129 @@ private Q_SLOTS:
         QTRY_VERIFY(!dialog->findChild<QMessageBox *>());
         restore->click();
         dialog->findChild<QMessageBox *>()->button(QMessageBox::Yes)->click();
-        QTRY_VERIFY(status->text().startsWith(QStringLiteral("Version 1.0 is now the current content of “notes.odt” in OneDrive.")));
+        QTRY_VERIFY(status->text().startsWith(QStringLiteral("“notes.odt” has the content of the version of 1.0 in OneDrive now.")));
         QTRY_COMPARE(list->topLevelItemCount(), 2);
         QCOMPARE(m_fake->calls().mid(1),
                  (QStringList{QStringLiteral("RestoreRevision ") + notes + QStringLiteral(",etag-2,1.0"),
                               QStringLiteral("RestoreRevision ") + notes + QStringLiteral(",etag-2,1.0"),
                               QStringLiteral("Revisions ") + notes}));
+    }
+
+    /// A file of a Google Drive account: the dialog names Google Drive in
+    /// every sentence, and a version by its time.
+    void revisionHistoryOfAGoogleDriveFileNamesGoogleDrive()
+    {
+        Tree tree;
+        QVERIFY(tree.root(QStringLiteral("Google")));
+        QVERIFY(tree.file(QStringLiteral("Google/notes.odt"), "online-only"));
+        const QString notes = tree.path(QStringLiteral("Google/notes.odt"));
+        QVERIFY(startFake());
+        QVariantMap offered = FakeSync::menuOf({notes}, QStringLiteral("off"), QStringLiteral("hidden"));
+        offered.insert(QStringLiteral("revision-history"), QStringLiteral("enabled"));
+        offered.insert(QStringLiteral("service"), QStringLiteral("google-drive"));
+        m_fake->menuAnswer = offered;
+        const QString id = QStringLiteral("0B4pZsYUUmN7zSnRJTWVrVm90MkZhVFRMRkU5RUFSNWhYYXBvPQ");
+        m_fake->revisions = {QStringLiteral("tag"), {{QStringLiteral("0B4head"), 1772359200, QStringLiteral("Ada"), 2048}, {id, 1772272800, QStringLiteral("Ada"), 1024}}};
+
+        QWidget window;
+        KAbstractFileItemActionPlugin *plugin = createPlugin();
+        find(answered(plugin->actions(selection({notes}), &window)), RevisionHistory)->trigger();
+        auto *dialog = window.findChild<QDialog *>(QStringLiteral("k1drive_revision_dialog"));
+        QVERIFY(dialog);
+        auto *list = dialog->findChild<QTreeWidget *>(QStringLiteral("k1drive_revisions"));
+        auto *restore = dialog->findChild<QPushButton *>(QStringLiteral("k1drive_restore_revision"));
+        auto *status = dialog->findChild<QLabel *>(QStringLiteral("k1drive_revision_status"));
+        QTRY_COMPARE(list->topLevelItemCount(), 2);
+        const QString earlier = QLocale().toString(QDateTime::fromSecsSinceEpoch(1772272800), QLocale::ShortFormat);
+        QCOMPARE(list->topLevelItem(1)->text(0), earlier);
+        list->setCurrentItem(list->topLevelItem(1));
+        restore->click();
+        auto *question = dialog->findChild<QMessageBox *>();
+        QVERIFY(question);
+        QCOMPARE(question->text(),
+                 QStringLiteral("Make the version of %1 the current content of “notes.odt” in Google Drive? The current content stays among its versions.").arg(earlier));
+        m_fake->restoreErrorName = QStringLiteral("io.github.kartas39.K1Drive.Error.ItemChanged");
+        question->button(QMessageBox::Yes)->click();
+        QTRY_VERIFY(status->text().contains(QStringLiteral("changed in Google Drive after its versions were read")));
+        QCOMPARE(m_fake->calls().last(), QStringLiteral("RestoreRevision ") + notes + QStringLiteral(",tag,") + id);
+
+        m_fake->restoreErrorName.clear();
+        QTRY_VERIFY(!dialog->findChild<QMessageBox *>());
+        restore->click();
+        dialog->findChild<QMessageBox *>()->button(QMessageBox::Yes)->click();
+        QTRY_VERIFY(status->text().startsWith(QStringLiteral("“notes.odt” has the content of the version of %1 in Google Drive now.").arg(earlier)));
+    }
+
+    /// A dialog closed while its restore runs -- by Close, by Escape -- is
+    /// only hidden, and the restore's answer is still heard: one that failed
+    /// brings the dialog back with why, also after another file's was opened
+    /// meanwhile, and one that was made lets it go.
+    void aDialogClosedDuringARestoreComesBackWhenItFailedAndGoesWhenItWasMade()
+    {
+        Tree tree;
+        QVERIFY(tree.root(QStringLiteral("OneDrive")));
+        QVERIFY(tree.file(QStringLiteral("OneDrive/notes.odt"), "online-only"));
+        QVERIFY(tree.file(QStringLiteral("OneDrive/other.odt"), "online-only"));
+        const QString notes = tree.path(QStringLiteral("OneDrive/notes.odt"));
+        const QString other = tree.path(QStringLiteral("OneDrive/other.odt"));
+        QVERIFY(startFake());
+        const auto offer = [this](const QString &path) {
+            QVariantMap offered = FakeSync::menuOf({path}, QStringLiteral("off"), QStringLiteral("hidden"));
+            offered.insert(QStringLiteral("revision-history"), QStringLiteral("enabled"));
+            m_fake->menuAnswer = offered;
+        };
+        m_fake->revisions = {QStringLiteral("etag-2"), {{QStringLiteral("2.0"), 0, QString(), -1}, {QStringLiteral("1.0"), 0, QString(), -1}}};
+        m_fake->holdRestore = true;
+
+        QWidget window;
+        KAbstractFileItemActionPlugin *plugin = createPlugin();
+        const auto open = [&](const QString &path) {
+            offer(path);
+            find(answered(plugin->actions(selection({path}), &window)), RevisionHistory)->trigger();
+        };
+        const auto dialogOf = [&](const QString &path) -> QPointer<QDialog> {
+            for (QDialog *dialog : window.findChildren<QDialog *>(QStringLiteral("k1drive_revision_dialog"))) {
+                if (dialog->windowTitle().endsWith(QFileInfo(path).fileName())) {
+                    return dialog;
+                }
+            }
+            return nullptr;
+        };
+        const auto restoreEarlier = [](QDialog *dialog) {
+            auto *list = dialog->findChild<QTreeWidget *>(QStringLiteral("k1drive_revisions"));
+            QTRY_COMPARE(list->topLevelItemCount(), 2);
+            list->setCurrentItem(list->topLevelItem(1));
+            dialog->findChild<QPushButton *>(QStringLiteral("k1drive_restore_revision"))->click();
+            dialog->findChild<QMessageBox *>()->button(QMessageBox::Yes)->click();
+        };
+
+        // Closed by Close, another file's opened meanwhile, and a failure.
+        open(notes);
+        QPointer<QDialog> dialog = dialogOf(notes);
+        QVERIFY(dialog);
+        m_fake->restoreErrorName = QStringLiteral("io.github.kartas39.K1Drive.Error.ItemChanged");
+        restoreEarlier(dialog);
+        QTRY_COMPARE(m_fake->calls().last(), QStringLiteral("RestoreRevision ") + notes + QStringLiteral(",etag-2,1.0"));
+        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Close)->click();
+        QTest::qWait(100);
+        QVERIFY(dialog && !dialog->isVisible());
+        open(other);
+        QVERIFY(dialogOf(other) && dialogOf(other)->isVisible());
+        QVERIFY(dialog && !dialog->isVisible());
+        m_fake->releaseRestore();
+        QTRY_VERIFY(dialog && dialog->isVisible());
+        QVERIFY(dialog->findChild<QLabel *>(QStringLiteral("k1drive_revision_status"))->text().contains(QStringLiteral("changed in OneDrive after its versions were read")));
+
+        // Closed by Escape, and made: it goes.
+        m_fake->restoreErrorName.clear();
+        restoreEarlier(dialog);
+        QTRY_COMPARE(m_fake->calls().count(QStringLiteral("RestoreRevision ") + notes + QStringLiteral(",etag-2,1.0")), 2);
+        QTest::keyClick(dialog.data(), Qt::Key_Escape);
+        QTest::qWait(100);
+        QVERIFY(dialog && !dialog->isVisible());
+        m_fake->releaseRestore();
+        QTRY_VERIFY(!dialog);
+        QCOMPARE(window.findChildren<QDialog *>(QStringLiteral("k1drive_revision_dialog")).size(), 1);
     }
 
     /// The account's folder itself, as the daemon answers about it: the

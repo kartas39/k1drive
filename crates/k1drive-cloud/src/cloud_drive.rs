@@ -21,7 +21,7 @@ use crate::cloud_item::{CloudItemId, CloudItemState, DriveId};
 use crate::content_read::{ByteRange, ContentHasher, ContentRead};
 use crate::drive_account::{CloudIdentity, Quota};
 use crate::item_access::ItemShare;
-use crate::item_extras::{FileRevision, PushChannel, RevisionId, Thumbnail, ThumbnailSize};
+use crate::item_extras::{FileRevision, PushChannel, RestoreGate, RevisionId, RevisionRestore, Thumbnail, ThumbnailSize};
 use crate::item_write::{ItemMove, UploadPartAnswer, UploadSession, UploadTarget, WriteKind, WritePrecondition};
 use crate::name_refusal::NameRefusal;
 use crate::upload_part::UploadPart;
@@ -106,8 +106,17 @@ pub trait CloudDrive: Send + Sync {
 
     // Optional: `CloudError::Unsupported` where the service has none.
     async fn read_thumbnail(&self, item: &CloudItemId, size: ThumbnailSize) -> Result<Thumbnail, CloudError>;
+    /// The revisions the service keeps of the file `item`, newest first: the first is its
+    /// current content.
     async fn list_revisions(&self, item: &CloudItemId) -> Result<Vec<FileRevision>, CloudError>;
-    async fn restore_revision(&self, item: &CloudItemId, revision: &RevisionId, precondition: &WritePrecondition) -> Result<(), CloudError>;
+    /// Makes `revision` the current content of the file `item`, while the file is what
+    /// `precondition` says was read of it. A service with no request for it downloads the
+    /// revision and uploads it, a part at a time, `gate` asked before each part. A
+    /// `CloudError::Transient` says in its message whether the version may have been restored all
+    /// the same ([`MAY_HAVE_BEEN_RESTORED`](crate::MAY_HAVE_BEEN_RESTORED)) or not
+    /// ([`NOTHING_RESTORED`](crate::NOTHING_RESTORED)): only the service knows which request was
+    /// lost.
+    async fn restore_revision(&self, item: &CloudItemId, revision: &RevisionId, precondition: &WritePrecondition, gate: &dyn RestoreGate) -> Result<RevisionRestore, CloudError>;
     /// The item's page at the service, `None` where it gives none.
     async fn read_web_page(&self, item: &CloudItemId) -> Result<Option<Url>, CloudError>;
     /// The page of the drive's root folder, what the account's folder itself shows: one

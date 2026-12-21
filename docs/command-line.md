@@ -105,7 +105,7 @@ k1drivectl sync free-up-space                 # ...for every downloaded file tha
 k1drivectl sync state <path>                  # one file's state; in a folder shared with you, whose and the access
 k1drivectl sync open <path> [--print]         # its page in OneDrive's web interface
 k1drivectl sync menu <paths…>                 # what the file manager's menu would offer
-k1drivectl sync versions <path>               # the earlier versions OneDrive keeps of a file
+k1drivectl sync versions <path>               # the earlier versions the cloud keeps of a file
 k1drivectl sync restore-version <path> <version> [--yes]   # make one its content
 ```
 
@@ -114,7 +114,8 @@ it or only view it, and what keeps it from syncing.
 
 `sync restore-version` asks first; `--yes` skips the question. The content it replaces stays
 among the file's versions, and the file here follows at the next sync. It needs two-way sync, and
-the file closed and uploaded.
+the file closed and uploaded. Google Drive's version is downloaded and uploaded again: the command
+waits for both.
 
 ## What is going on
 
