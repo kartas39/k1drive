@@ -11,11 +11,10 @@
 //! file, and one whose download runs, hold none of the rest; nor does a download that waits for
 //! space on the disk, when none of the plan's downloads fits: the read is taken as one that gave
 //! no step (`decide_read_as_started`), and the reads go on to files that may fit. A download
-//! that ended without its
-//! landing has its file read again by the next plan, and one that failed is tried again when its
-//! try comes due: the plan's task wakes then; the next read begins at the first such file
-//! ([`PinnedCursor::come_back_to`]). A refresh the person asked for reads the queue anew from its
-//! first file ([`PinnedCursor::begin_anew`]): every try is due then.
+//! that ended without its landing has its file read again by the next plan, and one that failed
+//! is tried again when its try comes due: the plan's task wakes then; the next read begins at
+//! the first such file ([`PinnedCursor::come_back_to`]). A refresh the person asked for reads
+//! the queue anew from its first file ([`PinnedCursor::begin_anew`]): every try is due then.
 //!
 //! **The read is full** when it read as many files as it may: the queue holds more than this
 //! plan took. Then a round that settled only landings, with no download of the last plan
@@ -26,7 +25,9 @@
 //! anywhere in the queue (a shared folder's first listing ended, a file closed, a pin that
 //! brought more), so the plan made for it begins a new pass from the cursor. When every file of
 //! the queue is held, that is one pass over the queue per event, and then nothing until the
-//! next.
+//! next. But when every file of it waits for space on the disk, the reads do not go on: no
+//! event frees these, the check of the space does (`disk_space::SpaceWaits`), and on a full
+//! disk each file changed here would have the whole queue read for nothing.
 //!
 //! **State owned:** the cursor, and how many files were read and given no step since the last
 //! plan that gave one or was made for an event. Changed by the plan's loop alone, with each
@@ -38,6 +39,7 @@
 // test: a_download_whose_try_came_due_is_read_next
 // test: a_refresh_reads_the_queue_anew_from_its_first_file
 // test: a_read_whose_every_download_waits_for_space_is_one_that_gave_no_step
+// test: a_queue_that_waits_for_space_whole_is_not_gone_round
 
 use k1drive_tree::{LocalItemId, PinnedFilesRead};
 
@@ -55,11 +57,13 @@ impl PinnedCursor {
     }
 
     /// A plan read `read` of the queue, at most `limit` files: the cursor moves where the read
-    /// says, and the answer is whether the read is full (the module's doc).
-    pub(crate) fn note_read(&mut self, read: &PinnedFilesRead, limit: usize) -> bool {
+    /// says, and the answer is whether the read is full (the module's doc). `waiting_for_space`
+    /// is how many files of the queue are known to wait for space on the disk, those of this
+    /// read among them.
+    pub(crate) fn note_read(&mut self, read: &PinnedFilesRead, limit: usize, waiting_for_space: u64) -> bool {
         self.from = read.next_from;
         self.passed_over = if read.has_step { 0 } else { self.passed_over.saturating_add(read.count as u64) };
-        read.count >= limit && (read.has_step || self.passed_over < read.queue_count)
+        read.count >= limit && (read.has_step || self.passed_over.max(waiting_for_space) < read.queue_count)
     }
 
     /// The files of `due` are to be read again: their downloads ended without landing, or came

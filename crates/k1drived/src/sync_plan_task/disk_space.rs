@@ -99,6 +99,11 @@ impl SpaceWaits {
         self.held.keys().copied().collect()
     }
 
+    /// How many downloads wait.
+    pub(crate) fn count(&self) -> u64 {
+        self.held.len() as u64
+    }
+
     /// The files of `gone` left the queue of pinned files: their downloads wait no more.
     pub(crate) fn forget(&mut self, gone: &BTreeSet<LocalItemId>) {
         self.held.retain(|item, _| !gone.contains(item));

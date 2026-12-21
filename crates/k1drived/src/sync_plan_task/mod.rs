@@ -109,6 +109,7 @@
 // test: a_step_left_that_is_held_holds_no_batch_of_the_queue
 // test: a_read_of_the_queue_whose_every_download_waits_for_space_holds_not_the_files_after_it
 // test: a_check_of_the_space_makes_a_plan_only_when_a_download_that_waits_fits
+// test: files_that_wait_for_space_are_looked_up_at_events_and_changes_and_not_at_landings_alone
 // test: a_landing_another_item_waits_for_makes_a_plan
 // test: a_landing_of_a_file_changed_since_makes_a_plan
 // test: what_a_settlement_wrote_is_announced_and_the_conflicts_counted_again_unless_the_loop_is_stopping
@@ -390,6 +391,16 @@ pub(crate) fn decide_round(causes: &BTreeSet<WakeCause>, settled: &SettledSteps,
     }
 }
 
+/// Whether files that wait for space on the disk may have left the queue of pinned files since
+/// the last plan, so that the store is asked which did
+/// (`SyncPlanTask::forget_space_waits_out_of_queue`): at every event, and at steps that ended
+/// and changed something. Not at a time reached, nor at landings alone, after which the next
+/// batch is planned: a file that landed waited for nothing, and with many files waiting and
+/// small ones downloading beside them each batch would read all that wait. Pure.
+fn may_files_have_left_queue(causes: &BTreeSet<WakeCause>, settled: &SettledSteps) -> bool {
+    settled.has_change || causes.iter().any(|cause| *cause != WakeCause::StepFinished)
+}
+
 /// What the end of a step's task that answered no outcome is settled as: nothing for a
 /// task that was aborted (a stop, `RunningSteps::abort_requests`, took its step off
 /// already), a failure for any other end — a panic of the runner —, so that the step
@@ -477,7 +488,7 @@ impl SyncPlanTask {
                         old_openings_forgotten_at = now;
                     }
                     self.apply_wake_causes(&causes, &stop).await;
-                    if !causes.is_empty() {
+                    if may_files_have_left_queue(&causes, &settled) {
                         self.forget_space_waits_out_of_queue().await;
                     }
                     if causes.contains(&WakeCause::RefreshAsked) {
@@ -509,7 +520,8 @@ impl SyncPlanTask {
                             let started = self.start_steps(round.plan.steps, now);
                             (steps_left_to_start, downloads_waiting_for_slot) = (started.left, started.downloads_waiting_for_slot);
                             let pinned_files_read = pinned_cursor::decide_read_as_started(&round.pinned_files_read, started.is_every_download_held_for_space);
-                            is_pinned_read_full = pinned_cursor.note_read(&pinned_files_read, parts.settings.items_read_at_once);
+                            let waiting_for_space = crate::panic::lock(&self.space_waits).count();
+                            is_pinned_read_full = pinned_cursor.note_read(&pinned_files_read, parts.settings.items_read_at_once, waiting_for_space);
                             // A download that failed is tried again when its try comes due, wherever its file is in the queue:
                             // one that came due while the plan was made wakes the task at once.
                             if let Some(next_try) = crate::panic::lock(&self.local_step_tries).find_next_download_try(last_plan_at) {

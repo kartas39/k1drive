@@ -285,6 +285,17 @@ fn a_round_makes_a_plan_goes_on_or_sleeps_by_its_causes_its_steps_and_the_read_o
     }
 }
 
+#[test]
+fn files_that_wait_for_space_are_looked_up_at_events_and_changes_and_not_at_landings_alone() {
+    let changed = SettledSteps { has_change: true, ..SettledSteps::default() };
+    let landed = SettledSteps { is_landings_alone: true, ..SettledSteps::default() };
+    let finished: BTreeSet<WakeCause> = [WakeCause::StepFinished].into();
+    assert!(!may_files_have_left_queue(&BTreeSet::new(), &SettledSteps::default()), "a time reached");
+    assert!(!may_files_have_left_queue(&finished, &landed), "the next batch after landings");
+    assert!(may_files_have_left_queue(&finished, &changed), "a step changed something: a file removed here for the cloud");
+    assert!(may_files_have_left_queue(&[WakeCause::StepFinished, WakeCause::UserAnswered].into(), &landed), "a pin taken off meanwhile");
+}
+
 /// Pinned files read a hundred at a time, downloaded by the runners' stand-in, which lands each
 /// at once: a plan per batch of the queue, not one per file, and every file lands.
 #[test]
@@ -337,8 +348,8 @@ fn a_read_of_the_queue_whose_every_download_waits_for_space_holds_not_the_files_
 }
 
 /// A hundred and one pinned files, none of which fits, by the runtime's clock, which passes the waits at
-/// once: while the disk stays full a check of the space makes no plan and what is said stays;
-/// a file unpinned is said no more; with space freed, the next check has every file land.
+/// once: while the disk stays full a check of the space makes no plan and what is said stays,
+/// and an event makes one plan and not a pass over the queue; a file unpinned is said no more; with space freed, the next check has every file land.
 #[test]
 fn a_check_of_the_space_makes_a_plan_only_when_a_download_that_waits_fits() {
     let task_fixture = TaskFixture::new();
@@ -380,6 +391,11 @@ fn a_check_of_the_space_makes_a_plan_only_when_a_download_that_waits_fits() {
     let plans = task.plan_count.load(Ordering::SeqCst);
     pass_a_check();
     assert_eq!((task.plan_count.load(Ordering::SeqCst), count_waiting()), (plans, Some(101)), "the disk is full still");
+
+    fixture.sync_plan_wake.wake(WakeCause::ListingEnded);
+    wait_until("planned for the event", &|| task.plan_count.load(Ordering::SeqCst) > plans);
+    pass_a_check();
+    assert_eq!((task.plan_count.load(Ordering::SeqCst), count_waiting()), (plans + 1, Some(101)), "one plan, and no pass over a queue that waits whole");
 
     set_pin(&alone, false);
     fixture.sync_plan_wake.wake(WakeCause::UserAnswered);
