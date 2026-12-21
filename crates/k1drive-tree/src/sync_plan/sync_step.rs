@@ -97,6 +97,7 @@ impl SyncStep {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FolderStepKind {
     ShowItem,
+    ShowItemAtLocalPlace,
     MoveItem,
     TakeCloudContent,
     RemoveItem,
@@ -179,8 +180,22 @@ impl CloudStep {
 pub enum FolderStep {
     /// An item of the cloud the folder does not show appears at the cloud's place
     /// (`item.cloud`), its content not on disk: one that is new in the cloud, and a file
-    /// removed here that comes back because the cloud changed its content.
+    /// removed here that comes back because the cloud changed its content. Never one the
+    /// cloud has under its temporary name: that one is [`ShowItemAtLocalPlace`](Self::ShowItemAtLocalPlace).
     ShowItem { item: ItemVersions },
+    /// An item the folder does not show, which the cloud has under its temporary name in the
+    /// middle of an exchange of names, appears at `place`, its content not on disk: the place
+    /// it was on its way to ([`TemporaryName`](crate::TemporaryName)'s `toward`), or a
+    /// conflict copy's name of it there where that place is taken here. It is to
+    /// [`ShowItem`](Self::ShowItem) what `MoveToTemporaryName` is to `MoveItem`. The cloud's
+    /// place stays the place agreed on, so the plan made after it sends the move.
+    ///
+    /// The folder first, then the cloud: the row it leaves is the very row of an exchange of
+    /// names cut short where nobody removed anything, which the plan carries on. Were the
+    /// move sent first, the plan would send an item the folder does not show, which the
+    /// contest for a name, the refusal of a taken name and the activity log are not made
+    /// for, and the item would stay away as long as its request is refused or waits.
+    ShowItemAtLocalPlace { item: ItemVersions, place: ItemPlace },
     /// The item is moved here to the cloud's place, the copy of a file and what is in a
     /// directory with it.
     MoveItem { item: ItemVersions },
@@ -212,6 +227,7 @@ impl FolderStep {
     pub fn kind(&self) -> FolderStepKind {
         match self {
             FolderStep::ShowItem { .. } => FolderStepKind::ShowItem,
+            FolderStep::ShowItemAtLocalPlace { .. } => FolderStepKind::ShowItemAtLocalPlace,
             FolderStep::MoveItem { .. } => FolderStepKind::MoveItem,
             FolderStep::TakeCloudContent { .. } => FolderStepKind::TakeCloudContent,
             FolderStep::RemoveItem { .. } => FolderStepKind::RemoveItem,
@@ -226,6 +242,7 @@ impl FolderStep {
     pub fn item(&self) -> &ItemVersions {
         match self {
             FolderStep::ShowItem { item }
+            | FolderStep::ShowItemAtLocalPlace { item, .. }
             | FolderStep::MoveItem { item }
             | FolderStep::TakeCloudContent { item }
             | FolderStep::RemoveItem { item }

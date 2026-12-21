@@ -1,7 +1,8 @@
 //! The name of a conflict copy: the name the user's own item is renamed to here when another
-//! item has, or takes, the name it had, chosen free on both sides as the cloud compares
-//! names. Both are kept, as Windows keeps them: neither side's work is lost, and the result is
-//! the one people know.
+//! item has, or takes, the name it had, and the name an item that comes back from under its
+//! temporary name is shown at when the name it was on its way to is taken here. It is chosen
+//! free on both sides as the cloud compares names. Both are kept, as Windows keeps them: neither
+//! side's work is lost, and the result is the one people know.
 
 use std::ffi::{OsStr, OsString};
 

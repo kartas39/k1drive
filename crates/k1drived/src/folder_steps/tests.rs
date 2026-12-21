@@ -163,7 +163,7 @@ fn run_in_halves(fixture: &ItemFixture, steps: &Arc<FolderSteps>, step: &FolderS
             FolderStep::RenameToConflictCopy { item, name } => steps.prepare_move(item, &ItemPlace { parent_local_item_id: item.local.clone().unwrap().place.unwrap().parent_local_item_id, name: name.clone() }),
             FolderStep::RemoveItem { item } => steps.prepare_set_aside(item, true),
             FolderStep::TakeCloudContent { item } => steps.prepare_set_aside(item, false),
-            FolderStep::ShowItem { .. } | FolderStep::DownloadContent { .. } => panic!("a step that changes no name has no halves"),
+            FolderStep::ShowItem { .. } | FolderStep::ShowItemAtLocalPlace { .. } | FolderStep::DownloadContent { .. } => panic!("a step that changes no name has no halves"),
         };
         let (disk_change, rows) = match prepared {
             Ok(prepared) => prepared,
@@ -180,7 +180,7 @@ fn run_in_halves(fixture: &ItemFixture, steps: &Arc<FolderSteps>, step: &FolderS
             }
             FolderStep::RemoveItem { .. } => Box::new(move |store, record| store.item_store().commit_remove_item(&item, record)),
             FolderStep::TakeCloudContent { .. } => Box::new(move |store, record| store.item_store().commit_take_cloud_content(&item, record)),
-            FolderStep::ShowItem { .. } | FolderStep::DownloadContent { .. } => unreachable!(),
+            FolderStep::ShowItem { .. } | FolderStep::ShowItemAtLocalPlace { .. } | FolderStep::DownloadContent { .. } => unreachable!(),
         };
         Some(match steps.commit_on_record(disk_change, rows, commit) {
             Ok(_) => StepOutcome::Written { events: Vec::new() },
@@ -568,6 +568,28 @@ fn the_items_of_several_show_steps_are_committed_in_one_job_each_by_its_own_vers
     // One step alone goes the same way.
     let single = fixture.list_cloud_file("single.txt", b"single");
     assert_eq!(run(&fixture, &steps, FolderStep::ShowItem { item: ItemVersions::of(&single) }), added("single.txt"));
+    fixture.assert_rows_and_disk_agree();
+}
+
+/// `ShowItemAtLocalPlace`: an item the cloud has under its temporary name, the one this
+/// folder gave it, appears at the place it was on its way to, with nothing on disk, and is
+/// told as added there. The cloud's place stays the place agreed on: the row is unsent.
+#[test]
+fn an_item_the_cloud_has_under_its_temporary_name_is_shown_at_the_place_given() {
+    let fixture = ItemFixture::new();
+    let listed = fixture.list_cloud_file(".k1drive-swap-9", b"hidden");
+    let (item, toward) = (listed.local_item_id, k1drive_tree::ItemPlace { parent_local_item_id: LocalItemId::ROOT, name: "own-name.txt".into() });
+    let kept = k1drive_tree::TemporaryName { name: ".k1drive-swap-9".into(), toward: toward.clone() };
+    fixture.write_rows(move |store| store.step_memory().remember_temporary_name(item, &kept));
+    let listed = fixture.list_cloud_file(".k1drive-swap-9", b"hidden");
+    assert_eq!(listed.placement, k1drive_tree::Placement::Placed, "the name this folder gave");
+    let steps = make_steps(&fixture);
+
+    let added = StepOutcome::Written { events: vec![StepEvent::Added { path: "own-name.txt".into() }] };
+    assert_eq!(run(&fixture, &steps, FolderStep::ShowItemAtLocalPlace { item: ItemVersions::of(&listed), place: toward.clone() }), added);
+    let shown = fixture.find_item(item).unwrap();
+    assert_eq!((shown.local.and_then(|local| local.place), shown.synced_place.map(|place| place.name), shown.unsent_since.is_some()), (Some(toward), Some(".k1drive-swap-9".into()), true));
+    assert_eq!((shown.content_presence, read_disk(&fixture)), (ContentPresence::NotOnDisk, BTreeMap::new()), "nothing on disk");
     fixture.assert_rows_and_disk_agree();
 }
 

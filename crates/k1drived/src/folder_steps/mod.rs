@@ -18,7 +18,8 @@
 //! 2. the item's former place is taken from that row, for the announcement;
 //! 3. the record of what is about to be done to the disk's names
 //!    (`RecordedPlaceChanges::record_if_any`, a transaction of its own; none for a step
-//!    that changes no name on disk: `ShowItem`, an item with nothing on disk); then
+//!    that changes no name on disk: `ShowItem`, `ShowItemAtLocalPlace`, an item with
+//!    nothing on disk); then
 //!    `PlaceChanges::begin`, then the backing directory changed through the place change
 //!    (`RecordedPlaceChange::change_disk`), which keeps the undo and replaces nothing the
 //!    rows do not say;
@@ -37,7 +38,8 @@
 //!    forgotten; what happened answered for the activity log.
 //!
 //! | Case | Record | Disk | Commit | Order | |---|---|---|---|---| | `ShowItem` | none | nothing |
-//! `commit_show_items` | the commit alone, several in one job | | `MoveItem` | `MoveEntry` | move
+//! `commit_show_items` | the commit alone, several in one job | | `ShowItemAtLocalPlace` | none |
+//! nothing | `commit_show_item_at_local_place` | the commit alone | | `MoveItem` | `MoveEntry` | move
 //! to the cloud's place | `commit_move_item` | record, disk, commit | | `TakeMoveBack` |
 //! `MoveEntry` | move to the cloud's place | `commit_take_move_back` | record, disk, commit | |
 //! `MoveToTemporaryName` | `MoveEntry` | move to the temporary name |
@@ -80,6 +82,7 @@
 // test: a_death_after_the_copy_of_a_file_that_takes_clouds_content_was_set_aside_is_not_read_as_an_edit
 // test: a_conflict_copy_is_on_record_with_its_commit
 // test: the_items_of_several_show_steps_are_committed_in_one_job_each_by_its_own_versions
+// test: an_item_the_cloud_has_under_its_temporary_name_is_shown_at_the_place_given
 // test: every_step_announces_the_former_name_and_the_new_one
 // test: a_step_that_writes_nothing_announces_nothing
 // test: a_death_between_the_disk_and_the_commit_is_undone_by_the_check_at_start_from_the_steps_record
@@ -318,7 +321,9 @@ impl FolderSteps {
         }
     }
 
-    /// One step that changes a name, as the job of the write-operation thread it is.
+    /// One step but `ShowItem` and `DownloadContent`, as the job of the write-operation
+    /// thread it is: a step that changes a name, or `ShowItemAtLocalPlace`, which is rare and
+    /// joins no other.
     fn run_as_job(&self, step: &FolderStep) -> StepOutcome {
         if self.mount_take_down.is_asked() {
             return StepOutcome::NotRun(StepObstacle::SendingStopped);
@@ -328,6 +333,7 @@ impl FolderSteps {
             FolderStep::TakeMoveBack { item } => self.run_take_move_back(item),
             FolderStep::MoveToTemporaryName { item, place } => self.run_move_to_temporary_name(item, place),
             FolderStep::RenameToConflictCopy { item, name } => self.run_rename_to_conflict_copy(item, name),
+            FolderStep::ShowItemAtLocalPlace { item, place } => self.run_show_item_at_local_place(item, place),
             FolderStep::RemoveItem { item } => self.run_remove_item(item),
             FolderStep::TakeCloudContent { item } => self.run_take_cloud_content(item),
             // The two cases that are no such job: `run` sends them their own way.
@@ -501,6 +507,27 @@ impl FolderSteps {
         let (versions, name, is_name_ignored) = (item.clone(), name.to_owned(), self.upload_rules.is_name_ignored(name));
         let commit: StepCommit = Box::new(move |store, record| store.item_store().commit_rename_to_conflict_copy_on_record(&versions, &name, is_name_ignored, &conflict, record));
         self.commit_move(moved, rows, &place, |path, kept_copy| StepEvent::Conflict { path, kept_copy }, commit)
+    }
+
+    /// `ShowItemAtLocalPlace`: an item the cloud has under its temporary name appears at
+    /// `place`, its content not on disk. Nothing on disk, as for `ShowItem`; the commit
+    /// `commit_show_item_at_local_place(item, place, is_name_ignored)`, with whether
+    /// `place`'s name is ignored; `Appeared` announced, and `Added` answered with the path it
+    /// is shown at.
+    fn run_show_item_at_local_place(&self, item: &ItemVersions, place: &ItemPlace) -> StepOutcome {
+        let (versions, shown_at, is_name_ignored) = (item.clone(), place.clone(), self.upload_rules.is_name_ignored(&place.name));
+        let committed = self.store.call_blocking(move |store| {
+            let outcome = store.item_store().commit_show_item_at_local_place(&versions, &shown_at, is_name_ignored)?;
+            Ok((outcome, store.item_store().reader().find_path(versions.local_item_id)?))
+        });
+        match committed {
+            Ok((StepCommitOutcome::Written, Some(path))) => {
+                self.inotify_bridge.announce(vec![ItemAnnouncement::Appeared { item: item.local_item_id, place: place.clone() }]);
+                StepOutcome::Written { events: vec![StepEvent::Added { path }] }
+            }
+            Ok(_) => rows_changed(),
+            Err(error) => fail_store(&error),
+        }
     }
 
     /// The four cases that move: the item is moved on disk to `place` and its commit

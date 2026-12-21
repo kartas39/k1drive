@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use super::{ListedChangeOutcome, ListedChangeRefusal, ListedPageOutcome, ListingId, ListingKind, ListingUnderWay};
 use crate::item_store::item_row::write_item;
 use crate::item_store::tests::{is_refused, is_refused_by_schema, item, make_directory, make_file, place, reference, synced};
-use crate::item_store::tests::listed_drive::{listed_directory, listed_gone, listed_notebook, listed_root, listed_state};
+use crate::item_store::tests::listed_drive::{listed_directory, listed_gone, listed_notebook, listed_root, listed_state, with_reserved_name};
 use crate::item_store::tests::shown_items::show;
 use crate::model::{ChangeCursor, ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemState, ContentPresence, ContentVersion, FolderVisibility, Item, ItemKind, ItemVersion, LocalItemId, LocalVersionChange, Placement, SkipReason};
 use crate::{ConfirmedCloudVersion, CloudFileSystemId, TreeStore};
@@ -300,6 +300,34 @@ fn an_item_the_client_did_not_know_gets_a_row_with_what_the_listing_says() {
 /// A file the cloud gives no hash for has a content told by its content tag alone, and a time
 /// the cloud gave is whole seconds: written to the synced content from the same value, the
 /// two are equal.
+/// A name the folder keeps for itself, as the daemon's placement says it, is written as placed
+/// where it is a temporary name a request of this folder gave the item: kept for the item
+/// itself, or for a new item with no binding yet, whose request made what is listed (`N`).
+/// Anywhere else it stays reserved: kept in another directory (`B`), nothing kept (`C`), or
+/// kept for another item, which has a binding (`E`).
+#[test]
+fn a_reserved_name_is_placed_where_it_is_a_temporary_name_this_folder_gave() {
+    let mut store = listed_store();
+    write(&mut store, &[directory("D", "R", "d"), file("A", "R", "a", "1"), file("B", "R", "b", "1")]);
+    let (d, a, b) = (listed(&mut store, "D").local_item_id, listed(&mut store, "A").local_item_id, listed(&mut store, "B").local_item_id);
+    let new = make_directory(&mut store, ROOT, "new");
+    let swap_name = |item: LocalItemId| format!(".k1drive-swap-{item}");
+    let keep = |store: &mut TreeStore, item: LocalItemId, toward| store.step_memory().remember_temporary_name(item, &crate::TemporaryName { name: swap_name(item).into(), toward }).unwrap();
+    for (item, toward) in [(a, place(ROOT, "b")), (new, place(ROOT, "new")), (b, place(d, "b"))] {
+        keep(&mut store, item, toward);
+    }
+    let reserved = |change: CloudChange| with_reserved_name(change);
+    write(&mut store, &[reserved(file("A", "R", &swap_name(a), "1")), reserved(directory("N", "R", &swap_name(new))), reserved(file("B", "R", &swap_name(b), "1")), reserved(file("C", "R", ".k1drive-swap-99", "1"))]);
+    // `a` leaves the name, which is listed for another item, and keeps it again.
+    write(&mut store, &[file("A", "R", "b", "1"), reserved(file("E", "R", &swap_name(a), "1"))]);
+    keep(&mut store, a, place(ROOT, "x"));
+    write(&mut store, &[reserved(file("E", "R", &swap_name(a), "2"))]);
+
+    let placements: Vec<Placement> = ["A", "N", "B", "C", "E"].iter().map(|cloud_id| listed(&mut store, cloud_id).placement).collect();
+    let reserved = Placement::Skipped(SkipReason::ReservedName);
+    assert_eq!(placements, [Placement::Placed, Placement::Placed, reserved, reserved, reserved]);
+}
+
 #[test]
 fn a_file_with_no_hash_has_a_content_told_by_its_content_tag() {
     let mut store = listed_store();

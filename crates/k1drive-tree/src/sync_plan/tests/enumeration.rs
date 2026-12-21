@@ -472,12 +472,40 @@ fn keep_the_rules_of_the_rows(items: &[Item]) -> bool {
     local_places.iter().collect::<BTreeSet<_>>().len() == local_places.len() && cloud_places.iter().collect::<BTreeSet<_>>().len() == cloud_places.len()
 }
 
+/// The cloud has `item`, which the folder does not show, under the temporary name of an
+/// exchange of names, and the steps keep the name, with the place the row says the cloud has
+/// it at as the place it was on its way to: an exchange cut short, the item removed here
+/// since, or the row made of the cloud's version of it. Said of the rows before the rules of
+/// the rows are asked of them: two items the cloud has at one name are dropped there, and
+/// an item that comes back to the name of another is the very case to look at. `false`,
+/// with nothing changed, for an item the folder shows or the cloud does not have.
+fn put_under_temporary_name(given: &mut SyncPlanInput, item: LocalItemId) -> bool {
+    let Some(row) = given.items.iter_mut().find(|row| row.local_item_id == item && row.local.is_none() && row.cloud_item.is_some()) else { return false };
+    let Some(in_cloud) = row.cloud.as_mut().and_then(|cloud| cloud.place.as_mut()) else { return false };
+    let name = crate::make_temporary_name(item, 1);
+    let toward = std::mem::replace(in_cloud, ItemPlace { parent_local_item_id: in_cloud.parent_local_item_id, name: name.clone() });
+    given.temporary_names.insert(item, crate::TemporaryName { name, toward });
+    true
+}
+
 /// What the plan is given for the items of `members`, numbered from 2, at `places`, with
 /// nothing said by the caller; `None` when the rules of the rows do not allow them
 /// together. An item made in a directory that is left here is left here with it.
 fn enumerated_input(members: &[Member], places: &[(ItemPlace, ItemPlace)]) -> Option<SyncPlanInput> {
+    make_enumerated_input(members, places, None)
+}
+
+/// [`enumerated_input`], with the member at `under_temporary_name`, when one is said, put
+/// under its temporary name ([`put_under_temporary_name`]); `None` also where that member
+/// cannot be.
+fn make_enumerated_input(members: &[Member], places: &[(ItemPlace, ItemPlace)], under_temporary_name: Option<usize>) -> Option<SyncPlanInput> {
     let rows: Vec<Item> = members.iter().zip(places).enumerate().map(|(index, (member, (from, at)))| member.shape.row(index as i64 + 2, member.kind, from, at)).collect();
     let mut given = input(rows);
+    if let Some(index) = under_temporary_name {
+        if !put_under_temporary_name(&mut given, id(index as i64 + 2)) {
+            return None;
+        }
+    }
     if !keep_the_rules_of_the_rows(&given.items) {
         return None;
     }
@@ -573,7 +601,7 @@ fn find_step_the_rows_refuse(given: &SyncPlanInput, plan: &SyncPlan) -> Option<S
             SyncStep::Folder(FolderStep::ShowItem { .. } | FolderStep::MoveItem { .. }) => cloud_place(row),
             SyncStep::Folder(FolderStep::TakeMoveBack { .. }) => row.synced_place.clone(),
             SyncStep::Folder(FolderStep::RenameToConflictCopy { name, .. }) => local_place(row).map(|place| ItemPlace { name: name.clone(), ..place }),
-            SyncStep::Folder(FolderStep::MoveToTemporaryName { place, .. }) => Some(place.clone()),
+            SyncStep::Folder(FolderStep::MoveToTemporaryName { place, .. } | FolderStep::ShowItemAtLocalPlace { place, .. }) => Some(place.clone()),
             _ => None,
         };
         if let Some(sent) = &sent {
@@ -672,11 +700,13 @@ fn find_step_the_rows_refuse(given: &SyncPlanInput, plan: &SyncPlan) -> Option<S
 /// - Any step of an item an upload of this folder left in the cloud: it is never shown. A
 ///   merge with such an item, and a conflict copy made of an item for nothing but it.
 /// - A step that brings the folder to a temporary name: a move of an item to the place
-///   the cloud has it at under its own temporary name, and the showing of a row a listing
-///   made under that of a new item of the folder, which has no binding yet.
-/// - For a file whose content in the cloud is the folder's own upload: that content taken,
-///   the file shown again for it after it was removed here, and the local content hashed
-///   or kept beside it as if the cloud had changed the file.
+///   the cloud has it at under its own temporary name, the showing of an item there, and
+///   the showing of a row a listing made under that of a new item of the folder, which has
+///   no binding yet.
+/// - For a file whose content in the cloud is the folder's own upload: that content taken
+///   where the content here is not exactly the one agreed on, the file shown again for it
+///   after it was removed here, and the local content hashed or kept beside it as if the
+///   cloud had changed the file.
 fn find_step_the_callers_facts_refuse(given: &SyncPlanInput, plan: &SyncPlan) -> Option<String> {
     let row_of = |item: LocalItemId| given.items.iter().find(|row| row.local_item_id == item);
     let directory_in_cloud = |row: &Item| row.cloud.as_ref().and_then(|cloud| cloud.place.as_ref()).map(|place| place.parent_local_item_id);
@@ -721,6 +751,10 @@ fn find_step_the_callers_facts_refuse(given: &SyncPlanInput, plan: &SyncPlan) ->
         if is_under_temporary_name && is_brought_to_clouds_place {
             return Some(format!("item {number} is moved here to its temporary name"));
         }
+        let is_under_own_temporary_name = given.temporary_names.get(&number).zip(place_in_cloud).is_some_and(|(temporary_name, place)| temporary_name.is_at(place));
+        if is_under_own_temporary_name && matches!(step, SyncStep::Folder(FolderStep::ShowItem { .. })) {
+            return Some(format!("item {number} is shown under its own temporary name"));
+        }
         let is_new_here = |keeper: LocalItemId| row_of(keeper).is_some_and(|keeper| keeper.local.is_some() && keeper.cloud_item.is_none());
         let is_under_temporary_name_of_another = place_in_cloud.is_some_and(|place| given.temporary_names.iter().any(|(keeper, temporary_name)| *keeper != number && temporary_name.is_at(place) && is_new_here(*keeper)));
         if is_under_temporary_name_of_another && matches!(step, SyncStep::Folder(FolderStep::ShowItem { .. })) {
@@ -730,7 +764,9 @@ fn find_step_the_callers_facts_refuse(given: &SyncPlanInput, plan: &SyncPlan) ->
         let is_content_own_upload = given.own_upload_contents.get(&number).is_some_and(|upload| content_in_cloud == Some(&upload.cloud_content));
         let is_agreed_on = row.synced_place.is_some() || row.synced_content.is_some();
         let reads_own_upload_as_clouds_change = match step {
-            SyncStep::Folder(FolderStep::TakeCloudContent { .. } | FolderStep::ShowItem { .. }) | SyncStep::Row(RowStep::HashLocalContent { .. }) => true,
+            // A file whose content here is exactly the one agreed on takes it (`decide_content`).
+            SyncStep::Folder(FolderStep::TakeCloudContent { .. }) => row.local.as_ref().and_then(|local| local.content.as_ref()) != row.synced_content.as_ref(),
+            SyncStep::Folder(FolderStep::ShowItem { .. } | FolderStep::ShowItemAtLocalPlace { .. }) | SyncStep::Row(RowStep::HashLocalContent { .. }) => true,
             // Both are kept: but an item of which nothing is agreed on gives up a binding
             // that was a guess, whatever its content.
             SyncStep::Row(RowStep::GiveUpBinding { .. }) => is_agreed_on && row.local.is_some(),
@@ -894,6 +930,12 @@ pub(crate) fn visit_every_enumerated_input(mut visit: impl FnMut(&str, &SyncPlan
                 let of_members: Vec<String> = members.iter().map(|member| format!("{:?} {:?}", member.shape, member.kind)).collect();
                 visit_with_facts(format!("{relation:?}: {}", of_members.join(" / ")), given, members.len(), relation.is_crossed_with_every_fact());
             }
+            for index in 0..members.len() {
+                if let Some(given) = make_enumerated_input(&members, &relation.places(), Some(index)) {
+                    let of_members: Vec<String> = members.iter().map(|member| format!("{:?} {:?}", member.shape, member.kind)).collect();
+                    visit_with_facts(format!("{relation:?}: {} <item {} under its temporary name>", of_members.join(" / "), index + 2), given, members.len(), relation.is_crossed_with_every_fact());
+                }
+            }
         }
     }
     // Three in a circle. Of names: each is moved to the name the next was moved from. Of
@@ -951,6 +993,7 @@ fn the_enumeration_holds_every_relation_and_no_rows_against_the_rules() {
     for fact in EVERY_ITEM_FACT {
         assert!(all_words.iter().any(|words| words.contains(&format!("{fact:?} of item 3"))), "{fact:?}");
     }
+    assert!(all_words.iter().any(|words| words.starts_with("SameName: RemovedHereChangedInCloud File / RemovedHereChangedInCloud File <item 2 under its temporary name>")));
     assert!(all_words.iter().any(|words| words.starts_with("MovedOutOfNested: RemovedHere Directory / RemovedHere Directory / MovedHere File [StepRunning of item 2]")));
     // Two items the folder shows at one name are no rows; two that differ by case are.
     let made = Member { shape: Shape::MadeHere, kind: ItemKind::File };

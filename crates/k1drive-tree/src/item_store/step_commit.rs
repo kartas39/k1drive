@@ -251,6 +251,16 @@ impl ItemStore<'_> {
         self.write(|tx| commit_show_item(tx, item, is_name_ignored))
     }
 
+    /// The commit of
+    /// [`FolderStep::ShowItemAtLocalPlace`](crate::FolderStep::ShowItemAtLocalPlace): as
+    /// [`commit_show_item`](Self::commit_show_item), but the folder shows the item at
+    /// `place`, while the cloud's place stays the place agreed on. The row is unsent, so the
+    /// plan sends the move. `RowsChanged`, with nothing written, where the folder cannot show
+    /// it at `place` as the rows are now.
+    pub fn commit_show_item_at_local_place(&mut self, item: &ItemVersions, place: &ItemPlace, is_name_ignored: bool) -> Result<StepCommitOutcome, TreeError> {
+        self.write(|tx| show_item_at(tx, item, Some(place), is_name_ignored))
+    }
+
     /// The commit of [`FolderStep::MoveItem`](crate::FolderStep::MoveItem): the folder
     /// shows the item at the cloud's place, which is the place agreed on. `is_name_ignored`
     /// is what the upload rules say of its name there.
@@ -643,16 +653,23 @@ pub(crate) fn commit_send_shortcut_removal(tx: &Transaction<'_>, item: &ItemVers
 /// [`ItemStore::commit_show_item`], inside the caller's transaction, which is dropped on any
 /// error.
 pub(crate) fn commit_show_item(tx: &Transaction<'_>, item: &ItemVersions, is_name_ignored: bool) -> Result<StepCommitOutcome, TreeError> {
+    show_item_at(tx, item, None, is_name_ignored)
+}
+
+/// The folder shows `item` at `local_place`, or at the cloud's place where that is `None`,
+/// and the two sides agree on the cloud's place and content.
+fn show_item_at(tx: &Transaction<'_>, item: &ItemVersions, local_place: Option<&ItemPlace>, is_name_ignored: bool) -> Result<StepCommitOutcome, TreeError> {
     let id = item.local_item_id;
     let Some(mut row) = find_planned(tx, item)? else { return Ok(StepCommitOutcome::RowsChanged) };
     let (None, Some(cloud)) = (&row.local, row.cloud.clone()) else { return Err(refuse_step(id, "the folder shows it, or the cloud does not have it")) };
     let place = cloud.place.clone().ok_or_else(|| refuse_step(id, "it is the root"))?;
-    if !can_be_shown_at(tx, id, &place)? {
+    let shown_at = local_place.cloned().unwrap_or_else(|| place.clone());
+    if !can_be_shown_at(tx, id, &shown_at)? {
         return Ok(StepCommitOutcome::RowsChanged);
     }
     row.synced_place = Some(place);
     row.synced_content = cloud.content.clone();
-    row.local = Some(cloud);
+    row.local = Some(ItemVersion { place: Some(shown_at), content: cloud.content });
     row.content_presence = ContentPresence::NotOnDisk;
     row.content_before_write = None;
     row.is_name_ignored = is_name_ignored;

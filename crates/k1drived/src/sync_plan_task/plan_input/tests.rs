@@ -1,7 +1,7 @@
 //! What a plan is made from, over the mount's fixture: the store's rows read through the
 //! plan's own closure.
 
-use k1drive_tree::{FactStanding, Refusal, RefusedVersion};
+use k1drive_tree::{CloudChange, CloudContent, CloudItemKind, CloudItemState, CloudStep, FactStanding, Placement, Refusal, RefusedVersion, SkipReason, SyncStep, TemporaryName};
 
 use super::*;
 use crate::mount::item_fixture::{ItemFixture, START_TIME};
@@ -74,4 +74,115 @@ fn the_count_the_account_waits_for_leaves_out_what_will_not_be_sent_by_itself() 
     let round = plan(&fixture, DaemonFacts { left_by_start_up_check: [left.local_item_id].into(), ..facts() });
     assert_eq!(round.unsent_to_send_count, 0, "nothing is left that a switch to read-only would wait for");
     assert_eq!(fixture.read_rows(|items| items.count_unsent()).count, 2, "every unsent change is counted for the warning before a Forget");
+}
+
+// -- an exchange of names cut short, through the daemon's placement of what is listed
+
+/// The plans made until one has no step, each with its steps run by the fixture's stand-in.
+fn run_until_nothing_is_left(fixture: &ItemFixture) {
+    let runners = fixture.step_runners_stand_in();
+    for _ in 0..12 {
+        let round = plan(fixture, facts());
+        assert!(round.plan.faults.is_empty(), "{:?}", round.plan.faults);
+        if round.plan.steps.is_empty() {
+            return;
+        }
+        for step in round.plan.steps {
+            fixture.runtime().block_on((runners.run_step)(step));
+        }
+    }
+    panic!("the plans do not end");
+}
+
+/// `mv a t; mv b a; mv t b`, and the plan sends one of the two to its temporary name. That
+/// request alone goes through: the steps keep the name before it leaves, as the daemon
+/// does, and its commit is written. Then a listing names the item there, which the
+/// fixture puts through the daemon's placement. The item sent so.
+fn cut_exchange_short(fixture: &ItemFixture, a: &str, b: &str) -> LocalItemId {
+    let (first, second) = (fixture.find_item_at(a).unwrap().local_item_id, fixture.find_item_at(b).unwrap().local_item_id);
+    fixture.move_here(first, "t");
+    fixture.move_here(second, a);
+    fixture.move_here(first, b);
+    let is_through_temporary_name = |step: &SyncStep| matches!(step, SyncStep::Cloud(CloudStep::SendMove { name, .. }) if name.as_encoded_bytes().starts_with(b".k1drive-swap-"));
+    let step = plan(fixture, facts()).plan.steps.into_iter().find(is_through_temporary_name).expect("one goes through its temporary name");
+    let SyncStep::Cloud(CloudStep::SendMove { item, name, .. }) = step.clone() else { unreachable!() };
+    let (through, temporary_name) = (item.local_item_id, TemporaryName { name: name.clone(), toward: item.local.clone().unwrap().place.unwrap() });
+    fixture.write_rows(move |store| store.step_memory().remember_temporary_name(through, &temporary_name));
+    fixture.runtime().block_on((fixture.step_runners_stand_in().run_step)(step));
+    // The cloud's id is that of the path the item was first listed at.
+    fixture.list_cloud_move(if through == first { a } else { b }, name.to_str().unwrap());
+    through
+}
+
+/// Nobody removes anything, for two files and for two directories with a file in each. The
+/// item under its temporary name stays in the folder, and the exchange goes on.
+///
+/// End: the names are exchanged on both sides, the copies are on disk still, and nothing is
+/// in Can't Be Shown.
+#[test]
+fn an_exchange_of_names_cut_short_and_listed_ends_with_the_names_exchanged_and_nothing_left_out() {
+    for is_directory in [false, true] {
+        let fixture = ItemFixture::new();
+        for name in ["a", "b"] {
+            let file = if is_directory {
+                fixture.show_cloud_directory(name);
+                fixture.show_cloud_file(&format!("{name}/in.txt"), name.as_bytes())
+            } else {
+                fixture.show_cloud_file(name, name.as_bytes())
+            };
+            fixture.land_copy(file.local_item_id, name.as_bytes());
+        }
+        let (a, b) = (fixture.find_item_at("a").unwrap().local_item_id, fixture.find_item_at("b").unwrap().local_item_id);
+        cut_exchange_short(&fixture, "a", "b");
+        let listed = fixture.list_items().into_iter().find(|row| row.cloud.as_ref().and_then(|cloud| cloud.place.as_ref()).is_some_and(|place| place.name.as_encoded_bytes().starts_with(b".k1drive-swap-"))).expect("listed under its temporary name");
+        assert_eq!(listed.placement, Placement::Placed, "a temporary name this folder gave is no reserved name");
+
+        run_until_nothing_is_left(&fixture);
+        for (item, name, content) in [(a, "b", b"a"), (b, "a", b"b")] {
+            let row = fixture.find_item(item).unwrap();
+            let at = |version: &Option<k1drive_tree::ItemVersion>| version.as_ref().and_then(|version| version.place.as_ref()).map(|place| place.name.to_string_lossy().into_owned());
+            assert_eq!((at(&row.local), at(&row.cloud), row.unsent_since), (Some(name.to_owned()), Some(name.to_owned()), None), "directory {is_directory}");
+            let copy = if is_directory { format!("{name}/in.txt") } else { name.to_owned() };
+            assert_eq!(fixture.read_disk_file(&copy).as_deref(), Some(&content[..]), "directory {is_directory}: the copy of {copy}");
+        }
+        assert!(fixture.read_rows(|items| items.list_items_not_shown(None, 10)).is_empty(), "directory {is_directory}");
+        fixture.assert_rows_and_disk_agree();
+    }
+}
+
+/// The file under its temporary name is removed here and changed elsewhere: it comes back
+/// at the name it was on its way to, and the cloud gets that name after it.
+#[test]
+fn a_file_of_a_cut_exchange_removed_here_and_changed_elsewhere_comes_back_at_its_name() {
+    let fixture = ItemFixture::new();
+    fixture.show_cloud_file("a", b"a");
+    fixture.show_cloud_file("b", b"b");
+    let through = cut_exchange_short(&fixture, "a", "b");
+    let toward = fixture.read_rows(move |items| items.find_item_memory(through)).temporary_name.expect("the name is kept").toward;
+    fixture.remove_here(through);
+    let row = fixture.find_item(through).unwrap();
+    let name = row.cloud.clone().unwrap().place.unwrap().name.to_str().unwrap().to_owned();
+    let content = CloudContent { size: Some(5), mtime: START_TIME, hash: Some("other".into()), content_tag: Some("c-other".into()), mime: None };
+    let changed = CloudItemState { item: row.cloud_item.clone().unwrap(), parent: Some(ItemFixture::cloud_reference_of("")), name, kind: CloudItemKind::File, content: Some(content), item_tag: Some("e-other".into()), placement: Placement::Placed, child_count: None, created_at: None, web_link_extension: None, shortcut_target: None };
+    fixture.write_listing(vec![CloudChange::Present(changed)]);
+
+    run_until_nothing_is_left(&fixture);
+    let row = fixture.find_item(through).unwrap();
+    let at = |version: &Option<k1drive_tree::ItemVersion>| version.as_ref().and_then(|version| version.place.clone());
+    assert_eq!((at(&row.local), at(&row.cloud), row.unsent_since), (Some(toward.clone()), Some(toward), None));
+    assert!(fixture.read_rows(|items| items.list_items_not_shown(None, 10)).is_empty());
+}
+
+/// A name the folder keeps for itself that it did not give: another computer's, or an
+/// earlier store's of this one. Nothing is kept of it, so the item stays out of the
+/// folder, in Can't Be Shown.
+#[test]
+fn a_reserved_name_this_folder_did_not_give_stays_in_cant_be_shown() {
+    let fixture = ItemFixture::new();
+    let listed = fixture.list_cloud_file(".k1drive-swap-77", b"theirs");
+    assert_eq!(listed.placement, Placement::Skipped(SkipReason::ReservedName));
+    run_until_nothing_is_left(&fixture);
+    assert!(fixture.find_item(listed.local_item_id).unwrap().local.is_none());
+    let not_shown = fixture.read_rows(|items| items.list_items_not_shown(None, 10));
+    assert_eq!(not_shown.iter().map(|item| (item.item.local_item_id, item.reason)).collect::<Vec<_>>(), [(listed.local_item_id, SkipReason::ReservedName)]);
 }
