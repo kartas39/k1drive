@@ -319,6 +319,42 @@ fn of_two_items_the_rows_say_cloud_has_under_one_name_the_second_waits_for_the_l
     assert_eq!(answer(&given, 4), Answer::Wait(WaitReason::Listing));
 }
 
+/// `item`, which the cloud has under `own_name`, shown shortened at the place it was given.
+fn of_own_name(mut item: Item, own_name: &str) -> Item {
+    item.cloud_own_name = Some(own_name.to_owned());
+    item
+}
+
+/// Two items the cloud has under two long names that are shortened to one, which the end of the
+/// next listing tells apart by a number: the second waits for it, with no listing under way, and
+/// is no fault, also once the folder shows the first there; and so two items of one name under
+/// Google Drive's rule. Two rows of one own name under OneDrive's rule are what the cloud cannot
+/// have, which a full listing mends, though a holder of another own name is there too.
+#[test]
+fn of_two_items_shown_under_one_name_the_second_waits_for_the_listing_that_numbers_it() {
+    let [first, second] = ['a', 'b'].map(|middle| format!("{}{middle}{}.pdf", "x".repeat(160), "z".repeat(140)));
+    let shown = crate::make_shown_name(&first, None, None).into_string().unwrap();
+    assert_eq!(crate::make_shown_name(&second, None, None), shown.as_str());
+    let new_in_cloud = |number, own_name: &str| of_own_name(listed(number, ItemKind::File, ROOT, &shown), own_name);
+    let shown_here = |number, own_name: &str| of_own_name(synced_file(number, ROOT, &shown), own_name);
+    for rule in [crate::folded_name::ONEDRIVES, k1drive_cloud::NameRule::NotUnique] {
+        let second = if rule == k1drive_cloud::NameRule::NotUnique { first.as_str() } else { second.as_str() };
+        let mut given = input(vec![new_in_cloud(2, &first), new_in_cloud(3, second)]);
+        given.name_rule = rule;
+        assert_eq!(answer(&given, 2), folder_step(FolderStep::ShowItem { item: versions(&given, 2) }), "{rule:?}");
+        assert_eq!(answer(&given, 3), Answer::Wait(WaitReason::Listing), "{rule:?}");
+
+        let mut given = input(vec![shown_here(2, &first), new_in_cloud(3, second)]);
+        given.name_rule = rule;
+        assert_eq!(answer(&given, 3), Answer::Wait(WaitReason::Listing), "{rule:?}: the folder shows the first");
+        assert_eq!(make_sync_plan(&given).faults, [], "{rule:?}");
+    }
+
+    let given = input(vec![new_in_cloud(2, &first), new_in_cloud(3, &second), new_in_cloud(4, &second)]);
+    assert_eq!(answer(&given, 3), Answer::Wait(WaitReason::Listing));
+    assert_eq!(answer(&given, 4), Answer::OtherFault(PlanFault::FullListingNeeded(id(4))), "one own name on two rows counts first");
+}
+
 // -- directories
 
 /// Found by the convergence test: the steps of one plan run at once, and a directory that
@@ -582,10 +618,11 @@ fn the_steps_are_in_the_order_the_items_came_to_be_unsent() {
 /// another item, where nothing the plan answers ends the wait, is a fault the plan says.
 #[test]
 fn a_wait_that_nothing_ends_is_a_fault_the_plan_says() {
-    // Two rows say one name on the cloud side, and no listing is under way: the new one
-    // waits for an item that has nothing to do.
+    // Two rows say one name and one own name on the cloud side, and no listing is under way:
+    // the new one would wait for an item that has nothing to do. The rows say what OneDrive
+    // cannot have, and a full listing mends them.
     let mut given = input(vec![synced_file(2, ROOT, "a.txt"), listed(3, ItemKind::File, ROOT, "a.txt")]);
-    assert_eq!(answer(&given, 3), Answer::OtherFault(PlanFault::WaitWithoutEnd(id(3))));
+    assert_eq!(answer(&given, 3), Answer::OtherFault(PlanFault::FullListingNeeded(id(3))));
     // While a listing is being written the rows may say so: the second waits for it.
     given.listings_under_way.insert(CloudFileSystemId::OWN);
     assert_eq!(answer(&given, 3), Answer::Wait(WaitReason::Listing));

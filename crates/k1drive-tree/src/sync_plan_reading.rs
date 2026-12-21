@@ -440,16 +440,16 @@ fn close_given_items(items: &ItemReader<'_>, given: &mut GivenItems, computer_na
             continue;
         }
         let directories: BTreeSet<LocalItemId> = list_places(&row).map(|place| place.parent_local_item_id).collect();
-        let own_names: BTreeSet<OsString> = list_places(&row).map(|place| place.name.clone()).collect();
+        let shown_names: BTreeSet<OsString> = list_places(&row).map(|place| place.name.clone()).collect();
         let kept_temporary_name = given.find_memory(items, item)?.temporary_name.as_ref().map(|temporary_name| temporary_name.name.clone());
         for directory in directories {
-            for name in own_names.iter().chain(kept_temporary_name.as_ref()) {
+            for name in shown_names.iter().chain(kept_temporary_name.as_ref()) {
                 let folded = items.fold(name)?;
                 given.give(items.list_children_with_folded_name(directory, &folded)?);
                 given.give(items.list_children_in_cloud_with_folded_name(directory, &folded)?);
             }
             given.give_holders_until_free(items, directory, list_temporary_names(&row))?;
-            for name in &own_names {
+            for name in &shown_names {
                 given.give_holders_until_free(items, directory, list_conflict_copy_names(name, row.cloud_web_link_extension.as_deref(), computer_name))?;
             }
         }

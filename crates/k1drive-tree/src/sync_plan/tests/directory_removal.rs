@@ -63,8 +63,8 @@ fn with_its_inside(notebook: Item) -> Vec<Item> {
 
 /// What is inside a OneNote notebook goes with it (`docs/design/cloud-services.md` §6.4.1): an
 /// `rm -r` of the directory that holds it is one removal, with the notebook among what goes; a
-/// notebook not shown yet, and one the folder cannot show (a name too long with its
-/// extension), is what the folder never showed, as any item. The notebook alone removed is one
+/// notebook not shown yet, and one the folder cannot show (of a reserved name), is what the
+/// folder never showed, as any item. The notebook alone removed is one
 /// removal of a file, and of its inside nothing is planned.
 #[test]
 fn a_directory_removed_with_a_notebook_in_it_is_one_removal_that_takes_what_is_inside() {
@@ -74,7 +74,7 @@ fn a_directory_removed_with_a_notebook_in_it_is_one_removal_that_takes_what_is_i
     assert_eq!(answer(&given, 3), waits_for(2));
     let given = of(listed(3, ItemKind::File, id(2), "Notes.onenote.html"));
     assert_eq!(answer(&given, 2), forgets(&given, 2));
-    let given = cannot_be_shown(of(Item { placement: Placement::Skipped(crate::model::SkipReason::NameTooLong), ..listed(3, ItemKind::File, id(2), "Notes.onenote.html") }), &[3]);
+    let given = cannot_be_shown(of(Item { placement: Placement::Skipped(crate::model::SkipReason::ReservedName), ..listed(3, ItemKind::File, id(2), ".k1drive-notes") }), &[3]);
     assert_eq!(answer(&given, 2), forgets(&given, 2), "nothing is removed in the cloud");
 
     let given = cannot_be_shown(input([vec![synced_directory(2, ROOT, "d")], with_its_inside(removed_here(synced_file(3, id(2), "Notes.onenote.html")))].concat()), &[4, 5, 6]);

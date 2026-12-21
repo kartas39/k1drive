@@ -115,7 +115,7 @@ fn a_request_about_an_item_is_told_by_what_the_item_is_now() {
     let unguarded = versions(None, None);
     let sent_hash = ContentHash::new("h");
     let content = SentRequest::SendContent { sent_hash: &sent_hash, sent_size: 5 };
-    let moved = SentRequest::SendMove { parent: &parent, name: OsStr::new("b.txt") };
+    let moved = SentRequest::SendMove { parent: &parent, name: OsStr::new("b.txt"), own_name_after: "b.txt" };
     let at = |hash: &str, item_tag: &str, content_tag: &str, parent: &str, name: &str| Some(found(file(Some(hash), 5, item_tag, content_tag, parent, name), true, false));
     let cases = [
         (content, &planned, None, "item changed"),
@@ -141,10 +141,75 @@ fn a_request_about_an_item_is_told_by_what_the_item_is_now() {
         assert_eq!(fate(&request, item, found.as_ref()), expected, "{request:?} {found:?}");
     }
     // A web link is named by the cloud without the extension the folder shows it under.
-    let link_moved = SentRequest::SendMove { parent: &parent, name: OsStr::new("Plans.onenote.html") };
+    let link_moved = SentRequest::SendMove { parent: &parent, name: OsStr::new("Plans.onenote.html"), own_name_after: "Plans" };
     let mut link = file(Some("old"), 5, "e-new", "c", "P2", "Plans");
     link.web_link_extension = Some(".onenote.html".to_owned());
     assert_eq!(fate(&link_moved, &planned, Some(&found(link, true, false))), "went through", "a web link");
+}
+
+/// A move of an item shown under another name than the cloud's is told by the own name it leaves
+/// the item under: a numbered notebook, a numbered Google file and a shortened file moved with no
+/// rename went through where the cloud has them there under it; renamed in the cloud in between,
+/// the item changed.
+#[test]
+fn a_move_of_an_item_shown_under_another_name_is_told_by_its_own_name() {
+    let parent = reference("P2");
+    let planned = versions(Some("e-planned"), None);
+    let long = format!("{}.pdf", "я".repeat(150));
+    let shortened = k1drive_tree::make_shown_name(&long, None, None);
+    let cases = [
+        ("Notes (2).onenote.html", "Notes", Some(".onenote.html")),
+        ("Report (2).docx", "Report.docx", None),
+        (shortened.to_str().expect("a shown name is text"), long.as_str(), None),
+    ];
+    for (shown, own, extension) in cases {
+        let moved = SentRequest::SendMove { parent: &parent, name: OsStr::new(shown), own_name_after: own };
+        let at = |name: &str| {
+            let mut found_there = file(Some("old"), 5, "e-new", "c", "P2", name);
+            found_there.web_link_extension = extension.map(str::to_owned);
+            Some(found(found_there, true, false))
+        };
+        assert_eq!(fate(&moved, &planned, at(own).as_ref()), "went through", "{shown}");
+        assert_eq!(fate(&moved, &planned, at(shown).as_ref()), "item changed", "{shown}: the cloud has it under the shown name, so it was renamed");
+        assert_eq!(fate(&moved, &planned, at("Minutes").as_ref()), "item changed", "{shown}: renamed in the cloud in between");
+    }
+}
+
+/// After a restart the record of a shortened file's move is settled though a listing wrote its row
+/// first, with the name the cloud has it under now: the own name on record is the judge, and not
+/// the row's. Found where it was sent under that name, the move went through and is written as
+/// agreed on; renamed in the cloud in between, it is not, and the record goes all the same.
+#[tokio::test]
+async fn a_record_of_a_move_is_told_by_the_own_name_on_record_and_not_by_the_row() {
+    let long = format!("{}.pdf", "я".repeat(150));
+    let shortened = k1drive_tree::make_shown_name(&long, None, None).into_string().expect("a shown name is text");
+    for is_renamed_in_between in [false, true] {
+        let fixture = ItemFixture::new();
+        let docs = fixture.show_cloud_directory("docs").local_item_id;
+        let shown = fixture.show_cloud_file(&long, b"old");
+        let synced_before = shown.synced_place.clone();
+        let item = fixture.move_here(shown.local_item_id, &format!("docs/{shortened}")).local_item_id;
+        let folder = StepsFolder::start(fixture).await;
+        let cloud_item = ItemFixture::cloud_reference_of(&long);
+        let record = RequestRecord { item, cloud_item: Some(cloud_item.clone()), request: RecordedRequest::SendMove { parent: ItemFixture::cloud_reference_of("docs"), name: shortened.clone().into(), own_name_after: long.clone() }, sent_at: 5 };
+        let written = record.clone();
+        folder.fixture.write_rows(move |store| store.step_memory().remember_request_record(&written));
+        // The move went through, and then perhaps another client renamed the file; a listing
+        // wrote that before the record is settled.
+        let now = if is_renamed_in_between { format!("{}.pdf", "ю".repeat(150)) } else { long.clone() };
+        folder.graph.with(|cloud| cloud.rename(cloud_item.item_id.as_str(), "docs", &now));
+        let content = shown.cloud.and_then(|cloud| cloud.content).map(|content| answered_content(content.size(), Some(&qx(b"old")), Some(&format!("c-{}", qx(b"old")))));
+        folder.fixture.write_listing(vec![k1drive_tree::CloudChange::Present(CloudItemState { item: cloud_item.clone(), parent: Some(ItemFixture::cloud_reference_of("docs")), ..answered_item("", None, &now, content, Some("e-listed")) })]);
+        assert_eq!(folder.fixture.find_item(item).and_then(|row| row.cloud_own_name), Some(now.clone()), "the row has the name of the listing");
+
+        assert_eq!(folder.lost_answers.settle_lost_answer(&record).await, Ok(SettledRecord::Settled));
+        assert_eq!(folder.records(), [], "renamed in between: {is_renamed_in_between}");
+        let synced = folder.fixture.find_item(item).and_then(|row| row.synced_place);
+        match is_renamed_in_between {
+            false => assert_eq!(synced, Some(ItemPlace { parent_local_item_id: docs, name: shortened.clone().into() }), "the move is agreed on"),
+            true => assert_eq!(synced, synced_before, "nothing is written of a move another rename undid"),
+        }
+    }
 }
 
 /// A request that went through is told so though the cloud gives the file no valid size, with the size
@@ -163,7 +228,7 @@ fn a_request_that_went_through_is_confirmed_though_the_file_has_no_valid_size() 
         Ok(LostAnswerFate::WentThrough(Some(confirmed))) => confirmed.content.map(|content| content.size()),
         _ => None,
     };
-    let moved = SentRequest::SendMove { parent: &parent, name: OsStr::new("b.txt") };
+    let moved = SentRequest::SendMove { parent: &parent, name: OsStr::new("b.txt"), own_name_after: "b.txt" };
     let new_file = SentRequest::SendNewFile { requested_id: None, parent: &parent, name: OsStr::new("b.txt"), sent_hash: &sent_hash, sent_size: 5 };
     assert_eq!(confirmed_size(SentRequest::SendContent { sent_hash: &sent_hash, sent_size: 5 }, &item, true), Some(5));
     assert_eq!(confirmed_size(new_file, &versions(None, None), false), Some(5));
@@ -201,7 +266,7 @@ fn the_request_of_a_record_is_the_request_that_was_sent() {
         (RecordedRequest::MakeDirectory { requested_id: None, parent: parent.clone(), name: name.clone() }, SentRequest::MakeDirectory { requested_id: None, parent: &parent, name: &name }),
         (RecordedRequest::SendNewFile { requested_id: None, parent: parent.clone(), name: name.clone(), sent_hash: "h".into() }, SentRequest::SendNewFile { requested_id: None, parent: &parent, name: &name, sent_hash: &sent_hash, sent_size: 0 }),
         (RecordedRequest::SendContent { sent_hash: "h".into() }, SentRequest::SendContent { sent_hash: &sent_hash, sent_size: 0 }),
-        (RecordedRequest::SendMove { parent: parent.clone(), name: name.clone() }, SentRequest::SendMove { parent: &parent, name: &name }),
+        (RecordedRequest::SendMove { parent: parent.clone(), name: name.clone(), own_name_after: "own".to_owned() }, SentRequest::SendMove { parent: &parent, name: &name, own_name_after: "own" }),
         (RecordedRequest::SendFileRemoval, SentRequest::SendRemoval),
         (RecordedRequest::SendDirectoryRemoval, SentRequest::SendRemoval),
     ];
@@ -216,7 +281,7 @@ async fn folder_with_a_standing_move() -> (StepsFolder, RequestRecord, LocalItem
     let shown = fixture.show_cloud_file("a.txt", b"old");
     let item = fixture.move_here(shown.local_item_id, "b.txt").local_item_id;
     let folder = StepsFolder::start(fixture).await;
-    let record = RequestRecord { item, cloud_item: Some(ItemFixture::cloud_reference_of("a.txt")), request: RecordedRequest::SendMove { parent: StepsFolder::root(), name: "b.txt".into() }, sent_at: 5 };
+    let record = RequestRecord { item, cloud_item: Some(ItemFixture::cloud_reference_of("a.txt")), request: RecordedRequest::SendMove { parent: StepsFolder::root(), name: "b.txt".into(), own_name_after: "b.txt".to_owned() }, sent_at: 5 };
     let written = record.clone();
     folder.fixture.write_rows(move |store| store.step_memory().remember_request_record(&written));
     (folder, record, item)

@@ -72,6 +72,7 @@ pub(crate) fn blank(number: i64, kind: ItemKind) -> Item {
         is_executable: false,
         duplicate_number: None,
         cloud_web_link_extension: None,
+        cloud_own_name: None,
         cloud_file_system: crate::CloudFileSystemId::OWN,
     }
 }
@@ -97,7 +98,7 @@ fn synced(number: i64, kind: ItemKind, parent: LocalItemId, name: &str) -> Item 
     item.cloud_item_tag = Some(format!("e{number}").into());
     item.synced_place = Some(place(parent, name));
     item.synced_content = content;
-    item
+    crate::item_store::tests::named_as_shown(item)
 }
 
 pub(crate) fn synced_file(number: i64, parent: LocalItemId, name: &str) -> Item {
@@ -138,6 +139,7 @@ pub(crate) fn listed(number: i64, kind: ItemKind, parent: LocalItemId, name: &st
 pub(crate) fn removed_in_cloud(mut item: Item) -> Item {
     item.cloud = None;
     item.cloud_item_tag = None;
+    item.cloud_own_name = None;
     item
 }
 
@@ -160,6 +162,10 @@ pub(crate) fn moved_here(mut item: Item, parent: LocalItemId, name: &str) -> Ite
 pub(crate) fn moved_in_cloud(mut item: Item, parent: LocalItemId, name: &str) -> Item {
     item.cloud.as_mut().unwrap().place = Some(place(parent, name));
     item.cloud_item_tag = Some("e-moved".into());
+    // The cloud has it under the name it is shown under now, a web link's without its extension.
+    let extension = item.cloud_web_link_extension.as_deref().unwrap_or_default();
+    item.cloud_own_name = Some(name.strip_suffix(extension).unwrap_or(name).to_owned());
+    item.duplicate_number = None;
     item
 }
 

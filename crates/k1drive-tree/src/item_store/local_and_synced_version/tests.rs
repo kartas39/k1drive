@@ -1,4 +1,4 @@
-use crate::item_store::tests::{is_refused, item, make_directory, make_file, place, synced};
+use crate::item_store::tests::{is_refused, item, make_directory, make_file, named_as_shown, place, synced};
 use crate::model::{ContentPresence, Item, ItemVersion, LocalItemId, LocalVersionChange};
 use crate::TreeStore;
 
@@ -9,7 +9,7 @@ fn listed(store: &mut TreeStore, id: LocalItemId) -> Item {
     let mut row = item(store, id);
     row.cloud = row.local.clone();
     row.cloud_item_tag = Some(format!("e-{id}").into());
-    crate::item_store::item_row::write_item(&store.conn, &row).unwrap();
+    crate::item_store::item_row::write_item(&store.conn, &named_as_shown(row)).unwrap();
     item(store, id)
 }
 

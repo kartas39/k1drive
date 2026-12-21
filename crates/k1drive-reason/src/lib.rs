@@ -376,7 +376,7 @@ impl From<String> for Reason {
 }
 
 /// What keeps an item in the folder that OneDrive has where the folder cannot show it
-/// any more (a name too long, the Personal Vault...): it leaves the folder once nothing of
+/// any more (the Personal Vault, a shortcut to a shared file...): it leaves the folder once nothing of
 /// these holds. The third field of a line of `Skipped()`.
 ///
 /// Sent as `<key>:<detail>`: the number of changes, or the full path of the file. A line

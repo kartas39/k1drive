@@ -187,7 +187,7 @@ async fn a_record_whose_step_runs_is_passed_over_and_one_refused_for_certain_is_
     let shown = fixture.show_cloud_file("a.txt", b"old");
     let item = fixture.move_here(shown.local_item_id, "b.txt").local_item_id;
     let folder = StepsFolder::start(fixture).await;
-    let record = RequestRecord { item, cloud_item: Some(ItemFixture::cloud_reference_of("a.txt")), request: RecordedRequest::SendMove { parent: StepsFolder::root(), name: "b.txt".into() }, sent_at: 5 };
+    let record = RequestRecord { item, cloud_item: Some(ItemFixture::cloud_reference_of("a.txt")), request: RecordedRequest::SendMove { parent: StepsFolder::root(), name: "b.txt".into(), own_name_after: "b.txt".to_owned() }, sent_at: 5 };
     let written = record.clone();
     folder.fixture.write_rows(move |store| store.step_memory().remember_request_record(&written));
 
@@ -255,7 +255,7 @@ async fn folder_with_a_request_record() -> (StepsFolder, LocalItemId) {
     let shown = fixture.show_cloud_file("a.txt", b"old");
     let item = fixture.move_here(shown.local_item_id, "b.txt").local_item_id;
     let folder = StepsFolder::start(fixture).await;
-    let record = RequestRecord { item, cloud_item: Some(ItemFixture::cloud_reference_of("a.txt")), request: RecordedRequest::SendMove { parent: StepsFolder::root(), name: "b.txt".into() }, sent_at: 5 };
+    let record = RequestRecord { item, cloud_item: Some(ItemFixture::cloud_reference_of("a.txt")), request: RecordedRequest::SendMove { parent: StepsFolder::root(), name: "b.txt".into(), own_name_after: "b.txt".to_owned() }, sent_at: 5 };
     folder.fixture.write_rows(move |store| store.step_memory().remember_request_record(&record));
     (folder, item)
 }

@@ -25,6 +25,7 @@ mod pins;
 mod read;
 mod schema;
 mod shared;
+mod shown_name;
 /// What a step remembers of an item beyond the versions.
 mod step_memory;
 mod sync_plan;
@@ -32,10 +33,9 @@ mod sync_plan_reading;
 
 pub use activity::{ActivityKind, ActivityRow, ACTIVITY_KEPT};
 pub use conflicts::ConflictRow;
-pub use duplicate_number::name_in_cloud;
 pub use folded_name::FoldedName;
 pub use cloud_file_system::{CloudFileSystem, CloudFileSystemId, CloudFileSystems};
-pub use item_store::{name_in_store_of, ConfirmedItem, ConfirmedCloudVersion, ItemStore, ListedChangeOutcome, ListedChangeRefusal, ListedPageOutcome, ListingId, ListingKind, ListingUnderWay, StepCommitOutcome};
+pub use item_store::{ConfirmedItem, ConfirmedCloudVersion, ItemStore, ListedChangeOutcome, ListedChangeRefusal, ListedPageOutcome, ListingId, ListingKind, ListingUnderWay, StepCommitOutcome};
 pub use step_memory::{
     is_content_of, EmptyFileSession, FactStanding, FailedTries, FailedTryStanding, ItemMemory, ItemMemoryParts, ItemRefusalReason, ItemTakenName, MismatchedItem, MismatchedItemStanding, MismatchedItemUpload, OpeningTry, OpeningWindow, RecordedRequest, Refusal, RefusedVersion, RequestRecord,
     SpaceFit, SpaceRefusal, StepMemory, TakenName, TemporaryName, TimedWait, UploadSessionRecord, UploadSessionAddress, UploadSessionStanding, UploadTag,
@@ -47,7 +47,7 @@ pub use item_store::{SpaceBreakdown, SpaceEntry, SpaceEntryKind, SpaceQuestion, 
 pub use item_store::{CountsBelow, CountsBelowWatcher, FullListingCause, ItemCounts, ItemNotShown, ItemReader, ItemsNeverShown, PinnedFilesToDownload, PinnedTotal, ThumbnailCandidate, ThumbnailMark, UnsentTotal};
 pub use model::{
     usable_id, ChangeCursor, ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentPresence, ContentTag, ContentVersion, DriveId,
-    FileSyncState, FolderVisibility, Item, ItemKind, ItemPlace, ItemTag, ItemVersion, LocalItemId, LocalVersionChange, Placement, SkipReason,
+    FileSyncState, FolderVisibility, Item, ItemKind, ItemPlace, ItemTag, ItemVersion, LocalItemId, LocalVersionChange, PlaceByOwnName, Placement, SkipReason,
 };
 pub use k1drive_reason::WaitsFor;
 /// The reasons a change waits or is refused for: `k1drive-reason`'s, named here so that
@@ -56,6 +56,7 @@ pub use k1drive_reason::Reason;
 /// The groups of those reasons, in the order the window shows them (`Group::ALL`).
 pub use k1drive_reason::Group;
 pub use read::ReadStore;
+pub use shown_name::make_shown_name;
 pub use schema::SCHEMA_VERSION;
 pub use schema::{decide_old_store, find_stored_version, OldStoreDecision, StoreOrigin, StoredVersion};
 pub use shared::{Store, QUEUE};

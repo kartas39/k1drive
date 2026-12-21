@@ -7,12 +7,13 @@
 //! **Answers for:** an id that could name something else (`usable_id`), a name no directory
 //! entry can have (`check_directory_entry_name`), and a name the folder keeps for itself
 //! (`folder::walk::reserved`): each keeps the item out of the folder, after the service's own
-//! reason when it gives one.
+//! reason when it gives one. A name longer than Linux takes is no reason: the folder shows it
+//! shortened (`k1drive_tree::make_shown_name`).
 //!
 //! **Tested without the rest**, a case each, and a listing of the fake OneDrive into the rows:
 // test: the_folders_reasons_are_added_to_the_services_own
 // test: an_id_that_cannot_be_a_file_name_is_not_placed
-// test: a_web_links_name_is_too_long_with_its_extension
+// test: a_long_name_is_placed_and_the_rest_is_asked_of_it_whole
 // test: the_root_and_a_removal_are_left_as_the_service_said_them
 // test: a_notebook_the_fake_onedrive_lists_is_one_file_with_what_is_in_it_below
 // test: the_rows_of_items_say_what_the_fake_onedrive_has_after_a_full_listing_and_after_its_changes
@@ -30,20 +31,20 @@ pub(crate) fn place_in_folder(change: CloudChange) -> CloudChange {
 }
 
 /// Where `state` stands in the folder. The first that holds: an id the folder cannot take;
-/// the service's own reason; a name no directory entry can have, or one too long, a web
-/// link's with its extension, as the folder shows it; a name the folder keeps for itself.
-/// Placed otherwise.
+/// the service's own reason; a name no directory entry can have, a web link's with its
+/// extension, as the folder shows it but for its length; a name the folder keeps for itself.
+/// Placed otherwise. The name is asked whole: a `/` in the middle of a long one would go when
+/// it is shortened.
 fn decide_placement(state: &CloudItemState) -> Placement {
-    let shown = k1drive_tree::name_in_store_of(state);
-    let name = shown.as_os_str();
+    let whole = format!("{}{}", state.name, state.web_link_extension.as_deref().unwrap_or_default());
+    let name = std::ffi::OsStr::new(&whole);
     let reason = match state.placement {
         _ if !usable_id(state.item.item_id.as_str()) => SkipReason::Unsupported,
         Placement::Skipped(reason) => reason,
         Placement::Placed => match check_directory_entry_name(name) {
-            Err(DirectoryEntryNameProblem::TooLong) => SkipReason::NameTooLong,
             Err(DirectoryEntryNameProblem::Empty | DirectoryEntryNameProblem::DotOrDotDot | DirectoryEntryNameProblem::Slash | DirectoryEntryNameProblem::Nul) => SkipReason::Unsupported,
-            Ok(()) if crate::folder::walk::reserved(name) => SkipReason::ReservedName,
-            Ok(()) => return Placement::Placed,
+            Ok(()) | Err(DirectoryEntryNameProblem::TooLong) if crate::folder::walk::reserved(name) => SkipReason::ReservedName,
+            Ok(()) | Err(DirectoryEntryNameProblem::TooLong) => return Placement::Placed,
         },
     };
     Placement::Skipped(reason)

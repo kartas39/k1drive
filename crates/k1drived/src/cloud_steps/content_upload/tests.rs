@@ -342,7 +342,7 @@ async fn a_session_whose_last_part_went_in_is_the_upload_that_went_through() {
     assert!(fixture.read_rows(move |items| items.find_item_memory(id)).upload_session.is_some(), "the session is kept");
 
     let sent = upload.send_content(&item, &target, &file).await.expect("the upload that went through");
-    assert_eq!((sent.item.name.to_str(), &sent.sent_hash, sent.ended_session.is_some()), (Some("a.txt"), &Md5Hasher::of(&content), true));
+    assert_eq!((sent.item.name.as_str(), &sent.sent_hash, sent.ended_session.is_some()), ("a.txt", &Md5Hasher::of(&content), true));
     assert_eq!((google.with(|drive| drive.paths()), google.with(|drive| drive.count("POST", "uploadType=resumable"))), (vec!["a.txt".to_owned()], 1), "no second file, no second session");
 }
 

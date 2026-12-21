@@ -91,13 +91,14 @@ impl Answers {
         Ok(holders.into_iter().find(|holder| holder.local_item_id != item).and_then(|holder| holder.cloud.and_then(|cloud| cloud.place).map(|place| place.name)))
     }
 
-    /// The cloud's answer for the item of `row` where the cloud has it, with `content` and a
-    /// new item tag.
+    /// The cloud's answer for the item of `row` where the cloud has it, under its own name, with
+    /// `content` and a new item tag.
     fn confirm_where_it_is(&self, store: &mut TreeStore, row: &Item, content: Option<ContentVersion>) -> Result<Option<ConfirmedItem>, TreeError> {
         let Some(place) = row.cloud.as_ref().and_then(|cloud| cloud.place.clone()) else { return Ok(None) };
         let Some(parent) = store.item_store().find_item(place.parent_local_item_id)?.and_then(|parent| parent.cloud_item) else { return Ok(None) };
         let Some(item) = row.cloud_item.clone() else { return Ok(None) };
-        Ok(Some(ConfirmedItem { web_link_extension: None, item, parent, name: place.name, content, item_tag: format!("e-stand-in-{}", self.next_answer()).into() }))
+        let Some(name) = row.cloud_own_name.clone() else { return Ok(None) };
+        Ok(Some(ConfirmedItem { web_link_extension: row.cloud_web_link_extension.clone(), item, parent, name, content, item_tag: format!("e-stand-in-{}", self.next_answer()).into() }))
     }
 
     /// The row that has the binding of `item` now: another than the step's when a file was
@@ -152,7 +153,7 @@ impl Answers {
             CloudStep::MakeDirectory { item, parent, name } | CloudStep::SendNewFile { item, parent, name } => {
                 let answer = self.next_answer();
                 let made_item = CloudItemReference { drive_id: parent.drive_id.clone(), item_id: CloudItemId::new(format!("stand-in-{answer}")) };
-                let made = ConfirmedItem { web_link_extension: None, item: made_item, parent: parent.clone(), name: name.clone(), content: Self::confirm_content(item.local.as_ref()), item_tag: format!("e-stand-in-{answer}").into() };
+                let made = ConfirmedItem { web_link_extension: None, item: made_item, parent: parent.clone(), name: name.to_string_lossy().into_owned(), content: Self::confirm_content(item.local.as_ref()), item_tag: format!("e-stand-in-{answer}").into() };
                 match made.content {
                     Some(_) => store.item_store().commit_send_new_file(item, parent, name, &made, None)?,
                     None => store.item_store().commit_make_directory(item, parent, name, &made)?,
@@ -168,7 +169,12 @@ impl Answers {
                 let Some(row) = Self::find_row_of_binding(store, item)? else { return Ok(StandInAnswer::ItemGone) };
                 let content = row.cloud.as_ref().and_then(|cloud| cloud.content.clone());
                 let Some(moved) = self.confirm_where_it_is(store, &row, content)? else { return Ok(StandInAnswer::ItemGone) };
-                let moved = ConfirmedItem { parent: parent.clone(), name: name.clone(), ..moved };
+                // A name is sent where the item is to be shown under another one, a web link's
+                // without its extension; else the cloud keeps the own name it has.
+                let is_name_other = row.cloud.as_ref().and_then(|cloud| cloud.place.as_ref()).is_none_or(|place| place.name != *name);
+                let extension = row.cloud_web_link_extension.as_deref().unwrap_or_default();
+                let own_name = if is_name_other { k1drive_cloud::web_link::strip_extension(&name.to_string_lossy(), extension).to_owned() } else { moved.name.clone() };
+                let moved = ConfirmedItem { parent: parent.clone(), name: own_name, ..moved };
                 store.item_store().commit_send_move(item, parent, name, &moved)?
             }
             CloudStep::SendFileRemoval { item } => store.item_store().commit_send_file_removal(item)?,

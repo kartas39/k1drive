@@ -163,7 +163,7 @@ pub(crate) fn to_confirmed_item(answer: &CloudItemState, drive_id: &DriveId, kno
         None => None,
     };
     let web_link_extension = answer.web_link_extension.clone();
-    Ok(ConfirmedItem { item: in_folders_drive(answer.item.clone()), parent: in_folders_drive(parent), name: k1drive_tree::name_in_store_of(answer), content, item_tag, web_link_extension })
+    Ok(ConfirmedItem { item: in_folders_drive(answer.item.clone()), parent: in_folders_drive(parent), name: answer.name.clone(), content, item_tag, web_link_extension })
 }
 
 #[cfg(test)]

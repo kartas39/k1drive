@@ -6,7 +6,6 @@ use super::*;
 fn the_stored_words_are_spelled_as_they_always_were() {
     assert_eq!(encode_placement(Placement::Placed), "placed");
     let skips = [
-        (SkipReason::NameTooLong, "skipped:name-too-long"),
         (SkipReason::PersonalVault, "skipped:personal-vault"),
         (SkipReason::Shared, "skipped:shared"),
         (SkipReason::Library, "skipped:library"),
@@ -44,6 +43,7 @@ fn file_item(cloud_item: bool, presence: ContentPresence, local: &str, synced: O
         is_executable: false,
         duplicate_number: None,
         cloud_web_link_extension: None,
+        cloud_own_name: None,
         cloud_file_system: crate::CloudFileSystemId::OWN,
     }
 }

@@ -7,9 +7,9 @@ use rusqlite::{Connection, Transaction};
 
 use crate::item_store::cloud_file_systems::{find_inside, take_below, Seen};
 use crate::item_store::item_pins::forget_pin_of_binding;
-use crate::item_store::item_row::{find_item, shown_cloud_version, write_item};
+use crate::item_store::item_row::{decide_shown_place, find_item, write_item};
 use crate::item_store::{refuse, ItemStore};
-use crate::model::{ContentVersion, Item, ItemKind, ItemVersion, LocalItemId, Placement};
+use crate::model::{ContentVersion, Item, ItemKind, ItemVersion, LocalItemId, PlaceByOwnName, Placement};
 use crate::{meta, TreeError};
 
 impl ItemStore<'_> {
@@ -29,12 +29,11 @@ impl ItemStore<'_> {
 /// request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfirmedCloudVersion {
-    /// The cloud has the item, as this version, under this item tag: the answer to an
-    /// upload, a move or a rename. Its name is the one the store keeps, with the web link
-    /// extension `web_link_extension` of a web link
-    /// ([`name_in_store_of`](crate::name_in_store_of)), and is written as the folder shows
-    /// it (`item_row::shown_cloud_version`).
-    Present { version: ItemVersion, item_tag: ItemTag, web_link_extension: Option<String> },
+    /// The cloud has the item at `place`, with `content`, under this item tag: the answer to
+    /// an upload, a move or a rename. The place is `None` for the root alone, and a content is a
+    /// file's alone. The folder shows it with the web link extension `web_link_extension` of a
+    /// web link, as `item_row::decide_shown_place` says.
+    Present { place: Option<PlaceByOwnName>, content: Option<ContentVersion>, item_tag: ItemTag, web_link_extension: Option<String> },
     /// The cloud does not have the item any more: the answer to a removal.
     Removed,
 }
@@ -76,14 +75,19 @@ pub(crate) fn confirm_cloud_version(tx: &Transaction<'_>, item: LocalItemId, con
     };
     let file_system_before = row.cloud_file_system;
     match confirmed {
-        ConfirmedCloudVersion::Present { version, item_tag, web_link_extension } => {
-            check_confirmed_version(tx, &row, version)?;
-            if let Some(place) = &version.place {
-                row.cloud_file_system = find_inside(tx, place.parent_local_item_id)?;
-            }
+        ConfirmedCloudVersion::Present { place, content, item_tag, web_link_extension } => {
+            check_confirmed_version(tx, &row, place.as_ref(), content.as_ref())?;
             let web_link_extension = web_link_extension.clone().filter(|_| row.kind == ItemKind::File);
-            let (shown, duplicate_number) = shown_cloud_version(Some(&row), version, web_link_extension.as_deref());
-            row.cloud = Some(shown);
+            let (shown, duplicate_number) = match place {
+                Some(place) => {
+                    row.cloud_file_system = find_inside(tx, place.parent_local_item_id)?;
+                    let (shown, duplicate_number) = decide_shown_place(Some(&row), place, web_link_extension.as_deref());
+                    (Some(shown), duplicate_number)
+                }
+                None => (None, None),
+            };
+            row.cloud = Some(ItemVersion { place: shown, content: content.clone() });
+            row.cloud_own_name = place.as_ref().map(|place| place.own_name.clone());
             row.cloud_item_tag = Some(item_tag.clone());
             row.duplicate_number = duplicate_number;
             row.cloud_web_link_extension = web_link_extension;
@@ -93,6 +97,7 @@ pub(crate) fn confirm_cloud_version(tx: &Transaction<'_>, item: LocalItemId, con
                 return Err(refuse(format!("item {item} is the root or an item the folder shows: its removal is not confirmed")));
             }
             row.cloud = None;
+            row.cloud_own_name = None;
             row.cloud_item_tag = None;
             row.duplicate_number = None;
             row.cloud_web_link_extension = None;
@@ -114,12 +119,12 @@ pub(crate) fn confirm_cloud_version(tx: &Transaction<'_>, item: LocalItemId, con
     Ok(count)
 }
 
-/// `version` can be what the cloud has of `row`: the root has no place and every other item
-/// has one, in the row of a directory that is not its own; a file has a content, told as
-/// the cloud tells one, and a directory has none.
-fn check_confirmed_version(conn: &Connection, row: &Item, version: &ItemVersion) -> Result<(), TreeError> {
+/// `place` and `content` can be what the cloud has of `row`: the root has no place and every
+/// other item has one, in the row of a directory that is not its own; a file has a content,
+/// told as the cloud tells one, and a directory has none.
+fn check_confirmed_version(conn: &Connection, row: &Item, place: Option<&PlaceByOwnName>, content: Option<&ContentVersion>) -> Result<(), TreeError> {
     let item = row.local_item_id;
-    match &version.place {
+    match place {
         None if item == LocalItemId::ROOT => {}
         Some(place) if item != LocalItemId::ROOT && place.parent_local_item_id != item => {
             let is_in_directory = find_item(conn, place.parent_local_item_id)?.is_some_and(|parent| parent.kind == ItemKind::Directory);
@@ -129,7 +134,7 @@ fn check_confirmed_version(conn: &Connection, row: &Item, version: &ItemVersion)
         }
         _ => return Err(refuse(format!("the root has no place and every other item has one outside itself: not so for item {item}"))),
     }
-    match (&version.content, row.kind) {
+    match (content, row.kind) {
         (None, ItemKind::Directory) | (Some(ContentVersion::Hashed { .. }), ItemKind::File) => Ok(()),
         _ => Err(refuse(format!("a file has a content as the cloud tells one and a directory has none: not so for item {item}"))),
     }

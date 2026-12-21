@@ -234,12 +234,23 @@ fn find_holder_not_shown(reader: &ItemReader<'_>, directory: LocalItemId, name: 
             Placement::Placed if holder.is_web_link() => NotShownReason::ShownAsWebLink,
             Placement::Placed => return None,
         };
-        // A web link is found by its own name in the cloud, or, where it is not placed, by the one it would be shown under.
+        // An item is found by its own name in the cloud, or, where it is not placed, by the one it would be shown under.
         let is_shown_name = holder.cloud.as_ref().and_then(|cloud| cloud.place.as_ref()).is_some_and(|place| place.name == name);
-        let is_same_name = is_shown_name || k1drive_tree::name_in_cloud(&holder).is_some_and(|held| held == name);
+        let is_same_name = is_shown_name || holder.cloud_own_name.as_deref().is_some_and(|own_name| OsStr::new(own_name) == name);
         Some(HolderNotShown { item: holder.local_item_id, reason, name_match: if is_same_name { NameMatch::Same } else { NameMatch::Folded }, owner })
     });
     Ok(holders.min_by_key(|holder| holder.name_match == NameMatch::Folded))
+}
+
+/// `ENAMETOOLONG` for a name longer than Linux takes: the kernel hands a FUSE daemon a longer
+/// one, and a row of it would name a file no directory can hold. A name the cloud has that is
+/// longer is shown shortened (`k1drive_tree::make_shown_name`); none is given here. Called
+/// first by a make and a rename, of the new name. Pure.
+pub(super) fn check_name_length(name: &OsStr) -> Result<(), Errno> {
+    match name.len() > k1drive_fs::directory_entry_name::NAME_MAX {
+        true => Err(Errno::ENAMETOOLONG),
+        false => Ok(()),
+    }
 }
 
 /// The size and the modification time of `file`, as a row keeps them.

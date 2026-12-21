@@ -109,7 +109,6 @@ use crate::step_memory::{
     forget_mismatched_item, forget_mismatched_item_listed_changed, forget_taken_names_cloud_lacks, forget_temporary_name_unless_at, forget_temporary_names_of_items_cloud_lacks,
 };
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsString;
 
 use rusqlite::Transaction;
 
@@ -118,11 +117,11 @@ use super::cloud_file_systems::{find_own_drive, read_cloud_file_systems, remove_
 use super::full_listing_request::{ask_full_listing, FullListingCause};
 use super::item_row::{
     clear_cloud_version, clear_cloud_versions_below, clear_cloud_versions_unseen, delete_rows_of_binding_alone, find_bound_item, find_item, is_parent_here_or_agreed, list_left_below_in_cloud, set_cloud_item_tag, set_cloud_version,
-    shown_cloud_version, CloudVersionFacts,
+    decide_shown_place, CloudVersionFacts,
 };
 use super::{refuse, ItemStore};
 use crate::cloud_file_system::CloudFileSystemId;
-use crate::model::{ChangePageEnd, CloudChange, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentVersion, Item, ItemKind, ItemPlace, ItemVersion, LocalItemId, Placement, SkipReason};
+use crate::model::{ChangePageEnd, CloudChange, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentVersion, Item, ItemKind, ItemVersion, LocalItemId, PlaceByOwnName, Placement, SkipReason};
 use crate::TreeError;
 
 /// What the cloud confirmed of an item to a step, written into its row; the count of
@@ -221,15 +220,6 @@ fn item_kind_of(kind: CloudItemKind) -> ItemKind {
     }
 }
 
-/// The name the store keeps of an item the cloud has, before a duplicate number: the
-/// cloud's name, and the web link extension the folder shows a web link with
-/// (`docs/design/google-drive.md` §5.2). What a listing and a step's confirmation write.
-pub fn name_in_store_of(state: &CloudItemState) -> OsString {
-    let mut name = OsString::from(&state.name);
-    name.push(state.web_link_extension.as_deref().unwrap_or_default());
-    name
-}
-
 /// What a listing says the cloud has of an item, in the store's own types. A time the cloud
 /// gave is whole seconds; a file it gives no hash for is told by its content tag alone.
 ///
@@ -254,7 +244,7 @@ fn listed_item_of(state: &CloudItemState, listed_file_system: CloudFileSystemId)
         target if has_no_valid_size && state.placement == Placement::Placed => (Placement::Skipped(SkipReason::NoValidSize), target),
         target => (state.placement, target),
     };
-    ListedItem { item_id: state.item.item_id.as_str().to_owned(), parent_id, kind, name: name_in_store_of(state), content, item_tag: state.item_tag.clone(), mime, placement, web_link_extension, shortcut_target }
+    ListedItem { item_id: state.item.item_id.as_str().to_owned(), parent_id, kind, name: state.name.clone(), content, item_tag: state.item_tag.clone(), mime, placement, web_link_extension, shortcut_target }
 }
 
 /// The row of `item` says the cloud has what `listed` says, and that it is of `file_system`: a
@@ -272,9 +262,9 @@ fn write_listed_item(tx: &Transaction<'_>, listed: &ListedItem, row: Option<&Ite
         Some(row) => row.local_item_id,
         None => make_cloud_item(tx, &reference(&listed.item_id), listed.kind, file_system)?,
     };
-    let listed_version = ItemVersion { place: Some(ItemPlace { parent_local_item_id: directory, name: listed.name.clone() }), content: listed.content.clone() };
-    let (cloud, duplicate_number) = shown_cloud_version(row, &listed_version, listed.web_link_extension.as_deref());
-    let Some(place) = cloud.place.clone() else { return Err(refuse(format!("the item {:?} is listed with no place", listed.item_id))) };
+    let listed_place = PlaceByOwnName { parent_local_item_id: directory, own_name: listed.name.clone() };
+    let (place, duplicate_number) = decide_shown_place(row, &listed_place, listed.web_link_extension.as_deref());
+    let cloud = ItemVersion { place: Some(place.clone()), content: listed.content.clone() };
     let place_before = row.and_then(|row| row.cloud.as_ref()).and_then(|cloud| cloud.place.as_ref());
     // What the steps remember of what the cloud has is void where this answer of the cloud
     // says otherwise, in the page's transaction. (A name found taken: the schema's
@@ -291,7 +281,7 @@ fn write_listed_item(tx: &Transaction<'_>, listed: &ListedItem, row: Option<&Ite
         Some(ContentVersion::ChangedHere { .. }) | None => None,
     };
     forget_mismatched_item_listed_changed(tx, &reference(&listed.item_id), content_tag, listed.item_tag.as_ref())?;
-    let facts = CloudVersionFacts { item_tag: listed.item_tag.as_ref(), mime: listed.mime.as_deref(), duplicate_number, web_link_extension: listed.web_link_extension.as_deref() };
+    let facts = CloudVersionFacts { item_tag: listed.item_tag.as_ref(), mime: listed.mime.as_deref(), duplicate_number, web_link_extension: listed.web_link_extension.as_deref(), own_name: Some(&listed.name) };
     set_cloud_version(tx, item, listed.kind, &cloud, facts, listed.placement, file_system, seen_in_full_listing)?;
     Ok(item)
 }

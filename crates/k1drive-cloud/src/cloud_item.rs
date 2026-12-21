@@ -14,7 +14,6 @@
 /// listing and the store add. Its words are the bus's (`Folder.Skipped`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SkipReason {
-    NameTooLong,
     PersonalVault,
     /// A shortcut to a file, or one whose target is no folder of another drive.
     Shared,
@@ -35,7 +34,6 @@ pub enum SkipReason {
 impl SkipReason {
     pub fn as_str(self) -> &'static str {
         match self {
-            SkipReason::NameTooLong => "name-too-long",
             SkipReason::PersonalVault => "personal-vault",
             SkipReason::Shared => "shared",
             SkipReason::Library => "library",
@@ -47,7 +45,7 @@ impl SkipReason {
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        [Self::NameTooLong, Self::PersonalVault, Self::Shared, Self::Library, Self::ReservedName, Self::ShownAtShortcut, Self::NoValidSize, Self::Unsupported]
+        [Self::PersonalVault, Self::Shared, Self::Library, Self::ReservedName, Self::ShownAtShortcut, Self::NoValidSize, Self::Unsupported]
             .into_iter()
             .find(|reason| reason.as_str() == value)
     }

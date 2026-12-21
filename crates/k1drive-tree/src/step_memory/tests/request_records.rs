@@ -19,7 +19,7 @@ fn each_kind_of_request_is_read_back_as_written_in_the_order_sent() {
         record(items[0], None, RecordedRequest::MakeDirectory { parent: reference("D"), name: "new".into(), requested_id: Some(crate::model::CloudItemId::new("asked")) }, 10),
         record(items[1], None, RecordedRequest::SendNewFile { parent: reference("D"), name: odd_name, sent_hash: "h".into(), requested_id: None }, 11),
         record(items[2], Some("C"), RecordedRequest::SendContent { sent_hash: "h2".into() }, 12),
-        record(items[3], Some("M"), RecordedRequest::SendMove { parent: reference("E"), name: "moved".into() }, 13),
+        record(items[3], Some("M"), RecordedRequest::SendMove { parent: reference("E"), name: "moved (2).txt".into(), own_name_after: "moved.txt".to_owned() }, 13),
         record(items[4], Some("F"), RecordedRequest::SendFileRemoval, 14),
         record(items[5], Some("G"), RecordedRequest::SendDirectoryRemoval, 15),
     ];
@@ -63,10 +63,10 @@ fn a_record_is_one_per_item_refused_with_no_row_and_goes_with_the_row() {
 fn a_record_read_some_time_ago_is_forgotten_only_while_it_is_still_the_items() {
     let mut store = TreeStore::in_memory().unwrap();
     let file = make_file(&mut store, ROOT, "report");
-    let read = record(file, Some("A"), RecordedRequest::SendMove { parent: reference("D"), name: "x".into() }, 10);
+    let read = record(file, Some("A"), RecordedRequest::SendMove { parent: reference("D"), name: "x".into(), own_name_after: "x".to_owned() }, 10);
     store.step_memory().remember_request_record(&read).unwrap();
 
-    let later = record(file, Some("A"), RecordedRequest::SendMove { parent: reference("D"), name: "x".into() }, 11);
+    let later = record(file, Some("A"), RecordedRequest::SendMove { parent: reference("D"), name: "x".into(), own_name_after: "x".to_owned() }, 11);
     store.step_memory().remember_request_record(&later).unwrap();
     assert!(!store.step_memory().forget_request_record_as_read(&read).unwrap(), "written at another time since");
     let of_another_kind = record(file, Some("A"), RecordedRequest::SendFileRemoval, 10);

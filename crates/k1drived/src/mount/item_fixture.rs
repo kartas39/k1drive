@@ -463,7 +463,7 @@ impl ItemFixture {
                 if item.is_web_link() {
                     cloud.notebooks.insert(id.clone());
                 }
-                let name = k1drive_tree::name_in_cloud(item).unwrap_or_else(|| place.name.clone());
+                let name = item.cloud_own_name.clone().map_or_else(|| place.name.clone(), Into::into);
                 let content = self.content_source.find_served_bytes(&id).unwrap_or_else(|| vec![0; size as usize]);
                 cloud.add(FakeItem {
                     parent: cloud_id_of_row(place.parent_local_item_id),
@@ -714,7 +714,7 @@ impl ItemFixture {
 
     /// The cloud has the OneNote notebook `path`, by the name it has there (`docs/Notes`),
     /// with a section in it: a listing says so, and the folder does not show it. Its row, a web
-    /// link at `docs/Notes.onenote.html`, which the folder cannot show when that is too long.
+    /// link at `docs/Notes.onenote.html`, which the folder cannot show where its name is reserved.
     pub(crate) fn list_cloud_notebook(&self, path: &str) -> Item {
         let notebook = CloudItemState { web_link_extension: Some(".onenote.html".to_owned()), ..self.make_listed_state(path, CloudItemKind::File, Some(b"its page")) };
         let section = self.make_listed_state(&format!("{path}/Untitled Section.one"), CloudItemKind::File, Some(b"section"));

@@ -13,9 +13,7 @@
 // test: a_listed_root_is_written_or_refused_by_the_row_that_has_its_id
 // test: a_listed_item_is_of_the_file_system_inside_its_directory_and_the_inner_folders_is_left_to_it
 
-use std::ffi::OsString;
 
-use k1drive_cloud::web_link::strip_extension;
 
 use super::listing_under_way::LeftToReadAgain;
 use crate::cloud_file_system::{CloudFileSystemId, CloudFileSystems};
@@ -75,14 +73,16 @@ pub(super) struct ListedItem {
     /// The item id of the directory it is in; the empty text when the listing gives none.
     pub(super) parent_id: String,
     pub(super) kind: ItemKind,
-    pub(super) name: OsString,
+    /// The name the cloud itself has the item under ([`Item::cloud_own_name`]).
+    pub(super) name: String,
     /// Of a file, and of nothing else.
     pub(super) content: Option<ContentVersion>,
     pub(super) item_tag: Option<ItemTag>,
     /// The MIME type of a file's content, when the listing gives one.
     pub(super) mime: Option<String>,
     pub(super) placement: Placement,
-    /// The web link extension `name` ends with, of a web link (`CloudItemState::web_link_extension`).
+    /// The web link extension the folder shows `name` with, of a web link
+    /// (`CloudItemState::web_link_extension`).
     pub(super) web_link_extension: Option<String>,
     /// The folder a shortcut of the account's points to, of a directory
     /// (`CloudItemState::shortcut_target`).
@@ -151,12 +151,13 @@ fn takes_listed_kind(row: &Item, is_parent_here_or_agreed: bool) -> bool {
 /// Refused, it would be what a full listing did not see, with what is in it seen, and the plan
 /// would ask for the next full listing without end. Any other is as it was listed. Pure.
 pub(super) fn fit_to_kind_of_row(listed: ListedItem, row: Option<&Item>, is_parent_here_or_agreed: bool) -> ListedItem {
-    let Some(extension) = listed.web_link_extension.as_deref() else { return listed };
+    if listed.web_link_extension.is_none() {
+        return listed;
+    }
     if !row.is_some_and(|row| row.kind == ItemKind::Directory && row.local_item_id != LocalItemId::ROOT && !takes_listed_kind(row, is_parent_here_or_agreed)) {
         return listed;
     }
-    let name = listed.name.to_str().map_or_else(|| listed.name.clone(), |name| strip_extension(name, extension).into());
-    ListedItem { kind: ItemKind::Directory, name, content: None, mime: None, web_link_extension: None, placement: Placement::Skipped(SkipReason::Unsupported), ..listed }
+    ListedItem { kind: ItemKind::Directory, content: None, mime: None, web_link_extension: None, placement: Placement::Skipped(SkipReason::Unsupported), ..listed }
 }
 
 /// `listed` with the size `row` says, where the listing gives the file no valid one

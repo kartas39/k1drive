@@ -876,7 +876,9 @@ impl ContentUpload {
             if !is_bound {
                 let adopted = to_confirmed_item(&found, &self.cloud.drive_id, KnownContent::Sent { size: file.size(), hash: &sent_hash }).map_err(StepOutcome::Failed)?;
                 forget(false).await?;
-                let new_file_place = Some(NewFilePlace { parent: adopted.parent.clone(), name: adopted.name.clone() });
+                // A new file is no web link, and its name is one sent from here: the cloud has it
+                // under that name.
+                let new_file_place = Some(NewFilePlace { parent: adopted.parent.clone(), name: adopted.name.clone().into() });
                 return Ok(Some(SentContent { item: adopted, sent_hash, ended_session: None, new_file_place }));
             }
         }

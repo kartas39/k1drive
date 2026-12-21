@@ -19,7 +19,7 @@ fn placement_of(change: CloudChange) -> Placement {
 #[test]
 fn the_folders_reasons_are_added_to_the_services_own() {
     let cases = [
-        (state("1", &"я".repeat(128), Placement::Placed), Placement::Skipped(SkipReason::NameTooLong)),
+        (state("1", "a/b", Placement::Placed), Placement::Skipped(SkipReason::Unsupported)),
         (state("2", ".k1drive-new-1", Placement::Placed), Placement::Skipped(SkipReason::ReservedName)),
         (state("3", "..", Placement::Placed), Placement::Skipped(SkipReason::Unsupported)),
         (state("4", "a.txt", Placement::Placed), Placement::Placed),
@@ -32,12 +32,24 @@ fn the_folders_reasons_are_added_to_the_services_own() {
     }
 }
 
-/// A web link's name is as long as the folder shows it, with its extension.
+/// A name longer than Linux takes is placed, a web link's with its extension too: the folder
+/// shows it shortened. The rest is asked of the whole name, as of any other: a long one that
+/// begins with the reserved prefix is reserved, one with a `/` in its middle, which shortening
+/// would take away, is no name here. A web link named `..` is one with its extension.
 #[test]
-fn a_web_links_name_is_too_long_with_its_extension() {
+fn a_long_name_is_placed_and_the_rest_is_asked_of_it_whole() {
     let web_link = |name: &str| CloudItemState { web_link_extension: Some(".gsheet.html".to_owned()), ..state("7", name, Placement::Placed) };
-    assert_eq!(placement_of(place_in_folder(CloudChange::Present(web_link(&"a".repeat(243))))), Placement::Placed, "255 bytes with it");
-    assert_eq!(placement_of(place_in_folder(CloudChange::Present(web_link(&"a".repeat(244))))), Placement::Skipped(SkipReason::NameTooLong));
+    let cases = [
+        (state("1", &"я".repeat(128), Placement::Placed), Placement::Placed),
+        (web_link(&"a".repeat(244)), Placement::Placed),
+        (web_link(".."), Placement::Placed),
+        (state("2", &format!(".k1drive-{}", "a".repeat(300)), Placement::Placed), Placement::Skipped(SkipReason::ReservedName)),
+        (state("3", &format!("{}/{}", "a".repeat(200), "b".repeat(200)), Placement::Placed), Placement::Skipped(SkipReason::Unsupported)),
+    ];
+    for (state, placement) in cases {
+        let name = state.name.clone();
+        assert_eq!(placement_of(place_in_folder(CloudChange::Present(state))), placement, "{name:?}");
+    }
 }
 
 /// An item id that could name something else (`usable_id`) keeps the item out of the
@@ -139,7 +151,7 @@ mod listed_into_items {
                 }).collect()
             };
             let [notebook] = &said_of("N")[..] else { panic!("{changes:?}") };
-            assert_eq!((k1drive_tree::name_in_store_of(notebook).to_str(), notebook.kind, notebook.placement), (Some("IT.onenote.html"), CloudItemKind::File, Placement::Placed));
+            assert_eq!((notebook.name.as_str(), notebook.web_link_extension.as_deref(), notebook.kind, notebook.placement), ("IT", Some(".onenote.html"), CloudItemKind::File, Placement::Placed));
             for (inside, parent) in [("NS", "N"), ("NG", "N"), ("NGS", "NG"), ("NB", "N"), ("NBS", "NB")] {
                 let [item] = &said_of(inside)[..] else { panic!("{inside}: {changes:?}") };
                 assert_eq!(item.parent.as_ref().map(|at| at.item_id.as_str()), Some(parent), "{inside}");

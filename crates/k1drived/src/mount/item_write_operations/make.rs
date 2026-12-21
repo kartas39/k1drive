@@ -24,6 +24,7 @@
 // test: a_file_made_where_a_removal_is_being_sent_takes_nothing_over
 // test: a_name_the_upload_rules_ignore_is_made_with_the_flag
 // test: a_name_of_the_daemons_own_and_the_trash_are_refused
+// test: a_name_longer_than_linux_takes_is_refused_before_anything_is_written
 // test: a_name_that_is_taken_is_refused_before_the_disk_is_touched
 // test: a_name_cloud_holds_with_an_item_not_shown_is_refused_and_told_once
 // test: a_name_the_owners_item_holds_in_a_shared_folder_is_told_as_the_owners
@@ -129,8 +130,8 @@ pub(super) struct MakeDecision {
 /// `ENOENT` for no directory, `EPERM` for a name the mount hides or the trash, `EEXIST`
 /// for a taken name: one the folder shows, or one cloud holds with an item the folder
 /// cannot show ([`is_name_taken_by`]). Pure. A directory never
-/// replaces anything; a file replaces a removed file only when its own name is not
-/// ignored and no step runs for that file.
+/// replaces anything; a file replaces a removed file only when the name it is made under is
+/// not ignored and no step runs for that file.
 pub(super) fn decide_make(case: &MakeCase) -> Result<MakeDecision, Errno> {
     if case.directory.is_none() {
         return Err(Errno::ENOENT);
@@ -201,6 +202,7 @@ impl ItemWriteOperations {
     /// Called by the kernel's mkdir, mknod and create, on the write-operation thread.
     pub(in crate::mount) fn make(&self, directory: LocalItemId, name: &OsStr, kind: MadeKind) -> Result<MadeItem, Errno> {
         self.access_mode_switch.check_read_write()?;
+        super::check_name_length(name)?;
         self.check_writable_within(directory)?;
         let case = self.read_make_case(directory, name, kind)?;
         let decision = decide_make(&case);

@@ -4,6 +4,9 @@
 //! such a thing is written: only
 //! [`ItemStore`]'s operations and the operations on bindings call it, and
 //! nothing outside `item_store` can.
+//!
+//! **Tested without the rest:**
+// test: a_number_stays_while_the_directory_the_own_name_and_the_extension_do
 
 use crate::model::{encode_placement, ContentHash, ContentTag, ItemTag, SkipReason};
 use std::collections::{BTreeSet, HashSet};
@@ -18,9 +21,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::item_pins::forget_pins_of_rows;
 use super::{refuse, NOT_PLACED};
 use crate::cloud_file_system::CloudFileSystemId;
-use crate::model::{ContentPresence, ContentVersion, DriveId, Item, ItemKind, ItemPlace, ItemVersion, LocalItemId, CloudItemId, CloudItemReference, Placement, PLACED};
+use crate::model::{ContentPresence, ContentVersion, DriveId, Item, ItemKind, ItemPlace, ItemVersion, LocalItemId, CloudItemId, CloudItemReference, PlaceByOwnName, Placement, PLACED};
 use crate::path_column::{path_from, path_value};
-use crate::duplicate_number::{keep_number, name_in_cloud, show_with_number};
+use crate::shown_name::make_shown_name;
 use crate::sync_plan::is_same_content_but_for_time;
 use crate::FoldedName;
 use crate::{meta, TreeError};
@@ -32,7 +35,7 @@ pub(super) const CONTENT_COLUMNS: [&str; 6] = ["size", "mtime", "mtime_nsec", "h
 pub(super) const ITEM_COLUMNS: &str = "local_item_id, cloud_drive_id, cloud_item_id, kind, \
      local_parent_id, local_name, local_folded_name, local_size, local_mtime, local_mtime_nsec, local_hash, local_content_tag, local_change_count, \
      cloud_parent_id, cloud_name, cloud_folded_name, cloud_size, cloud_mtime, cloud_mtime_nsec, cloud_hash, cloud_content_tag, cloud_change_count, \
-     cloud_item_tag, cloud_mime, duplicate_number, cloud_web_link_extension, \
+     cloud_item_tag, cloud_mime, duplicate_number, cloud_web_link_extension, cloud_own_name, \
      synced_parent_id, synced_name, synced_size, synced_mtime, synced_mtime_nsec, synced_hash, synced_content_tag, synced_change_count, \
      content_presence, \
      before_write_size, before_write_mtime, before_write_mtime_nsec, before_write_hash, before_write_content_tag, before_write_change_count, \
@@ -157,6 +160,7 @@ mod column_index {
     pub(super) const CLOUD_MIME: usize = column(ITEM_COLUMNS, "cloud_mime");
     pub(super) const DUPLICATE_NUMBER: usize = column(ITEM_COLUMNS, "duplicate_number");
     pub(super) const CLOUD_WEB_LINK_EXTENSION: usize = column(ITEM_COLUMNS, "cloud_web_link_extension");
+    pub(super) const CLOUD_OWN_NAME: usize = column(ITEM_COLUMNS, "cloud_own_name");
     pub(super) const SYNCED_PARENT_ID: usize = column(ITEM_COLUMNS, "synced_parent_id");
     pub(super) const SYNCED_NAME: usize = column(ITEM_COLUMNS, "synced_name");
     pub(super) const SYNCED_CONTENT: usize = column(ITEM_COLUMNS, "synced_size");
@@ -258,6 +262,7 @@ pub(super) fn item_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
         unsent_since: row.get::<_, Option<i64>>(column_index::UNSENT_SINCE)?.map(|stamp| stamp.max(0) as u64),
         duplicate_number: row.get(column_index::DUPLICATE_NUMBER)?,
         cloud_web_link_extension: row.get(column_index::CLOUD_WEB_LINK_EXTENSION)?,
+        cloud_own_name: row.get(column_index::CLOUD_OWN_NAME)?,
         cloud_file_system: CloudFileSystemId::new(row.get(column_index::CLOUD_FILE_SYSTEM_ID)?),
     })
 }
@@ -290,18 +295,31 @@ fn folded_place_values(place: Option<&ItemPlace>, rule: NameRule) -> [Value; 3] 
 }
 
 /// What the cloud has of an item beside its version, as a row keeps it: its item tag, the
-/// MIME type of its content, the duplicate number its name is shown under and the web link
-/// extension the name ends with.
+/// MIME type of its content, the duplicate number its name is shown under, the web link
+/// extension the name ends with, and the name the cloud itself has it under, which a row has
+/// exactly where the cloud has a place ([`Item::cloud_own_name`]).
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct CloudVersionFacts<'a> {
     pub(super) item_tag: Option<&'a ItemTag>,
     pub(super) mime: Option<&'a str>,
     pub(super) duplicate_number: Option<u32>,
     pub(super) web_link_extension: Option<&'a str>,
+    pub(super) own_name: Option<&'a str>,
+}
+
+/// Refused for a cloud version and an own name of which one is there without the other: a row
+/// has the name the cloud itself has the item under exactly where the cloud has a place for it.
+fn check_own_name(cloud: Option<&ItemVersion>, own_name: Option<&str>) -> Result<(), TreeError> {
+    let place = cloud.and_then(|cloud| cloud.place.as_ref());
+    match (place, own_name) {
+        (Some(_), Some(_)) | (None, None) => Ok(()),
+        (Some(place), None) => Err(refuse(format!("the cloud has an item at {:?} under no name of its own", place.name))),
+        (None, Some(own_name)) => Err(refuse(format!("the name {own_name:?} is no item's the cloud has a place for"))),
+    }
 }
 
 /// The values of the `cloud_` columns, in their order: the place, the content, the item
-/// tag, the MIME type, the duplicate number and the web link extension.
+/// tag, the MIME type, the duplicate number, the web link extension and the own name.
 fn cloud_values(cloud: Option<&ItemVersion>, facts: CloudVersionFacts<'_>, rule: NameRule) -> Vec<Value> {
     let mut values: Vec<Value> = folded_place_values(cloud.and_then(|cloud| cloud.place.as_ref()), rule).into();
     values.extend(content_values(cloud.and_then(|cloud| cloud.content.as_ref())));
@@ -309,6 +327,7 @@ fn cloud_values(cloud: Option<&ItemVersion>, facts: CloudVersionFacts<'_>, rule:
     values.push(facts.mime.map(str::to_owned).into());
     values.push(facts.duplicate_number.into());
     values.push(facts.web_link_extension.map(str::to_owned).into());
+    values.push(facts.own_name.map(str::to_owned).into());
     values
 }
 
@@ -321,7 +340,13 @@ fn values_of(item: &Item, rule: NameRule) -> Vec<Value> {
     values.push(item.kind.as_str().to_owned().into());
     values.extend(folded_place_values(local.and_then(|local| local.place.as_ref()), rule));
     values.extend(content_values(local.and_then(|local| local.content.as_ref())));
-    let facts = CloudVersionFacts { item_tag: item.cloud_item_tag.as_ref(), mime: item.cloud_mime.as_deref(), duplicate_number: item.duplicate_number, web_link_extension: item.cloud_web_link_extension.as_deref() };
+    let facts = CloudVersionFacts {
+        item_tag: item.cloud_item_tag.as_ref(),
+        mime: item.cloud_mime.as_deref(),
+        duplicate_number: item.duplicate_number,
+        web_link_extension: item.cloud_web_link_extension.as_deref(),
+        own_name: item.cloud_own_name.as_deref(),
+    };
     values.extend(cloud_values(item.cloud.as_ref(), facts, rule));
     values.extend(place_values(item.synced_place.as_ref()));
     values.extend(content_values(item.synced_content.as_ref()));
@@ -368,9 +393,11 @@ pub(super) fn insert_item(
     Ok(made)
 }
 
-/// The row of `item.local_item_id` is `item` from now on.
+/// The row of `item.local_item_id` is `item` from now on. Refused for a row with a place in the
+/// cloud and no own name there, or the other way round ([`check_own_name`]).
 pub(crate) fn write_item(conn: &Connection, item: &Item) -> Result<(), TreeError> {
     check_names(item.local.as_ref(), item.synced_place.as_ref())?;
+    check_own_name(item.cloud.as_ref(), item.cloud_own_name.as_deref())?;
     check_cloud_item_id(item.cloud_item.as_ref())?;
     let sets = written_columns().enumerate().map(|(n, column)| format!("{column} = ?{}", n + 1)).collect::<Vec<_>>().join(", ");
     let mut values = values_of(item, meta::name_rule(conn)?);
@@ -477,20 +504,22 @@ pub(super) fn set_binding(conn: &Connection, item: LocalItemId, cloud_item: &Clo
 fn cloud_columns() -> Vec<String> {
     let mut columns = vec!["cloud_parent_id".to_owned(), "cloud_name".to_owned(), "cloud_folded_name".to_owned()];
     columns.extend(CONTENT_COLUMNS.map(|column| format!("cloud_{column}")));
-    columns.extend(["cloud_item_tag", "cloud_mime", "duplicate_number", "cloud_web_link_extension"].map(str::to_owned));
+    columns.extend(["cloud_item_tag", "cloud_mime", "duplicate_number", "cloud_web_link_extension", "cloud_own_name"].map(str::to_owned));
     columns
 }
 
 /// What the cloud has of `item` is `cloud` from now on, as the folder shows it
-/// ([`shown_cloud_version`]), with what `facts` says beside it, this kind, this placement and
+/// ([`decide_shown_place`]), with what `facts` says beside it, its own name among it, this kind, this placement and
 /// the file system `file_system`, that inside the directory of the version, and nothing else of
 /// the row is written: the kind with the version,
 /// as the schema's checks hold them to one another. `seen_in_full_listing`: the
 /// id of the full listing that says so, when one does; the row keeps what it has otherwise. A
 /// name is kept as the cloud gave it and is not asked to be the name of a directory entry:
-/// whether the folder can show the item is its placement.
+/// whether the folder can show the item is its placement. Refused for a place and an own name
+/// of which one is there without the other ([`check_own_name`]).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn set_cloud_version(conn: &Connection, item: LocalItemId, kind: ItemKind, cloud: &ItemVersion, facts: CloudVersionFacts<'_>, placement: Placement, file_system: CloudFileSystemId, seen_in_full_listing: Option<u64>) -> Result<(), TreeError> {
+    check_own_name(Some(cloud), facts.own_name)?;
     let mut values = cloud_values(Some(cloud), facts, meta::name_rule(conn)?);
     let mut sets: Vec<String> = cloud_columns().iter().enumerate().map(|(n, column)| format!("{column} = ?{}", n + 1)).collect();
     values.push(file_system.as_i64().into());
@@ -507,17 +536,19 @@ pub(super) fn set_cloud_version(conn: &Connection, item: LocalItemId, kind: Item
     Ok(())
 }
 
-/// The cloud's version `cloud` of the item whose row was `before`, as the folder shows it, with
-/// its number: the cloud's name under the number the row has while the cloud's directory and
-/// name are the ones it was given for ([`keep_number`]), and as it is otherwise. The one rule
-/// of every writer of a cloud name. Pure.
-pub(super) fn shown_cloud_version(before: Option<&Item>, cloud: &ItemVersion, web_link_extension: Option<&str>) -> (ItemVersion, Option<u32>) {
-    let Some(place) = &cloud.place else { return (cloud.clone(), None) };
-    let place_before = before.and_then(|row| row.cloud.as_ref()).and_then(|cloud| cloud.place.as_ref());
-    let shown_before = place_before.filter(|before| before.parent_local_item_id == place.parent_local_item_id).map(|before| before.name.as_os_str());
-    let Some(number) = keep_number(shown_before, before.and_then(|row| row.duplicate_number), &place.name, web_link_extension) else { return (cloud.clone(), None) };
-    let shown = ItemPlace { parent_local_item_id: place.parent_local_item_id, name: show_with_number(&place.name, web_link_extension, number) };
-    (ItemVersion { place: Some(shown), content: cloud.content.clone() }, Some(number))
+/// Where the folder shows the item whose row was `before`, the cloud having it at `place` with
+/// the web link extension `web_link_extension`, and the number it is shown under: the number the
+/// row has, while the directory, the own name and the extension are those it was given for, and
+/// none otherwise, the end of a listing giving one where it is needed (`duplicate_numbers`).
+/// The name is [`make_shown_name`] of these. The one rule of every writer of a cloud name. Pure.
+pub(super) fn decide_shown_place(before: Option<&Item>, place: &PlaceByOwnName, web_link_extension: Option<&str>) -> (ItemPlace, Option<u32>) {
+    let is_same_place = |row: &&Item| {
+        let directory_before = row.cloud.as_ref().and_then(|cloud| cloud.place.as_ref()).map(|before| before.parent_local_item_id);
+        directory_before == Some(place.parent_local_item_id) && row.cloud_own_name.as_deref() == Some(place.own_name.as_str()) && row.cloud_web_link_extension.as_deref() == web_link_extension
+    };
+    let number = before.filter(is_same_place).and_then(|row| row.duplicate_number);
+    let name = make_shown_name(&place.own_name, web_link_extension, number);
+    (ItemPlace { parent_local_item_id: place.parent_local_item_id, name }, number)
 }
 
 /// The cloud does not have `item` from now on: no version, no item tag, no MIME type, and the
@@ -571,20 +602,21 @@ pub(super) fn list_unsent(conn: &Connection, after: Option<u64>, limit: usize) -
     Ok(items)
 }
 
-/// The web links the cloud has in `directory` under `name`, as it compares names, by local item
-/// id: by the name the cloud itself has each under ([`name_in_cloud`]), which is not the one
-/// the folder shows it under. None where names are not unique in the cloud: nothing holds a
-/// name there. One read of the index `items_web_links`.
-pub(crate) fn list_web_links_by_name_in_cloud(conn: &Connection, directory: LocalItemId, name: &FoldedName) -> Result<Vec<Item>, TreeError> {
+/// The items the cloud has in `directory` under the own name `name`, as the cloud compares names,
+/// that the folder shows under another name, by local item id: a web link, shown with its
+/// extension; an item whose name is longer than Linux takes, shown shortened; one shown under a
+/// number. None where names are not unique in the cloud: nothing holds a name there. One read of
+/// the index `items_not_under_own_name`; the own names are folded here.
+pub(crate) fn list_items_by_own_name(conn: &Connection, directory: LocalItemId, name: &FoldedName) -> Result<Vec<Item>, TreeError> {
     let rule = meta::name_rule(conn)?;
     if rule == NameRule::NotUnique {
         return Ok(Vec::new());
     }
-    let sql = format!("SELECT {ITEM_COLUMNS} FROM items INDEXED BY items_web_links WHERE cloud_parent_id = ?1 AND cloud_web_link_extension IS NOT NULL ORDER BY local_item_id");
+    let sql = format!("SELECT {ITEM_COLUMNS} FROM items INDEXED BY items_not_under_own_name WHERE cloud_parent_id = ?1 AND cloud_own_name IS NOT cloud_name ORDER BY local_item_id");
     let mut statement = conn.prepare_cached(&sql)?;
-    let mut web_links = statement.query_map([directory.as_i64()], item_from)?.collect::<Result<Vec<_>, _>>()?;
-    web_links.retain(|row| name_in_cloud(row).is_some_and(|held| FoldedName::of(&held, rule) == *name));
-    Ok(web_links)
+    let mut holders = statement.query_map([directory.as_i64()], item_from)?.collect::<Result<Vec<_>, _>>()?;
+    holders.retain(|row| row.cloud_own_name.as_deref().is_some_and(|held| FoldedName::of(OsStr::new(held), rule) == *name));
+    Ok(holders)
 }
 
 /// Whether a row has `item` as its local or its synced parent: the folder shows something in it,
@@ -903,3 +935,6 @@ pub(super) fn list_shown_items_that_cannot_be_shown(conn: &Connection, after: Op
     let items = statement.query_map(params![after.map_or(0, LocalItemId::as_i64), limit as i64], item_from)?.collect::<Result<Vec<_>, _>>()?;
     Ok(items)
 }
+
+#[cfg(test)]
+mod tests;

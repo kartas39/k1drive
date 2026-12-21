@@ -22,15 +22,15 @@ fn an_item_that_is_still_here_says_what_keeps_it() {
     use k1drive_dbus::rows::NotInFolder;
     let line = |path: &str, waits: &str| NotInFolder {
         path: path.to_owned(),
-        reason: "name-too-long".to_owned(),
+        reason: "personal-vault".to_owned(),
         waits: waits.to_owned(),
         here: if waits.is_empty() { String::new() } else { "/home/u/OneDrive/docs-fedora".to_owned() },
     };
-    let listed = crate::text::folder::skipped_text(&[line("/home/u/OneDrive/gone", ""), line("/home/u/OneDrive/long", "uploads:2")], false, CloudService::OneDrive);
+    let listed = crate::text::folder::skipped_text(&[line("/home/u/OneDrive/gone", ""), line("/home/u/OneDrive/vault", "uploads:2")], false, CloudService::OneDrive);
     assert_eq!(
         listed,
-        "/home/u/OneDrive/gone\n    The name is longer than Linux allows (255 bytes; a Cyrillic letter takes two).\n\
-         /home/u/OneDrive/long\n    The name is longer than Linux allows (255 bytes; a Cyrillic letter takes two).\n    \
+        "/home/u/OneDrive/gone\n    The Personal Vault is locked separately and is not synced.\n\
+         /home/u/OneDrive/vault\n    The Personal Vault is locked separately and is not synced.\n    \
          Still on this computer: 2 changes in it wait to be uploaded.\n    It is at /home/u/OneDrive/docs-fedora.\n"
     );
     let said = |waits: &str| super::still_here_text(waits).unwrap();

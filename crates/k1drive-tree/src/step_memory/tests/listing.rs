@@ -153,6 +153,26 @@ fn a_name_a_notebook_is_only_shown_under_is_not_kept_as_taken() {
     assert_eq!((taken_names(&mut store, docs), kept(&store, file).taken_name), (vec![], None));
 }
 
+/// A notebook shown under a number holds its own name in the cloud as any notebook: a name
+/// answered as taken by it is kept past the end of a listing, as the store finds the notebook by
+/// its own name, and forgotten at the end of the first listing after it was renamed. Its number
+/// changes nothing of it.
+#[test]
+fn a_name_taken_by_a_numbered_notebook_stays_taken_while_the_notebook_has_it() {
+    let (mut store, docs) = store_with_docs();
+    write_listing_of_changes(&mut store, &[listed_file("H", "D", "Notes.onenote.html", (1, "h-H"), "e-H"), listed_notebook("NB", "D", "Notes")]);
+    let notebook = show(&mut store, "NB");
+    let numbered = store.item_store().find_item(notebook).unwrap().expect("the notebook's row");
+    assert_eq!((numbered.cloud.and_then(|cloud| cloud.place).map(|place| place.name), numbered.duplicate_number), (Some("Notes (2).onenote.html".into()), Some(2)));
+    let file = make_file(&mut store, docs, "notes");
+    assert_eq!(remember_taken(&mut store, file, &TakenName { place: place(docs, "notes"), holder_name: "Notes".into() }), StillSaid);
+    write_listing_of_changes(&mut store, &[listed_file("O", "D", "other", (1, "h-O"), "e-O")]);
+    assert_eq!(taken_names(&mut store, docs), [file], "kept past the end of a listing");
+
+    write_listing_of_changes(&mut store, &[listed_notebook("NB", "D", "Minutes")]);
+    assert_eq!((taken_names(&mut store, docs), kept(&store, file).taken_name), (vec![], None));
+}
+
 fn left(item_id: &str) -> MismatchedItem {
     MismatchedItem::of_answer(reference(item_id), Some(&format!("c-h-{item_id}").into()), None)
 }

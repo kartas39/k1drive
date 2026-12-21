@@ -1,6 +1,6 @@
 # The scenarios of a folder from its start to its end: what OneDrive holds shown and read, what
-# OneDrive changes arriving, a directory that cannot be removed here, a name that cannot be used
-# here, and the folder forgotten.
+# OneDrive changes arriving, a name longer than Linux takes, a directory that cannot be removed
+# here, a name that cannot be used here, and the folder forgotten.
 # Sourced by guest.sh; each scenario has a folder of its own (scenario_folder.sh).
 
 start_from_nothing_shows_onedrives_files_and_reads_them() {
@@ -101,15 +101,46 @@ changes_made_in_onedrive_arrive_in_the_folder() {
     check "nothing of the removed file is left in the folder itself" "$($U ls -A "$F" | grep -c removed)" 0
 }
 
+# #434: a name longer than Linux takes is shown as its beginning, `…` and its end, in whole
+# letters; the file is read, changed and moved as any, OneDrive keeps its whole name all along,
+# and the directory it is in is removed with it. A new name longer than Linux takes is refused.
+long_name_is_shown_shortened_and_onedrive_keeps_it() {
+    begin_folder
+    local long shown
+    # 130 Cyrillic letters and more: 260 bytes and more.
+    long="$(printf 'Отчёт %.0s' $(seq 22))за прошлый год, часть первая.txt"
+    # The beginning in whole letters of 157 bytes, and the end in whole letters of 80.
+    shown=$(python3 -c 'import sys; n = sys.argv[1].encode(); print(n[:157].decode(errors="ignore") + "…" + n[-80:].decode(errors="ignore"))' "$long")
+    seed_folder D R docs
+    seed_file L D "$long" 'the first version'
+    register_folder
+    check "the folder shows the file shortened" "$(listing)" "docs docs/$shown"
+    check "its name is one Linux takes" "$([ "$(printf '%s' "$shown" | wc -c)" -le 240 ] && echo yes)" yes
+    check_folder_holds "docs/$shown" 'the first version'
+    check_state "docs/$shown" hydrated
+    user "printf 'changed here' > 'docs/$shown'"
+    check_sent
+    check "OneDrive has the change under the whole name" "$(onedrive compare "docs/$long" "$(expected 'changed here')")" equal
+    user "mkdir work && mv 'docs/$shown' 'work/$shown'"
+    check_within 20 "OneDrive moves the file and keeps its whole name" onedrive_has "work/$long"
+    check "it is the same item" "$(onedrive id "work/$long")" L
+    check "the folder shows it where it was put" "$(listing)" "docs work work/$shown"
+    check "a new name longer than Linux takes is refused" "$(errno_of "os.mkdir('$(printf 'x%.0s' $(seq 256))')")" ENAMETOOLONG
+    check "an rm -r of the directory that holds it goes through" "$(user "rm -r work 2>&1 && echo removed")" removed
+    check_within 20 "the directory leaves OneDrive" onedrive_lacks work
+    check_sent
+    check "the file is in OneDrive's recycle bin" "$(onedrive bin | tr ' ' '\n' | grep -x L)" L
+    check "OneDrive holds the rest as it was" "$(onedrive paths)" "docs"
+}
+
 # The owner's decision of 2026-10-11: a directory that holds in OneDrive something the folder
 # cannot show cannot be removed here; what it shows is removed as asked.
 directory_holding_what_the_folder_cannot_show_is_not_removed() {
     begin_folder
-    local long
-    long=$(printf 'x%.0s' $(seq 300)).txt
+    local reserved=.k1drive-held.txt
     seed_folder D R docs
     seed_file A D a.txt 'shown'
-    seed_file L D "$long" 'its name is too long for the folder'
+    seed_file L D "$reserved" 'its name is one the daemon keeps for itself'
     register_folder
     check "the folder shows what it can" "$(listing)" "docs docs/a.txt"
     user "rm docs/a.txt"
@@ -117,7 +148,7 @@ directory_holding_what_the_folder_cannot_show_is_not_removed() {
     check_within 30 "the removal of the shown file is sent" onedrive_lacks docs/a.txt
     check_sent
     check "the folder still shows the directory" "$(listing)" "docs"
-    check "OneDrive still holds the directory and what could not be shown" "$(onedrive id docs) $(onedrive id "docs/$long")" "D L"
+    check "OneDrive still holds the directory and what could not be shown" "$(onedrive id docs) $(onedrive id "docs/$reserved")" "D L"
     check "one removal was sent" "$(onedrive count DELETE items)" 1
 }
 
@@ -216,6 +247,7 @@ mounted_folder() {
         file_that_is_not_on_disk_is_read_in_ranges_and_then_downloaded_whole \
         empty_file_that_is_not_on_disk_is_downloaded_by_its_open \
         changes_made_in_onedrive_arrive_in_the_folder \
+        long_name_is_shown_shortened_and_onedrive_keeps_it \
         directory_holding_what_the_folder_cannot_show_is_not_removed \
         name_held_by_what_the_folder_cannot_show_is_refused \
         onenote_notebook_is_a_read_only_file_that_opens_it \

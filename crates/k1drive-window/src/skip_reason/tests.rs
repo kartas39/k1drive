@@ -12,11 +12,11 @@ fn an_item_not_here_says_only_why() {
 fn an_item_still_here_says_where_it_is() {
     let item = NotInFolder {
         path: "/d/x".into(),
-        reason: "name-too-long".into(),
+        reason: "reserved-name".into(),
         waits: "uploads:2".into(),
         here: "/home/u/OneDrive/x".into(),
     };
     let why = why(&item);
-    assert!(why.starts_with(text("name-too-long")));
+    assert!(why.starts_with(text("reserved-name")));
     assert!(why.ends_with(" It is at /home/u/OneDrive/x."));
 }

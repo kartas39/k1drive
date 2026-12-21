@@ -122,10 +122,9 @@ mod space_breakdown;
 
 pub(crate) use cloud_file_systems::{find_own_drive, set_own_drive};
 pub(crate) use cloud_file_systems::find_inside;
-pub(crate) use item_row::{find_item, list_web_links_by_name_in_cloud};
+pub(crate) use item_row::{find_item, list_items_by_own_name};
 pub(crate) use item_row::find_bound_item as find_item_bound_to;
 pub(crate) use cloud_versions::{confirm_cloud_version_of_item, find_change_cursor};
-pub use cloud_versions::name_in_store_of;
 pub use counts_below::{CountsBelow, CountsBelowWatcher};
 pub(crate) use directory_usages::DirectoryUsages;
 pub use space_breakdown::{SpaceBreakdown, SpaceEntry, SpaceEntryKind, SpaceQuestion, SpaceUsage};
@@ -193,8 +192,8 @@ impl ItemStore<'_> {
         find_path(&self.store.conn, item)
     }
 
-    /// Whether `item` is left here, and so never sent: it has no binding, and its own name is
-    /// ignored or that of a directory above it that has no binding. An item the cloud has is
+    /// Whether `item` is left here, and so never sent: it has no binding, and the name of the
+    /// item itself is ignored, or that of a directory above it that has no binding. An item the cloud has is
     /// never left here, also below an ignored directory that the cloud does not have. Read
     /// from the item's own row: what the directories above say of it is kept there by every
     /// write of a place, of what the rules say of a name, and of a binding. Refused for an

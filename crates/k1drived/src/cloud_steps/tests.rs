@@ -13,7 +13,7 @@ use super::content_upload::Limits;
 use super::session_cancellations::SessionCancellations;
 use super::*;
 use crate::fake_onedrive::{qx, FakeGraph};
-use crate::mount::item_fixture::{ItemFixture, DRIVE_ID};
+use crate::mount::item_fixture::{cloud_id_of, ItemFixture, DRIVE_ID};
 use crate::sync_plan_task::step_choice::describe_running_step;
 
 /// A folder with no mount, a fake OneDrive that has what the rows say the cloud has, and
@@ -436,7 +436,7 @@ async fn a_record_whose_request_never_left_goes_and_the_step_is_sent_again() {
             CloudStep::MakeDirectory { parent, name, .. } => RecordedRequest::MakeDirectory { requested_id: None, parent: parent.clone(), name: name.clone() },
             CloudStep::SendNewFile { parent, name, .. } => RecordedRequest::SendNewFile { requested_id: None, parent: parent.clone(), name: name.clone(), sent_hash: qx(b"").into() },
             CloudStep::SendContent { .. } => RecordedRequest::SendContent { sent_hash: qx(b"").into() },
-            CloudStep::SendMove { parent, name, .. } => RecordedRequest::SendMove { parent: parent.clone(), name: name.clone() },
+            CloudStep::SendMove { parent, name, .. } => RecordedRequest::SendMove { parent: parent.clone(), name: name.clone(), own_name_after: name.to_string_lossy().into_owned() },
             CloudStep::SendFileRemoval { .. } => RecordedRequest::SendFileRemoval,
             CloudStep::SendDirectoryRemoval { .. } => RecordedRequest::SendDirectoryRemoval,
             CloudStep::SendShortcutRemoval { .. } => RecordedRequest::SendShortcutRemoval,
@@ -473,7 +473,7 @@ async fn a_request_is_on_record_before_it_leaves_and_the_record_goes_with_its_co
     let records = folder.records();
     assert_eq!(records.len(), 1);
     assert_eq!((records[0].item, records[0].cloud_item.clone()), (item, Some(ItemFixture::cloud_reference_of("a.txt"))));
-    assert_eq!(records[0].request, RecordedRequest::SendMove { parent: StepsFolder::root(), name: "b.txt".into() });
+    assert_eq!(records[0].request, RecordedRequest::SendMove { parent: StepsFolder::root(), name: "b.txt".into(), own_name_after: "b.txt".to_owned() });
     running.abort();
 }
 
@@ -597,6 +597,103 @@ async fn a_numbered_notebooks_move_into_a_directory_that_holds_its_name_answers_
     let folder = StepsFolder::start(fixture).await;
     assert_eq!(folder.run(step).await, StepOutcome::Refused(StepRefusal::NameTaken { place, holder_name: "Notes".into() }));
     assert_eq!(folder.count("PATCH", "items/D!Notes"), 1, "moved with no name");
+}
+
+/// A name of 305 bytes, which the folder shows shortened; and another that is shortened to the
+/// same name, as it differs in the middle alone. Of Latin letters: the fixture makes an item's id
+/// and its tag, which a header carries, of its path.
+fn long_names() -> [String; 2] {
+    ['a', 'b'].map(|middle| format!("{}{middle}{}.pdf", "x".repeat(160), "z".repeat(140)))
+}
+
+fn shown_as(own_name: &str, number: Option<u32>) -> String {
+    k1drive_tree::make_shown_name(own_name, None, number).into_string().expect("a shown name is text")
+}
+
+fn local_place(row: &Item) -> k1drive_tree::ItemPlace {
+    row.local.as_ref().and_then(|local| local.place.clone()).expect("a local place")
+}
+
+/// A file the folder shows shortened is moved into another directory under the name it is shown
+/// under, and its content changed: the move sends the directory alone, and the content goes into
+/// the same item. OneDrive has the whole name all along. A rename here sends the name typed.
+#[tokio::test]
+async fn a_shortened_file_moved_and_changed_keeps_its_whole_name_and_a_rename_sends_the_name_typed() {
+    let [long, _] = long_names();
+    let fixture = ItemFixture::new();
+    fixture.show_cloud_directory("docs");
+    let shown = fixture.show_cloud_file(&long, b"old");
+    fixture.land_copy(shown.local_item_id, b"old");
+    fixture.change_file_here(shown.local_item_id, b"");
+    let moved = fixture.move_here(shown.local_item_id, &format!("docs/{}", shown_as(&long, None)));
+    let folder = StepsFolder::start(fixture).await;
+    let item = moved.local_item_id;
+    let docs = ItemFixture::cloud_reference_of("docs");
+
+    let outcome = folder.run(CloudStep::SendMove { item: folder.fixture.versions_of(item), parent: docs.clone(), name: shown_as(&long, None).into() }).await;
+    assert!(matches!(outcome, StepOutcome::Written { .. }), "{outcome:?}");
+    let outcome = folder.run(CloudStep::SendContent { item: folder.fixture.versions_of(item) }).await;
+    assert!(matches!(outcome, StepOutcome::Written { .. }), "{outcome:?}");
+    let id = cloud_id_of(&long);
+    assert_eq!(folder.graph.with(|cloud| (cloud.path_of(&id), cloud.items[&id].content.clone())), (Some(format!("docs/{long}")), vec![]));
+    let row = folder.fixture.find_item(item).unwrap();
+    assert_eq!((row.cloud_own_name.as_deref(), row.synced_place.as_ref()), (Some(long.as_str()), Some(&local_place(&row))));
+
+    folder.fixture.move_here(item, "docs/short.pdf");
+    let outcome = folder.run(CloudStep::SendMove { item: folder.fixture.versions_of(item), parent: docs, name: "short.pdf".into() }).await;
+    assert!(matches!(outcome, StepOutcome::Written { .. }), "{outcome:?}");
+    assert_eq!(folder.graph.with(|cloud| cloud.path_of(&id)), Some("docs/short.pdf".to_owned()));
+    assert_eq!(folder.fixture.find_item(item).and_then(|row| row.cloud_own_name).as_deref(), Some("short.pdf"));
+}
+
+/// A file moved here, and then saved over by a program before its move is sent: the file that
+/// took the binding over has the whole name with it. The step planned before sends nothing, as
+/// the rows changed; the one planned of the file that took it over moves the item, which keeps
+/// that row's whole name.
+#[tokio::test]
+async fn a_move_of_an_item_whose_binding_went_to_a_file_saved_over_it_keeps_that_rows_own_name() {
+    let [long, _] = long_names();
+    let fixture = ItemFixture::new();
+    fixture.show_cloud_directory("docs");
+    let shown = fixture.show_cloud_file(&long, b"old");
+    let moved = fixture.move_here(shown.local_item_id, &format!("docs/{}", shown_as(&long, None)));
+    let docs = ItemFixture::cloud_reference_of("docs");
+    let planned_before = CloudStep::SendMove { item: fixture.versions_of(moved.local_item_id), parent: docs.clone(), name: shown_as(&long, None).into() };
+    let saved = fixture.make_own_file("docs/saved.tmp", b"new").local_item_id;
+    let replaced = moved.local_item_id;
+    fixture.write_rows(move |store| store.item_store().apply(&k1drive_tree::LocalVersionChange::SavedOver { replacing: saved, replaced }));
+    let taker = fixture.find_item(saved).expect("the row that took the binding over");
+    assert_eq!((taker.cloud_own_name.as_deref(), local_place(&taker).name.to_str()), (Some(long.as_str()), Some(shown_as(&long, None).as_str())), "taken over with the binding");
+    let folder = StepsFolder::start(fixture).await;
+    let id = cloud_id_of(&long);
+
+    assert_eq!(folder.run(planned_before).await, StepOutcome::RowsChanged(RowsChangedFollowUp::CycleWanted));
+    assert_eq!((folder.graph.with(|cloud| cloud.path_of(&id)), folder.count("PATCH", "items")), (Some(long.clone()), 0), "nothing is sent");
+
+    let outcome = folder.run(CloudStep::SendMove { item: folder.fixture.versions_of(saved), parent: docs, name: shown_as(&long, None).into() }).await;
+    assert!(matches!(outcome, StepOutcome::Written { .. }), "{outcome:?}");
+    assert_eq!(folder.graph.with(|cloud| cloud.path_of(&id)), Some(format!("docs/{long}")));
+    assert_eq!(folder.records(), []);
+}
+
+/// A file shown shortened under a number, moved here into a directory where OneDrive has its very
+/// long name, which the folder shows there shortened with no number: OneDrive refuses the move, and
+/// the step answers that the name is taken, by the holder of that long name, so the plan makes a
+/// conflict copy of it once, and does not send the move again and again.
+#[tokio::test]
+async fn a_numbered_shortened_files_move_where_onedrive_has_its_long_name_answers_the_holder() {
+    let [first, second] = long_names();
+    let fixture = ItemFixture::new();
+    fixture.show_cloud_file(&first, b"first");
+    let numbered = fixture.show_cloud_file(&second, b"second");
+    assert_eq!(numbered.duplicate_number, Some(2));
+    fixture.show_cloud_directory("other");
+    fixture.show_cloud_file(&format!("other/{second}"), b"there");
+    let moved = fixture.move_here(numbered.local_item_id, &format!("other/{}", shown_as(&second, Some(2))));
+    let step = CloudStep::SendMove { item: fixture.versions_of(moved.local_item_id), parent: ItemFixture::cloud_reference_of("other"), name: shown_as(&second, Some(2)).into() };
+    let folder = StepsFolder::start(fixture).await;
+    assert_eq!(folder.run(step).await, StepOutcome::Refused(StepRefusal::NameTaken { place: local_place(&moved), holder_name: second.clone().into() }));
+    assert_eq!(folder.records(), []);
 }
 
 /// A 412 of a move whose earlier request went through: the item is there already under
@@ -825,7 +922,7 @@ async fn a_directorys_removal_is_not_sent_while_a_record_names_an_item_below_it_
     // A record of another item whose request sends into the directory: its answer was lost.
     let (folder, step) = stage(StagedStep::SendDirectoryRemoval).await;
     let other = folder.fixture.make_own_file("other.txt", b"x").local_item_id;
-    let record = RequestRecord { item: other, cloud_item: None, request: RecordedRequest::SendMove { parent: ItemFixture::cloud_reference_of("docs"), name: "x".into() }, sent_at: 1 };
+    let record = RequestRecord { item: other, cloud_item: None, request: RecordedRequest::SendMove { parent: ItemFixture::cloud_reference_of("docs"), name: "x".into(), own_name_after: "x".to_owned() }, sent_at: 1 };
     folder.fixture.write_rows(move |store| store.step_memory().remember_request_record(&record));
     assert_eq!(folder.run(step.clone()).await, StepOutcome::RowsChanged(RowsChangedFollowUp::Nothing));
     assert_eq!((folder.count("DELETE", "items"), folder.records().len(), folder.cloud_paths()), (0, 1, vec!["docs".to_owned(), "docs/c.txt".to_owned()]));

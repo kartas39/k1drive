@@ -25,6 +25,7 @@
 // test: a_directory_renamed_takes_what_is_in_it_with_one_row_written
 // test: a_file_saved_over_another_takes_its_binding_and_the_other_row_goes
 // test: a_file_not_on_disk_is_renamed_with_no_disk_change
+// test: a_rename_to_a_name_longer_than_linux_takes_is_refused_also_for_a_file_not_on_disk
 // test: a_directory_is_not_renamed_into_what_is_below_it
 // test: a_directory_over_a_directory_that_is_not_empty_is_refused
 // test: an_item_of_cloud_moved_into_a_directory_that_is_left_here_is_taken
@@ -264,6 +265,7 @@ impl ItemWriteOperations {
     /// Called by the kernel's rename, on the write-operation thread.
     pub(in crate::mount) fn rename(&self, directory: LocalItemId, name: &OsStr, new_directory: LocalItemId, new_name: &OsStr, mode: RenameMode) -> Result<(), Errno> {
         self.access_mode_switch.check_read_write()?;
+        super::check_name_length(new_name)?;
         self.check_rename_across(directory, name, new_directory)?;
         let case = self.read_rename_case(directory, name, new_directory, new_name, mode)?;
         let decision = decide_rename(&case);

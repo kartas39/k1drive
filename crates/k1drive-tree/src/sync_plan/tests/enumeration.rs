@@ -1,7 +1,7 @@
 //! The enumeration of related items: every kind of row the plan answers for by itself
 //! ([`Shape`]), of a file and of a directory, against every kind for another item that has
 //! to do with it ([`Relation`]) — the same directory and the same name as the cloud compares
-//! names, one in the other, one at the place the other leaves, the two exchanged, a
+//! names, one shown name of two own names, one in the other, one at the place the other leaves, the two exchanged, a
 //! directory in a directory with a third item in it or moved out of it, and three in a
 //! circle. What only the caller of a plan knows is no kind of row: it is said of an item
 //! of any shape ([`ItemFact`]) or of the folder ([`FolderFact`]), one at a time for every
@@ -116,7 +116,7 @@ impl Shape {
         item.synced_content = synced_content.clone();
         item.local = local;
         item.cloud = cloud;
-        item
+        crate::item_store::tests::named_as_shown(item)
     }
 
     /// What the plan is told of the item `item` of this shape beside its row.
@@ -348,6 +348,9 @@ enum Relation {
     SameName,
     /// At two names of one directory that are one name to the cloud.
     SameNameByCase,
+    /// Both at one shown name of one directory, which the cloud has them under two own
+    /// names: two long names shortened to one.
+    SameShownName,
     /// The second is in the first, a directory.
     Inside,
     /// The second was in the first, a directory, and is moved out of it.
@@ -367,9 +370,10 @@ enum Relation {
     InsideTogether,
 }
 
-const EVERY_RELATION: [Relation; 10] = [
+const EVERY_RELATION: [Relation; 11] = [
     Relation::SameName,
     Relation::SameNameByCase,
+    Relation::SameShownName,
     Relation::Inside,
     Relation::MovedOut,
     Relation::AtPlaceLeft,
@@ -387,6 +391,7 @@ impl Relation {
         match self {
             Relation::SameName => vec![(place(ROOT, "a-was"), place(ROOT, "x")), (place(ROOT, "b-was"), place(ROOT, "x"))],
             Relation::SameNameByCase => vec![(place(ROOT, "a-was"), place(ROOT, "x")), (place(ROOT, "b-was"), place(ROOT, "X"))],
+            Relation::SameShownName => vec![(place(ROOT, "a-was"), place(ROOT, &shortened_name())), (place(ROOT, "b-was"), place(ROOT, &shortened_name()))],
             Relation::Inside => vec![(place(ROOT, "d-was"), place(ROOT, "d")), (place(ROOT, "b-was"), place(id(2), "x"))],
             Relation::MovedOut => vec![(place(ROOT, "d-was"), place(ROOT, "d")), (place(id(2), "x"), place(ROOT, "b-now"))],
             Relation::AtPlaceLeft => vec![(place(ROOT, "x"), place(ROOT, "a-now")), (place(ROOT, "b-was"), place(ROOT, "x"))],
@@ -402,7 +407,16 @@ impl Relation {
     /// item is in the other, was moved out of it, or has its name. Each fact of an item is
     /// then enumerated with each fact of the folder.
     fn is_crossed_with_every_fact(self) -> bool {
-        matches!(self, Relation::SameName | Relation::Inside | Relation::MovedOut | Relation::InsideNested | Relation::MovedOutOfNested)
+        matches!(self, Relation::SameName | Relation::SameShownName | Relation::Inside | Relation::MovedOut | Relation::InsideNested | Relation::MovedOutOfNested)
+    }
+
+    /// The own names the cloud has the items under, from item 2 on, where it has them at the
+    /// place of the relation: none but where they are not the shown ones.
+    fn own_names(self) -> Vec<String> {
+        match self {
+            Relation::SameShownName => long_names().to_vec(),
+            _ => Vec::new(),
+        }
     }
 
     /// The sets of members this relation is enumerated for. Two items: every member with
@@ -445,11 +459,22 @@ impl Relation {
     }
 }
 
+/// Two long names that differ in the middle alone, and so are shortened to one name.
+fn long_names() -> [String; 2] {
+    ['a', 'b'].map(|middle| format!("{}{middle}{}.pdf", "x".repeat(160), "z".repeat(140)))
+}
+
+/// The name both [`long_names`] are shown under.
+fn shortened_name() -> String {
+    crate::make_shown_name(&long_names()[0], None, None).into_string().expect("a shown name is text")
+}
+
 /// Whether `items` are rows the rules of the rows allow (`docs/design/sync.md` §2.3): on each side an
 /// item's directory exists there and is a directory, and no item is above itself; the
-/// folder shows one item per name in a directory; the cloud has one item per name in a
-/// directory, the names compared as they were given: of two names that fold to one and are
-/// not the same bytes the cloud is the judge, and a listing that has ended may name both.
+/// folder shows one item per name in a directory; the cloud has one item per name and own
+/// name in a directory, the names compared as they were given: of two names that fold to one
+/// and are not the same bytes the cloud is the judge, and a listing that has ended may name
+/// both; two own names shown under one name are two items until a listing numbers one.
 fn keep_the_rules_of_the_rows(items: &[Item]) -> bool {
     let by_id: BTreeMap<LocalItemId, &Item> = items.iter().map(|item| (item.local_item_id, item)).collect();
     let sides: [fn(&Item) -> Option<&ItemVersion>; 2] = [|item| item.local.as_ref(), |item| item.cloud.as_ref()];
@@ -468,7 +493,8 @@ fn keep_the_rules_of_the_rows(items: &[Item]) -> bool {
         }
     }
     let local_places: Vec<(LocalItemId, &std::ffi::OsStr)> = items.iter().filter_map(|item| item.local.as_ref()?.place.as_ref()).map(|place| (place.parent_local_item_id, place.name.as_os_str())).collect();
-    let cloud_places: Vec<(LocalItemId, &std::ffi::OsStr)> = items.iter().filter_map(|item| item.cloud.as_ref()?.place.as_ref()).map(|place| (place.parent_local_item_id, place.name.as_os_str())).collect();
+    let cloud_places: Vec<(LocalItemId, &std::ffi::OsStr, Option<&str>)> =
+        items.iter().filter_map(|item| Some((item.cloud.as_ref()?.place.as_ref()?, item.cloud_own_name.as_deref()))).map(|(place, own_name)| (place.parent_local_item_id, place.name.as_os_str(), own_name)).collect();
     local_places.iter().collect::<BTreeSet<_>>().len() == local_places.len() && cloud_places.iter().collect::<BTreeSet<_>>().len() == cloud_places.len()
 }
 
@@ -476,7 +502,18 @@ fn keep_the_rules_of_the_rows(items: &[Item]) -> bool {
 /// nothing said by the caller; `None` when the rules of the rows do not allow them
 /// together. An item made in a directory that is left here is left here with it.
 fn enumerated_input(members: &[Member], places: &[(ItemPlace, ItemPlace)]) -> Option<SyncPlanInput> {
-    let rows: Vec<Item> = members.iter().zip(places).enumerate().map(|(index, (member, (from, at)))| member.shape.row(index as i64 + 2, member.kind, from, at)).collect();
+    enumerated_input_of_own_names(members, places, &[])
+}
+
+/// [`enumerated_input`], the cloud having each item that it has at the place the item is at
+/// under the own name `own_names` gives it, where it gives one.
+fn enumerated_input_of_own_names(members: &[Member], places: &[(ItemPlace, ItemPlace)], own_names: &[String]) -> Option<SyncPlanInput> {
+    let mut rows: Vec<Item> = members.iter().zip(places).enumerate().map(|(index, (member, (from, at)))| member.shape.row(index as i64 + 2, member.kind, from, at)).collect();
+    for ((row, (_, at)), own_name) in rows.iter_mut().zip(places).zip(own_names) {
+        if row.cloud.as_ref().and_then(|cloud| cloud.place.as_ref()) == Some(at) {
+            row.cloud_own_name = Some(own_name.clone());
+        }
+    }
     let mut given = input(rows);
     if !keep_the_rules_of_the_rows(&given.items) {
         return None;
@@ -829,6 +866,14 @@ fn find_step_the_callers_facts_refuse(given: &SyncPlanInput, plan: &SyncPlan) ->
 ///   ends at no step and at no wait for a time, for the user or for a step that is running:
 ///   it ends at an item that was not given, at one that has no answer, at one a rule leaves
 ///   out, or at an item that was passed already.
+/// Whether the cloud has another of the given items under the shown name it has `item` under,
+/// and under another own name: the end of the next listing numbers one of the two.
+fn is_numbered_by_the_next_listing(given: &SyncPlanInput, item: LocalItemId) -> bool {
+    let held = |row: &Item| Some((row.cloud.as_ref()?.place.as_ref()?.clone(), FoldedName::of(std::ffi::OsStr::new(row.cloud_own_name.as_deref()?), given.name_rule)));
+    let Some((place, own_name)) = given.items.iter().find(|row| row.local_item_id == item).and_then(held) else { return false };
+    given.items.iter().filter(|row| row.local_item_id != item).filter_map(held).any(|(other_place, other_own_name)| other_place == place && other_own_name != own_name)
+}
+
 fn find_what_cannot_proceed(given: &SyncPlanInput, plan: &SyncPlan) -> Option<String> {
     if !plan.faults.is_empty() {
         return Some(format!("fault {:?}", plan.faults));
@@ -852,6 +897,8 @@ fn find_what_cannot_proceed(given: &SyncPlanInput, plan: &SyncPlan) -> Option<St
             let another = match reason {
                 WaitReason::Time { .. } | WaitReason::User(_) | WaitReason::RunningStep | WaitReason::StartUpCheck => break,
                 WaitReason::Listing if !given.listings_under_way.is_empty() => break,
+                // The end of the next listing numbers one of two own names shown under one name.
+                WaitReason::Listing if is_numbered_by_the_next_listing(given, wait.item) => break,
                 WaitReason::Listing => return Some(format!("item {} waits for a listing, and none is under way", wait.item)),
                 WaitReason::AnotherItem(another) => *another,
                 #[allow(unreachable_patterns)]
@@ -890,7 +937,7 @@ pub(crate) fn visit_every_enumerated_input(mut visit: impl FnMut(&str, &SyncPlan
     };
     for relation in EVERY_RELATION {
         for members in relation.member_sets() {
-            if let Some(given) = enumerated_input(&members, &relation.places()) {
+            if let Some(given) = enumerated_input_of_own_names(&members, &relation.places(), &relation.own_names()) {
                 let of_members: Vec<String> = members.iter().map(|member| format!("{:?} {:?}", member.shape, member.kind)).collect();
                 visit_with_facts(format!("{relation:?}: {}", of_members.join(" / ")), given, members.len(), relation.is_crossed_with_every_fact());
             }
@@ -961,6 +1008,9 @@ fn the_enumeration_holds_every_relation_and_no_rows_against_the_rules() {
     let new_in_cloud = Member { shape: Shape::NewInCloud, kind: ItemKind::File };
     assert!(enumerated_input(&[new_in_cloud, new_in_cloud], &Relation::SameName.places()).is_none());
     assert!(enumerated_input(&[new_in_cloud, new_in_cloud], &Relation::SameNameByCase.places()).is_some());
+    // Two own names shown under one name are two items; one own name twice is no rows.
+    assert!(enumerated_input_of_own_names(&[new_in_cloud, new_in_cloud], &Relation::SameShownName.places(), &Relation::SameShownName.own_names()).is_some());
+    assert!(enumerated_input(&[new_in_cloud, new_in_cloud], &Relation::SameShownName.places()).is_none());
     // A directory moved here into one that was moved here into it is above itself.
     let moved_here = Member { shape: Shape::MovedHere, kind: ItemKind::Directory };
     let moved_in_cloud = Member { shape: Shape::MovedInCloud, kind: ItemKind::Directory };

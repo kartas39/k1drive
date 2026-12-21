@@ -46,8 +46,12 @@ pub enum RecordedRequest {
     SendNewFile { parent: CloudItemReference, name: OsString, sent_hash: ContentHash, requested_id: Option<CloudItemId> },
     /// The content of `sent_hash` sent into the item by one request: an empty content.
     SendContent { sent_hash: ContentHash },
-    /// The item sent into `parent` under `name`.
-    SendMove { parent: CloudItemReference, name: OsString },
+    /// The item sent into `parent` under `name`, the name the folder shows it under, which the
+    /// cloud is to have it under as `own_name_after`: the name sent, or the one the item has when
+    /// the request sends none. A lost answer is checked by the own name on record and not by the
+    /// row: after a restart a listing may have written the row first, and would hide a rename
+    /// made in the cloud in between.
+    SendMove { parent: CloudItemReference, name: OsString, own_name_after: String },
     /// The removal of a file.
     SendFileRemoval,
     /// The removal of a directory with all the cloud has in it.
@@ -99,10 +103,11 @@ pub(super) fn schema() -> String {
              local_item_id INTEGER PRIMARY KEY, kind TEXT NOT NULL,
              cloud_drive_id TEXT, cloud_item_id TEXT,
              parent_drive_id TEXT, parent_item_id TEXT, name, sent_hash TEXT,
-             sent_at INTEGER NOT NULL{columns_of_35},
+             sent_at INTEGER NOT NULL{columns_of_35}{columns_of_37},
              CHECK ((cloud_drive_id IS NULL) = (cloud_item_id IS NULL)),
              CHECK ((parent_drive_id IS NULL) = (parent_item_id IS NULL)));",
         columns_of_35 = crate::schema::added_columns(&crate::schema::COLUMNS_OF_35, "request_records"),
+        columns_of_37 = crate::schema::added_columns(&crate::schema::COLUMNS_OF_37, "request_records"),
     )
 }
 
@@ -117,16 +122,20 @@ pub(super) fn remember_record(conn: &Connection, record: &RequestRecord) -> Resu
     if find_item(conn, record.item)?.is_none() {
         return Err(refuse_for(RowRefusalReason::ItemGone, format!("item {} has no row: no request of it is on record", record.item)));
     }
+    let own_name_after = match &record.request {
+        RecordedRequest::SendMove { own_name_after, .. } => Some(own_name_after.as_str()),
+        _ => None,
+    };
     let (parent, name, sent_hash, requested_id) = match &record.request {
         RecordedRequest::MakeDirectory { parent, name, requested_id } => (Some(parent), Some(name), None, requested_id.as_ref()),
-        RecordedRequest::SendMove { parent, name } => (Some(parent), Some(name), None, None),
+        RecordedRequest::SendMove { parent, name, .. } => (Some(parent), Some(name), None, None),
         RecordedRequest::SendNewFile { parent, name, sent_hash, requested_id } => (Some(parent), Some(name), Some(sent_hash.as_str()), requested_id.as_ref()),
         RecordedRequest::SendContent { sent_hash } => (None, None, Some(sent_hash.as_str()), None),
         RecordedRequest::SendFileRemoval | RecordedRequest::SendDirectoryRemoval | RecordedRequest::SendShortcutRemoval => (None, None, None, None),
     };
     conn.prepare_cached(
-        "INSERT OR REPLACE INTO request_records (local_item_id, kind, cloud_drive_id, cloud_item_id, parent_drive_id, parent_item_id, name, sent_hash, sent_at, requested_item_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT OR REPLACE INTO request_records (local_item_id, kind, cloud_drive_id, cloud_item_id, parent_drive_id, parent_item_id, name, sent_hash, sent_at, requested_item_id, own_name_after)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
     )?
     .execute(params![
         record.item.as_i64(),
@@ -139,6 +148,7 @@ pub(super) fn remember_record(conn: &Connection, record: &RequestRecord) -> Resu
         sent_hash,
         record.sent_at,
         requested_id.map(CloudItemId::as_str),
+        own_name_after,
     ])?;
     Ok(())
 }
@@ -173,11 +183,15 @@ fn record_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<RequestRecord
     let name = (name_column != rusqlite::types::ValueRef::Null).then(|| path_from(name_column).into_os_string());
     let sent_hash = row.get::<_, Option<String>>(7)?.map(ContentHash::new);
     let requested_id = row.get::<_, Option<String>>(9)?.map(CloudItemId::new);
+    let own_name_after = row.get::<_, Option<String>>(10)?;
     let request = match (kind.as_str(), parent, name, sent_hash) {
         ("make-directory", Some(parent), Some(name), _) => RecordedRequest::MakeDirectory { parent, name, requested_id },
         ("send-new-file", Some(parent), Some(name), Some(sent_hash)) => RecordedRequest::SendNewFile { parent, name, sent_hash, requested_id },
         ("send-content", _, _, Some(sent_hash)) => RecordedRequest::SendContent { sent_hash },
-        ("send-move", Some(parent), Some(name), _) => RecordedRequest::SendMove { parent, name },
+        ("send-move", Some(parent), Some(name), _) => match own_name_after {
+            Some(own_name_after) => RecordedRequest::SendMove { parent, name, own_name_after },
+            None => return Ok(None),
+        },
         ("send-file-removal", ..) => RecordedRequest::SendFileRemoval,
         ("send-directory-removal", ..) => RecordedRequest::SendDirectoryRemoval,
         ("send-shortcut-removal", ..) => RecordedRequest::SendShortcutRemoval,
@@ -189,7 +203,7 @@ fn record_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<RequestRecord
 /// Up to `limit` records that stand, the one written first first.
 pub(crate) fn list_records(conn: &Connection, limit: usize) -> Result<Vec<RequestRecord>, TreeError> {
     let mut statement = conn.prepare_cached(
-        "SELECT local_item_id, kind, cloud_drive_id, cloud_item_id, parent_drive_id, parent_item_id, name, sent_hash, sent_at, requested_item_id
+        "SELECT local_item_id, kind, cloud_drive_id, cloud_item_id, parent_drive_id, parent_item_id, name, sent_hash, sent_at, requested_item_id, own_name_after
            FROM request_records ORDER BY sent_at, local_item_id LIMIT ?1",
     )?;
     let records = statement.query_map([i64::try_from(limit).unwrap_or(i64::MAX)], record_from)?;
