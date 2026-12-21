@@ -297,9 +297,6 @@ fn an_item_the_client_did_not_know_gets_a_row_with_what_the_listing_says() {
     assert_eq!(listed(&mut store, "L").placement, Placement::Skipped(SkipReason::NameTooLong));
 }
 
-/// A file the cloud gives no hash for has a content told by its content tag alone, and a time
-/// the cloud gave is whole seconds: written to the synced content from the same value, the
-/// two are equal.
 /// A name the folder keeps for itself, as the daemon's placement says it, is written as placed
 /// where it is a temporary name a request of this folder gave the item: kept for the item
 /// itself, or for a new item with no binding yet, whose request made what is listed (`N`).
@@ -328,6 +325,9 @@ fn a_reserved_name_is_placed_where_it_is_a_temporary_name_this_folder_gave() {
     assert_eq!(placements, [Placement::Placed, Placement::Placed, reserved, reserved, reserved]);
 }
 
+/// A file the cloud gives no hash for has a content told by its content tag alone, and a time
+/// the cloud gave is whole seconds: written to the synced content from the same value, the
+/// two are equal.
 #[test]
 fn a_file_with_no_hash_has_a_content_told_by_its_content_tag() {
     let mut store = listed_store();

@@ -445,11 +445,11 @@ impl Relation {
     }
 }
 
-/// Whether `items` are rows the rules of the rows allow: on each side an
-/// item's directory exists there and is a directory, and no item is above itself; the
-/// folder shows one item per name in a directory; the cloud has one item per name in a
-/// directory, the names compared as they were given: of two names that fold to one and are
-/// not the same bytes the cloud is the judge, and a listing that has ended may name both.
+/// Whether `items` are rows the rules of the rows allow: on each side an item's directory exists
+/// there and is a directory, and no item is above itself; the folder shows one item per name in a
+/// directory; the cloud has one item per name in a directory, the names compared as they were
+/// given: of two names that fold to one and are not the same bytes the cloud is the judge, and a
+/// listing that has ended may name both.
 fn keep_the_rules_of_the_rows(items: &[Item]) -> bool {
     let by_id: BTreeMap<LocalItemId, &Item> = items.iter().map(|item| (item.local_item_id, item)).collect();
     let sides: [fn(&Item) -> Option<&ItemVersion>; 2] = [|item| item.local.as_ref(), |item| item.cloud.as_ref()];

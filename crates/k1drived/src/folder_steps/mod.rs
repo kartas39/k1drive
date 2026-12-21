@@ -2,11 +2,11 @@
 //! `FolderStep`, each a change of the backing directory and its commit, with its undo: a name
 //! on disk first, through `RecordedPlaceChanges`; a content in its row first.
 //!
-//! **State owned:** none; [`FolderSteps`] holds the parts a step goes through. Every step
-//! but a download's fetching runs as one job of the write-operation thread, under the
-//! folder's tree lock, as a write operation of the mount does: no program
-//! changes the folder between a step's change of the disk and its row. So steps towards
-//! the folder need no limit of their own: the thread runs one job at a time.
+//! **State owned:** none; [`FolderSteps`] holds the parts a step goes through. Every step but a
+//! download's fetching runs as one job of the write-operation thread, under the folder's tree lock,
+//! as a write operation of the mount does: no program changes the folder between a step's change of
+//! the disk and its row. So steps towards the folder need no limit of their own: the thread runs
+//! one job at a time.
 //!
 //! **Every step, in this order:**
 //!
