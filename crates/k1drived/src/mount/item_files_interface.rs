@@ -30,7 +30,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use k1drive_tree::{ContentPresence, FileSyncState, Item, ItemKind, LocalItemId, CloudItemReference, PinChange, PinnedTotal, SpaceBreakdown, SpaceQuestion, Store, TreeError};
+use k1drive_tree::{ContentPresence, FileSyncState, Item, ItemKind, LocalItemId, CloudItemReference, PinChange, SpaceBreakdown, SpaceQuestion, Store, TreeError};
 use tokio::sync::oneshot;
 
 use super::backing_directory::BackingDirectory;
@@ -394,13 +394,13 @@ impl ItemFilesInterface {
         Ok(unfinished)
     }
 
-    /// `Folder.PinnedCount` and `PinnedBytes` (`ItemReader::count_pins`,
-    /// `sum_pinned_file_sizes`), in one reading.
-    pub(crate) async fn count_pins(&self) -> PinnedTotal {
-        let read = self.store.read_items(|reader| Ok(PinnedTotal { count: reader.count_pins()?, bytes: reader.sum_pinned_file_sizes()? }));
+    /// `Folder.PinnedCount` (`ItemReader::count_pins`); 0 when the rows cannot be read.
+    /// `PinnedBytes` is the store's total, which its watcher writes (`status::store_totals`).
+    pub(crate) async fn count_pins(&self) -> u64 {
+        let read = self.store.read_items(|reader| reader.count_pins());
         read.await.unwrap_or_else(|error| {
             tracing::warn!("the pins could not be counted: {error}");
-            PinnedTotal::default()
+            0
         })
     }
 

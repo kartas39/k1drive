@@ -3,7 +3,7 @@ use std::time::Duration;
 use super::*;
 use crate::status::snapshot::{UploadQueueStatus, PauseStatus, TransferStatus};
 use k1drive_cloud::transfer_pool::{Direction, TransferPool, STILL_AFTER};
-use k1drive_tree::{LocalItemId, PinnedFilesToDownload};
+use k1drive_tree::LocalItemId;
 
 const MIB: u64 = 1024 * 1024;
 
@@ -99,38 +99,34 @@ async fn the_totals_are_published_and_kept_up_to_date() {
     assert_eq!((state.get().transfers.queue.up.left_count, state.get().transfers.queue.up.left_bytes), (2, MIB));
 
     // A directory was pinned: all of it is left before any download runs.
-    state.update(|s| s.transfers.pinned_files_to_download = pinned(1..=2500, 5000 * MIB));
+    state.update(|s| s.transfers.pinned_queue = PinnedQueue { count: 2500, bytes: 5000 * MIB });
     tokio::time::sleep(k1drive_cloud::transfer_pool::PUBLISH_EVERY * 2).await;
     assert_eq!((state.get().transfers.queue.down.left_count, state.get().transfers.queue.down.left_bytes), (2500, 5000 * MIB));
-    let entry = transfers.start(LocalItemId::new(1), "/r/f.bin".into(), 3 * MIB, false);
+    let entry = transfers.start(LocalItemId::new(1), "/r/f.bin".into(), 3 * MIB, false, true);
     entry.progress(MIB, 3 * MIB);
     tokio::time::sleep(k1drive_cloud::transfer_pool::PUBLISH_EVERY * 2).await;
     assert_eq!((state.get().transfers.queue.down.left_count, state.get().transfers.queue.down.left_bytes), (2500, 4999 * MIB), "a download under way is still left, less what it received");
     drop(entry);
-    state.update(|s| s.transfers.pinned_files_to_download = PinnedFilesToDownload::default());
+    state.update(|s| s.transfers.pinned_queue = PinnedQueue::default());
     tokio::time::sleep(k1drive_cloud::transfer_pool::PUBLISH_EVERY * 2).await;
     assert_eq!(state.get().transfers.queue.down, Totals::default());
     task.abort();
 }
 
-/// The pinned files `numbers` miss, of `bytes` together.
-fn pinned(numbers: std::ops::RangeInclusive<i64>, bytes: u64) -> PinnedFilesToDownload {
-    PinnedFilesToDownload { items: std::sync::Arc::new(numbers.map(LocalItemId::new).collect()), bytes }
-}
-
 /// A download of the file `item` that received `done` of `total` bytes, in an open's slot
-/// when `open`.
+/// when `open`; the queue held the file at its start when the file is one of 1 to 99.
 fn transfer(item: i64, done: u64, total: u64, open: bool) -> Transfer {
-    Transfer { item: LocalItemId::new(item), path: "/r/f.bin".into(), done, total, open }
+    Transfer { item: LocalItemId::new(item), is_queued: item < 100, path: "/r/f.bin".into(), done, total, open }
 }
 
-/// What is left to download is the pinned files with no content here, whether or not their
-/// downloads run and whatever slot those run in, and each other file that downloads now,
-/// once: twelve pinned files of 2 MiB are missing, and file 100 is not pinned.
+/// What is left to download is the queue of the pinned files with no content here, whether
+/// or not their downloads run and whatever slot those run in, and each other file that
+/// downloads now, once: twelve pinned files of 2 MiB are missing, and file 100 is not pinned.
 #[test]
 fn a_file_is_left_to_download_once_whether_it_is_pinned_opened_or_both() {
-    let twelve = pinned(1..=12, 24 * MIB);
-    let none = PinnedFilesToDownload::default();
+    let pinned = |count: u64, bytes: u64| PinnedQueue { count, bytes };
+    let twelve = pinned(12, 24 * MIB);
+    let none = PinnedQueue::default();
     let of = |transfers: &[Transfer]| transfers.iter().cloned().zip(0u64..).map(|(t, id)| (id, t)).collect::<BTreeMap<u64, Transfer>>();
 
     assert_eq!(count_downloads_left(&none, &of(&[])), (0, 0), "nothing pinned is missing and nothing downloads");
@@ -150,7 +146,10 @@ fn a_file_is_left_to_download_once_whether_it_is_pinned_opened_or_both() {
     // Two pinned files of 10 MiB; the first changed in OneDrive while a program read it, and
     // the plan downloads its new content beside the old one: the old one's bytes are of no file.
     let changed = [transfer(1, 8 * MIB, 10 * MIB, true), transfer(1, 2 * MIB, 10 * MIB, false)];
-    assert_eq!(count_downloads_left(&pinned(1..=2, 20 * MIB), &of(&changed)), (2, 18 * MIB), "two downloads of one pinned file: the latest is taken off");
+    assert_eq!(count_downloads_left(&pinned(2, 20 * MIB), &of(&changed)), (2, 18 * MIB), "two downloads of one pinned file: the latest is taken off");
     // A download that received more than the store counts of its file: nothing below 0.
-    assert_eq!(count_downloads_left(&pinned(1..=1, MIB), &of(&[transfer(1, 2 * MIB, 2 * MIB, false)])), (1, 0));
+    assert_eq!(count_downloads_left(&pinned(1, MIB), &of(&[transfer(1, 2 * MIB, 2 * MIB, false)])), (1, 0));
+    // File 100 was opened before it was pinned, and the plan downloads it beside: the queue's.
+    let pinned_while_read = [transfer(100, MIB, 4 * MIB, true), Transfer { is_queued: true, ..transfer(100, 0, 4 * MIB, false) }];
+    assert_eq!(count_downloads_left(&pinned(1, 4 * MIB), &of(&pinned_while_read)), (1, 4 * MIB), "one file, the queue's, by its latest download");
 }

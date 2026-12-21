@@ -9,7 +9,7 @@
 // test: a_number_stays_while_the_directory_the_own_name_and_the_extension_do
 
 use crate::model::{encode_placement, ContentHash, ContentTag, ItemTag, SkipReason};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::Path;
 
@@ -120,6 +120,13 @@ pub(super) fn find_is_left_here(conn: &Connection, item: LocalItemId) -> Result<
 pub(crate) const CHANGED_IN_CLOUD: &str = "(cloud_parent_id IS NOT synced_parent_id OR cloud_name IS NOT synced_name \
      OR cloud_size IS NOT synced_size \
      OR cloud_hash IS NOT synced_hash OR cloud_content_tag IS NOT synced_content_tag OR cloud_change_count IS NOT synced_change_count)";
+
+/// [`CHANGED_IN_CLOUD`] of the row `row`: `NEW.` or `OLD.` in a trigger, which asks it of the
+/// row it is run for; the same words with the empty text.
+pub(crate) fn changed_in_cloud(row: &str) -> String {
+    let differs = ["parent_id", "name", "size", "hash", "content_tag", "change_count"].map(|column| format!("{row}cloud_{column} IS NOT {row}synced_{column}"));
+    format!("({})", differs.join(" OR "))
+}
 
 /// Whether `item` differs, as the two indexes of what differs have it, in Rust: it is
 /// unsent (`items_unsent`, which leaves out what is left here), or its cloud place or
@@ -826,102 +833,6 @@ pub(super) fn list_items(conn: &Connection) -> Result<Vec<Item>, TreeError> {
 pub(super) fn set_content_presence(conn: &Connection, item: LocalItemId, content_presence: ContentPresence) -> Result<(), TreeError> {
     conn.prepare_cached("UPDATE items SET content_presence = ?2 WHERE local_item_id = ?1")?.execute(params![item.as_i64(), content_presence.as_str()])?;
     Ok(())
-}
-
-/// How many rows have a local place: the items the folder shows, the root not among them.
-pub(super) fn count_shown_items(conn: &Connection) -> Result<u64, TreeError> {
-    let count: i64 = conn.prepare_cached("SELECT COUNT(*) FROM items INDEXED BY items_local_place WHERE local_parent_id IS NOT NULL")?.query_row([], |row| row.get(0))?;
-    Ok(count.max(0) as u64)
-}
-
-/// Whether a pin holds for `item`: of the rows from `item` up, by the directories the
-/// folder shows it in, the nearest whose item id of the cloud has a mark in `pins` has a
-/// pin, and no exception. The way up is as long as every walk of the rows.
-pub(super) fn find_is_pinned(conn: &Connection, item: LocalItemId) -> Result<bool, TreeError> {
-    Ok(conn.prepare_cached(&is_pinned_sql())?.query_row([item.as_i64()], |row| row.get(0))?)
-}
-
-/// Whether a pin would hold for `item` with no mark of its own: [`find_is_pinned`] by
-/// the directories above it alone. What a mark of the item is decided against
-/// (`item_pins::decide_own_pin_mark`).
-pub(super) fn find_is_pinned_above(conn: &Connection, item: LocalItemId) -> Result<bool, TreeError> {
-    Ok(conn.prepare_cached(&nearest_pin_mark_sql(1))?.query_row([item.as_i64()], |row| row.get(0))?)
-}
-
-/// SQL for "does a pin hold for the item `?1`": [`nearest_pin_mark_sql`] from the item
-/// itself.
-pub(super) fn is_pinned_sql() -> String {
-    nearest_pin_mark_sql(0)
-}
-
-/// SQL for "is the nearest mark at the item `?1` or above it a pin", where the item
-/// itself is at depth 0 and only the rows from `least_depth` up are asked. The joins are
-/// CROSS JOINs to keep their order: the few rows from the item up to the root, each row's
-/// binding, its mark. Left to choose, SQLite reads every bound row of `items` and asks of
-/// each whether it is above (measured on a folder of 30 000 items: 1.8 ms an answer
-/// against 0.006 ms), and a file manager asks this of every file of a directory it shows.
-fn nearest_pin_mark_sql(least_depth: u32) -> String {
-    format!(
-        "WITH RECURSIVE above(id, depth) AS (
-             SELECT local_item_id, 0 FROM items WHERE local_item_id = ?1 AND local_parent_id IS NOT NULL
-             UNION ALL
-             SELECT items.local_parent_id, above.depth + 1 FROM above JOIN items ON items.local_item_id = above.id WHERE items.local_parent_id IS NOT NULL AND above.depth <= {})
-         SELECT COALESCE((SELECT pins.is_kept FROM above CROSS JOIN items ON items.local_item_id = above.id CROSS JOIN pins ON pins.drive_id = items.cloud_drive_id AND pins.id = items.cloud_item_id
-                          WHERE above.depth >= {least_depth} ORDER BY above.depth LIMIT 1), 0)",
-        crate::MAX_CHAIN
-    )
-}
-
-/// SQL for the rows a pin holds for, as `held(id)`: from each row the folder shows that
-/// has a pin, down by what the folder shows in it, and not into a row that has an
-/// exception.
-const HELD_BY_PIN: &str = "WITH RECURSIVE held(id) AS (
-             SELECT items.local_item_id FROM pins JOIN items ON items.cloud_drive_id = pins.drive_id AND items.cloud_item_id = pins.id WHERE pins.is_kept = 1 AND (items.local_parent_id IS NOT NULL OR items.local_item_id = 1)
-             UNION
-             SELECT child.local_item_id FROM held JOIN items child INDEXED BY items_local_place ON child.local_parent_id = held.id
-                 WHERE NOT EXISTS (SELECT 1 FROM pins WHERE pins.drive_id = child.cloud_drive_id AND pins.id = child.cloud_item_id AND pins.is_kept = 0))";
-
-/// SQL for "a file a pin holds for (`held`, [`HELD_BY_PIN`]) that agrees on everything and
-/// whose content is not on disk": what is listed and what is counted are the same rows.
-fn pinned_file_to_download() -> String {
-    format!(
-        "local_item_id IN (SELECT id FROM held)
-             AND kind = 'file' AND content_presence = 'not-on-disk' AND local_parent_id IS NOT NULL AND cloud_parent_id IS NOT NULL
-             AND unsent_since IS NULL AND NOT {CHANGED_IN_CLOUD}"
-    )
-}
-
-/// [`ItemStore::list_pinned_files_to_download`](super::ItemStore::list_pinned_files_to_download):
-/// from each pinned row the folder shows, down by what the folder shows in it.
-pub(super) fn list_pinned_files_to_download(conn: &Connection, after: Option<LocalItemId>, limit: usize) -> Result<Vec<Item>, TreeError> {
-    let sql = format!("{HELD_BY_PIN} SELECT {ITEM_COLUMNS} FROM items WHERE {} AND local_item_id > ?1 ORDER BY local_item_id LIMIT ?2", pinned_file_to_download());
-    let mut statement = conn.prepare_cached(&sql)?;
-    let items = statement.query_map(params![after.map_or(0, LocalItemId::as_i64), limit as i64], item_from)?.collect::<Result<Vec<_>, _>>()?;
-    Ok(items)
-}
-
-/// [`ItemReader::find_all_pinned_files_to_download`](super::ItemReader::find_all_pinned_files_to_download):
-/// the ids of the rows [`list_pinned_files_to_download`] would list with no limit, and the
-/// sum of the sizes of their contents, summed as they are read; no row is read whole.
-pub(super) fn find_all_pinned_files_to_download(conn: &Connection) -> Result<(BTreeSet<LocalItemId>, u64), TreeError> {
-    let sql = format!("{HELD_BY_PIN} SELECT local_item_id, cloud_size FROM items WHERE {}", pinned_file_to_download());
-    let mut statement = conn.prepare_cached(&sql)?;
-    let (mut items, mut bytes) = (BTreeSet::new(), 0u64);
-    for row in statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))? {
-        let (item, size) = row?;
-        items.insert(LocalItemId::new(item));
-        bytes = bytes.saturating_add(size.max(0) as u64);
-    }
-    Ok((items, bytes))
-}
-
-/// [`ItemReader::sum_pinned_file_sizes`](super::ItemReader::sum_pinned_file_sizes): the
-/// sizes the folder shows of the files a pin holds for (`held`, [`HELD_BY_PIN`]), summed;
-/// no row is read whole.
-pub(super) fn sum_pinned_file_sizes(conn: &Connection) -> Result<u64, TreeError> {
-    let sql = format!("{HELD_BY_PIN} SELECT COALESCE(SUM(local_size), 0) FROM items WHERE local_item_id IN (SELECT id FROM held) AND kind = 'file'");
-    let bytes: i64 = conn.prepare_cached(&sql)?.query_row([], |row| row.get(0))?;
-    Ok(bytes.max(0) as u64)
 }
 
 /// SQL for "the folder shows the item, and its own placement says the folder cannot show

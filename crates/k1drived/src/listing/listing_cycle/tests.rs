@@ -239,7 +239,7 @@ async fn a_store_with_no_change_cursor_begins_a_full_listing() {
 
     assert_eq!(report, ListingCycleReport { kind: ListingKind::Full, pages: 3, changes: 5, read_again: 0 });
     assert_eq!(folder.requests().await, ["root/delta", "root/delta/page-2", "root/delta/page-3"]);
-    let (under_way, change_cursor, counts, last_checked) = store.call(|store| Ok((store.item_store().find_listing_under_way(CloudFileSystemId::OWN)?, store.change_cursor(CloudFileSystemId::OWN)?.map(ChangeCursor::into_string), store.read_items(|reader| reader.count_items())?, store.last_checked()?))).await.expect("the store");
+    let (under_way, change_cursor, counts, last_checked) = store.call(|store| Ok((store.item_store().find_listing_under_way(CloudFileSystemId::OWN)?, store.change_cursor(CloudFileSystemId::OWN)?.map(ChangeCursor::into_string), store.read_items(|reader| reader.find_item_totals())?, store.last_checked()?))).await.expect("the store");
     assert_eq!((under_way, change_cursor), (None, Some(folder.fake_delta_link())));
     assert_eq!(counts.in_cloud, 4);
     let published = state.get().cycle;

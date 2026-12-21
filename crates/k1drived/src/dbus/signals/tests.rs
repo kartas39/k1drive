@@ -19,7 +19,7 @@ async fn a_hundred_changes_in_a_second_are_at_most_five_messages() {
     let transfers = Downloads::default();
     let sent: Arc<Mutex<Vec<Changed>>> = Arc::default();
     let log = Arc::clone(&sent);
-    tokio::spawn(coalesce(state.subscribe(), transfers.subscribe(), Sent::default(), move |changed| {
+    tokio::spawn(coalesce(state.subscribe(), transfers.subscribe(), Sent::default(), COALESCED, COALESCE, move |changed| {
         log.lock().unwrap().push(changed);
         std::future::ready(true)
     }));
@@ -29,7 +29,7 @@ async fn a_hundred_changes_in_a_second_are_at_most_five_messages() {
     };
     let downloads = |list: Vec<Transfer>| Variant::from(list);
 
-    let entry = transfers.start(k1drive_tree::LocalItemId::new(1), "/r/f.bin".into(), 1000, false);
+    let entry = transfers.start(k1drive_tree::LocalItemId::new(1), "/r/f.bin".into(), 1000, false, false);
     for step in 1..=100u64 {
         entry.progress(step * 10, 1000);
         if step % 10 == 0 {
@@ -119,11 +119,11 @@ async fn the_overall_state_is_sent_when_it_changes_and_not_again_when_it_does_no
     assert!(since(&sent).is_empty());
 
     // A download: sent when the first starts, and not again while it moves or a second joins.
-    let first = transfers.start(k1drive_tree::LocalItemId::new(1), "/home/u/OneDrive/a".into(), 100, false);
+    let first = transfers.start(k1drive_tree::LocalItemId::new(1), "/home/u/OneDrive/a".into(), 100, false, false);
     settle().await;
     assert_eq!(since(&sent), [vec![overall(Reason::Transferring), sync(Reason::Transferring)]]);
     first.progress(50, 100);
-    let second = transfers.start(k1drive_tree::LocalItemId::new(2), "/home/u/OneDrive/b".into(), 100, false);
+    let second = transfers.start(k1drive_tree::LocalItemId::new(2), "/home/u/OneDrive/b".into(), 100, false, false);
     settle().await;
     drop(first);
     settle().await;
@@ -185,7 +185,7 @@ async fn a_reason_is_not_sent_ahead_of_the_count_it_speaks_of() {
         std::future::ready(true)
     }));
     let log = Arc::clone(&sent);
-    tokio::spawn(coalesce(state.subscribe(), transfers.subscribe(), counters, move |changed| {
+    tokio::spawn(coalesce(state.subscribe(), transfers.subscribe(), counters, COALESCED, COALESCE, move |changed| {
         log.lock().unwrap().push(changed);
         std::future::ready(true)
     }));
@@ -339,4 +339,30 @@ async fn what_could_not_be_sent_goes_with_the_next_change() {
     send_at_once(&sent, with_thumbnails, &mut emit(true)).await;
     send_at_once(&sent, with_thumbnails, &mut emit(true)).await;
     assert_eq!(*tried.lock().unwrap(), [true, true]);
+}
+
+/// `LocalBytes` changes with every file that lands: what goes out is one message for the first
+/// change and one when the five seconds are over, with the last value; nothing for a change of
+/// anything else.
+#[tokio::test(start_paused = true)]
+async fn the_space_is_sent_at_most_once_in_five_seconds_and_not_for_other_changes() {
+    let state = SyncStateHandle::new(SyncSnapshot::default());
+    let transfers = Downloads::default();
+    let sent: Arc<Mutex<Vec<Changed>>> = Arc::default();
+    let log = Arc::clone(&sent);
+    tokio::spawn(coalesce(state.subscribe(), transfers.subscribe(), Sent::default(), SPACE, SPACE_COALESCE, move |changed| {
+        log.lock().unwrap().push(changed);
+        std::future::ready(true)
+    }));
+    state.update(|s| s.cycle.items_listed = 7);
+    tokio::time::sleep(SPACE_COALESCE * 2).await;
+    assert!(sent.lock().unwrap().is_empty(), "nothing of the space changed");
+
+    for landed in 1..=40u64 {
+        state.update(|s| s.local.local_bytes = landed * 4096);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    tokio::time::sleep(SPACE_COALESCE * 2).await;
+    let values: Vec<Variant<'static>> = sent.lock().unwrap().iter().flat_map(|message| message.values().flatten()).map(|(_, value)| value.try_clone().unwrap()).collect();
+    assert_eq!(values, [Variant::from(4096u64), Variant::from(40 * 4096u64)], "the first, then the last after the wait");
 }

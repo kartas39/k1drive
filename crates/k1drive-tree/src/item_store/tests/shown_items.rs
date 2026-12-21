@@ -65,12 +65,15 @@ pub(crate) fn listed_content(hash: &str) -> ContentVersion {
 }
 
 /// The rows keep their rules, with no listing under way, each is of the cloud file system inside
-/// its directory, and each directory counts what is below it as the rows say it.
+/// its directory, each directory counts what is below it as the rows say it, each row says whether
+/// a pin holds for it as the marks say it, and the totals are what the rows count.
 pub(crate) fn assert_rules_hold(store: &mut TreeStore) {
     let (rows, file_systems) = (store.item_store().list_items().unwrap(), store.item_store().reader().read_cloud_file_systems().unwrap());
     assert_eq!(find_broken_rule(&rows, false), None);
     assert_eq!(find_row_of_another_file_system(&rows, &file_systems), None);
     assert_counts_below_hold(store);
+    crate::item_store::assert_pinned_holds(store);
+    crate::item_store::assert_totals_hold(store);
 }
 
 /// What each row counts below it is what the rows below it count for, counted anew

@@ -111,7 +111,6 @@ impl FolderLifecycle {
         // Before the store is closed: `config.toml` records no folder, the published folder and the
         // bus let go of the parts, and the activity log of the store.
         self.forgotten(&stopped).await;
-        self.report.space.measure_at(None);
         let closed = match kept.parts {
             // In a task of its own: a caller that is cut does not leave a mount half stopped.
             Some(parts) => crate::task_start::task(crate::sync_tasks::stop_order::forget_folder(parts)).await.unwrap_or(TakeDownOutcome::StoreStillOpen),
@@ -150,13 +149,14 @@ impl FolderLifecycle {
             s.local.local_bytes = 0;
             s.local.conflict_count = 0;
         });
-        // The pins went with the folder's store.
+        // The pins and the queue of the pinned files to download went with the folder's store.
         self.state.update(|s| {
             s.local.pinned_count = 0;
             s.local.pinned_bytes = 0;
+            s.transfers.pinned_queue = crate::status::snapshot::PinnedQueue::default();
         });
         // A Forget drops the activity with the folder's store, which the change has
-        // already let go of. Its walker stops too.
+        // already let go of.
         self.let_go_of_activity().await;
     }
 
@@ -260,7 +260,6 @@ impl FolderLifecycle {
             // record keeps none now), and the activity log of the store.
             stopped.publish();
             me.let_go_of_activity().await;
-            me.report.space.measure_at(None);
             // In a task of its own: a mount is not left half stopped.
             let closed = crate::task_start::task(crate::sync_tasks::stop_order::take_folder_down(kept)).await.unwrap_or(TakeDownOutcome::StoreStillOpen);
             // The next try, by the count; none while somebody still holds the store.
@@ -271,7 +270,6 @@ impl FolderLifecycle {
             if let Some(up) = stopped.folder_mut().up_mut() {
                 up.sync = Sync::Stopped(Why::TakenDown { cause: said, attempt: tried, next_try_at });
             }
-            me.report.space.kick();
             // The folder's directories show the backing directory now: whoever lists one lists it again.
             if let Some(desktop_bus) = me.wiring.desktop_bus.clone() {
                 let folder = root.path.clone();

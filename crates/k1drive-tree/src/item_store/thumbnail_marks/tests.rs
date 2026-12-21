@@ -84,6 +84,17 @@ fn a_file_whose_content_or_path_changed_since_its_thumbnail_is_a_candidate_again
     assert_eq!(candidates(&mut store, None, 10), [(other, PathBuf::from("renamed/j.jpg"))]);
 }
 
+/// A listing writes every column of each row it names, with the values the row has: the mark
+/// stays current, and the file is no candidate.
+#[test]
+fn a_listing_of_the_same_content_leaves_a_thumbnail_current() {
+    let mut store = store_with_listed_root();
+    let image = show_file_of_type(&mut store, "I", "R", "i.jpg", Some("image/jpeg"));
+    mark_written(&mut store, image, "i.jpg");
+    list_file_of_type(&mut store, "I", "R", "i.jpg", "h1", Some("image/jpeg"));
+    assert_eq!(candidates(&mut store, None, 10), []);
+}
+
 #[test]
 fn a_file_the_folder_does_not_show_is_no_candidate() {
     let mut store = store_with_listed_root();

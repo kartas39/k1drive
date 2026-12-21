@@ -777,6 +777,29 @@ impl ItemFixture {
         self.show_listed_item(&listed)
     }
 
+    /// The cloud has `count` files in the directory `directory`, which the folder shows,
+    /// `0.txt`, `1.txt` and on, of a few bytes each: one listing says so, and the folder shows
+    /// them all in one job of the store, synced, their content not on disk, nothing in the
+    /// backing directory.
+    pub(crate) fn show_cloud_files(&self, directory: &str, count: usize) {
+        let paths: Vec<String> = (0..count).map(|number| format!("{directory}/{number}.txt")).collect();
+        let listed = paths.iter().map(|path| CloudChange::Present(self.make_listed_state(path, CloudItemKind::File, Some(path.as_bytes())))).collect();
+        self.write_listing(listed);
+        for path in &paths {
+            self.serve_cloud_content(&cloud_id_of(path), path.as_bytes());
+        }
+        let references: Vec<CloudItemReference> = paths.iter().map(|path| Self::cloud_reference_of(path)).collect();
+        let shown = self.write_rows(move |store| {
+            let mut shown = Vec::new();
+            for reference in &references {
+                let listed = store.item_store().find_bound_item(reference)?.expect("listed");
+                shown.push(store.item_store().commit_show_item(&ItemVersions::of(&listed), false)?);
+            }
+            Ok(shown)
+        });
+        assert!(shown.iter().all(|outcome| *outcome == StepCommitOutcome::Written), "the folder shows each: {shown:?}");
+    }
+
     /// As [`show_cloud_file`](Self::show_cloud_file) for a directory: shown, with
     /// nothing in the backing directory ([`make_directory_on_disk`](Self::make_directory_on_disk)
     /// puts it there).

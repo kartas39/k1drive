@@ -82,7 +82,7 @@ fn each_plan_reader_answers_what_the_item_stores_reader_of_the_same_name_answers
     assert_eq!(ids(&reader.list_changed_in_cloud(Some(moved), 10).unwrap()), [new]);
     assert_eq!(ids(&reader.list_changed_in_cloud(None, 1).unwrap()), [moved]);
     assert_eq!(ids(&reader.list_pinned_files_to_download(None, 10).unwrap()), [p]);
-    assert_eq!(ids(&reader.list_pinned_files_to_download(Some(p), 10).unwrap()), []);
+    assert_eq!(ids(&reader.list_pinned_files_to_download(Some(p), 10).unwrap()), [p], "from the one given on");
     assert_eq!(ids(&reader.list_shown_items_that_cannot_be_shown(None, 10).unwrap()), [hidden]);
     assert_eq!(ids(&reader.list_shown_items_that_cannot_be_shown(Some(hidden), 10).unwrap()), []);
     assert_eq!(ids(&reader.list_children_in_cloud(a).unwrap()), [new, f, sub], "by name in OneDrive: F, f, sub");
@@ -132,28 +132,6 @@ fn the_items_whose_writer_has_not_closed_are_those_with_a_content_before_the_wri
     assert_eq!(sorted(open_for_writing(unsent)), sorted(vec![open, open_and_changed, made_open]));
     assert_eq!(open_for_writing(reader.list_changed_in_cloud(None, 10).unwrap()), [open_and_changed], "also as OneDrive changed it");
     assert_eq!(reader.find_item(closed_unchanged).unwrap().unwrap().content_before_write, None);
-}
-
-/// What is found is the rows the reader of pinned files lists, whatever its limit: a pin on
-/// a directory finds every file below it that is only to be downloaded, a file whose
-/// content landed is found no more, and neither is one made here or one never shown.
-#[test]
-fn all_the_pinned_files_to_download_are_found_with_the_size_of_their_contents() {
-    let Rows { mut store, f, g, p, .. } = rows();
-    let find = |store: &mut TreeStore| store.item_store().reader().find_all_pinned_files_to_download().unwrap();
-    let files = |items: &[LocalItemId], bytes: u64| PinnedFilesToDownload { items: std::sync::Arc::new(items.iter().copied().collect()), bytes };
-    assert_eq!(find(&mut store), files(&[p], 3), "`p` alone is pinned");
-
-    store.set_pin(&crate::item_store::tests::listed_drive::reference("A"), true).unwrap();
-    assert_eq!(find(&mut store), files(&[f, g, p], 9), "with `f` and `g` below `a`; not `own`, not `new`");
-    assert_eq!(store.item_store().reader().list_pinned_files_to_download(None, 1).unwrap().len(), 1, "the list is bounded, this is not");
-
-    write_listing_of_changes(&mut store, &[listed_file("G", "S", "g", (7, "h-g2"), "e-G2")]);
-    assert_eq!(find(&mut store), files(&[f, p], 6), "`g` changed in OneDrive: its change is taken first");
-    store.item_store().set_content_presence(f, ContentPresence::OnDisk).unwrap();
-    assert_eq!(find(&mut store), files(&[p], 3));
-    store.set_pin(&crate::item_store::tests::listed_drive::reference("P"), false).unwrap();
-    assert_eq!(find(&mut store), PinnedFilesToDownload::default());
 }
 
 /// What the plan's reading closes the set by, in Rust (`item_row::is_differing`), says of

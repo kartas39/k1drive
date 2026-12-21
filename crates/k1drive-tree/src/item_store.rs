@@ -93,6 +93,10 @@ mod local_and_synced_version;
 mod cloud_versions;
 /// The files a pin holds for, by local item id.
 mod pinned_items;
+/// Whether a pin holds for each row, kept in the row, and the queue of pinned files to download.
+mod pinned_queue;
+/// The totals the store keeps of its rows for the bus.
+mod item_totals;
 /// The changes of the backing directory's names the daemon is about to make, on record.
 mod place_change_records;
 /// What a step of the sync plan writes into the rows once it is done.
@@ -138,10 +142,19 @@ pub use item_pins::PinChange;
 pub use own_upload_content::OwnUploadContent;
 pub use place_change_records::{MadeEntryOwner, PlaceChangeRecord, PlaceChangeRecordId, PlaceChangeRowWrite};
 pub(crate) use place_change_records::schema as place_change_records_schema;
-pub use item_reader::{ItemCounts, ItemNotShown, ItemReader, ItemsNeverShown, PinnedFilesToDownload, PinnedTotal, UnsentTotal};
+pub use item_reader::{ItemCounts, ItemNotShown, ItemReader, ItemsNeverShown, UnsentTotal};
+pub use item_totals::{ItemTotals, ItemTotalsWatcher};
+pub(crate) use item_totals::{count_totals_anew, schema as item_totals_schema, ItemTotalsWatch};
+pub(crate) use pinned_queue::{schema as pinned_queue_schema, set_pinned_anew};
 pub(crate) use item_reader::NOT_PLACED;
 pub(crate) use own_upload_content::schema as own_upload_contents_schema;
-pub(crate) use thumbnail_marks::{schema as thumbnail_marks_schema, HAS_THUMBNAIL_TYPE};
+pub(crate) use thumbnail_marks::{schema as thumbnail_marks_schema, set_thumbnails_current_anew, wanted_schema as thumbnail_wanted_schema};
+#[cfg(test)]
+pub(crate) use thumbnail_marks::HAS_THUMBNAIL_TYPE;
+#[cfg(test)]
+pub(crate) use item_totals::tests::assert_totals_hold;
+#[cfg(test)]
+pub(crate) use pinned_queue::tests::assert_pinned_holds;
 pub use removals_to_confirm::RemovalToConfirm;
 pub(crate) use cloud_file_systems::schema as cloud_file_systems_schema;
 pub use thumbnail_marks::{ThumbnailCandidate, ThumbnailMark};

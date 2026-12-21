@@ -54,10 +54,10 @@ fn the_pinned_files_to_download_are_those_not_on_disk_that_agree_on_everything()
     let (mut store, [_, in_directory, _, in_inner, in_root]) = store_with_shown_tree();
     assert_eq!(store.item_store().list_pinned_files_to_download(None, 10).unwrap(), vec![]);
     store.set_pin(&crate::item_store::tests::listed_drive::reference("D"), true).unwrap();
-    let ids = |store: &mut TreeStore, after: Option<LocalItemId>, limit: usize| -> Vec<LocalItemId> { store.item_store().list_pinned_files_to_download(after, limit).unwrap().iter().map(|item| item.local_item_id).collect() };
+    let ids = |store: &mut TreeStore, from: Option<LocalItemId>, limit: usize| -> Vec<LocalItemId> { store.item_store().list_pinned_files_to_download(from, limit).unwrap().iter().map(|item| item.local_item_id).collect() };
     assert_eq!(ids(&mut store, None, 10), vec![in_directory, in_inner], "the files below the pin, no directory");
     assert_eq!(ids(&mut store, None, 1), vec![in_directory]);
-    assert_eq!(ids(&mut store, Some(in_directory), 10), vec![in_inner]);
+    assert_eq!(ids(&mut store, Some(in_inner), 10), vec![in_inner, in_directory], "from the one given on, and round the queue's end");
 
     // On disk already; changed in the cloud; moved here: none of them is only to download.
     store.item_store().set_content_presence(in_directory, ContentPresence::OnDisk).unwrap();
@@ -68,18 +68,4 @@ fn the_pinned_files_to_download_are_those_not_on_disk_that_agree_on_everything()
     assert_eq!(ids(&mut store, None, 10), vec![in_root]);
     store.item_store().apply(&LocalVersionChange::Moved { item: in_root, place: ItemPlace { parent_local_item_id: ROOT, name: "renamed".into() }, is_name_ignored: false }).unwrap();
     assert_eq!(ids(&mut store, None, 10), vec![]);
-}
-
-#[test]
-fn whether_an_item_is_pinned_is_read_from_the_rows_above_it_and_not_from_every_row() {
-    let (store, [.., in_inner, _]) = store_with_shown_tree();
-    let plan: Vec<String> = store
-        .conn
-        .prepare(&format!("EXPLAIN QUERY PLAN {}", crate::item_store::item_row::is_pinned_sql()))
-        .unwrap()
-        .query_map([in_inner.as_i64()], |row| row.get::<_, String>(3))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
-    assert!(!plan.iter().any(|step| step.starts_with("SCAN items")), "{plan:#?}");
 }

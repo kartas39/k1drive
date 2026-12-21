@@ -53,15 +53,6 @@ impl BackingDirectory {
         Ok(BackingDirectory { descriptor: File::open(folder)? })
     }
 
-    /// The path of the backing directory itself, through the descriptor: for what walks it
-    /// without going through the mount. It is the link the kernel keeps for the descriptor,
-    /// which whoever opens or walks it follows; one who looks at the path without following
-    /// links sees the link ([`resolve_root_directory_path`](Self::resolve_root_directory_path)
-    /// names the directory).
-    pub(crate) fn resolve_root_path(&self) -> PathBuf {
-        k1drive_fs::proc_path(&self.descriptor)
-    }
-
     /// A path that names the backing directory itself, and not the link to it: the link of
     /// the descriptor with a slash after it, which the kernel resolves to the directory also
     /// for one who does not follow links. For what looks at the directory before it walks

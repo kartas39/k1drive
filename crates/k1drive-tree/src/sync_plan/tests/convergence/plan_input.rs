@@ -41,8 +41,8 @@ impl CallerFacts {
     }
 
     /// What the reading is told of the folder: these facts and the tests' computer name; no
-    /// item the check at start left, no try of the caller's own, and the reader of pinned
-    /// files asked with every plan.
+    /// item the check at start left, no try of the caller's own, and the queue of pinned files
+    /// read from its first file with every plan.
     fn tell_reading(&self) -> sync_plan_reading::CallerFacts {
         sync_plan_reading::CallerFacts {
             items_with_running_step: self.items_with_running_step.clone(),
@@ -53,7 +53,7 @@ impl CallerFacts {
             items_left_by_start_up_check: BTreeSet::new(),
             next_tries: BTreeMap::new(),
             items_read_at_once: self.items_read_at_once,
-            is_pinned_files_reader_asked: true,
+            pinned_files_from: None,
             shared_folder_holds: Default::default(),
         }
     }

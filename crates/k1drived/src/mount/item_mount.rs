@@ -376,11 +376,6 @@ impl ItemMount {
         let backing_directory = Arc::clone(&self.backing_directory);
         Arc::new(move || backing_directory.measure_free_space().ok())
     }
-
-    /// The directory on disk the mount lies over: for the measure of the folder's space.
-    pub(crate) fn backing_directory(&self) -> &BackingDirectory {
-        &self.backing_directory
-    }
 }
 
 /// A mount nobody holds any more is stopped.

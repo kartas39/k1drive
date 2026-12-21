@@ -71,7 +71,7 @@ fn a_closure_reads_one_moment_though_the_writer_commits_meanwhile() {
         .read_items(|reader| {
             let before = root_names(reader);
             let late = make_file(&mut writer, ROOT, "b");
-            Ok((before, root_names(reader), reader.count_items()?.shown, reader.find_item(late)?))
+            Ok((before, root_names(reader), reader.find_item_totals()?.shown, reader.find_item(late)?))
         })
         .unwrap();
     assert_eq!(before, ["a"]);
@@ -280,7 +280,8 @@ fn the_counts_tell_what_cloud_has_what_is_shown_and_what_cannot_be_shown() {
     let mut store = store_with_parts_not_shown();
     make_file(&mut store, ROOT, "made-here");
     let counts = store.item_store().reader().count_items().unwrap();
-    assert_eq!(counts, ItemCounts { in_cloud: 8, shown: 3, cannot_be_shown: 5, pinned: counts.pinned }, "the vault with the three below it, and the file; an item below two parts once");
+    let totals = store.item_store().reader().find_item_totals().unwrap();
+    assert_eq!((totals.in_cloud, totals.shown, counts.cannot_be_shown), (8, 3, 5), "the vault with the three below it, and the file; an item below two parts once");
     assert_eq!(TreeStore::in_memory().unwrap().item_store().reader().count_items().unwrap(), ItemCounts::default());
 }
 
@@ -332,7 +333,7 @@ fn what_is_inside_a_file_is_neither_listed_nor_counted_as_not_shown() {
     let items = store.item_store();
     let reader = items.reader();
     let counts = reader.count_items().unwrap();
-    assert_eq!((counts.in_cloud, counts.cannot_be_shown), (17, 6), "the notebook with no page, two files beside the other notebook, and the vault with a file and a notebook in it");
+    assert_eq!((reader.find_item_totals().unwrap().in_cloud, counts.cannot_be_shown), (17, 6), "the notebook with no page, two files beside the other notebook, and the vault with a file and a notebook in it");
     assert_eq!(
         reader.list_items_not_shown(None, 10).unwrap(),
         [

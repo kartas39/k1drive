@@ -11,9 +11,10 @@
 //! of the steps the store keeps no try of — towards the folder, of the rows, towards the
 //! cloud from a row that is not unsent, and a try the store could not be written
 //! ([`LocalStepTries`], which says why they are kept here and not in the store) —, the
-//! first filling ([`FirstFilling`]), whether a pinned file may be missing its content
-//! ([`MissingPinnedFiles`]) and the faults of the plan said ([`PlanFaults`]). Nothing a
-//! restart must find again: after one, such a step is tried again at once.
+//! first filling ([`FirstFilling`]) and the faults of the plan said ([`PlanFaults`]). Kept by
+//! `run` too: where the next read of the queue of the pinned files to download begins, and
+//! whether the last read was full ([`PinnedCursor`]). Nothing a restart must find again: after
+//! one, such a step is tried again at once, and the queue is read from its start.
 //!
 //! Everything else has an owner of its own, which the loop calls at its step of a round:
 //! the steps running (`RunningSteps`), what holds all sending (`SendingHolds`), whether
@@ -26,8 +27,10 @@
 //!
 //! - *a plan is made*: what the daemon knows beside the rows is gathered
 //!   ([`gather_daemon_facts`](SyncPlanTask::gather_daemon_facts)); then, as ONE read
-//!   closure of the store's reading connection (`Store::read_items`: one read
-//!   transaction, not the writer's thread — no write operation waits behind a plan),
+//!   closure of the plan's own reading connection (`Store::read_items_for_plan`: one read
+//!   transaction, not the writer's thread — no write operation waits behind a plan — and not
+//!   the bus's connection: no question of the window or of `k1drivectl` waits behind it either;
+//!   every other read of the loop goes through it too),
 //!   [`plan_input::plan_round`] has `k1drive-tree`'s reading read the bounded sets,
 //!   close the set, describe it with what the steps remember and what the check at start
 //!   holds, make the plan, and widen it by every item the plan answers it was not given;
@@ -35,10 +38,6 @@
 //! - *the last plan is gone on with*: the steps of it that can start now are chosen
 //!   ([`step_choice::decide_steps_to_start`]) and started;
 //! - *sleep*: until a cause, a time, or the stop.
-//!
-//! A round that settled a step or made a plan asks for `LocalBytes` to be measured again
-//! (`local_space_kick`): what was written to the folder or removed from it, by a step or
-//! by a program, changes it.
 //!
 //! **What bounds the plans.** A plan is made when a cause other than a finished step
 //! came, when a time was reached, or when a step that ended changed something a plan is
@@ -50,10 +49,12 @@
 //! nothing. The `ShowItem` steps of one plan are run as one job
 //! (`FolderSteps::run_show_items`), and the outcomes that are ready together are settled
 //! in one job of the store. A first listing of N items is then some plans per page and a
-//! few jobs, not N of each. The one reader that scans (`list_pinned_files_to_download`)
-//! is asked with every plan while a pinned file may be missing its content — a plan that
-//! left the pinned files out would drop the downloads the last one planned — and not at
-//! all once a reading found none ([`MissingPinnedFiles`]).
+//! few jobs, not N of each. The landing of a download alone makes no plan
+//! (`step_settlement::is_landing_alone`): thousands of pinned files are a plan per batch of
+//! the queue (at most `ITEMS_READ_AT_ONCE` of its files, read round it from a cursor,
+//! [`PinnedCursor`]), whose downloads start as slots free; when every step of a batch is
+//! started and the queue holds more than the batch took, the next landing makes the next
+//! batch's plan.
 //!
 //! **How many steps run at once** (one per item): of the rows, all at once, in the plan's order;
 //! towards the folder, as they come — each is one job of the write-operation thread, which runs one
@@ -70,7 +71,9 @@
 //! plan is told), the end of a throttle or a timed pause, the quota's next read
 //! (`CloudSpace::find_next_read_try`), the cleaning's next try, and, while a download
 //! waits for space on the disk, a minute after the plan (`disk_space::SPACE_CHECKED_EVERY`):
-//! nothing else says that space was freed.
+//! nothing else says that space was freed. And at once, after a plan whose full read of the
+//! queue of the pinned files found none it could download: the next read goes on round the
+//! queue.
 //!
 //! **The stop.** When `stop` comes the loop itself ends its steps and then returns:
 //! `SendingHolds::set_stopping`; `RunningSteps::abort_requests` — the tasks of the steps
@@ -99,7 +102,9 @@
 // test: a_refresh_forgets_what_was_not_allowed_and_another_wake_keeps_it
 // test: the_progress_tick_comes_a_second_on_while_a_step_sends_content_and_at_no_other_time
 // test: the_status_is_published_after_a_plan_and_after_a_settled_round_and_the_marks_once_the_step_is_ended
-// test: the_pinned_files_to_download_are_published_with_the_plan_that_counted_them
+// test: a_round_makes_a_plan_goes_on_or_sleeps_by_its_causes_its_steps_and_the_read_of_the_queue
+// test: the_pinned_files_download_in_batches_of_the_queue_and_not_with_a_plan_each
+// test: a_landing_another_item_waits_for_makes_a_plan
 // test: what_a_settlement_wrote_is_announced_and_the_conflicts_counted_again_unless_the_loop_is_stopping
 // test: a_download_that_would_not_leave_the_free_space_kept_is_held_and_said
 // test: the_pool_reaches_its_ceiling_while_there_is_work_beyond_its_slots_and_not_without
@@ -141,10 +146,10 @@ pub(crate) mod disk_space;
 pub(crate) mod first_filling;
 /// The failed tries of the steps towards the folder and of the rows, kept for the run.
 pub(crate) mod local_step_tries;
-/// Whether a pinned file may be missing its content.
-pub(crate) mod missing_pinned_files;
 /// The faults of the plan, each said once, and the full listings they ask for.
 pub(crate) mod plan_faults;
+/// Where the plan's next read of the queue of the pinned files to download begins.
+pub(crate) mod pinned_cursor;
 /// What the daemon tells a plan beside the rows, and what it counts of the plan's reading.
 pub(crate) mod plan_input;
 /// The steps of the rows alone.
@@ -158,7 +163,7 @@ pub(crate) mod step_settlement;
 
 use first_filling::{FirstFilling, FirstFillingFact};
 use local_step_tries::{LocalStep, LocalStepTries};
-use missing_pinned_files::MissingPinnedFiles;
+use pinned_cursor::PinnedCursor;
 use plan_faults::PlanFaults;
 use plan_input::{DaemonFacts, PlanSettings, PlannedRound};
 use step_choice::StepLimits;
@@ -232,12 +237,6 @@ pub(crate) struct SyncPlanTaskParts {
     /// all of them stay only here). The task is the ONE that says it; nobody asks the
     /// count on a timer. It must not block.
     pub(crate) unsent_count_report: Arc<dyn Fn(u64) + Send + Sync>,
-    /// Asks for the folder's `LocalBytes` to be measured again (`LocalSpace::kick` of the
-    /// folder's report), after every round that settled a step or made a plan: what the
-    /// steps wrote to the folder or removed from it, and what was written to it, changes
-    /// the space its files take. Not after the stop, which stops the measuring. It must
-    /// not block.
-    pub(crate) local_space_kick: Arc<dyn Fn() + Send + Sync>,
     /// Measures what the filesystem the backing directory is on has free for the daemon,
     /// in bytes (`ItemMount::free_space_reader`); `None` when it cannot be measured.
     /// Asked each time the downloads of a plan are chosen (`disk_space`).
@@ -275,9 +274,6 @@ pub(crate) struct SyncPlanTask {
     /// (`step_settlement::change_local_step_tries`); and at a refresh
     /// (`WakeCause::RefreshAsked`, `LocalStepTries::clear_next_tries`).
     local_step_tries: std::sync::Mutex<LocalStepTries>,
-    /// Whether a pinned file may be missing its content: while it may, a plan's reading
-    /// scans all below the pinned directories. Changed by the loop alone.
-    missing_pinned_files: MissingPinnedFiles,
     /// The steps that ended and are not settled yet, each with what came of it: put by
     /// the task of a step, taken by the loop.
     ended_steps: std::sync::Mutex<Vec<EndedStep>>,
@@ -313,10 +309,12 @@ struct EndedStep {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct SettledSteps {
     /// One of them changed something a plan is made from
-    /// (`step_settlement::has_changed_anything`).
+    /// (`step_settlement::has_changed_anything`), and is not a landing alone
+    /// (`step_settlement::is_landing_alone`).
     pub(crate) has_change: bool,
-    /// A plan was made since one of them began: that plan answered its item as one a step
-    /// runs for, and gave it no step.
+    /// A plan was made since one of them began, and it is not a landing alone: that plan
+    /// answered its item as one a step runs for, and gave it no step. A file that landed
+    /// needs none.
     pub(crate) is_plan_made_since_start: bool,
 }
 
@@ -328,7 +326,8 @@ pub(crate) enum RoundDecision {
     /// one of them ran.
     MakePlan,
     /// The last plan is gone on with: steps of it are left to start, only steps finished
-    /// since, none of them changed anything, and no plan was made while one ran.
+    /// since, none of them changed anything, and no plan was made while one ran but of a
+    /// landing alone.
     GoOnWithLastPlan,
     /// Nothing to do until the next cause or time.
     Sleep,
@@ -345,11 +344,15 @@ pub(crate) enum RoundDecision {
 /// neither holds no plan is made by that round — the plan would be the one before, and a
 /// step that cannot run (the mount's take-down asked for, the write-operation thread
 /// gone) would be planned and ended without a wait between: the steps left that can start
-/// are started, else the task sleeps until a cause or a time. Pure.
-pub(crate) fn decide_round(causes: &BTreeSet<WakeCause>, settled: SettledSteps, steps_left_to_start: usize) -> RoundDecision {
+/// are started, else the task sleeps until a cause or a time — but when the last plan's read
+/// of the queue of the pinned files to download was full (`is_pinned_read_full`,
+/// [`PinnedCursor::note_read`]): the queue holds more than it took, and with every step of it
+/// started the next batch is planned. Pure.
+pub(crate) fn decide_round(causes: &BTreeSet<WakeCause>, settled: SettledSteps, steps_left_to_start: usize, is_pinned_read_full: bool) -> RoundDecision {
     let is_only_finished_steps = !causes.is_empty() && causes.iter().all(|cause| *cause == WakeCause::StepFinished);
     match (is_only_finished_steps, settled.has_change || settled.is_plan_made_since_start, steps_left_to_start) {
         (false, _, _) | (true, true, _) => RoundDecision::MakePlan,
+        (true, false, 0) if is_pinned_read_full => RoundDecision::MakePlan,
         (true, false, 0) => RoundDecision::Sleep,
         (true, false, _) => RoundDecision::GoOnWithLastPlan,
     }
@@ -393,7 +396,7 @@ pub(crate) fn decide_next_wake(plan: &SyncPlan, hold_end: Option<i64>, next_quot
 impl SyncPlanTask {
     /// Made by the folder's start (`sync_tasks::start_order::start_sync_tasks`).
     pub fn new(parts: SyncPlanTaskParts) -> Arc<Self> {
-        Arc::new(SyncPlanTask { parts, logged_since_listing_ended: AtomicUsize::new(0), first_filling: FirstFilling::new(), local_step_tries: std::sync::Mutex::new(LocalStepTries::default()), missing_pinned_files: MissingPinnedFiles::new(), ended_steps: std::sync::Mutex::default(), plan_faults: std::sync::Mutex::default(), plan_count: AtomicU64::new(0), session_cancellations_task: std::sync::Mutex::new(None), listed_uploads: std::sync::Mutex::default(), next_cleaning_try: std::sync::Mutex::new(None) })
+        Arc::new(SyncPlanTask { parts, logged_since_listing_ended: AtomicUsize::new(0), first_filling: FirstFilling::new(), local_step_tries: std::sync::Mutex::new(LocalStepTries::default()), ended_steps: std::sync::Mutex::default(), plan_faults: std::sync::Mutex::default(), plan_count: AtomicU64::new(0), session_cancellations_task: std::sync::Mutex::new(None), listed_uploads: std::sync::Mutex::default(), next_cleaning_try: std::sync::Mutex::new(None) })
     }
 
     /// Runs the loop until `stop`, then ends its steps as the module's doc says, and
@@ -415,6 +418,7 @@ impl SyncPlanTask {
         self.note_first_filling(FirstFillingFact::RunBegan { has_listing_ended_before }).await;
         let mut steps_left_to_start: Vec<SyncStep> = Vec::new();
         let mut next_wake = None;
+        let (mut pinned_cursor, mut is_pinned_read_full) = (PinnedCursor::default(), false);
         // The first round is one of a time reached: a plan is made.
         let mut causes = BTreeSet::new();
         loop {
@@ -425,8 +429,7 @@ impl SyncPlanTask {
             if has_settled_steps {
                 crate::upload_queue::publish_queue_status(&self.upload_queue_parts(), &self.listed_uploads, true).await;
             }
-            let mut has_made_plan = false;
-            match decide_round(&causes, settled, steps_left_to_start.len()) {
+            match decide_round(&causes, settled, steps_left_to_start.len(), is_pinned_read_full) {
                 RoundDecision::MakePlan => {
                     // First of all, before anything the round waits for: the plan it makes downloads no file no pin holds for.
                     self.give_up_unpinned_downloads().await;
@@ -436,12 +439,11 @@ impl SyncPlanTask {
                         old_openings_forgotten_at = now;
                     }
                     self.apply_wake_causes(&causes, &stop).await;
-                    self.missing_pinned_files.note_wake_causes(&causes);
-                    match self.make_plan(self.gather_daemon_facts()).await {
+                    match self.make_plan(self.gather_daemon_facts(pinned_cursor.from())).await {
                         Ok(round) => {
-                            has_made_plan = true;
                             self.plan_count.fetch_add(1, Ordering::SeqCst);
                             let now = (parts.clock)();
+                            is_pinned_read_full = pinned_cursor.note_read(&round.pinned_files_read, parts.settings.items_read_at_once);
                             let plan = &round.plan;
                             tracing::debug!("a plan was made of {} items: {} step(s), {} wait(s), {} exclusion(s), {} fault(s)", round.input.items.len(), plan.steps.len(), plan.waits.len(), plan.exclusions.len(), plan.faults.len());
                             self.publish_round(&round, parts.sending_holds.find(now).as_ref()).await;
@@ -457,12 +459,17 @@ impl SyncPlanTask {
                                 let next_space_check = now.saturating_add(disk_space::SPACE_CHECKED_EVERY);
                                 next_wake = Some(next_wake.map_or(next_space_check, |at| at.min(next_space_check)));
                             }
+                            // Every file of a full read of the queue is held: the next plan reads on from the cursor at once.
+                            if is_pinned_read_full && !round.pinned_files_read.has_step {
+                                next_wake = Some(now);
+                            }
                             let has_folder_steps = steps_left_to_start.iter().any(|step| step_choice::decide_step_class(step) == StepClass::Folder) || parts.running_steps.list_steps().iter().any(|step| step.class == StepClass::Folder);
                             self.note_first_filling(FirstFillingFact::PlanMade { has_folder_steps }).await;
                         }
                         Err(error) => {
                             tracing::warn!("cannot make the sync plan of {}: {error}", parts.folder.display());
                             steps_left_to_start.clear();
+                            is_pinned_read_full = false;
                             // The store could not be read: the plan is tried again by itself.
                             next_wake = Some((parts.clock)().saturating_add(READ_RETRY_WAIT));
                         }
@@ -470,9 +477,6 @@ impl SyncPlanTask {
                 }
                 RoundDecision::GoOnWithLastPlan => steps_left_to_start = self.start_steps(steps_left_to_start, (parts.clock)()),
                 RoundDecision::Sleep => {}
-            }
-            if has_settled_steps || has_made_plan {
-                (parts.local_space_kick)();
             }
             // While a content step runs the task also wakes at its tick, only to publish the bytes of the uploads: a wake at the tick alone makes no plan, and `decide_round` is not asked.
             let waited = loop {
@@ -500,12 +504,10 @@ impl SyncPlanTask {
             }
             parts.sync_plan_wake.wait().await;
         }
-        // A stopped sync shows no count of its own: the task, the one writer, says so last.
+        // A stopped sync shows no count of its own: the task, the one writer, says so last. The queue of the pinned
+        // files to download is the store's (`status::store_totals`), and stands while the sync is stopped.
         crate::upload_queue::publish_stopped_queue(&parts.state);
-        parts.state.update_if_changed(|state| {
-            state.transfers.pinned_files_to_download = k1drive_tree::PinnedFilesToDownload::default();
-            state.transfers.disk_space_shortage = None;
-        });
+        parts.state.update_if_changed(|state| state.transfers.disk_space_shortage = None);
         // The task that cancels upload sessions heard the stop: it ends after the request it is at.
         let session_cancellations_task = crate::panic::lock(&self.session_cancellations_task).take();
         if let Some(Err(error)) = match session_cancellations_task {
@@ -591,7 +593,7 @@ impl SyncPlanTask {
             self.note_first_filling(FirstFillingFact::ListingEnded).await;
             self.logged_since_listing_ended.store(0, Ordering::SeqCst);
             // A request the store still keeps has not begun: the listing that ended is not the one asked for.
-            match parts.store.read_items(|items| items.list_full_listings_requested()).await {
+            match parts.store.read_items_for_plan(|items| items.list_full_listings_requested()).await {
                 Ok(requested) => crate::panic::lock(&self.plan_faults).note_listing_ended(&requested, &parts.shared_folder_states.list_holds()),
                 Err(error) => tracing::warn!("cannot read whether a full listing is asked for: {error}"),
             }
@@ -713,8 +715,10 @@ impl SyncPlanTask {
         if !sent_items.is_empty() {
             (parts.marks_announcer)(sent_items);
         }
-        // A step that was written is the one whose tries are forgotten (`decide_step_settlement`): the settlement keeps no outcome.
+        // A step that was written is the one whose tries are forgotten (`decide_step_settlement`): the settlement keeps no outcome. A
+        // download that landed brings no file to make a thumbnail for: the filler makes it of the cloud's, from the file shown.
         let is_folder_step_written = settled.iter().any(|(step, settlement)| match step {
+            SyncStep::Folder(FolderStep::DownloadContent { .. }) => false,
             SyncStep::Folder(_) => settlement.local_step_tries == step_settlement::LocalStepTriesChange::Forgotten,
             SyncStep::Cloud(_) | SyncStep::Row(_) => false,
         });
@@ -725,10 +729,12 @@ impl SyncPlanTask {
 
     /// What the daemon knows beside the rows, as values, read now: the items with a
     /// running step (`RunningSteps::list_items`), whether the cloud is full, the time, the
-    /// destinations of the running steps, the rows the check at start left, and a copy of
-    /// the task's tries of the steps towards the folder and of the rows. What is open for
-    /// writing is NOT gathered here: it is read from the rows of the plan's own moment.
-    fn gather_daemon_facts(&self) -> DaemonFacts {
+    /// destinations of the running steps, the rows the check at start left, a copy of the
+    /// task's tries of the steps towards the folder and of the rows, and where the read of the
+    /// queue of the pinned files to download begins (`pinned_files_from`, [`PinnedCursor`]).
+    /// What is open for writing is NOT gathered here: it is read from the rows of the plan's
+    /// own moment.
+    fn gather_daemon_facts(&self, pinned_files_from: Option<LocalItemId>) -> DaemonFacts {
         let parts = &self.parts;
         // The running steps; the plan's reading adds the requests on record whose answer was never committed (`k1drive_tree::CallerFacts::items_with_running_step`, `ItemReader::list_request_records`), which no step runs for any more.
         let now = (parts.clock)();
@@ -739,21 +745,20 @@ impl SyncPlanTask {
             now,
             left_by_start_up_check: parts.start_check.held_items.clone(),
             local_step_tries: crate::panic::lock(&self.local_step_tries).clone(),
-            is_pinned_files_reader_asked: self.missing_pinned_files.is_reader_asked(),
+            pinned_files_from,
             shared_folder_holds: parts.shared_folder_states.list_holds(),
             settings: parts.settings.clone(),
         }
     }
 
-    /// Makes the plan: `Store::read_items(plan_input::plan_round)` with the facts
-    /// gathered, on the store's reading connection. The task's tries are from then on
+    /// Makes the plan: `Store::read_items_for_plan(plan_input::plan_round)` with the facts
+    /// gathered, on the plan's reading connection. The task's tries are from then on
     /// those the round answers (`PlannedRound::local_step_tries`): the ones the rows of
     /// that reading still say.
     async fn make_plan(&self, facts: DaemonFacts) -> Result<PlannedRound, k1drive_tree::TreeError> {
         let drive = Arc::clone(&self.parts.drive);
-        let round = self.parts.store.read_items(move |items| plan_input::plan_round(items, &facts, drive.as_ref())).await?;
+        let round = self.parts.store.read_items_for_plan(move |items| plan_input::plan_round(items, &facts, drive.as_ref())).await?;
         *crate::panic::lock(&self.local_step_tries) = round.local_step_tries.clone();
-        missing_pinned_files::log_download_news(self.missing_pinned_files.note_reading(&round.pinned_files_reading), &self.parts.folder);
         Ok(round)
     }
 
@@ -916,17 +921,17 @@ impl SyncPlanTask {
     /// goes on with a round of `WakeCause::StepFinished`. Answers what `decide_round` asks of
     /// the steps settled: whether any changed something a plan is made from
     /// (`step_settlement::has_changed_anything`), and whether a plan was made since any
-    /// of them began. Nothing, and neither, for no step.
+    /// of them began — of neither a landing alone (`step_settlement::is_landing_alone`).
+    /// Nothing, and neither, for no step.
     async fn settle_steps(&self, ended: Vec<EndedStep>) -> SettledSteps {
         if ended.is_empty() {
             return SettledSteps::default();
         }
         let plan_count = self.plan_count.load(Ordering::SeqCst);
-        let is_plan_made_since_start = ended.iter().any(|ended| ended.plan_count_at_start < plan_count);
+        let is_planned_since_start: Vec<bool> = ended.iter().map(|ended| ended.plan_count_at_start < plan_count).collect();
         let ended: Vec<(SyncStep, StepOutcome)> = ended.into_iter().map(|ended| (ended.step, ended.outcome)).collect();
         let parts = &self.parts;
         let now = (parts.clock)();
-        self.missing_pinned_files.note_ended_steps(&ended);
         // The tries the store keeps, of the steps whose tries are its own: read now, whatever the last plan was given.
         let kept_by_store: Vec<(LocalItemId, Option<u64>)> = ended
             .iter()
@@ -939,7 +944,7 @@ impl SyncPlanTask {
             BTreeMap::new()
         } else {
             // A count that cannot be read is the task's own: of the tries it kept when the store could not be written.
-            parts.store.read_items(move |items| step_settlement::read_failed_try_counts(items, &kept_by_store)).await.unwrap_or_else(|error| {
+            parts.store.read_items_for_plan(move |items| step_settlement::read_failed_try_counts(items, &kept_by_store)).await.unwrap_or_else(|error| {
                 tracing::warn!("cannot read how many tries of the ended steps failed: {error}");
                 BTreeMap::new()
             })
@@ -1009,7 +1014,10 @@ impl SyncPlanTask {
         }
         // What was written and changed is said, once no step of these runs: the events, the sync marks of what was sent, the thumbnail filler.
         self.announce_settled_steps(&settled, &written.rows).await;
-        let has_change = ended.iter().zip(&settled).any(|((_, outcome), (_, settlement))| step_settlement::has_changed_anything(outcome, settlement));
+        let waited_for = parts.published_plan.list_items_waited_for();
+        let not_landings_alone = || ended.iter().zip(&settled).zip(&is_planned_since_start).filter(|(((step, outcome), (_, settlement)), _)| !step_settlement::is_landing_alone(step, outcome, settlement, &waited_for));
+        let has_change = not_landings_alone().any(|(((_, outcome), (_, settlement)), _)| step_settlement::has_changed_anything(outcome, settlement));
+        let is_plan_made_since_start = not_landings_alone().any(|(_, is_planned)| *is_planned);
         SettledSteps { has_change, is_plan_made_since_start }
     }
 
@@ -1019,8 +1027,8 @@ impl SyncPlanTask {
     /// blocked, `list_shown_blocked`, `find_directories_above_blocked`,
     /// `PublishedPlan::publish_blocked_below`; and the directories of the shared folders whose
     /// access changed, `SharedFolderStates::take_access_changes`), the folder's counts
-    /// (`PlannedRound::item_counts`, of the plan's own reading), the pinned files still to
-    /// download (`PinnedFilesReading::find_files_to_download`, of the same) and the note
+    /// (`PlannedRound::item_counts`, of the plan's own reading: what cannot be shown and the
+    /// pins; the store's watcher of its totals writes the rest, `status::store_totals`) and the note
     /// (`upload_queue::decide_queue_note`) on the bus, in ONE update of `state`; the faults
     /// of the plan in the journal, each once (`PlanFaults::note_plan`). The task is the one
     /// owner of the note (`UploadQueueStatus::note`): it writes it with every plan, also to
@@ -1051,15 +1059,9 @@ impl SyncPlanTask {
         let note = crate::upload_queue::decide_queue_note(hold);
         let counts = round.item_counts;
         parts.state.update_if_changed(|state| {
-            // A reading that did not ask the reader of pinned files knows nothing anew: the files stay.
-            if let Some(files) = round.pinned_files_reading.find_files_to_download() {
-                state.transfers.pinned_files_to_download = files;
-            }
-            state.cycle.items_listed = counts.in_cloud;
-            state.cycle.items_placed = counts.shown;
             state.cycle.skipped_count = counts.cannot_be_shown;
-            state.local.pinned_count = u32::try_from(counts.pinned.count).unwrap_or(u32::MAX);
-            state.local.pinned_bytes = counts.pinned.bytes;
+            // Also the pins a listing dropped with their items.
+            state.local.pinned_count = u32::try_from(counts.pins).unwrap_or(u32::MAX);
             state.upload_queue.note = note;
         });
 
@@ -1110,7 +1112,7 @@ async fn read_unpinned_downloads(store: &Store, downloads: Vec<LocalItemId>) -> 
         }
         Ok(unpinned)
     };
-    store.read_items(read).await
+    store.read_items_for_plan(read).await
 }
 
 /// The directories above each of `blocked` that the folder shows, is unsent and is not left
@@ -1121,7 +1123,7 @@ async fn find_directories_above_blocked(store: &Store, blocked: Vec<LocalItemId>
     if blocked.is_empty() {
         return Some(BTreeSet::new());
     }
-    let read = store.read_items(move |reader| {
+    let read = store.read_items_for_plan(move |reader| {
         let mut directories = BTreeSet::new();
         for item in blocked {
             let row = reader.find_item(item)?;
@@ -1141,7 +1143,7 @@ async fn find_directories_of(store: &Store, shared_folders: Vec<CloudFileSystemI
     if shared_folders.is_empty() {
         return Vec::new();
     }
-    match store.read_items(|reader| reader.read_cloud_file_systems()).await {
+    match store.read_items_for_plan(|reader| reader.read_cloud_file_systems()).await {
         Ok(file_systems) => shared_folders.into_iter().filter_map(|shared| file_systems.find(shared)).map(|shared| shared.shown_at).collect(),
         Err(error) => {
             tracing::warn!("the folders whose access changed could not be read: {error}");

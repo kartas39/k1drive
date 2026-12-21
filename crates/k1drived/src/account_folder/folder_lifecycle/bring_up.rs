@@ -153,8 +153,6 @@ impl FolderLifecycle {
         let record = Record { root, baloo, kept };
         stopped.folder_mut().is = Is::Up(Up { record, sync: Sync::Stopped(Why::NotStarted), take_down_try: None });
         stopped.publish();
-        // `LocalBytes` for the folder now registered.
-        self.report.space.kick();
         self.start_sync(stopped).await;
     }
 

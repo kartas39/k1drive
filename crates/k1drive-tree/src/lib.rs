@@ -44,7 +44,7 @@ pub use step_memory::{
 pub use item_store::{OwnUploadContent, PinChange, RemovalToConfirm};
 pub use item_store::{MadeEntryOwner, PlaceChangeRecord, PlaceChangeRecordId, PlaceChangeRowWrite};
 pub use item_store::{SpaceBreakdown, SpaceEntry, SpaceEntryKind, SpaceQuestion, SpaceUsage};
-pub use item_store::{CountsBelow, CountsBelowWatcher, FullListingCause, ItemCounts, ItemNotShown, ItemReader, ItemsNeverShown, PinnedFilesToDownload, PinnedTotal, ThumbnailCandidate, ThumbnailMark, UnsentTotal};
+pub use item_store::{CountsBelow, CountsBelowWatcher, FullListingCause, ItemCounts, ItemNotShown, ItemReader, ItemTotals, ItemTotalsWatcher, ItemsNeverShown, ThumbnailCandidate, ThumbnailMark, UnsentTotal};
 pub use model::{
     usable_id, ChangeCursor, ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentPresence, ContentTag, ContentVersion, DriveId,
     FileSyncState, FolderVisibility, Item, ItemKind, ItemPlace, ItemTag, ItemVersion, LocalItemId, LocalVersionChange, PlaceByOwnName, Placement, SkipReason,
@@ -64,7 +64,7 @@ pub use sync_plan::{
     make_sync_plan, make_temporary_name, ExclusionReason, FolderStep, FolderStepKind, ItemExclusion, ItemVersions, ItemWait, NextTry, CloudStep, PlanFault, RowStep, RowStepKind, SharedFolderHold, SyncPlan, SyncPlanInput, SyncStep, TriedStep, TEMPORARY_NAME_PREFIX,
     WaitReason, READ_ONLY_FOLDER,
 };
-pub use sync_plan_reading::{find_wait_end, plan_next_steps, CallerFacts, ItemFacts, PinnedFilesReading, SyncPlanReading};
+pub use sync_plan_reading::{find_wait_end, plan_next_steps, CallerFacts, ItemFacts, PinnedFilesRead, SyncPlanReading};
 
 /// A chain of parents longer than this is a cycle or corruption, not a drive.
 const MAX_CHAIN: usize = k1drive_fs::MAX_DEPTH + 2;
@@ -141,6 +141,9 @@ pub struct TreeStore {
     /// Who is told of the directories whose count below turned to or from 0
     /// ([`TreeStore::watch_counts_below`]); `None` until one is given.
     counts_below_watcher: Option<CountsBelowWatcher>,
+    /// Who is told of the totals of the rows when they change, with what it was told last
+    /// ([`TreeStore::watch_item_totals`]); `None` until one is given.
+    item_totals_watch: Option<item_store::ItemTotalsWatch>,
     /// What is below each directory, as this connection last counted it: kept by the one that
     /// reads the space, `None` in every other.
     directory_usages: Option<item_store::DirectoryUsages>,

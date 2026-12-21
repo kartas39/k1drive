@@ -5,13 +5,13 @@
 //!
 //! - **Left.** Uploads, in changes: the unsent changes not uploaded yet (`PendingCount`,
 //!   `PendingBytes`; a move, a delete or a new folder is a change of no bytes), less the bytes
-//!   already sent of the uploads under way. Downloads, in files: the pinned files whose
-//!   content is not on this computer yet, as the store had them at the last plan
-//!   (`TransferStatus::pinned_files_to_download`: known from the moment a directory is
-//!   pinned, and fewer only as files land), and each other file that is downloaded now
-//!   (`Transfers`: files being read, opened for writing, `Hydrate`), once however many
-//!   downloads it has; less the bytes already received of the downloads of pinned files
-//!   under way. No other file is queued ahead: it counts only while its download runs. A
+//!   already sent of the uploads under way. Downloads, in files: the queue of the pinned
+//!   files whose content is not on this computer yet, as the store keeps it
+//!   (`TransferStatus::pinned_queue`: known from the moment a directory is pinned, and fewer
+//!   as files land), and each other file that is downloaded now (`Transfers`: files being
+//!   read, opened for writing, `Hydrate`), once however many downloads it has; less the
+//!   bytes already received of the downloads of queued files under way. No other file is
+//!   queued ahead: it counts only while its download runs. A
 //!   download is under way from its slot of the pool to its landing (`Transfers`): one
 //!   whose bytes are all here and whose file is not in place yet is still a file left, with
 //!   no byte left.
@@ -29,10 +29,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use k1drive_tree::{LocalItemId, PinnedFilesToDownload};
+use k1drive_tree::LocalItemId;
 
 use super::transfers::{Transfer, Transfers};
-use crate::status::snapshot::{SyncSnapshot, SyncStateHandle};
+use crate::status::snapshot::{PinnedQueue, SyncSnapshot, SyncStateHandle};
 
 /// One direction's totals, as `Transfers` publishes them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -64,7 +64,7 @@ impl Counter {
     /// The totals now, from the published state `s` and the downloads under way.
     pub fn count(&mut self, s: &SyncSnapshot, transfers: &BTreeMap<u64, Transfer>) -> QueueTotals {
         let pool = s.transfers.throughput;
-        let down = count_downloads_left(&s.transfers.pinned_files_to_download, transfers);
+        let down = count_downloads_left(&s.transfers.pinned_queue, transfers);
         // `PendingCount` takes in the changes that wait for space and those too big for it:
         // kept back, not left.
         let sent: u64 = s.upload_queue.uploads.iter().map(|upload| upload.done).sum();
@@ -94,41 +94,45 @@ impl Counter {
     }
 }
 
-/// What is left to download, as (files, bytes): the files of `pinned` and the other files
-/// that download now, each once. The bytes are `pinned`'s less what the downloads of its
+/// What is left to download, as (files, bytes): the files of `queue` and the other files
+/// that download now, each once. The bytes are `queue`'s less what the downloads of its
 /// files have received, and what the downloads of the other files have still to receive.
 ///
-/// A download is taken for a pinned file's by its file alone: neither the class of its slot
-/// nor who asked for it can say. The plan starts the downloads of only as many pinned files
-/// as the pool has slots and a few more (`step_choice::decide_step_limits`); one further
-/// down the queue that a program reads is downloaded in an open's slot with no step, and
-/// only the store's reading knows it is pinned. A pin set or taken off while a file
-/// downloads makes a plan, which publishes the new `pinned`.
+/// A download is taken for one of the queue's by what its start read
+/// (`Transfer::is_queued`): neither the class of its slot nor who asked for it can say. The
+/// plan starts the downloads of only as many queued files as the pool has slots and a few
+/// more (`step_choice::decide_step_limits`); one further down the queue that a program reads
+/// is downloaded in an open's slot with no step, and only the store's reading knows it is
+/// queued. A file is the queue's when any of its downloads began with it queued.
+///
+/// What this leaves, each for one file's download at most: a pin set or taken off, or a new
+/// version in the cloud, during a download counts the file as it was at the download's start
+/// until the download ends; and between the landing's commit, which takes the file out of
+/// the queue, and the end of its entry just after, its bytes are taken off twice.
 ///
 /// One file can have two downloads for a while, of its old content and its new one: it is
-/// one file left. Of a pinned one only the latest download is taken off its size, which
-/// `pinned` holds once: an older one is of a content the file has no more, and what it
+/// one file left. Of a queued one only the latest download is taken off its size, which
+/// `queue` holds once: an older one is of a content the file has no more, and what it
 /// received would be taken off the other files' bytes. Each download of another file has
 /// its bytes still to receive, and runs to its end. Pure.
-pub(crate) fn count_downloads_left(pinned: &PinnedFilesToDownload, transfers: &BTreeMap<u64, Transfer>) -> (u32, u64) {
-    // By id, oldest first: the download kept for a pinned file is its latest.
-    let mut latest_of_pinned: BTreeMap<LocalItemId, &Transfer> = BTreeMap::new();
-    let (mut others, mut left_of_others) = (BTreeSet::new(), 0u64);
-    for transfer in transfers.values() {
-        if pinned.items.contains(&transfer.item) {
-            latest_of_pinned.insert(transfer.item, transfer);
-        } else {
-            others.insert(transfer.item);
-            left_of_others = left_of_others.saturating_add(transfer.total.saturating_sub(transfer.done));
-        }
+pub(crate) fn count_downloads_left(queue: &PinnedQueue, transfers: &BTreeMap<u64, Transfer>) -> (u32, u64) {
+    // By id, oldest first: the download kept for a queued file is its latest.
+    let mut latest_of_queued: BTreeMap<LocalItemId, &Transfer> = BTreeMap::new();
+    for transfer in transfers.values().filter(|transfer| transfer.is_queued) {
+        latest_of_queued.insert(transfer.item, transfer);
     }
-    let received_of_pinned = latest_of_pinned.values().map(|t| t.done.min(t.total)).fold(0u64, u64::saturating_add);
-    let count = (pinned.items.len() as u64).saturating_add(others.len() as u64);
-    (u32::try_from(count).unwrap_or(u32::MAX), pinned.bytes.saturating_sub(received_of_pinned).saturating_add(left_of_others))
+    let (mut others, mut left_of_others) = (BTreeSet::new(), 0u64);
+    for transfer in transfers.values().filter(|transfer| !latest_of_queued.contains_key(&transfer.item)) {
+        others.insert(transfer.item);
+        left_of_others = left_of_others.saturating_add(transfer.total.saturating_sub(transfer.done));
+    }
+    let received_of_queued = latest_of_queued.values().map(|t| t.done.min(t.total)).fold(0u64, u64::saturating_add);
+    let count = queue.count.saturating_add(others.len() as u64);
+    (u32::try_from(count).unwrap_or(u32::MAX), queue.bytes.saturating_sub(received_of_queued).saturating_add(left_of_others))
 }
 
 /// The task that counts the queue's totals into an account's state ([`run`]), for as long
-/// as this lives: dropped, it aborts the task, as `LocalSpace` stops its walker.
+/// as this lives: dropped, it aborts the task.
 pub(crate) struct TotalsTask {
     task: tokio::task::AbortHandle,
 }

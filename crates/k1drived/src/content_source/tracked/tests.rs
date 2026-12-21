@@ -48,13 +48,13 @@ async fn read_whole(fetched: Fetched) {
 }
 
 fn shown(done: u64, total: u64) -> Vec<Transfer> {
-    vec![Transfer { item: k1drive_tree::LocalItemId::new(1), path: "/folder/a.bin".into(), done, total, open: false }]
+    vec![Transfer { item: k1drive_tree::LocalItemId::new(1), is_queued: false, path: "/folder/a.bin".into(), done, total, open: false }]
 }
 
 /// The entry of a download that holds its slot, as its holder made it: `total` bytes by
 /// the row.
 fn start(transfers: &Transfers, total: u64) -> TransferEntry {
-    transfers.start(k1drive_tree::LocalItemId::new(1), "/folder/a.bin".into(), total, false)
+    transfers.start(k1drive_tree::LocalItemId::new(1), "/folder/a.bin".into(), total, false, false)
 }
 
 #[tokio::test]

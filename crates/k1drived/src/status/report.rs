@@ -1,7 +1,8 @@
 //! What the sync tells the user about itself: the activity log and the
 //! conflicts ([`Activity`]), the downloads under way ([`Transfers`]), how each
-//! download and upload ended ([`TransferEnds`]), the space the folder takes
-//! ([`LocalSpace`]), and the wait the cloud asked for ([`ThrottleWait`]).
+//! download and upload ended ([`TransferEnds`]), the totals the store keeps of its rows
+//! ([`StoreTotals`]: the space the folder takes, the pinned files to download), and the wait
+//! the cloud asked for ([`ThrottleWait`]).
 //!
 //! [`Report`] bundles them, so that everything that downloads, frees up or
 //! changes the folder — the account folder's parts, the mount, the folder's
@@ -14,7 +15,7 @@ use crate::status::activity::Activity;
 #[cfg(test)]
 use crate::status::snapshot::SyncSnapshot;
 use crate::status::snapshot::SyncStateHandle;
-use crate::status::space::LocalSpace;
+use crate::status::store_totals::StoreTotals;
 use crate::status::throttle_wait::ThrottleWait;
 use crate::status::transfer_ends::TransferEnds;
 use crate::status::transfers::Transfers;
@@ -27,7 +28,7 @@ pub struct Report {
     pub transfers: Transfers,
     /// The ends of the downloads of `transfers`, and of the uploads the plan's task runs.
     pub(crate) transfer_ends: TransferEnds,
-    pub(crate) space: Arc<LocalSpace>,
+    pub(crate) store_totals: StoreTotals,
     pub(crate) throttle_wait: ThrottleWait,
 }
 
@@ -39,12 +40,12 @@ impl Report {
             transfers: Transfers::new(transfer_ends.clone()),
             transfer_ends,
             throttle_wait: ThrottleWait::new(state.clone()),
-            space: Arc::new(LocalSpace::new(state)),
+            store_totals: StoreTotals::new(state),
         }
     }
 
-    /// A report that goes nowhere, which no service reads. It records into a log nobody reads and starts no
-    /// walker.
+    /// A report that goes nowhere, which no service reads: it records into a log and a state
+    /// nobody reads.
     #[cfg(test)]
     pub(crate) fn nowhere() -> Self {
         let state = SyncStateHandle::new(SyncSnapshot::default());
@@ -54,7 +55,7 @@ impl Report {
             transfers: Transfers::new(transfer_ends.clone()),
             transfer_ends,
             throttle_wait: ThrottleWait::new(state.clone()),
-            space: Arc::new(LocalSpace::inert(state)),
+            store_totals: StoreTotals::new(state),
         }
     }
 }

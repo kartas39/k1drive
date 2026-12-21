@@ -17,9 +17,14 @@ use super::transfer_ends::{Direction, TransferEnd, TransferEnds};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Transfer {
     /// The file the download is of: set when the entry is made, never changed. What is left
-    /// to download tells by it whether this is a download of a pinned file that is counted
-    /// already (`totals::count_downloads_left`).
+    /// to download counts each file once by it (`totals::count_downloads_left`).
     pub(crate) item: LocalItemId,
+    /// The file was in the queue of the pinned files to download when the download began
+    /// (`ItemDownloadLanding::find_shown_place`): the queue counts it already
+    /// (`totals::count_downloads_left`). Set when the entry is made, never changed: a pin set
+    /// or taken off, or a new version in the cloud, while it runs counts the file as it was at
+    /// its start until the download ends.
+    pub(crate) is_queued: bool,
     pub(crate) path: String,
     pub(crate) done: u64,
     pub(crate) total: u64,
@@ -71,11 +76,12 @@ impl Transfers {
     }
 
     /// A download of the file `item`, shown at `path`, `total` bytes as far as is known yet;
-    /// in an open's slot of the pool when `open`.
-    pub fn start(&self, item: LocalItemId, path: String, total: u64, open: bool) -> TransferEntry {
+    /// in an open's slot of the pool when `open`; of a file the queue of the pinned files to
+    /// download holds when `is_queued`.
+    pub fn start(&self, item: LocalItemId, path: String, total: u64, open: bool, is_queued: bool) -> TransferEntry {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         self.tx.send_modify(|all| {
-            all.insert(id, Transfer { item, path, done: 0, total, open });
+            all.insert(id, Transfer { item, is_queued, path, done: 0, total, open });
         });
         TransferEntry { handle: TransferHandle { id, transfers: self.clone() }, is_ended: false }
     }

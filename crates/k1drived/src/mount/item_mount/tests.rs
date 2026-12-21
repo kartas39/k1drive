@@ -48,7 +48,7 @@ fn the_parts_are_built_in_an_order_in_which_each_has_what_it_is_made_with() {
     assert!(findings.held_items.is_empty() && !findings.has_unread_part, "{findings:?}");
     assert_eq!(fixture.list_items(), rows, "the check found the rows as the disk has them");
     assert!(crate::panic::lock(&fixture.take_downs).is_empty());
-    assert!(mount.backing_directory().resolve_root_path().join("docs/copy.txt").is_file());
+    assert!(fixture.disk_path("docs/copy.txt").is_file());
     // The place changes were made with the id of the thread that was started for them.
     let parts = &mount.parts_to_stop;
     let ran_on = parts.write_operation_thread.run_and_wait(|| std::thread::current().id()).blocking_recv().unwrap();

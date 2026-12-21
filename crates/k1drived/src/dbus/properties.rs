@@ -235,6 +235,15 @@ properties! {
 }
 
 properties! {
+    /// Emitted at most once every five seconds (`signals::SPACE_COALESCE`): it changes with
+    /// every file that lands, and the window reads the folder's Space page again at each change
+    /// of it.
+    SPACE<Seen>:
+    /// What the files with their content on this computer take on its disk.
+    LOCAL_BYTES: u64 = FOLDER, "LocalBytes", |s| s.snapshot.local.local_bytes;
+}
+
+properties! {
     /// What the daemon decides of the account as a whole (`status::overall`): each emitted
     /// the moment it changes, and only then — whatever else changed under them — with
     /// [`AT_ONCE`].
@@ -263,7 +272,6 @@ properties! {
     SHARED_FOLDERS: Vec<rows::SharedFolder> = FOLDER, "SharedFolders", |s| s.snapshot.cycle.shared_folders.clone();
     /// Unix seconds of the last cycle that succeeded; 0 for never.
     LAST_CHECKED: i64 = FOLDER, "LastChecked", |s| s.snapshot.cycle.last_checked;
-    LOCAL_BYTES: u64 = FOLDER, "LocalBytes", |s| s.snapshot.local.local_bytes;
     /// Files and folders with a pin of their own.
     PINNED_COUNT: u32 = FOLDER, "PinnedCount", |s| s.snapshot.local.pinned_count;
     /// The sizes of the files those pins hold.

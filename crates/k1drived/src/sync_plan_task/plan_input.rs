@@ -3,8 +3,8 @@
 //! (`k1drive_tree::plan_next_steps`), the one the convergence test plans through too; the daemon
 //! tells it what only the daemon knows.
 //!
-//! **State owned:** none. Everything here runs inside ONE read closure of the store's
-//! reading connection (`Store::read_items`), so one read transaction: the rows, the step
+//! **State owned:** none. Everything here runs inside ONE read closure of the plan's
+//! reading connection (`Store::read_items_for_plan`), so one read transaction: the rows, the step
 //! memory and the listing's state a plan is made from are of one moment, and no job of
 //! the writer waits for it.
 //!
@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 
 use k1drive_cloud::{CloudDrive, NameRefusal};
-use k1drive_tree::{find_wait_end, CallerFacts, CloudFileSystemId, ContentVersion, Item, ItemCounts, ItemFacts, ItemMemory, ItemReader, ItemVersions, LocalItemId, CloudItemReference, PinnedFilesReading, Reason, SharedFolderHold, SyncPlan, SyncPlanInput, TreeError, WaitReason};
+use k1drive_tree::{find_wait_end, CallerFacts, CloudFileSystemId, ContentVersion, Item, ItemCounts, ItemFacts, ItemMemory, ItemReader, ItemVersions, LocalItemId, CloudItemReference, PinnedFilesRead, Reason, SharedFolderHold, SyncPlan, SyncPlanInput, TreeError, WaitReason};
 
 use super::local_step_tries::LocalStepTries;
 
@@ -43,7 +43,8 @@ pub(crate) struct PlanSettings {
 /// that saves in several writes is not sent half-way.
 pub(crate) const QUIET_TIME: i64 = 2;
 
-/// How many unsent items, and how many the cloud changed, a plan reads at first.
+/// How many unsent items, and how many the cloud changed, a plan reads at first; and how many
+/// files of the queue of the pinned files to download it reads, always.
 /// The number is not tuned and need not be: a plan reads rows of the store, which takes far less
 /// time than sending what it plans, so the window never holds the sync back.
 pub(crate) const ITEMS_READ_AT_ONCE: usize = 1000;
@@ -84,11 +85,9 @@ pub(crate) struct DaemonFacts {
     /// failed, as they are when the round begins: a copy. The round voids those whose rows
     /// changed or went ([`void_local_step_tries`]), and tells the plan the rest.
     pub(crate) local_step_tries: LocalStepTries,
-    /// Whether the reading asks the reader of pinned files, which scans all below the
-    /// pinned directories (`MissingPinnedFiles::is_reader_asked`: a pinned file may be
-    /// missing its content). When not, no pinned file is given for its download alone:
-    /// the last reading that asked found none.
-    pub(crate) is_pinned_files_reader_asked: bool,
+    /// Where the read of the queue of the pinned files to download begins (`PinnedCursor`):
+    /// the plan's `pinned_files_from`.
+    pub(crate) pinned_files_from: Option<LocalItemId>,
     /// What holds back each shared folder (`SharedFolderStates::list_holds`): the plan's
     /// `shared_folder_holds`, with the first listing that has not ended added by its reading.
     pub(crate) shared_folder_holds: BTreeMap<CloudFileSystemId, SharedFolderHold>,
@@ -108,7 +107,8 @@ pub(crate) struct PlannedRound {
     /// what it gave. Nothing else changes them between the two: the loop that makes the
     /// plan is the loop that settles the steps.
     pub(crate) local_step_tries: LocalStepTries,
-    /// The folder's counts for the bus, of the same reading as the plan.
+    /// The folder's counts for the bus that the store keeps no total of, of the same reading
+    /// as the plan.
     pub(crate) item_counts: ItemCounts,
     /// How many changes are unsent and will be sent without the user doing anything, of
     /// the same reading: every unsent change (`ItemReader::count_unsent`) but those this
@@ -121,9 +121,9 @@ pub(crate) struct PlannedRound {
     /// ([`count_unsent_not_to_send`]): what the task publishes with the answers
     /// (`PublishedPlan::publish_unsent_not_to_send_count`).
     pub(crate) unsent_not_to_send_count: u64,
-    /// What the reading answered of the pinned files: what the task ends its asking by
-    /// (`MissingPinnedFiles::note_reading`).
-    pub(crate) pinned_files_reading: PinnedFilesReading,
+    /// What the reading read of the queue of the pinned files to download: where the next
+    /// read begins, and whether this one was full (`PinnedCursor::note_read`).
+    pub(crate) pinned_files_read: PinnedFilesRead,
 }
 
 /// The round's plan, in ONE read closure (`Store::read_items`): voids the task's tries
@@ -149,7 +149,7 @@ pub(crate) fn plan_round(items: &ItemReader<'_>, facts: &DaemonFacts, drive: &dy
         item_counts,
         unsent_to_send_count,
         unsent_not_to_send_count,
-        pinned_files_reading: reading.pinned_files_reading,
+        pinned_files_read: reading.pinned_files_read,
     })
 }
 
@@ -171,7 +171,7 @@ fn gather_caller_facts(items: &ItemReader<'_>, facts: &DaemonFacts, local_step_t
         items_left_by_start_up_check: facts.left_by_start_up_check.clone(),
         next_tries: local_step_tries.list_next_tries(),
         items_read_at_once: facts.settings.items_read_at_once,
-        is_pinned_files_reader_asked: facts.is_pinned_files_reader_asked,
+        pinned_files_from: facts.pinned_files_from,
         shared_folder_holds: facts.shared_folder_holds.clone(),
     })
 }

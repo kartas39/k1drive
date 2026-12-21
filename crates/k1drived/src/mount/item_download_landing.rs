@@ -160,6 +160,18 @@ pub(super) fn decide_commit_refusal_outcome(refusal: &CommitRefusal) -> ItemLand
     }
 }
 
+/// Where the folder shows a file a download is of, read as the download begins
+/// ([`ItemDownloadLanding::find_shown_place`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ShownPlace {
+    pub(super) place: ItemPlace,
+    /// Relative to the folder.
+    pub(super) path: PathBuf,
+    /// The file was in the queue of the pinned files to download: its download is one of
+    /// those `DownloadLeftCount` counts already (`Transfer::is_queued`).
+    pub(super) is_queued: bool,
+}
+
 /// The landing of one mount's downloads.
 pub(crate) struct ItemDownloadLanding {
     /// The record of a link, the link and its commit go through it: a link whose undo
@@ -286,14 +298,17 @@ impl ItemDownloadLanding {
         }
     }
 
-    /// The place and the path, relative to the folder, the folder shows `item` at now, on
-    /// the store's reading connection; `None` for an item it does not show, and when the
-    /// rows cannot be read. Called by the downloader, which holds no store, for what a
-    /// download is shown and announced under while it runs.
-    pub(super) async fn find_shown_place(&self, item: LocalItemId) -> Option<(ItemPlace, PathBuf)> {
+    /// The place and the path, relative to the folder, the folder shows `item` at now, and
+    /// whether it is in the queue of the pinned files to download
+    /// (`ItemReader::is_pinned_to_download`), in one read of the store's reading connection;
+    /// `None` for an item it does not show, and when the rows cannot be read. Called by the
+    /// downloader, which holds no store, for what a download is shown, announced and counted
+    /// under while it runs.
+    pub(super) async fn find_shown_place(&self, item: LocalItemId) -> Option<ShownPlace> {
         let read = self.store.read_items(move |reader| {
             let Some(place) = reader.find_item(item)?.and_then(|row| row.local).and_then(|local| local.place) else { return Ok(None) };
-            Ok(reader.find_path(item)?.map(|path| (place, path)))
+            let Some(path) = reader.find_path(item)? else { return Ok(None) };
+            Ok(Some(ShownPlace { place, path, is_queued: reader.is_pinned_to_download(item)? }))
         });
         read.await.unwrap_or_else(|error| {
             tracing::warn!("the place of item {item} could not be read: {error}");

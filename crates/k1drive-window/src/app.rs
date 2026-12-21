@@ -1228,7 +1228,7 @@ impl App {
                 || before.window_shown != loads.window_shown
         });
         // While it is shown it follows the folder: what its files take on this device, which the
-        // service measures at most every 5 s, each check with the cloud, for the files that take
+        // service tells at most every 5 s, each check with the cloud, for the files that take
         // nothing here, and where the folders shared with the account are.
         let files_changed = before.is_some_and(|before| {
             before.local_bytes != loads.local_bytes || before.last_checked != loads.last_checked || before.shared_folders != loads.shared_folders

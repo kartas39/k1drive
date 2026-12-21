@@ -45,13 +45,11 @@ impl Owner {
                 OWNING.with(|owning| owning.set(id));
                 while let Some(job) = queue.blocking_recv() {
                     // A job that panics answers nobody (its caller gets an error);
-                    // its transaction, if any, is rolled back as it is dropped.
+                    // its transaction, if any, is rolled back as it is dropped, and what
+                    // came before it in the job is told here.
                     if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&mut store))).is_err() {
                         tracing::error!("a job of the tree store panicked; the store goes on");
-                    }
-                    // What the job changed of a folder's emblem is told once it is committed.
-                    if let Err(error) = store.report_counts_below_turned() {
-                        tracing::warn!("the folders whose emblem may have changed could not be told: {error}");
+                        report_after_job(&mut store);
                     }
                 }
                 // The connection is closed before anyone is told so.
@@ -77,7 +75,11 @@ impl Owner {
     ) -> (Job, tokio::sync::oneshot::Receiver<Result<T, TreeError>>) {
         let (answer, answered) = tokio::sync::oneshot::channel();
         let job: Job = Box::new(move |store| {
-            let _ = answer.send(f(store));
+            let done = f(store);
+            // Before the caller has its answer: one that reads the folder's state once its
+            // call returned finds what the job changed there.
+            report_after_job(store);
+            let _ = answer.send(done);
         });
         (job, answered)
     }
@@ -97,6 +99,17 @@ impl Owner {
     }
 }
 
+/// Tells what a job changed of a folder's emblem and of the totals of the rows, once its
+/// transaction is committed or dropped.
+fn report_after_job(store: &mut TreeStore) {
+    if let Err(error) = store.report_counts_below_turned() {
+        tracing::warn!("the folders whose emblem may have changed could not be told: {error}");
+    }
+    if let Err(error) = store.report_item_totals() {
+        tracing::warn!("the totals of the rows could not be told: {error}");
+    }
+}
+
 fn stopped() -> TreeError {
     TreeError::Io(std::io::Error::other("the tree store's thread has stopped"))
 }
@@ -109,9 +122,12 @@ fn failed() -> TreeError {
 /// mount, the plan's task and the D-Bus queries. One thread owns
 /// its connection, and everyone else sends it jobs: `call` from
 /// async code, `call_blocking` from plain threads. Only that thread holds a
-/// read-write connection to the store; the bus's reads go to a second,
-/// read-only connection with a thread of its own, and the reading of the space
-/// below a directory, which goes over every row there, to a third.
+/// read-write connection to the store; the bus's reads, with the short reads of the
+/// mount's tasks, go to a second, read-only connection with a thread of its own; the
+/// reads of the plan's task, which close a thousand rows and more, to a third
+/// ([`Store::read_items_for_plan`]), so that no question of the bus waits behind a plan;
+/// and the reading of the space below a directory, which goes over every row there, to a
+/// fourth.
 #[derive(Clone)]
 pub struct Store {
     owner: std::sync::Arc<Owner>,
@@ -120,6 +136,8 @@ pub struct Store {
     reader: std::sync::Arc<std::sync::OnceLock<Option<Owner>>>,
     /// As `reader`, for [`Store::read_space_breakdown`] alone.
     space_reader: std::sync::Arc<std::sync::OnceLock<Option<Owner>>>,
+    /// As `reader`, for the reads of the plan's task alone ([`Store::read_items_for_plan`]).
+    plan_reader: std::sync::Arc<std::sync::OnceLock<Option<Owner>>>,
     path: Option<PathBuf>,
     open: OpenMark,
 }
@@ -133,6 +151,7 @@ impl Store {
             owner: std::sync::Arc::new(owner),
             reader: Default::default(),
             space_reader: Default::default(),
+            plan_reader: Default::default(),
             path,
             open,
         }
@@ -188,7 +207,7 @@ impl Store {
             .as_ref()
     }
 
-    /// The owner of the connection the bus and the plan read through.
+    /// The owner of the connection the bus and the mount's tasks read through.
     fn reader(&self) -> Option<&Owner> {
         self.start_reader(&self.reader, "k1drive-store-read")
     }
@@ -209,6 +228,16 @@ impl Store {
         match self.reader() {
             Some(reader) => reader.call_blocking(job),
             None => self.call_blocking(job),
+        }
+    }
+
+    /// Runs `job` on the thread of the connection the plan's task reads through alone, so that
+    /// no question of the bus waits for a plan; where there is none, as
+    /// [`call_reading_connection`](Self::call_reading_connection).
+    pub(crate) async fn call_plan_reading_connection<T: Send + 'static>(&self, job: impl FnOnce(&mut TreeStore) -> Result<T, TreeError> + Send + 'static) -> Result<T, TreeError> {
+        match self.start_reader(&self.plan_reader, "k1drive-store-plan") {
+            Some(reader) => reader.call(job).await,
+            None => self.call_reading_connection(job).await,
         }
     }
 

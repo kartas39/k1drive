@@ -6,7 +6,7 @@
 //! the account follows its item in the owner's drive: a pin (`is_kept` 1), "always keep on this
 //! device", or an exception (`is_kept` 0), "not this one" below a pinned directory
 //! (`PinMark`). The nearest mark at an item or above it in the folder decides whether a
-//! pin holds for it (`item_row::find_is_pinned`): an exception below a pin wins over the
+//! pin holds for it (`pinned_queue::find_is_pinned`): an exception below a pin wins over the
 //! pin, and a pin below an exception over the exception.
 //! Written here alone: [`ItemStore::set_item_pin`] makes a pin hold for an item or not,
 //! which gives the item the mark that says so against what is above it
@@ -53,7 +53,8 @@
 // test: an_exception_is_below_every_directory_above_it_and_no_other
 use rusqlite::{params, Connection, OptionalExtension};
 
-use super::item_row::{find_is_pinned_above, find_item, sum_pinned_file_sizes};
+use super::item_row::find_item;
+use super::pinned_queue::find_is_pinned_above;
 use super::{ItemReader, ItemStore};
 use crate::model::{ItemKind, LocalItemId, CloudItemReference};
 use crate::TreeError;
@@ -216,13 +217,6 @@ impl ItemReader<'_> {
     pub fn count_pins(&self) -> Result<u64, TreeError> {
         let count: i64 = self.conn().prepare_cached("SELECT COUNT(*) FROM pins JOIN items ON items.cloud_drive_id = pins.drive_id AND items.cloud_item_id = pins.id WHERE pins.is_kept = 1")?.query_row([], |row| row.get(0))?;
         Ok(count.max(0) as u64)
-    }
-
-    /// The sizes the folder shows of the files a pin holds for, summed: `Folder.PinnedBytes`.
-    /// A file made here counts, an excepted one does not. Reads every row below a pinned
-    /// directory, as the reader of the pinned files to download does.
-    pub fn sum_pinned_file_sizes(&self) -> Result<u64, TreeError> {
-        sum_pinned_file_sizes(self.conn())
     }
 }
 

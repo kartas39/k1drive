@@ -23,6 +23,17 @@
 //!
 //! **The migration steps**, in one transaction:
 //!
+//! - version 38, to a store of version 31, 33, 34, 35, 36 or 37. For the queue of the pinned files
+//!   to download, the totals the bus shows and the files that want a thumbnail, which no read
+//!   finds by a walk of the rows from then on, it adds the columns [`COLUMNS_OF_38`] of `items`:
+//!   whether a pin holds for each row is set from the marks as the walk down from the pins found it
+//!   (`pinned_queue::HELD_BY_PIN`), and whether a row's thumbnail is of its content and path now
+//!   from its mark, with one read of its path. Then the index of the queue and its triggers, the
+//!   table of the totals, counted from the rows with a block of 0 — the first start sets the
+//!   block of the backing directory's filesystem and sums the space on disk in it
+//!   (`ItemStore::set_block_size`) — and its triggers; and the index of the files that want a
+//!   thumbnail with its triggers, in place of the index of every file of those types. Nothing is
+//!   asked of the cloud;
 //! - version 37, to a store of version 31, 33, 34, 35 or 36. For the names longer than Linux takes,
 //!   which the folder shows shortened from then on ([`crate::shown_name`]), it adds the columns
 //!   [`COLUMNS_OF_37`] of `items` and `request_records`. Every row the cloud has a place of is given
@@ -96,8 +107,11 @@ use k1drive_cloud::web_link::strip_extension;
 use k1drive_cloud::NameRule;
 use k1drive_fs::directory_entry_name::{NAME_MAX, RESERVED_PREFIX};
 
-use super::{at_version, cloud_indexes, parent_kept_trigger, parent_triggers, CLOUD_FILE_SYSTEM_INDEX, COLUMNS_OF_35, COLUMNS_OF_36, COLUMNS_OF_37, NOT_UNDER_OWN_NAME_INDEX, PARENT_TRIGGERS, PINS_TABLE, SCHEMA_VERSION};
-use crate::item_store::{ask_full_listing, cloud_file_systems_schema, count_below_anew, counts_below_schema, FullListingCause, COUNTS_BELOW_COLUMNS, COUNTS_BELOW_TRIGGERS, NOT_PLACED};
+use super::{at_version, cloud_indexes, parent_kept_trigger, parent_triggers, CLOUD_FILE_SYSTEM_INDEX, COLUMNS_OF_35, COLUMNS_OF_36, COLUMNS_OF_37, COLUMNS_OF_38, NOT_UNDER_OWN_NAME_INDEX, PARENT_TRIGGERS, PINS_TABLE, SCHEMA_VERSION};
+use crate::item_store::{
+    ask_full_listing, cloud_file_systems_schema, count_below_anew, count_totals_anew, counts_below_schema, item_totals_schema, pinned_queue_schema, set_pinned_anew, set_thumbnails_current_anew, thumbnail_wanted_schema, FullListingCause,
+    COUNTS_BELOW_COLUMNS, COUNTS_BELOW_TRIGGERS, NOT_PLACED,
+};
 use crate::model::{encode_placement, LocalItemId, Placement, SkipReason};
 use crate::path_column::{path_from, path_value};
 use crate::shown_name::make_shown_name;
@@ -105,7 +119,7 @@ use crate::{meta, FoldedName, TreeError};
 
 /// The versions before this build's, the oldest first: those a store is brought from in place
 /// ([`migrate`]).
-const MIGRATED_VERSIONS: [&str; 5] = ["31", "33", "34", "35", "36"];
+const MIGRATED_VERSIONS: [&str; 6] = ["31", "33", "34", "35", "36", "37"];
 
 /// The indexes of `items` whose names said `onedrive` before version 34, dropped by
 /// [`migrate`] and made anew under today's names (`schema::cloud_indexes`).
@@ -193,9 +207,9 @@ pub fn decide_old_store(stored: &StoredVersion) -> OldStoreDecision {
 /// Brings the store behind `conn`, which is of `stored`, one of [`MIGRATED_VERSIONS`], to
 /// this build's version: before 34, version 34's renames ([`rename_for_34`]) and the counts
 /// below each directory ([`count_below_for_33`]); before 35, version 35's columns
-/// ([`COLUMNS_OF_35`]); before 36, version 36's step ([`bring_to_36`]); then version 37's
-/// ([`bring_to_37`]). One transaction with the version's number: a crash or an error leaves the
-/// store at the version it had.
+/// ([`COLUMNS_OF_35`]); before 36, version 36's step ([`bring_to_36`]); before 37, version 37's
+/// ([`bring_to_37`]); then version 38's ([`bring_to_38`]). One transaction with the version's
+/// number: a crash or an error leaves the store at the version it had.
 fn migrate(conn: &Connection, stored: &StoredVersion) -> Result<(), TreeError> {
     let version = match stored {
         StoredVersion::Version(version) => version.as_str(),
@@ -215,7 +229,10 @@ fn migrate(conn: &Connection, stored: &StoredVersion) -> Result<(), TreeError> {
         if is_before("36") {
             bring_to_36(tx)?;
         }
-        bring_to_37(tx)
+        if is_before("37") {
+            bring_to_37(tx)?;
+        }
+        bring_to_38(tx)
     })
 }
 
@@ -317,6 +334,19 @@ fn bring_to_37(tx: &Connection) -> Result<(), TreeError> {
         params![reserved, placed],
     )?;
     Ok(())
+}
+
+/// Version 38's step in the store behind `tx`, in its order: the columns, whether a pin holds for
+/// each row and whether its thumbnail is current, then the queue's index and triggers, the totals
+/// counted, and the index of the files that want a thumbnail with its triggers in place of the
+/// index of every file of those types. The columns are set before the triggers are made: what the
+/// step writes runs none of them.
+fn bring_to_38(tx: &Connection) -> Result<(), TreeError> {
+    add_columns(tx, &COLUMNS_OF_38)?;
+    set_pinned_anew(tx)?;
+    set_thumbnails_current_anew(tx)?;
+    tx.execute_batch(&format!("DROP INDEX items_thumbnail_type; {} {} {}", pinned_queue_schema(), item_totals_schema(), thumbnail_wanted_schema()))?;
+    count_totals_anew(tx)
 }
 
 /// The rows of `items` the cloud has a place of, as `(local item id, shown name, web link

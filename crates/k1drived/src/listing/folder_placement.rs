@@ -6,7 +6,7 @@
 //!
 //! **Answers for:** an id that could name something else (`usable_id`), a name no directory
 //! entry can have (`check_directory_entry_name`), and a name the folder keeps for itself
-//! (`folder::walk::reserved`): each keeps the item out of the folder, after the service's own
+//! (`folder::reserved_name::reserved`): each keeps the item out of the folder, after the service's own
 //! reason when it gives one. A name longer than Linux takes is no reason: the folder shows it
 //! shortened (`k1drive_tree::make_shown_name`). One exception is the store's, which alone knows
 //! it: a temporary name of an exchange of names this folder made is written as placed
@@ -45,7 +45,7 @@ fn decide_placement(state: &CloudItemState) -> Placement {
         Placement::Skipped(reason) => reason,
         Placement::Placed => match check_directory_entry_name(name) {
             Err(DirectoryEntryNameProblem::Empty | DirectoryEntryNameProblem::DotOrDotDot | DirectoryEntryNameProblem::Slash | DirectoryEntryNameProblem::Nul) => SkipReason::Unsupported,
-            Ok(()) | Err(DirectoryEntryNameProblem::TooLong) if crate::folder::walk::reserved(name) => SkipReason::ReservedName,
+            Ok(()) | Err(DirectoryEntryNameProblem::TooLong) if crate::folder::reserved_name::reserved(name) => SkipReason::ReservedName,
             Ok(()) | Err(DirectoryEntryNameProblem::TooLong) => return Placement::Placed,
         },
     };

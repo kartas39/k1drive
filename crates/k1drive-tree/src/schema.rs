@@ -12,7 +12,7 @@ use std::path::Path;
 use rusqlite::Connection;
 
 use crate::step_memory::schema as step_memory_schema;
-use crate::item_store::{counts_below_schema, own_upload_contents_schema, place_change_records_schema, cloud_file_systems_schema, thumbnail_marks_schema, left_here, COUNTS_BELOW_COLUMNS, unsent, unsent_columns, BINDING_ALONE, CHANGED_IN_CLOUD, HAS_THUMBNAIL_TYPE, NOT_PLACED, SHOWN_AGAINST_PLACEMENT};
+use crate::item_store::{counts_below_schema, item_totals_schema, own_upload_contents_schema, pinned_queue_schema, place_change_records_schema, cloud_file_systems_schema, thumbnail_marks_schema, thumbnail_wanted_schema, left_here, COUNTS_BELOW_COLUMNS, unsent, unsent_columns, BINDING_ALONE, CHANGED_IN_CLOUD, NOT_PLACED, SHOWN_AGAINST_PLACEMENT};
 use crate::model::{ItemKind, LocalItemId, NOT_ON_DISK, ON_DISK, PLACED};
 use crate::{meta, TreeError, TreeStore};
 
@@ -30,7 +30,7 @@ pub use old_store::{decide_old_store, find_stored_version, OldStoreDecision, Sto
 /// A change of what a table holds, a column, an index, a trigger or a
 /// stored word is a new version and a new step: nothing is added to a store
 /// outside one.
-pub const SCHEMA_VERSION: &str = "37";
+pub const SCHEMA_VERSION: &str = "38";
 
 /// The columns version 35 added, each with its table, as the table is made with it and as
 /// a store of a version before is given it (`old_store`): of `items`, the duplicate number
@@ -61,6 +61,13 @@ pub(crate) const COLUMNS_OF_37: [(&str, &str); 2] = [
     ("items", "cloud_own_name TEXT CHECK (cloud_own_name IS NULL OR cloud_name IS NOT NULL)"),
     ("request_records", "own_name_after TEXT"),
 ];
+
+/// The columns version 38 added to `items`, as the table is made with them and as a store of a
+/// version before is given them (`old_store`): whether a pin holds for the row
+/// ([`crate::item_store`]'s `pinned_queue`), and whether its thumbnail's mark is of its content
+/// and path now (its `thumbnail_marks`). Neither is in an `Item`: their triggers and their own
+/// writers keep them.
+pub(crate) const COLUMNS_OF_38: [(&str, &str); 2] = [("items", "is_pinned INTEGER NOT NULL DEFAULT 0"), ("items", "thumbnail_is_current INTEGER NOT NULL DEFAULT 0")];
 
 /// The columns of `added` of `table`, as they stand in its `CREATE TABLE`: after its last
 /// column and on its line, where SQLite writes a column a store was given.
@@ -120,9 +127,15 @@ pub(crate) const PINS_TABLE: &str = "CREATE TABLE pins (drive_id TEXT NOT NULL, 
 ///   rows the folder shows whose own placement says it cannot: a listing changed the placement of
 ///   an item both sides agree on, which is in neither index of what differs. `items_not_placed`
 ///   holds every row whose own placement says so, shown or not: what the folder cannot show is
-///   counted and listed from it. `items_thumbnail_type` holds the rows whose MIME type is one a
-///   thumbnail is made for: an image's, a video's, or a document's that the cloud draws a thumbnail
-///   of ([`crate::item_store`]'s `thumbnail_marks`, which lists the types). `unsent_since` is a
+///   counted and listed from it. `items_thumbnail_wanted` holds the rows whose MIME type is one a
+///   thumbnail is made for — an image's, a video's, or a document's that the cloud draws a
+///   thumbnail of — that the folder shows and the cloud has, and whose thumbnail's mark is not of
+///   their content and path now (`thumbnail_is_current`, kept by two triggers and the writers of
+///   the marks: [`crate::item_store`]'s `thumbnail_marks`, which lists the types). `is_pinned`
+///   says that a pin holds for the row, the nearest mark up its local tree being a pin, kept by
+///   five triggers on `items` and `pins` whoever writes, and `items_pinned_to_download` holds the
+///   files a pin holds for that are only to be downloaded: the queue ([`crate::item_store`]'s
+///   `pinned_queue`). `unsent_since` is a
 ///   stamp of one counter of the store (`meta` `last_unsent_since`, whose row is made here), set
 ///   while the row's local place or content is not the synced one and null while they are the same:
 ///   three triggers keep it (`items_unsent_since_insert`, `items_unsent_since_given`,
@@ -169,6 +182,10 @@ pub(crate) const PINS_TABLE: &str = "CREATE TABLE pins (drive_id TEXT NOT NULL, 
 /// - `pins`: the items that carry a mark of their own, by the binding, drive and item id
 ///   ([`crate::item_store`]'s `item_pins`): a pin (`is_kept` 1), or an exception from the
 ///   pin of a directory above (`is_kept` 0).
+/// - `item_totals`: one row of the totals the bus shows of the rows — the queue's files and
+///   bytes, the pinned files' bytes, the space on disk in whole blocks of `block_size`, the items
+///   in the cloud and shown —, kept by three triggers on `items` whoever writes
+///   ([`crate::item_store`]'s `item_totals`, which has its schema).
 /// - `cloud_file_systems`: the file systems in the cloud that the account syncs, its own (1, made
 ///   here) and the folders shared with it: which folder each is, where it is shown, its change
 ///   cursor, its listing under way and the full listing asked for, and the trigger
@@ -201,7 +218,7 @@ fn schema() -> String {
              seen_in_full_listing INTEGER NOT NULL DEFAULT 0,
              unsent_since INTEGER,
              is_executable INTEGER NOT NULL DEFAULT 0,
-             {counts_below_columns}{columns_of_35}{columns_of_36}{columns_of_37},
+             {counts_below_columns}{columns_of_35}{columns_of_36}{columns_of_37}{columns_of_38},
              CHECK (kind IN ('{file}', '{directory}')),
              CHECK ((cloud_drive_id IS NULL) = (cloud_item_id IS NULL)),
              CHECK (cloud_drive_id != '' AND cloud_item_id != ''),
@@ -229,7 +246,7 @@ fn schema() -> String {
          CREATE INDEX items_shown_against_placement ON items(local_item_id) WHERE {shown_against_placement};
          CREATE INDEX items_unsent ON items(unsent_since) WHERE unsent_since IS NOT NULL AND NOT {left_here};
          CREATE INDEX items_not_placed ON items(local_item_id) WHERE {not_placed};
-         CREATE INDEX items_thumbnail_type ON items(local_item_id) WHERE {has_thumbnail_type};
+         {thumbnail_wanted}
          {cloud_file_system_index}
          {parent_kept_trigger}
          {parent_triggers}
@@ -241,6 +258,8 @@ fn schema() -> String {
          {thumbnail_marks}
          {cloud_file_systems}
          {pins}
+         {pinned_queue}
+         {item_totals}
          CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
          INSERT INTO meta (key, value) VALUES ('{last_unsent_since}', '0');
          CREATE TRIGGER items_unsent_since_insert AFTER INSERT ON items
@@ -259,17 +278,20 @@ fn schema() -> String {
         columns_of_35 = added_columns(&COLUMNS_OF_35, "items"),
         columns_of_36 = added_columns(&COLUMNS_OF_36, "items"),
         columns_of_37 = added_columns(&COLUMNS_OF_37, "items"),
+        columns_of_38 = added_columns(&COLUMNS_OF_38, "items"),
         cloud_file_system_index = CLOUD_FILE_SYSTEM_INDEX,
         parent_kept_trigger = parent_kept_trigger(),
         cloud_file_systems = cloud_file_systems_schema(),
         pins = PINS_TABLE,
+        pinned_queue = pinned_queue_schema(),
+        item_totals = item_totals_schema(),
         counts_below = counts_below_schema(),
         step_memory = step_memory_schema(),
         place_change_records = place_change_records_schema(),
         own_upload_contents = own_upload_contents_schema(),
         thumbnail_marks = thumbnail_marks_schema(),
         not_placed = NOT_PLACED,
-        has_thumbnail_type = HAS_THUMBNAIL_TYPE,
+        thumbnail_wanted = thumbnail_wanted_schema(),
         parent_triggers = parent_triggers(),
         not_under_own_name_index = NOT_UNDER_OWN_NAME_INDEX,
         local_content = content("local"),
@@ -408,7 +430,7 @@ impl TreeStore {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.set_prepared_statement_cache_capacity(64);
-        Ok(Self { conn, path: None, counts_below_watcher: None, directory_usages: None })
+        Ok(Self { conn, path: None, counts_below_watcher: None, item_totals_watch: None, directory_usages: None })
     }
 
     /// A number that changes whenever another connection commits to the store: what a
@@ -437,7 +459,7 @@ impl TreeStore {
         }
         // The point queries run thousands of times.
         conn.set_prepared_statement_cache_capacity(64);
-        Ok(Self { conn, path: None, counts_below_watcher: None, directory_usages: None })
+        Ok(Self { conn, path: None, counts_below_watcher: None, item_totals_watch: None, directory_usages: None })
     }
 }
 

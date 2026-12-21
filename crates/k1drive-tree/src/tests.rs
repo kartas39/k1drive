@@ -215,3 +215,31 @@ fn a_close_waits_for_a_connection_opened_after_it_began() {
         tokio::time::timeout(std::time::Duration::from_secs(10), closing).await.expect("the store closes after it");
     });
 }
+
+/// The plan's task reads through a connection of its own: a read of the bus is answered while
+/// one of the plan's is under way.
+#[test]
+fn a_read_of_the_bus_is_answered_while_the_plan_reads() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Store::new(TreeStore::open(&directory.path().join("tree.sqlite")).unwrap());
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    runtime.block_on(async {
+        let (begun, has_begun) = tokio::sync::oneshot::channel();
+        let (let_go, held) = std::sync::mpsc::channel::<()>();
+        let planning = store.clone();
+        let plan_read = tokio::spawn(async move {
+            planning
+                .read_items_for_plan(move |_| {
+                    let _ = begun.send(());
+                    let _ = held.recv_timeout(std::time::Duration::from_secs(20));
+                    Ok(())
+                })
+                .await
+        });
+        has_begun.await.unwrap();
+        let answered = tokio::time::timeout(std::time::Duration::from_secs(5), store.read_items(|items| items.count_pins())).await;
+        assert_eq!(answered.expect("the bus did not wait for the plan").unwrap(), 0);
+        let_go.send(()).unwrap();
+        plan_read.await.unwrap().unwrap();
+    });
+}

@@ -15,6 +15,9 @@ fn what_was_published_is_read_back_per_item() {
     assert_eq!(published_plan.find_answer(item(6)), Some(ItemAnswer::Excluded(ExclusionReason::NameIgnored)));
     assert_eq!(published_plan.find_answer(item(7)), None, "an item the plan was not given");
     assert_eq!(published_plan.list_answers(), answers);
+    assert!(published_plan.list_items_waited_for().is_empty());
+    published_plan.publish(BTreeMap::from([(item(5), ItemAnswer::Waiting(WaitReason::AnotherItem(item(9)))), (item(6), ItemAnswer::Waiting(WaitReason::RunningStep))]));
+    assert_eq!(published_plan.list_items_waited_for(), [item(9)].into(), "the items another waits for, and no other wait");
 }
 
 #[test]

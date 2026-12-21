@@ -14,8 +14,9 @@
 //! **One answer is of two moments, and no more.** The plan's answers
 //! (`PublishedPlan::list_answers`) and the running steps (`RunningSteps::list_steps`) are
 //! taken once, before the read, and given to the readers as values; the rows and the step
-//! memory are then read in ONE read closure of the store's reading connection
-//! (`Store::read_items`), which locks nothing and waits for no writer. So the answers are
+//! memory are then read in ONE read closure of the plan's reading connection
+//! (`Store::read_items_for_plan`: the plan's task is the one writer of the queue's status),
+//! which locks nothing and waits for no writer. So the answers are
 //! those of the last plan, which may be older than the rows: an answered item whose row
 //! agrees by now is no entry, one whose row changed since is described by the answer it
 //! had, and the plan that the change woke publishes the next. Every list is by local item
@@ -898,7 +899,7 @@ pub(crate) struct UploadQueueParts<'a> {
     pub(crate) now: i64,
 }
 
-/// Publishes what the properties of the bus say of the queue, from ONE `Store::read_items`
+/// Publishes what the properties of the bus say of the queue, from ONE `Store::read_items_for_plan`
 /// ([`read_queue_totals`], [`count_queue`], [`read_removals_to_confirm`],
 /// [`read_running_upload_paths`], [`describe_running_uploads`]) with the published answers, the running steps and
 /// [`read_queue_conditions`] taken before it; the uploads published are noted in
@@ -927,7 +928,7 @@ pub(crate) async fn publish_queue_status(parts: &UploadQueueParts<'_>, listed_up
             Ok((counted, read_running_upload_paths(items, &running)?))
         }
     };
-    let (totals, upload_paths) = match parts.store.read_items(read).await {
+    let (totals, upload_paths) = match parts.store.read_items_for_plan(read).await {
         Ok(read) => read,
         Err(error) => {
             tracing::warn!("cannot read the upload queue of {}: {error}", parts.folder.display());

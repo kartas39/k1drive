@@ -164,6 +164,19 @@ impl PublishedPlan {
         self.unsent_not_to_send_count.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// The items another item waits for, as the last plan answered (`WaitReason::AnotherItem`):
+    /// what a landing of one of them makes a plan for (`step_settlement::is_landing_alone`).
+    pub(crate) fn list_items_waited_for(&self) -> BTreeSet<LocalItemId> {
+        let answers = crate::panic::read(&self.answers);
+        answers
+            .values()
+            .filter_map(|answer| match answer {
+                ItemAnswer::Waiting(WaitReason::AnotherItem(waited_for)) => Some(*waited_for),
+                ItemAnswer::Waiting(_) | ItemAnswer::Planned(_) | ItemAnswer::Excluded(_) | ItemAnswer::Fault(_) => None,
+            })
+            .collect()
+    }
+
     /// The answer for `item`, when the last plan was given it. Called by the queue's
     /// answers per entry and by the mount for the sync mark.
     pub(crate) fn find_answer(&self, item: LocalItemId) -> Option<ItemAnswer> {

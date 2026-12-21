@@ -47,10 +47,8 @@
 // test: an_item_not_shown_is_found_at_its_name_as_cloud_compares_names
 // test: the_shown_directories_are_read_the_root_first_bounded_and_past_rows_with_no_path
 // test: a_shortcut_shown_below_a_directory_is_found_at_any_depth
-use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -122,34 +120,17 @@ impl ItemReader<'_> {
     }
 }
 
-/// How many items there are of each kind the folder's counts on the bus show
-/// (`ItemsListed`, `ItemsPlaced`, `SkippedCount`, `PinnedCount`, `PinnedBytes`).
+/// The counts of the folder on the bus that the plan reads (`SkippedCount`, `PinnedCount`); the
+/// others are totals the store keeps (`ItemTotals`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ItemCounts {
-    /// The items the cloud has, by their rows: those with a cloud version, the root
-    /// left out.
-    pub in_cloud: u64,
-    /// The items the folder shows, the user's own unsent ones among them, the root left
-    /// out (`ItemStore::count_shown_items`).
-    pub shown: u64,
     /// The items the cloud has that the folder cannot show: each with all the cloud has
     /// below it.
     pub cannot_be_shown: u64,
-    /// The pins there are and what they hold: `Folder.PinnedCount` and `PinnedBytes`,
-    /// published with the three above so that a listing that took a pinned item is said.
-    pub pinned: PinnedTotal,
-}
-
-/// The pins there are, as one count, and the sizes of the files they hold, as one sum:
-/// `Folder.PinnedCount` and `PinnedBytes`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct PinnedTotal {
     /// The items with a pin of their own, the exceptions not among them
-    /// ([`ItemReader::count_pins`]).
-    pub count: u64,
-    /// The sizes the folder shows of the files a pin holds for
-    /// ([`ItemReader::sum_pinned_file_sizes`]).
-    pub bytes: u64,
+    /// ([`ItemReader::count_pins`]): published with the count above, so that a listing that
+    /// took a pinned item is said.
+    pub pins: u64,
 }
 
 /// What is unsent, as one count and one sum: `PendingCount` and `PendingBytes` before what
@@ -160,21 +141,6 @@ pub struct UnsentTotal {
     pub count: u64,
     /// The size of the local content of those of them that are files whose content is not
     /// the synced one.
-    pub bytes: u64,
-}
-
-/// The pinned files whose content is still to be downloaded, as one reading of the store had
-/// them: what is left to download of what the user keeps on this device. A value: a new
-/// reading makes a new one.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PinnedFilesToDownload {
-    /// Which files: a pin holds for each, it agrees on everything, and its content is not on
-    /// disk ([`ItemReader::list_pinned_files_to_download`]). Told by name, not counted, so
-    /// that a download of one of them is not counted again beside it, whatever slot it runs
-    /// in. Behind an `Arc`, as the account's state that holds it is cloned whole at every
-    /// read and every change.
-    pub items: Arc<BTreeSet<LocalItemId>>,
-    /// The size of their contents together.
     pub bytes: u64,
 }
 
@@ -225,12 +191,19 @@ impl super::ItemStore<'_> {
 
 impl Store {
     /// Runs `read` over the rows on the store's read-only connection, in one read
-    /// transaction, never waiting for the writer: the plan's reads
-    /// (`sync_plan_task::plan_input::plan_round`, over `crate::plan_next_steps`) and the bus's questions about
-    /// the queue, the counts and what is not shown. As [`Store::read`], which hands out a
-    /// [`ReadStore`](crate::ReadStore); a store in memory is read through its own thread.
+    /// transaction, never waiting for the writer: the bus's questions about the queue, the
+    /// counts and what is not shown, and the short reads of the mount's tasks. As
+    /// [`Store::read`], which hands out a [`ReadStore`](crate::ReadStore); a store in memory is
+    /// read through its own thread.
     pub async fn read_items<T: Send + 'static>(&self, read: impl FnOnce(&ItemReader<'_>) -> Result<T, TreeError> + Send + 'static) -> Result<T, TreeError> {
         self.call_reading_connection(move |store: &mut TreeStore| store.read_items(read)).await
+    }
+
+    /// [`read_items`](Self::read_items) on the read-only connection of the plan's task alone:
+    /// its plans (`sync_plan_task::plan_input::plan_round`, over `crate::plan_next_steps`) and
+    /// every other read of its loop, which no question of the bus waits behind.
+    pub async fn read_items_for_plan<T: Send + 'static>(&self, read: impl FnOnce(&ItemReader<'_>) -> Result<T, TreeError> + Send + 'static) -> Result<T, TreeError> {
+        self.call_plan_reading_connection(move |store: &mut TreeStore| store.read_items(read)).await
     }
 
     /// [`read_items`](Self::read_items) for plain threads.
@@ -291,9 +264,16 @@ impl ItemReader<'_> {
     }
 
     /// Whether a pin holds for `item`: the nearest mark at it or above it in the folder is
-    /// a pin (`pinned_items`). Called for `user.k1drive.pin`, free-up and the plan.
+    /// a pin (`pinned_queue`). Called for `user.k1drive.pin`, free-up and the plan. One read by
+    /// the key.
     pub fn is_pinned(&self, item: LocalItemId) -> Result<bool, TreeError> {
-        item_row::find_is_pinned(self.conn(), item)
+        super::pinned_queue::find_is_pinned(self.conn(), item)
+    }
+
+    /// Whether `item` is in the queue of the pinned files to download (`pinned_queue`):
+    /// what a download is counted by while it runs. One read by the key.
+    pub fn is_pinned_to_download(&self, item: LocalItemId) -> Result<bool, TreeError> {
+        super::pinned_queue::find_is_pinned_to_download(self.conn(), item)
     }
 
     /// The unsent items that are not left here, in the order they came to be unsent, after
@@ -502,14 +482,13 @@ impl ItemReader<'_> {
         self.list_items(&sql, params![directory.as_i64(), after.map_or(0, LocalItemId::as_i64), limit as i64])
     }
 
-    /// How many items the cloud has, the folder shows, and the folder cannot show, and the
-    /// pins with the sizes of what they hold. Called after a listing's page is written and
-    /// after a step's commit, for the folder's counts on the bus. Three counts, each over
-    /// an index; `cannot_be_shown` walks the rows below each item whose own placement says
-    /// so, each item once, and leaves out what is below a file, which stands for its inside:
+    /// How many items the cloud has that the folder cannot show, and how many pins there are.
+    /// Called after a listing's page is written and after a step's commit, for the folder's
+    /// counts on the bus. `cannot_be_shown` walks the rows below each item whose own placement
+    /// says so, each item once, and leaves out what is below a file, which stands for its inside:
     /// the walk goes into no file, and begins at no row that has one above it. The rows above
-    /// the items are walked once for all of them, for the count runs after every step.
-    /// `pinned_bytes` walks the rows below each pin.
+    /// the items are walked once for all of them, for the count runs after every step. The pins
+    /// are a count of the small table of marks.
     pub fn count_items(&self) -> Result<ItemCounts, TreeError> {
         let count = |sql: &str| -> Result<u64, TreeError> { Ok(self.conn().prepare_cached(sql)?.query_row([], |row| row.get::<_, i64>(0))?.max(0) as u64) };
         let cannot_be_shown = format!(
@@ -531,12 +510,7 @@ impl ItemReader<'_> {
             file = ItemKind::File.as_str(),
             directory = ItemKind::Directory.as_str()
         );
-        Ok(ItemCounts {
-            in_cloud: count("SELECT COUNT(*) FROM items INDEXED BY items_cloud_place WHERE cloud_parent_id IS NOT NULL")?,
-            shown: item_row::count_shown_items(self.conn())?,
-            cannot_be_shown: count(&cannot_be_shown)?,
-            pinned: PinnedTotal { count: self.count_pins()?, bytes: self.sum_pinned_file_sizes()? },
-        })
+        Ok(ItemCounts { cannot_be_shown: count(&cannot_be_shown)?, pins: self.count_pins()? })
     }
 
     /// The items the cloud has that the folder cannot show by their own placement — the

@@ -101,10 +101,27 @@ fn name_as_before_34(conn: &Connection) {
     conn.execute_batch(&batch).unwrap();
 }
 
-/// Gives the store behind `conn`, made at this build's version, the shape of version 36: no own
-/// name of a row and of a move on record, and the index of web links in place of the one of the
-/// rows shown under another name than their own.
+/// Gives the store behind `conn`, made at this build's version, the shape of version 37: no
+/// column of whether a pin holds for a row, no queue, no totals, and the index of every file of
+/// the types a thumbnail is made for in place of the one of those that want one.
+fn shape_as_before_38(conn: &Connection) {
+    conn.execute_batch(&format!(
+        "DROP TRIGGER items_pinned_mark_set; DROP TRIGGER items_pinned_mark_changed; DROP TRIGGER items_pinned_mark_gone; DROP TRIGGER items_pinned_inserted; DROP TRIGGER items_pinned_moved;
+         DROP INDEX items_pinned_to_download;
+         DROP TRIGGER item_totals_insert; DROP TRIGGER item_totals_update; DROP TRIGGER item_totals_delete; DROP TABLE item_totals;
+         DROP TRIGGER items_thumbnail_content_changed; DROP TRIGGER items_thumbnail_moved; DROP INDEX items_thumbnail_wanted;
+         ALTER TABLE items DROP COLUMN is_pinned; ALTER TABLE items DROP COLUMN thumbnail_is_current;
+         CREATE INDEX items_thumbnail_type ON items(local_item_id) WHERE {};",
+        crate::item_store::HAS_THUMBNAIL_TYPE
+    ))
+    .unwrap();
+}
+
+/// Gives the store behind `conn`, made at this build's version, the shape of version 36 (after
+/// that of 37, [`shape_as_before_38`]): no own name of a row and of a move on record, and the
+/// index of web links in place of the one of the rows shown under another name than their own.
 fn shape_as_before_37(conn: &Connection) {
+    shape_as_before_38(conn);
     conn.execute_batch(
         "DROP INDEX items_not_under_own_name; ALTER TABLE items DROP COLUMN cloud_own_name; ALTER TABLE request_records DROP COLUMN own_name_after;
          CREATE INDEX items_web_links ON items(cloud_parent_id) WHERE cloud_web_link_extension IS NOT NULL;",
@@ -146,11 +163,11 @@ fn shape_as_before_36(conn: &Connection) {
     .unwrap();
 }
 
-/// Every row of every table but `items`, `meta`, `pins` and the cloud file systems', as SQLite holds its values,
-/// whatever the columns are named; but the columns versions 36 and 37 added at the end of a table.
+/// Every row of every table but `items`, `meta`, `pins`, the cloud file systems' and the totals', as SQLite holds
+/// its values, whatever the columns are named; but the columns versions 36 and 37 added at the end of a table.
 fn rows_of_tables(conn: &Connection) -> Vec<(String, Vec<String>)> {
     let tables: Vec<String> = conn
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('items', 'meta', 'pins', 'cloud_file_systems', 'sqlite_sequence') ORDER BY name")
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('items', 'meta', 'pins', 'cloud_file_systems', 'item_totals', 'sqlite_sequence') ORDER BY name")
         .unwrap()
         .query_map([], |row| row.get(0))
         .unwrap()
@@ -197,17 +214,19 @@ fn a_column_of_a_store_before_34_is_named_as_the_clouds_and_any_other_keeps_its_
 
 #[test]
 fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
-    // Each is this build's without what version 37 added ([`shape_as_before_37`]), but for 36
-    // without what version 36 added ([`shape_as_before_36`]), but for 35 and 36 without the columns
-    // of version 35 too, and but for 34 to 36 under the names before version 34. Version 31:
-    // without the columns of what a directory counts below it and without the triggers that keep
-    // them. Version 33: with all of them.
+    // Each is this build's without what version 38 added ([`shape_as_before_38`]); but for 37
+    // without what version 37 added ([`shape_as_before_37`]), but for 36 without what version 36
+    // added ([`shape_as_before_36`]), but for 35 and 36 without the columns of version 35 too, and
+    // but for 34 to 36 under the names before version 34. Version 31: without the columns of what a
+    // directory counts below it and without the triggers that keep them. Version 33: with all of
+    // them.
     let older_shapes = [
         ("31", "ALTER TABLE items DROP COLUMN files_below; ALTER TABLE items DROP COLUMN online_only_below; ALTER TABLE items DROP COLUMN unsent_below;"),
         ("33", ""),
         ("34", ""),
         ("35", ""),
         ("36", ""),
+        ("37", ""),
     ];
     for (version, shape) in older_shapes {
         assert_eq!(decide_old_store(&StoredVersion::Version(version.to_owned())), OldStoreDecision::Migrate, "version {version}");
@@ -227,17 +246,17 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
         assert_eq!(store.step_memory().remember_mismatched_item(file, &left).unwrap(), crate::step_memory::MismatchedItemStanding::LeftToRemove);
         drop(store);
         let conn = Connection::open(&path).unwrap();
-        let is_before_34 = !matches!(version, "34" | "35" | "36");
-        if version == "36" {
-            shape_as_before_37(&conn);
-        } else {
-            shape_as_before_36(&conn);
+        let is_before_34 = !matches!(version, "34" | "35" | "36" | "37");
+        match version {
+            "37" => shape_as_before_38(&conn),
+            "36" => shape_as_before_37(&conn),
+            _ => shape_as_before_36(&conn),
         }
         if is_before_34 {
             conn.execute_batch("DROP TRIGGER items_counts_below_insert; DROP TRIGGER items_counts_below_update; DROP TRIGGER items_counts_below_delete;").unwrap();
         }
         conn.execute_batch(shape).unwrap();
-        for (table, column) in COLUMNS_OF_35.iter().filter(|_| !matches!(version, "35" | "36")) {
+        for (table, column) in COLUMNS_OF_35.iter().filter(|_| !matches!(version, "35" | "36" | "37")) {
             let name = column.split_whitespace().next().unwrap();
             conn.execute_batch(&format!("ALTER TABLE {table} DROP COLUMN {name};")).unwrap();
         }
@@ -253,10 +272,13 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
         assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
         assert_eq!([directory, file, made].map(|item| store.item_store().find_item(item).unwrap()), rows, "the rows are as they were");
         assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), Some("link".into()), "the cursor is kept");
-        let is_listed_anew = version != "36";
+        let is_listed_anew = !matches!(version, "36" | "37");
         assert_eq!(store.item_store().reader().is_full_listing_requested(CloudFileSystemId::OWN).unwrap(), is_listed_anew, "version {version}: the drive is listed anew before 36, its shortcuts with their targets and its notebooks as files");
         assert_eq!(store.pins().unwrap(), [crate::item_store::tests::listed_drive::reference("F")], "the pins are kept, each with the drive of its binding");
         assert_eq!(rows_of_tables(&store.conn), held, "version {version}: the activity, the conflicts and the step memory are as they were");
+        assert_eq!(store.item_store().list_pinned_files_to_download(None, 10).unwrap().iter().map(|item| item.local_item_id).collect::<Vec<_>>(), [file], "version {version}: the queue is what the walk down from the pins found");
+        crate::item_store::assert_pinned_holds(&store);
+        crate::item_store::assert_totals_hold(&store);
         let counts = store.item_store().reader().find_counts_below(directory).unwrap();
         assert_eq!((counts.files, counts.online_only_files, counts.unsent_items), (1, 1, 1), "version {version}: counted from the rows");
         assert_counts_below_hold(&mut store);

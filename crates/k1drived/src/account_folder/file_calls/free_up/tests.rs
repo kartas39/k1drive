@@ -32,7 +32,7 @@ fn the_detail_of_a_freed_event_counts_files_and_says_the_size() {
 /// Freeing up through the folder's mount: a clean copy is freed and counted; a file with a
 /// change that is not uploaded is refused, by `Dehydrate` and by `FreeUp`'s check, before
 /// anything is freed; a file with nothing on disk is already freed; a pinned path loses
-/// the pin and is freed, and `LocalBytes` is measured again.
+/// the pin and is freed, and what it freed is taken off `LocalBytes`.
 #[test]
 fn a_clean_copy_is_freed_and_a_change_that_is_not_uploaded_refuses_the_free_up() {
     let fixture = ItemFixture::new();
@@ -50,6 +50,10 @@ fn a_clean_copy_is_freed_and_a_change_that_is_not_uploaded_refuses_the_free_up()
         let kept = make_kept_parts(&fixture);
         let mount = Arc::clone(&kept.mount);
         publish_folder(&calls.published_folder, &fixture.folder(), Sync::Stopped(Why::NotStarted), Some(kept));
+        // `PinnedBytes` and `LocalBytes` are the store's totals, which its watcher writes into the
+        // state: into the calls' state, in place of the fixture's that the mount's build gave it.
+        let (totals, store, folder) = (crate::status::store_totals::StoreTotals::new(calls.state.clone()), fixture.store.clone(), fixture.folder());
+        crate::task_start::blocking(move || totals.watch(&store, 4096, folder)).await.unwrap().unwrap();
 
         let refused = calls.part.dehydrate(&path("changed.txt")).await.unwrap_err();
         assert!(matches!(&refused, SyncError::NotUploaded(named) if *named == path("changed.txt").display().to_string()), "{refused:?}");
@@ -64,11 +68,11 @@ fn a_clean_copy_is_freed_and_a_change_that_is_not_uploaded_refuses_the_free_up()
         let refused = calls.part.dehydrate(&path("pinned.txt")).await.unwrap_err();
         assert!(matches!(&refused, SyncError::NotAllowed(pinned) if *pinned == path("pinned.txt")), "{refused:?}");
 
-        // `FreeUp` takes the pin off first, and then frees; what it freed has `LocalBytes` measured again.
-        assert!(!calls.report.space.running(), "nothing was freed yet");
+        // `FreeUp` takes the pin off first, and then frees; what it freed is taken off `LocalBytes`.
+        let local_bytes = calls.state.get().local.local_bytes;
         let freed = calls.part.free_up(&[path("pinned.txt"), path("clean.txt"), path("online.txt")]).await.unwrap();
         assert_eq!((freed.files, freed.bytes > 0, freed.pinned), (2, true, 0));
-        assert!(calls.report.space.running(), "the space is not measured again");
+        assert!(calls.state.get().local.local_bytes < local_bytes, "the space is not counted again");
         assert_eq!(calls.state.get().local.pinned_count, 0, "the pin came off");
         for freed in ["pinned.txt", "clean.txt"] {
             assert_eq!(fixture.find_item_at(freed).unwrap().content_presence, k1drive_tree::ContentPresence::NotOnDisk, "{freed}");

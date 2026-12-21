@@ -25,8 +25,8 @@ fn each_case_of_a_reading_is_enough_or_reads_more() {
 
 const ROOT: LocalItemId = LocalItemId::ROOT;
 
-/// What a caller tells the reading when it knows nothing of its own: the reader of pinned
-/// files asked, 100 of each kind read at first.
+/// What a caller tells the reading when it knows nothing of its own: the queue of pinned files
+/// read from its first file, 100 of each kind read at first.
 fn facts() -> CallerFacts {
     CallerFacts {
         items_with_running_step: BTreeSet::new(),
@@ -37,7 +37,7 @@ fn facts() -> CallerFacts {
         items_left_by_start_up_check: BTreeSet::new(),
         next_tries: BTreeMap::new(),
         items_read_at_once: 100,
-        is_pinned_files_reader_asked: true,
+        pinned_files_from: None,
         shared_folder_holds: Default::default(),
     }
 }
@@ -76,24 +76,44 @@ fn unsent_items_that_wait_for_the_user_do_not_hold_the_window_while_another_step
     assert_eq!(count_unsent_waiting_for_user(&refused.iter().copied().chain([newer]).collect::<Vec<_>>(), &reading.plan), 3);
 }
 
+/// Three pinned files to download, two read at once: the plan downloads the two read, and the
+/// next read begins where a step of the plan before is, or runs, and goes round the queue's end.
 #[test]
-fn the_pinned_to_download_are_read_while_the_reader_is_asked_and_not_otherwise() {
+fn the_pinned_files_to_download_are_read_from_where_the_plan_before_left_them() {
     let mut store = store_with_listed_root();
-    assert_eq!(plan(&mut store, &facts()).pinned_files_reading, PinnedFilesReading::NoneMissing, "no pin");
-    let pinned = show_listed_file(&mut store, "P", "R", "pinned.txt", "h-p");
-    store.set_pin(&crate::item_store::tests::listed_drive::reference("P"), true).unwrap();
+    assert_eq!(plan(&mut store, &facts()).pinned_files_read, PinnedFilesRead::default(), "no pin");
+    let files: Vec<LocalItemId> = (0..3).map(|number| show_listed_file(&mut store, &format!("P{number}"), "R", &format!("p{number}.txt"), "h-p")).collect();
+    for number in 0..3 {
+        store.set_pin(&crate::item_store::tests::listed_drive::reference(&format!("P{number}")), true).unwrap();
+    }
+    let is_download = |reading: &SyncPlanReading, item: LocalItemId| matches!(step_of(reading, item), Some(SyncStep::Folder(FolderStep::DownloadContent { .. })));
+    let two_at_once = CallerFacts { items_read_at_once: 2, ..facts() };
 
-    let asked = plan(&mut store, &facts());
-    let missing = PinnedFilesToDownload { items: std::sync::Arc::new([pinned].into()), bytes: 3 };
-    assert_eq!(asked.pinned_files_reading, PinnedFilesReading::SomeMissing(missing.clone()), "with all that is missing, found");
-    assert_eq!(asked.pinned_files_reading.find_files_to_download(), Some(missing));
-    assert_eq!(PinnedFilesReading::NoneMissing.find_files_to_download(), Some(PinnedFilesToDownload::default()));
-    assert!(matches!(step_of(&asked, pinned), Some(SyncStep::Folder(FolderStep::DownloadContent { .. }))), "{:?}", asked.plan);
+    let first = plan(&mut store, &two_at_once);
+    assert_eq!(first.pinned_files_read, PinnedFilesRead { count: 2, has_step: true, next_from: Some(files[0]), queue_count: 3 }, "{:?}", first.plan);
+    assert!(is_download(&first, files[0]) && is_download(&first, files[1]) && step_of(&first, files[2]).is_none(), "{:?}", first.plan);
 
-    let not_asked = plan(&mut store, &CallerFacts { is_pinned_files_reader_asked: false, ..facts() });
-    assert_eq!(not_asked.pinned_files_reading, PinnedFilesReading::NotAsked);
-    assert_eq!(not_asked.pinned_files_reading.find_files_to_download(), None, "nothing is known anew");
-    assert_eq!(not_asked.plan.steps, Vec::new(), "the file agrees on everything, and nothing else gives it to a plan");
+    let first_running = plan(&mut store, &CallerFacts { items_with_running_step: [files[0]].into(), pinned_files_from: Some(files[0]), ..two_at_once.clone() });
+    assert_eq!(first_running.pinned_files_read.next_from, Some(files[0]), "the next read begins at the download that runs");
+    assert!(step_of(&first_running, files[0]).is_none() && is_download(&first_running, files[1]) && step_of(&first_running, files[2]).is_none());
+
+    let round_the_end = plan(&mut store, &CallerFacts { pinned_files_from: Some(files[2]), ..two_at_once.clone() });
+    assert!(is_download(&round_the_end, files[2]) && is_download(&round_the_end, files[0]) && step_of(&round_the_end, files[1]).is_none(), "{:?}", round_the_end.plan);
+    assert_eq!(round_the_end.pinned_files_read.next_from, Some(files[2]));
+
+    store.item_store().set_content_presence(files[0], crate::ContentPresence::OnDisk).unwrap();
+    let landed = plan(&mut store, &CallerFacts { pinned_files_from: Some(files[0]), ..two_at_once });
+    assert_eq!(landed.pinned_files_read, PinnedFilesRead { count: 2, has_step: true, next_from: Some(files[1]), queue_count: 2 }, "a landed file leaves the queue");
+}
+
+#[test]
+fn the_next_read_of_the_queue_begins_at_the_first_file_given_a_step_or_running_else_after_the_last() {
+    let [first, second, third] = [3, 5, 9].map(LocalItemId::new);
+    let plan = SyncPlan { steps: Vec::new(), waits: Vec::new(), exclusions: Vec::new(), faults: Vec::new() };
+    assert_eq!(decide_pinned_files_next_from(&[], &plan, &BTreeSet::new()), None, "nothing read: from the first");
+    assert_eq!(decide_pinned_files_next_from(&[first, second, third], &plan, &BTreeSet::new()), Some(LocalItemId::new(10)), "none at work: after the last read");
+    assert_eq!(decide_pinned_files_next_from(&[third, first, second], &plan, &BTreeSet::new()), Some(LocalItemId::new(6)), "read round the end: after the last read, in the order read");
+    assert_eq!(decide_pinned_files_next_from(&[first, second, third], &plan, &[third, second].into()), Some(second), "the first that runs");
 }
 
 /// OneDrive gives a file's size below 0 in one listing and not in another (#412). While its content

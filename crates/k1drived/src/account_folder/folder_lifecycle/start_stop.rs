@@ -126,9 +126,7 @@ impl FolderLifecycle {
         // The readers reach the sync from here on.
         stopped.publish();
         if !is_mount_kept {
-            // The mount came with this start: the folder's space is measured in the directory under it (the start
-            // pointed the walk there), and a file manager that showed the folder reads it again, in either access mode.
-            self.report.space.kick();
+            // The mount came with this start: a file manager that showed the folder reads it again, in either access mode.
             stopped.read_again();
         }
         crate::account_folder::file_calls::pins::show_pins(&mount, &self.state).await;
@@ -151,13 +149,10 @@ impl FolderLifecycle {
         stopped.publish();
     }
 
-    /// The activity log's clone of the store goes, once no write holds it, and so does
-    /// the walker measuring the folder — a kick starts
-    /// it again. Only where no sync can start meanwhile: inside a change of the folder's
-    /// state.
+    /// The activity log's clone of the store goes, once no write holds it. Only where no sync
+    /// can start meanwhile: inside a change of the folder's state.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(in crate::account_folder) async fn let_go_of_activity(&self) {
-        self.report.space.stop();
         let report = self.report.clone();
         if let Err(e) = crate::task_start::blocking(move || report.activity.detach()).await {
             tracing::warn!("the task letting go of the activity failed: {e}");

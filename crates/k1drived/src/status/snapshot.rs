@@ -160,8 +160,9 @@ pub struct CycleStatus {
 /// What is on this computer: the space, the conflicts and the pins.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LocalStatus {
-    /// `LocalBytes`: what the folder's files take on disk, as last measured
-    /// (`status::space::LocalSpace`).
+    /// `LocalBytes`: what the folder's files with content on this computer take on disk,
+    /// each size in whole blocks of the backing directory's filesystem, as the store keeps
+    /// the sum (`k1drive_tree::ItemTotals::local_bytes`, `status::store_totals`).
     pub local_bytes: u64,
     /// `Conflicts.Count`: conflicts whose kept copy is still there.
     pub(crate) conflict_count: u32,
@@ -232,11 +233,12 @@ pub struct TransferStatus {
     /// `Downloads`. ONE writer: the thumbnail filler (`desktop::thumbs`), as its requests
     /// start and end; 0 once its drain has ended.
     pub(crate) thumbnail_downloads: u32,
-    /// The pinned files whose content is still to be downloaded, as the store had them at
-    /// the last plan that asked. ONE writer: the plan's task, with every plan whose
-    /// reading found them (`SyncPlanTask::publish_round`), and to none when it stops. On
-    /// the bus only through `queue`, which counts what is left to download from it.
-    pub pinned_files_to_download: k1drive_tree::PinnedFilesToDownload,
+    /// The queue of the pinned files whose content is still to be downloaded, as the store
+    /// keeps it (`k1drive_tree::ItemTotals`). ONE writer: the store's watcher of its totals,
+    /// for as long as the store is open (`status::store_totals`); it stands while the sync
+    /// is stopped too, as the queue does. On the bus only through `queue`, which counts what
+    /// is left to download from it.
+    pub pinned_queue: PinnedQueue,
     /// The downloads of pinned files that are not started because they would not leave
     /// the free space the account keeps on this computer's disk; `None` while none
     /// waits. ONE writer: the plan's task, each time it starts the steps of a plan
@@ -246,6 +248,14 @@ pub struct TransferStatus {
     /// `DownloadLeftCount`, `DownloadLeftBytes`, `DownloadDoneBytes`, `DownloadTimeLeft` and
     /// the same four for uploads: counted from the rest by [`totals::run`].
     pub queue: totals::QueueTotals,
+}
+
+/// What is left of the queue of the pinned files to download: how many files, and their
+/// sizes in the cloud summed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PinnedQueue {
+    pub count: u64,
+    pub bytes: u64,
 }
 
 impl SyncSnapshot {

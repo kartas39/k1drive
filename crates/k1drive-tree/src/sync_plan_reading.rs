@@ -12,13 +12,16 @@
 //! window of what differs ([`read_differing_items`]), the rows given with each
 //! ([`close_given_items`]), what the store says of them, among it what the steps remember
 //! (`next_tries`, `sending_refusals`), the widening while the plan asks for more, and while
-//! the window holds no step ([`decide_window`]). What only the caller knows it is told as
-//! values: of the folder ([`CallerFacts`]) and of each row given ([`ItemFacts`]).
+//! the window holds no step ([`decide_window`]); and a part of the queue of pinned files to
+//! download, read round the queue from where the plan before left it
+//! ([`decide_pinned_files_next_from`]). What only the caller knows it is told as values: of the
+//! folder ([`CallerFacts`]) and of each row given ([`ItemFacts`]).
 //!
 //! **Tested without the rest**, over a store in memory:
 // test: each_case_of_a_reading_is_enough_or_reads_more
 // test: unsent_items_that_wait_for_the_user_do_not_hold_the_window_while_another_step_is_planned
-// test: the_pinned_to_download_are_read_while_the_reader_is_asked_and_not_otherwise
+// test: the_pinned_files_to_download_are_read_from_where_the_plan_before_left_them
+// test: the_next_read_of_the_queue_begins_at_the_first_file_given_a_step_or_running_else_after_the_last
 // test: a_file_whose_size_is_lost_with_its_content_unchanged_stays_as_it_is_and_with_another_goes
 // test: the_holders_of_every_conflict_copy_name_the_plan_tries_until_a_free_one_are_given
 // test: the_holders_of_every_temporary_name_the_plan_tries_until_a_free_one_are_given
@@ -40,7 +43,7 @@ use std::ffi::OsString;
 use k1drive_reason::Reason;
 
 use crate::cloud_file_system::CloudFileSystemId;
-use crate::item_store::{is_differing, ItemReader, ListingKind, PinnedFilesToDownload};
+use crate::item_store::{is_differing, ItemReader, ListingKind};
 use crate::model::{FolderVisibility, Item, ItemKind, ItemPlace, LocalItemId};
 use crate::sync_plan::{is_directory_removed_here, list_conflict_copy_names, list_temporary_names, make_sync_plan, NextTry, SharedFolderHold, SyncPlan, SyncPlanInput, TriedStep, WaitReason};
 use crate::{ItemMemory, TreeError};
@@ -74,10 +77,10 @@ pub struct CallerFacts {
     /// How many unsent items, and how many of each other kind of item that differs, are
     /// read at first.
     pub items_read_at_once: usize,
-    /// Whether the reading asks the reader of pinned files, which scans all below the
-    /// pinned directories: a pinned file may be missing its content. When not, no pinned
-    /// file is given for its download alone.
-    pub is_pinned_files_reader_asked: bool,
+    /// Where the read of the queue of pinned files to download begins: where the plan before
+    /// left it (`PinnedFilesRead::next_from`), or at the queue's first file. It reads
+    /// `items_read_at_once` files round the queue from there.
+    pub pinned_files_from: Option<LocalItemId>,
     /// What holds back what is sent into each shared folder, as the caller knows the folder's
     /// rights and troubles. The plan's `shared_folder_holds` are these; and for a folder with none
     /// of them but `ReadOnly` whose first listing has not ended, as the store says it
@@ -98,27 +101,32 @@ pub struct ItemFacts {
     pub is_open_for_writing: bool,
 }
 
-/// What a reading answers of the pinned files that are only to be downloaded.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PinnedFilesReading {
-    /// The reader was not asked (`CallerFacts::is_pinned_files_reader_asked`).
-    NotAsked,
-    /// Asked, and no pinned file is missing its content.
-    NoneMissing,
-    /// Asked, and some are: a window of them was given to the plan, and this is all of
-    /// them (`ItemReader::find_all_pinned_files_to_download`, of the same reading).
-    SomeMissing(PinnedFilesToDownload),
+/// What a reading read of the queue of pinned files to download, and what its plan made of it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PinnedFilesRead {
+    /// How many files of the queue were read: `items_read_at_once` when there may be more.
+    pub count: usize,
+    /// Whether the plan gave a step to one of them.
+    pub has_step: bool,
+    /// Where the next read of the queue begins ([`decide_pinned_files_next_from`]).
+    pub next_from: Option<LocalItemId>,
+    /// How many files the queue holds, as the store's totals said in this reading.
+    pub queue_count: u64,
 }
 
-impl PinnedFilesReading {
-    /// What is left to download of the pinned files as this reading knows it: nothing is
-    /// known anew when the reader was not asked.
-    pub fn find_files_to_download(&self) -> Option<PinnedFilesToDownload> {
-        match self {
-            PinnedFilesReading::NotAsked => None,
-            PinnedFilesReading::NoneMissing => Some(PinnedFilesToDownload::default()),
-            PinnedFilesReading::SomeMissing(files) => Some(files.clone()),
-        }
+/// Where the next read of the queue begins, after a plan that was given the files `read` of it,
+/// in the order read: at the first of them the plan gave a step or a step runs for, so that
+/// the next plan reads the steps the last one left again; else after the last of them, so that
+/// files that cannot have a step now (a try not due, a file open for writing, one left by the
+/// check at start, one whose shared folder is not listed yet) hold none of the rest and are read
+/// again when the reads came round the queue to them. None when none was read: the next read
+/// begins at the queue's first file. Pure.
+pub(crate) fn decide_pinned_files_next_from(read: &[LocalItemId], plan: &SyncPlan, items_with_running_step: &BTreeSet<LocalItemId>) -> Option<LocalItemId> {
+    let stepped: BTreeSet<LocalItemId> = plan.steps.iter().map(|step| step.local_item_id()).collect();
+    let at_work = read.iter().find(|item| stepped.contains(item) || items_with_running_step.contains(item));
+    match at_work {
+        Some(item) => Some(*item),
+        None => read.last().map(|last| LocalItemId::new(last.as_i64().saturating_add(1))),
     }
 }
 
@@ -130,8 +138,8 @@ pub struct SyncPlanReading {
     /// What the steps remember of each item given, as its row still says it, read in this
     /// reading.
     pub memories: BTreeMap<LocalItemId, ItemMemory>,
-    /// What the reading answered of the pinned files.
-    pub pinned_files_reading: PinnedFilesReading,
+    /// What the reading read of the queue of pinned files to download.
+    pub pinned_files_read: PinnedFilesRead,
 }
 
 /// A plan of rows given with all [`SyncPlanInput`] says is given with them, and what it was
@@ -298,13 +306,16 @@ pub(crate) fn count_unsent_waiting_for_user(unsent: &[LocalItemId], plan: &SyncP
 }
 
 /// The next plan: reads `items_read_at_once` of each kind of item that differs
-/// ([`read_differing_items`]) and plans them with all that is given with them
+/// ([`read_differing_items`]) and of the queue of pinned files to download, round the queue from
+/// `CallerFacts::pinned_files_from`, and plans them with all that is given with them
 /// ([`plan_rows`]). Then [`decide_window`] says whether what was read is enough: while no
-/// step can run and more is there, twice as many of every kind are read — since the plan
-/// is told what is refused and what waits for its next try, a window whose every item
+/// step can run and more is there, twice as many of every kind but the queue's are read — since
+/// the plan is told what is refused and what waits for its next try, a window whose every item
 /// waits has no step, and is widened —; and while the unsent items that wait for the user
 /// leave fewer than a window of those that can have a step, twice as many unsent: the
-/// oldest unsent items being blocked starves nothing, whatever other step is planned.
+/// oldest unsent items being blocked starves nothing, whatever other step is planned. The
+/// queue's part is the same in every widening: files of it that cannot start now are passed
+/// over by the next plan's read ([`decide_pinned_files_next_from`]), not by a wider one.
 ///
 /// `describe_item` says what only the caller knows of each row given ([`ItemFacts`]).
 /// Called inside ONE read closure of the store (`TreeStore::read_items`): it must not
@@ -313,9 +324,13 @@ pub(crate) fn count_unsent_waiting_for_user(unsent: &[LocalItemId], plan: &SyncP
 pub fn plan_next_steps(items: &ItemReader<'_>, facts: &CallerFacts, describe_item: &dyn Fn(&Item) -> ItemFacts) -> Result<SyncPlanReading, TreeError> {
     let items_read_at_once = facts.items_read_at_once.max(1);
     let mut window = ReadWindow { unsent: items_read_at_once, of_each_other_kind: items_read_at_once };
+    let pinned = items.list_pinned_files_to_download(facts.pinned_files_from, items_read_at_once)?;
+    let pinned_ids: Vec<LocalItemId> = pinned.iter().map(|item| item.local_item_id).collect();
+    let queue_count = items.find_item_totals()?.files_to_download;
     loop {
-        let read = read_differing_items(items, window, facts.is_pinned_files_reader_asked)?;
-        let PlannedRows { input, plan, memories } = plan_rows(items, facts, describe_item, read.rows)?;
+        let read = read_differing_items(items, window)?;
+        let rows = read.rows.into_iter().chain(pinned.iter().cloned()).collect();
+        let PlannedRows { input, plan, memories } = plan_rows(items, facts, describe_item, rows)?;
         let reading = WindowReading {
             unsent_read: read.unsent.len(),
             is_unsent_read_whole: read.is_unsent_read_whole,
@@ -325,7 +340,16 @@ pub fn plan_next_steps(items: &ItemReader<'_>, facts: &CallerFacts, describe_ite
         };
         match decide_window(items_read_at_once, window, reading) {
             WindowDecision::ReadMore(wider) => window = wider,
-            WindowDecision::Enough => return Ok(SyncPlanReading { input, plan, memories, pinned_files_reading: read.pinned_files_reading }),
+            WindowDecision::Enough => {
+                let stepped: BTreeSet<LocalItemId> = plan.steps.iter().map(|step| step.local_item_id()).collect();
+                let pinned_files_read = PinnedFilesRead {
+                    count: pinned_ids.len(),
+                    has_step: pinned_ids.iter().any(|item| stepped.contains(item)),
+                    next_from: decide_pinned_files_next_from(&pinned_ids, &plan, &facts.items_with_running_step),
+                    queue_count,
+                };
+                return Ok(SyncPlanReading { input, plan, memories, pinned_files_read });
+            }
         }
     }
 }
@@ -380,35 +404,23 @@ struct DifferingItemsRead {
     is_unsent_read_whole: bool,
     /// Whether every kind was read whole.
     is_all_read: bool,
-    pinned_files_reading: PinnedFilesReading,
 }
 
 /// The first `window.unsent` of what is unsent (`list_unsent`, the oldest first), and the
 /// first `window.of_each_other_kind` of each of: what the cloud changed
-/// (`list_changed_in_cloud`), the shown items that cannot be shown any more
-/// (`list_shown_items_that_cannot_be_shown`, by its index), and — when
-/// `is_pinned_files_reader_asked` — the pinned files that are only to be downloaded
-/// (`list_pinned_files_to_download`, which scans all below the pinned directories: asked
-/// with every plan while a pinned file may be missing its content, as a plan that left
-/// them out would drop the downloads the last one planned, and not at all once a reading
-/// found none; when some are missing, all of them are counted beside the window read:
-/// one more scan of the same rows, for what the status says is left to download); and
-/// whether each was read whole.
-fn read_differing_items(items: &ItemReader<'_>, window: ReadWindow, is_pinned_files_reader_asked: bool) -> Result<DifferingItemsRead, TreeError> {
+/// (`list_changed_in_cloud`) and the shown items that cannot be shown any more
+/// (`list_shown_items_that_cannot_be_shown`, by its index); and whether each was read whole.
+/// The queue of pinned files to download is read beside these, once per plan and round the
+/// queue ([`plan_next_steps`]): a window widened for want of a step does not widen it.
+fn read_differing_items(items: &ItemReader<'_>, window: ReadWindow) -> Result<DifferingItemsRead, TreeError> {
     let read_at_once = window.of_each_other_kind;
     let unsent = items.list_unsent(None, window.unsent)?;
     let changed = items.list_changed_in_cloud(None, read_at_once)?;
     let cannot_be_shown = items.list_shown_items_that_cannot_be_shown(None, read_at_once)?;
-    let pinned = if is_pinned_files_reader_asked { items.list_pinned_files_to_download(None, read_at_once)? } else { Vec::new() };
-    let pinned_files_reading = match (is_pinned_files_reader_asked, pinned.is_empty()) {
-        (false, _) => PinnedFilesReading::NotAsked,
-        (true, true) => PinnedFilesReading::NoneMissing,
-        (true, false) => PinnedFilesReading::SomeMissing(items.find_all_pinned_files_to_download()?),
-    };
     let is_unsent_read_whole = unsent.len() < window.unsent;
-    let is_all_read = is_unsent_read_whole && [changed.len(), cannot_be_shown.len(), pinned.len()].iter().all(|read| *read < read_at_once);
+    let is_all_read = is_unsent_read_whole && [changed.len(), cannot_be_shown.len()].iter().all(|read| *read < read_at_once);
     let unsent_ids = unsent.iter().map(|item| item.local_item_id).collect();
-    Ok(DifferingItemsRead { rows: unsent.into_iter().chain(changed).chain(cannot_be_shown).chain(pinned).collect(), unsent: unsent_ids, is_unsent_read_whole, is_all_read, pinned_files_reading })
+    Ok(DifferingItemsRead { rows: unsent.into_iter().chain(changed).chain(cannot_be_shown).collect(), unsent: unsent_ids, is_unsent_read_whole, is_all_read })
 }
 
 /// Gives, with every row of `given` that was not closed yet, what `SyncPlanInput` says

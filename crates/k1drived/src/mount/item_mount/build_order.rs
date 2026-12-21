@@ -20,7 +20,9 @@
 //! 5. `ItemInotifyBridge::new` (its queue; its thread starts when the mount is served),
 //!    and the store's watcher of the counts below each directory given to it
 //!    (`TreeStore::watch_counts_below`: a folder whose emblem may have changed is
-//!    announced); `DirectoriesWithDownloads::new`;
+//!    announced); the store told the block of the backing directory's filesystem and given
+//!    the watcher of its totals (`StoreTotals::watch`: the folder's counts, its space and the
+//!    queue of the pinned files to download, into its state); `DirectoriesWithDownloads::new`;
 //!    `RangeReaders` and `ItemRangeFetcher::new`;
 //!    `ItemDownloadLanding::new`; `ItemDownloader::new`;
 //! 6. `ItemFreeUp::new`; `ItemContentFiles::new`; `ItemLookup::new`;
@@ -115,6 +117,9 @@ fn build_over(backing_directory: Arc<BackingDirectory>, setup: ItemMountSetup, r
 
     let inotify_bridge = Arc::new(ItemInotifyBridge::new(folder.clone()));
     watch_counts_below(&store, &inotify_bridge, &mount_take_down)?;
+    // `LocalBytes` counts each file in whole blocks of the filesystem its content is on, as the Space page does.
+    let block_size = backing_directory.measure_space().map_or(0, |space| space.f_frsize as u64);
+    report.store_totals.watch(&store, block_size, folder.clone()).map_err(ItemMountError::Store)?;
     let directories_with_downloads = Arc::new(DirectoriesWithDownloads::new(Arc::clone(&inotify_bridge)));
     let range_readers = Arc::new(RangeReaders::new(Arc::clone(&pool), runtime.clone()));
     let range_fetcher = Arc::new(ItemRangeFetcher::new(range_readers, Arc::clone(&source), report.throttle_wait.clone()));

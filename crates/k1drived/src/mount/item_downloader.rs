@@ -100,15 +100,18 @@
 //!
 //! **What is shown.** A download is shown under its file's path, and announced by its
 //! item and place; the downloader holds no store, so both are the landing's to read
-//! (`ItemDownloadLanding::find_shown_place`) and to answer (`ItemLandingOutcome::Landed`).
+//! (`ItemDownloadLanding::find_shown_place`, which also says whether the file is in the
+//! queue of the pinned files to download, as the download is counted by) and to answer
+//! (`ItemLandingOutcome::Landed`).
 //! How far the plan's download got is not told to `RunningSteps`: the downloader does not
 //! hold them; `Transfers` shows it, as it shows every download. Its entry ends with how
 //! the download ended (`decide_download_outcome`, `decide_download_failure`:
 //! `Transfers.DownloadEnded`); the failure is also the detail of the `failed` event.
 //!
 //! **A pinned file that lands for a program** wakes the plan
-//! (`WakeCause::PinnedFileLanded`): no step of the plan ends with it, and what is left to
-//! download counts it until a plan finds it on the disk.
+//! (`WakeCause::PinnedFileLanded`): no step of the plan ends with it, and the plan's step left
+//! for it would fetch the whole content again before its landing refused it. Its landing takes
+//! it out of the queue, in the store, and so out of what is left to download.
 //!
 //! **Tested without the rest**, with a content source the test holds, a temporary backing
 //! directory and a store in memory:
@@ -172,7 +175,7 @@ use super::errno::THROTTLE_WAIT_ERRNO;
 use super::item_download_states::Waiter;
 use super::item_announcements::ItemAnnouncement;
 use super::item_content_files::{to_content_time, write_whole_copy_marks};
-use super::item_download_landing::{ItemDownloadLanding, ItemLandingOutcome, LandingCondition};
+use super::item_download_landing::{ItemDownloadLanding, ItemLandingOutcome, LandingCondition, ShownPlace};
 use super::item_download_states::{AnotherContentFact, DownloadAsker, DownloadKey, DownloadRun, ItemDownloadStart, ItemDownloadStates};
 use super::item_inotify_bridge::ItemInotifyBridge;
 use super::write_operation_thread::WriteOperationThread;
@@ -220,6 +223,14 @@ pub(crate) enum DownloadRefusal {
 
 /// How one download ended: what its landing answered, or what the source refused.
 pub(super) type DownloadEnd = Result<ItemLandingOutcome, DownloadRefusal>;
+
+/// What a download is shown and counted under, as its start read it
+/// (`ItemDownloadLanding::find_shown_place`): its file's full path, and whether the file was in
+/// the queue of the pinned files to download (`Transfer::is_queued`).
+struct Shown {
+    path: String,
+    is_queued: bool,
+}
 
 /// The slot of the pool a download fetched in, and its entry of `Transfers`: held from the
 /// slot to the landing, however the download ends, and ended with how it ended
@@ -579,14 +590,15 @@ impl ItemDownloader {
     /// [`DownloadEndNews::AnotherContentAgain`] or [`DownloadEndNews::SameFailureAgain`],
     /// nothing is told at its end either: no change to announce.
     async fn run_download(self: &Arc<Self>, file: &ItemToDownload, asker: &DownloadAsker, run: &Arc<DownloadRun>, unfinished_file: Option<Arc<File>>) -> (DownloadEnd, Option<ItemAnnouncement>) {
-        let Some((place, path)) = self.download_landing.find_shown_place(file.item).await else { return (Ok(ItemLandingOutcome::RowsChanged), None) };
-        let shown_path = self.folder.join(&path).display().to_string();
+        let Some(ShownPlace { place, path, is_queued }) = self.download_landing.find_shown_place(file.item).await else { return (Ok(ItemLandingOutcome::RowsChanged), None) };
+        let shown = Shown { path: self.folder.join(&path).display().to_string(), is_queued };
+        let shown_path = shown.path.as_str();
         if !self.download_states.is_another_content(run.key()) {
             self.inotify_bridge.announce(vec![ItemAnnouncement::ContentChanged { item: file.item, place: place.clone() }]);
         }
         // Held to the end of the download, and dropped with its task when it is aborted.
         let _below = self.directories_with_downloads.begin(self.download_landing.list_directories_above(file.item).await);
-        let (end, fetched) = self.fetch_and_land(file, asker, run, unfinished_file, &shown_path).await;
+        let (end, fetched) = self.fetch_and_land(file, asker, run, unfinished_file, &shown).await;
         if let Some(fetched) = fetched {
             fetched.end(&end, self.download_states.is_asked_beyond_plan(run));
         }
@@ -617,7 +629,6 @@ impl ItemDownloader {
         if is_landing_for_program && matches!(end, Ok(ItemLandingOutcome::Landed { .. })) && self.download_landing.is_pinned(file.item).await {
             self.sync_plan_wake.wake(WakeCause::PinnedFileLanded);
         }
-        self.report.space.kick();
         let place = match &end {
             Ok(ItemLandingOutcome::Landed { place, .. }) => place.clone(),
             _ => place,
@@ -655,14 +666,14 @@ impl ItemDownloader {
     ///
     /// Answers how it ended, and the slot with the entry it fetched in, to be ended with
     /// that (`FetchedIn::end`); none where it got no slot.
-    async fn fetch_and_land(self: &Arc<Self>, file: &ItemToDownload, asker: &DownloadAsker, run: &Arc<DownloadRun>, unfinished_file: Option<Arc<File>>, shown_path: &str) -> (DownloadEnd, Option<FetchedIn>) {
+    async fn fetch_and_land(self: &Arc<Self>, file: &ItemToDownload, asker: &DownloadAsker, run: &Arc<DownloadRun>, unfinished_file: Option<Arc<File>>, shown: &Shown) -> (DownloadEnd, Option<FetchedIn>) {
         let fail = |error: std::io::Error| ItemLandingOutcome::Failed { errno: error.raw_os_error().unwrap_or(libc::EIO) };
         let (staged, mut held) = match file.content.size() {
             0 => match unfinished_file.map_or_else(|| self.backing_directory.make_unnamed_file().map(Arc::new), Ok) {
                 Ok(staged) => (staged, None),
                 Err(error) => return (Ok(fail(error)), None),
             },
-            _ => match self.fetch(file, asker, run, unfinished_file, shown_path).await {
+            _ => match self.fetch(file, asker, run, unfinished_file, shown).await {
                 Ok((staged, held)) => (staged, Some(held)),
                 Err(ended) => return ended,
             },
@@ -698,7 +709,7 @@ impl ItemDownloader {
     /// the content asked for. Answers the file, and the slot with the entry, which the
     /// caller holds to the landing; how the download ended where it ends here, with the
     /// slot and the entry once it has them.
-    async fn fetch(self: &Arc<Self>, file: &ItemToDownload, asker: &DownloadAsker, run: &Arc<DownloadRun>, unfinished_file: Option<Arc<File>>, shown_path: &str) -> Result<(Arc<File>, FetchedIn), (DownloadEnd, Option<FetchedIn>)> {
+    async fn fetch(self: &Arc<Self>, file: &ItemToDownload, asker: &DownloadAsker, run: &Arc<DownloadRun>, unfinished_file: Option<Arc<File>>, shown: &Shown) -> Result<(Arc<File>, FetchedIn), (DownloadEnd, Option<FetchedIn>)> {
         let fail = |error: std::io::Error| Ok(ItemLandingOutcome::Failed { errno: error.raw_os_error().unwrap_or(libc::EIO) });
         let size = file.content.size();
         // Given up the moment the cloud asks the account to wait while a program waits for
@@ -712,7 +723,7 @@ impl ItemDownloader {
         // Shown as a transfer for as long as the slot is held: this is ended where the
         // slot is let go, whatever ends the download. The size is the row's until the
         // source says one.
-        let fetched = FetchedIn { shown: self.report.transfers.start(file.item, shown_path.to_owned(), size, class == Class::Open), slot };
+        let fetched = FetchedIn { shown: self.report.transfers.start(file.item, shown.path.clone(), size, class == Class::Open, shown.is_queued), slot };
         // The file a download is built in has no name: it is in the backing directory's
         // filesystem and in no directory, so nothing lists a file that is not whole, and
         // one the daemon leaves behind goes by itself.
@@ -741,7 +752,7 @@ impl ItemDownloader {
         // Every answer was held against the asked content already; asked once more of
         // what the download says it checked the whole file as.
         if !decide_is_asked_content(&file.content, Some(downloaded.size), downloaded.version.as_ref()) {
-            tracing::info!("{shown_path}: the cloud has another content than the one that was asked for; nothing lands");
+            tracing::info!("{}: the cloud has another content than the one that was asked for; nothing lands", shown.path);
             return Err((Err(DownloadRefusal::AnotherContent), Some(fetched)));
         }
         Ok((staged, fetched))
@@ -818,7 +829,7 @@ impl ItemDownloader {
     /// (`ItemAnnouncement::ContentChanged`): a file manager reads again that nothing
     /// downloads it — where the download goes on for a program, that it still does.
     async fn announce_given_up(&self, item: LocalItemId) {
-        if let Some((place, _)) = self.download_landing.find_shown_place(item).await {
+        if let Some(ShownPlace { place, .. }) = self.download_landing.find_shown_place(item).await {
             self.inotify_bridge.announce(vec![ItemAnnouncement::ContentChanged { item, place }]);
         }
     }
@@ -838,7 +849,7 @@ impl ItemDownloader {
         if !self.report.throttle_wait.is_refusal_untold() {
             return;
         }
-        if let Some((_, path)) = self.download_landing.find_shown_place(item).await {
+        if let Some(ShownPlace { path, .. }) = self.download_landing.find_shown_place(item).await {
             self.report.throttle_wait.tell_refusal(&self.folder.join(path).display().to_string());
         }
     }

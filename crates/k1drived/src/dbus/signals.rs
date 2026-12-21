@@ -14,7 +14,7 @@ use zbus::ObjectPath;
 use zbus::Connection;
 
 use crate::account::state::AccountSnapshot;
-use crate::dbus::properties::{self, Changed, Seen, AT_ONCE, COALESCED, DECIDED, OVERALL, SYNC_REASON};
+use crate::dbus::properties::{self, Changed, EmittedProperty, Seen, AT_ONCE, COALESCED, DECIDED, OVERALL, SPACE, SYNC_REASON};
 use crate::dbus::{ActivityLog, Folder, Transfers};
 use crate::status::snapshot::SyncSnapshot;
 use crate::status::transfer_ends::{Direction, TransferEnd};
@@ -24,6 +24,11 @@ use crate::account_folder::SyncService;
 /// The shortest time between two coalesced `PropertiesChanged`: at most four
 /// a second, so that a drive of many items cannot flood the bus.
 pub(crate) const COALESCE: Duration = Duration::from_millis(250);
+
+/// The shortest time between two `PropertiesChanged` of [`SPACE`]: `LocalBytes` changes with
+/// every file that lands, and the window reads the folder's Space page again at each change it
+/// is told.
+pub(crate) const SPACE_COALESCE: Duration = Duration::from_secs(5);
 
 /// What the properties of [`COALESCED`] were last sent from. Whoever sends them holds it
 /// from reading the published state until the message is out: [`coalesce`] on its schedule,
@@ -54,6 +59,8 @@ impl LastSentFolderProperties {
 pub(crate) struct FolderSignals {
     counters: watch::Receiver<SyncSnapshot>,
     downloads: watch::Receiver<BTreeMap<u64, Transfer>>,
+    /// For the properties of [`SPACE`], with what they were last sent from.
+    space: (watch::Receiver<SyncSnapshot>, watch::Receiver<BTreeMap<u64, Transfer>>, Sent),
     added: broadcast::Receiver<crate::status::activity::Event>,
     ends: mpsc::UnboundedReceiver<TransferEnd>,
     whole: watch::Receiver<SyncSnapshot>,
@@ -77,7 +84,11 @@ impl FolderSignals {
         // too.
         let (mut whole, mut sign_in, mut moving) = (service.state().subscribe(), service.account().changes(), service.report().transfers.subscribe());
         let sent = LastSentFolderProperties::new(seen(&mut whole, &mut sign_in, &mut moving), coalesced);
-        Self { counters, downloads, added: service.report().activity.subscribe(), ends: service.report().transfer_ends.subscribe(), whole, sign_in, moving, sent }
+        // And one for the space, sent on a schedule of its own.
+        let (mut space_state, mut space_downloads) = (service.state().subscribe(), service.report().transfers.subscribe());
+        let space_sent: Sent = Arc::new(Mutex::new(Seen { snapshot: space_state.borrow_and_update().clone(), downloads: space_downloads.borrow_and_update().clone(), ..Seen::default() }));
+        let space = (space_state, space_downloads, space_sent);
+        Self { counters, downloads, space, added: service.report().activity.subscribe(), ends: service.report().transfer_ends.subscribe(), whole, sign_in, moving, sent }
     }
 
     /// The record the folder's calls send through.
@@ -89,7 +100,7 @@ impl FolderSignals {
     /// `path`, which are on the bus already; the tasks that send them, to stop when the
     /// account goes.
     pub(crate) async fn start(self, connection: &Connection, path: &ObjectPath<'_>) -> zbus::Result<Vec<JoinHandle<()>>> {
-        let Self { counters, downloads, mut added, ends, whole, sign_in, moving, sent } = self;
+        let Self { counters, downloads, space, mut added, ends, whole, sign_in, moving, sent } = self;
         let folder = connection.object_server().interface::<_, Folder>(path).await?;
         // Every interface of the folder is on the same object: one emitter sends for all.
         let emitter = folder.signal_emitter().to_owned();
@@ -101,10 +112,16 @@ impl FolderSignals {
         }));
         let transfer_ends = crate::task_start::task(emit_transfer_ends(emitter.clone(), ends));
         let coalesced_emitter = emitter.clone();
-        let coalesced = crate::task_start::task(coalesce(counters, downloads, coalesced_sent, move |changed| {
-        let emitter = coalesced_emitter.clone();
-        async move { properties::emit(&emitter, changed).await.inspect_err(|e| tracing::warn!("cannot emit PropertiesChanged for the sync counters: {e}")).is_ok() }
-    }));
+        let coalesced = crate::task_start::task(coalesce(counters, downloads, coalesced_sent, COALESCED, COALESCE, move |changed| {
+            let emitter = coalesced_emitter.clone();
+            async move { properties::emit(&emitter, changed).await.inspect_err(|e| tracing::warn!("cannot emit PropertiesChanged for the sync counters: {e}")).is_ok() }
+        }));
+        let (space_state, space_downloads, space_sent) = space;
+        let space_emitter = emitter.clone();
+        let space = crate::task_start::task(coalesce(space_state, space_downloads, space_sent, SPACE, SPACE_COALESCE, move |changed| {
+            let emitter = space_emitter.clone();
+            async move { properties::emit(&emitter, changed).await.inspect_err(|e| tracing::warn!("cannot emit PropertiesChanged for the space: {e}")).is_ok() }
+        }));
         let activity = crate::task_start::task(async move {
             loop {
                 match added.recv().await {
@@ -121,7 +138,7 @@ impl FolderSignals {
                 }
             }
         });
-        Ok(vec![at_once, coalesced, activity, transfer_ends])
+        Ok(vec![at_once, coalesced, space, activity, transfer_ends])
     }
 }
 
@@ -231,16 +248,18 @@ where
     }
 }
 
-/// Hands `emit` the properties of [`COALESCED`] that changed since they were last sent
-/// (`shown` at first) — at most once per [`COALESCE`]: a change during the wait is sent
-/// when it is over, together with every other. Nothing is sent for a change that leaves
-/// all of them as they were (a `State` change, say), or that [`emit_at_once`] has sent
-/// ahead of an `Overall` or a `SyncReason` (it shares `shown`). What `emit` says did not go
-/// out goes with the next change. Returns when either side goes away.
+/// Hands `emit` the properties of `list` that changed since they were last sent (`shown` at
+/// first) — at most once per `every`: a change during the wait is sent when it is over,
+/// together with every other. Nothing is sent for a change that leaves all of them as they
+/// were (a `State` change, say), or that [`emit_at_once`] has sent ahead of an `Overall` or a
+/// `SyncReason` (for [`COALESCED`], every [`COALESCE`]: it shares `shown`). What `emit` says
+/// did not go out goes with the next change. Returns when either side goes away.
 pub(crate) async fn coalesce<F, Fut>(
     mut state: watch::Receiver<SyncSnapshot>,
     mut downloads: watch::Receiver<BTreeMap<u64, Transfer>>,
     shown: Sent,
+    list: &'static [&'static dyn EmittedProperty<Seen>],
+    every: Duration,
     mut emit: F,
 ) where
     F: FnMut(Changed) -> Fut,
@@ -254,7 +273,7 @@ pub(crate) async fn coalesce<F, Fut>(
         // Held from the read on, and not through the wait: see `Sent`.
         let mut sent = shown.lock().await;
         let now = Seen { snapshot: state.borrow_and_update().clone(), downloads: downloads.borrow_and_update().clone(), ..Seen::default() };
-        let changed = properties::find_changed(COALESCED, &sent, &now);
+        let changed = properties::find_changed(list, &sent, &now);
         if changed.is_empty() {
             continue;
         }
@@ -262,7 +281,7 @@ pub(crate) async fn coalesce<F, Fut>(
             *sent = now;
         }
         drop(sent);
-        tokio::time::sleep(COALESCE).await;
+        tokio::time::sleep(every).await;
     }
 }
 

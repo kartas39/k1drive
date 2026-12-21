@@ -184,12 +184,13 @@ fn the_count_of_pins_is_of_bindings_that_rows_still_have() {
     assert_eq!(count_pins(&mut store), 0);
 }
 
-/// What the pins hold, by the sizes the folder shows: every file below a pinned directory
-/// and a file made here in it, not those below an exception, and a file pinned beside.
+/// What the pins hold, by the sizes the folder shows, as the totals keep them: every file below a
+/// pinned directory and a file made here in it, not those below an exception, and a file pinned
+/// beside.
 #[test]
 fn the_pinned_bytes_are_the_sizes_of_the_files_the_pins_hold() {
     let (mut store, [directory, _, sub, _, beside]) = store_with_shown_directory();
-    let bytes = |store: &mut TreeStore| store.item_store().reader().sum_pinned_file_sizes().unwrap();
+    let bytes = |store: &mut TreeStore| store.item_store().reader().find_item_totals().unwrap().pinned_file_bytes;
     assert_eq!(bytes(&mut store), 0);
     pin(&mut store, directory);
     assert_eq!(bytes(&mut store), 6, "`f` and `g`, 3 bytes each");

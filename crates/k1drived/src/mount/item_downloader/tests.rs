@@ -1257,7 +1257,7 @@ fn a_download_is_shown_from_its_slot_to_its_landing() {
     let (source, report) = (HeldSource::held(&fixture), make_report(&fixture));
     let (downloader, _) = make_downloader_reporting_to(&fixture, Arc::clone(&source) as Arc<dyn ContentSource>, report.clone());
     let path = fixture.folder().join("report.txt").display().to_string();
-    let entry = |done: u64, open: bool| vec![Transfer { item: shown.local_item_id, path: path.clone(), done, total: 10, open }];
+    let entry = |done: u64, open: bool| vec![Transfer { item: shown.local_item_id, is_queued: false, path: path.clone(), done, total: 10, open }];
     let held = || fixture.pool.held(Class::Open) + fixture.pool.held(Class::Download);
     let mut ends = report.transfer_ends.subscribe();
 

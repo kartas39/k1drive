@@ -5,14 +5,15 @@
 //! that has an exception (`item_pins`). What is here reads the pins against the rows;
 //! nothing here writes one.
 
-use super::item_row::{find_is_pinned, list_pinned_files_to_download};
+use super::pinned_queue::{find_is_pinned, list_pinned_files_to_download};
 use super::ItemStore;
 use crate::model::{Item, LocalItemId};
 use crate::TreeError;
 
 impl ItemStore<'_> {
     /// Whether a pin holds for `item`: the nearest mark at it or above it in the folder
-    /// is a pin. `false` for an item the folder does not show and for an id with no row.
+    /// is a pin. `false` for an item the folder does not show and for an id with no row. One
+    /// read by the key.
     pub fn is_pinned(&self, item: LocalItemId) -> Result<bool, TreeError> {
         find_is_pinned(&self.store.conn, item)
     }
@@ -20,11 +21,10 @@ impl ItemStore<'_> {
     /// The pinned files that agree on everything and whose content is not on disk: the
     /// two sides have the file at one place with one content, so that it is among neither
     /// the unsent items nor those the cloud changed, and all there is to do is to download
-    /// it. At most `limit` of them by local item id, after the item `after` when one is
-    /// given. Found from the pins down: every row the folder shows below a pinned directory
-    /// is read.
-    pub fn list_pinned_files_to_download(&self, after: Option<LocalItemId>, limit: usize) -> Result<Vec<Item>, TreeError> {
-        list_pinned_files_to_download(&self.store.conn, after, limit)
+    /// it (`pinned_queue`). At most `limit` of them by local item id from `from` on, and round
+    /// the queue's end up to `from`. By the index of the queue.
+    pub fn list_pinned_files_to_download(&self, from: Option<LocalItemId>, limit: usize) -> Result<Vec<Item>, TreeError> {
+        list_pinned_files_to_download(&self.store.conn, from, limit)
     }
 }
 

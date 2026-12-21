@@ -78,16 +78,14 @@ impl FileCalls {
 
 }
 
-/// `PinnedCount` and `PinnedBytes`, as `mount` has them: written into the published `state`.
-/// Called after a start of the folder's sync and after every change of a pin made through
-/// the bus; what a listing changes of the pins is published by the plan's task with its
-/// round.
+/// `PinnedCount`, as `mount` has it: written into the published `state`. Called after a
+/// start of the folder's sync and after every change of a pin made through the bus; what a
+/// listing changes of the pins is published by the plan's task with its round. `PinnedBytes`
+/// is the store's total, which its watcher writes with the pin's own transaction
+/// (`status::store_totals`).
 pub(in crate::account_folder) async fn show_pins(mount: &ItemMount, state: &SyncStateHandle) {
-    let pinned = mount.files_interface().count_pins().await;
-    state.update_if_changed(|s| {
-        s.local.pinned_count = u32::try_from(pinned.count).unwrap_or(u32::MAX);
-        s.local.pinned_bytes = pinned.bytes;
-    });
+    let count = mount.files_interface().count_pins().await;
+    state.update_if_changed(|s| s.local.pinned_count = u32::try_from(count).unwrap_or(u32::MAX));
 }
 
 #[cfg(test)]
