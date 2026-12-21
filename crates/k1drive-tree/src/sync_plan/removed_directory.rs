@@ -151,11 +151,10 @@ impl ItemBelowRemovedDirectory {
 }
 
 /// The rows of `below`, all the rows say the cloud has below a directory, but for the inside of
-/// its files: what the cloud has below a file, at any depth, and the folder never showed
-/// (`docs/design/cloud-services.md` §6.4.1). The file is among `below` and stands for it: shown,
-/// removed here or never shown, as the file is; a removal of the directory takes it with the
-/// file. An item the folder showed that the cloud moved there is asked of as any. In the order
-/// given.
+/// its files: what the cloud has below a file, at any depth, and the folder never showed. The file
+/// is among `below` and stands for it: shown, removed here or never shown, as the file is; a
+/// removal of the directory takes it with the file. An item the folder showed that the cloud moved
+/// there is asked of as any. In the order given.
 pub(crate) fn leave_out_inside_of_files<R: Borrow<Item>>(below: &[R]) -> Vec<&Item> {
     let rows = || below.iter().map(Borrow::borrow);
     let files: HashSet<LocalItemId> = rows().filter(|row| row.kind == ItemKind::File).map(|row| row.local_item_id).collect();

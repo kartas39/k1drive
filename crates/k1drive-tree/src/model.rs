@@ -308,8 +308,7 @@ pub struct Item {
     pub duplicate_number: Option<u32>,
     /// The web link extension the cloud name ends with (`.gsheet.html`): the item is a web
     /// link, a file of a few hundred bytes that opens its page, whose content no step
-    /// writes (`docs/design/google-drive.md` §5). `None` for every other item, and for one
-    /// the cloud does not have.
+    /// writes. `None` for every other item, and for one the cloud does not have.
     pub cloud_web_link_extension: Option<String>,
     /// The name the cloud itself has the item under: with no web link extension, number or
     /// shortening of the folder's. A row has one exactly where the cloud has a place for the item,

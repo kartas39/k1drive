@@ -1,8 +1,18 @@
-//! A OneNote notebook (`docs/design/cloud-services.md` §6.4). Graph gives it as a package: an
-//! item that holds the notebook's own files. It is a file to [`OneDrive`](super::OneDrive), a web
-//! link shown as `<name>.onenote.html` that opens the notebook in OneNote for the web
-//! ([`to_web_link`]); what Graph lists in it are items below that file, which the store keeps as
-//! its inside.
+//! A OneNote notebook. Graph gives it as a package: an item that holds the notebook's own files.
+//! It is a file to [`OneDrive`](super::OneDrive), a web link shown as `<name>.onenote.html` that
+//! opens the notebook in OneNote for the web ([`to_web_link`]); what Graph lists in it are items
+//! below that file, which the store keeps as its inside. Nothing is written into it: Microsoft
+//! says only OneNote writes a notebook (MS-FSSHTTP).
+//!
+//! **What Graph gives** (measured on a personal account, 2026-12-18, a notebook made in OneNote
+//! for the web): one item with both a `package` facet of type `oneNote` and a `folder` facet with
+//! its `childCount`, an `eTag`, no `cTag`, a `size` that is the sum of what is in it, and a
+//! `webUrl` of the form `https://onedrive.live.com/personal/<cid>/_layouts/15/doc.aspx?resid=…`,
+//! which opens it in OneNote for the web. What is in it are ordinary items with no mark of the
+//! notebook: `Open Notebook.onetoc2` (`application/octet-stream`), a `.one` for each section
+//! (`application/msonenote`), a folder for each section group and `OneNote_RecycleBin`, each file
+//! with `hashes: {}`. The delta lists the notebook and then what is in it, by
+//! `parentReference.id`.
 //!
 //! **State owned:** none: pure functions.
 //!

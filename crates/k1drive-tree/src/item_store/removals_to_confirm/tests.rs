@@ -83,8 +83,8 @@ fn a_confirmed_removal_waits_no_more_and_one_made_again_is_asked_anew() {
 }
 
 /// A OneNote notebook in a shared folder is a file like any other there, what is in it is its
-/// inside (`docs/design/cloud-services.md` §6.4.1): an `rm -r` of the directory that holds it
-/// goes through here, and asks about the two items the person removed.
+/// inside: an `rm -r` of the directory that holds it goes through here, and asks about the two
+/// items the person removed.
 #[test]
 fn a_notebook_removed_with_its_directory_is_asked_about_and_what_is_in_it_is_not() {
     let mut shared = SharedFolder::listed();

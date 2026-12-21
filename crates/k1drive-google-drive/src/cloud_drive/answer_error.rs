@@ -23,7 +23,10 @@ pub(crate) const API_NOT_ENABLED: &str = "the Google Drive API is not enabled in
 pub(crate) const REVISION_NOT_GIVEN: &str = "Google Drive gives out this version only when it is marked Keep forever. Mark it in Google Drive on the web, then restore it here.";
 
 /// The cloud error of `error`. A `401` after the token's renewal says nothing for certain of
-/// the token, as OneDrive's; Google refuses no name taken, so nothing is `NameTaken`.
+/// the token, as OneDrive's; Google refuses no name taken, so nothing is `NameTaken`. A create, a
+/// rename or a move sent a moment before a listing brings another item of that name makes two in
+/// Drive, which the listing's end shows apart (`k1drive-tree`'s `duplicate_numbers`). No read of
+/// the directory is made before each write: it would narrow that moment, not close it.
 pub(crate) fn to_cloud_error(error: ApiError) -> CloudError {
     let refusal = match error {
         ApiError::SignedOut => return CloudError::SignedOut,

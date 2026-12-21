@@ -539,8 +539,10 @@ pub(super) fn set_cloud_version(conn: &Connection, item: LocalItemId, kind: Item
 /// Where the folder shows the item whose row was `before`, the cloud having it at `place` with
 /// the web link extension `web_link_extension`, and the number it is shown under: the number the
 /// row has, while the directory, the own name and the extension are those it was given for, and
-/// none otherwise, the end of a listing giving one where it is needed (`duplicate_numbers`).
-/// The name is [`make_shown_name`] of these. The one rule of every writer of a cloud name. Pure.
+/// none otherwise, the end of a listing giving one where it is needed (`duplicate_numbers`). It
+/// stays when the other holder of the name goes, so that a path does not change under the person; a
+/// rename or a move in the cloud decides it again. The name is [`make_shown_name`] of these. The
+/// one rule of every writer of a cloud name. Pure.
 pub(super) fn decide_shown_place(before: Option<&Item>, place: &PlaceByOwnName, web_link_extension: Option<&str>) -> (ItemPlace, Option<u32>) {
     let is_same_place = |row: &&Item| {
         let directory_before = row.cloud.as_ref().and_then(|cloud| cloud.place.as_ref()).map(|before| before.parent_local_item_id);

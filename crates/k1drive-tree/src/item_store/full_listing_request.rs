@@ -37,9 +37,8 @@ pub enum FullListingCause {
     /// version of it is not known.
     BoundByMarkAtStart(CloudFileSystemId),
     /// The rows lack facts of the cloud that the version of the store they come from did not keep:
-    /// a shortcut is a file skipped as shared, with no target, and a OneNote notebook a directory
-    /// (`docs/design/cloud-services.md` §6.4). A listing of changes says neither while the item
-    /// does not change.
+    /// a shortcut is a file skipped as shared, with no target, and a OneNote notebook a directory.
+    /// A listing of changes says neither while the item does not change.
     MissingCloudFacts,
     /// The cursor of this shared folder was refused: what it does not have any more may be in
     /// another folder of the same owner's, whose cursor then was refused too.

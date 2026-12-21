@@ -33,8 +33,9 @@ pub enum NameRule {
     /// One item per name, as the fold folds names.
     Unique(NameFold),
     /// Any number of items under one name, and two names are one only byte for byte: Google
-    /// Drive's. A second item of a name is shown under a duplicate number
-    /// (`docs/design/google-drive.md` §6).
+    /// Drive's. A second item of a name is shown under a duplicate number. Folded as OneDrive
+    /// folds, `Makefile` and `makefile` made here would clash, and one be renamed to a conflict
+    /// copy for a clash Google never has.
     NotUnique,
 }
 
