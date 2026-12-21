@@ -37,19 +37,17 @@
 //!    states and the range fetcher keep of an item that left or changed content
 //!    forgotten; what happened answered for the activity log.
 //!
-//! | Case | Record | Disk | Commit | Order | |---|---|---|---|---| | `ShowItem` | none | nothing |
-//! `commit_show_items` | the commit alone, several in one job | | `ShowItemAtLocalPlace` | none |
-//! nothing | `commit_show_item_at_local_place` | the commit alone | | `MoveItem` | `MoveEntry` | move
-//! to the cloud's place | `commit_move_item` | record, disk, commit | | `TakeMoveBack` |
-//! `MoveEntry` | move to the cloud's place | `commit_take_move_back` | record, disk, commit | |
-//! `MoveToTemporaryName` | `MoveEntry` | move to the temporary name |
-//! `commit_move_to_temporary_name` | record, disk, commit | | `RenameToConflictCopy` | `MoveEntry`
-//! | move to the copy's name | `commit_rename_to_conflict_copy_on_record` | record, disk, commit |
-//! | `RemoveItem` | `SetAside` | the entry set aside, then removed | `commit_remove_item` | record,
-//! set aside, commit, remove | | `TakeCloudContent` | `SetAside` | the copy set aside, then removed
-//! | `commit_take_cloud_content` | record, set aside, commit, remove | | `DownloadContent` |
-//! `LinkFile` | the file landed | `commit_download_content` | synced, record, named, directory
-//! synced, commit |
+//! | Case | Record | Disk | Commit | Order |
+//! |---|---|---|---|---|
+//! | `ShowItem` | none | nothing | `commit_show_items` | the commit alone, several in one job |
+//! | `ShowItemAtLocalPlace` | none | nothing | `commit_show_item_at_local_place` | the commit alone |
+//! | `MoveItem` | `MoveEntry` | move to the cloud's place | `commit_move_item` | record, disk, commit |
+//! | `TakeMoveBack` | `MoveEntry` | move to the cloud's place | `commit_take_move_back` | record, disk, commit |
+//! | `MoveToTemporaryName` | `MoveEntry` | move to the temporary name | `commit_move_to_temporary_name` | record, disk, commit |
+//! | `RenameToConflictCopy` | `MoveEntry` | move to the copy's name | `commit_rename_to_conflict_copy_on_record` | record, disk, commit |
+//! | `RemoveItem` | `SetAside` | the entry set aside, then removed | `commit_remove_item` | record, set aside, commit, remove |
+//! | `TakeCloudContent` | `SetAside` | the copy set aside, then removed | `commit_take_cloud_content` | record, set aside, commit, remove |
+//! | `DownloadContent` | `LinkFile` | the file landed | `commit_download_content` | synced, record, named, directory synced, commit |
 //!
 //! The record is the same for a step and for a program's operation, and does not say whose
 //! it is. So the check at start never writes a step's row from it: a move or a set-aside
