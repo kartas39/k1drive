@@ -13,6 +13,7 @@
 #include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -32,8 +33,9 @@ constexpr int NameRole = Qt::UserRole + 1;
 QString savedAt(const QLocale &locale, qint64 seconds)
 {
     QString format = locale.dateTimeFormat(QLocale::ShortFormat);
+    // The minutes are `mm` or, in some locales, `m`.
     if (!format.contains(QLatin1Char('s'))) {
-        format.replace(QLatin1String("mm"), QLatin1String("mm:ss"));
+        format.replace(QRegularExpression(QStringLiteral("(m+)")), QStringLiteral("\\1:ss"));
     }
     return locale.toString(QDateTime::fromSecsSinceEpoch(seconds), format);
 }
