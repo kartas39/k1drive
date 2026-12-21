@@ -254,7 +254,27 @@ async fn a_files_revisions_are_listed_and_one_is_restored_guarded() {
     let drive = drive(&server);
     let revisions = drive.list_revisions(&id("F")).await.unwrap();
     assert_eq!(revisions, vec![FileRevision { id: RevisionId::new("2.0"), modified_at: Some(1_714_557_600), modified_by: Some("Ann".into()), size: Some(3) }]);
-    drive.restore_revision(&id("F"), &RevisionId::new("1.0"), &precondition("e1", "c", "c")).await.unwrap();
+    assert_eq!(drive.restore_revision(&id("F"), &RevisionId::new("1.0"), &precondition("e1", "c", "c"), &NeverAsked).await, Ok(RevisionRestore::Made));
+}
+
+/// A gate a one-request restore must never ask.
+struct NeverAsked;
+
+#[async_trait::async_trait]
+impl RestoreGate for NeverAsked {
+    async fn may_send_part(&self) -> bool {
+        panic!("OneDrive restores by one request, and asks no gate")
+    }
+}
+
+#[tokio::test]
+async fn a_restore_whose_answer_is_lost_may_have_been_made() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).and(path("/me/drive/items/F/versions/1.0/restoreVersion")).respond_with(ResponseTemplate::new(500)).mount(&server).await;
+    match drive(&server).restore_revision(&id("F"), &RevisionId::new("1.0"), &precondition("e1", "c", "c"), &NeverAsked).await {
+        Err(CloudError::Transient(why)) => assert!(why.ends_with(k1drive_cloud::MAY_HAVE_BEEN_RESTORED), "{why}"),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[tokio::test]

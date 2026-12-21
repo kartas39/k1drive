@@ -182,14 +182,16 @@ public:
 
     /// Revisions(path), with no timeout: `answered` is called later with the
     /// revisions -- or with `std::nullopt` and the sentence why there are
-    /// none, which says when there was no session bus to ask on. The call
-    /// belongs to `context`, as askMenu()'s does.
-    void askRevisions(const QString &path, QObject *context, const std::function<void(const std::optional<FileRevisions> &, const QString &why)> &answered);
+    /// none, naming `service`, which says when there was no session bus to
+    /// ask on. The call belongs to `context`, as askMenu()'s does.
+    void askRevisions(const QString &path, const QString &service, QObject *context, const std::function<void(const std::optional<FileRevisions> &, const QString &why)> &answered);
 
     /// RestoreRevision(path, etag, revisionId), with no timeout: `answered`
-    /// is called later with an empty sentence once OneDrive restored it, or
-    /// with the sentence why it did not. The call belongs to `context`.
-    void restoreRevision(const QString &path, const QString &etag, const QString &revisionId, QObject *context, const std::function<void(const QString &why)> &answered);
+    /// is called later with an empty sentence once the cloud restored it, or
+    /// with the sentence why it did not, naming `service`. Google Drive's is
+    /// a download and an upload, answered when they end. The call belongs to
+    /// `context`.
+    void restoreRevision(const QString &path, const QString &etag, const QString &revisionId, const QString &service, QObject *context, const std::function<void(const QString &why)> &answered);
 
 Q_SIGNALS:
     /// A message for the user about files the daemon did not do what was

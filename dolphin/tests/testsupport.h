@@ -214,6 +214,16 @@ private:
 /// What a test sets (`defaultAnswer`, `webUrl`, `menuAnswer`, ...) it sets
 /// while no call is under way; what the calls leave behind is read through
 /// calls() and menuCalls().
+/// Closes the connection `name` of a stand-in, its object at `path` taken
+/// off it first. Qt closes a connection on its own thread, and goes through
+/// the objects still registered on it then: the stand-in, destroyed meanwhile
+/// on the test's thread, would be touched as it goes.
+inline void closeConnection(const QString &name, const QString &path)
+{
+    QDBusConnection(name).unregisterObject(path);
+    QDBusConnection::disconnectFromBus(name);
+}
+
 class FakeSync : public QObject, protected QDBusContext
 {
     Q_OBJECT
@@ -259,6 +269,9 @@ public:
     /// RestoreRevision answers with this error instead, when it is not
     /// empty; it is otherwise answered as `defaultAnswer` says.
     QString restoreErrorName;
+    /// RestoreRevision's answer, as the two above say it, is held until
+    /// releaseRestore(), when this is set: a restore that runs for minutes.
+    std::atomic<bool> holdRestore = false;
 
     FakeSync()
     {
@@ -289,6 +302,17 @@ public:
                 {QStringLiteral("free-up-why"), freeUpWhy},
                 {QStringLiteral("open-online"), openOnline},
                 {QStringLiteral("open-online-path"), openOnlinePath}};
+    }
+
+    /// Sends the answer of the RestoreRevision held, on the stand-in's thread.
+    void releaseRestore()
+    {
+        QMetaObject::invokeMethod(this, [this]() {
+            if (m_heldRestore && !m_stopped) {
+                QDBusConnection(connectionName()).send(*m_heldRestore);
+            }
+            m_heldRestore.reset();
+        });
     }
 
     /// "Pin a.bin,b.bin" or "FreeUp a.bin,b.bin", in the order calls
@@ -324,7 +348,7 @@ public:
     void stop()
     {
         if (!m_stopped.exchange(true)) {
-            QDBusConnection::disconnectFromBus(connectionName());
+            closeConnection(connectionName(), QStringLiteral("/io/github/kartas39/K1Drive/Accounts"));
         }
     }
 
@@ -360,6 +384,15 @@ public Q_SLOTS:
     /// Recorded as "RestoreRevision path,etag,id".
     void RestoreRevision(const QString &path, const QString &etag, const QString &revisionId, const QDBusMessage &message)
     {
+        if (holdRestore) {
+            {
+                const QMutexLocker lock(&m_mutex);
+                m_calls.append(QStringLiteral("RestoreRevision ") + QStringList{path, etag, revisionId}.join(QLatin1Char(',')));
+            }
+            message.setDelayedReply(true);
+            m_heldRestore = restoreErrorName.isEmpty() ? message.createReply() : message.createErrorReply(restoreErrorName, QStringLiteral("refused"));
+            return;
+        }
         if (restoreErrorName.isEmpty()) {
             answer(QStringLiteral("RestoreRevision"), {path, etag, revisionId}, message, {});
             return;
@@ -438,6 +471,9 @@ private:
     QStringList m_calls;
     QList<QStringList> m_menuCalls;
     std::atomic<bool> m_stopped = false;
+    /// The answer of the RestoreRevision held (holdRestore); on the
+    /// stand-in's thread alone.
+    std::optional<QDBusMessage> m_heldRestore;
 };
 
 /// Just enough of systemd's manager, on the private bus: StartUnit answers
@@ -465,7 +501,7 @@ public:
 
     ~FakeSystemd() override
     {
-        QDBusConnection::disconnectFromBus(connectionName());
+        closeConnection(connectionName(), QStringLiteral("/org/freedesktop/systemd1"));
         m_thread.quit();
         m_thread.wait();
     }

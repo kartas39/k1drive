@@ -69,21 +69,23 @@ fn open_online_is_for_one_path_that_cloud_has_or_an_accounts_folder() {
     assert_eq!((nobody.open_online, nobody.free_up, nobody.always_keep), (Offer::Hidden, Offer::Hidden, AlwaysKeep::Hidden));
 }
 
-/// "Version History…" is for one selected file, which the cloud has; never for a
-/// folder, a web link, a selection of several, an account's folder or what no folder shows.
+/// "Version History…" is for one selected file, which the cloud has, of either service; never
+/// for a folder, a web link, a selection of several, an account's folder or what no folder shows.
 #[test]
 fn revision_history_is_for_one_file() {
     let file = taken(false, false, false);
     let one = menu_of(&["/f/a"], vec![(vec![0], part(vec![Some(file)]))], None);
     assert_eq!(one.revision_history, Offer::Enabled);
+    let google = menu_of(&["/f/a"], vec![(vec![0], Part { service: CloudService::GoogleDrive, ..part(vec![Some(file)]) })], None);
+    assert_eq!(google.revision_history, Offer::Enabled);
     let folder = menu_of(&["/f/d"], vec![(vec![0], part(vec![Some(Taken { is_dir: true, ..file })]))], None);
     let two = menu_of(&["/f/a", "/f/b"], vec![(vec![0, 1], part(vec![Some(file), Some(file)]))], None);
     let account_folder = menu_of(&["/f"], vec![], Some(CloudService::OneDrive));
     let nobody = menu_of(&["/elsewhere"], vec![], None);
-    let google = menu_of(&["/f/a"], vec![(vec![0], Part { service: CloudService::GoogleDrive, ..part(vec![Some(file)]) })], None);
+    let sheet = menu_of(&["/f/Budget.gsheet.html"], vec![(vec![0], Part { service: CloudService::GoogleDrive, ..part(vec![Some(Taken { is_web_link: true, ..file })]) })], None);
     let notebook = menu_of(&["/f/Notes.onenote.html"], vec![(vec![0], part(vec![Some(Taken { is_web_link: true, ..file })]))], None);
     assert_eq!(notebook.open_online, Offer::Enabled, "its page is the notebook's");
-    for menu in [folder, two, account_folder, nobody, google, notebook] {
+    for menu in [folder, two, account_folder, nobody, sheet, notebook] {
         assert_eq!(menu.revision_history, Offer::Hidden);
     }
 }

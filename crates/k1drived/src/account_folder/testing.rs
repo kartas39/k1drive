@@ -145,15 +145,17 @@ impl FolderAccount for Account {
 /// in a store opened from the file, as each start opens it. A file that cannot be read makes
 /// a store that refuses every write, as the daemon's does.
 pub fn make_account_section(file: &Path) -> AccountSection {
+    make_account_section_of(file, crate::cloud_service::CloudService::OneDrive)
+}
+
+/// [`make_account_section`], of an account of `service` where the file has none.
+pub fn make_account_section_of(file: &Path, service: crate::cloud_service::CloudService) -> AccountSection {
     assert_eq!(file.file_name().and_then(|n| n.to_str()), Some("config.toml"));
     let paths = crate::config::Paths::in_dir(file.parent().unwrap());
     let store = ConfigStore::open(&paths);
     let (account, service) = match store.snapshot().accounts.first() {
         Some(account) => (account.id.clone(), account.service),
-        None => (
-            store.add_account("Personal").map(|a| a.id).unwrap_or_else(|_| crate::config::AccountId::new("0123456789ab")),
-            crate::cloud_service::CloudService::OneDrive,
-        ),
+        None => (store.add_account("Personal").map(|a| a.id).unwrap_or_else(|_| crate::config::AccountId::new("0123456789ab")), service),
     };
     let record = paths.account(&account).map(|paths| paths.folder_record).expect("an account id");
     AccountSection::new(Arc::new(store), account, service, record)
@@ -186,8 +188,13 @@ impl FolderFixture<()> {
     /// that account signed in, a clock at `staged_folder::START`, a report over the fixture's
     /// state, and no folder published.
     pub(in crate::account_folder) fn new() -> Self {
+        Self::of_service(crate::cloud_service::CloudService::OneDrive)
+    }
+
+    /// [`new`](Self::new), of an account of `service`.
+    pub(in crate::account_folder) fn of_service(service: crate::cloud_service::CloudService) -> Self {
         let dir = tempfile::tempdir().expect("a temporary directory for config.toml");
-        let account_section = make_account_section(&dir.path().join("config.toml"));
+        let account_section = make_account_section_of(&dir.path().join("config.toml"), service);
         let state = crate::status::snapshot::SyncStateHandle::new(crate::status::snapshot::SyncSnapshot { service: account_section.service(), ..Default::default() });
         Self {
             part: (),
@@ -266,15 +273,20 @@ pub(in crate::account_folder) fn make_sync_settings() -> FolderFixture<Arc<SyncS
     })
 }
 
-/// The calls on the account's files over a [`FolderFixture`], with the cloud at `drive`; with
-/// none, every call that asks the cloud is refused `NotSignedIn`.
+/// The calls on the account's files over a [`FolderFixture`] of an account of the service of
+/// `connection`, with the cloud at it; with none, of OneDrive, every call that asks the cloud
+/// refused `NotSignedIn`.
 #[cfg(test)]
-pub(in crate::account_folder) fn make_file_calls(drive: Option<k1drive_onedrive::drive::DriveClient>) -> FolderFixture<FileCalls> {
-    FolderFixture::new().with(|base| {
+pub(in crate::account_folder) fn make_file_calls(connection: Option<DriveConnection>) -> FolderFixture<FileCalls> {
+    let service = match connection.as_ref().map(DriveConnection::client) {
+        Some(crate::cloud_service::ServiceClient::GoogleDrive(_)) => crate::cloud_service::CloudService::GoogleDrive,
+        _ => crate::cloud_service::CloudService::OneDrive,
+    };
+    FolderFixture::of_service(service).with(|base| {
         FileCalls::new(super::file_calls::FileCallsInput {
             span: base.span.clone(),
             account_section: base.account_section.clone(),
-            drives: drive.map(|drive| crate::cloud_drives::CloudDrives::of_connection(&DriveConnection::new(drive))),
+            drives: connection.map(|connection| crate::cloud_drives::CloudDrives::of_connection(&connection)),
             report: base.report.clone(),
             state: base.state.clone(),
             restore_requests: Arc::new(crate::sync_parts::restore_requests::RestoreRequests::new()),

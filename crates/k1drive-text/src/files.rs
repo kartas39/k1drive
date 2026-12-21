@@ -34,7 +34,7 @@ pub enum Operation {
     /// "Open in …", the item's page in its cloud; `sync open`.
     OpenOnline,
     /// "Version History…", the list of a file's revisions; `sync versions`. A revision is what
-    /// OneDrive, and every sentence here, calls a version: `version` names a version of an
+    /// the clouds, and every sentence here, call a version: `version` names a version of an
     /// item in the store.
     RevisionHistory,
     /// "Restore" in that list; `sync restore-version`.
@@ -189,8 +189,8 @@ const NO_REVISIONS_NOT_UPLOADED: Sentence = Each {
 };
 
 const NO_REVISIONS_FOLDER: Sentence = Each {
-    desktop: "“{file}” is a folder: {service} keeps versions of files alone.",
-    command_line: "{file} is a folder: {service} keeps versions of files alone.",
+    desktop: "“{file}” is a folder or a link to a page in {service}: versions are kept of files alone.",
+    command_line: "{file} is a folder or a link to a page in {service}: versions are kept of files alone.",
 };
 
 /// Every name of [`Refusal`], in its order.
@@ -198,7 +198,8 @@ pub static REFUSALS: [RefusalText; 31] = [
     as_failed(Refusal::NotEmpty),
     // Of a registration alone, which the command line words with the other refusals of one.
     as_failed(Refusal::ForeignFolder),
-    // A folder has no revisions; registering one that cannot be used is the command line's.
+    // A folder and a web link have no revisions; registering one that cannot be used is the
+    // command line's.
     of_revisions(Refusal::Unsupported, Some(NO_REVISIONS_FOLDER), Some(NO_REVISIONS_FOLDER)),
     kept_and_listed(
         Refusal::InUse,
@@ -367,9 +368,9 @@ pub static REFUSALS: [RefusalText; 31] = [
         Refusal::ItemChanged,
         Some(Same("“{file}” is not in {service} any more.")),
         Some(Each {
-            desktop: "“{file}” changed in {service} after its versions were read, so nothing was restored. Reload the versions and choose again.",
+            desktop: "“{file}” changed in {service} after its versions were read, or that version is gone, so nothing was restored. Reload the versions and choose again.",
             // A path command takes no `--account`: the path decides it.
-            command_line: "{file} changed in {service} after its versions were read, so nothing was restored. List its versions again with `k1drivectl sync versions` and that path, and choose again.",
+            command_line: "{file} changed in {service} after its versions were read, or that version is gone, so nothing was restored. List its versions again with `k1drivectl sync versions` and that path, and choose again.",
         }),
     ),
     of_revisions(

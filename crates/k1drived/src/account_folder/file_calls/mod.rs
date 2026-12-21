@@ -42,7 +42,8 @@ impl From<FilesRefusal> for SyncError {
 /// The calls a person makes on one file or folder of the account's folder, answered by the
 /// folder's mount as last published, and by the cloud for a page or a revision. They change
 /// nothing of the folder itself: the mount does what they ask. What they own is the restores
-/// of a revision in flight, which the account's switch to read-only waits for.
+/// of a revision in flight, which the account's switch to read-only waits for, and the turn of
+/// the one that runs.
 pub struct FileCalls {
     /// The account's span (`FolderAccount::span`): every method runs in it.
     span: tracing::Span,
@@ -56,6 +57,11 @@ pub struct FileCalls {
     /// that neither a take-down of the folder's mount nor a new registration loses one. Only
     /// a restore begins one; the switch to read-only reads the same count.
     restore_requests: Arc<RestoreRequests>,
+    /// Held by the one restore of a revision of the account that runs, from before it looks
+    /// the file up until the cloud has answered: one that Google Drive is sent a part at a time
+    /// holds a part's bytes, and no slot of the transfer pool bounds them. Taken by
+    /// `restore_revision` alone.
+    restore_turn: tokio::sync::Mutex<()>,
     clock: Arc<dyn Clock>,
     published_folder: watch::Receiver<PublishedFolder>,
 }
@@ -76,7 +82,7 @@ impl FileCalls {
     /// The calls of the account `input` names, over the folder its receiver publishes.
     pub(in crate::account_folder) fn new(input: FileCallsInput) -> Self {
         let FileCallsInput { span, account_section, drives, report, state, restore_requests, clock, published_folder } = input;
-        Self { span, account_section, drives, report, state, restore_requests, clock, published_folder }
+        Self { span, account_section, drives, report, state, restore_requests, restore_turn: tokio::sync::Mutex::new(()), clock, published_folder }
     }
 
     /// The folder as last published.

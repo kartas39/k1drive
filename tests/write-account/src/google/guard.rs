@@ -8,7 +8,8 @@
 //! anywhere. A create must name, as its one parent, an item inside the run folder, and may name
 //! as its own id only one Google generated for this run; a change must name an item inside, and
 //! move it only between items inside; an upload goes only to a session the run opened, within
-//! the size it declared. The ids inside are learnt from Google's own answers: the run folder from
+//! the size it declared. A revision of a file inside may be marked Keep Forever, by a body of that
+//! alone, and deleted. The ids inside are learnt from Google's own answers: the run folder from
 //! the answer that made it, then every item whose answer names an inside item as its parent.
 //! The cleanup deletes the run folder for good, so nothing of the run stays in the trash.
 
@@ -40,6 +41,8 @@ enum Route {
     UploadNew,
     /// `upload/drive/v3/files/{id}`: an item's content.
     UploadInto(String),
+    /// `drive/v3/files/{file}/revisions/{revision}`: one revision of a file's content.
+    Revision { file: String },
     Other,
 }
 
@@ -50,6 +53,7 @@ fn route(rel: &str) -> Route {
         ["drive", "v3", "files", id] if !id.is_empty() => Route::File((*id).to_owned()),
         ["upload", "drive", "v3", "files"] => Route::UploadNew,
         ["upload", "drive", "v3", "files", id] if !id.is_empty() => Route::UploadInto((*id).to_owned()),
+        ["drive", "v3", "files", file, "revisions", revision] if !file.is_empty() && !revision.is_empty() => Route::Revision { file: (*file).to_owned() },
         _ => Route::Other,
     }
 }
@@ -264,6 +268,19 @@ impl GoogleGuard {
             }
             (&Method::DELETE, Route::File(id)) => {
                 changeable(id)?;
+                Ok(Forward::Api)
+            }
+            // A mark cannot be taken off: only the run folder's delete, which deletes the file
+            // with every revision of it, ends one made here.
+            (&Method::PATCH, Route::Revision { file }) => {
+                changeable(file)?;
+                match object(request.body, &what)? {
+                    body if body.len() == 1 && body.get("keepForever") == Some(&Value::Bool(true)) => Ok(Forward::Api),
+                    _ => Err(format!("{what}: a revision is only marked Keep Forever here, by a body of that alone")),
+                }
+            }
+            (&Method::DELETE, Route::Revision { file }) => {
+                changeable(file)?;
                 Ok(Forward::Api)
             }
             _ => Err(format!("{what} is not a request this harness makes")),

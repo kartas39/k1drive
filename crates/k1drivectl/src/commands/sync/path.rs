@@ -14,6 +14,7 @@ use super::explain::{absolute_str, explained_paths, fail_if_holders_unhealthy, P
 use crate::cli::PathCmd;
 use crate::commands::browser::{open_browser, spawn_browser};
 use crate::daemon::Daemon;
+use k1drive_text::CloudService;
 
 pub(super) async fn path_command(daemon: &Daemon, command: PathCmd) -> anyhow::Result<()> {
     match command {
@@ -78,7 +79,7 @@ pub(super) async fn path_command(daemon: &Daemon, command: PathCmd) -> anyhow::R
             let files = FilesProxy::new(&daemon.connection).await?;
             let result = files.revisions(&absolute).await;
             let answer = explained_paths(daemon, PathAction::Revisions, std::slice::from_ref(&absolute), result).await?;
-            print!("{}", revisions_text(&answer.revisions));
+            print!("{}", revisions_text(&answer.revisions, service_holding(daemon, &absolute).await));
             Ok(())
         }
         PathCmd::RestoreRevision { path, revision, yes } => restore_revision(daemon, &path, &revision, yes).await,
@@ -88,7 +89,7 @@ pub(super) async fn path_command(daemon: &Daemon, command: PathCmd) -> anyhow::R
 /// `sync restore-version`: the file's revisions are read, the one named must be an earlier
 /// one (else the command line has to change, status 2), and the question is asked — of a
 /// terminal alone, before anything is read, unless `--yes`, as `sync forget` asks. The
-/// restore is guarded by the eTag read with the revisions: a file changed in OneDrive
+/// restore is guarded by the tag read with the revisions: a file changed in the cloud
 /// meanwhile is refused, and nothing is restored.
 async fn restore_revision(daemon: &Daemon, path: &str, revision: &str, yes: bool) -> anyhow::Result<()> {
     use std::io::{IsTerminal as _, Write as _};
@@ -101,11 +102,12 @@ async fn restore_revision(daemon: &Daemon, path: &str, revision: &str, yes: bool
     let files = FilesProxy::new(&daemon.connection).await?;
     let result = files.revisions(&absolute).await;
     let FileRevisions { etag, revisions } = explained_paths(daemon, PathAction::Revisions, paths, result).await?;
-    if let Some(why) = revision_choice_text(decide_revision_choice(&revisions, revision), &absolute, revision) {
+    let service = service_holding(daemon, &absolute).await;
+    if let Some(why) = revision_choice_text(decide_revision_choice(&revisions, revision), &absolute, revision, service) {
         return Err(crate::Usage(why).into());
     }
     if question == said::GoOnQuestion::Asked {
-        eprint!("{}", restore_question(&absolute, revision));
+        eprint!("{}", restore_question(&absolute, revision, service));
         std::io::stderr().flush().context("cannot write the question")?;
         let mut line = String::new();
         let is_line_read = std::io::stdin().read_line(&mut line).context("cannot read the answer")? > 0;
@@ -115,11 +117,17 @@ async fn restore_revision(daemon: &Daemon, path: &str, revision: &str, yes: bool
             said::GoOnAnswer::Declined => return Err(crate::Declined(said::NOTHING_CHANGED).into()),
         }
     }
-    // Answered once OneDrive answered the restore, however long that takes.
+    // Answered once the cloud answered the restore, however long that takes: Google Drive's
+    // is a download and an upload.
     let result = daemon.unlimited_files().await?.restore_revision(&absolute, &etag, revision).await;
     explained_paths(daemon, PathAction::RestoreRevision, paths, result).await?;
-    println!("{}", restored_text(&absolute, revision));
+    println!("{}", restored_text(&absolute, revision, service));
     Ok(())
+}
+
+/// The service of the account whose folder holds `path`; OneDrive where none is read.
+async fn service_holding(daemon: &Daemon, path: &str) -> CloudService {
+    daemon.folders().await.ok().and_then(|folders| folders.holder(path).map(|folder| folder.service)).unwrap_or_default()
 }
 
 /// The one sequence of the commands that change what is here, by path: the paths `given`

@@ -5,8 +5,11 @@
 //! change feed whose page token is a position in the drive's changes; ids handed out by
 //! `files.generateIds`, a create with one taken refused `409`; multipart uploads; resumable
 //! sessions that make or change their file at the last part, and answer a status query after
-//! it with the file. Google's own documents (Docs, Sheets, shortcuts…) have no bytes: a
-//! download of one is refused `403 fileNotDownloadable`. Never a real network.
+//! it with the file; each file's earlier contents as its revisions, listed, read and downloaded
+//! by a range, every one given out but one a test makes it refuse, as Google does an unmarked old
+//! one. Google's own documents (Docs, Sheets, shortcuts…) have no bytes: a download of one is
+//! refused `403 fileNotDownloadable`. What a test does as a request is answered
+//! ([`MyDrive::act_on`]) lets it act exactly between two requests. Never a real network.
 //!
 //! There is no `CloudDrive` in memory: every flow through a step, a listing and a download runs
 //! against this fake through the real `GoogleDrive`, as a drive in memory would test a path no
@@ -20,6 +23,8 @@
 // test: two_items_of_one_name_are_both_listed_and_a_read_by_name_finds_the_first_made
 // test: a_move_renames_and_moves_and_a_removal_trashes
 // test: the_quota_is_the_drives_limit_or_none
+// test: a_files_earlier_contents_are_its_revisions_and_one_is_restored
+// test: a_test_acts_as_a_request_is_answered
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -62,9 +67,20 @@ pub struct FakeFile {
     pub content: Vec<u8>,
     /// Rises with every content: the file's `headRevisionId` is `r<revision>`.
     pub revision: u64,
+    /// The contents it had before, oldest first: its revisions but the current one.
+    pub earlier: Vec<EarlierContent>,
     pub mtime: i64,
     pub created: i64,
     pub trashed: bool,
+}
+
+/// A content a file had before, as Google keeps it: a revision of the file.
+#[derive(Debug, Clone)]
+pub struct EarlierContent {
+    /// Its `r<revision>` is the revision's id.
+    pub revision: u64,
+    pub content: Vec<u8>,
+    pub mtime: i64,
 }
 
 impl FakeFile {
@@ -79,6 +95,23 @@ impl FakeFile {
 
     fn has_bytes(&self) -> bool {
         !self.is_folder() && !self.is_document()
+    }
+
+    /// `content`, at `mtime`, is the file's from now on: the one before is kept as a revision.
+    fn set_content(&mut self, content: Vec<u8>, mtime: i64) {
+        let before = std::mem::replace(&mut self.content, content);
+        self.earlier.push(EarlierContent { revision: self.revision, content: before, mtime: self.mtime });
+        self.revision += 1;
+        self.mtime = mtime;
+    }
+
+    /// The revision `r<revision>`, the current one too: its number, content and time.
+    fn find_revision(&self, id: &str) -> Option<(u64, &[u8], i64)> {
+        let number: u64 = id.strip_prefix('r')?.parse().ok()?;
+        match number == self.revision {
+            true => Some((number, &self.content, self.mtime)),
+            false => self.earlier.iter().find(|earlier| earlier.revision == number).map(|earlier| (number, earlier.content.as_slice(), earlier.mtime)),
+        }
     }
 
     /// The page the item opens: Google's address for its kind.
@@ -158,7 +191,15 @@ pub struct MyDrive {
     /// The bytes of the next part a session holds, fewer than were sent: Google may take less
     /// than a part, and its `308` says where it stands.
     next_part_held: Option<usize>,
+    /// The revisions whose download is refused as Google refuses an unmarked old one: file id
+    /// and revision id.
+    refused_revisions: BTreeSet<(String, String)>,
+    /// What a test does once a request is carried out, before its answer goes.
+    acts: Vec<Asked<Option<Act>>>,
 }
+
+/// What a test does as a request is answered.
+type Act = Box<dyn FnOnce() + Send>;
 
 impl MyDrive {
     fn next(&mut self) -> u64 {
@@ -173,7 +214,7 @@ impl MyDrive {
 
     fn make(&mut self, id: &str, parent: &str, name: &str, mime_type: &str, content: Vec<u8>, mtime: Option<i64>) {
         let created = FIRST_CREATED + self.next() as i64;
-        let file = FakeFile { id: id.into(), parent: Some(parent.into()), name: name.into(), mime_type: mime_type.into(), content, revision: 1, mtime: mtime.unwrap_or(created), created, trashed: false };
+        let file = FakeFile { id: id.into(), parent: Some(parent.into()), name: name.into(), mime_type: mime_type.into(), content, revision: 1, earlier: Vec::new(), mtime: mtime.unwrap_or(created), created, trashed: false };
         self.insert(file);
     }
 
@@ -229,9 +270,7 @@ impl MyDrive {
     pub fn edit(&mut self, id: &str, content: &[u8]) {
         let now = crate::clock::unix_now();
         if let Some(file) = self.files.get_mut(id) {
-            file.content = content.to_vec();
-            file.revision += 1;
-            file.mtime = now;
+            file.set_content(content.to_vec(), now);
         }
         self.changes.push(id.into());
     }
@@ -290,6 +329,19 @@ impl MyDrive {
     /// The next part sent to a session is held only up to its first `held` bytes.
     pub fn hold_next_part_short(&mut self, held: usize) {
         self.next_part_held = Some(held);
+    }
+
+    /// The download of the revision `revision` of the file `id` is refused from now on, as
+    /// Google refuses one not marked Keep Forever.
+    pub fn refuse_revision(&mut self, id: &str, revision: &str) {
+        self.refused_revisions.insert((id.into(), revision.into()));
+    }
+
+    /// `act` is done once the next request of `method` whose route holds `fragment` is carried
+    /// out, before its answer goes; outside the drive's lock, so it may read the drive, and may
+    /// wait for the test: no other request is answered meanwhile.
+    pub fn act_on(&mut self, method: &str, fragment: &str, act: impl FnOnce() + Send + 'static) {
+        self.acts.push(Asked::new(method, fragment, Some(Box::new(act)), 1));
     }
 
     /// How many requests of `method` had a route that holds `fragment`.
@@ -379,6 +431,9 @@ impl MyDrive {
             ("GET", ["drive", "v3", "files", "generateIds"]) => self.generate_ids(&query),
             ("GET", ["drive", "v3", "files"]) => self.list_files(&query),
             ("GET", ["drive", "v3", "files", id]) if query.get("alt").is_some_and(|alt| alt == "media") => self.download(&resolved(id), request),
+            ("GET", ["drive", "v3", "files", id, "revisions"]) => self.list_revisions(&resolved(id)),
+            ("GET", ["drive", "v3", "files", id, "revisions", revision]) if query.get("alt").is_some_and(|alt| alt == "media") => self.download_revision(&resolved(id), revision, request),
+            ("GET", ["drive", "v3", "files", id, "revisions", revision]) => self.answer_revision(&resolved(id), revision),
             ("GET", ["drive", "v3", "files", id]) => self.answer_file(&resolved(id)),
             ("POST", ["drive", "v3", "files"]) => {
                 let made = self.create(&json(), Vec::new());
@@ -455,17 +510,33 @@ impl MyDrive {
         if !file.has_bytes() {
             return refusal(403, "fileNotDownloadable", "Only files with binary content can be downloaded. Use Export with Docs Editors files.");
         }
-        let total = file.content.len();
-        let range = request.headers.get("range").and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("bytes="));
-        let Some((first, last)) = range.and_then(|range| range.split_once('-')) else {
-            return ResponseTemplate::new(200).set_body_bytes(file.content.clone());
-        };
-        let first: usize = first.parse().unwrap_or(0);
-        let last = last.parse::<usize>().map_or(total.saturating_sub(1), |last| last.min(total.saturating_sub(1)));
-        if first >= total {
-            return refusal(416, "requestedRangeNotSatisfiable", "Request range not satisfiable");
+        ranged(&file.content, request)
+    }
+
+    /// `revisions.list` of the file `id`: every revision on one page, in the order they were
+    /// written, as Google lists them by their time.
+    fn list_revisions(&self, id: &str) -> ResponseTemplate {
+        let Some(file) = self.files.get(id).filter(|file| file.has_bytes()) else { return not_found(id) };
+        let mut revisions: Vec<Value> = file.earlier.iter().map(|earlier| revision_resource(earlier.revision, &earlier.content, earlier.mtime)).collect();
+        revisions.push(revision_resource(file.revision, &file.content, file.mtime));
+        ResponseTemplate::new(200).set_body_json(json!({ "revisions": revisions }))
+    }
+
+    fn answer_revision(&self, id: &str, revision: &str) -> ResponseTemplate {
+        match self.files.get(id).and_then(|file| file.find_revision(revision)) {
+            Some((number, content, mtime)) => ResponseTemplate::new(200).set_body_json(revision_resource(number, content, mtime)),
+            None => refusal(404, "notFound", &format!("Revision not found: {revision}.")),
         }
-        ResponseTemplate::new(206).insert_header("Content-Range", format!("bytes {first}-{last}/{total}").as_str()).set_body_bytes(file.content[first..=last].to_vec())
+    }
+
+    fn download_revision(&self, id: &str, revision: &str, request: &Request) -> ResponseTemplate {
+        if self.refused_revisions.contains(&(id.to_owned(), revision.to_owned())) {
+            return refusal(403, "downloadRestrictedForRevision", "Download of this revision is restricted. Set keepForever on the revision to allow download.");
+        }
+        match self.files.get(id).and_then(|file| file.find_revision(revision)) {
+            Some((_, content, _)) => ranged(content, request),
+            None => refusal(404, "notFound", &format!("Revision not found: {revision}.")),
+        }
     }
 
     /// `files.create`, and the end of an upload of a new file: an item of `metadata` with
@@ -545,9 +616,7 @@ impl MyDrive {
         }
         let now = crate::clock::unix_now();
         if let Some(file) = self.files.get_mut(id) {
-            file.content = content;
-            file.revision += 1;
-            file.mtime = mtime.unwrap_or(now);
+            file.set_content(content, mtime.unwrap_or(now));
         }
         self.changes.push(id.into());
         Ok(id.to_owned())
@@ -754,6 +823,27 @@ fn find(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     haystack.get(from..)?.windows(needle.len()).position(|window| window == needle).map(|at| at + from)
 }
 
+/// `content` as a download answers it: the range its `Range` asks for, else all of it.
+fn ranged(content: &[u8], request: &Request) -> ResponseTemplate {
+    let total = content.len();
+    let range = request.headers.get("range").and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("bytes="));
+    let Some((first, last)) = range.and_then(|range| range.split_once('-')) else {
+        return ResponseTemplate::new(200).set_body_bytes(content.to_vec());
+    };
+    let first: usize = first.parse().unwrap_or(0);
+    let last = last.parse::<usize>().map_or(total.saturating_sub(1), |last| last.min(total.saturating_sub(1)));
+    if first >= total {
+        return refusal(416, "requestedRangeNotSatisfiable", "Request range not satisfiable");
+    }
+    ResponseTemplate::new(206).insert_header("Content-Range", format!("bytes {first}-{last}/{total}").as_str()).set_body_bytes(content[first..=last].to_vec())
+}
+
+/// A revision as `revisions.get` answers it, with every field `GoogleDrive` asks for.
+fn revision_resource(number: u64, content: &[u8], mtime: i64) -> Value {
+    json!({ "id": format!("r{number}"), "modifiedTime": format_rfc3339(mtime), "size": content.len().to_string(), "md5Checksum": Md5Hasher::of(content).as_str(),
+            "lastModifyingUser": { "displayName": "Ann" } })
+}
+
 /// Google's refusal: `status`, with an error of `reason`.
 fn refusal(status: u16, reason: &str, message: &str) -> ResponseTemplate {
     ResponseTemplate::new(status).set_body_json(json!({ "error": { "code": status, "message": message, "errors": [{ "domain": "global", "reason": reason, "message": message }] } }))
@@ -767,11 +857,18 @@ struct Responder(Arc<Mutex<MyDrive>>);
 
 impl Respond for Responder {
     fn respond(&self, request: &Request) -> ResponseTemplate {
-        let mut drive = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let route = logged_route(request);
-        let lost = take(&mut drive.lost, &request.method.to_string(), &route).is_some();
-        let answer = drive.handle(request);
-        if lost { refusal(504, "backendError", "Gateway Timeout") } else { answer }
+        let (answer, act) = {
+            let mut drive = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let (method, route) = (request.method.to_string(), logged_route(request));
+            let lost = take(&mut drive.lost, &method, &route).is_some();
+            let answer = drive.handle(request);
+            let act = take(&mut drive.acts, &method, &route).and_then(Option::take);
+            (if lost { refusal(504, "backendError", "Gateway Timeout") } else { answer }, act)
+        };
+        if let Some(act) = act {
+            act();
+        }
+        answer
     }
 }
 
@@ -786,7 +883,7 @@ impl FakeGoogleDrive {
     pub async fn start() -> Self {
         let server = MockServer::start().await;
         let mut drive = MyDrive { base: server.uri(), ..MyDrive::default() };
-        drive.insert(FakeFile { id: ROOT.into(), parent: None, name: "My Drive".into(), mime_type: FOLDER.into(), content: Vec::new(), revision: 1, mtime: FIRST_CREATED, created: FIRST_CREATED, trashed: false });
+        drive.insert(FakeFile { id: ROOT.into(), parent: None, name: "My Drive".into(), mime_type: FOLDER.into(), content: Vec::new(), revision: 1, earlier: Vec::new(), mtime: FIRST_CREATED, created: FIRST_CREATED, trashed: false });
         let drive = Arc::new(Mutex::new(drive));
         // Behind anything a test mounts itself: an answer given by hand wins.
         Mock::given(any()).respond_with(Responder(Arc::clone(&drive))).with_priority(u8::MAX).mount(&server).await;

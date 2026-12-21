@@ -150,6 +150,29 @@ fn the_google_guard_admits_only_writes_inside_the_run_folder() {
 }
 
 #[test]
+fn a_revision_is_marked_and_deleted_only_in_a_file_inside_and_never_during_the_cleanup() {
+    let mark = json!({ "keepForever": true });
+    assert!(admitted(&armed(), &Method::PATCH, "drive/v3/files/IN/revisions/R1", Some("fields=id,keepForever"), mark.clone()));
+    assert!(admitted(&armed(), &Method::DELETE, "drive/v3/files/IN/revisions/R1", None, json!(null)));
+    assert!(admitted(&armed(), &Method::GET, "drive/v3/files/OUT/revisions/R1", Some("alt=media"), json!(null)), "a read anywhere");
+    for (what, method, rel, body) in [
+        ("a mark of a file outside", Method::PATCH, "drive/v3/files/OUT/revisions/R1", mark.clone()),
+        ("a delete of a file outside", Method::DELETE, "drive/v3/files/OUT/revisions/R1", json!(null)),
+        ("a mark of the run folder", Method::PATCH, "drive/v3/files/RUN/revisions/R1", mark.clone()),
+        ("a mark taken off", Method::PATCH, "drive/v3/files/IN/revisions/R1", json!({ "keepForever": false })),
+        ("more than the mark", Method::PATCH, "drive/v3/files/IN/revisions/R1", json!({ "keepForever": true, "published": true })),
+        ("another change", Method::PATCH, "drive/v3/files/IN/revisions/R1", json!({ "publishAuto": true })),
+        ("a revision made", Method::POST, "drive/v3/files/IN/revisions", json!({})),
+    ] {
+        assert!(!admitted(&armed(), &method, rel, None, body), "{what} was admitted");
+    }
+    let guard = armed();
+    guard.begin_cleanup();
+    assert!(!admitted(&guard, &Method::PATCH, "drive/v3/files/IN/revisions/R1", None, mark));
+    assert!(!admitted(&guard, &Method::DELETE, "drive/v3/files/IN/revisions/R1", None, json!(null)));
+}
+
+#[test]
 fn a_session_is_kept_by_the_proxy_and_its_parts_must_fit_it() {
     let guard = armed();
     let mut opening = HeaderMap::new();

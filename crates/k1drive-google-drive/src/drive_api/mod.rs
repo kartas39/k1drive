@@ -1,7 +1,8 @@
 //! Google's Drive API v3, as one account asks it ([`DriveApiClient`]): the one way a request
 //! leaves ([`DriveApiClient::send`]), what an answer that is no success says ([`ApiError`]),
 //! and the requests themselves — reads in [`reads`], changes of an item in [`writes`], uploads
-//! in [`uploads`]; the resources they answer in [`file_resource`].
+//! in [`uploads`], a file's revisions in [`revisions`]; the resources they answer in
+//! [`file_resource`].
 //!
 //! Every request goes through the service's [`HttpClient`], and so through the proxy its host
 //! goes through, bounded in time as it is sent ([`Bound`]). A request with the account's token
@@ -23,6 +24,7 @@
 
 pub mod file_resource;
 pub mod reads;
+pub mod revisions;
 pub mod uploads;
 pub mod writes;
 

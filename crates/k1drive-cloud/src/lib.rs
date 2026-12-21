@@ -55,7 +55,7 @@ pub use cloud_item::{CloudContent, CloudItemId, CloudItemKind, CloudItemReferenc
 pub use content_read::{ByteRange, ContentHasher, ContentRead};
 pub use drive_account::{AccountKind, CloudIdentity, Quota, QuotaState};
 pub use item_access::{ItemAccess, ItemShare};
-pub use item_extras::{FileRevision, PushChannel, PushHeard, RevisionId, Thumbnail, ThumbnailSize};
+pub use item_extras::{FileRevision, PushChannel, PushHeard, RestoreGate, RevisionId, RevisionRestore, Thumbnail, ThumbnailSize, MAY_HAVE_BEEN_RESTORED, NOTHING_RESTORED};
 pub use item_write::{ItemMove, UploadPartAnswer, UploadProgress, UploadSession, UploadTarget, WriteGuard, WriteKind, WritePrecondition};
 pub use name_refusal::NameRefusal;
 pub use upload_part::{ContentNotRead, UploadContent, UploadPart};

@@ -19,6 +19,9 @@ fn each_answer_of_google_is_its_cloud_error() {
     assert_eq!(to_cloud_error(answered(403, "storageQuotaExceeded")), CloudError::NoSpace);
     assert_eq!(to_cloud_error(answered(403, "insufficientFilePermissions")), CloudError::Forbidden);
     assert_eq!(to_cloud_error(answered(403, "accessNotConfigured")), CloudError::Failed(API_NOT_ENABLED.into()), "the person's step, said");
+    for reason in ["downloadRestrictedForRevision", "download_restricted_for_revision"] {
+        assert_eq!(to_cloud_error(answered(403, reason)), CloudError::Failed(REVISION_NOT_GIVEN.into()), "{reason}: the person's step, said");
+    }
     assert_eq!(to_cloud_error(answered(404, "notFound")), CloudError::NotFound);
     assert_eq!(to_cloud_error(answered(400, "invalid")), CloudError::Refused("m".into()));
     assert!(matches!(to_cloud_error(answered(401, "authError")), CloudError::Transient(_)));

@@ -1,5 +1,5 @@
 // "Always keep on this device", "Free up space", "Open in OneDrive" or "Open
-// in Google Drive", and, for a OneDrive file, "Version History…" in Dolphin's
+// in Google Drive", and, for one file, "Version History…" in Dolphin's
 // context menu, as a section of their own under the service's name as the
 // heading. With the service not running the section says so instead, and
 // offers to start it.
@@ -149,7 +149,7 @@ public:
         menu->revisionHistory->setEnabled(false);
         connect(menu->revisionHistory, &QAction::triggered, menu, [this, menu, window = QPointer<QWidget>(parentWidget)]() {
             if (!menu->revisionHistoryPath.isEmpty()) {
-                showRevisions(menu->revisionHistoryPath, window.data());
+                showRevisions(menu->revisionHistoryPath, menu->service, window.data());
             }
         });
 
@@ -167,20 +167,30 @@ public:
     }
 
 private:
-    /// One dialog at a time: the one of `path` is raised if it is open,
-    /// another one is closed.
-    void showRevisions(const QString &path, QWidget *window)
+    /// Never two dialogs of one file: the one of `path` is shown and raised
+    /// if it still lives, hidden while its restore runs or not. The others
+    /// that are shown are closed; one whose restore runs only hides, so that
+    /// its answer is still heard, and comes back if the restore failed.
+    void showRevisions(const QString &path, const QString &service, QWidget *window)
     {
-        if (m_revisions && m_revisions->path() == path) {
-            m_revisions->raise();
-            m_revisions->activateWindow();
-            return;
+        m_revisions.removeIf([](const QPointer<k1drive::RevisionDialog> &dialog) {
+            return dialog.isNull();
+        });
+        QPointer<k1drive::RevisionDialog> shown;
+        for (const QPointer<k1drive::RevisionDialog> &dialog : std::as_const(m_revisions)) {
+            if (dialog->path() == path) {
+                shown = dialog;
+            } else if (dialog->isVisible()) {
+                dialog->close();
+            }
         }
-        if (m_revisions) {
-            m_revisions->close();
+        if (!shown) {
+            shown = new k1drive::RevisionDialog(path, service, window);
+            m_revisions.append(shown);
         }
-        m_revisions = new k1drive::RevisionDialog(path, window);
-        m_revisions->show();
+        shown->show();
+        shown->raise();
+        shown->activateWindow();
     }
 
     /// The entries handed over for one menu, and what they ask the daemon
@@ -293,7 +303,9 @@ private:
     k1drive::SyncClient *m_client;
     k1drive::ServiceUnit *m_unit;
     QPointer<Menu> m_menu;
-    QPointer<k1drive::RevisionDialog> m_revisions;
+    /// Every dialog of versions this window opened that still lives, hidden
+    /// ones whose restore runs among them.
+    QList<QPointer<k1drive::RevisionDialog>> m_revisions;
     /// The name of the service the last answer of Menu named: a menu waiting
     /// for its answer names it, so that the entries of a person whose
     /// accounts are of one service never change their words as it comes.

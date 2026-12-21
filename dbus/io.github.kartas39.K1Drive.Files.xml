@@ -90,43 +90,54 @@
       <arg name="path" type="s" direction="in"/>
       <arg name="url" type="s" direction="out"/>
     </method>
-    <!-- "Version History…": the revisions OneDrive keeps of the file at the
-         path (a revision is what OneDrive and every text call a version),
-         newest first (the first is its current content), and the
-         file's eTag in OneDrive now, which RestoreRevision names. Each
-         revision is its id ("3.0"), when it was saved (Unix seconds; 0 when
-         not said), who saved it (empty when not said) and its size in bytes
-         (-1 when not said). The path is opened as Pin opens it
-         (nothing is downloaded), and OneDrive is asked: two reads at least,
-         with the client's usual retries. Nothing is changed.
+    <!-- "Version History…": the revisions the account's cloud keeps of the
+         file at the path (a revision is what the clouds and every text call
+         a version), newest first (the first is its current content), and the
+         file's tag in the cloud now (etag), which RestoreRevision names. Each
+         revision is its id (OneDrive's "3.0", Google Drive's a long word), when
+         it was saved (Unix seconds; 0 when not said), who saved it (empty
+         when not said) and its size in bytes (-1 when not said). The path is
+         opened as Pin opens it (nothing is downloaded), and the cloud is
+         asked: two reads at least, with the client's usual retries. Nothing
+         is changed.
          Refused OutsideRoot for a path in no account's folder, NotManaged
-         for a file of the user's own, NotUploaded for a file OneDrive does
-         not have yet, Unsupported for a folder (OneDrive keeps revisions of
-         files alone), NotSignedIn, ItemChanged when the file is gone from
-         OneDrive, Unreachable when OneDrive does not answer (the message is
-         the cause), and Failed otherwise. -->
+         for a file of the user's own, NotUploaded for a file the cloud does
+         not have yet, Unsupported for a folder and a link to a page of the
+         cloud (versions are kept of files alone), NotSignedIn, ItemChanged
+         when the file is gone from the cloud, Unreachable when the cloud does
+         not answer (the message is the cause), and Failed otherwise. -->
     <method name="Revisions">
       <arg name="path" type="s" direction="in"/>
       <arg name="etag" type="s" direction="out"/>
       <arg name="revisions" type="a(sxsx)" direction="out"/>
     </method>
     <!-- Restore in "Version History…": makes the revision the current
-         content of the file at the path in OneDrive, and OneDrive keeps the
+         content of the file at the path in the cloud, and the cloud keeps the
          content it replaces as a revision. etag is what Revisions answered:
-         the file is asked of OneDrive again, and the restore is sent once,
-         guarded by it. The file here follows at the next sync, which is
-         asked for; nothing is changed here.
-         Refused before anything is sent: NotUp while the folder's sync is
-         stopping or not running, NotSignedIn, ModeNotGranted for a read-only
-         account or folder, Paused while the sync is paused, Throttled while
-         OneDrive asks the account to wait (and when it answers the restore
-         so: then the whole folder's sending waits), InUse for a file open
-         for writing, ModifiedLocally for a file changed here and not
-         uploaded, and InvalidArgs for an empty eTag or revision. Refused
-         ItemChanged when the file changed in OneDrive since its revisions
-         were read, or it or the revision is gone; Unreachable when OneDrive
-         does not answer (the restore may have been made all the same); the
-         refusals of Revisions for the path; and Failed otherwise. -->
+         the file is asked of the cloud again, and the restore is sent once,
+         guarded by it. OneDrive restores by one request; Google Drive has
+         none, so the revision is downloaded and uploaded as the file's new
+         content, a part at a time, and the call is answered when that ends,
+         minutes later for a large file. One restore of an account runs at a
+         time: another waits for it before it is checked. The file here
+         follows at the next sync, which is asked for; nothing is changed
+         here.
+         Refused before anything is sent, and for Google Drive before any
+         part of it too, with the file in the cloud as it was: NotUp while
+         the folder's sync is stopping or not running, NotSignedIn,
+         ModeNotGranted for a read-only account or folder, Paused while the
+         sync is paused, Throttled while the cloud asks the account to wait
+         (and when it answers the restore so: then the whole folder's sending
+         waits), InUse for a file open for writing, ModifiedLocally for a file
+         changed here and not uploaded, and InvalidArgs for an empty eTag or
+         revision. Refused ItemChanged when the file changed in the cloud
+         since its revisions were read, or it or the revision is gone, or it
+         is not in the folder any more; Unreachable when the cloud does not
+         answer (the message says whether the restore may have been made all
+         the same); the refusals of Revisions for the path; and Failed
+         otherwise, as for a full drive or a version Google Drive gives out
+         only when it is marked Keep forever (the message says to mark it on
+         the web). -->
     <method name="RestoreRevision">
       <arg name="path" type="s" direction="in"/>
       <arg name="etag" type="s" direction="in"/>
@@ -159,10 +170,9 @@
            open-online-path (s): the path WebUrl is then called with; empty
              when open-online is "hidden".
            revision-history (s): "hidden" (not exactly one path selected,
-             one that is no file in paths, or a file of a Google Drive
-             account, whose versions are not shown yet); "enabled" (Revisions
-             is then called with that path); "disabled" (the file is not in
-             OneDrive yet).
+             or one that is no file in paths, or a link to a page of the
+             cloud); "enabled" (Revisions is then called with that path);
+             "disabled" (the file is not in its cloud yet).
            service (s): the service of the account of the first path in
              paths, or of the account's folder itself: "onedrive" or
              "google-drive", what "Open in …" and the sentences of a refusal

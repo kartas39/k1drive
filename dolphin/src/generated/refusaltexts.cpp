@@ -18,7 +18,7 @@ QString refusalSentence(Operation operation, const QString &errorName, const QSt
             break;
         case Operation::RevisionHistory:
         case Operation::RestoreRevision:
-            return i18nc("@info", "“%1” is a folder: %2 keeps versions of files alone.", file, service);
+            return i18nc("@info", "“%1” is a folder or a link to a page in %2: versions are kept of files alone.", file, service);
         }
         return QString();
     }
@@ -182,7 +182,7 @@ QString refusalSentence(Operation operation, const QString &errorName, const QSt
         case Operation::RevisionHistory:
             return i18nc("@info", "“%1” is not in %2 any more.", file, service);
         case Operation::RestoreRevision:
-            return i18nc("@info", "“%1” changed in %2 after its versions were read, so nothing was restored. Reload the versions and choose again.", file, service);
+            return i18nc("@info", "“%1” changed in %2 after its versions were read, or that version is gone, so nothing was restored. Reload the versions and choose again.", file, service);
         }
         return QString();
     }

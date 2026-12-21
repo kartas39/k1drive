@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use bytes::Bytes;
 use k1drived::config::{Config, DriveId};
 use k1drive_onedrive::drive::{DeltaFrom, DeltaNext, DriveClient};
 use k1drive_oauth::token::StaticToken;
@@ -112,6 +113,26 @@ impl Api {
 
     pub async fn post(&self, segments: &[&str], body: &Value) -> Result<(u16, Value), String> {
         Self::answer(self.http.post(self.url(segments)?).bearer_auth(&self.token).json(body)).await
+    }
+
+    /// A `GET` of `segments` with `pairs` as its query, and `range` as its `Range` where given: the
+    /// status, the answer's `Content-Range` and its bytes as they came. For a download, whose
+    /// answer is no JSON, and whose header says what part was served.
+    pub async fn read_bytes(&self, segments: &[&str], pairs: &[(&str, &str)], range: Option<&str>) -> Result<(u16, Option<String>, Bytes), String> {
+        let mut url = self.url(segments)?;
+        if !pairs.is_empty() {
+            url.query_pairs_mut().extend_pairs(pairs);
+        }
+        let request = self.http.get(url).bearer_auth(&self.token);
+        let request = match range {
+            Some(range) => request.header(reqwest::header::RANGE, range),
+            None => request,
+        };
+        let answer = request.send().await.map_err(|e| format!("cannot reach the proxy: {}", e.without_url()))?;
+        let status = answer.status().as_u16();
+        let served = answer.headers().get(reqwest::header::CONTENT_RANGE).and_then(|value| value.to_str().ok()).map(str::to_owned);
+        let body = answer.bytes().await.map_err(|e| format!("an unreadable answer: {}", e.without_url()))?;
+        Ok((status, served, body))
     }
 
     /// `method` to `segments` with `pairs` as its query, and `body` as JSON where given.

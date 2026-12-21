@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use k1drive_cloud::{
-    ByteRange, ChangeFeedFrom, ChangePageEnd, CloudChange, CloudDrive, CloudError, CloudItemId, CloudItemState, ItemMove, QuotaState, UploadPart, UploadPartAnswer, UploadTarget, WritePrecondition,
+    ByteRange, ChangeFeedFrom, ChangePageEnd, CloudChange, CloudDrive, CloudError, CloudItemId, CloudItemState, ItemMove, QuotaState, RestoreGate, RevisionId, RevisionRestore, UploadPart, UploadPartAnswer,
+    UploadTarget, WritePrecondition,
 };
 use tokio::io::AsyncReadExt;
 
@@ -214,4 +215,58 @@ async fn the_quota_is_the_drives_limit_or_none() {
     let full = drive.send_upload_part(&target, &session, &part_of(b"wxyz", 0)).await;
     assert!(matches!(full, Err(CloudError::NoSpace)), "{full:?}");
     assert_eq!(drive.read_identity().await.unwrap().address, "ann@example.com");
+}
+
+/// A gate that lets every part go.
+struct EveryPart;
+
+#[async_trait::async_trait]
+impl RestoreGate for EveryPart {
+    async fn may_send_part(&self) -> bool {
+        true
+    }
+}
+
+/// A content written over is kept as a revision: listed in the order written, read by a range,
+/// and made the content again by `GoogleDrive`'s restore; one refused as Google refuses an
+/// unmarked old one is not.
+#[tokio::test]
+async fn a_files_earlier_contents_are_its_revisions_and_one_is_restored() {
+    let fake = FakeGoogleDrive::start().await;
+    fake.with(|drive| {
+        drive.add_file("F", ROOT, "a.txt", b"first");
+        drive.edit("F", b"second");
+    });
+    let google = fake.drive();
+    let ids = |revisions: Vec<k1drive_cloud::FileRevision>| revisions.into_iter().map(|revision| revision.id.as_str().to_owned()).collect::<Vec<_>>();
+    assert_eq!(ids(google.list_revisions(&id("F")).await.unwrap()), ["r2", "r1"], "the current one first");
+    let mut ranged = Vec::new();
+    fake.client().download_revision("F", "r1", 1, 4).await.unwrap().stream.read_to_end(&mut ranged).await.unwrap();
+    assert_eq!(ranged, b"irs");
+
+    let listed = WritePrecondition { item_tag: google.read_item(&id("F")).await.unwrap().item_tag, ..WritePrecondition::default() };
+    assert_eq!(google.restore_revision(&id("F"), &RevisionId::new("r1"), &listed, &EveryPart).await, Ok(RevisionRestore::Made));
+    assert_eq!(fake.with(|drive| drive.file("F").unwrap().content.clone()), b"first");
+    assert_eq!(ids(google.list_revisions(&id("F")).await.unwrap()), ["r3", "r2", "r1"]);
+
+    fake.with(|drive| drive.refuse_revision("F", "r2"));
+    let listed = WritePrecondition { item_tag: google.read_item(&id("F")).await.unwrap().item_tag, ..WritePrecondition::default() };
+    let refused = google.restore_revision(&id("F"), &RevisionId::new("r2"), &listed, &EveryPart).await;
+    assert!(matches!(&refused, Err(CloudError::Failed(why)) if why.contains("Keep forever")), "{refused:?}");
+    assert_eq!(fake.with(|drive| drive.file("F").unwrap().content.clone()), b"first");
+}
+
+/// What a test does as a request is answered is done once, as that request is answered.
+#[tokio::test]
+async fn a_test_acts_as_a_request_is_answered() {
+    let fake = FakeGoogleDrive::start().await;
+    let (done, heard) = std::sync::mpsc::channel();
+    fake.with(|drive| {
+        drive.add_file("F", ROOT, "a.txt", b"x");
+        drive.act_on("GET", "files/F", move || done.send(()).unwrap());
+    });
+    fake.drive().read_item(&id("F")).await.unwrap();
+    assert_eq!(heard.try_recv(), Ok(()), "as the request was answered");
+    fake.drive().read_item(&id("F")).await.unwrap();
+    assert!(heard.try_recv().is_err(), "once");
 }

@@ -287,13 +287,13 @@ fn a_restore_is_told_what_holds_it() {
     let restore = SyncAction::RestoreRevision("/r/a.odt");
     assert_eq!(
         told(restore, "ItemChanged", "x"),
-        "/r/a.odt changed in OneDrive after its versions were read, so nothing was restored. List its versions again with `k1drivectl sync versions` and that path, and choose again."
+        "/r/a.odt changed in OneDrive after its versions were read, or that version is gone, so nothing was restored. List its versions again with `k1drivectl sync versions` and that path, and choose again."
     );
     assert_eq!(told(restore, "Paused", "x"), "Syncing is paused, so nothing was restored. Resume it with `k1drivectl --account Test sync resume`, or with \
          `k1drivectl --account Test sync anyway` when it paused by itself (a metered connection, the battery), and try again.");
     assert_eq!(
-        told(restore, "Throttled", "OneDrive asked the account to wait 30 s more"),
-        "/r/a.odt was not restored: OneDrive asked the account to wait 30 s more. Try again after that."
+        told(restore, "Throttled", "the cloud asked the account to wait 30 s more"),
+        "/r/a.odt was not restored: the cloud asked the account to wait 30 s more. Try again after that."
     );
     assert!(told(restore, "ModeNotGranted", "x").contains("`k1drivectl --account Test account mode read-write`"));
     assert!(told(restore, "ModifiedLocally", "x").starts_with("/r/a.odt was changed here and is not uploaded yet, so nothing was restored."));
@@ -306,7 +306,7 @@ fn a_restore_is_told_what_holds_it() {
         told(restore, "Unreachable", "no network; the version may have been restored all the same"),
         "OneDrive could not be reached: no network; the version may have been restored all the same"
     );
-    assert_eq!(told(SyncAction::Revisions("/r/d"), "Unsupported", "x"), "/r/d is a folder: OneDrive keeps versions of files alone.");
+    assert_eq!(told(SyncAction::Revisions("/r/d"), "Unsupported", "x"), "/r/d is a folder or a link to a page in OneDrive: versions are kept of files alone.");
     assert_eq!(told(SyncAction::Revisions("/r/a.odt"), "ItemChanged", "x"), "“/r/a.odt” is not in OneDrive any more.");
     assert_eq!(told(SyncAction::Revisions("/r/a.odt"), "Failed", "bad answer"), "Reading the versions of “/r/a.odt” failed: bad answer");
 }

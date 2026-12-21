@@ -88,8 +88,8 @@ pub struct Menu {
     pub(crate) open_online: Offer,
     /// The path `WebUrl` is then called with; empty when `open_online` is `Hidden`.
     pub(crate) open_online_path: String,
-    /// "Version History…", for one selected file the cloud has, of a service whose revisions
-    /// k1drive shows, and no web link: `Revisions` is then called with that path.
+    /// "Version History…", for one selected file the cloud has, and no web link: `Revisions`
+    /// is then called with that path.
     pub(crate) revision_history: Offer,
     /// The service of the account of the first path taken, or of the account's folder
     /// itself: what "Open in …" and the sentences of a refusal name. `None` when no path is
@@ -196,10 +196,9 @@ pub fn decide(paths: &[String], parts: &[(Vec<usize>, Part)], account_folder: Op
             menu.open_online_path = only.clone();
         }
         // The cloud keeps revisions of files alone, once it has them, and none of a web link,
-        // which is no file of its own; Google Drive's are not shown
-        // (`docs/design/google-drive.md` §3).
+        // which is no file of its own.
         menu.revision_history = match taken.as_slice() {
-            [(_, item)] if item.is_dir || item.is_web_link || menu.service != Some(CloudService::OneDrive) => Offer::Hidden,
+            [(_, item)] if item.is_dir || item.is_web_link => Offer::Hidden,
             [_] => Offer::Enabled,
             _ => Offer::Hidden,
         };

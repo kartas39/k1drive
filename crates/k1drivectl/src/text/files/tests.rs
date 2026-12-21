@@ -53,7 +53,7 @@ fn a_free_up_says_what_it_freed_and_why_files_stayed() {
 }
 
 /// `sync versions` prints one aligned line a revision under the header, the first marked
-/// current, "—" for what OneDrive did not say, and a name that holds a line break on its line.
+/// current, "—" for what the cloud did not say, and a name that holds a line break on its line.
 #[test]
 fn revisions_are_listed_newest_first_with_the_current_one_marked() {
     use k1drive_dbus::rows::FileRevision;
@@ -66,8 +66,8 @@ fn revisions_are_listed_newest_first_with_the_current_one_marked() {
     let header = format!("{:<7}  {:<w$}  {:<11}  Bytes", "Version", "Modified", "Modified by", w = at.chars().count());
     let first = format!("{:<7}  {at}  {:<11}   2048  current", "12.0", "Ann Lee");
     let second = format!("{:<7}  {dash:<w$}  {dash:<11}  {dash:>5}", "3.0", w = at.chars().count());
-    assert_eq!(super::revisions_text(&revisions), format!("{header}\n{first}\n{second}\n"));
-    assert_eq!(super::revisions_text(&[]), "OneDrive keeps no versions of this file.\n");
+    assert_eq!(super::revisions_text(&revisions, CloudService::OneDrive), format!("{header}\n{first}\n{second}\n"));
+    assert_eq!(super::revisions_text(&[], CloudService::GoogleDrive), "Google Drive keeps no versions of this file.\n");
 }
 
 /// `sync restore-version` restores an earlier revision alone: the current one and an id the
@@ -83,10 +83,12 @@ fn a_restore_names_an_earlier_revision() {
     assert_eq!(decide_revision_choice(&revisions, "3.0"), RevisionChoice::Current);
     assert_eq!(decide_revision_choice(&revisions, "9.0"), RevisionChoice::NotListed);
     assert_eq!(decide_revision_choice(&[], "1.0"), RevisionChoice::NotListed);
-    assert_eq!(revision_choice_text(RevisionChoice::Earlier, "/r/a.odt", "2.0"), None);
+    assert_eq!(revision_choice_text(RevisionChoice::Earlier, "/r/a.odt", "2.0", CloudService::OneDrive), None);
     assert_eq!(
-        revision_choice_text(RevisionChoice::Current, "/r/a.odt", "3.0").unwrap(),
+        revision_choice_text(RevisionChoice::Current, "/r/a.odt", "3.0", CloudService::OneDrive).unwrap(),
         "version 3.0 is the current content of /r/a.odt already, so there is nothing to restore"
     );
-    assert!(revision_choice_text(RevisionChoice::NotListed, "/r/a.odt", "9.0").unwrap().starts_with("/r/a.odt has no version 9.0 in OneDrive."));
+    assert!(revision_choice_text(RevisionChoice::NotListed, "/r/a.odt", "9.0", CloudService::GoogleDrive).unwrap().starts_with("/r/a.odt has no version 9.0 in Google Drive."));
+    assert!(super::restore_question("/r/a.odt", "2.0", CloudService::GoogleDrive).starts_with("Make version 2.0 the current content of /r/a.odt in Google Drive?"));
+    assert!(super::restored_text("/r/a.odt", "2.0", CloudService::GoogleDrive).contains("of /r/a.odt in Google Drive."));
 }

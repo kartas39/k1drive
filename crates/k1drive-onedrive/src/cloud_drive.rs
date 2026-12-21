@@ -27,6 +27,7 @@
 // test: a_refused_write_is_its_cloud_error
 // test: a_thumbnail_refused_at_512_pixels_is_asked_at_graphs_large_size
 // test: a_files_revisions_are_listed_and_one_is_restored_guarded
+// test: a_restore_whose_answer_is_lost_may_have_been_made
 // test: an_items_page_and_the_roots_are_each_one_request
 // test: a_notebook_is_read_as_the_file_that_opens_it_and_moved_and_removed_as_any_item
 // test: the_kind_of_account_is_its_own_drives_type
@@ -47,7 +48,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use k1drive_cloud::{
     AccountKind, ByteRange, ItemAccess, ItemShare, ByteRanges, CaseOnlyRename, ChangeCursor, ChangeFeedFrom, ChangePage, ChangePageEnd, CloudCapabilities, CloudDrive, CloudError, CloudIdentity, CloudItemId, CloudItemState, ContentHasher,
-    ContentRead, ContentTag, DriveId, FileRevision, HashKind, ItemMove, NameFold, NameRefusal, NameRule, PushChannel, PushChannelOffer, Quota, QuotaState, RevisionId, Thumbnail, ThumbnailSize,
+    ContentRead, ContentTag, DriveId, FileRevision, HashKind, ItemMove, NameFold, NameRefusal, NameRule, PushChannel, PushChannelOffer, Quota, QuotaState, RestoreGate, RevisionId, RevisionRestore, Thumbnail, ThumbnailSize,
     UnfinishedUpload, UploadPart, UploadPartAnswer, UploadSession, UploadTarget, WriteKind, WritePrecondition,
 };
 use url::Url;
@@ -395,8 +396,14 @@ impl CloudDrive for OneDrive {
         Ok(revisions.into_iter().map(|revision| FileRevision { id: RevisionId::new(revision.id), modified_at: revision.modified_at, modified_by: revision.modified_by, size: revision.size }).collect())
     }
 
-    async fn restore_revision(&self, item: &CloudItemId, revision: &RevisionId, precondition: &WritePrecondition) -> Result<(), CloudError> {
-        self.client.restore_revision(item.as_str(), revision.as_str(), &if_match(precondition, WriteKind::Item)).await.map_err(write_error)
+    /// One request: the gate is never asked. An answer lost is a restore that may have been
+    /// made, as Graph had the whole request.
+    async fn restore_revision(&self, item: &CloudItemId, revision: &RevisionId, precondition: &WritePrecondition, _gate: &dyn RestoreGate) -> Result<RevisionRestore, CloudError> {
+        match self.client.restore_revision(item.as_str(), revision.as_str(), &if_match(precondition, WriteKind::Item)).await.map_err(write_error) {
+            Ok(()) => Ok(RevisionRestore::Made),
+            Err(CloudError::Transient(why)) => Err(CloudError::Transient(format!("{why}; {}", k1drive_cloud::MAY_HAVE_BEEN_RESTORED))),
+            Err(error) => Err(error),
+        }
     }
 
     async fn read_web_page(&self, item: &CloudItemId) -> Result<Option<Url>, CloudError> {

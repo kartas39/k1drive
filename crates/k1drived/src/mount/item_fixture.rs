@@ -893,6 +893,19 @@ impl ItemFixture {
         self.find_item(item).expect("the changed file's row")
     }
 
+    /// A program saved the file `item` as KDE's editors do (`QSaveFile`): the new content in a
+    /// file of its own beside it, renamed over it (`SavedOver`). Its row: the item that
+    /// replaced it, which took the binding over, with its content changed here.
+    pub(crate) fn save_by_rename_here(&self, item: LocalItemId, content: &[u8]) -> Item {
+        let (path, _) = self.find_path_with_marks(item);
+        let path = path.to_string_lossy().into_owned();
+        let saving = format!("{path}.saving");
+        let replacing = self.make_own_file(&saving, content).local_item_id;
+        fs::rename(self.disk_path(&saving), self.disk_path(&path)).expect("the save's rename");
+        self.write_rows(move |store| store.item_store().apply(&LocalVersionChange::SavedOver { replacing, replaced: item }));
+        self.find_item(replacing).expect("the saved file's row")
+    }
+
     /// A program moved `item` to `to` in the folder (the directory `to` is in must be
     /// shown; nothing is at `to`): on disk, when the item is there, and in its row
     /// (`Moved`). Its row: for an item the cloud has, a move to send.
