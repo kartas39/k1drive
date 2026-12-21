@@ -26,6 +26,17 @@ namespace
 constexpr int IdColumn = 0;
 constexpr int IdRole = Qt::UserRole;
 constexpr int NameRole = Qt::UserRole + 1;
+
+/// When a version was saved, as the locale writes a date and a time, and with the seconds:
+/// two versions saved within one minute are two rows a person tells apart.
+QString savedAt(const QLocale &locale, qint64 seconds)
+{
+    QString format = locale.dateTimeFormat(QLocale::ShortFormat);
+    if (!format.contains(QLatin1Char('s'))) {
+        format.replace(QLatin1String("mm"), QLatin1String("mm:ss"));
+    }
+    return locale.toString(QDateTime::fromSecsSinceEpoch(seconds), format);
+}
 } // namespace
 
 RevisionDialog::RevisionDialog(const QString &path, const QString &service, QWidget *parent)
@@ -109,7 +120,7 @@ void RevisionDialog::fill(const FileRevisions &revisions, const QString &notice)
     const QLocale locale;
     for (const FileRevision &revision : revisions.revisions) {
         // A version is named by its time; one with none by its id.
-        const QString name = revision.modifiedAt > 0 ? locale.toString(QDateTime::fromSecsSinceEpoch(revision.modifiedAt), QLocale::ShortFormat) : revision.id;
+        const QString name = revision.modifiedAt > 0 ? savedAt(locale, revision.modifiedAt) : revision.id;
         // The first is the file's content now.
         const QString shown = m_list->topLevelItemCount() == 0 ? i18nc("@item:intable the version that is the file's content now", "%1 (current)", name) : name;
         const QString size = revision.size >= 0 ? locale.formattedDataSize(revision.size) : QString();

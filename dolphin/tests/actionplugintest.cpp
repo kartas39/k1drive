@@ -702,8 +702,11 @@ private Q_SLOTS:
         QVERIFY(list && restore && status);
         QTRY_COMPARE(list->topLevelItemCount(), 2);
         QCOMPARE(m_fake->calls(), QStringList{QStringLiteral("Revisions ") + notes});
-        const QString saved = QLocale().toString(QDateTime::fromSecsSinceEpoch(1772359200), QLocale::ShortFormat);
-        QCOMPARE(list->topLevelItem(0)->text(0), saved + QStringLiteral(" (current)"));
+        const QString current = list->topLevelItem(0)->text(0);
+        QVERIFY2(current.endsWith(QStringLiteral(" (current)")), qPrintable(current));
+        const QString saved = current.chopped(QStringLiteral(" (current)").size());
+        QCOMPARE(QLocale().toDateTime(saved, QLocale().dateTimeFormat(QLocale::ShortFormat).replace(QStringLiteral("mm"), QStringLiteral("mm:ss"))),
+                 QDateTime::fromSecsSinceEpoch(1772359200));
         QCOMPARE(list->topLevelItem(0)->text(1), QStringLiteral("Ada"));
         QCOMPARE(list->topLevelItem(0)->text(2), QLocale().formattedDataSize(2048));
         QCOMPARE(list->topLevelItem(1)->text(0), QStringLiteral("1.0"));
@@ -761,7 +764,8 @@ private Q_SLOTS:
         offered.insert(QStringLiteral("service"), QStringLiteral("google-drive"));
         m_fake->menuAnswer = offered;
         const QString id = QStringLiteral("0B4pZsYUUmN7zSnRJTWVrVm90MkZhVFRMRkU5RUFSNWhYYXBvPQ");
-        m_fake->revisions = {QStringLiteral("tag"), {{QStringLiteral("0B4head"), 1772359200, QStringLiteral("Ada"), 2048}, {id, 1772272800, QStringLiteral("Ada"), 1024}}};
+        m_fake->revisions = {QStringLiteral("tag"),
+                             {{QStringLiteral("0B4head"), 1772272845, QStringLiteral("Ada"), 2048}, {id, 1772272812, QStringLiteral("Ada"), 1024}}};
 
         QWidget window;
         KAbstractFileItemActionPlugin *plugin = createPlugin();
@@ -772,8 +776,10 @@ private Q_SLOTS:
         auto *restore = dialog->findChild<QPushButton *>(QStringLiteral("k1drive_restore_revision"));
         auto *status = dialog->findChild<QLabel *>(QStringLiteral("k1drive_revision_status"));
         QTRY_COMPARE(list->topLevelItemCount(), 2);
-        const QString earlier = QLocale().toString(QDateTime::fromSecsSinceEpoch(1772272800), QLocale::ShortFormat);
-        QCOMPARE(list->topLevelItem(1)->text(0), earlier);
+        // Saved within one minute, the two are told apart by their seconds.
+        const QString earlier = list->topLevelItem(1)->text(0);
+        QVERIFY2(earlier.contains(QStringLiteral(":12")), qPrintable(earlier));
+        QCOMPARE(list->topLevelItem(0)->text(0), QString(earlier).replace(QStringLiteral(":12"), QStringLiteral(":45")) + QStringLiteral(" (current)"));
         list->setCurrentItem(list->topLevelItem(1));
         restore->click();
         auto *question = dialog->findChild<QMessageBox *>();
