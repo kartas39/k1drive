@@ -70,9 +70,10 @@
 //! soonest of the plan's waits until a time (the step memory's next tries among them: the
 //! plan is told), the end of a throttle or a timed pause, the quota's next read
 //! (`CloudSpace::find_next_read_try`), the cleaning's next try, the soonest next try of a
-//! download the task keeps (`LocalStepTries::find_next_download_try`), and, while a download
-//! waits for space on the disk, a minute after the plan (`disk_space::SPACE_CHECKED_EVERY`):
-//! nothing else says that space was freed. And at once, after a plan whose full read of the
+//! download the task keeps (`LocalStepTries::find_next_download_try`). While a download waits
+//! for space on the disk the free space is measured each minute
+//! (`disk_space::SPACE_CHECKED_EVERY`), since nothing says that space was freed, and a plan is
+//! made only when a download that waits fits. And at once, after a plan whose full read of the
 //! queue of the pinned files found none it could download: the next read goes on round the
 //! queue.
 //!
@@ -107,6 +108,7 @@
 // test: the_pinned_files_download_in_batches_of_the_queue_and_not_with_a_plan_each
 // test: a_step_left_that_is_held_holds_no_batch_of_the_queue
 // test: a_read_of_the_queue_whose_every_download_waits_for_space_holds_not_the_files_after_it
+// test: a_check_of_the_space_makes_a_plan_only_when_a_download_that_waits_fits
 // test: a_landing_another_item_waits_for_makes_a_plan
 // test: a_landing_of_a_file_changed_since_makes_a_plan
 // test: what_a_settlement_wrote_is_announced_and_the_conflicts_counted_again_unless_the_loop_is_stopping
@@ -299,6 +301,10 @@ pub(crate) struct SyncPlanTask {
     /// seconds, as `SessionCancellations::clean` answered last; none when nothing waits.
     /// Written by the cleaning's task when it ends, read for the timer.
     next_cleaning_try: std::sync::Mutex<Option<i64>>,
+    /// The downloads of pinned files that wait for space on the disk (`disk_space::SpaceWaits`):
+    /// noted with every choice of the steps to start, and taken by the loop's check of the
+    /// space when they fit. Changed by the loop alone.
+    space_waits: std::sync::Mutex<disk_space::SpaceWaits>,
 }
 
 /// A step that ended, as its task hands it to the loop.
@@ -422,7 +428,7 @@ pub(crate) fn decide_next_wake(plan: &SyncPlan, hold_end: Option<i64>, next_quot
 impl SyncPlanTask {
     /// Made by the folder's start (`sync_tasks::start_order::start_sync_tasks`).
     pub fn new(parts: SyncPlanTaskParts) -> Arc<Self> {
-        Arc::new(SyncPlanTask { parts, logged_since_listing_ended: AtomicUsize::new(0), first_filling: FirstFilling::new(), local_step_tries: std::sync::Mutex::new(LocalStepTries::default()), ended_steps: std::sync::Mutex::default(), plan_faults: std::sync::Mutex::default(), plan_count: AtomicU64::new(0), session_cancellations_task: std::sync::Mutex::new(None), listed_uploads: std::sync::Mutex::default(), next_cleaning_try: std::sync::Mutex::new(None) })
+        Arc::new(SyncPlanTask { parts, logged_since_listing_ended: AtomicUsize::new(0), first_filling: FirstFilling::new(), local_step_tries: std::sync::Mutex::new(LocalStepTries::default()), ended_steps: std::sync::Mutex::default(), plan_faults: std::sync::Mutex::default(), plan_count: AtomicU64::new(0), session_cancellations_task: std::sync::Mutex::new(None), listed_uploads: std::sync::Mutex::default(), next_cleaning_try: std::sync::Mutex::new(None), space_waits: std::sync::Mutex::default() })
     }
 
     /// Runs the loop until `stop`, then ends its steps as the module's doc says, and
@@ -448,6 +454,8 @@ impl SyncPlanTask {
         // When the last plan was made: the downloads whose try came due since are read next, as are those that ended without landing.
         let mut last_plan_at = 0;
         let mut downloads_left = BTreeSet::new();
+        // The files that waited for space on the disk and fit at its last check: read next.
+        let mut fitting_now: Vec<LocalItemId> = Vec::new();
         // The first round is one of a time reached: a plan is made.
         let mut causes = BTreeSet::new();
         loop {
@@ -469,6 +477,9 @@ impl SyncPlanTask {
                         old_openings_forgotten_at = now;
                     }
                     self.apply_wake_causes(&causes, &stop).await;
+                    if !causes.is_empty() {
+                        self.forget_space_waits_out_of_queue().await;
+                    }
                     if causes.contains(&WakeCause::RefreshAsked) {
                         pinned_cursor.begin_anew();
                     } else {
@@ -477,9 +488,10 @@ impl SyncPlanTask {
                             pinned_cursor.begin_pass();
                         }
                         let due = crate::panic::lock(&self.local_step_tries).list_downloads_due(last_plan_at, now);
-                        pinned_cursor.come_back_to(due.into_iter().chain(downloads_left.iter().copied()));
+                        pinned_cursor.come_back_to(due.into_iter().chain(downloads_left.iter().copied()).chain(fitting_now.iter().copied()));
                     }
                     downloads_left.clear();
+                    fitting_now.clear();
                     last_plan_at = now;
                     match self.make_plan(self.gather_daemon_facts(pinned_cursor.from())).await {
                         Ok(round) => {
@@ -503,11 +515,6 @@ impl SyncPlanTask {
                             if let Some(next_try) = crate::panic::lock(&self.local_step_tries).find_next_download_try(last_plan_at) {
                                 next_wake = Some(next_wake.map_or(next_try, |at: i64| at.min(next_try)));
                             }
-                            // Nothing says that space was freed on the disk: while a download waits for it, the plan is made again by itself.
-                            if parts.state.get().transfers.disk_space_shortage.is_some() {
-                                let next_space_check = now.saturating_add(disk_space::SPACE_CHECKED_EVERY);
-                                next_wake = Some(next_wake.map_or(next_space_check, |at| at.min(next_space_check)));
-                            }
                             // Every file of a full read of the queue is held: the next plan reads on from the cursor at once.
                             if is_pinned_read_full && !pinned_files_read.has_step {
                                 next_wake = Some(now);
@@ -530,16 +537,25 @@ impl SyncPlanTask {
                 }
                 RoundDecision::Sleep => {}
             }
-            // While a content step runs the task also wakes at its tick, only to publish the bytes of the uploads: a wake at the tick alone makes no plan, and `decide_round` is not asked.
+            // While a content step runs the task also wakes at its tick, only to publish the bytes of the uploads, and while a download waits for space on the disk, to measure it: a wake at these alone makes no plan, and `decide_round` is not asked, unless a download that waited fits now.
             let waited = loop {
                 let progress_tick = decide_progress_tick(&parts.running_steps.list_steps(), (parts.clock)());
-                let until = [next_wake, progress_tick].into_iter().flatten().min();
+                let space_check = crate::panic::lock(&self.space_waits).find_check();
+                let until = [next_wake, progress_tick, space_check].into_iter().flatten().min();
                 let waited = self.wait_for_round(until, &stop).await;
-                let is_tick_alone = progress_tick.is_some() && waited.as_ref().is_some_and(BTreeSet::is_empty) && next_wake.is_none_or(|at| (parts.clock)() < at);
-                if !is_tick_alone {
+                let is_tick_or_check_alone = (progress_tick.is_some() || space_check.is_some()) && waited.as_ref().is_some_and(BTreeSet::is_empty) && next_wake.is_none_or(|at| (parts.clock)() < at);
+                if !is_tick_or_check_alone {
                     break waited;
                 }
-                crate::upload_queue::publish_queue_status(&self.upload_queue_parts(), &self.listed_uploads, false).await;
+                if space_check.is_some_and(|at| at <= (parts.clock)()) {
+                    fitting_now = self.check_space();
+                    if !fitting_now.is_empty() {
+                        break waited;
+                    }
+                }
+                if progress_tick.is_some() {
+                    crate::upload_queue::publish_queue_status(&self.upload_queue_parts(), &self.listed_uploads, false).await;
+                }
             };
             match waited {
                 Some(given) => causes = given,
@@ -559,6 +575,7 @@ impl SyncPlanTask {
         // A stopped sync shows no count of its own: the task, the one writer, says so last. The queue of the pinned
         // files to download is the store's (`status::store_totals`), and stands while the sync is stopped.
         crate::upload_queue::publish_stopped_queue(&parts.state);
+        *crate::panic::lock(&self.space_waits) = disk_space::SpaceWaits::default();
         parts.state.update_if_changed(|state| state.transfers.disk_space_shortage = None);
         // The task that cancels upload sessions heard the stop: it ends after the request it is at.
         let session_cancellations_task = crate::panic::lock(&self.session_cancellations_task).take();
@@ -869,21 +886,65 @@ impl SyncPlanTask {
 
     /// Takes out of `planned` the downloads of pinned files that would not leave the free
     /// space the account keeps (`disk_space::hold_downloads_for_space`, with the space
-    /// measured now), and publishes how many wait (`TransferStatus::disk_space_shortage`:
-    /// none while none does); the journal has a line when the wait begins and one when it
-    /// ends. Answers what is left of `planned`, in its order, the downloads held, and whether
-    /// every download that could start is.
+    /// measured now), notes them among those that wait (`disk_space::SpaceWaits`, which those
+    /// that may start leave), and publishes how many wait, of every plan
+    /// ([`publish_space_shortage`](Self::publish_space_shortage)). Answers what is left of
+    /// `planned`, in its order, the downloads held, and whether every download that could
+    /// start is.
     fn hold_downloads_for_space(&self, planned: Vec<SyncStep>, running: &[RunningStep]) -> disk_space::DownloadsHeldForSpace {
         let parts = &self.parts;
-        let choice = disk_space::hold_downloads_for_space(planned, running, (parts.free_space_reader)(), (parts.free_space_reserve_reader)());
+        let (free_space, reserve) = ((parts.free_space_reader)(), (parts.free_space_reserve_reader)());
+        let choice = disk_space::hold_downloads_for_space(planned, running, free_space, reserve);
+        let shortage = {
+            let mut waits = crate::panic::lock(&self.space_waits);
+            let held = choice.held.iter().filter_map(|step| step_choice::find_download_size(step).map(|size| (step.local_item_id(), size)));
+            waits.note(choice.steps.iter().map(SyncStep::local_item_id), held, (parts.clock)());
+            waits.describe(free_space, reserve)
+        };
+        self.publish_space_shortage(shortage);
+        choice
+    }
+
+    /// The check of the free space while downloads wait for it (`SpaceWaits::take_fitting`):
+    /// measures it, publishes how many wait still, and answers the files whose downloads fit
+    /// now, for the plan to read. Nothing of the store is read.
+    fn check_space(&self) -> Vec<LocalItemId> {
+        let parts = &self.parts;
+        let (free_space, reserve) = ((parts.free_space_reader)(), (parts.free_space_reserve_reader)());
+        let running_bytes = disk_space::count_running_bytes(&parts.running_steps.list_steps());
+        let (fitting, shortage) = {
+            let mut waits = crate::panic::lock(&self.space_waits);
+            (waits.take_fitting(running_bytes, free_space, reserve, (parts.clock)()), waits.describe(free_space, reserve))
+        };
+        self.publish_space_shortage(shortage);
+        fitting
+    }
+
+    /// Lets go of the downloads that wait for space whose files left the queue of pinned files
+    /// (`SpaceWaits::forget`), before the plan an event asks for: a file unpinned, removed, or
+    /// read whole by a program is not said to wait. One read of the store, none while none
+    /// waits; one that fails lets go of nothing, and the next event reads again. How many wait
+    /// is published as the plan's steps are started.
+    async fn forget_space_waits_out_of_queue(&self) {
+        let waiting = crate::panic::lock(&self.space_waits).list_items();
+        match read_out_of_queue(&self.parts.store, waiting).await {
+            Ok(gone) => crate::panic::lock(&self.space_waits).forget(&gone),
+            Err(error) => tracing::warn!("cannot read which files of {} still wait for disk space: {error}", self.parts.folder.display()),
+        }
+    }
+
+    /// Publishes how many downloads wait for space on the disk
+    /// (`TransferStatus::disk_space_shortage`: none while none does); the journal has a line
+    /// when the wait begins and one when it ends.
+    fn publish_space_shortage(&self, shortage: Option<crate::status::snapshot::DiskSpaceShortage>) {
+        let parts = &self.parts;
         let before = parts.state.get().transfers.disk_space_shortage;
-        parts.state.update_if_changed(|state| state.transfers.disk_space_shortage = choice.shortage);
-        match (before, choice.shortage) {
+        parts.state.update_if_changed(|state| state.transfers.disk_space_shortage = shortage);
+        match (before, shortage) {
             (None, Some(shortage)) => tracing::warn!("pinned files of {} are not downloaded for lack of disk space: {}", parts.folder.display(), shortage),
             (Some(_), None) => tracing::info!("no pinned file of {} waits for disk space any more", parts.folder.display()),
             (None, None) | (Some(_), Some(_)) => {}
         }
-        choice
     }
 
     /// Starts `step`, any but a `ShowItem`, as a task of its own: marks every row it
@@ -1174,6 +1235,25 @@ async fn read_unpinned_downloads(store: &Store, downloads: Vec<LocalItemId>) -> 
             }
         }
         Ok(unpinned)
+    };
+    store.read_items_for_plan(read).await
+}
+
+/// Which of `waiting`, the files whose downloads wait for space on the disk, are not in the
+/// queue of the pinned files to download any more, in one read of the rows
+/// (`ItemReader::is_pinned_to_download`); none read for none waiting.
+async fn read_out_of_queue(store: &Store, waiting: Vec<LocalItemId>) -> Result<BTreeSet<LocalItemId>, k1drive_tree::TreeError> {
+    if waiting.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let read = move |items: &k1drive_tree::ItemReader<'_>| {
+        let mut gone = BTreeSet::new();
+        for item in waiting {
+            if !items.is_pinned_to_download(item)? {
+                gone.insert(item);
+            }
+        }
+        Ok(gone)
     };
     store.read_items_for_plan(read).await
 }

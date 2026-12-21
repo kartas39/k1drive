@@ -309,7 +309,8 @@ fn a_step_left_that_is_held_holds_no_batch_of_the_queue() {
 
 /// A hundred pinned files of 9 or 10 bytes first in the queue, a read of it, and one of a byte
 /// after them, with 5 bytes free beyond the reserve: no download of the first read fits, and the
-/// reads go on past it to the small file, which lands; the others wait for space.
+/// reads go on past it to the small file, which lands; the hundred others are said to wait for
+/// space, although the read that gave the small file its step had 99 of them.
 #[test]
 fn a_read_of_the_queue_whose_every_download_waits_for_space_holds_not_the_files_after_it() {
     let task_fixture = TaskFixture::new();
@@ -328,11 +329,68 @@ fn a_read_of_the_queue_whose_every_download_waits_for_space_holds_not_the_files_
     fixture.runtime().block_on(async {
         let running = tokio::spawn(Arc::clone(task).run(stop.clone()));
         task_fixture.wait_for_state("the small file landed", |snapshot| snapshot.transfers.pinned_queue.count == 100).await;
-        assert!(task_fixture.state.get().transfers.disk_space_shortage.is_some(), "the others wait for space");
+        assert_eq!(task_fixture.state.get().transfers.disk_space_shortage.map(|shortage| shortage.count), Some(100), "the others wait for space, read by two plans");
         stop.cancel();
         running.await.expect("the loop returns at the stop");
     });
     assert_eq!(fixture.find_item(small.local_item_id).expect("shown").content_presence, k1drive_tree::ContentPresence::OnDisk);
+}
+
+/// A hundred and one pinned files, none of which fits, by the runtime's clock, which passes the waits at
+/// once: while the disk stays full a check of the space makes no plan and what is said stays;
+/// a file unpinned is said no more; with space freed, the next check has every file land.
+#[test]
+fn a_check_of_the_space_makes_a_plan_only_when_a_download_that_waits_fits() {
+    let task_fixture = TaskFixture::new();
+    let (fixture, task) = (&task_fixture.fixture, &task_fixture.task);
+    let directory = fixture.show_cloud_directory("big");
+    fixture.show_cloud_files("big", 100);
+    let alone = fixture.show_cloud_file("alone.txt", b"does not fit");
+    let set_pin = |item: &k1drive_tree::Item, is_pinned: bool| {
+        let cloud_item = item.cloud_item.clone().expect("bound");
+        fixture.write_rows(move |store| store.set_pin(&cloud_item, is_pinned));
+    };
+    set_pin(&directory, true);
+    set_pin(&alone, true);
+    *task_fixture.free_space.lock().unwrap() = Some(disk_space::count_reserve_bytes(10) + 5);
+    fixture.sending_holds.set_listing_ended();
+
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build().expect("a runtime");
+    let stop = CancellationToken::new();
+    let running = runtime.spawn(Arc::clone(task).run(stop.clone()));
+    let wait_until = |what: &str, is_reached: &dyn Fn() -> bool| {
+        let began = std::time::Instant::now();
+        runtime.block_on(async {
+            while !is_reached() {
+                assert!(began.elapsed() < Duration::from_secs(60), "never {what}: {:?}", task_fixture.state.get().transfers);
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        });
+    };
+    let count_waiting = || task_fixture.state.get().transfers.disk_space_shortage.map(|shortage| shortage.count);
+    let find_check = || crate::panic::lock(&task.space_waits).find_check();
+    let pass_a_check = || {
+        let due = find_check().expect("a download waits");
+        fixture.now.store(due, Ordering::SeqCst);
+        wait_until("checked", &|| find_check() != Some(due));
+    };
+
+    wait_until("said of all", &|| count_waiting() == Some(101));
+    pass_a_check();
+    let plans = task.plan_count.load(Ordering::SeqCst);
+    pass_a_check();
+    assert_eq!((task.plan_count.load(Ordering::SeqCst), count_waiting()), (plans, Some(101)), "the disk is full still");
+
+    set_pin(&alone, false);
+    fixture.sync_plan_wake.wake(WakeCause::UserAnswered);
+    wait_until("let go of the unpinned file", &|| count_waiting() == Some(100));
+
+    *task_fixture.free_space.lock().unwrap() = Some(u64::MAX);
+    pass_a_check();
+    wait_until("landed", &|| task_fixture.state.get().transfers.pinned_queue.count == 0);
+    assert_eq!(count_waiting(), None);
+    stop.cancel();
+    runtime.block_on(running).expect("the loop returns at the stop");
 }
 
 /// Pins a directory of 600 files in the cloud and runs the loop until each of them landed:
