@@ -276,6 +276,26 @@ fn under_onedrives_rule_an_item_renamed_here_and_not_sent_is_not_numbered() {
     assert_eq!(listed(&mut store, "A").local.unwrap().place, Some(place(ROOT, "renamed.pdf")), "the rename stands");
 }
 
+/// An item renamed here, the rename not sent, that OneDrive renamed as well to a long name
+/// shortened to the one another item is shown under, is numbered: it goes to the cloud's place
+/// whatever is done here, and the number undoes nothing. The item the folder shows there keeps
+/// the name.
+#[test]
+fn under_onedrives_rule_an_item_renamed_on_both_sides_is_numbered() {
+    let [first, second] = long_names_shortened_to_one(['A', 'B']);
+    let mut store = listed_store();
+    end_listing(&mut store, &[file("A", "R", "a.pdf", "1")]);
+    let shown = crate::item_store::tests::shown_items::show(&mut store, "A");
+    store.item_store().apply(&crate::model::LocalVersionChange::Moved { item: shown, place: place(ROOT, "renamed.pdf"), is_name_ignored: false }).unwrap();
+    end_listing(&mut store, &[file("B", "R", &second, "2")]);
+    crate::item_store::tests::shown_items::show(&mut store, "B");
+
+    end_listing(&mut store, &[file("A", "R", &first, "3")]);
+    let shortened = crate::make_shown_name(&first, None, None);
+    assert_eq!((cloud_place(&mut store, "B").map(|place| place.name), number(&mut store, "B")), (Some(shortened), None));
+    assert_eq!((cloud_place(&mut store, "A").map(|place| place.name), number(&mut store, "A")), (Some(crate::make_shown_name(&first, None, Some(2))), Some(2)));
+}
+
 /// A name that ends with what looks like a number is the item's own, and is shown as it is: no
 /// mark is added to it, and none taken from it.
 #[test]

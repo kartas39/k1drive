@@ -27,9 +27,10 @@
 //! (`cloud_name_holders`), and a full listing would list the two again. Two of the very own name
 //! are rows that are not what the cloud has, which a full listing mends, and two of own names
 //! that fold to one, shown under two names, are each shown under its own: none is numbered. Nor
-//! is an item moved or renamed here whose move is not sent yet: where both sides moved an item
-//! the cloud's place wins, and the number would undo what the person did; the item leaves the
-//! name once its move is sent.
+//! is an item moved or renamed here, and not in the cloud, whose move is not sent yet: where both
+//! sides moved an item the cloud's place wins, and the number would undo what the person did; the
+//! item leaves the name once its move is sent. One the cloud moved as well goes to the cloud's
+//! place whatever is done here, and is numbered as any other.
 //!
 //! **Which rows.** A second holder can only have come where what the cloud has is not what the
 //! two sides agree on: the names of the rows `items_changed_in_cloud` holds are the ones
@@ -49,6 +50,7 @@
 // test: under_onedrives_rule_the_item_shown_under_its_own_name_keeps_it_from_a_shortened_one
 // test: under_onedrives_rule_the_item_shown_keeps_a_shortened_name_from_one_that_comes
 // test: under_onedrives_rule_an_item_renamed_here_and_not_sent_is_not_numbered
+// test: under_onedrives_rule_an_item_renamed_on_both_sides_is_numbered
 // test: a_name_that_ends_as_a_number_does_is_shown_as_it_is
 // test: with_every_number_taken_an_item_is_left_as_it_was
 
@@ -133,8 +135,12 @@ fn decide_numbered(holders: &[Item], place: &ItemPlace, rule: NameRule) -> Vec<u
             (0..holders.len()).filter(|at| *at != keeper).collect()
         }
         NameRule::Unique(_) => {
-            let is_moved_here_unsent = |holder: &Item| holder.local.as_ref().and_then(|local| local.place.as_ref()).is_some_and(|local| holder.synced_place.as_ref() != Some(local));
-            let asked: Vec<usize> = (0..holders.len()).filter(|at| !is_moved_here_unsent(&holders[*at])).collect();
+            // As the plan's `is_moved_here_alone`: the place here is the one to be sent.
+            let is_moved_here_alone = |holder: &Item| {
+                let local = holder.local.as_ref().and_then(|local| local.place.as_ref());
+                local.is_some() && local != holder.synced_place.as_ref() && cloud_place(holder) == holder.synced_place.as_ref()
+            };
+            let asked: Vec<usize> = (0..holders.len()).filter(|at| !is_moved_here_alone(&holders[*at])).collect();
             let own_name = |at: usize| holders[at].cloud_own_name.as_deref();
             let shown_name = |at: usize| cloud_place(&holders[at]).map(|held| held.name.as_os_str());
             let fold = |at: usize| own_name(at).map(|name| FoldedName::of(std::ffi::OsStr::new(name), rule));

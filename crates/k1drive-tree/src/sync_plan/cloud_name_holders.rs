@@ -28,6 +28,7 @@ use std::ffi::OsStr;
 use k1drive_cloud::NameRule;
 
 use super::item_decision::{ItemAnswers, ItemCase, ItemDecision, Overruling};
+use super::move_cycle::is_moved_here_alone;
 use super::plan_items::PlanItems;
 use super::sync_step::{FolderStep, SyncStep};
 use super::{PlanFault, WaitReason};
@@ -111,15 +112,14 @@ fn is_shown_and_held_at(items: &PlanItems<'_>, shown: LocalItemId, place: &ItemP
 /// one of the same own name counts first, as the numbers leave such two alone, then one of
 /// the same shown name. Own names are told apart by their bytes, as the numbers tell them: two
 /// that fold to one are two items the cloud listed, as two such shown names are. Under a rule of
-/// one item per name a holder of another own name that was moved here, its move not sent, is
-/// none: it leaves the name once the move is sent, and the numbers leave it out until then, so
-/// that no listing would end a wait for it.
+/// one item per name a holder of another own name that was moved here and not in the cloud, its
+/// move not sent, is none: it leaves the name once the move is sent, and the numbers leave it out
+/// until then, so that no listing would end a wait for it.
 fn decide_earlier_holder(items: &PlanItems<'_>, item: &Item, place: &ItemPlace, earlier: &[LocalItemId]) -> EarlierNameHolder {
     // A row the cloud has a place for has an own name; the shown one stands in where it has none.
     let own_name = |row: &Item, place: &ItemPlace| row.cloud_own_name.as_deref().map_or(place.name.as_os_str(), OsStr::new).to_owned();
     let item_own_name = own_name(item, place);
-    let is_moved_here_unsent = |row: &Item| row.local.as_ref().and_then(|local| local.place.as_ref()).is_some_and(|local| row.synced_place.as_ref() != Some(local));
-    let is_left_out = |row: &Item| matches!(items.name_rule(), NameRule::Unique(_)) && is_moved_here_unsent(row);
+    let is_left_out = |row: &Item| matches!(items.name_rule(), NameRule::Unique(_)) && is_moved_here_alone(row);
     let kinds: Vec<EarlierNameHolder> = earlier
         .iter()
         .filter_map(|holder| items.find(*holder))

@@ -329,9 +329,11 @@ fn of_own_name(mut item: Item, own_name: &str) -> Item {
 /// next listing tells apart by a number: the second waits for it, with no listing under way, and
 /// is no fault, also once the folder shows the first there; and so two items of one name under
 /// Google Drive's rule. So also under OneDrive's rule two own names that fold to one and differ in
-/// their bytes, as the cloud listed both. Two rows of the very own name under OneDrive's rule are
-/// what the cloud cannot have, which a full listing mends, though a holder of another own name is
-/// there too.
+/// their bytes, as the cloud listed both. A holder renamed here alone, the rename not sent, leaves
+/// the name to the second, as the numbers leave it out; one renamed on both sides goes to the
+/// cloud's place, and the second waits for it to be numbered. Two rows of the very own name under
+/// OneDrive's rule are what the cloud cannot have, which a full listing mends, though a holder of
+/// another own name is there too.
 #[test]
 fn of_two_items_shown_under_one_name_the_second_waits_for_the_listing_that_numbers_it() {
     let [first, second] = ['a', 'b'].map(|middle| format!("{}{middle}{}.pdf", "x".repeat(160), "z".repeat(140)));
@@ -357,6 +359,13 @@ fn of_two_items_shown_under_one_name_the_second_waits_for_the_listing_that_numbe
     let given = input(vec![new_in_cloud(2, &composed), new_in_cloud(3, &not_composed)]);
     assert_eq!(answer(&given, 3), Answer::Wait(WaitReason::Listing), "an é of one letter and of two");
     assert_eq!(make_sync_plan(&given).faults, []);
+
+    let renamed_here = moved_here(shown_here(2, &first), ROOT, "renamed.pdf");
+    let given = input(vec![renamed_here.clone(), new_in_cloud(3, &second)]);
+    assert_eq!(answer(&given, 3), folder_step(FolderStep::ShowItem { item: versions(&given, 3) }), "renamed here alone");
+    let renamed_on_both_sides = of_own_name(moved_in_cloud(moved_here(synced_file(2, ROOT, "a.pdf"), ROOT, "renamed.pdf"), ROOT, &shown), &first);
+    let given = input(vec![renamed_on_both_sides, new_in_cloud(3, &second)]);
+    assert_eq!(answer(&given, 3), Answer::Wait(WaitReason::Listing), "renamed on both sides");
 
     let given = input(vec![new_in_cloud(2, &first), new_in_cloud(3, &second), new_in_cloud(4, &second)]);
     assert_eq!(answer(&given, 3), Answer::Wait(WaitReason::Listing));

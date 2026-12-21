@@ -902,7 +902,9 @@ fn find_step_the_callers_facts_refuse(given: &SyncPlanInput, plan: &SyncPlan) ->
 /// Whether the cloud has another of the given items under the shown name it has `item` under,
 /// and under another own name: the end of the next listing numbers one of the two.
 fn is_numbered_by_the_next_listing(given: &SyncPlanInput, item: LocalItemId) -> bool {
-    let held = |row: &Item| Some((row.cloud.as_ref()?.place.as_ref()?.clone(), row.cloud_own_name.clone()?));
+    // The numbers leave out, under a rule of one item per name, an item moved here alone.
+    let is_asked = |row: &Item| !(matches!(given.name_rule, k1drive_cloud::NameRule::Unique(_)) && crate::sync_plan::move_cycle::is_moved_here_alone(row));
+    let held = |row: &Item| Some((row.cloud.as_ref()?.place.as_ref()?.clone(), row.cloud_own_name.clone()?)).filter(|_| is_asked(row));
     let Some((place, own_name)) = given.items.iter().find(|row| row.local_item_id == item).and_then(held) else { return false };
     given.items.iter().filter(|row| row.local_item_id != item).filter_map(held).any(|(other_place, other_own_name)| other_place == place && other_own_name != own_name)
 }

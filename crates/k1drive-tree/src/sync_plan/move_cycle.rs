@@ -22,7 +22,7 @@ fn directory_in_cloud(item: &Item) -> Option<LocalItemId> {
 
 /// Whether `item` was moved here and the cloud did not move it: its place here is what is to
 /// be sent.
-fn is_moved_here_alone(item: &Item) -> bool {
+pub(super) fn is_moved_here_alone(item: &Item) -> bool {
     item.cloud.is_some() && matches!(SideChange::of_local(item), SideChange::IsThere { place: PlaceChange::Moved, .. }) && matches!(SideChange::of_cloud(item), SideChange::IsThere { place: PlaceChange::Same, .. })
 }
 
