@@ -109,7 +109,13 @@ impl FolderLifecycle {
             retire_in(&mut stopped);
         }
         // Before the store is closed: `config.toml` records no folder, the published folder and the
-        // bus let go of the parts, and the activity log of the store.
+        // bus let go of the parts, and the activity log of the store. The store's totals first stop
+        // being written into the state, which `forgotten` takes them off.
+        if let Some(parts) = &kept.parts {
+            if let Err(error) = crate::status::store_totals::stop_watching(&parts.store).await {
+                tracing::warn!("the totals of the store of {} may be written after the Forget: {error}", record.root.path.display());
+            }
+        }
         self.forgotten(&stopped).await;
         let closed = match kept.parts {
             // In a task of its own: a caller that is cut does not leave a mount half stopped.

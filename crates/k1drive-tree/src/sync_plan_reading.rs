@@ -21,7 +21,7 @@
 // test: each_case_of_a_reading_is_enough_or_reads_more
 // test: unsent_items_that_wait_for_the_user_do_not_hold_the_window_while_another_step_is_planned
 // test: the_pinned_files_to_download_are_read_from_where_the_plan_before_left_them
-// test: the_next_read_of_the_queue_begins_at_the_first_file_given_a_step_or_running_else_after_the_last
+// test: the_next_read_of_the_queue_begins_at_the_first_file_given_a_step_else_after_the_last
 // test: a_file_whose_size_is_lost_with_its_content_unchanged_stays_as_it_is_and_with_another_goes
 // test: the_holders_of_every_conflict_copy_name_the_plan_tries_until_a_free_one_are_given
 // test: the_holders_of_every_temporary_name_the_plan_tries_until_a_free_one_are_given
@@ -115,15 +115,15 @@ pub struct PinnedFilesRead {
 }
 
 /// Where the next read of the queue begins, after a plan that was given the files `read` of it,
-/// in the order read: at the first of them the plan gave a step or a step runs for, so that
-/// the next plan reads the steps the last one left again; else after the last of them, so that
-/// files that cannot have a step now (a try not due, a file open for writing, one left by the
+/// in the order read: at the first of them the plan gave a step, so that the next plan reads
+/// the steps the last one left again; else after the last of them, so that files that cannot
+/// have a step now (a download running, a try not due, a file open for writing, one left by the
 /// check at start, one whose shared folder is not listed yet) hold none of the rest and are read
 /// again when the reads came round the queue to them. None when none was read: the next read
 /// begins at the queue's first file. Pure.
-pub(crate) fn decide_pinned_files_next_from(read: &[LocalItemId], plan: &SyncPlan, items_with_running_step: &BTreeSet<LocalItemId>) -> Option<LocalItemId> {
+pub(crate) fn decide_pinned_files_next_from(read: &[LocalItemId], plan: &SyncPlan) -> Option<LocalItemId> {
     let stepped: BTreeSet<LocalItemId> = plan.steps.iter().map(|step| step.local_item_id()).collect();
-    let at_work = read.iter().find(|item| stepped.contains(item) || items_with_running_step.contains(item));
+    let at_work = read.iter().find(|item| stepped.contains(item));
     match at_work {
         Some(item) => Some(*item),
         None => read.last().map(|last| LocalItemId::new(last.as_i64().saturating_add(1))),
@@ -345,7 +345,7 @@ pub fn plan_next_steps(items: &ItemReader<'_>, facts: &CallerFacts, describe_ite
                 let pinned_files_read = PinnedFilesRead {
                     count: pinned_ids.len(),
                     has_step: pinned_ids.iter().any(|item| stepped.contains(item)),
-                    next_from: decide_pinned_files_next_from(&pinned_ids, &plan, &facts.items_with_running_step),
+                    next_from: decide_pinned_files_next_from(&pinned_ids, &plan),
                     queue_count,
                 };
                 return Ok(SyncPlanReading { input, plan, memories, pinned_files_read });

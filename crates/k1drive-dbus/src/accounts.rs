@@ -350,7 +350,8 @@ pub trait Folder {
     /// Unix seconds of the last successful check with OneDrive; 0 = never.
     #[zbus(property)]
     fn last_checked(&self) -> zbus::Result<i64>;
-    /// What the folder's files take on disk (`st_blocks * 512`).
+    /// What the folder's files take on disk: each file whose content is here, in whole blocks
+    /// of the filesystem it is on.
     #[zbus(property)]
     fn local_bytes(&self) -> zbus::Result<u64>;
     /// Files and folders with an "Always keep on this device" pin of their own.

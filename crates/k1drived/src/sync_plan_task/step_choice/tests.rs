@@ -102,10 +102,12 @@ fn nothing_of_a_held_class_starts_and_every_other_step_does() {
     let sending_held = decide_steps_to_start(planned.clone(), &[], &no_limit(), &BTreeSet::from([StepClass::Content, StepClass::Metadata]));
     assert_eq!(items(&sending_held.steps), [4, 5, 6, 7]);
     assert_eq!(items(&sending_held.left), [2, 3]);
+    assert_eq!(sending_held.downloads_waiting_for_slot, 0);
 
     let all_held = decide_steps_to_start(planned, &[], &no_limit(), &BTreeSet::from([StepClass::Content, StepClass::Metadata, StepClass::Download]));
     assert_eq!(items(&all_held.steps), [5, 6, 7]);
     assert_eq!(items(&all_held.left), [2, 3, 4]);
+    assert_eq!(all_held.downloads_waiting_for_slot, 0, "a held download waits for no slot");
 }
 
 /// A row is in one step at a time: the item of a running step, a row below a directory whose
@@ -119,6 +121,7 @@ fn no_step_starts_for_a_row_that_a_running_step_or_a_step_started_before_it_carr
 
     assert_eq!(items(&choice.steps), [7, 8]);
     assert_eq!(items(&choice.left), [2, 4, 6, 7, 9]);
+    assert_eq!(choice.downloads_waiting_for_slot, 0, "the download of a row a step took waits for that step, not for a slot");
 }
 
 /// The steps that run count against the limits: one step towards the cloud that is not
@@ -136,6 +139,7 @@ fn of_a_bounded_class_as_many_start_as_the_limits_leave_beside_what_runs() {
 
     assert_eq!(items(&choice.steps), [10, 11, 12, 13, 14, 20, 21, 22, 23, 24, 30, 40, 41, 42, 50, 51, 52]);
     assert_eq!(items(&choice.left), [15, 16, 25, 26, 31, 53, 54]);
+    assert_eq!(choice.downloads_waiting_for_slot, 2, "25 and 26");
 
     let metadata_runs = decide_steps_to_start(vec![send_removal(30)], &[describe_running_step(&send_removal(3))], &limits, &BTreeSet::new());
     assert_eq!(items(&metadata_runs.left), [30]);

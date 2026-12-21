@@ -118,7 +118,7 @@ fn build_over(backing_directory: Arc<BackingDirectory>, setup: ItemMountSetup, r
     let inotify_bridge = Arc::new(ItemInotifyBridge::new(folder.clone()));
     watch_counts_below(&store, &inotify_bridge, &mount_take_down)?;
     // `LocalBytes` counts each file in whole blocks of the filesystem its content is on, as the Space page does.
-    let block_size = backing_directory.measure_space().map_or(0, |space| space.f_frsize as u64);
+    let block_size = backing_directory.measure_space().ok().map(|space| space.f_frsize as u64);
     report.store_totals.watch(&store, block_size, folder.clone()).map_err(ItemMountError::Store)?;
     let directories_with_downloads = Arc::new(DirectoriesWithDownloads::new(Arc::clone(&inotify_bridge)));
     let range_readers = Arc::new(RangeReaders::new(Arc::clone(&pool), runtime.clone()));

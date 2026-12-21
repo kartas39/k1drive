@@ -60,6 +60,10 @@ pub(crate) struct StartChoice {
     pub(crate) steps: Vec<SyncStep>,
     /// The steps that stay for a later round of this plan.
     pub(crate) left: Vec<SyncStep>,
+    /// How many of `left` are downloads that wait for a slot alone: they start as downloads
+    /// that run end. What holds a class, and a running step of one of its rows, are no such
+    /// wait.
+    pub(crate) downloads_waiting_for_slot: usize,
 }
 
 /// The name of the case `step` is of, with nothing it carries: what the journal says a
@@ -126,7 +130,9 @@ pub(crate) fn decide_steps_to_start(planned: Vec<SyncStep>, running: &[RunningSt
             StepClass::Folder | StepClass::Row => None,
         };
         let is_limit_reached = slot.as_ref().is_some_and(|(count, limit)| **count >= *limit);
-        if held_classes.contains(&described.class) || is_limit_reached || rows.iter().any(|row| rows_with_running_step.contains(row)) {
+        let is_held = held_classes.contains(&described.class) || rows.iter().any(|row| rows_with_running_step.contains(row));
+        if is_held || is_limit_reached {
+            choice.downloads_waiting_for_slot += usize::from(!is_held && described.class == StepClass::Download);
             choice.left.push(step);
             continue;
         }

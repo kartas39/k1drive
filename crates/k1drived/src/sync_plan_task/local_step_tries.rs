@@ -58,6 +58,7 @@
 // test: no_try_of_a_step_towards_cloud_from_an_unsent_row_is_kept
 // test: the_tries_of_a_step_towards_cloud_from_a_row_that_is_not_unsent_are_kept_and_told_as_a_sending
 // test: a_refresh_makes_every_try_due_and_keeps_its_count
+// test: the_downloads_whose_try_came_due_are_listed_and_the_soonest_next_one_found
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -73,6 +74,9 @@ pub(crate) enum LocalStepKind {
     /// as the store's tries of an unsent change do (`TriedStep::TowardsCloud`).
     TowardsCloud,
 }
+
+/// The kind of a download's tries.
+const DOWNLOAD: LocalStepKind = LocalStepKind::TowardsFolder(FolderStepKind::DownloadContent);
 
 impl LocalStepKind {
     /// The steps of an item whose next try the plan holds for a try of this kind.
@@ -221,6 +225,19 @@ impl LocalStepTries {
     pub(crate) fn list_next_tries(&self) -> BTreeMap<(LocalItemId, TriedStep), NextTry> {
         let next_try = |((item, kind), kept): (&(LocalItemId, LocalStepKind), &LocalStepTry)| Some(((*item, kind.tried_step()), NextTry { not_before: kept.next_try_at?, reason: kept.last_failure.clone() }));
         self.tries.iter().filter_map(next_try).collect()
+    }
+
+    /// The files whose download's next try came due after `after` and by `now`: the plan reads
+    /// a pinned file only when its read of the queue comes to it, so the next read begins at
+    /// the first of them (`PinnedCursor::come_back_to`).
+    pub(crate) fn list_downloads_due(&self, after: i64, now: i64) -> Vec<LocalItemId> {
+        self.tries.iter().filter(|((_, kind), kept)| *kind == DOWNLOAD && kept.next_try_at.is_some_and(|at| after < at && at <= now)).map(|((item, _), _)| *item).collect()
+    }
+
+    /// The soonest next try of a download after `now`: when the plan's task wakes for it,
+    /// wherever the file is in the queue.
+    pub(crate) fn find_next_download_try(&self, now: i64) -> Option<i64> {
+        self.tries.iter().filter(|((_, kind), _)| *kind == DOWNLOAD).filter_map(|(_, kept)| kept.next_try_at).filter(|at| *at > now).min()
     }
 
     /// Every try is due now, with its count and its reason kept: the user asked for a

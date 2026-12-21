@@ -28,7 +28,7 @@ fn a_pin_is_put_on_once_counted_and_a_path_pinned_from_above_is_excepted_by_unpi
         // `PinnedBytes` and `LocalBytes` are the store's totals, which its watcher writes into the
         // state: into the calls' state, in place of the fixture's that the mount's build gave it.
         let (totals, store, folder) = (crate::status::store_totals::StoreTotals::new(calls.state.clone()), fixture.store.clone(), fixture.folder());
-        crate::task_start::blocking(move || totals.watch(&store, 4096, folder)).await.unwrap().unwrap();
+        crate::task_start::blocking(move || totals.watch(&store, Some(4096), folder)).await.unwrap().unwrap();
         let is_pinned = |path: &Path| {
             let (mount, path) = (Arc::clone(&mount), path.to_owned());
             async move { mount.files_interface().find_path_status(&path).await.unwrap().is_pinned }

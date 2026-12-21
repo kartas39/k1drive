@@ -102,7 +102,7 @@ impl TaskFixture {
             free_space_reserve_reader: Arc::new(|| disk_space::count_reserve_bytes(10)),
         });
         // The store's totals reach the state as the mount's build has them do.
-        crate::status::store_totals::StoreTotals::new(state.clone()).watch(&fixture.store, 4096, fixture.folder()).expect("the store is watched");
+        crate::status::store_totals::StoreTotals::new(state.clone()).watch(&fixture.store, Some(4096), fixture.folder()).expect("the store is watched");
         TaskFixture { fixture, task, state, marks_calls, unsent_counts, last_unsent_count, after_folder_steps, quota_read_count, free_space, transfer_ends, _fake_onedrive: fake_onedrive }
     }
 
@@ -263,11 +263,12 @@ fn the_status_is_published_after_a_plan_and_after_a_settled_round_and_the_marks_
 
 /// The round's three cases: a cause other than a finished step, or a settled step that changed
 /// something, makes a plan; finished steps that changed nothing go on with the steps left, or
-/// sleep with none — but make the next batch's plan when the last read of the queue was full.
+/// sleep with none — but make the next batch's plan when it is due, whatever steps are left.
 #[test]
 fn a_round_makes_a_plan_goes_on_or_sleeps_by_its_causes_its_steps_and_the_read_of_the_queue() {
     let finished: BTreeSet<WakeCause> = [WakeCause::StepFinished].into();
-    let (nothing, changed, planned_meanwhile) = (SettledSteps::default(), SettledSteps { has_change: true, is_plan_made_since_start: false }, SettledSteps { has_change: false, is_plan_made_since_start: true });
+    let nothing = SettledSteps::default();
+    let (changed, planned_meanwhile) = (SettledSteps { has_change: true, ..nothing }, SettledSteps { is_plan_made_since_start: true, ..nothing });
     let cases = [
         (BTreeSet::new(), nothing, 0, false, RoundDecision::MakePlan),
         ([WakeCause::PinnedFileLanded].into(), nothing, 5, false, RoundDecision::MakePlan),
@@ -275,12 +276,12 @@ fn a_round_makes_a_plan_goes_on_or_sleeps_by_its_causes_its_steps_and_the_read_o
         (finished.clone(), changed, 5, false, RoundDecision::MakePlan),
         (finished.clone(), planned_meanwhile, 0, false, RoundDecision::MakePlan),
         (finished.clone(), nothing, 5, false, RoundDecision::GoOnWithLastPlan),
-        (finished.clone(), nothing, 5, true, RoundDecision::GoOnWithLastPlan),
+        (finished.clone(), nothing, 5, true, RoundDecision::MakePlan),
         (finished.clone(), nothing, 0, false, RoundDecision::Sleep),
         (finished, nothing, 0, true, RoundDecision::MakePlan),
     ];
-    for (causes, settled, steps_left, is_pinned_read_full, decision) in cases {
-        assert_eq!(decide_round(&causes, settled, steps_left, is_pinned_read_full), decision, "{causes:?} {settled:?} {steps_left} {is_pinned_read_full}");
+    for (causes, settled, steps_left, is_next_batch_due, decision) in cases {
+        assert_eq!(decide_round(&causes, settled, steps_left, is_next_batch_due), decision, "{causes:?} {settled:?} {steps_left} {is_next_batch_due}");
     }
 }
 
@@ -341,7 +342,7 @@ fn a_landing_another_item_waits_for_makes_a_plan() {
         let ended = EndedStep { step: SyncStep::Folder(FolderStep::DownloadContent { item: ItemVersions::of(file) }), outcome: StepOutcome::Written { events: Vec::new() }, plan_count_at_start: 0 };
         run.block_on(task.settle_steps(vec![ended]))
     };
-    assert_eq!(landed(&alone), SettledSteps::default(), "a landing alone: no plan for it");
+    assert_eq!(landed(&alone), SettledSteps { is_landings_alone: true, ..SettledSteps::default() }, "a landing alone: no plan for it");
     assert!(landed(&held).is_plan_made_since_start, "the claimant is decided by the plan made once the step ended");
 }
 

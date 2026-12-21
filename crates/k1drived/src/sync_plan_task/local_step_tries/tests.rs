@@ -260,3 +260,19 @@ fn a_refresh_makes_every_try_due_and_keeps_its_count() {
     assert_eq!(tries.list_next_tries(), BTreeMap::new());
     assert_eq!(tries.remember_failed_try(&download(&planned_from), Reason::Network, Some(240)), 3);
 }
+
+/// Of the downloads alone: those whose try came due between the last plan and now, and the
+/// soonest try still to come.
+#[test]
+fn the_downloads_whose_try_came_due_are_listed_and_the_soonest_next_one_found() {
+    let mut tries = LocalStepTries::default();
+    assert_eq!((tries.list_downloads_due(0, 100), tries.find_next_download_try(100)), (Vec::new(), None));
+    for (number, at) in [(2, 90), (3, 150), (4, 300)] {
+        tries.remember_failed_try(&download(&agreeing(number)), Reason::Network, Some(at));
+    }
+    tries.remember_failed_try(&LocalStep::of(&SyncStep::Folder(FolderStep::TakeCloudContent { item: agreeing(5) })).unwrap(), Reason::Network, Some(120));
+    assert_eq!(tries.list_downloads_due(0, 100), [id(2)], "due by now");
+    assert_eq!(tries.list_downloads_due(100, 160), [id(3)], "came due since the last plan; another kind of step is no download");
+    assert_eq!(tries.find_next_download_try(100), Some(150));
+    assert_eq!(tries.find_next_download_try(300), None);
+}

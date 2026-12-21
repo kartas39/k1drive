@@ -77,7 +77,7 @@ fn the_space_on_disk_is_summed_anew_in_whole_blocks_when_the_block_changes() {
 }
 
 #[test]
-fn the_watcher_is_told_the_totals_at_once_and_after_a_job_that_changed_them_alone() {
+fn the_watcher_is_told_the_totals_at_once_and_after_a_job_that_changed_them_alone_until_let_go() {
     let mut tree = store_with_listed_root();
     let directory = show_listed_directory(&mut tree, "D", "R", "d");
     show_listed_file(&mut tree, "F", "D", "f", "h-f");
@@ -93,4 +93,7 @@ fn the_watcher_is_told_the_totals_at_once_and_after_a_job_that_changed_them_alon
     store.call_blocking(move |tree| tree.item_store().set_item_pin(directory, true)).unwrap();
     store.call_blocking(|_| Ok(())).unwrap();
     assert!(heard.try_recv().is_err(), "a job that changed nothing tells nothing");
+    store.call_blocking(|tree| Ok(tree.stop_watching_item_totals())).unwrap();
+    store.call_blocking(move |tree| tree.item_store().set_item_pin(directory, false)).unwrap();
+    assert!(heard.try_recv().is_err(), "let go: told nothing more");
 }

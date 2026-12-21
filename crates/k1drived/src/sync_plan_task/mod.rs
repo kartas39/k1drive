@@ -305,9 +305,13 @@ struct EndedStep {
     plan_count_at_start: u64,
 }
 
-/// What a round's settlement says of the steps it settled: what `decide_round` asks.
+/// What a round's settlement says of the steps it settled: what `decide_round` asks, and
+/// whether the queue's status is read again after it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct SettledSteps {
+    /// Every one of them is a landing alone (`step_settlement::is_landing_alone`): nothing of
+    /// the upload queue changed.
+    pub(crate) is_landings_alone: bool,
     /// One of them changed something a plan is made from
     /// (`step_settlement::has_changed_anything`), and is not a landing alone
     /// (`step_settlement::is_landing_alone`).
@@ -344,15 +348,18 @@ pub(crate) enum RoundDecision {
 /// neither holds no plan is made by that round — the plan would be the one before, and a
 /// step that cannot run (the mount's take-down asked for, the write-operation thread
 /// gone) would be planned and ended without a wait between: the steps left that can start
-/// are started, else the task sleeps until a cause or a time — but when the last plan's read
-/// of the queue of the pinned files to download was full (`is_pinned_read_full`,
-/// [`PinnedCursor::note_read`]): the queue holds more than it took, and with every step of it
-/// started the next batch is planned. Pure.
-pub(crate) fn decide_round(causes: &BTreeSet<WakeCause>, settled: SettledSteps, steps_left_to_start: usize, is_pinned_read_full: bool) -> RoundDecision {
+/// are started, else the task sleeps until a cause or a time — but when the next batch of the
+/// queue of the pinned files to download is due (`is_next_batch_due`): the last plan's read of
+/// the queue was full ([`PinnedCursor::note_read`]), so the queue holds more than it took, and no
+/// download of that plan waits for a slot any more
+/// (`step_choice::StartChoice::downloads_waiting_for_slot`). A step left that something holds —
+/// an upload while the cloud is full, a download that would not leave the free space kept —
+/// holds no batch. Pure.
+pub(crate) fn decide_round(causes: &BTreeSet<WakeCause>, settled: SettledSteps, steps_left_to_start: usize, is_next_batch_due: bool) -> RoundDecision {
     let is_only_finished_steps = !causes.is_empty() && causes.iter().all(|cause| *cause == WakeCause::StepFinished);
     match (is_only_finished_steps, settled.has_change || settled.is_plan_made_since_start, steps_left_to_start) {
         (false, _, _) | (true, true, _) => RoundDecision::MakePlan,
-        (true, false, 0) if is_pinned_read_full => RoundDecision::MakePlan,
+        (true, false, _) if is_next_batch_due => RoundDecision::MakePlan,
         (true, false, 0) => RoundDecision::Sleep,
         (true, false, _) => RoundDecision::GoOnWithLastPlan,
     }
@@ -418,18 +425,20 @@ impl SyncPlanTask {
         self.note_first_filling(FirstFillingFact::RunBegan { has_listing_ended_before }).await;
         let mut steps_left_to_start: Vec<SyncStep> = Vec::new();
         let mut next_wake = None;
-        let (mut pinned_cursor, mut is_pinned_read_full) = (PinnedCursor::default(), false);
+        let (mut pinned_cursor, mut is_pinned_read_full, mut downloads_waiting_for_slot) = (PinnedCursor::default(), false, 0);
+        // When the last plan was made: the downloads whose try came due since are read next.
+        let mut last_plan_at = 0;
         // The first round is one of a time reached: a plan is made.
         let mut causes = BTreeSet::new();
         loop {
             let ended = self.take_ended_steps();
             let has_settled_steps = !ended.is_empty();
             let settled = self.settle_steps(ended).await;
-            // The one writer of the queue's status: after every round that settled a step, after every plan, and at the tick.
-            if has_settled_steps {
+            // The one writer of the queue's status: after every round that settled a step but landings alone, after every plan, and at the tick.
+            if has_settled_steps && !settled.is_landings_alone {
                 crate::upload_queue::publish_queue_status(&self.upload_queue_parts(), &self.listed_uploads, true).await;
             }
-            match decide_round(&causes, settled, steps_left_to_start.len(), is_pinned_read_full) {
+            match decide_round(&causes, settled, steps_left_to_start.len(), is_pinned_read_full && downloads_waiting_for_slot == 0) {
                 RoundDecision::MakePlan => {
                     // First of all, before anything the round waits for: the plan it makes downloads no file no pin holds for.
                     self.give_up_unpinned_downloads().await;
@@ -439,6 +448,8 @@ impl SyncPlanTask {
                         old_openings_forgotten_at = now;
                     }
                     self.apply_wake_causes(&causes, &stop).await;
+                    pinned_cursor.come_back_to(crate::panic::lock(&self.local_step_tries).list_downloads_due(last_plan_at, now));
+                    last_plan_at = now;
                     match self.make_plan(self.gather_daemon_facts(pinned_cursor.from())).await {
                         Ok(round) => {
                             self.plan_count.fetch_add(1, Ordering::SeqCst);
@@ -453,7 +464,11 @@ impl SyncPlanTask {
                             let next_quota_read = parts.cloud_space.find_next_read_try(now);
                             let next_cleaning_try = *crate::panic::lock(&self.next_cleaning_try);
                             next_wake = decide_next_wake(&round.plan, parts.sending_holds.find_end(now), next_quota_read, next_cleaning_try, now);
-                            steps_left_to_start = self.start_steps(round.plan.steps, now);
+                            (steps_left_to_start, downloads_waiting_for_slot) = self.start_steps(round.plan.steps, now);
+                            // A download that failed is tried again when its try comes due, wherever its file is in the queue.
+                            if let Some(next_try) = crate::panic::lock(&self.local_step_tries).find_next_download_try(now) {
+                                next_wake = Some(next_wake.map_or(next_try, |at: i64| at.min(next_try)));
+                            }
                             // Nothing says that space was freed on the disk: while a download waits for it, the plan is made again by itself.
                             if parts.state.get().transfers.disk_space_shortage.is_some() {
                                 let next_space_check = now.saturating_add(disk_space::SPACE_CHECKED_EVERY);
@@ -469,13 +484,13 @@ impl SyncPlanTask {
                         Err(error) => {
                             tracing::warn!("cannot make the sync plan of {}: {error}", parts.folder.display());
                             steps_left_to_start.clear();
-                            is_pinned_read_full = false;
+                            (is_pinned_read_full, downloads_waiting_for_slot) = (false, 0);
                             // The store could not be read: the plan is tried again by itself.
                             next_wake = Some((parts.clock)().saturating_add(READ_RETRY_WAIT));
                         }
                     }
                 }
-                RoundDecision::GoOnWithLastPlan => steps_left_to_start = self.start_steps(steps_left_to_start, (parts.clock)()),
+                RoundDecision::GoOnWithLastPlan => (steps_left_to_start, downloads_waiting_for_slot) = self.start_steps(steps_left_to_start, (parts.clock)()),
                 RoundDecision::Sleep => {}
             }
             // While a content step runs the task also wakes at its tick, only to publish the bytes of the uploads: a wake at the tick alone makes no plan, and `decide_round` is not asked.
@@ -790,12 +805,13 @@ impl SyncPlanTask {
     /// Starts the steps of `planned` that can start at `now`
     /// (`step_choice::decide_steps_to_start`): the `ShowItem` steps as one task, every
     /// other as its own. For each step towards the cloud it starts, the sync mark of its
-    /// items is announced (`marks_announcer`: the emblem turns to "uploading"). Answers the steps that stay for a later round of this plan. While
+    /// items is announced (`marks_announcer`: the emblem turns to "uploading"). Answers the steps that stay for a later round of this plan, and how
+    /// many of them are downloads that wait for a slot alone (`StartChoice::downloads_waiting_for_slot`). While
     /// the cloud is full no content is sent: the steps of the last plan that send content
     /// stay, each would be refused in its turn. And no download of a pinned file that
     /// would not leave the free space the account keeps
     /// ([`hold_downloads_for_space`](Self::hold_downloads_for_space)): it stays too.
-    fn start_steps(self: &Arc<Self>, planned: Vec<SyncStep>, now: i64) -> Vec<SyncStep> {
+    fn start_steps(self: &Arc<Self>, planned: Vec<SyncStep>, now: i64) -> (Vec<SyncStep>, usize) {
         let parts = &self.parts;
         let mut held_classes = parts.sending_holds.list_held_classes(now);
         if parts.cloud_space.is_full() {
@@ -811,7 +827,7 @@ impl SyncPlanTask {
             self.start_step(step);
         }
         choice.left.extend(held_for_space);
-        choice.left
+        (choice.left, choice.downloads_waiting_for_slot)
     }
 
     /// Takes out of `planned` the downloads of pinned files that would not leave the free
@@ -1018,7 +1034,7 @@ impl SyncPlanTask {
         let not_landings_alone = || ended.iter().zip(&settled).zip(&is_planned_since_start).filter(|(((step, outcome), (_, settlement)), _)| !step_settlement::is_landing_alone(step, outcome, settlement, &waited_for));
         let has_change = not_landings_alone().any(|(((_, outcome), (_, settlement)), _)| step_settlement::has_changed_anything(outcome, settlement));
         let is_plan_made_since_start = not_landings_alone().any(|(_, is_planned)| *is_planned);
-        SettledSteps { has_change, is_plan_made_since_start }
+        SettledSteps { is_landings_alone: not_landings_alone().next().is_none(), has_change, is_plan_made_since_start }
     }
 
     /// Publishes what a plan answered: the answers per item (`describe_plan_answers`,

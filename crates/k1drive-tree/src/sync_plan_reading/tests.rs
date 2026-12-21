@@ -94,7 +94,7 @@ fn the_pinned_files_to_download_are_read_from_where_the_plan_before_left_them() 
     assert!(is_download(&first, files[0]) && is_download(&first, files[1]) && step_of(&first, files[2]).is_none(), "{:?}", first.plan);
 
     let first_running = plan(&mut store, &CallerFacts { items_with_running_step: [files[0]].into(), pinned_files_from: Some(files[0]), ..two_at_once.clone() });
-    assert_eq!(first_running.pinned_files_read.next_from, Some(files[0]), "the next read begins at the download that runs");
+    assert_eq!(first_running.pinned_files_read.next_from, Some(files[1]), "the next read begins at the first file given a step: the download that runs holds it not");
     assert!(step_of(&first_running, files[0]).is_none() && is_download(&first_running, files[1]) && step_of(&first_running, files[2]).is_none());
 
     let round_the_end = plan(&mut store, &CallerFacts { pinned_files_from: Some(files[2]), ..two_at_once.clone() });
@@ -107,13 +107,18 @@ fn the_pinned_files_to_download_are_read_from_where_the_plan_before_left_them() 
 }
 
 #[test]
-fn the_next_read_of_the_queue_begins_at_the_first_file_given_a_step_or_running_else_after_the_last() {
+fn the_next_read_of_the_queue_begins_at_the_first_file_given_a_step_else_after_the_last() {
     let [first, second, third] = [3, 5, 9].map(LocalItemId::new);
     let plan = SyncPlan { steps: Vec::new(), waits: Vec::new(), exclusions: Vec::new(), faults: Vec::new() };
-    assert_eq!(decide_pinned_files_next_from(&[], &plan, &BTreeSet::new()), None, "nothing read: from the first");
-    assert_eq!(decide_pinned_files_next_from(&[first, second, third], &plan, &BTreeSet::new()), Some(LocalItemId::new(10)), "none at work: after the last read");
-    assert_eq!(decide_pinned_files_next_from(&[third, first, second], &plan, &BTreeSet::new()), Some(LocalItemId::new(6)), "read round the end: after the last read, in the order read");
-    assert_eq!(decide_pinned_files_next_from(&[first, second, third], &plan, &[third, second].into()), Some(second), "the first that runs");
+    assert_eq!(decide_pinned_files_next_from(&[], &plan), None, "nothing read: from the first");
+    assert_eq!(decide_pinned_files_next_from(&[first, second, third], &plan), Some(LocalItemId::new(10)), "none given a step: after the last read");
+    assert_eq!(decide_pinned_files_next_from(&[third, first, second], &plan), Some(LocalItemId::new(6)), "read round the end: after the last read, in the order read");
+    let download = |local_item_id| {
+        let item = ItemVersions { local_item_id, cloud_item: None, local: None, cloud: None, cloud_item_tag: None, synced_place: None, synced_content: None, content_presence: crate::ContentPresence::NotOnDisk, unsent_since: None };
+        SyncStep::Folder(FolderStep::DownloadContent { item })
+    };
+    let stepped = SyncPlan { steps: vec![download(third), download(second)], ..plan };
+    assert_eq!(decide_pinned_files_next_from(&[first, second, third], &stepped), Some(second), "the first given a step, in the order read");
 }
 
 /// OneDrive gives a file's size below 0 in one listing and not in another (#412). While its content

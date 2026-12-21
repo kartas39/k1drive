@@ -36,7 +36,7 @@
 //! **Tested without the rest:**
 // test: each_total_is_what_the_rows_count_after_each_writer
 // test: the_space_on_disk_is_summed_anew_in_whole_blocks_when_the_block_changes
-// test: the_watcher_is_told_the_totals_at_once_and_after_a_job_that_changed_them_alone
+// test: the_watcher_is_told_the_totals_at_once_and_after_a_job_that_changed_them_alone_until_let_go
 
 use rusqlite::OptionalExtension;
 
@@ -222,6 +222,13 @@ impl TreeStore {
         watcher(totals);
         self.item_totals_watch = Some(ItemTotalsWatch { watcher, told: totals });
         Ok(())
+    }
+
+    /// The watcher is told nothing more, and let go. Called when the folder is forgotten,
+    /// before its totals are taken off the bus: a job between that and the mount's stop would
+    /// tell them again.
+    pub fn stop_watching_item_totals(&mut self) {
+        self.item_totals_watch = None;
     }
 
     /// Tells the watcher the totals when they are other than it was told last. Called by the

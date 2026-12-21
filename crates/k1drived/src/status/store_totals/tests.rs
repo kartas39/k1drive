@@ -24,7 +24,7 @@ fn the_totals_the_store_tells_are_written_into_the_state() {
     let fixture = crate::mount::item_fixture::ItemFixture::new();
     let file = fixture.show_cloud_file("a.txt", b"0123456789");
     let state = SyncStateHandle::new(SyncSnapshot::default());
-    StoreTotals::new(state.clone()).watch(&fixture.store, 4096, fixture.folder()).unwrap();
+    StoreTotals::new(state.clone()).watch(&fixture.store, Some(4096), fixture.folder()).unwrap();
     let snapshot = state.get();
     assert_eq!((snapshot.cycle.items_listed, snapshot.cycle.items_placed, snapshot.transfers.pinned_queue), (1, 1, PinnedQueue::default()), "the file, at once: the root is not counted");
 

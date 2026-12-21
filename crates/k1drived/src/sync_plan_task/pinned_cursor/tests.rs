@@ -25,3 +25,30 @@ fn the_cursor_moves_to_where_the_plan_found_work_and_the_read_is_full_until_it_w
     assert!(!cursor.note_read(&PinnedFilesRead::default(), 1000), "an empty queue");
     assert_eq!(cursor.from(), None);
 }
+
+/// A queue that grew while all of it was held (a pin, a listing that brought files below one):
+/// the reads go round it again, for the new files may download.
+#[test]
+fn a_queue_that_grew_is_gone_round_anew() {
+    let mut cursor = PinnedCursor::default();
+    assert!(cursor.note_read(&read(1000, false, 1001, 2000), 1000));
+    assert!(!cursor.note_read(&read(1000, false, 1, 2000), 1000), "round the queue once");
+    assert!(cursor.note_read(&read(1000, false, 1001, 2500), 1000), "500 more: round it again");
+    assert!(cursor.note_read(&read(1000, false, 2001, 2500), 1000));
+    assert!(!cursor.note_read(&read(1000, false, 501, 2500), 1000), "and once round it, no more");
+    assert!(!cursor.note_read(&read(1000, false, 1501, 2400), 1000), "fewer files: nothing new to read");
+}
+
+/// The downloads whose try came due: the next read begins at the first of them, and the reads
+/// may go round the queue anew; with none, the cursor stays.
+#[test]
+fn a_download_whose_try_came_due_is_read_next() {
+    let mut cursor = PinnedCursor::default();
+    assert!(cursor.note_read(&read(1000, false, 1001, 2000), 1000));
+    assert!(!cursor.note_read(&read(1000, false, 1, 2000), 1000), "round the queue once");
+    cursor.come_back_to([]);
+    assert_eq!(cursor.from(), Some(LocalItemId::new(1)), "none due: as it was");
+    cursor.come_back_to([LocalItemId::new(1700), LocalItemId::new(1500)]);
+    assert_eq!(cursor.from(), Some(LocalItemId::new(1500)));
+    assert!(cursor.note_read(&read(1000, false, 501, 2000), 1000), "gone round anew from there");
+}

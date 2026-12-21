@@ -53,7 +53,7 @@ fn a_clean_copy_is_freed_and_a_change_that_is_not_uploaded_refuses_the_free_up()
         // `PinnedBytes` and `LocalBytes` are the store's totals, which its watcher writes into the
         // state: into the calls' state, in place of the fixture's that the mount's build gave it.
         let (totals, store, folder) = (crate::status::store_totals::StoreTotals::new(calls.state.clone()), fixture.store.clone(), fixture.folder());
-        crate::task_start::blocking(move || totals.watch(&store, 4096, folder)).await.unwrap().unwrap();
+        crate::task_start::blocking(move || totals.watch(&store, Some(4096), folder)).await.unwrap().unwrap();
 
         let refused = calls.part.dehydrate(&path("changed.txt")).await.unwrap_err();
         assert!(matches!(&refused, SyncError::NotUploaded(named) if *named == path("changed.txt").display().to_string()), "{refused:?}");

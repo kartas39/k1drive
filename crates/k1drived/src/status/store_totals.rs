@@ -74,12 +74,13 @@ impl StoreTotals {
     }
 
     /// Gives `store` the watcher of its totals, after telling it the block of the filesystem
-    /// the folder's files are on (`ItemStore::set_block_size`: `LocalBytes` counts each file in
-    /// whole blocks of it, as the Space page does): the totals are written into the state at
-    /// once and after each job that changed them, each value only when it changed, and the
-    /// journal says the download of the pinned files of `folder` as it begins and ends. A store
-    /// keeps one watcher: a mount built later gives its own.
-    pub(crate) fn watch(&self, store: &Store, block_size: u64, folder: PathBuf) -> Result<(), TreeError> {
+    /// the folder's files are on, when the filesystem said it (`ItemStore::set_block_size`:
+    /// `LocalBytes` counts each file in whole blocks of it, as the Space page does; with none
+    /// the block the store kept stays): the totals are written into the state at once and after
+    /// each job that changed them, each value only when it changed, and the journal says the
+    /// download of the pinned files of `folder` as it begins and ends. A store keeps one
+    /// watcher: a mount built later gives its own, and a Forget lets it go ([`stop_watching`]).
+    pub(crate) fn watch(&self, store: &Store, block_size: Option<u64>, folder: PathBuf) -> Result<(), TreeError> {
         let state = self.state.clone();
         let count_before = Arc::new(AtomicU64::new(0));
         let watcher = move |totals: ItemTotals| {
@@ -88,10 +89,23 @@ impl StoreTotals {
             write_totals(&state, totals);
         };
         store.call_blocking(move |tree| {
-            tree.item_store().set_block_size(block_size)?;
+            if let Some(block_size) = block_size {
+                tree.item_store().set_block_size(block_size)?;
+            }
             tree.watch_item_totals(Box::new(watcher))
         })
     }
+}
+
+/// The totals of `store` are written into the state no more: the folder is forgotten, and what
+/// was published of it is taken off next, which a job of the store before the mount's stop
+/// would write again (`TreeStore::stop_watching_item_totals`).
+pub(crate) async fn stop_watching(store: &Store) -> Result<(), TreeError> {
+    store.call(|tree| {
+        tree.stop_watching_item_totals();
+        Ok(())
+    })
+    .await
 }
 
 /// `totals` into `state`, in one update that is sent only when one of them changed.
