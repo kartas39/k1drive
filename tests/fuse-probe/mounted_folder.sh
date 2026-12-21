@@ -107,8 +107,9 @@ changes_made_in_onedrive_arrive_in_the_folder() {
 long_name_is_shown_shortened_and_onedrive_keeps_it() {
     begin_folder
     local long shown
-    # 130 Cyrillic letters and more: 260 bytes and more.
-    long="$(printf 'Отчёт %.0s' $(seq 22))за прошлый год, часть первая.txt"
+    # 130 Cyrillic letters and more: 260 bytes and more. With no space: the fake OneDrive's
+    # commands are words.
+    long="$(printf 'Отчёт_%.0s' $(seq 22))за_прошлый_год,_часть_первая.txt"
     # The beginning in whole letters of 157 bytes, and the end in whole letters of 80.
     shown=$(python3 -c 'import sys; n = sys.argv[1].encode(); print(n[:157].decode(errors="ignore") + "…" + n[-80:].decode(errors="ignore"))' "$long")
     seed_folder D R docs
