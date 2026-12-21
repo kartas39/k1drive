@@ -307,9 +307,9 @@ struct EndedStep {
     plan_count_at_start: u64,
 }
 
-/// What a round's settlement says of the steps it settled: what `decide_round` asks, and
-/// whether the queue's status is read again after it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// What a round's settlement says of the steps it settled: what `decide_round` asks, whether
+/// the queue's status is read again after it, and where the next plan reads the queue from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct SettledSteps {
     /// Every one of them is a landing alone (`step_settlement::is_landing_alone`): nothing of
     /// the upload queue changed.
@@ -322,6 +322,9 @@ pub(crate) struct SettledSteps {
     /// answered its item as one a step runs for, and gave it no step. A file that landed
     /// needs none.
     pub(crate) is_plan_made_since_start: bool,
+    /// The files of the downloads among them that are to be read again by the next plan
+    /// (`step_settlement::is_download_left`).
+    pub(crate) downloads_left: Vec<LocalItemId>,
 }
 
 /// What a round does.
@@ -357,7 +360,7 @@ pub(crate) enum RoundDecision {
 /// (`step_choice::StartChoice::downloads_waiting_for_slot`). A step left that something holds —
 /// an upload while the cloud is full, a download that would not leave the free space kept —
 /// holds no batch. Pure.
-pub(crate) fn decide_round(causes: &BTreeSet<WakeCause>, settled: SettledSteps, steps_left_to_start: usize, is_next_batch_due: bool) -> RoundDecision {
+pub(crate) fn decide_round(causes: &BTreeSet<WakeCause>, settled: &SettledSteps, steps_left_to_start: usize, is_next_batch_due: bool) -> RoundDecision {
     let is_only_finished_steps = !causes.is_empty() && causes.iter().all(|cause| *cause == WakeCause::StepFinished);
     match (is_only_finished_steps, settled.has_change || settled.is_plan_made_since_start, steps_left_to_start) {
         (false, _, _) | (true, true, _) => RoundDecision::MakePlan,
@@ -436,13 +439,13 @@ impl SyncPlanTask {
         loop {
             let ended = self.take_ended_steps();
             let has_settled_steps = !ended.is_empty();
-            downloads_left.extend(ended.iter().filter(|ended| step_settlement::is_download_left(&ended.step, &ended.outcome)).map(|ended| ended.step.local_item_id()));
             let settled = self.settle_steps(ended).await;
+            downloads_left.extend(settled.downloads_left.iter().copied());
             // The one writer of the queue's status: after every round that settled a step but landings alone, after every plan, and at the tick.
             if has_settled_steps && !settled.is_landings_alone {
                 crate::upload_queue::publish_queue_status(&self.upload_queue_parts(), &self.listed_uploads, true).await;
             }
-            match decide_round(&causes, settled, steps_left_to_start.len(), is_pinned_read_full && downloads_waiting_for_slot == 0) {
+            match decide_round(&causes, &settled, steps_left_to_start.len(), is_pinned_read_full && downloads_waiting_for_slot == 0) {
                 RoundDecision::MakePlan => {
                     // First of all, before anything the round waits for: the plan it makes downloads no file no pin holds for.
                     self.give_up_unpinned_downloads().await;
@@ -1045,7 +1048,8 @@ impl SyncPlanTask {
         let not_landings_alone = || ended.iter().zip(&settled).zip(&is_planned_since_start).filter(|(((step, outcome), (_, settlement)), _)| !step_settlement::is_landing_alone(step, outcome, settlement, &waited_for));
         let has_change = not_landings_alone().any(|(((_, outcome), (_, settlement)), _)| step_settlement::has_changed_anything(outcome, settlement));
         let is_plan_made_since_start = not_landings_alone().any(|(_, is_planned)| *is_planned);
-        SettledSteps { is_landings_alone: not_landings_alone().next().is_none(), has_change, is_plan_made_since_start }
+        let downloads_left = ended.iter().zip(&settled).filter(|((step, outcome), (_, settlement))| step_settlement::is_download_left(step, outcome, settlement)).map(|((step, _), _)| step.local_item_id()).collect();
+        SettledSteps { is_landings_alone: not_landings_alone().next().is_none(), has_change, is_plan_made_since_start, downloads_left }
     }
 
     /// Publishes what a plan answered: the answers per item (`describe_plan_answers`,

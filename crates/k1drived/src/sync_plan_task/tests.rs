@@ -268,17 +268,17 @@ fn the_status_is_published_after_a_plan_and_after_a_settled_round_and_the_marks_
 fn a_round_makes_a_plan_goes_on_or_sleeps_by_its_causes_its_steps_and_the_read_of_the_queue() {
     let finished: BTreeSet<WakeCause> = [WakeCause::StepFinished].into();
     let nothing = SettledSteps::default();
-    let (changed, planned_meanwhile) = (SettledSteps { has_change: true, ..nothing }, SettledSteps { is_plan_made_since_start: true, ..nothing });
+    let (changed, planned_meanwhile) = (SettledSteps { has_change: true, ..SettledSteps::default() }, SettledSteps { is_plan_made_since_start: true, ..SettledSteps::default() });
     let cases = [
-        (BTreeSet::new(), nothing, 0, false, RoundDecision::MakePlan),
-        ([WakeCause::PinnedFileLanded].into(), nothing, 5, false, RoundDecision::MakePlan),
-        ([WakeCause::StepFinished, WakeCause::ListingPageWritten].into(), nothing, 5, false, RoundDecision::MakePlan),
-        (finished.clone(), changed, 5, false, RoundDecision::MakePlan),
-        (finished.clone(), planned_meanwhile, 0, false, RoundDecision::MakePlan),
-        (finished.clone(), nothing, 5, false, RoundDecision::GoOnWithLastPlan),
-        (finished.clone(), nothing, 5, true, RoundDecision::MakePlan),
-        (finished.clone(), nothing, 0, false, RoundDecision::Sleep),
-        (finished, nothing, 0, true, RoundDecision::MakePlan),
+        (BTreeSet::new(), &nothing, 0, false, RoundDecision::MakePlan),
+        ([WakeCause::PinnedFileLanded].into(), &nothing, 5, false, RoundDecision::MakePlan),
+        ([WakeCause::StepFinished, WakeCause::ListingPageWritten].into(), &nothing, 5, false, RoundDecision::MakePlan),
+        (finished.clone(), &changed, 5, false, RoundDecision::MakePlan),
+        (finished.clone(), &planned_meanwhile, 0, false, RoundDecision::MakePlan),
+        (finished.clone(), &nothing, 5, false, RoundDecision::GoOnWithLastPlan),
+        (finished.clone(), &nothing, 5, true, RoundDecision::MakePlan),
+        (finished.clone(), &nothing, 0, false, RoundDecision::Sleep),
+        (finished, &nothing, 0, true, RoundDecision::MakePlan),
     ];
     for (causes, settled, steps_left, is_next_batch_due, decision) in cases {
         assert_eq!(decide_round(&causes, settled, steps_left, is_next_batch_due), decision, "{causes:?} {settled:?} {steps_left} {is_next_batch_due}");
@@ -299,10 +299,12 @@ fn the_pinned_files_download_in_batches_of_the_queue_and_not_with_a_plan_each() 
 #[test]
 fn a_step_left_that_is_held_holds_no_batch_of_the_queue() {
     let task_fixture = TaskFixture::new();
-    task_fixture.fixture.make_own_file("mine.txt", b"mine");
+    let mine = task_fixture.fixture.make_own_file("mine.txt", b"mine").local_item_id;
     task_fixture.fixture.sending_holds.set_folder_read_only(true);
     let (plans, batches) = download_pinned_files(&task_fixture);
     assert!((batches..=batches + 3).contains(&plans), "{plans} plans for {batches} batches of the queue");
+    assert_eq!(task_fixture.task.parts.published_plan.find_answer(mine), Some(ItemAnswer::Planned(StepClass::Content)), "its upload was planned");
+    assert!(task_fixture.fixture.find_item(mine).expect("shown").unsent_since.is_some(), "and kept from starting: the file is not sent");
 }
 
 /// Pins a directory of 600 files in the cloud and runs the loop until each of them landed:

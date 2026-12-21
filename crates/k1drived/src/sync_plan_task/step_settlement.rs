@@ -75,7 +75,7 @@
 // test: an_upload_ends_by_what_came_of_its_step_case_by_case
 // test: a_step_of_an_item_removed_meanwhile_keeps_nothing
 // test: a_landing_alone_is_a_download_written_with_nothing_else_kept_or_asked
-// test: a_download_not_written_is_one_its_file_is_read_again_for
+// test: a_download_not_written_that_counted_no_try_is_one_its_file_is_read_again_for
 //!
 //! **How an upload ended** (`decide_upload_outcome`), what `Transfers.UploadEnded` says of
 //! a step that sent content, follows from the same outcome and its settlement: what only the
@@ -439,13 +439,14 @@ pub(crate) fn is_landing_alone(step: &SyncStep, outcome: &StepOutcome, settlemen
         && settlement.hold.is_none()
 }
 
-/// Whether `step`, ended as `outcome`, is a download whose file stays to download: a
-/// `DownloadContent` that was not written, whatever kept it from landing (a try counted, the
-/// cloud's throttle, its rows changed while it ran, open for writing). The plan's next read of
-/// the queue begins at its file (`PinnedCursor::come_back_to`): the reads went on past it while
-/// it ran. Pure.
-pub(crate) fn is_download_left(step: &SyncStep, outcome: &StepOutcome) -> bool {
-    matches!(step, SyncStep::Folder(FolderStep::DownloadContent { .. })) && !matches!(outcome, StepOutcome::Written { .. })
+/// Whether `step`, ended as `outcome` and settled as `settlement`, is a download whose file
+/// is to be read again by the next plan: a `DownloadContent` that was not written and counted
+/// no try (the cloud's throttle, its rows changed while it ran, open for writing). The plan's
+/// next read of the queue begins at its file (`PinnedCursor::come_back_to`): the reads went on
+/// past it while it ran. One that counted a try comes back when its try comes due
+/// (`LocalStepTries::list_downloads_due`): read before, it would only be passed over. Pure.
+pub(crate) fn is_download_left(step: &SyncStep, outcome: &StepOutcome, settlement: &StepSettlement) -> bool {
+    matches!(step, SyncStep::Folder(FolderStep::DownloadContent { .. })) && !matches!(outcome, StepOutcome::Written { .. }) && settlement.local_step_tries == LocalStepTriesChange::Nothing
 }
 
 /// How many tries of `step` failed so far: what its next wait is computed from. For a step
