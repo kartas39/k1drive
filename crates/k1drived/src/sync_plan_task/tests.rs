@@ -289,8 +289,26 @@ fn a_round_makes_a_plan_goes_on_or_sleeps_by_its_causes_its_steps_and_the_read_o
 /// at once: a plan per batch of the queue, not one per file, and every file lands.
 #[test]
 fn the_pinned_files_download_in_batches_of_the_queue_and_not_with_a_plan_each() {
-    const FILES: usize = 600;
+    let (plans, batches) = download_pinned_files(&TaskFixture::new());
+    assert!((batches..=batches + 3).contains(&plans), "{plans} plans for {batches} batches of the queue");
+}
+
+/// While the folder is read-only, the upload of a new file here is a step left that the hold
+/// keeps from starting: the next batch of the queue does not wait for it, and the pinned files
+/// download a plan per batch all the same.
+#[test]
+fn a_step_left_that_is_held_holds_no_batch_of_the_queue() {
     let task_fixture = TaskFixture::new();
+    task_fixture.fixture.make_own_file("mine.txt", b"mine");
+    task_fixture.fixture.sending_holds.set_folder_read_only(true);
+    let (plans, batches) = download_pinned_files(&task_fixture);
+    assert!((batches..=batches + 3).contains(&plans), "{plans} plans for {batches} batches of the queue");
+}
+
+/// Pins a directory of 600 files in the cloud and runs the loop until each of them landed:
+/// how many plans it made, and how many batches of the queue the files are.
+fn download_pinned_files(task_fixture: &TaskFixture) -> (u64, u64) {
+    const FILES: usize = 600;
     let (fixture, task) = (&task_fixture.fixture, &task_fixture.task);
     let directory = fixture.show_cloud_directory("kept");
     fixture.show_cloud_files("kept", FILES);
@@ -305,9 +323,7 @@ fn the_pinned_files_download_in_batches_of_the_queue_and_not_with_a_plan_each() 
         stop.cancel();
         running.await.expect("the loop returns at the stop");
     });
-    let plans = task.plan_count.load(Ordering::SeqCst);
-    let batches = FILES as u64 / 100;
-    assert!((batches..=batches + 3).contains(&plans), "{plans} plans for {batches} batches of the queue");
+    (task.plan_count.load(Ordering::SeqCst), FILES as u64 / 100)
 }
 
 /// A new file here whose name a pinned file being downloaded holds in OneDrive (`a.txt`,

@@ -52,3 +52,16 @@ fn a_download_whose_try_came_due_is_read_next() {
     assert_eq!(cursor.from(), Some(LocalItemId::new(1500)));
     assert!(cursor.note_read(&read(1000, false, 501, 2000), 1000), "gone round anew from there");
 }
+
+/// A refresh after the reads went round the queue: the next read begins at its first file, and
+/// the reads go round it anew.
+#[test]
+fn a_refresh_reads_the_queue_anew_from_its_first_file() {
+    let mut cursor = PinnedCursor::default();
+    assert!(cursor.note_read(&read(1000, false, 1001, 2000), 1000));
+    assert!(!cursor.note_read(&read(1000, false, 1, 2000), 1000), "round the queue once");
+    cursor.note_read(&read(1000, false, 1001, 2000), 1000);
+    cursor.begin_anew();
+    assert_eq!(cursor.from(), None, "the queue's first file");
+    assert!(cursor.note_read(&read(1000, false, 1001, 2000), 1000), "gone round anew");
+}

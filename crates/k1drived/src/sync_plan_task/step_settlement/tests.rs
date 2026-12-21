@@ -349,3 +349,22 @@ fn a_landing_alone_is_a_download_written_with_nothing_else_kept_or_asked() {
     let shown = SyncStep::Folder(FolderStep::TakeCloudContent { item: not_unsent(2) });
     assert!(!is_landing_alone(&shown, &written, &decide_step_settlement(&shown, &written, 0, NOW)), "another step towards the folder");
 }
+
+/// A download that ended in any way but written leaves its file to download: a try counted,
+/// a throttle, its rows changed, open for writing. A download written, and another step not
+/// written, do not.
+#[test]
+fn a_download_not_written_is_one_its_file_is_read_again_for() {
+    let download = SyncStep::Folder(FolderStep::DownloadContent { item: not_unsent(2) });
+    for outcome in [
+        StepOutcome::Failed(StepFailure::Disk { errno: 28, path: "/folder/report".into() }),
+        StepOutcome::Refused(StepRefusal::Throttled { retry_after: None }),
+        StepOutcome::RowsChanged(RowsChangedFollowUp::Nothing),
+        StepOutcome::NotRun(StepObstacle::OpenForWriting),
+    ] {
+        assert!(is_download_left(&download, &outcome), "{outcome:?}");
+    }
+    assert!(!is_download_left(&download, &StepOutcome::Written { events: Vec::new() }), "landed");
+    let shown = SyncStep::Folder(FolderStep::TakeCloudContent { item: not_unsent(2) });
+    assert!(!is_download_left(&shown, &StepOutcome::Refused(StepRefusal::Throttled { retry_after: None })), "not a download");
+}

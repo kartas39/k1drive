@@ -8,9 +8,11 @@
 //! at most `items_read_at_once` files round the queue from a cursor
 //! (`k1drive_tree::CallerFacts::pinned_files_from`), and the cursor moves to the first file the
 //! plan gave a step, or past what it read (`k1drive_tree::PinnedFilesRead::next_from`): a held
-//! file, and one whose download runs, hold none of the rest. A download that failed is tried
-//! again when its try comes due: the plan's task wakes then, and the next read begins at that
-//! file ([`PinnedCursor::come_back_to`]).
+//! file, and one whose download runs, hold none of the rest. A download that ended without its
+//! landing has its file read again by the next plan, and one that failed is tried again when its
+//! try comes due: the plan's task wakes then; the next read begins at the first such file
+//! ([`PinnedCursor::come_back_to`]). A refresh the person asked for reads the queue anew from its
+//! first file ([`PinnedCursor::begin_anew`]): every try is due then.
 //!
 //! **The read is full** when it read as many files as it may: the queue holds more than this
 //! plan took. Then a round that settled only landings, with no download of the last plan
@@ -28,6 +30,7 @@
 // test: the_cursor_moves_to_where_the_plan_found_work_and_the_read_is_full_until_it_went_round
 // test: a_queue_that_grew_is_gone_round_anew
 // test: a_download_whose_try_came_due_is_read_next
+// test: a_refresh_reads_the_queue_anew_from_its_first_file
 
 use k1drive_tree::{LocalItemId, PinnedFilesRead};
 
@@ -59,14 +62,22 @@ impl PinnedCursor {
         read.count >= limit && (read.has_step || self.passed_over < read.queue_count)
     }
 
-    /// The downloads of `due` came due for a try since the last plan: the next read begins at
-    /// the first of them, by local item id, and goes round the queue anew from there. Nothing
-    /// changes when there is none.
+    /// The files of `due` are to be read again: their downloads ended without landing, or came
+    /// due for a try, since the last plan. The next read begins at the first of them, by local
+    /// item id, and goes round the queue anew from there; the files between the cursor and it
+    /// come in their turn. Nothing changes when there is none.
     pub(crate) fn come_back_to(&mut self, due: impl IntoIterator<Item = LocalItemId>) {
         if let Some(first) = due.into_iter().min() {
             self.from = Some(first);
             self.passed_over = 0;
         }
+    }
+
+    /// The person asked for a refresh, which makes every try due: the next read begins at the
+    /// queue's first file and goes round the queue anew.
+    pub(crate) fn begin_anew(&mut self) {
+        self.from = None;
+        self.passed_over = 0;
     }
 }
 

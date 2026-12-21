@@ -69,7 +69,8 @@
 //! cleaning's next try changed; a pinned file that landed for a program. And the time: the
 //! soonest of the plan's waits until a time (the step memory's next tries among them: the
 //! plan is told), the end of a throttle or a timed pause, the quota's next read
-//! (`CloudSpace::find_next_read_try`), the cleaning's next try, and, while a download
+//! (`CloudSpace::find_next_read_try`), the cleaning's next try, the soonest next try of a
+//! download the task keeps (`LocalStepTries::find_next_download_try`), and, while a download
 //! waits for space on the disk, a minute after the plan (`disk_space::SPACE_CHECKED_EVERY`):
 //! nothing else says that space was freed. And at once, after a plan whose full read of the
 //! queue of the pinned files found none it could download: the next read goes on round the
@@ -104,6 +105,7 @@
 // test: the_status_is_published_after_a_plan_and_after_a_settled_round_and_the_marks_once_the_step_is_ended
 // test: a_round_makes_a_plan_goes_on_or_sleeps_by_its_causes_its_steps_and_the_read_of_the_queue
 // test: the_pinned_files_download_in_batches_of_the_queue_and_not_with_a_plan_each
+// test: a_step_left_that_is_held_holds_no_batch_of_the_queue
 // test: a_landing_another_item_waits_for_makes_a_plan
 // test: what_a_settlement_wrote_is_announced_and_the_conflicts_counted_again_unless_the_loop_is_stopping
 // test: a_download_that_would_not_leave_the_free_space_kept_is_held_and_said
@@ -426,13 +428,15 @@ impl SyncPlanTask {
         let mut steps_left_to_start: Vec<SyncStep> = Vec::new();
         let mut next_wake = None;
         let (mut pinned_cursor, mut is_pinned_read_full, mut downloads_waiting_for_slot) = (PinnedCursor::default(), false, 0);
-        // When the last plan was made: the downloads whose try came due since are read next.
+        // When the last plan was made: the downloads whose try came due since are read next, as are those that ended without landing.
         let mut last_plan_at = 0;
+        let mut downloads_left = BTreeSet::new();
         // The first round is one of a time reached: a plan is made.
         let mut causes = BTreeSet::new();
         loop {
             let ended = self.take_ended_steps();
             let has_settled_steps = !ended.is_empty();
+            downloads_left.extend(ended.iter().filter(|ended| step_settlement::is_download_left(&ended.step, &ended.outcome)).map(|ended| ended.step.local_item_id()));
             let settled = self.settle_steps(ended).await;
             // The one writer of the queue's status: after every round that settled a step but landings alone, after every plan, and at the tick.
             if has_settled_steps && !settled.is_landings_alone {
@@ -448,7 +452,13 @@ impl SyncPlanTask {
                         old_openings_forgotten_at = now;
                     }
                     self.apply_wake_causes(&causes, &stop).await;
-                    pinned_cursor.come_back_to(crate::panic::lock(&self.local_step_tries).list_downloads_due(last_plan_at, now));
+                    if causes.contains(&WakeCause::RefreshAsked) {
+                        pinned_cursor.begin_anew();
+                    } else {
+                        let due = crate::panic::lock(&self.local_step_tries).list_downloads_due(last_plan_at, now);
+                        pinned_cursor.come_back_to(due.into_iter().chain(downloads_left.iter().copied()));
+                    }
+                    downloads_left.clear();
                     last_plan_at = now;
                     match self.make_plan(self.gather_daemon_facts(pinned_cursor.from())).await {
                         Ok(round) => {
@@ -465,8 +475,9 @@ impl SyncPlanTask {
                             let next_cleaning_try = *crate::panic::lock(&self.next_cleaning_try);
                             next_wake = decide_next_wake(&round.plan, parts.sending_holds.find_end(now), next_quota_read, next_cleaning_try, now);
                             (steps_left_to_start, downloads_waiting_for_slot) = self.start_steps(round.plan.steps, now);
-                            // A download that failed is tried again when its try comes due, wherever its file is in the queue.
-                            if let Some(next_try) = crate::panic::lock(&self.local_step_tries).find_next_download_try(now) {
+                            // A download that failed is tried again when its try comes due, wherever its file is in the queue:
+                            // one that came due while the plan was made wakes the task at once.
+                            if let Some(next_try) = crate::panic::lock(&self.local_step_tries).find_next_download_try(last_plan_at) {
                                 next_wake = Some(next_wake.map_or(next_try, |at: i64| at.min(next_try)));
                             }
                             // Nothing says that space was freed on the disk: while a download waits for it, the plan is made again by itself.

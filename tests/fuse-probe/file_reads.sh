@@ -195,11 +195,16 @@ slow_download_does_not_stall_another_file() {
     check "the slow file is read whole in the end" "$(cmp -s "$SRC/got" "$SRC/seed-X" && echo equal)" equal
 }
 
+# shows <directory> <count>: the folder shows that many entries in the directory.
+shows() { [ "$(user "ls '$1'" 2> /dev/null | wc -l)" = "$2" ]; }
+
 many_files_read_at_once_all_get_their_content() {
     begin_folder
     seed_folder M R many
     for n in $(seq -w 1 200); do seed_file M$n M f$n.txt "the content of file $n, which no other file has"; done
     register_folder read-only
+    # The first cycle is over when the listing ended; the plan made after it shows the files.
+    wait_for 20 shows many 200
     mkdir "$SRC/got"
     chown 1000:1000 "$SRC/got"
     user "ls many | xargs -P 64 -I{} sh -c 'cat many/{} > $SRC/got/{} 2> /dev/null || echo {} >> $SRC/refused'"
