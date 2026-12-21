@@ -43,7 +43,7 @@
 // test: a_restored_revision_reaches_the_folder_through_the_next_sync
 // test: a_google_drive_restore_is_sent_a_part_at_a_time_and_asks_for_a_sync
 // test: a_pause_between_two_parts_ends_a_google_drive_restore_with_the_file_as_it_was
-// test: a_save_here_between_two_parts_ends_a_google_drive_restore_and_a_rename_does_not
+// test: a_save_here_in_place_or_by_a_rename_over_between_two_parts_ends_a_google_drive_restore_and_a_rename_does_not
 // test: a_second_restore_of_the_account_waits_for_the_first_to_end
 // test: a_version_google_drive_gives_out_only_marked_is_refused_with_the_persons_step
 // test: a_web_link_has_no_revisions
@@ -53,7 +53,7 @@ use std::sync::Mutex;
 
 use async_trait::async_trait;
 use k1drive_cloud::{CloudError, CloudItemState, FileRevision, ItemTag, RestoreGate, RevisionId, RevisionRestore, WritePrecondition};
-use k1drive_tree::{FileSyncState, LocalItemId};
+use k1drive_tree::{CloudItemReference, FileSyncState};
 
 use crate::mount::{AccessMode, FilesRefusal, ItemPathStatus};
 use crate::folder::root::SyncRoot;
@@ -255,11 +255,12 @@ impl FileCalls {
         self.cloud_file_of(status, &path.display().to_string())
     }
 
-    /// The file `item`, wherever the folder shows it now, as [`find_cloud_file`](Self::find_cloud_file)
-    /// finds it by its path: a rename made here or brought by a listing does not lose it. One
-    /// the folder does not show any more has changed.
-    async fn find_cloud_file_again(&self, item: LocalItemId, shown: &str) -> Result<(ItemPathStatus, FileSyncState), SyncError> {
-        let status = match self.require_mount()?.files_interface().find_item_status(item).await {
+    /// The file the folder shows for `cloud_item` now, as [`find_cloud_file`](Self::find_cloud_file)
+    /// finds it by its path: a rename made here or brought by a listing does not lose it, and a
+    /// save by a rename over it finds what replaced it, changed here. One the folder does not
+    /// show any more has changed.
+    async fn find_cloud_file_again(&self, cloud_item: &CloudItemReference, shown: &str) -> Result<(ItemPathStatus, FileSyncState), SyncError> {
+        let status = match self.require_mount()?.files_interface().find_bound_status(cloud_item.clone()).await {
             Ok(status) => status,
             Err(FilesRefusal::NotInCloud) => return Err(SyncError::ItemChanged(format!("{shown} is not in the folder any more"))),
             Err(refused) => return Err(refused.into()),
@@ -321,7 +322,9 @@ fn is_same_folder(a: &SyncRoot, b: &SyncRoot) -> bool {
 
 /// The check of the folder and of the file a restore makes before it sends, and again, as the
 /// drive's [`RestoreGate`], before each part it sends: the folder is the same registration, the
-/// item is still a file, of the same item in the cloud, and [`decide_restore`] lets it. Nothing of
+/// folder still shows a file of that item in the cloud, and [`decide_restore`] lets it. The file
+/// is found by its item in the cloud, not by its path or its row here: a rename here goes on, and
+/// a save here by a rename over the file is refused as the save it is. Nothing of
 /// the folder's parts is held between two checks, so a take-down does not wait for a restore.
 pub(crate) struct FolderCheck<'a> {
     calls: &'a FileCalls,
@@ -339,10 +342,7 @@ pub(crate) struct FolderCheck<'a> {
 impl FolderCheck<'_> {
     /// Whether the restore may go on now, or why not.
     async fn check(&self) -> Result<(), SyncError> {
-        let (checked, sync_state) = self.calls.find_cloud_file_again(self.file.item, self.shown).await?;
-        if checked.cloud_item != self.file.cloud_item {
-            return Err(SyncError::ItemChanged(format!("{} changed in {} after its versions were read", self.shown, self.calls.service_name())));
-        }
+        let (checked, sync_state) = self.calls.find_cloud_file_again(&self.file.cloud_item, self.shown).await?;
         self.calls.check_restore(Some(self.folder), &checked, sync_state, self.shown).await.map(|_| ())
     }
 

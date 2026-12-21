@@ -17,7 +17,7 @@
 // test: a_copy_that_still_takes_its_space_is_neither_freed_nor_kept
 // test: a_pin_is_set_by_the_stores_job_and_the_plan_woken
 // test: the_status_of_a_path_is_the_rows_sync_state_its_pin_and_what_runs_for_it
-// test: the_status_of_an_item_is_found_by_its_id_wherever_it_was_moved
+// test: the_status_of_a_cloud_file_is_found_by_its_binding_wherever_it_was_moved_or_saved_over
 // test: the_removals_of_a_shared_folder_are_answered_by_its_path_and_the_plan_woken
 // test: a_directory_is_downloaded_file_by_file_and_a_failure_is_said_after_the_rest
 // test: a_free_up_after_the_thread_stopped_is_refused
@@ -186,14 +186,15 @@ impl ItemFilesInterface {
         self.status_of(item, is_pinned)
     }
 
-    /// The status of the item `id`, wherever the folder shows it now, as
-    /// [`find_path_status`](Self::find_path_status) answers it of its path: a rename does not
-    /// lose it. `NotInCloud` for an item the folder does not show any more, and for one with no
-    /// binding.
-    pub(crate) async fn find_item_status(&self, id: LocalItemId) -> Result<ItemPathStatus, FilesRefusal> {
+    /// The status of the item the folder shows for the cloud's `cloud_item`, wherever it shows
+    /// it now, as [`find_path_status`](Self::find_path_status) answers it of its path. A rename
+    /// does not lose it, and a save by a rename over the file (`QSaveFile`) finds the item that
+    /// replaced it, which took the binding over with its content changed here. `NotInCloud`
+    /// when the folder shows no item of it any more.
+    pub(crate) async fn find_bound_status(&self, cloud_item: CloudItemReference) -> Result<ItemPathStatus, FilesRefusal> {
         let read = self.store.read_items(move |reader| {
-            let Some(item) = reader.find_item(id)?.filter(|item| item.local.is_some() && item.cloud_item.is_some()) else { return Ok(None) };
-            Ok(Some((reader.is_pinned(id)?, item)))
+            let Some(item) = reader.find_bound_item(&cloud_item)?.filter(|item| item.local.is_some()) else { return Ok(None) };
+            Ok(Some((reader.is_pinned(item.local_item_id)?, item)))
         });
         let (is_pinned, item) = read.await.map_err(to_refusal)?.ok_or(FilesRefusal::NotInCloud)?;
         self.status_of(item, is_pinned)

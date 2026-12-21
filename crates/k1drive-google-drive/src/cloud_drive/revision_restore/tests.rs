@@ -358,7 +358,7 @@ async fn a_part_google_took_less_of_goes_on_from_where_it_stopped() {
 async fn a_last_part_whose_answer_is_lost_and_not_told_may_have_been_restored() {
     let (server, cloud) = start(OLD, Faults { lose_answer_at: Some(6), status_fails: true, ..Faults::default() }).await;
     match restore(&server, &cloud, &Gate::open()).await {
-        Err(CloudError::Transient(why)) => assert!(why.ends_with(MAY_HAVE_BEEN_RESTORED), "{why}"),
+        Err(CloudError::Transient(why)) => assert_eq!(why, "Google Drive answered 500: backendError; the version may have been restored all the same"),
         other => panic!("{other:?}"),
     }
 }
@@ -374,18 +374,18 @@ async fn a_last_part_whose_answer_is_lost_is_made_when_the_session_says_so() {
 async fn a_session_that_goes_no_further_or_past_the_end_ends_the_restore_with_nothing_restored() {
     let (server, cloud) = start(OLD, Faults { take_at_most: Some((0, 0)), ..Faults::default() }).await;
     match restore(&server, &cloud, &Gate::open()).await {
-        Err(CloudError::Transient(why)) => assert!(why.ends_with(NOTHING_RESTORED), "{why}"),
+        Err(CloudError::Transient(why)) => assert_eq!(why, "Google Drive had 0 bytes of the version after the part 0..3 was sent; nothing was restored"),
         other => panic!("{other:?}"),
     }
     let (server, cloud) = start(OLD, Faults { past_the_end: true, ..Faults::default() }).await;
     match restore(&server, &cloud, &Gate::open()).await {
-        Err(CloudError::Transient(why)) => assert!(why.ends_with(NOTHING_RESTORED), "a place past the end: {why}"),
+        Err(CloudError::Transient(why)) => assert_eq!(why, "Google Drive had 9 bytes of the version after the part 0..3 was sent; nothing was restored", "a place past the end"),
         other => panic!("{other:?}"),
     }
     assert_eq!(ranges(&server, "PUT", "content-range").await, ["bytes 0-2/8"], "nothing is sent after it");
     let (server, cloud) = start(OLD, Faults { lose_answer_at: Some(3), status_fails: true, ..Faults::default() }).await;
     match restore(&server, &cloud, &Gate::open()).await {
-        Err(CloudError::Transient(why)) => assert!(why.ends_with(NOTHING_RESTORED), "a lost answer before the last part: {why}"),
+        Err(CloudError::Transient(why)) => assert_eq!(why, "Google Drive answered 500: backendError; nothing was restored", "a lost answer before the last part"),
         other => panic!("{other:?}"),
     }
     assert_eq!(head(&cloud).0, "R2");

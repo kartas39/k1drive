@@ -241,21 +241,25 @@ fn the_status_of_a_path_is_the_rows_sync_state_its_pin_and_what_runs_for_it() {
 /// The status of an item by its id is the one of its path, after a rename too; one the folder
 /// does not show any more is not in the cloud for it.
 #[test]
-fn the_status_of_an_item_is_found_by_its_id_wherever_it_was_moved() {
+fn the_status_of_a_cloud_file_is_found_by_its_binding_wherever_it_was_moved_or_saved_over() {
     let fixture = ItemFixture::new();
     fixture.show_cloud_directory("docs");
     let file = fixture.show_cloud_file("docs/notes.txt", b"notes");
+    let saved = fixture.show_cloud_file("saved.txt", b"saved");
+    fixture.land_copy(saved.local_item_id, b"saved");
     let gone = fixture.show_cloud_file("gone.txt", b"gone");
-    let own = fixture.make_own_file("own.txt", b"own");
     let files = make_files_interface(&fixture);
     let run = fixture.runtime();
-    let before = run.block_on(files.find_item_status(file.local_item_id)).expect("the status");
+    let binding = |item: &Item| item.cloud_item.clone().unwrap();
+    let before = run.block_on(files.find_bound_status(binding(&file))).expect("the status");
     assert_eq!(before, run.block_on(files.find_path_status(&fixture.disk_path("docs/notes.txt"))).unwrap());
     fixture.move_here(file.local_item_id, "renamed.txt");
-    assert_eq!(run.block_on(files.find_item_status(file.local_item_id)).unwrap(), before, "wherever it is shown now");
+    assert_eq!(run.block_on(files.find_bound_status(binding(&file))).unwrap(), before, "wherever it is shown now");
+    let replacing = fixture.save_by_rename_here(saved.local_item_id, b"saved here");
+    let found = run.block_on(files.find_bound_status(binding(&saved))).unwrap();
+    assert_eq!((found.item, found.sync_state), (replacing.local_item_id, replacing.file_sync_state()), "the item saved over it");
     fixture.remove_here(gone.local_item_id);
-    assert!(matches!(run.block_on(files.find_item_status(gone.local_item_id)), Err(FilesRefusal::NotInCloud)), "not shown any more");
-    assert!(matches!(run.block_on(files.find_item_status(own.local_item_id)), Err(FilesRefusal::NotInCloud)), "no binding");
+    assert!(matches!(run.block_on(files.find_bound_status(binding(&gone))), Err(FilesRefusal::NotInCloud)), "not shown any more");
 }
 
 fn running_step(item: LocalItemId, class: crate::sync_parts::running_steps::StepClass) -> crate::sync_parts::running_steps::RunningStep {

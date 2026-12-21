@@ -470,20 +470,25 @@ fn a_pause_between_two_parts_ends_a_google_drive_restore_with_the_file_as_it_was
 }
 
 /// A save here between two parts ends the restore, which would leave the save as a conflict
-/// copy; a rename here does not: the file is found by its item, wherever it is shown.
+/// copy, and says it is a save here, whether the program wrote the file or renamed a new one
+/// over it (`QSaveFile`); a rename here does not end it: the file is found by its item in the
+/// cloud, wherever it is shown.
 #[test]
-fn a_save_here_between_two_parts_ends_a_google_drive_restore_and_a_rename_does_not() {
+fn a_save_here_in_place_or_by_a_rename_over_between_two_parts_ends_a_google_drive_restore_and_a_rename_does_not() {
     let fixture = ItemFixture::new();
     let saved = fixture.show_cloud_file("saved.txt", b"cloud");
     fixture.land_copy(saved.local_item_id, b"cloud");
+    let saved_over = fixture.show_cloud_file("saved-over.txt", b"cloud");
+    fixture.land_copy(saved_over.local_item_id, b"cloud");
     let renamed = fixture.show_cloud_file("renamed.txt", b"cloud");
     let old = vec![7_u8; TWO_PARTS];
     fixture.runtime().block_on(async {
         let google = FakeGoogleDrive::start().await;
-        google_with_file(&google, "saved.txt", &old, b"new");
-        google_with_file(&google, "renamed.txt", &old, b"new");
+        for name in ["saved.txt", "saved-over.txt", "renamed.txt"] {
+            google_with_file(&google, name, &old, b"new");
+        }
         let (calls, _) = stage(&fixture, google.client(), true);
-        for (name, item) in [("saved.txt", saved.local_item_id), ("renamed.txt", renamed.local_item_id)] {
+        for (name, item) in [("saved.txt", saved.local_item_id), ("saved-over.txt", saved_over.local_item_id), ("renamed.txt", renamed.local_item_id)] {
             let path = fixture.disk_path(name);
             let (item_tag, _) = calls.part.list_revisions(&path).await.unwrap();
             let (act, reached, go_on) = handshake();
@@ -492,13 +497,14 @@ fn a_save_here_between_two_parts_ends_a_google_drive_restore_and_a_rename_does_n
                 reached.await.unwrap();
                 match name {
                     "saved.txt" => drop(fixture.change_file_here(item, b"saved here")),
+                    "saved-over.txt" => drop(fixture.save_by_rename_here(item, b"saved here")),
                     _ => drop(fixture.move_here(item, "moved.txt")),
                 }
                 go_on.send(()).unwrap();
             });
             match name {
-                "saved.txt" => {
-                    assert!(matches!(answer, Err(SyncError::RestoreRefused(RestoreRefusal::ModifiedHere))), "{answer:?}");
+                "saved.txt" | "saved-over.txt" => {
+                    assert!(matches!(answer, Err(SyncError::RestoreRefused(RestoreRefusal::ModifiedHere))), "{name}: {answer:?}");
                     assert_eq!(google_content(&google, name), b"new");
                 }
                 _ => {

@@ -76,7 +76,7 @@ impl GoogleDrive {
     /// restored all the same.
     pub(super) async fn restore_parts(&self, item: &CloudItemId, revision: &RevisionId, precondition: &WritePrecondition, gate: &dyn RestoreGate, part_size: u64) -> Result<RevisionRestore, CloudError> {
         self.restore_guarded(item, revision, precondition, gate, part_size).await.map_err(|error| match error {
-            CloudError::Transient(why) if !why.ends_with(MAY_HAVE_BEEN_RESTORED) => restore_broken(why, false),
+            CloudError::Transient(why) if !why.ends_with(MAY_HAVE_BEEN_RESTORED) && !why.ends_with(NOTHING_RESTORED) => restore_broken(why, false),
             other => other,
         })
     }
