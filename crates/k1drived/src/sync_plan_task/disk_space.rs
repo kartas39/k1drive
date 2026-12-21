@@ -28,6 +28,7 @@
 // test: an_empty_file_is_never_held
 // test: free_space_that_cannot_be_measured_holds_nothing
 // test: the_shortage_counts_the_held_downloads_and_none_is_no_shortage
+// test: every_download_is_held_when_one_is_and_none_fits
 // test: a_download_that_would_not_leave_the_free_space_kept_is_held_and_said (`sync_plan_task/tests.rs`)
 
 use std::collections::BTreeSet;
@@ -47,6 +48,8 @@ pub(crate) struct DownloadsHeldForSpace {
     pub(crate) held: Vec<SyncStep>,
     /// What is said of them; `None` when none is held.
     pub(crate) shortage: Option<DiskSpaceShortage>,
+    /// Every download of the plan that could start is held ([`is_every_download_held`]).
+    pub(crate) is_every_download_held: bool,
 }
 
 /// Takes out of `planned` the downloads of pinned files that would not leave `reserve`
@@ -60,9 +63,10 @@ pub(crate) fn hold_downloads_for_space(planned: Vec<SyncStep>, running: &[Runnin
     let running_bytes = running.iter().filter(|step| step.class == StepClass::Download).map(|step| step.total).sum();
     let is_held = decide_downloads_held_for_space(&sizes, running_bytes, free_space, reserve);
     let shortage = describe_shortage(&sizes, &is_held, free_space, reserve);
+    let is_every_download_held = is_every_download_held(&is_held);
     let mut is_held = is_held.into_iter();
     let (steps, held) = planned.into_iter().partition(|step| !(size_of(step).is_some() && is_held.next().unwrap_or(false)));
-    DownloadsHeldForSpace { steps, held, shortage }
+    DownloadsHeldForSpace { steps, held, shortage, is_every_download_held }
 }
 
 /// How long after a plan that left a download for lack of space the next plan is made,
@@ -93,6 +97,14 @@ pub(crate) fn decide_downloads_held_for_space(sizes: &[u64], running_bytes: u64,
             }
         })
         .collect()
+}
+
+/// Whether every one of the downloads that could start, as `held` has them
+/// ([`decide_downloads_held_for_space`]), is held: at least one, and none that fits. Then no
+/// file the plan read of the queue of pinned files downloads, whatever steps it gave them, and
+/// the next read goes on past them (`pinned_cursor::decide_read_as_started`). Pure.
+pub(crate) fn is_every_download_held(held: &[bool]) -> bool {
+    !held.is_empty() && held.iter().all(|is_held| *is_held)
 }
 
 /// What is said of the downloads of `sizes` of which `held` are held

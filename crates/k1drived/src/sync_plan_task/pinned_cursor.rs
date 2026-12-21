@@ -8,7 +8,10 @@
 //! at most `items_read_at_once` files round the queue from a cursor
 //! (`k1drive_tree::CallerFacts::pinned_files_from`), and the cursor moves to the first file the
 //! plan gave a step, or past what it read (`k1drive_tree::PinnedFilesRead::next_from`): a held
-//! file, and one whose download runs, hold none of the rest. A download that ended without its
+//! file, and one whose download runs, hold none of the rest; nor does a download that waits for
+//! space on the disk, when none of the plan's downloads fits: the read is taken as one that gave
+//! no step (`decide_read_as_started`), and the reads go on to files that may fit. A download
+//! that ended without its
 //! landing has its file read again by the next plan, and one that failed is tried again when its
 //! try comes due: the plan's task wakes then; the next read begins at the first such file
 //! ([`PinnedCursor::come_back_to`]). A refresh the person asked for reads the queue anew from its
@@ -34,6 +37,7 @@
 // test: an_event_begins_a_new_pass_from_where_the_cursor_is
 // test: a_download_whose_try_came_due_is_read_next
 // test: a_refresh_reads_the_queue_anew_from_its_first_file
+// test: a_read_whose_every_download_waits_for_space_is_one_that_gave_no_step
 
 use k1drive_tree::{LocalItemId, PinnedFilesRead};
 
@@ -80,6 +84,19 @@ impl PinnedCursor {
     pub(crate) fn begin_anew(&mut self) {
         self.from = None;
         self.passed_over = 0;
+    }
+}
+
+/// What the cursor takes `read` for, once its plan's steps were started: as it was read; or,
+/// when every download the plan gave that could start waits for space on the disk
+/// (`disk_space::is_every_download_held`), as a read that gave none of its files a step, which
+/// goes on after the last of them. The downloads stay among the steps left, and start when space
+/// is freed; the files they are of are read again when the reads come round to them. Pure.
+pub(crate) fn decide_read_as_started(read: &PinnedFilesRead, is_every_download_held_for_space: bool) -> PinnedFilesRead {
+    if is_every_download_held_for_space {
+        PinnedFilesRead { has_step: false, next_from: read.after_last, ..*read }
+    } else {
+        *read
     }
 }
 

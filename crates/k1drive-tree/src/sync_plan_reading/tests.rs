@@ -90,7 +90,8 @@ fn the_pinned_files_to_download_are_read_from_where_the_plan_before_left_them() 
     let two_at_once = CallerFacts { items_read_at_once: 2, ..facts() };
 
     let first = plan(&mut store, &two_at_once);
-    assert_eq!(first.pinned_files_read, PinnedFilesRead { count: 2, has_step: true, next_from: Some(files[0]), queue_count: 3 }, "{:?}", first.plan);
+    let after = |item: LocalItemId| Some(LocalItemId::new(item.as_i64() + 1));
+    assert_eq!(first.pinned_files_read, PinnedFilesRead { count: 2, has_step: true, next_from: Some(files[0]), after_last: after(files[1]), queue_count: 3 }, "{:?}", first.plan);
     assert!(is_download(&first, files[0]) && is_download(&first, files[1]) && step_of(&first, files[2]).is_none(), "{:?}", first.plan);
 
     let first_running = plan(&mut store, &CallerFacts { items_with_running_step: [files[0]].into(), pinned_files_from: Some(files[0]), ..two_at_once.clone() });
@@ -100,10 +101,11 @@ fn the_pinned_files_to_download_are_read_from_where_the_plan_before_left_them() 
     let round_the_end = plan(&mut store, &CallerFacts { pinned_files_from: Some(files[2]), ..two_at_once.clone() });
     assert!(is_download(&round_the_end, files[2]) && is_download(&round_the_end, files[0]) && step_of(&round_the_end, files[1]).is_none(), "{:?}", round_the_end.plan);
     assert_eq!(round_the_end.pinned_files_read.next_from, Some(files[2]));
+    assert_eq!(round_the_end.pinned_files_read.after_last, after(files[0]), "after the last read, round the end");
 
     store.item_store().set_content_presence(files[0], crate::ContentPresence::OnDisk).unwrap();
     let landed = plan(&mut store, &CallerFacts { pinned_files_from: Some(files[0]), ..two_at_once });
-    assert_eq!(landed.pinned_files_read, PinnedFilesRead { count: 2, has_step: true, next_from: Some(files[1]), queue_count: 2 }, "a landed file leaves the queue");
+    assert_eq!(landed.pinned_files_read, PinnedFilesRead { count: 2, has_step: true, next_from: Some(files[1]), after_last: after(files[2]), queue_count: 2 }, "a landed file leaves the queue");
 }
 
 #[test]

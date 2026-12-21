@@ -1,7 +1,7 @@
 use super::*;
 
 fn read(count: usize, has_step: bool, next_from: i64, queue_count: u64) -> PinnedFilesRead {
-    PinnedFilesRead { count, has_step, next_from: Some(LocalItemId::new(next_from)), queue_count }
+    PinnedFilesRead { count, has_step, next_from: Some(LocalItemId::new(next_from)), after_last: None, queue_count }
 }
 
 /// A queue of 3,000 files read 1,000 at a time: a read that gave steps is full while the queue
@@ -67,4 +67,14 @@ fn a_refresh_reads_the_queue_anew_from_its_first_file() {
     cursor.begin_anew();
     assert_eq!(cursor.from(), None, "the queue's first file");
     assert!(cursor.note_read(&read(1000, false, 1001, 2000), 1000), "gone round anew");
+}
+
+/// A read of 1,000 files whose plan gave steps from file 1, and every download of it waits for
+/// space: taken as a read with no step, which goes on after its last file, 1001. With one
+/// download that fits, it is taken as read.
+#[test]
+fn a_read_whose_every_download_waits_for_space_is_one_that_gave_no_step() {
+    let read = PinnedFilesRead { count: 1000, has_step: true, next_from: Some(LocalItemId::new(1)), after_last: Some(LocalItemId::new(1001)), queue_count: 3000 };
+    assert_eq!(decide_read_as_started(&read, true), PinnedFilesRead { has_step: false, next_from: Some(LocalItemId::new(1001)), ..read });
+    assert_eq!(decide_read_as_started(&read, false), read);
 }

@@ -307,6 +307,34 @@ fn a_step_left_that_is_held_holds_no_batch_of_the_queue() {
     assert!(task_fixture.fixture.find_item(mine).expect("shown").unsent_since.is_some(), "and kept from starting: the file is not sent");
 }
 
+/// A hundred pinned files of 9 or 10 bytes first in the queue, a read of it, and one of a byte
+/// after them, with 5 bytes free beyond the reserve: no download of the first read fits, and the
+/// reads go on past it to the small file, which lands; the others wait for space.
+#[test]
+fn a_read_of_the_queue_whose_every_download_waits_for_space_holds_not_the_files_after_it() {
+    let task_fixture = TaskFixture::new();
+    let (fixture, task) = (&task_fixture.fixture, &task_fixture.task);
+    let directory = fixture.show_cloud_directory("big");
+    fixture.show_cloud_files("big", 100);
+    let small = fixture.show_cloud_file("small.txt", b"s");
+    for cloud_item in [directory.cloud_item.clone(), small.cloud_item.clone()] {
+        let cloud_item = cloud_item.expect("bound");
+        fixture.write_rows(move |store| store.set_pin(&cloud_item, true));
+    }
+    assert_eq!(task_fixture.state.get().transfers.pinned_queue.count, 101);
+    *task_fixture.free_space.lock().unwrap() = Some(disk_space::count_reserve_bytes(10) + 5);
+    fixture.sending_holds.set_listing_ended();
+    let stop = CancellationToken::new();
+    fixture.runtime().block_on(async {
+        let running = tokio::spawn(Arc::clone(task).run(stop.clone()));
+        task_fixture.wait_for_state("the small file landed", |snapshot| snapshot.transfers.pinned_queue.count == 100).await;
+        assert!(task_fixture.state.get().transfers.disk_space_shortage.is_some(), "the others wait for space");
+        stop.cancel();
+        running.await.expect("the loop returns at the stop");
+    });
+    assert_eq!(fixture.find_item(small.local_item_id).expect("shown").content_presence, k1drive_tree::ContentPresence::OnDisk);
+}
+
 /// Pins a directory of 600 files in the cloud and runs the loop until each of them landed:
 /// how many plans it made, and how many batches of the queue the files are.
 fn download_pinned_files(task_fixture: &TaskFixture) -> (u64, u64) {
@@ -519,28 +547,28 @@ fn a_download_that_would_not_leave_the_free_space_kept_is_held_and_said() {
     let ids = |steps: &[SyncStep]| steps.iter().map(SyncStep::local_item_id).collect::<Vec<_>>();
     let id = LocalItemId::new;
 
-    let (to_start, held) = task.hold_downloads_for_space(planned(), &[]);
-    assert_eq!((ids(&to_start), ids(&held)), (vec![id(5), id(6), id(7)], vec![]), "plenty is free");
+    let choice = task.hold_downloads_for_space(planned(), &[]);
+    assert_eq!((ids(&choice.steps), ids(&choice.held), choice.is_every_download_held), (vec![id(5), id(6), id(7)], vec![], false), "plenty is free");
     assert_eq!(task_fixture.state.get().transfers.disk_space_shortage, None);
 
     *task_fixture.free_space.lock().unwrap() = Some(12 * GB);
-    let (to_start, held) = task.hold_downloads_for_space(planned(), &[]);
-    assert_eq!((ids(&to_start), ids(&held)), (vec![id(5), id(7)], vec![id(6)]));
+    let choice = task.hold_downloads_for_space(planned(), &[]);
+    assert_eq!((ids(&choice.steps), ids(&choice.held), choice.is_every_download_held), (vec![id(5), id(7)], vec![id(6)], false));
     let snapshot = task_fixture.state.get();
     assert_eq!(snapshot.transfers.disk_space_shortage, Some(DiskSpaceShortage { count: 1, bytes: 5 * GB, free_space: 12 * GB, reserve: 10 * GB }));
     let (trouble, _) = crate::status::snapshot::running_trouble(&snapshot).expect("a trouble of the folder");
     assert_eq!(trouble, "1 file kept on this device waits for disk space: 5.0 GiB to download, 12.0 GiB free, 10 GiB stay free");
 
     let running = [TaskFixture::running_step(LocalItemId::new(5), StepClass::Download, 0, GB)];
-    let (to_start, held) = task.hold_downloads_for_space(planned(), &running);
-    assert_eq!((ids(&to_start), ids(&held)), (vec![id(5), id(7)], vec![id(6)]), "the one that runs is not asked, and the last still fits beside it");
+    let choice = task.hold_downloads_for_space(planned(), &running);
+    assert_eq!((ids(&choice.steps), ids(&choice.held)), (vec![id(5), id(7)], vec![id(6)]), "the one that runs is not asked, and the last still fits beside it");
     let running = [TaskFixture::running_step(LocalItemId::new(9), StepClass::Download, 0, 2 * GB)];
-    let (_, held) = task.hold_downloads_for_space(planned(), &running);
-    assert_eq!(ids(&held), vec![id(5), id(6), id(7)], "a download that runs takes the two");
+    let choice = task.hold_downloads_for_space(planned(), &running);
+    assert_eq!((ids(&choice.held), choice.is_every_download_held), (vec![id(5), id(6), id(7)], true), "a download that runs takes the two");
 
     *task_fixture.free_space.lock().unwrap() = Some(40 * GB);
-    let (_, held) = task.hold_downloads_for_space(planned(), &[]);
-    assert_eq!(ids(&held), Vec::new());
+    let choice = task.hold_downloads_for_space(planned(), &[]);
+    assert_eq!(ids(&choice.held), Vec::new());
     assert_eq!(task_fixture.state.get().transfers.disk_space_shortage, None);
 }
 

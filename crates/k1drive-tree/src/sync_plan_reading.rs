@@ -110,6 +110,9 @@ pub struct PinnedFilesRead {
     pub has_step: bool,
     /// Where the next read of the queue begins ([`decide_pinned_files_next_from`]).
     pub next_from: Option<LocalItemId>,
+    /// Where it begins when none of the files read can have a step now, whatever the plan
+    /// gave: after the last of them. `None` when none was read.
+    pub after_last: Option<LocalItemId>,
     /// How many files the queue holds, as the store's totals said in this reading.
     pub queue_count: u64,
 }
@@ -126,8 +129,14 @@ pub(crate) fn decide_pinned_files_next_from(read: &[LocalItemId], plan: &SyncPla
     let at_work = read.iter().find(|item| stepped.contains(item));
     match at_work {
         Some(item) => Some(*item),
-        None => read.last().map(|last| LocalItemId::new(last.as_i64().saturating_add(1))),
+        None => find_after_last(read),
     }
+}
+
+/// The local item id after the last of `read`: where a read of the queue goes on past them.
+/// Pure.
+fn find_after_last(read: &[LocalItemId]) -> Option<LocalItemId> {
+    read.last().map(|last| LocalItemId::new(last.as_i64().saturating_add(1)))
 }
 
 /// One reading's plan, with what it was made from and what the caller needs beside it.
@@ -346,6 +355,7 @@ pub fn plan_next_steps(items: &ItemReader<'_>, facts: &CallerFacts, describe_ite
                     count: pinned_ids.len(),
                     has_step: pinned_ids.iter().any(|item| stepped.contains(item)),
                     next_from: decide_pinned_files_next_from(&pinned_ids, &plan),
+                    after_last: find_after_last(&pinned_ids),
                     queue_count,
                 };
                 return Ok(SyncPlanReading { input, plan, memories, pinned_files_read });

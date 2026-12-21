@@ -40,3 +40,13 @@ fn the_shortage_counts_the_held_downloads_and_none_is_no_shortage() {
     assert_eq!(describe_shortage(&sizes, &[false, false, false], Some(40 * GB), 10 * GB), None);
     assert_eq!(count_reserve_bytes(10), 10 * GB);
 }
+
+/// One download held and none that fits: every download is held. One that fits, or none at
+/// all, and it is not.
+#[test]
+fn every_download_is_held_when_one_is_and_none_fits() {
+    assert!(is_every_download_held(&[true]));
+    assert!(is_every_download_held(&[true, true]));
+    assert!(!is_every_download_held(&[true, false]), "one fits");
+    assert!(!is_every_download_held(&[]), "no download");
+}

@@ -106,6 +106,7 @@
 // test: a_round_makes_a_plan_goes_on_or_sleeps_by_its_causes_its_steps_and_the_read_of_the_queue
 // test: the_pinned_files_download_in_batches_of_the_queue_and_not_with_a_plan_each
 // test: a_step_left_that_is_held_holds_no_batch_of_the_queue
+// test: a_read_of_the_queue_whose_every_download_waits_for_space_holds_not_the_files_after_it
 // test: a_landing_another_item_waits_for_makes_a_plan
 // test: a_landing_of_a_file_changed_since_makes_a_plan
 // test: what_a_settlement_wrote_is_announced_and_the_conflicts_counted_again_unless_the_loop_is_stopping
@@ -328,6 +329,18 @@ pub(crate) struct SettledSteps {
     pub(crate) downloads_left: Vec<LocalItemId>,
 }
 
+/// What stays of the steps a round started (`SyncPlanTask::start_steps`).
+pub(crate) struct StartedSteps {
+    /// The steps that stay for a later round of the plan.
+    pub(crate) left: Vec<SyncStep>,
+    /// How many of them are downloads that wait for a slot alone
+    /// (`StartChoice::downloads_waiting_for_slot`).
+    pub(crate) downloads_waiting_for_slot: usize,
+    /// Every download that could start waits for space on the disk
+    /// (`disk_space::is_every_download_held`).
+    pub(crate) is_every_download_held_for_space: bool,
+}
+
 /// What a round does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RoundDecision {
@@ -472,7 +485,6 @@ impl SyncPlanTask {
                         Ok(round) => {
                             self.plan_count.fetch_add(1, Ordering::SeqCst);
                             let now = (parts.clock)();
-                            is_pinned_read_full = pinned_cursor.note_read(&round.pinned_files_read, parts.settings.items_read_at_once);
                             let plan = &round.plan;
                             tracing::debug!("a plan was made of {} items: {} step(s), {} wait(s), {} exclusion(s), {} fault(s)", round.input.items.len(), plan.steps.len(), plan.waits.len(), plan.exclusions.len(), plan.faults.len());
                             self.publish_round(&round, parts.sending_holds.find(now).as_ref()).await;
@@ -482,7 +494,10 @@ impl SyncPlanTask {
                             let next_quota_read = parts.cloud_space.find_next_read_try(now);
                             let next_cleaning_try = *crate::panic::lock(&self.next_cleaning_try);
                             next_wake = decide_next_wake(&round.plan, parts.sending_holds.find_end(now), next_quota_read, next_cleaning_try, now);
-                            (steps_left_to_start, downloads_waiting_for_slot) = self.start_steps(round.plan.steps, now);
+                            let started = self.start_steps(round.plan.steps, now);
+                            (steps_left_to_start, downloads_waiting_for_slot) = (started.left, started.downloads_waiting_for_slot);
+                            let pinned_files_read = pinned_cursor::decide_read_as_started(&round.pinned_files_read, started.is_every_download_held_for_space);
+                            is_pinned_read_full = pinned_cursor.note_read(&pinned_files_read, parts.settings.items_read_at_once);
                             // A download that failed is tried again when its try comes due, wherever its file is in the queue:
                             // one that came due while the plan was made wakes the task at once.
                             if let Some(next_try) = crate::panic::lock(&self.local_step_tries).find_next_download_try(last_plan_at) {
@@ -494,7 +509,7 @@ impl SyncPlanTask {
                                 next_wake = Some(next_wake.map_or(next_space_check, |at| at.min(next_space_check)));
                             }
                             // Every file of a full read of the queue is held: the next plan reads on from the cursor at once.
-                            if is_pinned_read_full && !round.pinned_files_read.has_step {
+                            if is_pinned_read_full && !pinned_files_read.has_step {
                                 next_wake = Some(now);
                             }
                             let has_folder_steps = steps_left_to_start.iter().any(|step| step_choice::decide_step_class(step) == StepClass::Folder) || parts.running_steps.list_steps().iter().any(|step| step.class == StepClass::Folder);
@@ -509,7 +524,10 @@ impl SyncPlanTask {
                         }
                     }
                 }
-                RoundDecision::GoOnWithLastPlan => (steps_left_to_start, downloads_waiting_for_slot) = self.start_steps(steps_left_to_start, (parts.clock)()),
+                RoundDecision::GoOnWithLastPlan => {
+                    let started = self.start_steps(steps_left_to_start, (parts.clock)());
+                    (steps_left_to_start, downloads_waiting_for_slot) = (started.left, started.downloads_waiting_for_slot);
+                }
                 RoundDecision::Sleep => {}
             }
             // While a content step runs the task also wakes at its tick, only to publish the bytes of the uploads: a wake at the tick alone makes no plan, and `decide_round` is not asked.
@@ -824,20 +842,20 @@ impl SyncPlanTask {
     /// Starts the steps of `planned` that can start at `now`
     /// (`step_choice::decide_steps_to_start`): the `ShowItem` steps as one task, every
     /// other as its own. For each step towards the cloud it starts, the sync mark of its
-    /// items is announced (`marks_announcer`: the emblem turns to "uploading"). Answers the steps that stay for a later round of this plan, and how
-    /// many of them are downloads that wait for a slot alone (`StartChoice::downloads_waiting_for_slot`). While
-    /// the cloud is full no content is sent: the steps of the last plan that send content
-    /// stay, each would be refused in its turn. And no download of a pinned file that
-    /// would not leave the free space the account keeps
+    /// items is announced (`marks_announcer`: the emblem turns to "uploading"). Answers what
+    /// stays of them ([`StartedSteps`]). While the cloud is full no content is sent: the
+    /// steps of the last plan that send content stay, each would be refused in its turn. And
+    /// no download of a pinned file that would not leave the free space the account keeps
     /// ([`hold_downloads_for_space`](Self::hold_downloads_for_space)): it stays too.
-    fn start_steps(self: &Arc<Self>, planned: Vec<SyncStep>, now: i64) -> (Vec<SyncStep>, usize) {
+    fn start_steps(self: &Arc<Self>, planned: Vec<SyncStep>, now: i64) -> StartedSteps {
         let parts = &self.parts;
         let mut held_classes = parts.sending_holds.list_held_classes(now);
         if parts.cloud_space.is_full() {
             held_classes.insert(StepClass::Content);
         }
         let running = parts.running_steps.list_steps();
-        let (planned, held_for_space) = self.hold_downloads_for_space(planned, &running);
+        let held = self.hold_downloads_for_space(planned, &running);
+        let (planned, held_for_space) = (held.steps, held.held);
         let mut choice = step_choice::decide_steps_to_start(planned, &running, &self.read_step_limits(), &held_classes);
         if !choice.show_steps.is_empty() {
             self.start_show_steps(choice.show_steps);
@@ -846,15 +864,16 @@ impl SyncPlanTask {
             self.start_step(step);
         }
         choice.left.extend(held_for_space);
-        (choice.left, choice.downloads_waiting_for_slot)
+        StartedSteps { left: choice.left, downloads_waiting_for_slot: choice.downloads_waiting_for_slot, is_every_download_held_for_space: held.is_every_download_held }
     }
 
     /// Takes out of `planned` the downloads of pinned files that would not leave the free
     /// space the account keeps (`disk_space::hold_downloads_for_space`, with the space
     /// measured now), and publishes how many wait (`TransferStatus::disk_space_shortage`:
     /// none while none does); the journal has a line when the wait begins and one when it
-    /// ends. Answers what is left of `planned`, in its order, and the downloads held.
-    fn hold_downloads_for_space(&self, planned: Vec<SyncStep>, running: &[RunningStep]) -> (Vec<SyncStep>, Vec<SyncStep>) {
+    /// ends. Answers what is left of `planned`, in its order, the downloads held, and whether
+    /// every download that could start is.
+    fn hold_downloads_for_space(&self, planned: Vec<SyncStep>, running: &[RunningStep]) -> disk_space::DownloadsHeldForSpace {
         let parts = &self.parts;
         let choice = disk_space::hold_downloads_for_space(planned, running, (parts.free_space_reader)(), (parts.free_space_reserve_reader)());
         let before = parts.state.get().transfers.disk_space_shortage;
@@ -864,7 +883,7 @@ impl SyncPlanTask {
             (Some(_), None) => tracing::info!("no pinned file of {} waits for disk space any more", parts.folder.display()),
             (None, None) | (Some(_), Some(_)) => {}
         }
-        (choice.steps, choice.held)
+        choice
     }
 
     /// Starts `step`, any but a `ShowItem`, as a task of its own: marks every row it
