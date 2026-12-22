@@ -51,7 +51,7 @@ pub enum Reason {
     NoFolder,
     /// OneDrive cannot be reached, and nothing else is wrong; `Folder.Trouble` says it.
     Unreachable,
-    /// The folder is recorded and not up yet, with nothing known to be wrong.
+    /// The folder is being brought up, its sync not started yet, with nothing known to be wrong.
     Starting,
     /// The first listing of the drive is running.
     Listing,

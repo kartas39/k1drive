@@ -23,9 +23,10 @@ fn up_with(sync: Sync) -> Is {
     Is::Up(Up { record: make_record(std::path::Path::new("/home/u/OneDrive"), None), sync, take_down_try: None })
 }
 
-/// What a recorded folder's sync comes to: the folder is ready, and a sync that could not
-/// start, waits for the account's drive or was taken down says its sentence as trouble
-/// that blocks; one that only has not started, or was interrupted by a change, says none.
+/// What a recorded folder's sync comes to: the folder is waiting while its first sync has not
+/// started, and ready otherwise. A sync that could not start, waits for the account's drive or was
+/// taken down says its sentence as trouble that blocks; one that only has not started, or was
+/// interrupted by a change, says none.
 #[test]
 fn a_stopped_sync_says_its_trouble_where_it_has_one() {
     let cases = [
@@ -38,8 +39,9 @@ fn a_stopped_sync_says_its_trouble_where_it_has_one() {
     ];
     for (why, trouble) in cases {
         let said = format!("{why:?}");
+        let state = if why == Why::NotStarted { RootState::Waiting } else { RootState::Ready };
         let published = publish(&folder_that(up_with(Sync::Stopped(why))), CloudService::OneDrive);
-        assert_eq!(published.state, RootState::Ready, "{said}");
+        assert_eq!(published.state, state, "{said}");
         assert_eq!(published.path, "/home/u/OneDrive");
         assert_eq!(published.error, None, "{said}: the registration ran into nothing");
         assert_eq!(published.cannot_start, trouble, "{said}");

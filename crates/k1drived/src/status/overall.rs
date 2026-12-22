@@ -42,8 +42,8 @@ pub fn reason(sign_in: SignInState, s: &SyncSnapshot, downloads: usize) -> Reaso
     if s.folder.root_path.is_empty() || state == "none" {
         return Reason::NoFolder;
     }
-    // Recorded and not up yet, with nothing known to be wrong: calm. It reads `error` once
-    // something is known to be wrong.
+    // Being brought up, its first sync not started yet, with nothing known to be wrong: calm. It
+    // reads `error` once something is known to be wrong.
     if state == "waiting" {
         return Reason::Starting;
     }

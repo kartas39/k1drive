@@ -71,10 +71,11 @@ pub enum RootState {
     /// No root is registered.
     #[default]
     None,
-    /// A root is registered and, as far as this daemon knows, healthy.
+    /// A root is registered and up and, as far as this daemon knows, healthy: its first sync was
+    /// started.
     Ready,
-    /// A folder is recorded and not up yet, and nothing is known to be wrong: it is being
-    /// brought up (the start of a session).
+    /// A folder is recorded and not up yet, or its first sync is being started, and nothing is
+    /// known to be wrong: it is being brought up (the start of a session, a registration).
     Waiting,
     /// A root is recorded, but something about it needs attention: it could not be
     /// brought up, or its account is held back. See `LastError`.
@@ -323,8 +324,8 @@ fn joined<const N: usize>(parts: [Option<&dyn std::fmt::Display>; N]) -> String 
 /// `RootState` as published: the registration's state, unless the sync is blocked
 /// (`error`), or an initial listing runs (`listing`).
 ///
-/// A folder that is recorded and not up yet reads `waiting` while nothing is known to be
-/// wrong.
+/// A folder that is recorded and not up yet, or whose first sync is being started, reads
+/// `waiting` while nothing is known to be wrong.
 pub fn published_state(s: &SyncSnapshot) -> &'static str {
     let blocked = s.cycle.sync_trouble.as_ref().is_some_and(SyncTrouble::blocking);
     match s.folder.root_state {
