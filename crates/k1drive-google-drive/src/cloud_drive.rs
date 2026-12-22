@@ -18,6 +18,8 @@
 // test: a_batch_google_answers_with_nothing_is_read_again_folder_by_folder
 // test: a_batch_of_folders_with_no_files_is_read_folder_by_folder_and_the_walk_goes_on
 // test: a_walk_stopped_mid_batch_begins_the_batch_again
+// test: a_page_token_google_refuses_is_dropped_and_the_batch_begins_again
+// test: a_batch_refused_without_its_token_too_is_asked_once_more_only
 // test: a_page_of_the_feed_is_its_changes_and_an_unknown_cursor_is_expired
 // test: an_item_is_read_by_its_id_and_by_its_name_and_a_trashed_one_is_not_there
 // test: a_content_is_read_with_its_hash_and_a_web_links_is_made_here
@@ -194,7 +196,7 @@ impl GoogleDrive {
             let mine = my_drive_folders(root.as_str(), &folders.into_iter().map(|folder| (folder.id, folder.parents.into_iter().next())).collect::<Vec<_>>());
             *crate::lock(&self.walk) = WalkMemory { start: start.clone(), folders: mine, next_page: None };
         }
-        let (batch, token, has_more) = {
+        let (batch, mut token, has_more) = {
             let walk = crate::lock(&self.walk);
             let batch = walk.batch_after(after.as_deref(), one_by_one_until.as_deref()).to_vec();
             let token = walk.next_page.as_ref().filter(|(at, at_page, _)| *at == after && *at_page == page).map(|(_, _, token)| token.clone());
@@ -205,9 +207,17 @@ impl GoogleDrive {
         if batch.is_empty() {
             return Ok(changes_from_start());
         }
-        // A page past the first with no token kept: the batch again, from its first page.
+        let query = files_of_query(&batch);
+        let mut answer = self.client.list_files(&query, None, PAGE_SIZE, token.as_deref()).await;
+        if token.is_some() && answer.as_ref().is_err_and(is_page_token_refusal) {
+            crate::lock(&self.walk).next_page = None;
+            token = None;
+            answer = self.client.list_files(&query, None, PAGE_SIZE, None).await;
+        }
+        let listed = answer.map_err(to_cloud_error)?;
+        // A page past the first with no token kept, or one Google took no more: this was the
+        // batch's first page again.
         let page = if token.is_none() { 0 } else { page };
-        let listed = self.client.list_files(&files_of_query(&batch), None, PAGE_SIZE, token.as_deref()).await.map_err(to_cloud_error)?;
         if token.is_none() && batch.len() > 1 && listed.files.is_empty() && listed.next_page_token.is_none() {
             // Google's answer of nothing to a query of several parents, not believed
             // (https://issuetracker.google.com/issues/149522397): the batch, folder by folder.
@@ -276,6 +286,14 @@ impl GoogleDrive {
         }
         Value::Object(metadata)
     }
+}
+
+/// Whether `error` may say that a page token of `files.list` is taken no more: the request itself
+/// refused, which was taken without the token. Google's reference: a token "is typically valid for
+/// several hours", and one "rejected for any reason" is discarded and the list begun from its first
+/// page. A wait, a missing right and a failure of Google's say nothing of the token.
+fn is_page_token_refusal(error: &ApiError) -> bool {
+    matches!(error.status(), Some(400 | 410))
 }
 
 #[async_trait]

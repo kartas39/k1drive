@@ -21,7 +21,7 @@
 //! Neither is in the cursor: after a restart the folders are listed again and the batch begins
 //! again from its first page; what it gives again is the same version, written again. Google says
 //! a `files.list` page token "is typically valid for several hours", and a stopped walk may resume
-//! the next day.
+//! the next day. A token kept in memory and refused is dropped, and its batch begins again so too.
 //!
 //! **Tested without the rest:**
 // test: a_cursor_is_read_back_as_it_was_written_and_another_is_none

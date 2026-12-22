@@ -220,6 +220,47 @@ async fn a_walk_stopped_mid_batch_begins_the_batch_again() {
     assert_eq!(requests(&server, "GET", "/drive/v3/changes/startPageToken").await.len(), 0, "the walk's own token kept");
 }
 
+/// A page token Google takes no more is dropped, and the batch read from its first page; a
+/// refusal that says nothing of the token keeps it for the next try.
+#[tokio::test]
+async fn a_page_token_google_refuses_is_dropped_and_the_batch_begins_again() {
+    for (status, reason, is_dropped) in [(400, "invalid", true), (403, "insufficientPermissions", false), (429, "rateLimitExceeded", false), (500, "backendError", false)] {
+        let server = MockServer::start().await;
+        let refusal = ResponseTemplate::new(status).set_body_json(json!({ "error": { "message": "no", "errors": [{ "reason": reason }] } }));
+        Mock::given(method("GET")).and(path("/drive/v3/files")).and(query_param("pageToken", "p2")).respond_with(refusal).with_priority(1).mount(&server).await;
+        mount_my_drive(&server).await;
+        let drive = drive(&server);
+        let second = ChangeFeedFrom::Cursor(ChangeCursor::new("walk:1:100:"));
+        // The first page, which keeps the token of the second.
+        drive.read_changes(&ChangeFeedFrom::Cursor(ChangeCursor::new("walk:0:100:"))).await.unwrap();
+        assert_eq!(crate::lock(&drive.walk).next_page, Some((None, 1, "p2".to_owned())));
+
+        let page = drive.read_changes(&second).await;
+        if is_dropped {
+            let page = page.unwrap();
+            assert_eq!((names(&page), cursor_of(&page)), (vec!["f1.txt".to_owned()], ("next", "walk:1:100:".to_owned())), "the first page of the batch again");
+        } else {
+            assert!(page.is_err(), "{status}");
+            assert_eq!(crate::lock(&drive.walk).next_page, Some((None, 1, "p2".to_owned())), "{status} says nothing of the token");
+        }
+    }
+}
+
+/// A batch refused from its first page too is asked no third time: the refusal is answered, and
+/// no token is kept.
+#[tokio::test]
+async fn a_batch_refused_without_its_token_too_is_asked_once_more_only() {
+    let server = MockServer::start().await;
+    mount_root(&server).await;
+    Mock::given(method("GET")).and(path("/drive/v3/files")).respond_with(ResponseTemplate::new(400).set_body_json(json!({ "error": { "message": "no" } }))).mount(&server).await;
+    let drive = drive(&server);
+    *crate::lock(&drive.walk) = WalkMemory { start: "100".into(), folders: vec!["ROOT".into()], next_page: Some((None, 1, "p2".into())) };
+    let refused = drive.read_changes(&ChangeFeedFrom::Cursor(ChangeCursor::new("walk:1:100:"))).await;
+    assert!(matches!(refused, Err(CloudError::Refused(_))), "{refused:?}");
+    assert_eq!(requests(&server, "GET", "/drive/v3/files").await.len(), 2);
+    assert_eq!(crate::lock(&drive.walk).next_page, None);
+}
+
 #[tokio::test]
 async fn a_page_of_the_feed_is_its_changes_and_an_unknown_cursor_is_expired() {
     let server = MockServer::start().await;
