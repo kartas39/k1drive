@@ -88,11 +88,14 @@ fn only_the_first_skipped_are_listed() {
 }
 
 #[test]
-fn the_badge_counts_kept_versions_and_blocked_changes() {
+fn the_badge_counts_kept_versions_and_the_changes_that_cannot_upload() {
     let mut record = record();
     record.conflict_count = 2;
     record.queue.blocked_count = 1;
     assert_eq!(badge(Some(&record)), 3);
+    record.queue.space_waiting_count = 4;
+    record.queue.too_big_count = 5;
+    assert_eq!(badge(Some(&record)), 12, "what waits for space and what is too big are listed on Issues too");
     assert_eq!(badge(None), 0);
 }
 

@@ -205,6 +205,16 @@ pub struct UploadQueueStatus {
     pub(crate) too_big_bytes: u64,
 }
 
+impl UploadQueueStatus {
+    /// How many of the pending changes go up by themselves: `PendingCount` takes in the
+    /// changes that wait for space and those too big for it, which are kept back. What is
+    /// left to upload (`status::totals`), and what makes the sync `transferring`
+    /// (`status::overall`).
+    pub(crate) fn count_left_to_upload(&self) -> u32 {
+        self.pending_count.saturating_sub(self.space_waiting_count.saturating_add(self.too_big_count))
+    }
+}
+
 /// Whether the account's background work stops (`account_folder/sync_settings/pause.rs`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PauseStatus {

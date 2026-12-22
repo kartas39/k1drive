@@ -99,6 +99,10 @@ fn the_tray_counts_what_moves() {
     assert_eq!(AccountStatus::of(&record, NOW).text, "1 change will upload shortly");
     record.queue.pending_count = 4;
     assert_eq!(AccountStatus::of(&record, NOW).text, "4 changes will upload shortly");
+    // What waits for space, or is too big for it, does not go up shortly.
+    record.queue.space_waiting_count = 2;
+    record.queue.too_big_count = 1;
+    assert_eq!(AccountStatus::of(&record, NOW).text, "1 change will upload shortly");
 }
 
 fn record_with_pending(count: u32) -> AccountRecord {

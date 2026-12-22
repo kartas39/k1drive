@@ -108,7 +108,7 @@ fn decide_sync_reason(s: &SyncSnapshot, downloads: usize) -> Reason {
     if published_state(s) == "listing" {
         return Reason::Listing;
     }
-    if downloads > 0 || !s.upload_queue.uploads.is_empty() || s.upload_queue.pending_count > 0 {
+    if downloads > 0 || !s.upload_queue.uploads.is_empty() || s.upload_queue.count_left_to_upload() > 0 {
         return Reason::Transferring;
     }
     Reason::UpToDate

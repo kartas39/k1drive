@@ -216,9 +216,10 @@ pub fn counts(record: &AccountRecord) -> [u64; 5] {
 }
 
 /// The number on Issues in the sidebar: both versions kept, and the changes that need the user:
-/// those that can't upload, and the removals that wait for an answer.
+/// those that can't upload, those that wait for space or are too big for it, and the removals
+/// that wait for an answer.
 pub fn badge(record: Option<&AccountRecord>) -> i32 {
-    record.map_or(0, |record| (record.conflict_count + record.queue.blocked_count) as i32)
+    record.map_or(0, |record| (record.conflict_count + record.queue.blocked_count + record.queue.space_waiting_count + record.queue.too_big_count) as i32)
 }
 
 #[cfg(test)]

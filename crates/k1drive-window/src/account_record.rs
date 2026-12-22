@@ -226,6 +226,12 @@ impl UploadQueueProperties {
         self.removals_to_confirm.iter().fold(0, |sum, removals| sum.saturating_add(removals.count))
     }
 
+    /// The pending changes that go up by themselves: those that wait for space and those too
+    /// big for it are pending too, and are kept back.
+    pub fn left_to_upload_count(&self) -> u32 {
+        self.pending_count.saturating_sub(self.space_waiting_count.saturating_add(self.too_big_count))
+    }
+
     /// The changes that can't upload until the user does something else than answer.
     pub fn cant_upload_count(&self) -> u32 {
         self.blocked_count.saturating_sub(self.removal_count())

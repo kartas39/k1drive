@@ -162,7 +162,7 @@ impl SyncWords {
             Some(Reason::Transferring) => {
                 // What moves, or else the changes that wait to upload.
                 let moving = (record.transfers.downloads.len() + record.transfers.uploads.len()) as u64;
-                let pending = u64::from(record.queue.pending_count);
+                let pending = u64::from(record.queue.left_to_upload_count());
                 if moving == 0 && pending > 0 {
                     Self {
                         head: "Changes will upload shortly".to_owned(),

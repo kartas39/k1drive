@@ -175,7 +175,8 @@
                                         the folder
            syncing  listing             the first listing of the drive runs
            syncing  transferring        files are downloading or uploading, or
-                                        changes wait to upload
+                                        changes wait to upload, for anything
+                                        but space
            ok       up-to-date          none of the above
          A client that cannot reach the daemon at all shows "offline" by
          itself. -->

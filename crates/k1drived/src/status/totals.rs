@@ -65,12 +65,10 @@ impl Counter {
     pub fn count(&mut self, s: &SyncSnapshot, transfers: &BTreeMap<u64, Transfer>) -> QueueTotals {
         let pool = s.transfers.throughput;
         let down = count_downloads_left(&s.transfers.pinned_queue, transfers);
-        // `PendingCount` takes in the changes that wait for space and those too big for it:
-        // kept back, not left.
         let sent: u64 = s.upload_queue.uploads.iter().map(|upload| upload.done).sum();
-        let kept = s.upload_queue.space_waiting_count.saturating_add(s.upload_queue.too_big_count);
+        // `PendingBytes` takes in what is kept back, as `PendingCount` does.
         let kept_bytes = s.upload_queue.space_waiting_bytes.saturating_add(s.upload_queue.too_big_bytes);
-        let up = (s.upload_queue.pending_count.saturating_sub(kept), s.upload_queue.pending_bytes.saturating_sub(kept_bytes).saturating_sub(sent));
+        let up = (s.upload_queue.count_left_to_upload(), s.upload_queue.pending_bytes.saturating_sub(kept_bytes).saturating_sub(sent));
         let throttled = pool.retry_after > 0;
         QueueTotals {
             down: self.direction(0, down, pool.down_moved, pool.down_average, throttled),

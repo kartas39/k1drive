@@ -133,6 +133,20 @@ fn anything_moving_or_waiting_to_upload_is_transferring() {
     assert_eq!(Reason::Transferring.state(), State::Syncing);
 }
 
+/// What waits for space, or is too big for it, does not go up by itself: with nothing else
+/// pending the sync does nothing, and with one more change it transfers.
+#[test]
+fn changes_that_wait_for_space_are_not_transferring() {
+    let mut s = healthy();
+    s.upload_queue.quota_full = true;
+    s.upload_queue.pending_count = 4;
+    s.upload_queue.space_waiting_count = 3;
+    s.upload_queue.too_big_count = 1;
+    assert_eq!((of(&s).reason, sync_of(&s)), (Reason::QuotaFull, Some(Reason::UpToDate)));
+    s.upload_queue.pending_count = 5;
+    assert_eq!(sync_of(&s), Some(Reason::Transferring));
+}
+
 #[test]
 fn conflicts_are_a_warning() {
     assert_eq!(with(|s| s.local.conflict_count = 1), plain(Reason::Conflicts));
