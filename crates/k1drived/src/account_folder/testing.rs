@@ -183,6 +183,16 @@ pub(in crate::account_folder) struct FolderFixture<P> {
 }
 
 #[cfg(test)]
+impl<P> FolderFixture<P> {
+    /// Has the store of `fixture` write its totals (`PinnedCount`, `PinnedBytes`, `LocalBytes`)
+    /// into this fixture's state, in place of the state of `fixture` that a mount's build gave it.
+    pub(in crate::account_folder) async fn watch_store_totals(&self, fixture: &crate::mount::item_fixture::ItemFixture) {
+        let (totals, store, folder) = (crate::status::store_totals::StoreTotals::new(self.state.clone()), fixture.store.clone(), fixture.folder());
+        crate::task_start::blocking(move || totals.watch(&store, Some(4096), folder)).await.unwrap().unwrap();
+    }
+}
+
+#[cfg(test)]
 impl FolderFixture<()> {
     /// A fixture with no part yet: a `config.toml` with one account in a temporary directory,
     /// that account signed in, a clock at `staged_folder::START`, a report over the fixture's
@@ -288,7 +298,6 @@ pub(in crate::account_folder) fn make_file_calls(connection: Option<DriveConnect
             account_section: base.account_section.clone(),
             drives: connection.map(|connection| crate::cloud_drives::CloudDrives::of_connection(&connection)),
             report: base.report.clone(),
-            state: base.state.clone(),
             restore_requests: Arc::new(crate::sync_parts::restore_requests::RestoreRequests::new()),
             clock: Arc::clone(&base.clock) as Arc<dyn Clock>,
             published_folder: base.published_folder.subscribe(),

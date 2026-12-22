@@ -24,7 +24,6 @@ use crate::cloud_service::CloudService;
 use crate::conditions::running::Clock;
 use crate::mount::{FilesRefusal, ItemMount};
 use crate::status::report::Report;
-use crate::status::snapshot::SyncStateHandle;
 use crate::sync_parts::restore_requests::RestoreRequests;
 
 impl From<FilesRefusal> for SyncError {
@@ -52,7 +51,6 @@ pub struct FileCalls {
     /// daemon was given none (no folder is registered then).
     drives: Option<CloudDrives>,
     report: Report,
-    state: SyncStateHandle,
     /// The restores of a revision whose request is in flight, for the account's life, so
     /// that neither a take-down of the folder's mount nor a new registration loses one. Only
     /// a restore begins one; the switch to read-only reads the same count.
@@ -72,7 +70,6 @@ pub(in crate::account_folder) struct FileCallsInput {
     pub(in crate::account_folder) account_section: AccountSection,
     pub(in crate::account_folder) drives: Option<CloudDrives>,
     pub(in crate::account_folder) report: Report,
-    pub(in crate::account_folder) state: SyncStateHandle,
     pub(in crate::account_folder) restore_requests: Arc<RestoreRequests>,
     pub(in crate::account_folder) clock: Arc<dyn Clock>,
     pub(in crate::account_folder) published_folder: watch::Receiver<PublishedFolder>,
@@ -81,8 +78,8 @@ pub(in crate::account_folder) struct FileCallsInput {
 impl FileCalls {
     /// The calls of the account `input` names, over the folder its receiver publishes.
     pub(in crate::account_folder) fn new(input: FileCallsInput) -> Self {
-        let FileCallsInput { span, account_section, drives, report, state, restore_requests, clock, published_folder } = input;
-        Self { span, account_section, drives, report, state, restore_requests, restore_turn: tokio::sync::Mutex::new(()), clock, published_folder }
+        let FileCallsInput { span, account_section, drives, report, restore_requests, clock, published_folder } = input;
+        Self { span, account_section, drives, report, restore_requests, restore_turn: tokio::sync::Mutex::new(()), clock, published_folder }
     }
 
     /// The folder as last published.

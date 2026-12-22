@@ -85,6 +85,7 @@ mod content_presence;
 /// How many online-only files and unsent items each directory has below it.
 mod counts_below;
 mod directory_usages;
+mod emblem_changes;
 /// A row of `items`: its columns, reading it, and its raw writers.
 pub(crate) mod item_row;
 /// An item of the cloud the folder ceases to show without it being removed here.
@@ -131,7 +132,8 @@ pub(crate) use cloud_file_systems::find_inside;
 pub(crate) use item_row::{find_item, list_items_by_own_name};
 pub(crate) use item_row::find_bound_item as find_item_bound_to;
 pub(crate) use cloud_versions::{confirm_cloud_version_of_item, find_change_cursor};
-pub use counts_below::{CountsBelow, CountsBelowWatcher};
+pub use counts_below::CountsBelow;
+pub use emblem_changes::{EmblemChanges, EmblemChangesWatcher};
 pub(crate) use directory_usages::DirectoryUsages;
 pub use space_breakdown::{SpaceBreakdown, SpaceEntry, SpaceEntryKind, SpaceQuestion, SpaceUsage};
 pub(crate) use counts_below::{count_anew as count_below_anew, schema as counts_below_schema, COLUMNS as COUNTS_BELOW_COLUMNS, TRIGGERS as COUNTS_BELOW_TRIGGERS};
@@ -142,8 +144,8 @@ pub use item_pins::PinChange;
 pub use own_upload_content::OwnUploadContent;
 pub use place_change_records::{MadeEntryOwner, PlaceChangeRecord, PlaceChangeRecordId, PlaceChangeRowWrite};
 pub(crate) use place_change_records::schema as place_change_records_schema;
-pub use item_reader::{ItemCounts, ItemNotShown, ItemReader, ItemsNeverShown, UnsentTotal};
-pub use item_totals::{ItemTotals, ItemTotalsWatcher};
+pub use item_reader::{ItemNotShown, ItemReader, ItemsNeverShown, UnsentTotal};
+pub use item_totals::{ItemTotals, ItemTotalsWatcher, TotalsTold};
 pub(crate) use item_totals::{count_totals_anew, schema as item_totals_schema, ItemTotalsWatch};
 pub(crate) use pinned_queue::{schema as pinned_queue_schema, set_pinned_anew};
 pub(crate) use item_reader::NOT_PLACED;

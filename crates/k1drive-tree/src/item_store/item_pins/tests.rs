@@ -323,3 +323,26 @@ fn what_is_asked_of_a_directory_takes_the_marks_below_it_off() {
     assert_eq!(store.item_store().set_item_pin(ROOT, false).unwrap(), PinChange::Written);
     assert_eq!(marks(&store), 0);
 }
+
+#[test]
+fn pins_set_together_stop_at_the_first_item_that_cannot_have_one() {
+    let mut store = store_with_listed_root();
+    let [a, b] = ["A", "B"].map(|item| show_listed_file(&mut store, item, "R", item, &format!("h-{item}")));
+    let made = make_file(&mut store, ROOT, "made");
+    assert_eq!(store.item_store().set_item_pins(&[a, made, b], true).unwrap(), [PinChange::Written, PinChange::NoBinding]);
+    assert_eq!(pins(&store), ["A"], "the mark before it stays, and none after it is set");
+    assert_eq!(store.item_store().set_item_pins(&[a, b], true).unwrap(), [PinChange::AlreadySo, PinChange::Written]);
+    assert_eq!(store.item_store().set_item_pins(&[], true).unwrap(), []);
+}
+
+#[test]
+fn the_items_no_pin_holds_for_are_told_from_the_others() {
+    let mut store = store_with_listed_root();
+    let directory = show_listed_directory(&mut store, "D", "R", "d");
+    let [held, excepted] = ["F", "G"].map(|item| show_listed_file(&mut store, item, "D", item, &format!("h-{item}")));
+    let other = show_listed_file(&mut store, "O", "R", "o", "h-o");
+    pin(&mut store, directory);
+    store.item_store().set_item_pin(excepted, false).unwrap();
+    let gone = LocalItemId::new(999);
+    assert_eq!(store.item_store().reader().list_unpinned([directory, held, excepted, other, gone]).unwrap(), BTreeSet::from([excepted, other, gone]));
+}

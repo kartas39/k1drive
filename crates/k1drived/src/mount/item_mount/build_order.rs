@@ -18,9 +18,8 @@
 //! 4. `ReadConnections::new(store_path)`; `ItemHandles::new`;
 //!    `ItemDownloadStates::new`;
 //! 5. `ItemInotifyBridge::new` (its queue; its thread starts when the mount is served),
-//!    and the store's watcher of the counts below each directory given to it
-//!    (`TreeStore::watch_counts_below`: a folder whose emblem may have changed is
-//!    announced); the store told the block of the backing directory's filesystem and given
+//!    and `EmblemAnnouncer::new` over it, which the store tells from then on what a job
+//!    changed of the emblems (`EmblemAnnouncer::watch`); the store told the block of the backing directory's filesystem and given
 //!    the watcher of its totals (`StoreTotals::watch`: the folder's counts, its space and the
 //!    queue of the pinned files to download, into its state); `DirectoriesWithDownloads::new`;
 //!    `RangeReaders` and `ItemRangeFetcher::new`;
@@ -36,14 +35,12 @@
 //! **State owned:** none.
 
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, Weak};
-
-use k1drive_tree::Store;
+use std::sync::{Arc, Mutex};
 
 use super::super::access_mode_switch::{AccessMode, AccessModeSwitch};
 use super::super::backing_directory::{remove_write_bits, BackingDirectory};
 use super::super::directories_with_downloads::DirectoriesWithDownloads;
-use super::super::item_announcements::ItemAnnouncement;
+use super::super::emblem_announcer::EmblemAnnouncer;
 use super::super::item_content_files::ItemContentFiles;
 use super::super::item_download_landing::ItemDownloadLanding;
 use super::super::item_download_states::ItemDownloadStates;
@@ -116,11 +113,12 @@ fn build_over(backing_directory: Arc<BackingDirectory>, setup: ItemMountSetup, r
     let download_states = Arc::new(ItemDownloadStates::new());
 
     let inotify_bridge = Arc::new(ItemInotifyBridge::new(folder.clone()));
-    watch_counts_below(&store, &inotify_bridge, &mount_take_down)?;
+    let emblem_announcer = Arc::new(EmblemAnnouncer::new(Arc::clone(&inotify_bridge), Arc::clone(&mount_take_down)));
+    emblem_announcer.watch(&store).map_err(ItemMountError::Store)?;
     // `LocalBytes` counts each file in whole blocks of the filesystem its content is on, as the Space page does.
     let block_size = backing_directory.measure_space().ok().map(|space| space.f_frsize as u64);
     report.store_totals.watch(&store, block_size, folder.clone()).map_err(ItemMountError::Store)?;
-    let directories_with_downloads = Arc::new(DirectoriesWithDownloads::new(Arc::clone(&inotify_bridge)));
+    let directories_with_downloads = Arc::new(DirectoriesWithDownloads::new(Arc::clone(&emblem_announcer)));
     let range_readers = Arc::new(RangeReaders::new(Arc::clone(&pool), runtime.clone()));
     let range_fetcher = Arc::new(ItemRangeFetcher::new(range_readers, Arc::clone(&source), report.throttle_wait.clone()));
     let download_landing = Arc::new(ItemDownloadLanding::new(Arc::clone(&recorded_place_changes), store.clone()));
@@ -196,7 +194,6 @@ fn build_over(backing_directory: Arc<BackingDirectory>, setup: ItemMountSetup, r
         Arc::clone(&item_handles),
         Arc::clone(&write_operation_thread),
         sync_plan_wake,
-        Arc::clone(&inotify_bridge),
         running_steps,
         Arc::clone(&backing_directory),
     ));
@@ -221,6 +218,7 @@ fn build_over(backing_directory: Arc<BackingDirectory>, setup: ItemMountSetup, r
         backing_directory,
         access_mode_switch,
         folder_step_parts,
+        emblem_announcer,
         item_content_files,
         files_interface,
         start_check_findings,
@@ -238,23 +236,4 @@ fn build_over(backing_directory: Arc<BackingDirectory>, setup: ItemMountSetup, r
         is_stopped: AtomicBool::new(false),
     };
     Ok((mount, kernel_requests))
-}
-
-/// Gives the store the watcher of the directories whose count below turned to or from 0
-/// (`TreeStore::watch_counts_below`): each is announced to whoever watches the folder, as
-/// a change of its own, at the place it has then — but not once a take-down was asked,
-/// nor after the bridge is gone. The watcher holds neither the bridge nor the mount: a
-/// mount built later gives its own.
-fn watch_counts_below(store: &Store, inotify_bridge: &Arc<ItemInotifyBridge>, mount_take_down: &Arc<MountTakeDown>) -> Result<(), ItemMountError> {
-    let (inotify_bridge, mount_take_down): (Weak<ItemInotifyBridge>, Weak<MountTakeDown>) = (Arc::downgrade(inotify_bridge), Arc::downgrade(mount_take_down));
-    let watcher = move |turned: Vec<(k1drive_tree::LocalItemId, k1drive_tree::ItemPlace)>| {
-        let (Some(inotify_bridge), Some(mount_take_down)) = (inotify_bridge.upgrade(), mount_take_down.upgrade()) else { return };
-        if mount_take_down.is_asked() {
-            return;
-        }
-        for (item, place) in turned {
-            inotify_bridge.announce(vec![ItemAnnouncement::MarksChanged { item, place }]);
-        }
-    };
-    store.call_blocking(move |tree| tree.watch_counts_below(Box::new(watcher))).map_err(ItemMountError::Store)
 }

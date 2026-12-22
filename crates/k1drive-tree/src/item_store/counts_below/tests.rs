@@ -1,11 +1,10 @@
 use std::ffi::OsStr;
-use std::sync::{Arc, Mutex};
 
 use crate::item_store::tests::listed_drive::store_with_listed_root;
 use crate::item_store::tests::shown_items::{assert_counts_below_hold, show_listed_directory, show_listed_file};
 use crate::item_store::tests::{make_directory, make_file, place};
-use crate::model::{ContentPresence, ItemPlace, LocalItemId, LocalVersionChange};
-use crate::{Store, TreeStore};
+use crate::model::{ContentPresence, LocalItemId, LocalVersionChange};
+use crate::TreeStore;
 
 const ROOT: LocalItemId = LocalItemId::ROOT;
 
@@ -106,32 +105,4 @@ fn what_is_left_here_counts_as_unsent_nowhere() {
     store.item_store().rewrite_ignored_names(&|_| false).unwrap();
     assert_eq!([ROOT, cache].map(|directory| counts(&mut store, directory)), [(0, 3), (0, 1)], "no longer ignored, each is unsent again");
     assert_counts_below_hold(&mut store);
-}
-
-#[test]
-fn the_directories_whose_count_turned_to_or_from_0_are_told_after_the_job_with_their_place() {
-    let mut tree = store_with_listed_root();
-    let a = show_listed_directory(&mut tree, "A", "R", "a");
-    let b = show_listed_directory(&mut tree, "B", "A", "b");
-    let file = show_listed_file(&mut tree, "F", "B", "f", "h1");
-    let store = Store::new(tree);
-    let told: Arc<Mutex<Vec<(LocalItemId, ItemPlace)>>> = Arc::default();
-    let watcher_told = Arc::clone(&told);
-    store.call_blocking(move |tree| tree.watch_counts_below(Box::new(move |turned| watcher_told.lock().unwrap().extend(turned)))).unwrap();
-    // The report follows the answer of a job: the answer of the next job comes after it.
-    let take_told = || {
-        store.call_blocking(|_| Ok(())).unwrap();
-        let mut told = std::mem::take(&mut *told.lock().unwrap());
-        told.sort_by_key(|(directory, _)| *directory);
-        told
-    };
-
-    store.call_blocking(move |tree| Ok(make_file(tree, b, "one"))).unwrap();
-    assert_eq!(take_told(), [(a, place(ROOT, "a")), (b, place(a, "b"))], "nothing was unsent below either; the root has no place");
-    store.call_blocking(move |tree| Ok(make_file(tree, b, "two"))).unwrap();
-    assert_eq!(take_told(), [], "a count that does not turn to or from 0");
-    store.call_blocking(move |tree| tree.item_store().set_content_presence(file, ContentPresence::OnDisk)).unwrap();
-    assert_eq!(take_told(), [(a, place(ROOT, "a")), (b, place(a, "b"))], "the last online-only file below them is downloaded");
-    assert!(store.call_blocking(move |tree| tree.item_store().apply(&LocalVersionChange::Removed { item: a })).is_err(), "refused: the directory is not empty");
-    assert_eq!(take_told(), [], "a job that changed nothing");
 }

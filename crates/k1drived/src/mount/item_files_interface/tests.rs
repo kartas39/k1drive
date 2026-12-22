@@ -25,7 +25,7 @@ fn make_files_interface(fixture: &ItemFixture) -> ItemFilesInterface {
         fixture.runtime(),
     ));
     let free_up = Arc::new(ItemFreeUp::new(Arc::clone(&fixture.place_changes), fixture.store.clone(), Arc::clone(&fixture.item_handles), Arc::clone(&fixture.download_states), Arc::clone(&fixture.running_steps), Arc::clone(&fixture.inotify_bridge)));
-    ItemFilesInterface::new(fixture.folder(), fixture.store.clone(), Arc::clone(&fixture.download_states), downloader, free_up, Arc::clone(&fixture.item_handles), Arc::clone(&fixture.write_operation_thread), Arc::clone(&fixture.sync_plan_wake), Arc::clone(&fixture.inotify_bridge), Arc::clone(&fixture.running_steps), Arc::clone(&fixture.backing_directory))
+    ItemFilesInterface::new(fixture.folder(), fixture.store.clone(), Arc::clone(&fixture.download_states), downloader, free_up, Arc::clone(&fixture.item_handles), Arc::clone(&fixture.write_operation_thread), Arc::clone(&fixture.sync_plan_wake), Arc::clone(&fixture.running_steps), Arc::clone(&fixture.backing_directory))
 }
 
 fn make_clean_copy(fixture: &ItemFixture, path: &str, content: &[u8]) -> Item {
@@ -48,13 +48,13 @@ fn a_path_outside_the_folder_and_a_path_the_folder_does_not_show_are_refused() {
     assert!(matches!(run.block_on(files.find_path_status(&outside)), Err(FilesRefusal::OutsideFolder(path)) if path == outside));
     assert!(matches!(run.block_on(files.download(&outside)), Err(FilesRefusal::OutsideFolder(_))));
     assert!(matches!(run.block_on(files.free_up(&outside)), Err(FilesRefusal::OutsideFolder(_))));
-    assert!(matches!(run.block_on(files.set_pin(&outside, true)), Err(FilesRefusal::OutsideFolder(_))));
+    assert!(matches!(run.block_on(files.set_pins(&[outside.clone()], true)), Err(FilesRefusal::OutsideFolder(_))));
 
     let not_shown = fixture.disk_path("no such name.txt");
     assert!(matches!(run.block_on(files.find_path_status(&not_shown)), Err(FilesRefusal::NotInCloud)));
     assert!(matches!(run.block_on(files.download(&not_shown)), Err(FilesRefusal::NotInCloud)));
     assert!(matches!(run.block_on(files.free_up(&not_shown)), Err(FilesRefusal::NotInCloud)));
-    assert!(matches!(run.block_on(files.set_pin(&not_shown, true)), Err(FilesRefusal::NotInCloud)));
+    assert!(matches!(run.block_on(files.set_pins(&[not_shown.clone()], true)), Err(FilesRefusal::NotInCloud)));
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn an_item_with_no_binding_is_not_in_cloud() {
     assert!(matches!(run.block_on(files.find_path_status(&own)), Err(FilesRefusal::NotInCloud)));
     assert!(matches!(run.block_on(files.download(&own)), Err(FilesRefusal::NotInCloud)));
     assert!(matches!(run.block_on(files.free_up(&own)), Err(FilesRefusal::NotInCloud)));
-    assert!(matches!(run.block_on(files.set_pin(&own, true)), Err(FilesRefusal::NotInCloud)));
+    assert!(matches!(run.block_on(files.set_pins(&[own.clone()], true)), Err(FilesRefusal::NotInCloud)));
     assert_eq!(fixture.read_disk_file("own.txt").as_deref(), Some(&b"own"[..]));
 }
 
@@ -173,18 +173,18 @@ fn a_pin_is_set_by_the_stores_job_and_the_plan_woken() {
     fixture.show_cloud_file("docs/report.txt", b"the report");
     let files = make_files_interface(&fixture);
     let run = fixture.runtime();
-    assert_eq!(run.block_on(files.count_pins()), 0);
+    assert_eq!(fixture.read_rows(|items| items.count_pins()), 0);
 
-    run.block_on(files.set_pin(&fixture.disk_path("docs"), true)).expect("the pin is set");
+    run.block_on(files.set_pins(&[fixture.disk_path("docs")], true)).expect("the pin is set");
 
     assert_eq!(run.block_on(fixture.sync_plan_wake.wait()), [WakeCause::UserAnswered].into(), "the plan is woken: it downloads what the pin holds");
-    assert_eq!(run.block_on(files.count_pins()), 1, "the directory");
+    assert_eq!(fixture.read_rows(|items| items.count_pins()), 1, "the directory");
     assert_eq!(fixture.read_rows(|items| items.find_item_totals()).pinned_file_bytes, 10, "holding the report's 10 bytes");
     let below = run.block_on(files.find_path_status(&fixture.disk_path("docs/report.txt"))).expect("the status");
     assert!(below.is_pinned, "the pin of the directory holds for what is in it");
 
-    run.block_on(files.set_pin(&fixture.disk_path("docs"), false)).expect("the pin is taken off");
-    assert_eq!(run.block_on(files.count_pins()), 0);
+    run.block_on(files.set_pins(&[fixture.disk_path("docs")], false)).expect("the pin is taken off");
+    assert_eq!(fixture.read_rows(|items| items.count_pins()), 0);
     assert!(!run.block_on(files.find_path_status(&fixture.disk_path("docs/report.txt"))).expect("the status").is_pinned);
 }
 
@@ -267,40 +267,62 @@ fn running_step(item: LocalItemId, class: crate::sync_parts::running_steps::Step
     crate::sync_parts::running_steps::RunningStep { id: 0, class, item, other_items: Vec::new(), destination: None, sent: 0, total: 0 }
 }
 
+/// A selection is one call: the marks of the paths before the first refused one are changed, and
+/// the refusal is answered all the same.
+#[test]
+fn the_pins_of_a_call_are_set_up_to_the_first_path_refused() {
+    let fixture = ItemFixture::new();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        fixture.show_cloud_file(name, b"content");
+    }
+    let [a, b, c, own] = ["a.txt", "b.txt", "c.txt", "own.txt"].map(|name| fixture.disk_path(name));
+    fixture.make_own_file("own.txt", b"not in the cloud");
+    let files = make_files_interface(&fixture);
+    let run = fixture.runtime();
+    let take_wakes = || run.block_on(async { futures_util::FutureExt::now_or_never(fixture.sync_plan_wake.wait()).unwrap_or_default() });
+    take_wakes();
+    assert_eq!(run.block_on(files.set_pins(&[a.clone(), b.clone()], true)).unwrap(), 2);
+    assert_eq!(take_wakes(), [WakeCause::UserAnswered].into());
+    assert_eq!(run.block_on(files.set_pins(&[a.clone(), b], true)).unwrap(), 0, "pinned already");
+    assert_eq!(take_wakes(), [].into(), "nothing changed");
+    assert!(matches!(run.block_on(files.set_pins(&[a.clone(), own, c.clone()], false)), Err(FilesRefusal::NotInCloud)));
+    assert_eq!(take_wakes(), [WakeCause::UserAnswered].into(), "for what was changed before the refusal");
+    let is_pinned = |path: &Path| run.block_on(files.find_path_status(path)).expect("the status").is_pinned;
+    assert!(!is_pinned(&a), "before the refused path");
+    assert_eq!(fixture.read_rows(|items| items.count_pins()), 1, "nothing after it was changed");
+}
+
 #[test]
 fn the_nearest_mark_at_a_path_or_above_it_says_whether_a_pin_holds_for_it() {
     let fixture = ItemFixture::new();
-    let docs = fixture.show_cloud_directory("docs");
-    let deep = fixture.show_cloud_directory("docs/deep");
-    let file = fixture.show_cloud_file("docs/deep/report.txt", b"the report");
+    fixture.show_cloud_directory("docs");
+    fixture.show_cloud_directory("docs/deep");
+    fixture.show_cloud_file("docs/deep/report.txt", b"the report");
     let files = make_files_interface(&fixture);
     let run = fixture.runtime();
     let is_pinned = |path: &str| run.block_on(files.find_path_status(&fixture.disk_path(path))).expect("the status").is_pinned;
     let pins = || [is_pinned("docs/deep/report.txt"), is_pinned("docs/deep"), is_pinned("docs")];
     assert_eq!(pins(), [false, false, false]);
 
-    // The file's own pin; set again, nothing changed. Its change is announced, and on the directories above it: the emblem
-    // is read from the pin, and a directory's says whether an exception is below it.
-    assert!(run.block_on(files.set_pin(&fixture.disk_path("docs/deep/report.txt"), true)).unwrap());
-    assert!(!run.block_on(files.set_pin(&fixture.disk_path("docs/deep/report.txt"), true)).unwrap(), "the pin was there already");
-    let changed = [&file, &deep, &docs].map(|item| ItemAnnouncement::MarksChanged { item: item.local_item_id, place: item.local.clone().unwrap().place.unwrap() });
-    assert_eq!(fixture.inotify_bridge.list_queued(), [changed.to_vec()], "once: what did not change is not announced; the root has no place");
+    // The file's own pin; set again, nothing changed.
+    assert_eq!(run.block_on(files.set_pins(&[fixture.disk_path("docs/deep/report.txt")], true)).unwrap(), 1);
+    assert_eq!(run.block_on(files.set_pins(&[fixture.disk_path("docs/deep/report.txt")], true)).unwrap(), 0, "the pin was there already");
     assert_eq!(pins(), [true, false, false]);
 
     // A directory above is pinned whole, and one in it is let go: an exception, which a pin below it wins over.
-    assert!(run.block_on(files.set_pin(&fixture.disk_path("docs"), true)).unwrap());
+    assert_eq!(run.block_on(files.set_pins(&[fixture.disk_path("docs")], true)).unwrap(), 1);
     assert_eq!(pins(), [true, true, true]);
-    assert!(run.block_on(files.set_pin(&fixture.disk_path("docs/deep"), false)).unwrap());
+    assert_eq!(run.block_on(files.set_pins(&[fixture.disk_path("docs/deep")], false)).unwrap(), 1);
     assert_eq!(pins(), [false, false, true]);
-    assert!(run.block_on(files.set_pin(&fixture.disk_path("docs/deep/report.txt"), true)).unwrap());
+    assert_eq!(run.block_on(files.set_pins(&[fixture.disk_path("docs/deep/report.txt")], true)).unwrap(), 1);
     assert_eq!(pins(), [true, false, true]);
-    assert_eq!(run.block_on(files.count_pins()), 2, "the exception is not counted");
+    assert_eq!(fixture.read_rows(|items| items.count_pins()), 2, "the exception is not counted");
 
     // Taken off above: every mark below goes with it; taken off twice, nothing changed.
-    assert!(run.block_on(files.set_pin(&fixture.disk_path("docs"), false)).unwrap());
-    assert!(!run.block_on(files.set_pin(&fixture.disk_path("docs"), false)).unwrap());
+    assert_eq!(run.block_on(files.set_pins(&[fixture.disk_path("docs")], false)).unwrap(), 1);
+    assert_eq!(run.block_on(files.set_pins(&[fixture.disk_path("docs")], false)).unwrap(), 0);
     assert_eq!(pins(), [false, false, false]);
-    assert_eq!(run.block_on(files.count_pins()), 0);
+    assert_eq!(fixture.read_rows(|items| items.count_pins()), 0);
 }
 
 /// What a free-up would decide is asked for every file, then the free-up runs for each:

@@ -279,10 +279,10 @@ fn store_with_parts_not_shown() -> TreeStore {
 fn the_counts_tell_what_cloud_has_what_is_shown_and_what_cannot_be_shown() {
     let mut store = store_with_parts_not_shown();
     make_file(&mut store, ROOT, "made-here");
-    let counts = store.item_store().reader().count_items().unwrap();
+    let not_shown = store.item_store().reader().count_items_not_shown().unwrap();
     let totals = store.item_store().reader().find_item_totals().unwrap();
-    assert_eq!((totals.in_cloud, totals.shown, counts.cannot_be_shown), (8, 3, 5), "the vault with the three below it, and the file; an item below two parts once");
-    assert_eq!(TreeStore::in_memory().unwrap().item_store().reader().count_items().unwrap(), ItemCounts::default());
+    assert_eq!((totals.in_cloud, totals.shown, not_shown), (8, 3, 5), "the vault with the three below it, and the file; an item below two parts once");
+    assert_eq!(TreeStore::in_memory().unwrap().item_store().reader().count_items_not_shown().unwrap(), 0);
 }
 
 #[test]
@@ -332,8 +332,8 @@ fn what_is_inside_a_file_is_neither_listed_nor_counted_as_not_shown() {
     let [no_page, long, longer, vault] = ["NP", "L", "LL", "V"].map(|item| bound(&mut store, item));
     let items = store.item_store();
     let reader = items.reader();
-    let counts = reader.count_items().unwrap();
-    assert_eq!((reader.find_item_totals().unwrap().in_cloud, counts.cannot_be_shown), (17, 6), "the notebook with no page, two files beside the other notebook, and the vault with a file and a notebook in it");
+    let not_shown = reader.count_items_not_shown().unwrap();
+    assert_eq!((reader.find_item_totals().unwrap().in_cloud, not_shown), (17, 6), "the notebook with no page, two files beside the other notebook, and the vault with a file and a notebook in it");
     assert_eq!(
         reader.list_items_not_shown(None, 10).unwrap(),
         [

@@ -99,11 +99,11 @@ impl Owner {
     }
 }
 
-/// Tells what a job changed of a folder's emblem and of the totals of the rows, once its
+/// Tells which emblems a job may have changed, and what it changed of the totals of the rows, once its
 /// transaction is committed or dropped.
 fn report_after_job(store: &mut TreeStore) {
-    if let Err(error) = store.report_counts_below_turned() {
-        tracing::warn!("the folders whose emblem may have changed could not be told: {error}");
+    if let Err(error) = store.report_emblem_changes() {
+        tracing::warn!("the emblems that may have changed could not be told: {error}");
     }
     if let Err(error) = store.report_item_totals() {
         tracing::warn!("the totals of the rows could not be told: {error}");

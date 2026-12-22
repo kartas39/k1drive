@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
@@ -480,8 +481,7 @@ fn a_directory_is_answered_by_what_is_below_it() {
     assert_eq!(state(empty).unwrap(), "hydrated", "a pin holds for it");
     assert_eq!(errno_of(sync_mark(docs)), Some(Errno::ENODATA), "nothing below is unsent");
 
-    let place = |node, parent, name: &str| (node, Some(ItemPlace { parent_local_item_id: parent, name: name.into() }));
-    let below = fixture.directories_with_downloads.begin(vec![place(inner, docs, "inner"), place(docs, ROOT, "docs"), (ROOT, None)]);
+    let below = fixture.directories_with_downloads.begin(vec![inner, docs, ROOT]);
     assert_eq!(state(docs).unwrap(), "hydrating");
     drop(below);
     fixture.land_copy(file, b"hello");
@@ -489,7 +489,7 @@ fn a_directory_is_answered_by_what_is_below_it() {
 
     fixture.change_file_here(file, b"changed here");
     assert_eq!([sync_mark(docs), sync_mark(inner)].map(Result::unwrap), ["pending", "pending"]);
-    fixture.published_plan.publish_blocked_below([docs, inner, ROOT].into());
+    fixture.published_plan.publish(BTreeMap::new(), Some([docs, inner, ROOT].into()));
     assert_eq!(sync_mark(docs).unwrap(), "blocked");
     let made = fixture.make_own_directory("made").local_item_id;
     assert_eq!(errno_of(state(made)), Some(Errno::ENODATA), "OneDrive has not the directory yet");
@@ -605,12 +605,12 @@ fn the_sync_mark_is_read_from_the_row_the_running_steps_and_the_plans_answer() {
     fixture.running_steps.end(node);
     fixture.change_file_here(node, b"changed here");
     assert_eq!(find_xattr(&fixture, &lookup, node, XATTR_SYNC).unwrap(), "pending", "unsent, and the plan has not been asked yet");
-    fixture.published_plan.publish([(node, ItemAnswer::Planned(StepClass::Content))].into());
+    fixture.published_plan.publish([(node, ItemAnswer::Planned(StepClass::Content))].into(), None);
     assert_eq!(find_xattr(&fixture, &lookup, node, XATTR_SYNC).unwrap(), "pending");
     assert!(fixture.running_steps.begin(step(StepClass::Content)));
     assert_eq!(find_xattr(&fixture, &lookup, node, XATTR_SYNC).unwrap(), "uploading");
     fixture.running_steps.end(node);
-    fixture.published_plan.publish([(node, ItemAnswer::Waiting(WaitReason::User(Reason::NameCharacters)))].into());
+    fixture.published_plan.publish([(node, ItemAnswer::Waiting(WaitReason::User(Reason::NameCharacters)))].into(), None);
     assert_eq!(find_xattr(&fixture, &lookup, node, XATTR_SYNC).unwrap(), "blocked");
     // What is left here has none, also below an ignored directory, where neither the row
     // nor the plan says so.
@@ -644,8 +644,10 @@ fn the_sync_mark_per_case() {
     }
     // Nor one the folder does not show.
     assert_eq!(decide_sync_mark(&Item { local: None, ..unsent.clone() }, false, true, Some(&user), false), None);
-    // Uploading while a step runs, before anything the plan said.
-    for answer in [None, Some(&planned), Some(&user), Some(&time), Some(&fault)] {
+    // Uploading while a step runs, but for one that is blocked: refused, with its step not ended yet.
+    assert_eq!(decide_sync_mark(&unsent, false, true, Some(&planned), true), Some(SyncMark::Blocked));
+    assert_eq!(decide_sync_mark(&unsent, false, true, Some(&user), false), Some(SyncMark::Blocked));
+    for answer in [None, Some(&planned), Some(&time), Some(&fault)] {
         assert_eq!(decide_sync_mark(&unsent, false, true, answer, false), Some(SyncMark::Uploading));
     }
     // Blocked: a wait for the user.

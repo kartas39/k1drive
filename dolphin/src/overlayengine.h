@@ -12,11 +12,12 @@
 // A pin is read fresh on every call to overlays() -- it is never cached the
 // way the root answer is -- so it is always correct even for an ancestor
 // directory nothing here watches. Only the *live update* (overlaysChanged
-// without Dolphin asking again) needs a watch: pinning or unpinning a
-// directory Dolphin has browsed (so it is cached here, as the directory
-// itself or as a root) reaches every file cached under it; a pin set on an
-// ancestor Dolphin has only passed through, never watched on its own, is
-// picked up the next time Dolphin asks.
+// without Dolphin asking again) needs a watch. A touch of a watched directory
+// reads again every file cached in it and below it; one of an ancestor Dolphin
+// has only passed through, never watched on its own, is not seen here. The
+// root of every cached directory is watched, so the daemon touches the root
+// for what holds for all below a directory: a pin set, taken off or excepted
+// anywhere in the folder.
 //
 // The cache holds an answer only while a watch backs it: a directory's entry
 // and its watch are created, evicted and dropped together, and the sync root

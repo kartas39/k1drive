@@ -166,8 +166,8 @@ pub struct LocalStatus {
     pub local_bytes: u64,
     /// `Conflicts.Count`: conflicts whose kept copy is still there.
     pub(crate) conflict_count: u32,
-    /// `PinnedCount`: files and folders with a pin of their own, as the folder's mount
-    /// has them.
+    /// `PinnedCount`: files and folders with a pin of their own, as the store counts them
+    /// (`k1drive_tree::TotalsTold::pins`, `status::store_totals`).
     pub pinned_count: u32,
     /// `PinnedBytes`: the sizes of the files those pins hold, published with the count.
     pub pinned_bytes: u64,

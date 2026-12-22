@@ -19,7 +19,7 @@
 //! Everything else has an owner of its own, which the loop calls at its step of a round:
 //! the steps running (`RunningSteps`), what holds all sending (`SendingHolds`), whether
 //! the cloud is full and when the quota is read next (`CloudSpace`), the last plan's
-//! answers and the marks that turn with them (`PublishedPlan`), the tries of the cleaning
+//! answers and the emblems that turn with them (`PublishedPlan`), the tries of the cleaning
 //! and what one cleaning does (`SessionCancellations`), the queue's status on the bus
 //! (`upload_queue`) — and the rows and the step memory, read at each plan.
 //!
@@ -103,7 +103,7 @@
 // test: a_refresh_reads_the_quota_once_and_a_quota_read_by_another_is_not_read_again
 // test: a_refresh_forgets_what_was_not_allowed_and_another_wake_keeps_it
 // test: the_progress_tick_comes_a_second_on_while_a_step_sends_content_and_at_no_other_time
-// test: the_status_is_published_after_a_plan_and_after_a_settled_round_and_the_marks_once_the_step_is_ended
+// test: the_status_is_published_after_a_plan_and_after_a_settled_round
 // test: a_round_makes_a_plan_goes_on_or_sleeps_by_its_causes_its_steps_and_the_read_of_the_queue
 // test: the_pinned_files_download_in_batches_of_the_queue_and_not_with_a_plan_each
 // test: a_step_left_that_is_held_holds_no_batch_of_the_queue
@@ -112,6 +112,7 @@
 // test: files_that_wait_for_space_are_looked_up_at_events_and_changes_and_not_at_landings_alone
 // test: a_landing_another_item_waits_for_makes_a_plan
 // test: a_landing_of_a_file_changed_since_makes_a_plan
+// test: the_items_blocked_by_a_plan_are_announced_with_the_directories_above_them
 // test: what_a_settlement_wrote_is_announced_and_the_conflicts_counted_again_unless_the_loop_is_stopping
 // test: a_download_that_would_not_leave_the_free_space_kept_is_held_and_said
 // test: the_pool_reaches_its_ceiling_while_there_is_work_beyond_its_slots_and_not_without
@@ -131,12 +132,12 @@ use k1drive_cloud::transfer_pool::TransferPool;
 use k1drive_tree::{CloudFileSystemId, FolderStep, FullListingCause, LocalItemId, Reason, Store, SyncPlan, SyncStep, WaitReason};
 use tokio_util::sync::CancellationToken;
 
-use crate::sync_parts::published_plan::{decide_marks_changed, list_shown_blocked, ItemAnswer, PublishedPlan};
+use crate::sync_parts::published_plan::{list_shown_blocked, ItemAnswer, PublishedPlan};
 use crate::sync_parts::running_steps::{RunningStep, RunningSteps, StepClass, WithdrawalCause};
 use crate::sync_parts::step_outcome::{StepFailure, StepObstacle, StepOutcome, StepRefusal};
 use crate::sync_parts::shared_folder_states::SharedFolderStates;
 use crate::sync_parts::sync_plan_wake::{SyncPlanWake, WakeCause};
-use crate::mount::StartCheckFindings;
+use crate::mount::{EmblemAnnouncer, StartCheckFindings};
 use crate::listing::listing_poller::ListingPollHandle;
 use crate::status::activity::Activity;
 use crate::status::snapshot::SyncStateHandle;
@@ -223,10 +224,9 @@ pub(crate) struct SyncPlanTaskParts {
     /// (`step_settlement::decide_upload_outcome`) or a stop aborts it:
     /// `Transfers.UploadEnded`.
     pub(crate) transfer_ends: TransferEnds,
-    /// Tells whoever watches the folder that the sync mark of these items changed
-    /// (`FolderSteps::announce_marks_changed`, or a test's stand-in): the task changes
-    /// what the mark is answered from (`RunningSteps`, `PublishedPlan`), so it says so.
-    pub(crate) marks_announcer: Arc<dyn Fn(Vec<LocalItemId>) + Send + Sync>,
+    /// Told the items whose emblem turned with a published plan: what the plan answers of an
+    /// item is in no row.
+    pub(crate) emblem_announcer: Arc<EmblemAnnouncer>,
     /// Nudged after a round in which a step towards the folder was written: the
     /// thumbnail filler's, the very `Notify` the listing's cycle nudges at a listing's
     /// end (`ListingCycleSetup::after_listing`). A listing ends before the plan shows what
@@ -762,13 +762,10 @@ impl SyncPlanTask {
 
     /// Announces what a round's settlement wrote and changed: each event written
     /// (`Activity::announce`, in the order written; `Activity::prune` once when one of
-    /// them is a conflict, so that `Conflicts.Count` says it); the sync marks of the
-    /// items of the steps towards the cloud that were settled (`marks_announcer`); the
-    /// thumbnail filler nudged when a step towards the folder was written
-    /// (`after_folder_steps`). Called by [`settle_steps`](Self::settle_steps) after the
-    /// job of the store, with the rows that job wrote, and after each of the steps was
-    /// ended (`RunningSteps::end`): who reads a mark again on the announcement must not
-    /// find the step still running.
+    /// them is a conflict, so that `Conflicts.Count` says it); the thumbnail filler nudged
+    /// when a step towards the folder was written (`after_folder_steps`). Called by
+    /// [`settle_steps`](Self::settle_steps) after the job of the store, with the rows that
+    /// job wrote, and after each of the steps was ended (`RunningSteps::end`).
     async fn announce_settled_steps(&self, settled: &[(SyncStep, StepSettlement)], written: &[k1drive_tree::ActivityRow]) {
         let parts = &self.parts;
         for row in written {
@@ -781,20 +778,6 @@ impl SyncPlanTask {
             if let Err(error) = crate::task_start::blocking(move || activity.prune()).await {
                 tracing::warn!("the task that counts the conflicts ended: {error}");
             }
-        }
-        let sent_items: Vec<LocalItemId> = settled
-            .iter()
-            .filter(|(step, _)| match step {
-                SyncStep::Cloud(_) => true,
-                SyncStep::Folder(_) | SyncStep::Row(_) => false,
-            })
-            .flat_map(|(step, _)| {
-                let running_step = step_choice::describe_running_step(step);
-                std::iter::once(running_step.item).chain(running_step.other_items)
-            })
-            .collect();
-        if !sent_items.is_empty() {
-            (parts.marks_announcer)(sent_items);
         }
         // A step that was written is the one whose tries are forgotten (`decide_step_settlement`): the settlement keeps no outcome. A
         // download that landed brings no file to make a thumbnail for: the filler makes it of the cloud's, from the file shown.
@@ -870,8 +853,7 @@ impl SyncPlanTask {
 
     /// Starts the steps of `planned` that can start at `now`
     /// (`step_choice::decide_steps_to_start`): the `ShowItem` steps as one task, every
-    /// other as its own. For each step towards the cloud it starts, the sync mark of its
-    /// items is announced (`marks_announcer`: the emblem turns to "uploading"). Answers what
+    /// other as its own. Answers what
     /// stays of them ([`StartedSteps`]). While the cloud is full no content is sent: the
     /// steps of the last plan that send content stay, each would be refused in its turn. And
     /// no download of a pinned file that would not leave the free space the account keeps
@@ -967,15 +949,10 @@ impl SyncPlanTask {
     fn start_step(self: &Arc<Self>, step: SyncStep) {
         let running_step = step_choice::describe_running_step(&step);
         let item = running_step.item;
-        let rows: Vec<LocalItemId> = std::iter::once(item).chain(running_step.other_items.iter().copied()).collect();
         if !self.parts.running_steps.begin(running_step) {
             return;
         }
         tracing::debug!("a step starts: {} of item {item}", step_choice::find_step_name(&step));
-        // A step towards the cloud runs for these rows from here on: their sync mark says so.
-        if matches!(step, SyncStep::Cloud(_)) {
-            (self.parts.marks_announcer)(rows);
-        }
         let running = crate::task_start::task((self.parts.step_runners.run_step)(step.clone()));
         self.parts.running_steps.keep_abort_handle(item, running.abort_handle());
         // Whatever ended the step's task, its outcome is handed over: a panic too.
@@ -1147,7 +1124,7 @@ impl SyncPlanTask {
             let reason = reason.map(|reason| reason.to_string()).unwrap_or_default();
             parts.transfer_ends.tell(TransferEnd { direction: Direction::Upload, id: running.id, path: listed.path, outcome, reason });
         }
-        // What was written and changed is said, once no step of these runs: the events, the sync marks of what was sent, the thumbnail filler.
+        // What was written and changed is said, once no step of these runs: the events, the thumbnail filler.
         self.announce_settled_steps(&settled, &written.rows).await;
         let waited_for = parts.published_plan.list_items_waited_for();
         let not_landings_alone = || ended.iter().zip(&settled).zip(&is_planned_since_start).filter(|(((step, outcome), (_, settlement)), _)| !step_settlement::is_landing_alone(step, outcome, settlement, &waited_for, &changed_since));
@@ -1158,13 +1135,12 @@ impl SyncPlanTask {
     }
 
     /// Publishes what a plan answered: the answers per item (`describe_plan_answers`,
-    /// `PublishedPlan::publish`), the marks that turned with them
-    /// (`published_plan::decide_marks_changed`, and the directories above the items shown
-    /// blocked, `list_shown_blocked`, `find_directories_above_blocked`,
-    /// `PublishedPlan::publish_blocked_below`; and the directories of the shared folders whose
-    /// access changed, `SharedFolderStates::take_access_changes`), the folder's counts
-    /// (`PlannedRound::item_counts`, of the plan's own reading: what cannot be shown and the
-    /// pins; the store's watcher of its totals writes the rest, `status::store_totals`) and the note
+    /// `PublishedPlan::publish`) with the directories above the items shown blocked
+    /// (`list_shown_blocked`, `find_directories_above_blocked`), the emblems that turned with
+    /// them (`EmblemAnnouncer::announce_items`; and those of the directories of the shared
+    /// folders whose access changed, `SharedFolderStates::take_access_changes`), how many items
+    /// cannot be shown (`PlannedRound::not_shown_count`; the store's watcher of its totals writes
+    /// the folder's other counts, `status::store_totals`) and the note
     /// (`upload_queue::decide_queue_note`) on the bus, in ONE update of `state`; the faults
     /// of the plan in the journal, each once (`PlanFaults::note_plan`). The task is the one
     /// owner of the note (`UploadQueueStatus::note`): it writes it with every plan, also to
@@ -1177,27 +1153,19 @@ impl SyncPlanTask {
         let parts = &self.parts;
         let plan = &round.plan;
         let answers = describe_plan_answers(plan);
-        // What the mark of an item is answered from changes with the answers: the items whose answer turned to or from "blocked" are said to whoever watches the folder.
-        let mut marks_changed = decide_marks_changed(&parts.published_plan.list_answers(), &answers, &round.memories);
-        // And a folder's mark says "blocked" by what is below it: the directories above a blocked item turn with it.
-        if let Some(blocked_below) = find_directories_above_blocked(&parts.store, list_shown_blocked(&answers, &round.memories)).await {
-            marks_changed.extend(parts.published_plan.publish_blocked_below(blocked_below));
-        }
-        parts.published_plan.publish(answers);
+        let refused: BTreeSet<LocalItemId> = round.memories.iter().filter(|(_, memory)| memory.refusal.is_some()).map(|(item, _)| *item).collect();
+        // A folder's mark says "blocked" by what is below it: the directories above a blocked item turn with it.
+        let blocked_below = find_directories_above_blocked(&parts.store, list_shown_blocked(&answers, &refused)).await;
+        let mut turned = parts.published_plan.publish(answers, blocked_below);
         parts.published_plan.publish_unsent_not_to_send_count(round.unsent_not_to_send_count);
         // A shared folder whose access changed: its directory's `user.k1drive.shared` with it. The listing that read it woke this round.
-        marks_changed.extend(find_directories_of(&parts.store, parts.shared_folder_states.take_access_changes()).await);
-        if !marks_changed.is_empty() {
-            (parts.marks_announcer)(marks_changed);
-        }
+        turned.extend(find_directories_of(&parts.store, parts.shared_folder_states.take_access_changes()).await);
+        parts.emblem_announcer.announce_items(turned);
         (parts.unsent_count_report)(round.unsent_to_send_count);
 
         let note = crate::upload_queue::decide_queue_note(hold);
-        let counts = round.item_counts;
         parts.state.update_if_changed(|state| {
-            state.cycle.skipped_count = counts.cannot_be_shown;
-            // Also the pins a listing dropped with their items.
-            state.local.pinned_count = u32::try_from(counts.pins).unwrap_or(u32::MAX);
+            state.cycle.skipped_count = round.not_shown_count;
             state.upload_queue.note = note;
         });
 
@@ -1234,21 +1202,12 @@ fn describe_plan_answers(plan: &SyncPlan) -> BTreeMap<LocalItemId, ItemAnswer> {
 }
 
 /// Which of `downloads`, the items of the running downloads, no pin holds any more, in one
-/// read of the rows (`ItemReader::is_pinned`); none read for none running.
+/// read of the rows (`ItemReader::list_unpinned`); none read for none running.
 async fn read_unpinned_downloads(store: &Store, downloads: Vec<LocalItemId>) -> Result<BTreeSet<LocalItemId>, k1drive_tree::TreeError> {
     if downloads.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let read = move |items: &k1drive_tree::ItemReader<'_>| {
-        let mut unpinned = BTreeSet::new();
-        for item in downloads {
-            if !items.is_pinned(item)? {
-                unpinned.insert(item);
-            }
-        }
-        Ok(unpinned)
-    };
-    store.read_items_for_plan(read).await
+    store.read_items_for_plan(move |items| items.list_unpinned(downloads)).await
 }
 
 /// Which of `waiting`, the files whose downloads wait for space on the disk, are not in the

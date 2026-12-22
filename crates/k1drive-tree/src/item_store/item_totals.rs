@@ -12,7 +12,7 @@
 //! shares add up as `counts_below`'s do. No operation writes a total; the block the backing
 //! directory's filesystem gives a file is written by [`ItemStore::set_block_size`] alone. Beside
 //! them, on the connection a watcher is given to ([`TreeStore::watch_item_totals`]), the totals
-//! the watcher was told last, which the store's thread compares with the row after each job
+//! and the number of pins the watcher was told last, which the store's thread compares with the row after each job
 //! ([`TreeStore::report_item_totals`]).
 //!
 //! **What each total is**, a row's share in it ([`ItemTotals`]):
@@ -36,10 +36,12 @@
 //! **Tested without the rest:**
 // test: each_total_is_what_the_rows_count_after_each_writer
 // test: the_space_on_disk_is_summed_anew_in_whole_blocks_when_the_block_changes
+// test: the_number_of_pins_told_is_that_of_the_marks_after_each_writer_of_marks_and_bindings
 // test: the_watcher_is_told_the_totals_at_once_and_after_a_job_that_changed_them_alone_until_let_go
 
 use rusqlite::OptionalExtension;
 
+use super::item_pins::count_pins;
 use super::pinned_queue::pinned_to_download;
 use super::{ItemReader, ItemStore};
 use crate::model::{ItemKind, ON_DISK};
@@ -63,14 +65,33 @@ pub struct ItemTotals {
     pub shown: u64,
 }
 
-/// Told, after a job of the store's thread that changed them, the totals as they are now; and
-/// once as it is given ([`TreeStore::watch_item_totals`]).
-pub type ItemTotalsWatcher = Box<dyn Fn(ItemTotals) + Send>;
+/// What the watcher of the totals is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TotalsTold {
+    pub totals: ItemTotals,
+    /// How many pins there are, the exceptions not among them: `PinnedCount`. Counted from the
+    /// marks (`item_pins::count_pins`), of which there are few, and not a total of the rows.
+    pub pins: u64,
+}
+
+/// Told, after a job of the store's thread that changed them, the totals and the number of
+/// pins as they are now; and once as it is given ([`TreeStore::watch_item_totals`]).
+pub type ItemTotalsWatcher = Box<dyn Fn(TotalsTold) + Send>;
 
 /// A watcher, with what it was told last.
 pub(crate) struct ItemTotalsWatch {
     watcher: ItemTotalsWatcher,
-    told: ItemTotals,
+    told: TotalsTold,
+    /// The number of pins may be another than was told.
+    are_pins_to_count: bool,
+}
+
+impl ItemTotalsWatch {
+    /// The pins are counted with the next report: a mark, or a binding that has one, changed
+    /// (`emblem_changes`).
+    pub(super) fn count_pins_again(&mut self) {
+        self.are_pins_to_count = true;
+    }
 }
 
 /// The totals, by their columns, in the order of [`ItemTotals`].
@@ -214,13 +235,14 @@ impl ItemStore<'_> {
 
 impl TreeStore {
     /// From now on `watcher` is told, after each job of the store's thread that changed them,
-    /// the totals of the rows ([`ItemTotalsWatcher`]); it is told them once here, and replaces
+    /// the totals of the rows and the number of pins ([`ItemTotalsWatcher`]); it is told them once here, and replaces
     /// the watcher before. Called by the mount's build on the store's thread, with whoever
     /// writes the folder's state.
     pub fn watch_item_totals(&mut self, watcher: ItemTotalsWatcher) -> Result<(), TreeError> {
-        let totals = find_item_totals(&self.conn)?;
-        watcher(totals);
-        self.item_totals_watch = Some(ItemTotalsWatch { watcher, told: totals });
+        self.note_emblem_changes()?;
+        let told = TotalsTold { totals: find_item_totals(&self.conn)?, pins: count_pins(&self.conn)? };
+        watcher(told);
+        self.item_totals_watch = Some(ItemTotalsWatch { watcher, told, are_pins_to_count: false });
         Ok(())
     }
 
@@ -231,17 +253,18 @@ impl TreeStore {
         self.item_totals_watch = None;
     }
 
-    /// Tells the watcher the totals when they are other than it was told last. Called by the
+    /// Tells the watcher the totals and the number of pins when they are other than it was told
+    /// last; the pins are counted only after a job that may have changed their number. Called by the
     /// store's thread after each job, once the job's transaction is committed or dropped, and
     /// before its caller has the answer. Nothing without a watcher.
     pub(crate) fn report_item_totals(&mut self) -> Result<(), TreeError> {
-        if self.item_totals_watch.is_none() {
-            return Ok(());
-        }
-        let totals = find_item_totals(&self.conn)?;
-        if let Some(watch) = self.item_totals_watch.as_mut().filter(|watch| watch.told != totals) {
-            (watch.watcher)(totals);
-            watch.told = totals;
+        let Some(watch) = self.item_totals_watch.as_mut() else { return Ok(()) };
+        let pins = if watch.are_pins_to_count { count_pins(&self.conn)? } else { watch.told.pins };
+        let now = TotalsTold { totals: find_item_totals(&self.conn)?, pins };
+        watch.are_pins_to_count = false;
+        if watch.told != now {
+            (watch.watcher)(now);
+            watch.told = now;
         }
         Ok(())
     }

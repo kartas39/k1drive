@@ -7,8 +7,6 @@ use std::path::PathBuf;
 
 use super::FileCalls;
 use crate::account_folder::SyncError;
-use crate::mount::ItemMount;
-use crate::status::snapshot::SyncStateHandle;
 
 impl FileCalls {
     /// `Pin(paths)`, "Always keep on this device": a pin holds for each path — a file, a
@@ -52,40 +50,13 @@ impl FileCalls {
         self.set_pins(paths, false).await
     }
 
-    /// Makes a pin hold for each path, or not; how many paths a mark changed for.
+    /// Makes a pin hold for each path, or not (`ItemFilesInterface::set_pins`); how many paths a
+    /// mark changed for. `PinnedCount` and `PinnedBytes` follow with the store's job
+    /// (`status::store_totals`).
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(super) async fn set_pins(&self, paths: &[PathBuf], pinned: bool) -> Result<u32, SyncError> {
-        let mount = self.require_mount()?;
-        let mut changed = 0;
-        let mut refused = None;
-        for path in paths {
-            match mount.files_interface().set_pin(path, pinned).await {
-                Ok(true) => changed += 1,
-                Ok(false) => {}
-                Err(refusal) => {
-                    refused = Some(refusal);
-                    break;
-                }
-            }
-        }
-        // Also when a path was refused: the marks changed before it stay changed, and `PinnedCount` says so.
-        show_pins(&mount, &self.state).await;
-        match refused {
-            Some(refusal) => Err(refusal.into()),
-            None => Ok(changed),
-        }
+        Ok(self.require_mount()?.files_interface().set_pins(paths, pinned).await?)
     }
-
-}
-
-/// `PinnedCount`, as `mount` has it: written into the published `state`. Called after a
-/// start of the folder's sync and after every change of a pin made through the bus; what a
-/// listing changes of the pins is published by the plan's task with its round. `PinnedBytes`
-/// is the store's total, which its watcher writes with the pin's own transaction
-/// (`status::store_totals`).
-pub(in crate::account_folder) async fn show_pins(mount: &ItemMount, state: &SyncStateHandle) {
-    let count = mount.files_interface().count_pins().await;
-    state.update_if_changed(|s| s.local.pinned_count = u32::try_from(count).unwrap_or(u32::MAX));
 }
 
 #[cfg(test)]

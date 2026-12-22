@@ -52,6 +52,7 @@ use super::item_download_states::ItemDownloadStates;
 use super::item_downloader::ItemDownloader;
 use super::item_files_interface::ItemFilesInterface;
 use super::item_handles::ItemHandles;
+use super::emblem_announcer::EmblemAnnouncer;
 use super::item_inotify_bridge::ItemInotifyBridge;
 use super::item_kernel_requests::ItemKernelRequests;
 use super::item_range_fetcher::ItemRangeFetcher;
@@ -134,6 +135,7 @@ pub(crate) struct ItemMount {
     /// What the runner of the steps towards the folder is made of: the mount holds the
     /// parts, not the runner.
     folder_step_parts: FolderStepParts,
+    emblem_announcer: Arc<EmblemAnnouncer>,
     item_content_files: Arc<ItemContentFiles>,
     files_interface: Arc<ItemFilesInterface>,
     start_check_findings: StartCheckFindings,
@@ -347,6 +349,11 @@ impl ItemMount {
     /// that is the folder's no more takes nothing down.
     pub(crate) fn is_take_down_asked(&self) -> bool {
         self.folder_step_parts.mount_take_down.is_asked()
+    }
+
+    /// Who tells whoever watches the folder that emblems changed: the plan's task's.
+    pub(crate) fn emblem_announcer(&self) -> &Arc<EmblemAnnouncer> {
+        &self.emblem_announcer
     }
 
     /// The local contents: the steps towards the cloud's and the row steps'.

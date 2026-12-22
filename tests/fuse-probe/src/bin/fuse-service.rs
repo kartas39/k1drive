@@ -27,7 +27,8 @@
 //! unsent is the account's own (`AccountService`), which this program has none of.
 //!
 //! What is unsent: `upload-queue` (its entries), `upload-queue-status` (its counts), `not-uploaded`,
-//! `conflicts`, `pause`, `resume`. What was removed in shared folders and waits for an answer:
+//! `conflicts`, `pause`, `resume`, `ignore <pattern>…` (the ignore list, these patterns and no
+//! other). What was removed in shared folders and waits for an answer:
 //! `removals` (each shared folder's full path and the count), `delete-removed <path>`,
 //! `restore-removed <path>`.
 
@@ -197,6 +198,10 @@ async fn serve() {
             ),
             ["pause"] => said(service.sync_settings().pause_syncing(0).await.map(|()| "paused".into()).map_err(|e| e.to_string())),
             ["resume"] => said(service.sync_settings().resume_syncing().await.map(|()| "resumed".into()).map_err(|e| e.to_string())),
+            ["ignore", patterns @ ..] => {
+                let patterns = patterns.iter().map(|pattern| (*pattern).to_owned()).collect();
+                said(service.sync_settings().set_ignore_patterns(patterns).await.map(|()| "the list is changed".into()).map_err(|e| e.to_string()))
+            }
             _ => "not a command".into(),
         };
         println!("done {line}: {answer}");

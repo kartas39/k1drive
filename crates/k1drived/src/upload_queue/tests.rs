@@ -840,7 +840,7 @@ impl SharedQueueFixture {
     /// The status published once the plan answered `answers`.
     fn publish(&self, answers: BTreeMap<LocalItemId, ItemAnswer>) -> crate::status::snapshot::UploadQueueStatus {
         let (fixture, folder) = (&self.fixture, self.fixture.folder());
-        fixture.published_plan.publish(answers);
+        fixture.published_plan.publish(answers, None);
         let parts = UploadQueueParts { store: &fixture.store, state: &self.state, sending_holds: &fixture.sending_holds, cloud_space: &fixture.cloud_space, published_plan: &fixture.published_plan, running_steps: &fixture.running_steps, folder: &folder, now: (fixture.clock())() };
         fixture.runtime().block_on(publish_queue_status(&parts, &Mutex::new(ListedUploads::default()), true));
         self.state.get().upload_queue

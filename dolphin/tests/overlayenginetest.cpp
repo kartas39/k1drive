@@ -330,6 +330,57 @@ private Q_SLOTS:
         QCOMPARE(engine.overlays(url(excepted)), CheckOutline);
     }
 
+    /// What the daemon does when a pin changes anywhere: one touch of the
+    /// root, whose attributes stay as they were. It renews an item deep in the
+    /// folder, in a directory whose parents Dolphin never showed.
+    void touchOfTheRootRenewsAnItemWhoseParentsWereNeverShown()
+    {
+        Tree tree;
+        QVERIFY(tree.root(QStringLiteral("OneDrive")));
+        QVERIFY(tree.file(QStringLiteral("OneDrive/a/b/c/deep.bin"), "hydrated"));
+        const QString deep = tree.path(QStringLiteral("OneDrive/a/b/c/deep.bin"));
+        Pin answered = Pin::Whole;
+        OverlayEngine engine(nullptr, OverlayEngine::DefaultDirectoryLimit, hasRootMark, [&answered](const QString &) {
+            return answered;
+        });
+        QCOMPARE(engine.overlays(url(deep)), CheckFilled);
+
+        QSignalSpy changed(&engine, &OverlayEngine::overlaysChanged);
+        answered = Pin::None;
+        QVERIFY(touch(tree.path(QStringLiteral("OneDrive"))));
+        QTRY_COMPARE(changedOverlaysFor(changed, url(deep)), CheckOutline);
+    }
+
+    /// What the daemon does for many items of one directory: one touch of the
+    /// directory, which renews every item Dolphin shows in it.
+    void touchOfADirectoryRenewsEveryItemShownInIt()
+    {
+        Tree tree;
+        QVERIFY(tree.root(QStringLiteral("OneDrive")));
+        const int files = 20;
+        for (int i = 0; i < files; ++i) {
+            QVERIFY(tree.file(QStringLiteral("OneDrive/docs/%1.bin").arg(i), "hydrated"));
+        }
+        const auto file = [&tree](int i) {
+            return url(tree.path(QStringLiteral("OneDrive/docs/%1.bin").arg(i)));
+        };
+        Pin answered = Pin::None;
+        OverlayEngine engine(nullptr, OverlayEngine::DefaultDirectoryLimit, hasRootMark, [&answered](const QString &) {
+            return answered;
+        });
+        for (int i = 0; i < files; ++i) {
+            QCOMPARE(engine.overlays(file(i)), CheckOutline);
+        }
+
+        QSignalSpy changed(&engine, &OverlayEngine::overlaysChanged);
+        answered = Pin::Whole;
+        QVERIFY(touch(tree.path(QStringLiteral("OneDrive/docs"))));
+        QTRY_COMPARE(changed.count(), files);
+        for (int i = 0; i < files; ++i) {
+            QCOMPARE(changedOverlaysFor(changed, file(i)), CheckFilled);
+        }
+    }
+
     /// The upload state the daemon writes, and its removal at the commit,
     /// are followed live, as a state change is.
     void uploadStateIsFollowedLive()

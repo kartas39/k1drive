@@ -17,7 +17,7 @@
 //! of a directory changes nothing below it: a pin set on a directory writes what it holds once,
 //! a file shown in a pinned directory writes itself. A trigger runs only when what it depends on
 //! really changed: a commit and a listing write every column of a row, mostly with the same
-//! values. `set_item_pin`'s `INSERT OR REPLACE` runs no trigger of the delete it makes
+//! values. `set_item_pins`' `INSERT OR REPLACE` runs no trigger of the delete it makes
 //! (`recursive_triggers` is off: nothing turns it on), and the insert's writes the new value.
 //!
 //! **The queue** is the rows of [`pinned_to_download`](crate::item_store::pinned_queue::pinned_to_download): a file a pin holds for that agrees on

@@ -253,10 +253,8 @@ void OverlayEngine::resolveAgain(const QStringList &dirs, Changes &changes)
             roots.insert(*directory.root);
         }
         // Every cached file here is rechecked even when `directory.root`
-        // itself did not change: a pin set or removed on `path` -- or on one
-        // of the other directories named in `dirs` -- changes what the mount
-        // answers for every file below it, and the daemon announces only the
-        // directory whose mark changed.
+        // itself did not change: the daemon touches one directory for what
+        // changed anywhere below it, and the root for a pin anywhere.
         const QStringList names = directory.files.keys();
         for (const QString &name : names) {
             recheck(path, name, changes);

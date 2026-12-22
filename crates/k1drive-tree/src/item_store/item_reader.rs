@@ -122,19 +122,6 @@ impl ItemReader<'_> {
     }
 }
 
-/// The counts of the folder on the bus that the plan reads (`SkippedCount`, `PinnedCount`); the
-/// others are totals the store keeps (`ItemTotals`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ItemCounts {
-    /// The items the cloud has that the folder cannot show: each with all the cloud has
-    /// below it.
-    pub cannot_be_shown: u64,
-    /// The items with a pin of their own, the exceptions not among them
-    /// ([`ItemReader::count_pins`]): published with the count above, so that a listing that
-    /// took a pinned item is said.
-    pub pins: u64,
-}
-
 /// What is unsent, as one count and one sum: `PendingCount` and `PendingBytes` before what
 /// is kept back is taken off.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -498,16 +485,13 @@ impl ItemReader<'_> {
         self.list_items(&sql, params![directory.as_i64(), after.map_or(0, LocalItemId::as_i64), limit as i64])
     }
 
-    /// How many items the cloud has that the folder cannot show, and how many pins there are.
-    /// Called after a listing's page is written and after a step's commit, for the folder's
-    /// counts on the bus. `cannot_be_shown` walks the rows below each item whose own placement
-    /// says so, each item once, and leaves out what is below a file, which stands for its inside:
+    /// How many items the cloud has that the folder cannot show, each with all the cloud has
+    /// below it: `SkippedCount`. Read by each plan. It walks the rows below each item whose own
+    /// placement says so, each item once, and leaves out what is below a file, which stands for its inside:
     /// the walk goes into no file, and begins at no row that has one above it. The rows above
-    /// the items are walked once for all of them, for the count runs after every step. The pins
-    /// are a count of the small table of marks.
-    pub fn count_items(&self) -> Result<ItemCounts, TreeError> {
-        let count = |sql: &str| -> Result<u64, TreeError> { Ok(self.conn().prepare_cached(sql)?.query_row([], |row| row.get::<_, i64>(0))?.max(0) as u64) };
-        let cannot_be_shown = format!(
+    /// the items are walked once for all of them, for the count runs after every step.
+    pub fn count_items_not_shown(&self) -> Result<u64, TreeError> {
+        let sql = format!(
             "WITH RECURSIVE above(id) AS (
                  SELECT cloud_parent_id FROM items INDEXED BY items_not_placed WHERE {NOT_PLACED} AND cloud_parent_id IS NOT NULL
                  UNION
@@ -526,7 +510,8 @@ impl ItemReader<'_> {
             file = ItemKind::File.as_str(),
             directory = ItemKind::Directory.as_str()
         );
-        Ok(ItemCounts { cannot_be_shown: count(&cannot_be_shown)?, pins: self.count_pins()? })
+        let count: i64 = self.conn().prepare_cached(&sql)?.query_row([], |row| row.get(0))?;
+        Ok(count.max(0) as u64)
     }
 
     /// The items the cloud has that the folder cannot show by their own placement — the

@@ -5,7 +5,7 @@
 //! downloader alone, through the guard one download holds ([`DownloadGuard`]): its
 //! directories are counted when it begins and taken off when it is dropped — the
 //! download's end, or the abort of its task. A directory whose count turned to or from 0
-//! is announced (`ItemAnnouncement::MarksChanged`), so that whoever watches the folder
+//! is announced (`EmblemAnnouncer::announce_items`), so that whoever watches the folder
 //! reads its state again. No I/O but the announcement.
 //!
 //! **Which directories:** those above the file when its download began, as the rows said
@@ -22,25 +22,21 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use k1drive_tree::{ItemPlace, LocalItemId};
+use k1drive_tree::LocalItemId;
 
-use super::item_announcements::ItemAnnouncement;
-use super::item_inotify_bridge::ItemInotifyBridge;
-
-/// A directory above a file, with the place the folder shows it at; the root has none.
-pub(super) type DirectoryAbove = (LocalItemId, Option<ItemPlace>);
+use super::emblem_announcer::EmblemAnnouncer;
 
 /// The directories with a download below them, of one mount.
 pub(crate) struct DirectoriesWithDownloads {
     counts: Mutex<HashMap<LocalItemId, usize>>,
     /// Who is told of a directory whose count turned to or from 0.
-    inotify_bridge: Arc<ItemInotifyBridge>,
+    emblem_announcer: Arc<EmblemAnnouncer>,
 }
 
 impl DirectoriesWithDownloads {
     /// None yet. Made by the mount's build.
-    pub(super) fn new(inotify_bridge: Arc<ItemInotifyBridge>) -> Self {
-        Self { counts: Mutex::default(), inotify_bridge }
+    pub(super) fn new(emblem_announcer: Arc<EmblemAnnouncer>) -> Self {
+        Self { counts: Mutex::default(), emblem_announcer }
     }
 
     /// Whether a download runs below `directory`. Called for the state attribute of a
@@ -51,45 +47,38 @@ impl DirectoriesWithDownloads {
 
     /// One more download runs below each of `directories`, until the guard it answers is
     /// dropped. Called by the download, once it knows the place of its file.
-    pub(super) fn begin(self: &Arc<Self>, directories: Vec<DirectoryAbove>) -> DownloadGuard {
-        let turned: Vec<&DirectoryAbove> = {
+    pub(super) fn begin(self: &Arc<Self>, directories: Vec<LocalItemId>) -> DownloadGuard {
+        let turned: Vec<LocalItemId> = {
             let mut counts = crate::panic::lock(&self.counts);
             directories
                 .iter()
-                .filter(|(directory, _)| {
+                .copied()
+                .filter(|directory| {
                     let count = counts.entry(*directory).or_default();
                     *count += 1;
                     *count == 1
                 })
                 .collect()
         };
-        self.announce(turned);
+        self.emblem_announcer.announce_items(turned);
         DownloadGuard { owner: Arc::clone(self), directories }
-    }
-
-    /// Each of `turned` that has a place is announced as a change of its own.
-    fn announce(&self, turned: Vec<&DirectoryAbove>) {
-        for (item, place) in turned {
-            if let Some(place) = place {
-                self.inotify_bridge.announce(vec![ItemAnnouncement::MarksChanged { item: *item, place: place.clone() }]);
-            }
-        }
     }
 }
 
 /// One download, counted below its directories while it is held.
 pub(super) struct DownloadGuard {
     owner: Arc<DirectoriesWithDownloads>,
-    directories: Vec<DirectoryAbove>,
+    directories: Vec<LocalItemId>,
 }
 
 impl Drop for DownloadGuard {
     fn drop(&mut self) {
-        let turned: Vec<&DirectoryAbove> = {
+        let turned: Vec<LocalItemId> = {
             let mut counts = crate::panic::lock(&self.owner.counts);
             self.directories
                 .iter()
-                .filter(|(directory, _)| match counts.get_mut(directory) {
+                .copied()
+                .filter(|directory| match counts.get_mut(directory) {
                     Some(count) if *count > 1 => {
                         *count -= 1;
                         false
@@ -99,7 +88,7 @@ impl Drop for DownloadGuard {
                 })
                 .collect()
         };
-        self.owner.announce(turned);
+        self.owner.emblem_announcer.announce_items(turned);
     }
 }
 

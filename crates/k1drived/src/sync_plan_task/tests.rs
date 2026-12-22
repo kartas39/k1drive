@@ -11,16 +11,11 @@ use crate::mount::item_fixture::ItemFixture;
 use crate::cloud_steps::lost_answers::LostAnswers;
 use crate::status::snapshot::{DiskSpaceShortage, UploadQueueStatus, SyncSnapshot};
 
-/// A call of the task's announcer of marks: the items, and whether a step ran for any of
-/// them when it was called.
-type MarksCall = (Vec<LocalItemId>, bool);
-
 /// A plan's task over the fixture, and what it tells that a test reads.
 struct TaskFixture {
     fixture: ItemFixture,
     task: Arc<SyncPlanTask>,
     state: SyncStateHandle,
-    marks_calls: Arc<Mutex<Vec<MarksCall>>>,
     /// The unsent counts the task told, in order; the last is watched.
     unsent_counts: Arc<Mutex<Vec<u64>>>,
     last_unsent_count: tokio::sync::watch::Sender<Option<u64>>,
@@ -46,14 +41,7 @@ impl TaskFixture {
         let mut snapshot = SyncSnapshot::default();
         snapshot.folder.root_path = fixture.folder().display().to_string();
         let state = SyncStateHandle::new(snapshot);
-        let (marks_calls, unsent_counts, after_folder_steps) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())), Arc::new(tokio::sync::Notify::new()));
-        let marks_announcer = {
-            let (marks_calls, running_steps) = (Arc::clone(&marks_calls), Arc::clone(&fixture.running_steps));
-            Arc::new(move |items: Vec<LocalItemId>| {
-                let is_step_running = items.iter().any(|item| running_steps.has_running_step(*item));
-                marks_calls.lock().unwrap().push((items, is_step_running));
-            })
-        };
+        let (unsent_counts, after_folder_steps) = (Arc::new(Mutex::new(Vec::new())), Arc::new(tokio::sync::Notify::new()));
         let last_unsent_count = tokio::sync::watch::Sender::new(None);
         let quota_read_count = Arc::new(AtomicUsize::new(0));
         let transfer_ends = TransferEnds::default();
@@ -92,7 +80,7 @@ impl TaskFixture {
             drive: Arc::clone(&drive),
             activity: Arc::new(Activity::new(state.clone())),
             transfer_ends: transfer_ends.clone(),
-            marks_announcer,
+            emblem_announcer: Arc::clone(&fixture.emblem_announcer),
             after_folder_steps: Some(Arc::clone(&after_folder_steps)),
             unsent_count_report,
             free_space_reader: {
@@ -103,7 +91,7 @@ impl TaskFixture {
         });
         // The store's totals reach the state as the mount's build has them do.
         crate::status::store_totals::StoreTotals::new(state.clone()).watch(&fixture.store, Some(4096), fixture.folder()).expect("the store is watched");
-        TaskFixture { fixture, task, state, marks_calls, unsent_counts, last_unsent_count, after_folder_steps, quota_read_count, free_space, transfer_ends, _fake_onedrive: fake_onedrive }
+        TaskFixture { fixture, task, state, unsent_counts, last_unsent_count, after_folder_steps, quota_read_count, free_space, transfer_ends, _fake_onedrive: fake_onedrive }
     }
 
     fn upload_queue(&self) -> UploadQueueStatus {
@@ -225,7 +213,7 @@ fn the_upload_of_a_listed_step_a_stop_aborts_is_told_stopped_once() {
 }
 
 #[test]
-fn the_status_is_published_after_a_plan_and_after_a_settled_round_and_the_marks_once_the_step_is_ended() {
+fn the_status_is_published_after_a_plan_and_after_a_settled_round() {
     let task_fixture = TaskFixture::new();
     let (fixture, task) = (&task_fixture.fixture, &task_fixture.task);
     let own = fixture.make_own_file("own.txt", b"12345").local_item_id;
@@ -252,11 +240,6 @@ fn the_status_is_published_after_a_plan_and_after_a_settled_round_and_the_marks_
     assert_eq!(task_fixture.upload_queue(), UploadQueueStatus::default(), "a stopped sync shows no count of its own");
     assert_eq!(task_fixture.unsent_counts.lock().unwrap().last(), Some(&0));
 
-    // The marks of the sent file were announced when its step towards the cloud began, while it ran, and when it was settled, once it ran no more.
-    let marks_calls: Vec<MarksCall> = task_fixture.marks_calls.lock().unwrap().iter().filter(|(items, _)| items.contains(&own)).cloned().collect();
-    assert_eq!(marks_calls.first(), Some(&(vec![own], true)), "at its start the step runs: {marks_calls:?}");
-    assert_eq!(marks_calls.last(), Some(&(vec![own], false)), "at its settlement the step is ended: {marks_calls:?}");
-    assert!(task_fixture.marks_calls.lock().unwrap().iter().all(|(items, _)| !items.contains(&listed)), "a step towards the folder changes no sync mark");
     // The step towards the folder that showed the listed file nudged the thumbnail filler.
     assert!(futures_util::FutureExt::now_or_never(task_fixture.after_folder_steps.notified()).is_some());
 }
@@ -493,6 +476,29 @@ fn event(fixture: &ItemFixture, kind: ActivityKind, path: &str) -> ActivityRow {
     ActivityRow { at: 1_700_000_000, kind, path: fixture.disk_path(path).display().to_string(), detail: String::new() }
 }
 
+/// A file whose name the cloud cannot hold, deep in the folder and at its top: with the plan that
+/// answers so its emblem turns, and that of each directory above it but the root; and a plan that
+/// answers the same tells nothing.
+#[test]
+fn the_items_blocked_by_a_plan_are_announced_with_the_directories_above_them() {
+    let task_fixture = TaskFixture::new();
+    let (fixture, task) = (&task_fixture.fixture, &task_fixture.task);
+    let docs = fixture.show_cloud_directory("docs").local_item_id;
+    let refused = fixture.make_own_file("docs/a:b.txt", b"1").local_item_id;
+    let top = fixture.make_own_file("c:d.txt", b"2").local_item_id;
+    fixture.make_own_file("sent.txt", b"3");
+    let publish = || {
+        fixture.runtime().block_on(async {
+            let round = task.make_plan(task.gather_daemon_facts(None)).await.unwrap();
+            task.publish_round(&round, None).await;
+        });
+        fixture.inotify_bridge.list_queued().into_iter().flatten().collect::<Vec<_>>()
+    };
+    let expected = [docs, refused, top].map(|item| crate::mount::ItemAnnouncement::MarksChanged { item });
+    assert_eq!(publish(), expected);
+    assert_eq!(publish(), expected, "nothing turned by the second");
+}
+
 #[test]
 fn what_a_settlement_wrote_is_announced_and_the_conflicts_counted_again_unless_the_loop_is_stopping() {
     let task_fixture = TaskFixture::new();
@@ -516,7 +522,7 @@ fn what_a_settlement_wrote_is_announced_and_the_conflicts_counted_again_unless_t
     run.block_on(task.announce_settled_steps(&[], &[uploaded.clone(), moved.clone()]));
     assert_eq!([announced.try_recv().ok(), announced.try_recv().ok(), announced.try_recv().ok()], [Some(uploaded), Some(moved), None]);
     assert_eq!(conflict_count(), 0);
-    assert!(futures_util::FutureExt::now_or_never(task_fixture.after_folder_steps.notified()).is_none() && task_fixture.marks_calls.lock().unwrap().is_empty(), "no step was settled: no mark, no nudge");
+    assert!(futures_util::FutureExt::now_or_never(task_fixture.after_folder_steps.notified()).is_none(), "no step was settled: no nudge");
 
     // A conflict was written: `Conflicts.Count` says it when the call returns.
     let conflict = ActivityRow { detail: fixture.disk_path("report (copy 1).txt").display().to_string(), ..event(fixture, ActivityKind::Conflict, "report.txt") };

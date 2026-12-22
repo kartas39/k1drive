@@ -10,22 +10,22 @@ fn what_was_published_is_read_back_per_item() {
     assert_eq!(published_plan.find_answer(item(5)), None, "before the first plan");
     assert!(published_plan.list_answers().is_empty());
     let answers = BTreeMap::from([(item(5), ItemAnswer::Planned(StepClass::Content)), (item(6), ItemAnswer::Excluded(ExclusionReason::NameIgnored))]);
-    published_plan.publish(answers.clone());
+    published_plan.publish(answers.clone(), None);
     assert_eq!(published_plan.find_answer(item(5)), Some(ItemAnswer::Planned(StepClass::Content)));
     assert_eq!(published_plan.find_answer(item(6)), Some(ItemAnswer::Excluded(ExclusionReason::NameIgnored)));
     assert_eq!(published_plan.find_answer(item(7)), None, "an item the plan was not given");
     assert_eq!(published_plan.list_answers(), answers);
     assert!(published_plan.list_items_waited_for().is_empty());
-    published_plan.publish(BTreeMap::from([(item(5), ItemAnswer::Waiting(WaitReason::AnotherItem(item(9)))), (item(6), ItemAnswer::Waiting(WaitReason::RunningStep))]));
+    published_plan.publish(BTreeMap::from([(item(5), ItemAnswer::Waiting(WaitReason::AnotherItem(item(9)))), (item(6), ItemAnswer::Waiting(WaitReason::RunningStep))]), None);
     assert_eq!(published_plan.list_items_waited_for(), [item(9)].into(), "the items another waits for, and no other wait");
 }
 
 #[test]
 fn a_new_plan_replaces_the_answers_of_the_one_before() {
     let published_plan = PublishedPlan::new();
-    published_plan.publish(BTreeMap::from([(item(5), ItemAnswer::Planned(StepClass::Content)), (item(6), ItemAnswer::Planned(StepClass::Metadata))]));
+    published_plan.publish(BTreeMap::from([(item(5), ItemAnswer::Planned(StepClass::Content)), (item(6), ItemAnswer::Planned(StepClass::Metadata))]), None);
     let next = BTreeMap::from([(item(6), ItemAnswer::Excluded(ExclusionReason::CannotBeShown))]);
-    published_plan.publish(next.clone());
+    published_plan.publish(next.clone(), None);
     assert_eq!(published_plan.find_answer(item(5)), None, "the item is not in the new plan: its answer is gone");
     assert_eq!(published_plan.list_answers(), next);
 }
@@ -84,41 +84,41 @@ fn only_a_refusal_for_good_and_a_wait_for_the_user_that_needs_the_user_are_shown
 #[test]
 fn the_directories_with_a_blocked_item_below_are_replaced_and_those_that_turned_are_answered() {
     let published_plan = PublishedPlan::new();
+    let publish = |directories: Option<[i64; 2]>| Vec::from_iter(published_plan.publish(BTreeMap::new(), directories.map(|numbers| numbers.map(item).into())));
     assert!(!published_plan.is_blocked_below(item(2)), "before the first plan");
-    assert_eq!(published_plan.publish_blocked_below(BTreeSet::from([item(1), item(2)])), [item(1), item(2)]);
+    assert_eq!(publish(Some([1, 2])), [item(1), item(2)]);
     assert!(published_plan.is_blocked_below(item(2)));
-    assert_eq!(published_plan.publish_blocked_below(BTreeSet::from([item(1), item(3)])), [item(2), item(3)], "the root stayed as it was");
+    assert_eq!(publish(Some([1, 3])), [item(2), item(3)], "the root stayed as it was");
+    assert_eq!(publish(None), [], "they could not be read: those before stay");
     assert_eq!([1, 2, 3].map(|number| published_plan.is_blocked_below(item(number))), [true, false, true]);
-    assert_eq!(published_plan.publish_blocked_below(BTreeSet::from([item(1), item(3)])), [], "nothing turned");
+    assert_eq!(publish(Some([1, 3])), [], "nothing turned");
 }
 
-/// What the steps remember of `item`: a refusal for good when `is_refused`, else nothing
-/// that blocks it.
-fn memory(item: LocalItemId, is_refused: bool) -> (LocalItemId, ItemMemory) {
-    let refusal = is_refused.then_some(k1drive_tree::Refusal { reason: Reason::Forbidden, version: k1drive_tree::RefusedVersion::Removal });
-    (item, ItemMemory { refusal, ..ItemMemory::default() })
-}
-
-/// A case per turn: to blocked, from blocked, blocked in both, in neither, and an item
-/// refused for good, which is blocked whatever the plans answered.
+/// Every turn between the three marks, by the answer: told; and every answer of one mark in
+/// place of another of it: not.
 #[test]
-fn the_marks_that_changed_are_those_of_items_whose_answer_turned_to_or_from_blocked() {
-    let (turned_blocked, turned_free, stayed_blocked, stayed_free, gone_blocked, new_blocked, refused) = (item(1), item(2), item(3), item(4), item(5), item(6), item(7));
-    let blocked = || ItemAnswer::Waiting(WaitReason::User(Reason::NameCharacters));
-    let free = || ItemAnswer::Planned(StepClass::Content);
-    let before = BTreeMap::from([(turned_blocked, free()), (turned_free, blocked()), (stayed_blocked, blocked()), (stayed_free, free()), (gone_blocked, blocked()), (refused, free())]);
-    let after = BTreeMap::from([(turned_blocked, blocked()), (turned_free, free()), (stayed_blocked, blocked()), (stayed_free, free()), (new_blocked, blocked()), (refused, free())]);
-    let memories = BTreeMap::from([memory(refused, true), memory(stayed_free, false)]);
-    assert_eq!(decide_marks_changed(&before, &after, &memories), [turned_blocked, turned_free, gone_blocked, new_blocked]);
-    assert_eq!(decide_marks_changed(&after, &after, &memories), [], "the same answers: nothing turned");
-    assert_eq!(decide_marks_changed(&BTreeMap::new(), &BTreeMap::new(), &memories), [], "an item the plans did not answer is said by neither");
+fn the_items_that_turned_are_those_whose_mark_is_another_by_the_new_plan() {
+    let left_out = || vec![Some(ItemAnswer::Excluded(ExclusionReason::NameIgnored)), Some(ItemAnswer::Excluded(ExclusionReason::CannotBeShown))];
+    let blocked = || vec![Some(ItemAnswer::Waiting(WaitReason::User(Reason::NameCharacters))), Some(ItemAnswer::Waiting(WaitReason::User(Reason::Forbidden)))];
+    let pending = || vec![Some(ItemAnswer::Planned(StepClass::Content)), Some(ItemAnswer::Waiting(WaitReason::RunningStep)), None];
+    let marks = [left_out(), blocked(), pending()];
+    for (before_mark, before) in marks.iter().enumerate() {
+        for (after_mark, after) in marks.iter().enumerate() {
+            for (before, after) in before.iter().flat_map(|before| after.iter().map(move |after| (before, after))) {
+                let published_plan = PublishedPlan::new();
+                let publish = |answer: &Option<ItemAnswer>| Vec::from_iter(published_plan.publish(answer.clone().map(|answer| (item(5), answer)).into_iter().collect(), None));
+                publish(before);
+                let expected: &[LocalItemId] = if before_mark == after_mark { &[] } else { &[item(5)] };
+                assert_eq!(publish(after), expected, "{before:?}, then {after:?}");
+            }
+        }
+    }
 }
 
 #[test]
 fn the_blocked_items_are_those_answered_blocked_and_those_refused_for_good() {
-    let (answered_blocked, answered_free, refused_unanswered, remembered_free) = (item(1), item(2), item(3), item(4));
+    let (answered_blocked, answered_free, refused_unanswered) = (item(1), item(2), item(3));
     let answers = BTreeMap::from([(answered_blocked, ItemAnswer::Waiting(WaitReason::User(Reason::Forbidden))), (answered_free, ItemAnswer::Waiting(WaitReason::RunningStep))]);
-    let memories = BTreeMap::from([memory(refused_unanswered, true), memory(remembered_free, false), memory(answered_free, false)]);
-    assert_eq!(list_shown_blocked(&answers, &memories), [answered_blocked, refused_unanswered], "one only the memories hold, refused for good, is blocked too");
-    assert_eq!(list_shown_blocked(&BTreeMap::new(), &BTreeMap::new()), []);
+    assert_eq!(list_shown_blocked(&answers, &[refused_unanswered].into()), [answered_blocked, refused_unanswered], "one refused for good is blocked with no answer too");
+    assert_eq!(list_shown_blocked(&BTreeMap::new(), &BTreeSet::new()), []);
 }

@@ -207,7 +207,6 @@ impl SyncService {
             account_section: account_section.clone(),
             drives: drives.clone(),
             report: report.clone(),
-            state: state.clone(),
             restore_requests: Arc::clone(&restore_requests),
             clock: Arc::clone(&wiring.clock),
             published_folder: published_folder.subscribe(),

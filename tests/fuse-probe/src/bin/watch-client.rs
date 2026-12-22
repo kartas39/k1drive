@@ -46,7 +46,11 @@ fn main() {
             let mut off = 0;
             while off < n as usize {
                 let ev = &*(buf.as_ptr().add(off) as *const libc::inotify_event);
-                let name = std::ffi::CStr::from_ptr(buf.as_ptr().add(off + 16).cast()).to_string_lossy();
+                // An event of the directory itself has no name: what follows it is another event, or nothing.
+                let name = match ev.len {
+                    0 => "".into(),
+                    _ => std::ffi::CStr::from_ptr(buf.as_ptr().add(off + 16).cast()).to_string_lossy(),
+                };
                 let kind = [(libc::IN_CREATE, "CREATE"), (libc::IN_DELETE, "DELETE"), (libc::IN_ATTRIB, "ATTRIB"), (libc::IN_MODIFY, "MODIFY")]
                     .iter()
                     .filter(|(m, _)| ev.mask & m != 0)

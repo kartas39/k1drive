@@ -613,8 +613,7 @@ async fn read_quota_before_first_plan(drive: &dyn CloudDrive, space: &CloudSpace
 /// `SyncPlanTask::new` with the runners, the mount's `start_check_findings`, a
 /// `quota_reader` that asks the own drive of `input.drives` for the quota (`CloudDrive::read_quota`, `None`
 /// when it could not be read), the activity log (`input.report.activity`), the
-/// announcer of sync marks (`FolderSteps::announce_marks_changed` of the folder steps
-/// made above), the thumbnail filler's nudge as `after_folder_steps` (the same
+/// mount's announcer of emblems (`ItemMount::emblem_announcer`), the thumbnail filler's nudge as `after_folder_steps` (the same
 /// `Notify` the cycle was given) and `input.unsent_count_report`; and the plan's loop spawned
 /// with the stop's token. No task watches the account: what its state holds is set and
 /// ended by the owner's watcher. The poller's handle is cloned for the plan's task and
@@ -634,7 +633,7 @@ fn start_sync_tasks(input: &FolderStartInput, parts: &KeptFolderParts, sending_h
     let cloud_steps = Arc::new(CloudSteps::new(cloud, Arc::clone(&input.tree_lock), Arc::clone(mount.item_content_files()), content_upload, name_holders, lost_answers, made_items, Arc::clone(running_steps), Arc::clone(cloud_space)));
     let row_steps = Arc::new(RowSteps::new(store.clone(), Arc::clone(&input.tree_lock), Arc::clone(mount.item_content_files()), Arc::clone(&input.ignore), Arc::clone(running_steps), Arc::clone(input.drives.own())));
     let folder_steps = make_folder_steps(mount.folder_step_parts());
-    let step_runners = StepRunners::of_runners(Arc::clone(&folder_steps), cloud_steps, row_steps, input.lease.clone(), stop.clone());
+    let step_runners = StepRunners::of_runners(folder_steps, cloud_steps, row_steps, input.lease.clone(), stop.clone());
 
     // The thumbnail filler's nudge: the cycle's at a listing's end, the plan's task's after a round that changed the folder.
     let thumbnail_nudge = Arc::new(tokio::sync::Notify::new());
@@ -692,7 +691,7 @@ fn start_sync_tasks(input: &FolderStartInput, parts: &KeptFolderParts, sending_h
         drive: Arc::clone(input.drives.own()),
         activity: Arc::clone(&input.report.activity),
         transfer_ends: input.report.transfer_ends.clone(),
-        marks_announcer: Arc::new(move |items| folder_steps.announce_marks_changed(items)),
+        emblem_announcer: Arc::clone(mount.emblem_announcer()),
         after_folder_steps: thumbnail_filler.is_some().then(|| Arc::clone(&thumbnail_nudge)),
         unsent_count_report: Arc::clone(&input.unsent_count_report),
         free_space_reader: mount.free_space_reader(),

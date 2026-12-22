@@ -29,7 +29,7 @@ fn the_sources_of_a_running_sync_are_the_plans_answers_the_running_steps_and_the
         publish_running_view(&items.published_folder, &fixture, kept);
 
         let answers = BTreeMap::from([(directory.local_item_id, waiting_for_the_user()), (file.local_item_id, ItemAnswer::Planned(StepClass::Content))]);
-        fixture.published_plan.publish(answers.clone());
+        fixture.published_plan.publish(answers.clone(), None);
         assert!(fixture.running_steps.begin(RunningStep { id: 0, class: StepClass::Content, item: file.local_item_id, other_items: Vec::new(), destination: None, sent: 3, total: 7 }));
         fixture.sending_holds.set_paused(Some(None));
 
@@ -41,7 +41,7 @@ fn the_sources_of_a_running_sync_are_the_plans_answers_the_running_steps_and_the
         assert_eq!(sources.folder, fixture.folder());
 
         // The next plan replaces them.
-        fixture.published_plan.publish(BTreeMap::new());
+        fixture.published_plan.publish(BTreeMap::new(), None);
         let sources = items.part.read_queue_sources().unwrap();
         assert!(sources.answers.is_empty());
         drop(sources);
@@ -59,7 +59,7 @@ fn the_sources_of_a_stopped_sync_are_its_store_alone() {
         let items = make_unsynced_items(None);
         let kept = make_kept_parts(&fixture);
         let mount = Arc::clone(&kept.mount);
-        fixture.published_plan.publish(BTreeMap::from([(file.local_item_id, waiting_for_the_user())]));
+        fixture.published_plan.publish(BTreeMap::from([(file.local_item_id, waiting_for_the_user())]), None);
         publish_folder(&items.published_folder, &fixture.folder(), Sync::Stopped(Why::NotStarted), Some(kept));
 
         let sources = items.part.read_queue_sources().expect("the folder keeps an open store");

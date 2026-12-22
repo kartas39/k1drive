@@ -36,6 +36,7 @@
 
 #include <fcntl.h>
 #include <sys/inotify.h>
+#include <sys/stat.h>
 #include <sys/xattr.h>
 #include <unistd.h>
 
@@ -72,6 +73,17 @@ inline bool removeAttribute(const QString &path, const char *name)
 {
     if (::lremovexattr(native(path).constData(), name) != 0) {
         qWarning("removing %s from %s: %s", name, qPrintable(path), std::strerror(errno));
+        return false;
+    }
+    return true;
+}
+
+/// As the daemon announces that emblems changed: the times of `path` are set,
+/// and its attributes stay as they are.
+inline bool touch(const QString &path)
+{
+    if (::utimensat(AT_FDCWD, native(path).constData(), nullptr, AT_SYMLINK_NOFOLLOW) != 0) {
+        qWarning("touching %s: %s", qPrintable(path), std::strerror(errno));
         return false;
     }
     return true;

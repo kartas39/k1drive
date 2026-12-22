@@ -94,7 +94,6 @@
 // test: a_pinned_files_content_is_downloaded_as_the_plans_step
 // test: the_unfinished_file_of_a_download_the_plan_withdrew_is_let_go_once_no_pin_holds_for_the_file
 // test: a_death_after_the_record_and_before_the_disk_changes_nothing
-// test: the_sync_marks_are_announced_for_each_item_the_folder_shows_at_its_place_now
 //!
 //! **What an item has on disk** is asked of the disk, on the write-operation thread,
 //! where no name changes meanwhile: a directory that is there, and a file that is there
@@ -112,7 +111,7 @@
 //! between a step's disk and its commit, and what a death leaves there, is between the
 //! two.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -258,48 +257,6 @@ impl FolderSteps {
         Self { place_changes, recorded_place_changes, store, write_operation_thread, upload_rules, item_handles, inotify_bridge, downloader, download_states, range_fetcher, mount_take_down, folder }
     }
 
-    /// Announces that what the mount answers as the sync mark of each of `items` changed
-    /// (`ItemAnnouncement::MarksChanged` of the item at the place the folder shows it at
-    /// now, read in one read of the rows; an item the folder does not show is passed
-    /// over): Dolphin reads the emblem again on it. The mark itself is not kept anywhere:
-    /// it is answered from `RunningSteps` and `PublishedPlan` (`item_lookup::decide_sync_mark`),
-    /// so whoever changes those says so here — the plan's task, and nobody else: after it
-    /// began or settled a step towards the cloud (the items of the step), and after a
-    /// published plan, for the items whose answer turned to or from what the mark shows
-    /// as blocked. Never waits for the kernel: the bridge's queue takes them. The pin's
-    /// change is announced by who sets it (`ItemFilesInterface::set_pin`).
-    pub(crate) fn announce_marks_changed(&self, items: Vec<LocalItemId>) {
-        // After a take-down was asked the folder is on its way down: nobody is told of marks.
-        if items.is_empty() || self.mount_take_down.is_asked() {
-            return;
-        }
-        let read = move |rows: &k1drive_tree::ItemReader<'_>| {
-            let mut announcements = Vec::new();
-            for item in items {
-                // The root has no place, and an item the folder does not show no local version: neither has a name to touch.
-                if let Some(place) = rows.find_item(item)?.and_then(|row| row.local).and_then(|local| local.place) {
-                    announcements.push(ItemAnnouncement::MarksChanged { item, place });
-                }
-            }
-            Ok(announcements)
-        };
-        // Each item is a change of its own to the bridge: none is held up by another's.
-        let announce = |inotify_bridge: &ItemInotifyBridge, announcements: Result<Vec<ItemAnnouncement>, TreeError>| match announcements {
-            Ok(announcements) => announcements.into_iter().for_each(|announcement| inotify_bridge.announce(vec![announcement])),
-            // Not a warning: the read of a task nobody waits for fails in an ordinary stop, when the store is closed under it.
-            Err(error) => tracing::debug!("cannot read the places of the items whose sync mark changed: {error}"),
-        };
-        // The caller, the plan's loop, waits neither for the read nor for the kernel: the read is a task of its own on the store's reading connection, kept and awaited by nobody. It may so run after the folder's sync stopped: it writes nothing, a store that is closed by then fails its read, and the bridge takes no announcement after its stop (`ItemInotifyBridge::announce`).
-        match tokio::runtime::Handle::try_current() {
-            Ok(runtime) => {
-                let (store, inotify_bridge) = (self.store.clone(), Arc::clone(&self.inotify_bridge));
-                crate::task_start::task_on(&runtime, async move { announce(&inotify_bridge, store.read_items(read).await) });
-            }
-            // Called off the runtime: the read is made here.
-            Err(_) => announce(&self.inotify_bridge, self.store.read_items_blocking(read)),
-        }
-    }
-
     /// Runs `step` and answers what came of it: total over the cases. A `ShowItem` goes
     /// through [`run_show_items`](Self::run_show_items) with the one item, a
     /// `DownloadContent` through [`run_download_content`](Self::run_download_content);
@@ -442,16 +399,7 @@ impl FolderSteps {
         if items.is_empty() {
             return;
         }
-        let read = move |reader: &k1drive_tree::ItemReader<'_>| {
-            let mut unpinned = BTreeSet::new();
-            for item in items {
-                if !reader.is_pinned(item)? {
-                    unpinned.insert(item);
-                }
-            }
-            Ok(unpinned)
-        };
-        match self.store.read_items(read).await {
+        match self.store.read_items(move |reader| reader.list_unpinned(items)).await {
             Ok(unpinned) => self.download_states.forget_plan_unfinished_files(&unpinned),
             Err(error) => tracing::warn!("cannot read which unfinished downloads of {} a pin still holds: {error}", self.folder.display()),
         }

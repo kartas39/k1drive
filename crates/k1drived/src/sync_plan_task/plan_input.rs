@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 
 use k1drive_cloud::{CloudDrive, NameRefusal};
-use k1drive_tree::{find_wait_end, CallerFacts, CloudFileSystemId, ContentVersion, Item, ItemCounts, ItemFacts, ItemMemory, ItemReader, ItemVersions, LocalItemId, CloudItemReference, PinnedFilesRead, Reason, SharedFolderHold, SyncPlan, SyncPlanInput, TreeError, WaitReason};
+use k1drive_tree::{find_wait_end, CallerFacts, CloudFileSystemId, ContentVersion, Item, ItemFacts, ItemMemory, ItemReader, ItemVersions, LocalItemId, CloudItemReference, PinnedFilesRead, Reason, SharedFolderHold, SyncPlan, SyncPlanInput, TreeError, WaitReason};
 
 use super::local_step_tries::LocalStepTries;
 
@@ -108,9 +108,9 @@ pub(crate) struct PlannedRound {
     /// what it gave. Nothing else changes them between the two: the loop that makes the
     /// plan is the loop that settles the steps.
     pub(crate) local_step_tries: LocalStepTries,
-    /// The folder's counts for the bus that the store keeps no total of, of the same reading
-    /// as the plan.
-    pub(crate) item_counts: ItemCounts,
+    /// How many items the cloud has that the folder cannot show, of the same reading as the
+    /// plan: `SkippedCount`, of which the store keeps no total.
+    pub(crate) not_shown_count: u64,
     /// How many changes are unsent and will be sent without the user doing anything, of
     /// the same reading: every unsent change (`ItemReader::count_unsent`) but those this
     /// plan answers will not be sent by themselves ([`count_unsent_not_to_send`]). What
@@ -138,7 +138,7 @@ pub(crate) fn plan_round(items: &ItemReader<'_>, facts: &DaemonFacts, drive: &dy
     let caller_facts = gather_caller_facts(items, facts, &local_step_tries)?;
     let quiet_time = facts.settings.quiet_time;
     let reading = k1drive_tree::plan_next_steps(items, &caller_facts, &|row| describe_item(row, quiet_time, facts.now, drive))?;
-    let item_counts = items.count_items()?;
+    let not_shown_count = items.count_items_not_shown()?;
     let unsent_count = items.count_unsent()?.count;
     let unsent_not_to_send_count = count_unsent_not_to_send(&reading.input, &reading.plan, &reading.memories);
     let unsent_to_send_count = unsent_count.saturating_sub(unsent_not_to_send_count);
@@ -147,7 +147,7 @@ pub(crate) fn plan_round(items: &ItemReader<'_>, facts: &DaemonFacts, drive: &dy
         plan: reading.plan,
         memories: reading.memories,
         local_step_tries,
-        item_counts,
+        not_shown_count,
         unsent_to_send_count,
         unsent_not_to_send_count,
         pinned_files_read: reading.pinned_files_read,

@@ -65,6 +65,18 @@ fn each_announcement_is_one_system_call_at_the_path_of_its_place() {
 }
 
 #[test]
+fn a_change_of_the_marks_is_a_touch_of_the_items_own_path_and_of_the_folders_for_the_root() {
+    let changed = ItemAnnouncement::MarksChanged { item: item(7) };
+    for kind in [ItemKind::File, ItemKind::Directory] {
+        assert_eq!(decide_system_call(&changed, Some("docs/new".into()), Some(kind)), Some(AnnouncementSystemCall::Utimensat("docs/new".into())));
+    }
+    let of_root = ItemAnnouncement::MarksChanged { item: LocalItemId::ROOT };
+    assert_eq!(decide_system_call(&of_root, Some(PathBuf::new()), Some(ItemKind::Directory)), Some(AnnouncementSystemCall::Utimensat(PathBuf::new())));
+    assert_eq!(decide_system_call(&changed, None, None), None, "the folder does not show it any more");
+    assert_eq!(find_announced_name(Some(&changed), item(3), OsStr::new("new")), None, "every name is answered from the rows");
+}
+
+#[test]
 fn an_announcement_whose_directory_or_item_the_rows_no_longer_show_is_no_system_call() {
     let appeared = ItemAnnouncement::Appeared { item: item(7), place: place(3, "new") };
     let vanished = ItemAnnouncement::Vanished { item: item(7), former_place: place(3, "old"), kind: ItemKind::File };

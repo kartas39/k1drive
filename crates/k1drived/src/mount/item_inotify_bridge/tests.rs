@@ -282,7 +282,7 @@ fn the_kernels_pages_of_a_changed_content_are_dropped_before_the_file_is_touched
 /// watches it reads the mark again, and no change of content: nothing the kernel cached
 /// is dropped for it.
 #[test]
-fn a_change_of_the_marks_touches_a_file_and_a_directory_and_drops_no_cached_page() {
+fn a_change_of_the_marks_touches_a_file_a_directory_and_the_folder_where_they_are_now_and_drops_no_cached_page() {
     let fixture = ItemFixture::new();
     let docs = fixture.show_cloud_directory("docs").local_item_id;
     let file = fixture.show_cloud_file("docs/a.txt", b"hello").local_item_id;
@@ -295,10 +295,15 @@ fn a_change_of_the_marks_touches_a_file_and_a_directory_and_drops_no_cached_page
     fs::File::open(&directory_path).unwrap().set_modified(long_ago).unwrap();
     let page_cache = Arc::new(RecordedPageCache { path: path.clone(), dropped: Default::default() });
     let bridge = Arc::new(ItemInotifyBridge::new(watched.path().to_owned()));
+    fs::File::open(watched.path()).unwrap().set_modified(long_ago).unwrap();
+    // Queued before the file is moved: it is touched where it is as the thread comes to it.
+    bridge.announce([file, docs, LocalItemId::ROOT].map(|item| ItemAnnouncement::MarksChanged { item }).into());
+    fixture.move_here(file, "docs/b.txt");
+    fs::rename(&path, watched.path().join("docs/b.txt")).unwrap();
+    fs::File::open(&directory_path).unwrap().set_modified(long_ago).unwrap();
     bridge.start(Arc::clone(&fixture.read_connections), Some(Arc::clone(&page_cache) as Arc<dyn KernelPageCache>)).unwrap();
-    bridge.announce(vec![ItemAnnouncement::MarksChanged { item: file, place: place_in(docs, "a.txt") }, ItemAnnouncement::MarksChanged { item: docs, place: place_in(LocalItemId::ROOT, "docs") }]);
     let is_touched = |path: &std::path::Path| fs::metadata(path).unwrap().modified().unwrap() > long_ago;
-    wait_until("the file and the directory are touched", || is_touched(&path) && is_touched(&directory_path));
+    wait_until("the file, the directory and the folder are touched", || is_touched(&watched.path().join("docs/b.txt")) && is_touched(&directory_path) && is_touched(watched.path()));
     bridge.stop();
     assert_eq!(*page_cache.dropped.lock().unwrap(), [], "the content did not change");
 }

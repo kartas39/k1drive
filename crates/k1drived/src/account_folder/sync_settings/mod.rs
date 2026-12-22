@@ -145,7 +145,7 @@ impl SyncSettings {
     /// now on. Refused `InvalidArgs` for a pattern that
     /// cannot match a name ([`IgnoreList::invalid`]).
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(crate) async fn set_ignore_patterns(&self, patterns: Vec<String>) -> Result<(), SyncError> {
+    pub async fn set_ignore_patterns(&self, patterns: Vec<String>) -> Result<(), SyncError> {
         if let Some((pattern, why)) = patterns.iter().find_map(|p| IgnoreList::invalid(p).map(|why| (p, why))) {
             return Err(SyncError::InvalidArgs(format!("{pattern:?}: {why}")));
         }

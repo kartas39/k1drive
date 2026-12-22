@@ -1,6 +1,6 @@
 # The scenarios of a folder from its start to its end: what OneDrive holds shown and read, what
 # OneDrive changes arriving, a name longer than Linux takes, a directory that cannot be removed
-# here, a name that cannot be used here, and the folder forgotten.
+# here, a name that cannot be used here, the emblems announced, and the folder forgotten.
 # Sourced by guest.sh; each scenario has a folder of its own (scenario_folder.sh).
 
 start_from_nothing_shows_onedrives_files_and_reads_them() {
@@ -217,6 +217,54 @@ onenote_notebook_is_a_read_only_file_that_opens_it() {
     check "the folder" "$(listing)" "a.txt docs work"
 }
 
+# #447: whoever watches the folder alone, as Dolphin's plugin always does, is told of every
+# emblem that changed, and what it reads then is what holds: a file saved while the sync is
+# paused, a waiting file at the top left out by the ignore list, and all pins taken off. A change
+# of the pins is one touch of the folder itself, for all of them.
+every_emblem_that_changes_is_announced() {
+    begin_folder
+    seed_folder D R docs
+    seed_folder E D inner
+    seed_file A E deep.txt 'deep in the folder'
+    seed_file B R top.txt 'at the top'
+    register_folder
+    download docs/inner/deep.txt
+    download top.txt
+    daemon pause > /dev/null
+    $U "$bin/watch-client" "$F" 600 attributes > "$LOGS/watch.out" &
+    local watch=$! before
+    check_within 5 "the folder is watched" grep -qx watching "$LOGS/watch.out"
+
+    user "printf 'saved while paused' > top.txt"
+    check_within 10 "a file saved while paused is told as waiting" last_read_of top.txt "state=hydrated sync=pending pin=none"
+    user "printf 'saved while paused' > docs/inner/deep.txt"
+    check_within 10 "and the directory above one, at the top" last_read_of docs "state=hydrated sync=pending pin=none"
+
+    user "printf 'an image' > disk.iso"
+    check_within 10 "a new file waits" last_read_of disk.iso "state=none sync=pending pin=none"
+    check "the ignore list is changed" "$(daemon ignore '*.iso')" "the list is changed"
+    check_within 10 "the waiting file it leaves out is told as such" last_read_of disk.iso "state=none sync=none pin=none"
+
+    before=$(root_touches)
+    check "two are pinned" "$(daemon pin "$F/docs") $(daemon pin "$F/top.txt")" "1 pinned 1 pinned"
+    check_within 10 "the folder itself is touched for the pins" is_root_touched_after "$before"
+    check "and the pins hold at any depth" "$(pin_of docs/inner/deep.txt) $(pin_of top.txt)" "1 1"
+    # Both touches are over before those of the unpin are counted.
+    wait_for 5 is_root_touched_after $((before + 1))
+    before=$(root_touches)
+    check "all pins are taken off" "$(daemon unpin "$F")" "1 unpinned"
+    check_within 10 "the folder itself is touched for them" is_root_touched_after "$before"
+    check "and no pin holds" "$(pin_of docs) $(pin_of docs/inner/deep.txt) $(pin_of top.txt)" "none none none"
+    check "by one touch" "$(($(root_touches) - before))" 1
+    kill $watch
+    wait $watch 2> /dev/null
+}
+# last_read_of <name at the top> <attributes>: what the watch read of the name at its last event.
+last_read_of() { [ "$(grep "^inotify: [A-Z|]* $1 " "$LOGS/watch.out" | tail -1 | sed 's/^inotify: [A-Z|]* [^ ]* //')" = "$2" ]; }
+# The touches of the folder itself that the watch saw, and whether there are more than <count>.
+root_touches() { grep -c '^inotify: ATTRIB $' "$LOGS/watch.out"; }
+is_root_touched_after() { [ "$(root_touches)" -gt "$1" ]; }
+
 # The owner's decision of 2026-10-11: Forget is never refused for what is unsent; the unsent
 # files stay only here, as plain files of the user's.
 forgotten_folder_with_unsent_changes_keeps_them_as_plain_files() {
@@ -252,6 +300,7 @@ mounted_folder() {
         directory_holding_what_the_folder_cannot_show_is_not_removed \
         name_held_by_what_the_folder_cannot_show_is_refused \
         onenote_notebook_is_a_read_only_file_that_opens_it \
+        every_emblem_that_changes_is_announced \
         forgotten_folder_with_unsent_changes_keeps_them_as_plain_files; do
         folder_scenario $name
     done

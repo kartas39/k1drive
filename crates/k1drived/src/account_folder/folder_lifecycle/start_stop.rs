@@ -115,7 +115,6 @@ impl FolderLifecycle {
                 return self.refuse_start(stopped, StartRefusal::Mount(why), &root);
             }
         };
-        let mount = Arc::clone(&started.mount);
         // The pause as it is now, set again: one that began or ended while the start ran reached no sync.
         started.tasks.sending_holds().set_paused(decide_paused_until(self.sync_settings.running().stop()));
         match stopped.folder_mut().sync_mut() {
@@ -129,7 +128,6 @@ impl FolderLifecycle {
             // The mount came with this start: a file manager that showed the folder reads it again, in either access mode.
             stopped.read_again();
         }
-        crate::account_folder::file_calls::pins::show_pins(&mount, &self.state).await;
         // `Paused` as the account has it, and a timer for a pause that ends.
         self.sync_settings.show_pause();
     }

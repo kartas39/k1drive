@@ -50,10 +50,7 @@ fn a_clean_copy_is_freed_and_a_change_that_is_not_uploaded_refuses_the_free_up()
         let kept = make_kept_parts(&fixture);
         let mount = Arc::clone(&kept.mount);
         publish_folder(&calls.published_folder, &fixture.folder(), Sync::Stopped(Why::NotStarted), Some(kept));
-        // `PinnedBytes` and `LocalBytes` are the store's totals, which its watcher writes into the
-        // state: into the calls' state, in place of the fixture's that the mount's build gave it.
-        let (totals, store, folder) = (crate::status::store_totals::StoreTotals::new(calls.state.clone()), fixture.store.clone(), fixture.folder());
-        crate::task_start::blocking(move || totals.watch(&store, Some(4096), folder)).await.unwrap().unwrap();
+        calls.watch_store_totals(&fixture).await;
 
         let refused = calls.part.dehydrate(&path("changed.txt")).await.unwrap_err();
         assert!(matches!(&refused, SyncError::NotUploaded(named) if *named == path("changed.txt").display().to_string()), "{refused:?}");
@@ -99,6 +96,7 @@ fn a_file_in_a_pinned_folder_is_freed_up_and_the_folder_stays_pinned() {
         let kept = make_kept_parts(&fixture);
         let mount = Arc::clone(&kept.mount);
         publish_folder(&calls.published_folder, &fixture.folder(), Sync::Stopped(Why::NotStarted), Some(kept));
+        calls.watch_store_totals(&fixture).await;
         let is_pinned = |name: &'static str| {
             let (mount, path) = (Arc::clone(&mount), path(name));
             async move { mount.files_interface().find_path_status(&path).await.unwrap().is_pinned }

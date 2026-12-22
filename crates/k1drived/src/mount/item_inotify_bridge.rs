@@ -4,17 +4,17 @@
 //! mount for each announcement.
 //!
 //! **State owned:** the queue of announcements, the one being announced now, and the
-//! bridge's thread. Queued by the steps towards the folder and the downloader
-//! ([`ItemInotifyBridge::announce`]); performed by the bridge's own thread alone, which
+//! bridge's thread. Queued by the steps towards the folder, the downloader and
+//! `EmblemAnnouncer` ([`ItemInotifyBridge::announce`]); performed by the bridge's own thread alone, which
 //! creates, touches or removes the name BY PATH through the mount, so that the kernel
 //! tells its watchers; the request that causes comes back to the mount on that thread and
 //! is answered from [`ItemInotifyBridge::find_in_progress`] and the rows.
 //!
-//! **Answers for:** what a step, a landing, a free-up and a pin changed behind the
-//! kernel's back, told to its watchers. The former place travels in the
-//! announcement (`ItemAnnouncement::Vanished`); the path of a place is found by the
-//! bridge's thread through the rows (`ItemReader::find_path` of the directory, on a
-//! reading connection of its own) when it performs the announcement.
+//! **Answers for:** what a step, a landing and a free-up changed behind the kernel's
+//! back, and that an emblem changed, told to its watchers. The former place travels in the
+//! announcement (`ItemAnnouncement::Vanished`); the path of a place, and of an item whose
+//! marks changed, is found by the bridge's thread through the rows (`ItemReader::find_path`, on
+//! a reading connection of its own) when it performs the announcement.
 // Every announcement is performed, whether anybody watches its directory or not: the
 // kernel looks up each directory above it, and a first listing announces one name per
 // item.
@@ -28,7 +28,7 @@
 // test: a_changed_content_is_a_touch_of_the_file_by_path
 // test: the_kernels_pages_of_a_changed_content_are_dropped_before_the_file_is_touched
 // test: an_announcement_in_a_directory_the_folder_no_longer_shows_is_skipped_and_the_next_performed
-// test: a_change_of_the_marks_touches_a_file_and_a_directory_and_drops_no_cached_page
+// test: a_change_of_the_marks_touches_a_file_a_directory_and_the_folder_where_they_are_now_and_drops_no_cached_page
 
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
@@ -159,16 +159,16 @@ impl ItemInotifyBridge {
     }
 
     /// The system call of `announcement`, from what the rows say now: the path of the
-    /// directory its place is in and the kind of its item, in one read closure of this
-    /// thread's own reading connection.
+    /// directory its place is in, or of the item itself when it names no place, and the kind
+    /// of its item, in one read closure of this thread's own reading connection.
     fn find_system_call(&self, announcement: &ItemAnnouncement) -> Result<Option<AnnouncementSystemCall>, TreeError> {
         let Some(read_connections) = self.read_connections.get() else { return Ok(None) };
-        let (directory_path, kind_now) = read_connections.read(|reader| {
-            let directory_path = reader.find_path(announcement.place().parent_local_item_id)?;
+        let (path, kind_now) = read_connections.read(|reader| {
+            let path = reader.find_path(announcement.place().map_or(announcement.item(), |place| place.parent_local_item_id))?;
             let kind_now = reader.find_item(announcement.item())?.filter(|item| item.local.is_some()).map(|item| item.kind);
-            Ok((directory_path, kind_now))
+            Ok((path, kind_now))
         })?;
-        Ok(decide_system_call(announcement, directory_path, kind_now))
+        Ok(decide_system_call(announcement, path, kind_now))
     }
 
     /// Makes `system_call` at its path in the folder, which is the mount.

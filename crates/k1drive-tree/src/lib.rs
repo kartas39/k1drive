@@ -44,7 +44,7 @@ pub use step_memory::{
 pub use item_store::{OwnUploadContent, PinChange, RemovalToConfirm};
 pub use item_store::{MadeEntryOwner, PlaceChangeRecord, PlaceChangeRecordId, PlaceChangeRowWrite};
 pub use item_store::{SpaceBreakdown, SpaceEntry, SpaceEntryKind, SpaceQuestion, SpaceUsage};
-pub use item_store::{CountsBelow, CountsBelowWatcher, FullListingCause, ItemCounts, ItemNotShown, ItemReader, ItemTotals, ItemTotalsWatcher, ItemsNeverShown, ThumbnailCandidate, ThumbnailMark, UnsentTotal};
+pub use item_store::{CountsBelow, EmblemChanges, EmblemChangesWatcher, FullListingCause, ItemNotShown, ItemReader, ItemTotals, ItemTotalsWatcher, ItemsNeverShown, ThumbnailCandidate, ThumbnailMark, TotalsTold, UnsentTotal};
 pub use model::{
     usable_id, ChangeCursor, ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentPresence, ContentTag, ContentVersion, DriveId,
     FileSyncState, FolderVisibility, Item, ItemKind, ItemPlace, ItemTag, ItemVersion, LocalItemId, LocalVersionChange, PlaceByOwnName, Placement, SkipReason,
@@ -138,9 +138,9 @@ pub struct TreeStore {
     conn: Connection,
     /// Where it is on disk; `None` in memory.
     path: Option<PathBuf>,
-    /// Who is told of the directories whose count below turned to or from 0
-    /// ([`TreeStore::watch_counts_below`]); `None` until one is given.
-    counts_below_watcher: Option<CountsBelowWatcher>,
+    /// Who is told which emblems of the folder a job may have changed
+    /// ([`TreeStore::watch_emblem_changes`]); `None` until one is given.
+    emblem_changes_watcher: Option<EmblemChangesWatcher>,
     /// Who is told of the totals of the rows when they change, with what it was told last
     /// ([`TreeStore::watch_item_totals`]); `None` until one is given.
     item_totals_watch: Option<item_store::ItemTotalsWatch>,

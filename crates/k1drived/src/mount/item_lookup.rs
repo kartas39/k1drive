@@ -599,16 +599,19 @@ impl SyncMark {
 
 /// The sync mark of `item`, a file or a directory the folder shows, by itself alone: `None` for an item
 /// that agrees (`unsent_since` is none) or is left here (`is_ignored`, or the plan's
-/// answer leaves it out by a rule); `Uploading` while a step runs for it; `Blocked` by
+/// answer leaves it out by a rule); `Blocked` by
 /// the one rule the queue's word goes by too
 /// (`sync_parts::published_plan::decide_is_shown_blocked`: a refusal for good the step
 /// memory keeps, or a wait for the user that neither is held, nor waits for space, nor
-/// goes up by itself); else `Pending` — a wait for a time, another item or a listing
+/// goes up by itself), whether a step runs for it or not: a refusal is written before its
+/// step has ended (`SyncPlanTask::settle_steps`), and nobody tells of the end; `Uploading` while a step runs for it; else
+/// `Pending` — a wait for a time, another item or a listing
 /// among it, an item the check at start left, one the plan is at fault about (neither is
 /// called blocked), and an item the last plan was not given.
 /// Pure. The mount answers the attribute; nothing is written on disk. Since nothing is written, a
 /// change of the mark reaches whoever watches the folder only when it is announced
-/// (`FolderSteps::announce_marks_changed`, by the plan's task).
+/// (`EmblemAnnouncer`): by the store what the row says, by the plan's task its answers. A step
+/// that begins or ends is not: `uploading` and `pending` have one emblem.
 ///
 /// `is_ignored` is `ItemReader::is_ignored`: the row alone says only whether the item's
 /// OWN name is ignored, and the plan is not given an item that is left here, so it has
@@ -619,9 +622,9 @@ pub(super) fn decide_sync_mark(item: &Item, is_ignored: bool, has_running_step: 
     }
     match answer {
         Some(ItemAnswer::Excluded(_)) => None,
-        _ if has_running_step => Some(SyncMark::Uploading),
         // The one rule the queue's word goes by too.
         _ if decide_is_shown_blocked(answer, has_refusal_for_good) => Some(SyncMark::Blocked),
+        _ if has_running_step => Some(SyncMark::Uploading),
         Some(ItemAnswer::Planned(_) | ItemAnswer::Waiting(_) | ItemAnswer::Fault(_)) | None => Some(SyncMark::Pending),
     }
 }

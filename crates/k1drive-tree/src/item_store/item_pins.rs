@@ -8,7 +8,7 @@
 //! (`PinMark`). The nearest mark at an item or above it in the folder decides whether a
 //! pin holds for it (`pinned_queue::find_is_pinned`): an exception below a pin wins over the
 //! pin, and a pin below an exception over the exception.
-//! Written here alone: [`ItemStore::set_item_pin`] makes a pin hold for an item or not,
+//! Written here alone: [`ItemStore::set_item_pins`] makes a pin hold for an item or not,
 //! which gives the item the mark that says so against what is above it
 //! (`decide_own_pin_mark`) and takes every mark below it off — what is asked of a
 //! directory is asked of all of it. And taken off by the store itself where the cloud
@@ -51,6 +51,10 @@
 // test: pinning_an_excepted_item_takes_the_exception_off
 // test: what_is_asked_of_a_directory_takes_the_marks_below_it_off
 // test: an_exception_is_below_every_directory_above_it_and_no_other
+// test: pins_set_together_stop_at_the_first_item_that_cannot_have_one
+// test: the_items_no_pin_holds_for_are_told_from_the_others
+use std::collections::BTreeSet;
+
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::item_row::find_item;
@@ -164,59 +168,107 @@ pub(crate) fn forget_pin_of_binding(conn: &Connection, binding: &CloudItemRefere
     Ok(())
 }
 
+/// SQL for "an item the folder shows below the directory `directory` (SQL: a parameter, a
+/// trigger's column), at any depth, has an exception of its own": 1 or 0. Found from the
+/// exceptions up — there are few — and not from the directory down.
+/// `CROSS JOIN` holds SQLite to that: by itself it reads every item and looks for its mark.
+pub(super) fn exception_below(directory: &str) -> String {
+    format!(
+        "EXISTS (
+             WITH RECURSIVE above(id, depth) AS (
+                 SELECT items.local_parent_id, 1 FROM pins CROSS JOIN items ON items.cloud_drive_id = pins.drive_id AND items.cloud_item_id = pins.id
+                     WHERE pins.is_kept = 0 AND items.local_parent_id IS NOT NULL
+                 UNION ALL
+                 SELECT items.local_parent_id, above.depth + 1 FROM above JOIN items ON items.local_item_id = above.id
+                     WHERE items.local_parent_id IS NOT NULL AND above.depth <= {})
+             SELECT 1 FROM above WHERE id = {directory})",
+        crate::MAX_CHAIN
+    )
+}
+
 /// The two values a binding is found by in `pins`.
 fn binding_values(binding: &CloudItemReference) -> [&str; 2] {
     [binding.drive_id.as_str(), binding.item_id.as_str()]
 }
 
+/// Makes a pin hold for `item` (`is_pinned`), or not: every mark the folder shows below a
+/// directory comes off, and the item gets the mark of its own that says so against the marks
+/// above it ([`decide_own_pin_mark`]), by its binding.
+fn write_pin(conn: &Connection, item: LocalItemId, is_pinned: bool) -> Result<PinChange, TreeError> {
+    let Some(row) = find_item(conn, item)? else { return Ok(PinChange::NoItem) };
+    let Some(binding) = row.cloud_item else { return Ok(PinChange::NoBinding) };
+    let forgotten_below = if row.kind == ItemKind::Directory { forget_pins_below(conn, item)? } else { 0 };
+    let had = find_own_pin_mark(conn, &binding)?;
+    let has = decide_own_pin_mark(is_pinned, find_is_pinned_above(conn, item)?);
+    match has {
+        _ if has == had => {}
+        Some(mark) => {
+            conn.prepare_cached("INSERT OR REPLACE INTO pins (drive_id, id, is_kept) VALUES (?1, ?2, ?3)")?.execute(params![binding.drive_id.as_str(), binding.item_id.as_str(), mark.is_kept()])?;
+        }
+        None => forget_pin_of_binding(conn, &binding)?,
+    }
+    Ok(if has == had && forgotten_below == 0 { PinChange::AlreadySo } else { PinChange::Written })
+}
+
+/// How many pins there are, the exceptions not among them: `Folder.PinnedCount`, which the
+/// store's thread tells with the totals (`item_totals`).
+pub(super) fn count_pins(conn: &Connection) -> Result<u64, TreeError> {
+    let count: i64 = conn.prepare_cached("SELECT COUNT(*) FROM pins JOIN items ON items.cloud_drive_id = pins.drive_id AND items.cloud_item_id = pins.id WHERE pins.is_kept = 1")?.query_row([], |row| row.get(0))?;
+    Ok(count.max(0) as u64)
+}
+
 impl ItemStore<'_> {
-    /// Makes a pin hold for `item` (`is_pinned`), or not, in one transaction: every mark
-    /// the folder shows below a directory comes off, and the item gets the mark of its own
-    /// that says so against the marks above it ([`decide_own_pin_mark`]), by its binding.
-    /// Called by `mount::ItemFilesInterface::set_pin` as one job of the store's thread; the
-    /// caller wakes the plan, which downloads what the pin holds.
-    pub fn set_item_pin(&mut self, item: LocalItemId, is_pinned: bool) -> Result<PinChange, TreeError> {
+    /// Makes a pin hold for each of `items` in their order (`is_pinned`), or not, in one
+    /// transaction (`write_pin`), up to the first that cannot have one; what became of each
+    /// that was come to, that one last. The marks before it stay changed. Called by
+    /// `mount::ItemFilesInterface::set_pins` as one job of the store's thread, so that whoever
+    /// shows the folder is told once of a whole selection; the caller wakes the plan, which
+    /// downloads what the pins hold.
+    pub fn set_item_pins(&mut self, items: &[LocalItemId], is_pinned: bool) -> Result<Vec<PinChange>, TreeError> {
         self.write(|tx| {
-            let Some(row) = find_item(tx, item)? else { return Ok(PinChange::NoItem) };
-            let Some(binding) = row.cloud_item else { return Ok(PinChange::NoBinding) };
-            let forgotten_below = if row.kind == ItemKind::Directory { forget_pins_below(tx, item)? } else { 0 };
-            let had = find_own_pin_mark(tx, &binding)?;
-            let has = decide_own_pin_mark(is_pinned, find_is_pinned_above(tx, item)?);
-            match has {
-                _ if has == had => {}
-                Some(mark) => {
-                    tx.prepare_cached("INSERT OR REPLACE INTO pins (drive_id, id, is_kept) VALUES (?1, ?2, ?3)")?.execute(params![binding.drive_id.as_str(), binding.item_id.as_str(), mark.is_kept()])?;
+            let mut changes = Vec::with_capacity(items.len());
+            for item in items {
+                let change = write_pin(tx, *item, is_pinned)?;
+                changes.push(change);
+                if matches!(change, PinChange::NoBinding | PinChange::NoItem) {
+                    break;
                 }
-                None => forget_pin_of_binding(tx, &binding)?,
             }
-            Ok(if has == had && forgotten_below == 0 { PinChange::AlreadySo } else { PinChange::Written })
+            Ok(changes)
         })
+    }
+
+    /// [`set_item_pins`](Self::set_item_pins) of the one `item`: for the tests.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_item_pin(&mut self, item: LocalItemId, is_pinned: bool) -> Result<PinChange, TreeError> {
+        self.write(|tx| write_pin(tx, item, is_pinned))
     }
 }
 
 impl ItemReader<'_> {
     /// Whether an item the folder shows below `directory`, at any depth, has an exception
-    /// of its own. Found from the exceptions up — there are few — and not from the
-    /// directory down. For the pin of a directory a pin holds for: one with an exception
+    /// of its own (`exception_below`). For the pin of a directory a pin holds for: one with an exception
     /// below it is held with a gap.
     pub fn has_exception_below(&self, directory: LocalItemId) -> Result<bool, TreeError> {
-        let sql = format!(
-            "WITH RECURSIVE above(id, depth) AS (
-                 SELECT items.local_parent_id, 1 FROM pins JOIN items ON items.cloud_drive_id = pins.drive_id AND items.cloud_item_id = pins.id
-                     WHERE pins.is_kept = 0 AND items.local_parent_id IS NOT NULL
-                 UNION ALL
-                 SELECT items.local_parent_id, above.depth + 1 FROM above JOIN items ON items.local_item_id = above.id
-                     WHERE items.local_parent_id IS NOT NULL AND above.depth <= {})
-             SELECT EXISTS (SELECT 1 FROM above WHERE id = ?1)",
-            crate::MAX_CHAIN
-        );
-        Ok(self.conn().prepare_cached(&sql)?.query_row(params![directory.as_i64()], |row| row.get(0))?)
+        Ok(self.conn().prepare_cached(&format!("SELECT {}", exception_below("?1")))?.query_row(params![directory.as_i64()], |row| row.get(0))?)
     }
 
-    /// How many pins there are, the exceptions not among them: `Folder.PinnedCount`.
+    /// Which of `items` no pin holds for ([`is_pinned`](Self::is_pinned)): what a download the
+    /// plan began, or the unfinished file of one, is given up by.
+    pub fn list_unpinned(&self, items: impl IntoIterator<Item = LocalItemId>) -> Result<BTreeSet<LocalItemId>, TreeError> {
+        let mut unpinned = BTreeSet::new();
+        for item in items {
+            if !self.is_pinned(item)? {
+                unpinned.insert(item);
+            }
+        }
+        Ok(unpinned)
+    }
+
+    /// How many pins there are, the exceptions not among them ([`count_pins`]).
+    #[cfg(any(test, feature = "testing"))]
     pub fn count_pins(&self) -> Result<u64, TreeError> {
-        let count: i64 = self.conn().prepare_cached("SELECT COUNT(*) FROM pins JOIN items ON items.cloud_drive_id = pins.drive_id AND items.cloud_item_id = pins.id WHERE pins.is_kept = 1")?.query_row([], |row| row.get(0))?;
-        Ok(count.max(0) as u64)
+        count_pins(self.conn())
     }
 }
 

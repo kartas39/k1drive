@@ -25,10 +25,7 @@ fn a_pin_is_put_on_once_counted_and_a_path_pinned_from_above_is_excepted_by_unpi
         let kept = make_kept_parts(&fixture);
         let mount = Arc::clone(&kept.mount);
         publish_folder(&calls.published_folder, &fixture.folder(), Sync::Stopped(Why::NotStarted), Some(kept));
-        // `PinnedBytes` and `LocalBytes` are the store's totals, which its watcher writes into the
-        // state: into the calls' state, in place of the fixture's that the mount's build gave it.
-        let (totals, store, folder) = (crate::status::store_totals::StoreTotals::new(calls.state.clone()), fixture.store.clone(), fixture.folder());
-        crate::task_start::blocking(move || totals.watch(&store, Some(4096), folder)).await.unwrap().unwrap();
+        calls.watch_store_totals(&fixture).await;
         let is_pinned = |path: &Path| {
             let (mount, path) = (Arc::clone(&mount), path.to_owned());
             async move { mount.files_interface().find_path_status(&path).await.unwrap().is_pinned }
@@ -81,6 +78,7 @@ fn the_folder_unpinned_lets_every_pin_in_it_go() {
         let kept = make_kept_parts(&fixture);
         let mount = Arc::clone(&kept.mount);
         publish_folder(&calls.published_folder, &fixture.folder(), Sync::Stopped(Why::NotStarted), Some(kept));
+        calls.watch_store_totals(&fixture).await;
         let is_pinned = |path: &Path| {
             let (mount, path) = (Arc::clone(&mount), path.to_owned());
             async move { mount.files_interface().find_path_status(&path).await.unwrap().is_pinned }

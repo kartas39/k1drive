@@ -14,6 +14,7 @@
 // test: a_name_that_is_appearing_is_not_there_yet_for_the_bridge
 // test: any_other_name_is_answered_as_for_everyone
 // test: each_announcement_is_one_system_call_at_the_path_of_its_place
+// test: a_change_of_the_marks_is_a_touch_of_the_items_own_path_and_of_the_folders_for_the_root
 // test: an_announcement_whose_directory_or_item_the_rows_no_longer_show_is_no_system_call
 
 use std::ffi::OsStr;
@@ -30,12 +31,11 @@ pub(crate) enum ItemAnnouncement {
     Vanished { item: LocalItemId, former_place: ItemPlace, kind: ItemKind },
     /// The content or the times of the file `item`, at `place`, changed.
     ContentChanged { item: LocalItemId, place: ItemPlace },
-    /// What the mount answers as the sync mark or the pin of `item`, a file or a
-    /// directory at `place`, changed (`user.k1drive.sync`, `user.k1drive.pin`): a step
-    /// towards the cloud began or ended for it, the plan's answer for it turned to or from
-    /// a wait for the user, a pin was set or taken off. Its content did not change:
-    /// nothing the kernel cached of it is dropped.
-    MarksChanged { item: LocalItemId, place: ItemPlace },
+    /// What the mount answers the emblem of `item` from may have changed: of a file, of a
+    /// directory with all that is in it, or, for the root, of the whole folder. Queued by
+    /// `EmblemAnnouncer` alone. It names no place: the item is touched where the folder shows
+    /// it by then. Its content did not change: nothing the kernel cached of it is dropped.
+    MarksChanged { item: LocalItemId },
 }
 
 /// The announcements of one step: a move is a vanishing and an appearing.
@@ -51,11 +51,13 @@ impl ItemAnnouncement {
         }
     }
 
-    /// The place the announcement names: where the item is now, or where it was.
-    pub(super) fn place(&self) -> &ItemPlace {
+    /// The place the announcement names: where the item is now, or where it was; none for a
+    /// change of the marks.
+    pub(super) fn place(&self) -> Option<&ItemPlace> {
         match self {
-            ItemAnnouncement::Appeared { place, .. } | ItemAnnouncement::ContentChanged { place, .. } | ItemAnnouncement::MarksChanged { place, .. } => place,
-            ItemAnnouncement::Vanished { former_place, .. } => former_place,
+            ItemAnnouncement::Appeared { place, .. } | ItemAnnouncement::ContentChanged { place, .. } => Some(place),
+            ItemAnnouncement::Vanished { former_place, .. } => Some(former_place),
+            ItemAnnouncement::MarksChanged { .. } => None,
         }
     }
 }
@@ -77,17 +79,20 @@ pub(super) enum AnnouncementSystemCall {
     Utimensat(PathBuf),
 }
 
-/// The system call of `announcement`, given what the rows say now: `directory_path`, the
-/// path of the directory its place is in (`ItemReader::find_path`; `None` when the folder
-/// does not show that directory any more), and `kind_now`, the kind of the item when the
-/// folder still shows it. `None` when there is nothing to make the call at or of: a name
+/// The system call of `announcement`, given what the rows say now: `path`, that of the
+/// directory its place is in, or of the item itself for an announcement that names no place
+/// (`ItemReader::find_path`; `None` when the folder does not show it any more), and
+/// `kind_now`, the kind of the item when the folder still shows it. `None` when there is nothing to make the call at or of: a name
 /// in a directory that is gone went with it for the kernel, and an item that is gone
 /// again has a later announcement of its own. Pure.
 ///
 /// An appearing takes its kind from the rows, since the announcement carries none; a
 /// vanishing from the announcement, since the rows may not have the item any more.
-pub(super) fn decide_system_call(announcement: &ItemAnnouncement, directory_path: Option<PathBuf>, kind_now: Option<ItemKind>) -> Option<AnnouncementSystemCall> {
-    let path = directory_path?.join(&announcement.place().name);
+pub(super) fn decide_system_call(announcement: &ItemAnnouncement, path: Option<PathBuf>, kind_now: Option<ItemKind>) -> Option<AnnouncementSystemCall> {
+    let path = match announcement.place() {
+        Some(place) => path?.join(&place.name),
+        None => path?,
+    };
     Some(match (announcement, kind_now) {
         (ItemAnnouncement::Vanished { kind: ItemKind::Directory, .. }, _) => AnnouncementSystemCall::Rmdir(path),
         (ItemAnnouncement::Vanished { kind: ItemKind::File, .. }, _) => AnnouncementSystemCall::Unlink(path),
@@ -95,8 +100,8 @@ pub(super) fn decide_system_call(announcement: &ItemAnnouncement, directory_path
         (ItemAnnouncement::Appeared { .. }, Some(ItemKind::File)) => AnnouncementSystemCall::Mknod(path),
         (ItemAnnouncement::ContentChanged { .. }, Some(ItemKind::File)) => AnnouncementSystemCall::Utimensat(path),
         // A touch of a file or of a directory alike: the mount answers the bridge's own `utimensat` from the rows and writes none (`ItemKernelRequests::queue_set_modified_time` asks whose thread it is before any job, whatever the kind), and the bridge drops no cached page for it (`ItemInotifyBridge::perform_queued`).
-        (ItemAnnouncement::MarksChanged { .. }, Some(_)) => AnnouncementSystemCall::Utimensat(path),
-        (ItemAnnouncement::Appeared { .. } | ItemAnnouncement::MarksChanged { .. }, None) | (ItemAnnouncement::ContentChanged { .. }, None | Some(ItemKind::Directory)) => return None,
+        (ItemAnnouncement::MarksChanged { .. }, _) => AnnouncementSystemCall::Utimensat(path),
+        (ItemAnnouncement::Appeared { .. }, None) | (ItemAnnouncement::ContentChanged { .. }, None | Some(ItemKind::Directory)) => return None,
     })
 }
 
@@ -116,7 +121,7 @@ pub(super) enum AnnouncedName {
 /// when the request comes from the bridge's own thread.
 pub(super) fn find_announced_name(in_progress: Option<&ItemAnnouncement>, parent: LocalItemId, name: &OsStr) -> Option<AnnouncedName> {
     let in_progress = in_progress?;
-    let place = in_progress.place();
+    let place = in_progress.place()?;
     if place.parent_local_item_id != parent || place.name != name {
         return None;
     }

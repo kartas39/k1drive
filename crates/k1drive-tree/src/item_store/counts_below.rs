@@ -9,11 +9,7 @@
 //! They run after a row is made, after a statement writes what the row counts for or its
 //! local place, and after a row goes, whoever writes: what the row counts for, itself and
 //! what is below it, is taken from every directory above its old local place and added to
-//! every one above its new one, in one statement. No operation writes the columns. Beside
-//! them, on the connection a watcher is given to ([`TreeStore::watch_counts_below`]), a
-//! table and a trigger of that connection alone (`temp`), which note each directory whose
-//! count turned to or from 0, until the store's thread hands the notes to the watcher after
-//! the job ([`TreeStore::report_counts_below_turned`]).
+//! every one above its new one, in one statement. No operation writes the columns.
 //!
 //! **What is counted.** A file: a file the folder shows that the cloud has, on disk or not; a
 //! directory with none below it is empty to its emblem. An online-only file: a file the folder
@@ -23,8 +19,8 @@
 //! mount answers a sync mark for. What the folder does not show counts nowhere.
 //!
 //! **Answers for:** the emblem of a folder in a file manager, read with one row
-//! ([`ItemReader::find_counts_below`]) and told when it may have changed: a count that
-//! turns to or from 0 is the one change of a count a folder's emblem shows.
+//! ([`ItemReader::find_counts_below`]); who watches the folder is told of a count that turned
+//! to or from 0 by `emblem_changes`.
 //!
 //! **Tested without the rest:**
 // test: each_directory_counts_what_is_below_it_at_any_depth
@@ -32,14 +28,13 @@
 // test: a_file_downloaded_freed_up_or_removed_changes_the_count_of_every_directory_above_it
 // test: a_moved_directory_takes_what_it_counts_from_the_directories_above_its_old_place_to_those_above_its_new_one
 // test: what_is_left_here_counts_as_unsent_nowhere
-// test: the_directories_whose_count_turned_to_or_from_0_are_told_after_the_job_with_their_place
 
 use rusqlite::{params, OptionalExtension};
 
 use super::item_row::{find_item, left_here};
 use super::ItemReader;
-use crate::model::{Item, ItemKind, ItemPlace, LocalItemId, NOT_ON_DISK};
-use crate::{TreeError, TreeStore, MAX_CHAIN};
+use crate::model::{Item, ItemKind, LocalItemId, NOT_ON_DISK};
+use crate::{TreeError, MAX_CHAIN};
 
 /// What is below a directory the folder shows, at any depth, as its row counts it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -51,11 +46,6 @@ pub struct CountsBelow {
     /// Items with a change not sent, which are not left here.
     pub unsent_items: u64,
 }
-
-/// Told, after a job of the store's thread, the directories whose count of files, of
-/// online-only files or of unsent items below turned to or from 0 in that job, each with the place it
-/// has now; the root, which has no place, is left out.
-pub type CountsBelowWatcher = Box<dyn Fn(Vec<(LocalItemId, ItemPlace)>) + Send>;
 
 /// The three columns as `items` has them: in a new store's table, and as the step from an
 /// older version adds those it lacks, each by its name.
@@ -83,7 +73,7 @@ fn is_online_only_file(row: &str) -> String {
 }
 
 /// SQL for "the row `row` is an unsent item the folder shows that is not left here": 1 or 0.
-fn is_unsent_item(row: &str) -> String {
+pub(super) fn is_unsent_item(row: &str) -> String {
     format!("({row}local_parent_id IS NOT NULL AND {row}unsent_since IS NOT NULL AND NOT {})", left_here(row))
 }
 
@@ -178,52 +168,6 @@ pub(crate) fn count_anew() -> String {
          FROM ({}) AS counted WHERE items.local_item_id = counted.id",
         counted_anew()
     )
-}
-
-/// The table of the notes and the trigger that writes them, of the watching connection
-/// alone: neither is in the store's file.
-const NOTES: &str = "CREATE TEMP TABLE IF NOT EXISTS counts_below_turned (local_item_id INTEGER PRIMARY KEY);
-     CREATE TEMP TRIGGER IF NOT EXISTS counts_below_turned_noted AFTER UPDATE OF files_below, online_only_below, unsent_below ON main.items
-         WHEN (OLD.files_below = 0) != (NEW.files_below = 0) OR (OLD.online_only_below = 0) != (NEW.online_only_below = 0)
-             OR (OLD.unsent_below = 0) != (NEW.unsent_below = 0)
-         BEGIN INSERT OR IGNORE INTO counts_below_turned (local_item_id) VALUES (NEW.local_item_id); END;";
-
-impl TreeStore {
-    /// From now on `watcher` is told, after each job of the store's thread, the directories
-    /// whose count below turned to or from 0 ([`CountsBelowWatcher`]); it replaces the
-    /// watcher before. Called by the mount's build on the store's thread, with the
-    /// announcer of the folder's changes.
-    pub fn watch_counts_below(&mut self, watcher: CountsBelowWatcher) -> Result<(), TreeError> {
-        self.conn.execute_batch(NOTES)?;
-        self.counts_below_watcher = Some(watcher);
-        Ok(())
-    }
-
-    /// Hands the directories noted since the last call to the watcher, with their places,
-    /// and forgets the notes once every place is read: a read that fails leaves them for
-    /// after the next job. Called by the store's thread after each job, once the job's
-    /// transaction is committed or dropped. Nothing without a watcher.
-    pub(crate) fn report_counts_below_turned(&mut self) -> Result<(), TreeError> {
-        if self.counts_below_watcher.is_none() {
-            return Ok(());
-        }
-        let noted: Vec<i64> = self.conn.prepare_cached("SELECT local_item_id FROM temp.counts_below_turned")?.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
-        if noted.is_empty() {
-            return Ok(());
-        }
-        let mut turned = Vec::new();
-        for id in noted.into_iter().map(LocalItemId::new) {
-            if let Some(place) = find_item(&self.conn, id)?.and_then(|row| row.local).and_then(|local| local.place) {
-                turned.push((id, place));
-            }
-        }
-        self.conn.execute("DELETE FROM temp.counts_below_turned", [])?;
-        match &self.counts_below_watcher {
-            Some(watcher) if !turned.is_empty() => watcher(turned),
-            _ => {}
-        }
-        Ok(())
-    }
 }
 
 impl ItemReader<'_> {

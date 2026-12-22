@@ -4,8 +4,7 @@
 //! **State owned:** none; it holds the parts it asks. A path is turned into an item by
 //! ONE reader (`ItemReader::find_item_by_path`), here and nowhere else in `mount`.
 //!
-//! **Answers for:** `io.github.kartas39.K1Drive.Files` and `Folder.FreeUpSpace`,
-//! `PinnedCount`, `PinnedBytes`: download now, free up, pin and unpin, the status of a path,
+//! **Answers for:** `io.github.kartas39.K1Drive.Files` and `Folder.FreeUpSpace`: download now, free up, pin and unpin, the status of a path,
 //! and what the space below a directory is made of; and the answers of `UploadQueue` for what
 //! was removed in a folder shared with the account.
 //!
@@ -23,6 +22,7 @@
 // test: a_free_up_after_the_thread_stopped_is_refused
 // test: a_download_asked_by_path_while_cloud_asks_to_wait_is_refused_with_the_time_left
 // test: the_nearest_mark_at_a_path_or_above_it_says_whether_a_pin_holds_for_it
+// test: the_pins_of_a_call_are_set_up_to_the_first_path_refused
 // test: what_a_free_up_would_decide_is_what_the_free_up_then_does
 // test: the_unfinished_downloads_are_listed_by_path_with_their_size_and_checkpoint
 // test: the_space_below_a_path_is_read_from_the_rows_with_the_block_of_the_backing_directory
@@ -39,9 +39,7 @@ use super::item_download_states::{DownloadAsker, ItemDownloadStates};
 use super::item_downloader::{ItemDownloader, ItemToDownload};
 use super::item_free_up::{FreedCopy, ItemFreeUp};
 use super::errno::THROTTLE_WAIT_ERRNO;
-use super::item_announcements::ItemAnnouncement;
 use super::item_handles::ItemHandles;
-use super::item_inotify_bridge::ItemInotifyBridge;
 use super::write_operation_thread::WriteOperationThread;
 use crate::sync_parts::running_steps::RunningSteps;
 use crate::sync_parts::sync_plan_wake::{SyncPlanWake, WakeCause};
@@ -117,8 +115,6 @@ pub(crate) struct ItemFilesInterface {
     item_handles: Arc<ItemHandles>,
     write_operation_thread: Arc<WriteOperationThread>,
     sync_plan_wake: Arc<SyncPlanWake>,
-    /// Told when a pin was set or taken off (`ItemAnnouncement::MarksChanged`).
-    inotify_bridge: Arc<ItemInotifyBridge>,
     /// Whether a step runs for an item: what a free-up leaves a file for
     /// ([`decide_free_up`](Self::decide_free_up) reads it as the free-up does).
     running_steps: Arc<RunningSteps>,
@@ -139,11 +135,10 @@ impl ItemFilesInterface {
         item_handles: Arc<ItemHandles>,
         write_operation_thread: Arc<WriteOperationThread>,
         sync_plan_wake: Arc<SyncPlanWake>,
-        inotify_bridge: Arc<ItemInotifyBridge>,
         running_steps: Arc<RunningSteps>,
         backing_directory: Arc<BackingDirectory>,
     ) -> Self {
-        Self { folder, store, download_states, downloader, free_up, item_handles, write_operation_thread, sync_plan_wake, inotify_bridge, running_steps, backing_directory }
+        Self { folder, store, download_states, downloader, free_up, item_handles, write_operation_thread, sync_plan_wake, running_steps, backing_directory }
     }
 
     /// The item of the cloud the folder shows at `path`, a full path, with whether a pin
@@ -292,36 +287,40 @@ impl ItemFilesInterface {
         self.free_up(&folder).await
     }
 
-    /// `Files.Pin` / `Unpin` / `FreeUp`: `ItemStore::set_item_pin` as one job of the
-    /// store — a pin holds for the item from now on, or does not, whatever a directory
-    /// above it has, and every mark below a directory is off — then the plan woken
-    /// (`WakeCause::UserAnswered`), which downloads what the pin holds and gives up its
-    /// downloads of what no pin holds any more (`SyncPlanTask::give_up_unpinned_downloads`),
-    /// and the change announced to whoever watches the folder (`ItemInotifyBridge::announce` with
-    /// `ItemAnnouncement::MarksChanged` of the item at its place, and of each directory
-    /// above it: the emblem is read from `user.k1drive.pin`, and a directory's says
-    /// whether an exception is below it). Answers whether a mark changed: `false` where a
-    /// pin held for the item already, or held not, and there was no mark below it.
-    pub(crate) async fn set_pin(&self, path: &Path, is_pinned: bool) -> Result<bool, FilesRefusal> {
-        let (item, _) = self.find_cloud_item(path).await?;
-        let id = item.local_item_id;
-        match self.store.call(move |store| store.item_store().set_item_pin(id, is_pinned)).await.map_err(to_refusal)? {
-            PinChange::Written => {
-                self.sync_plan_wake.wake(WakeCause::UserAnswered);
-                // The emblem is read from the pin: whoever watches the folder is told it
-                // changed, on the item and on the directories above it. A failed read of
-                // those leaves them as a file manager last read them.
-                let above = self.store.read_items(move |reader| reader.list_directories_above(id)).await.unwrap_or_default();
-                let changed = std::iter::once(item)
-                    .chain(above)
-                    .filter_map(|changed| Some(ItemAnnouncement::MarksChanged { item: changed.local_item_id, place: changed.local?.place? }))
-                    .collect();
-                self.inotify_bridge.announce(changed);
-                Ok(true)
+    /// `Files.Pin` / `Unpin` / `FreeUp`: a pin holds for the item at each of `paths` from now
+    /// on, or does not (`is_pinned`), whatever a directory above it has, and every mark below
+    /// a directory is off: one job of the store for all of them (`ItemStore::set_item_pins`),
+    /// which tells whoever watches the folder once. Then the plan is woken
+    /// (`WakeCause::UserAnswered`), which downloads what the pins hold and gives up its
+    /// downloads of what no pin holds any more (`SyncPlanTask::give_up_unpinned_downloads`).
+    /// Answers for how many a mark changed: not for one a pin held for already, or held not,
+    /// with no mark below it. The first path refused ends it: the marks of those before it
+    /// are changed all the same.
+    pub(crate) async fn set_pins(&self, paths: &[PathBuf], is_pinned: bool) -> Result<u32, FilesRefusal> {
+        let (mut items, mut refused) = (Vec::new(), None);
+        for path in paths {
+            match self.find_cloud_item(path).await {
+                Ok((item, _)) => items.push(item.local_item_id),
+                Err(refusal) => {
+                    refused = Some(refusal);
+                    break;
+                }
             }
-            PinChange::AlreadySo => Ok(false),
-            PinChange::NoBinding | PinChange::NoItem => Err(FilesRefusal::NotInCloud),
         }
+        let changes = self.store.call(move |store| store.item_store().set_item_pins(&items, is_pinned)).await.map_err(to_refusal)?;
+        let mut changed = 0;
+        for change in changes {
+            match change {
+                PinChange::Written => changed += 1,
+                PinChange::AlreadySo => {}
+                // It went, or lost its binding, since its path was read.
+                PinChange::NoBinding | PinChange::NoItem => refused = Some(FilesRefusal::NotInCloud),
+            }
+        }
+        if changed > 0 {
+            self.sync_plan_wake.wake(WakeCause::UserAnswered);
+        }
+        refused.map_or(Ok(changed), Err)
     }
 
     /// `UploadQueue.DeleteRemoved` / `RestoreRemoved`: `answer` for every removal that waits for
@@ -392,16 +391,6 @@ impl ItemFilesInterface {
             unfinished.push((self.folder.join(path), size, checkpoint));
         }
         Ok(unfinished)
-    }
-
-    /// `Folder.PinnedCount` (`ItemReader::count_pins`); 0 when the rows cannot be read.
-    /// `PinnedBytes` is the store's total, which its watcher writes (`status::store_totals`).
-    pub(crate) async fn count_pins(&self) -> u64 {
-        let read = self.store.read_items(|reader| reader.count_pins());
-        read.await.unwrap_or_else(|error| {
-            tracing::warn!("the pins could not be counted: {error}");
-            0
-        })
     }
 
 }
