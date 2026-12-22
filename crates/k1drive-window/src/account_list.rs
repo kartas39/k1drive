@@ -1,5 +1,6 @@
 //! The accounts the daemon has, in its order, and what the window does with them as a whole:
-//! [`AccountList`]. It holds an [`AccountRecord`] per account, the one shown, the adding of a
+//! [`AccountList`]. It holds an [`AccountRecord`] per account and per SharePoint library of an
+//! account, the one shown, the adding of a
 //! OneDrive under way, the removal under way, and what `io.github.kartas39.K1Drive.Accounts` says.
 
 use k1drive_dbus::account_label::{self, LabelProblem, LABEL_MAX_CHARACTERS};
@@ -95,7 +96,11 @@ pub struct AccountList {
     pub action_error: String,
 
     records: Vec<AccountRecord>,
-    /// The account shown.
+    /// The records of the accounts' SharePoint libraries, each account's in its `Libraries.List`
+    /// order. They are kept apart from the accounts': the tray, the notices and the names are
+    /// the accounts' alone.
+    libraries: Vec<AccountRecord>,
+    /// The account or the library shown.
     current: Option<OwnedObjectPath>,
     /// The id kept in k1driverc: shown whenever it is there.
     remembered: String,
@@ -135,6 +140,7 @@ impl AccountList {
             last_error: String::new(),
             action_error: String::new(),
             records: Vec::new(),
+            libraries: Vec::new(),
             current: None,
             remembered,
             attempt: 0,
@@ -150,19 +156,47 @@ impl AccountList {
         &self.records
     }
 
+    /// The record of the account or the library at `path`.
     pub fn record(&self, path: &str) -> Option<&AccountRecord> {
-        self.records.iter().find(|record| record.path.as_str() == path)
+        self.records.iter().chain(&self.libraries).find(|record| record.path.as_str() == path)
     }
 
     pub fn record_mut(&mut self, path: &str) -> Option<&mut AccountRecord> {
-        self.records.iter_mut().find(|record| record.path.as_str() == path)
+        self.records.iter_mut().chain(&mut self.libraries).find(|record| record.path.as_str() == path)
     }
 
+    /// The accounts' records and the libraries'.
     pub fn records_mut(&mut self) -> impl Iterator<Item = &mut AccountRecord> {
-        self.records.iter_mut()
+        self.records.iter_mut().chain(&mut self.libraries)
     }
 
-    /// The account shown.
+    /// The rows of the sidebar: each account, followed by its libraries.
+    pub fn rows(&self) -> Vec<&AccountRecord> {
+        self.records.iter().flat_map(|account| std::iter::once(account).chain(self.libraries_of(account.path.as_str()))).collect()
+    }
+
+    /// The libraries of the account at `account`.
+    pub fn libraries_of<'a>(&'a self, account: &'a str) -> impl Iterator<Item = &'a AccountRecord> + 'a {
+        self.libraries.iter().filter(move |library| parent_path(library.path.as_str()) == Some(account))
+    }
+
+    /// The account the library at `library` belongs to.
+    pub fn parent_of(&self, library: &str) -> Option<&AccountRecord> {
+        let account = parent_path(library)?;
+        self.records.iter().find(|record| record.path.as_str() == account)
+    }
+
+    /// The account shown, or the account of the library shown.
+    pub fn current_account(&self) -> Option<&AccountRecord> {
+        let current = self.current()?;
+        if current.is_library() {
+            self.parent_of(current.path.as_str())
+        } else {
+            Some(current)
+        }
+    }
+
+    /// The account or the library shown.
     pub fn current(&self) -> Option<&AccountRecord> {
         self.current.as_ref().and_then(|path| self.record(path.as_str()))
     }
@@ -233,7 +267,7 @@ impl AccountList {
             }
             DaemonEvent::OwnerChanged(true) => {
                 let mut effects = ListEffects::call(DaemonCall::Fetch);
-                for record in &mut self.records {
+                for record in self.records.iter_mut().chain(&mut self.libraries) {
                     let path = record.path.clone();
                     effects = effects.and(ListEffects::of(&path, record.fetch()));
                 }
@@ -241,9 +275,10 @@ impl AccountList {
             }
             DaemonEvent::OwnerChanged(false) => {
                 self.build_known = false;
-                for record in &mut self.records {
+                for record in self.records.iter_mut().chain(&mut self.libraries) {
                     record.service_gone();
                 }
+                self.share_accounts();
                 self.set_service_available(false)
             }
             DaemonEvent::SignInFinished { number, outcome, message, account } => {
@@ -305,14 +340,51 @@ impl AccountList {
         }
     }
 
-    /// Takes one event of the account at `path`; an account no longer listed has none.
+    /// Takes one event of the account or the library at `path`; one no longer listed has none.
+    /// The libraries follow what their account says.
     pub fn apply_account(&mut self, path: &OwnedObjectPath, event: AccountEvent) -> ListEffects {
         match self.record_mut(path.as_str()) {
             Some(record) => {
                 let effects = record.apply(event);
-                ListEffects::of(path, effects)
+                ListEffects::of(path, effects).and(self.follow_libraries())
             }
             None => ListEffects::default(),
+        }
+    }
+
+    /// Follows each account's `Libraries.List`: records for the new libraries, none for the ones
+    /// gone, then what their accounts say.
+    fn follow_libraries(&mut self) -> ListEffects {
+        let mut effects = ListEffects::default();
+        let wanted: Vec<OwnedObjectPath> = self.records.iter().flat_map(|account| account.library_paths.iter().cloned()).collect();
+        let listed = self.libraries.iter().map(|library| &library.path).eq(wanted.iter());
+        if !listed {
+            let mut libraries = Vec::with_capacity(wanted.len());
+            let mut old = std::mem::take(&mut self.libraries);
+            for path in wanted {
+                match old.iter().position(|record| record.path == path) {
+                    Some(index) => libraries.push(old.remove(index)),
+                    None => {
+                        let mut record = AccountRecord::new(path.clone());
+                        effects = effects.and(ListEffects::of(&path, record.fetch()));
+                        libraries.push(record);
+                    }
+                }
+            }
+            self.libraries = libraries;
+            self.reconsider();
+        }
+        self.share_accounts();
+        effects
+    }
+
+    /// Each library's record takes what its account says.
+    fn share_accounts(&mut self) {
+        let records = &self.records;
+        for library in &mut self.libraries {
+            if let Some(account) = parent_path(library.path.as_str()).and_then(|account| records.iter().find(|record| record.path.as_str() == account)) {
+                library.share_account(account);
+            }
         }
     }
 
@@ -373,6 +445,7 @@ impl AccountList {
             }
         }
         self.records = records;
+        effects = effects.and(self.follow_libraries());
         if let Some(wait) = &self.adding {
             let step = wait.listed(&self.presence());
             effects = effects.and(self.step(step));
@@ -381,17 +454,19 @@ impl AccountList {
         effects
     }
 
-    /// The account shown, once the list changed: the remembered one whenever it is there, else
-    /// the one shown if it is still there, else the first.
+    /// The account shown, once the list changed: the remembered one whenever it is there (or a
+    /// library of it that is shown), else the one shown if it is still there, else the first.
     fn reconsider(&mut self) {
         let remembered = self.records.iter().find(|record| record.id == self.remembered).map(|record| record.path.clone());
         let kept = self.current.clone().filter(|path| self.record(path.as_str()).is_some());
-        self.current = remembered.or(kept).or_else(|| self.records.first().map(|record| record.path.clone()));
+        let kept_library = kept.clone().filter(|path| remembered.as_ref().is_some_and(|account| parent_path(path.as_str()) == Some(account.as_str())));
+        self.current = kept_library.or(remembered).or(kept).or_else(|| self.records.first().map(|record| record.path.clone()));
     }
 
-    /// Shows the account at `path`, and remembers it.
+    /// Shows the account or the library at `path`, and remembers the account.
     pub fn select(&mut self, path: &str) -> ListEffects {
-        let id = self.record(path).map(|record| record.id.clone()).unwrap_or_else(|| path.rsplit('/').next().unwrap_or_default().to_owned());
+        let account = parent_path(path).unwrap_or(path);
+        let id = self.record(account).map(|record| record.id.clone()).unwrap_or_else(|| account.rsplit('/').next().unwrap_or_default().to_owned());
         let mut effects = ListEffects::default();
         if id != self.remembered {
             self.remembered = id.clone();
@@ -547,6 +622,12 @@ impl AccountList {
             None => String::new(),
         }
     }
+}
+
+/// The object of the account a library's object at `path` belongs to; `None` for an account's.
+fn parent_path(path: &str) -> Option<&str> {
+    let (account, library) = path.rsplit_once("/Libraries/")?;
+    (!library.is_empty() && !library.contains('/')).then_some(account)
 }
 
 #[cfg(test)]

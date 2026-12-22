@@ -19,6 +19,8 @@ mod folder_text;
 mod icons;
 mod issues_view;
 mod item_menu;
+mod library_view;
+mod library_finder;
 mod window_settings;
 mod notifier;
 mod opener;

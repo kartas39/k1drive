@@ -1122,3 +1122,67 @@ fn the_menu_of_space_asks_before_it_frees_the_whole_folder_and_goes_with_the_pag
     app.action(Action::SelectAccount(1), start);
     assert_eq!(app.list.record(FIRST).unwrap().space.menu, None);
 }
+
+fn account_said(account: &str, pairs: impl IntoIterator<Item = (&'static str, Variant<'static>)>) -> Message {
+    Message::Bus(Event::Account(path(account), AccountEvent::AccountFetched { then_mode_call: None, properties: Ok(of(pairs)) }))
+}
+
+fn libraries_said(account: &str, libraries: &[&str]) -> Message {
+    let list: Vec<OwnedObjectPath> = libraries.iter().map(|text| path(text)).collect();
+    Message::Bus(Event::Account(path(account), AccountEvent::LibrariesFetched(Ok(of([("List", Variant::from(list))])))))
+}
+
+#[test]
+fn add_library_finds_the_sites_once_the_consent_is_given_and_shows_the_library_it_added() {
+    let library = format!("{FIRST}/Libraries/cccccccccccc");
+    let now = Instant::now();
+    let mut app = app(&[FIRST]);
+    app.message(account_said(FIRST, [("State", Variant::from("signed-in")), ("AllFilesConsent", Variant::from("not-given"))]), now);
+    let commands = app.action(Action::OpenDialog(ADD_LIBRARY.to_owned()), now);
+    assert!(calls(&commands).is_empty(), "nothing is found before the consent");
+    let commands = app.message(account_said(FIRST, [("AllFilesConsent", Variant::from("given"))]), now);
+    assert!(matches!(calls(&commands).as_slice(), [AccountCall::FindSites { text: None, .. }]), "{commands:?}");
+    app.action(Action::LibraryChoose("https://contoso.sharepoint.com/sites/a/Documents".to_owned()), now);
+    app.action(Action::LibraryFolderTyped("~/Documents".to_owned()), now);
+    let commands = app.action(Action::AddLibrary, now);
+    assert_eq!(
+        calls(&commands),
+        vec![AccountCall::AddLibrary {
+            address: "https://contoso.sharepoint.com/sites/a/Documents".to_owned(),
+            folder: "/home/u/Documents".to_owned()
+        }]
+    );
+    app.message(Message::Bus(Event::Account(path(FIRST), AccountEvent::LibraryAdded(Ok(path(&library))))), now);
+    assert_eq!(dialog(&app).map(|(kind, _)| kind), Some(ADD_LIBRARY), "open until the library is listed");
+    app.message(libraries_said(FIRST, &[&library]), now);
+    assert_eq!(app.dialog, None);
+    assert_eq!(app.current().unwrap().path.as_str(), library);
+    assert_eq!(app.page, STATUS);
+}
+
+#[test]
+fn a_folder_picked_for_add_library_goes_in_its_field() {
+    let now = Instant::now();
+    let mut app = app(&[FIRST]);
+    app.message(account_said(FIRST, [("State", Variant::from("signed-in")), ("AllFilesConsent", Variant::from("given"))]), now);
+    app.action(Action::OpenDialog(ADD_LIBRARY.to_owned()), now);
+    let commands = app.action(Action::LibraryChooseFolder, now);
+    assert!(commands.contains(&Command::ChooseFolder));
+    app.message(Message::FolderPicked(Some("/home/u/Team".to_owned())), now);
+    assert_eq!(app.current().unwrap().finder.folder, "~/Team");
+    assert_eq!(dialog(&app).map(|(kind, _)| kind), Some(ADD_LIBRARY));
+}
+
+#[test]
+fn remove_library_asks_its_account_to_remove_it() {
+    let library = format!("{FIRST}/Libraries/cccccccccccc");
+    let now = Instant::now();
+    let mut app = app(&[FIRST]);
+    app.message(libraries_said(FIRST, &[&library]), now);
+    app.action(Action::SelectAccount(1), now);
+    assert_eq!(app.current().unwrap().path.as_str(), library);
+    let commands = app.action(Action::OpenDialog(REMOVE_LIBRARY.to_owned()), now);
+    assert_eq!(calls(&commands), vec![AccountCall::UnsentCount(UnsentPurpose::Prompt)]);
+    let commands = app.action(Action::AcceptDialog, now);
+    assert!(commands.contains(&Command::Call(Call::Account(path(FIRST), AccountCall::RemoveLibrary(path(&library))))));
+}

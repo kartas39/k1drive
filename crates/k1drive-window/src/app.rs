@@ -11,7 +11,7 @@ use zbus::OwnedObjectPath;
 
 use crate::account_connection::{AccountEvent, CallError, RemovalsAnswer, UnsentPurpose};
 use crate::account_list::{AccountList, ListEffects};
-use crate::account_record::{AccountRecord, Effects, READ_ONLY, READ_WRITE};
+use crate::account_record::{AccountRecord, Effects, ALL_FILES_GIVEN, READ_ONLY, READ_WRITE};
 use crate::app_registration::{self, AppRegistration};
 use crate::daemon_connection::{Call, Event, ManualProxy};
 use crate::folder_choice::{FolderAnswer, FolderRefusal};
@@ -22,8 +22,8 @@ use crate::removals_notice::{NoticeChange, RemovalsNotices};
 use crate::transfer_jobs::{Direction, JobCommand, JobIds, TransferEnd, TransferJobs};
 use crate::tray_icons::TrayDeed;
 use crate::window_view::{
-    self, Presence, APP_REGISTRATION, GOOGLE_DRIVE, GOOGLE_REGISTRATION, ISSUES, MODE_CHOICE, OWN_APPLICATION, REFUSED_ANOTHER_FOLDER,
-    REFUSED_FOLDER, SIGN_IN, SPACE, STATUS, TYPED_ANOTHER_FOLDER, TYPED_FOLDER,
+    self, Presence, ADD_LIBRARY, APP_REGISTRATION, GOOGLE_DRIVE, GOOGLE_REGISTRATION, ISSUES, MODE_CHOICE, OWN_APPLICATION, REFUSED_ANOTHER_FOLDER,
+    REFUSED_FOLDER, REMOVE_LIBRARY, SIGN_IN, SPACE, STATUS, TYPED_ANOTHER_FOLDER, TYPED_FOLDER,
 };
 use crate::item_menu::ItemMenuEntry;
 use crate::space_page::{SpaceAction, AT_NOTHING};
@@ -122,6 +122,19 @@ pub enum Action {
     RemoveIgnorePattern(String),
     SignOut,
 
+    /// Search of Add Library: the sites the text finds, or those followed for none.
+    LibrarySearch(String),
+    /// A site of Add Library opened or closed, by its id.
+    LibraryToggleSite(String),
+    /// A library of Add Library chosen, or an address pasted.
+    LibraryChoose(String),
+    /// The folder typed in Add Library.
+    LibraryFolderTyped(String),
+    /// Choose… beside Add Library's folder: the desktop's dialog that picks it.
+    LibraryChooseFolder,
+    /// Add of Add Library.
+    AddLibrary,
+
     SetStartAtLogin(bool),
     SetShowProgress(bool),
     SetShowInPlaces(bool),
@@ -188,6 +201,8 @@ struct FolderDialog {
     account: OwnedObjectPath,
     replace: bool,
     over_window: bool,
+    /// It picks the folder of a library Add Library adds: the folder goes in its field.
+    for_library: bool,
 }
 
 /// A folder sent to the service to be an account's, while its answer is awaited: the window
@@ -380,10 +395,11 @@ impl App {
     /// The tray's menu acts on the folder of `account`, or on every account's: each that can.
     pub fn folders(&mut self, account: Option<&OwnedObjectPath>, deed: &TrayDeed, now: Instant) -> Vec<Command> {
         let mut commands = Vec::new();
+        // Every account's, and every library's.
         let paths: Vec<OwnedObjectPath> = self
             .list
-            .records()
-            .iter()
+            .rows()
+            .into_iter()
             .filter(|record| account.is_none_or(|path| record.path == *path))
             .map(|record| record.path.clone())
             .collect();
@@ -449,8 +465,14 @@ impl App {
             }
             Message::FolderPicked(folder) => {
                 let dialog = self.folder_dialog.take();
-                if let (Some(dialog), Some(folder)) = (dialog, folder) {
-                    self.folder_picked(dialog.account, dialog.replace, folder, RefusalPlace::Message, &mut commands);
+                match (dialog, folder) {
+                    (Some(dialog), Some(folder)) if dialog.for_library => {
+                        if let Some(record) = self.list.record_mut(dialog.account.as_str()) {
+                            record.finder.folder = crate::folder_text::text(&folder, &self.home);
+                        }
+                    }
+                    (Some(dialog), Some(folder)) => self.folder_picked(dialog.account, dialog.replace, folder, RefusalPlace::Message, &mut commands),
+                    _ => {}
                 }
             }
             Message::NoFolderChooser => {
@@ -588,7 +610,7 @@ impl App {
     /// takes no other action.
     fn choose_folder(&mut self, account: OwnedObjectPath, replace: bool, commands: &mut Vec<Command>) {
         if self.folder_dialog.is_none() {
-            self.folder_dialog = Some(FolderDialog { account, replace, over_window: false });
+            self.folder_dialog = Some(FolderDialog { account, replace, over_window: false, for_library: false });
             commands.push(Command::ChooseFolder);
         }
     }
@@ -608,7 +630,10 @@ impl App {
     /// desktop has no such dialog, or the one asked for never showed. Whether one was asked for.
     fn type_folder_instead(&mut self) -> bool {
         let Some(dialog) = self.folder_dialog.take() else { return false };
-        self.type_folder(dialog.account, dialog.replace, None);
+        // Add Library has its field already.
+        if !dialog.for_library {
+            self.type_folder(dialog.account, dialog.replace, None);
+        }
         true
     }
 
@@ -772,7 +797,10 @@ impl App {
     /// was until the answer, rather than 0.
     fn read_unsent_again(&mut self, account: &OwnedObjectPath, commands: &mut Vec<Command>) {
         let asks = self.dialog.as_ref().is_some_and(|dialog| {
-            dialog.account.as_ref() == Some(account) && matches!(dialog.kind.as_str(), "anotherFolder" | "disconnect")
+            let of_dialog = dialog.account.as_ref() == Some(account) && matches!(dialog.kind.as_str(), "anotherFolder" | "disconnect" | REMOVE_LIBRARY);
+            // A library of the account Disconnect is asked of.
+            let of_library = dialog.kind == "disconnect" && dialog.account.as_ref().is_some_and(|parent| self.list.parent_of(account.as_str()).is_some_and(|record| record.path == *parent));
+            of_dialog || of_library
         });
         if asks {
             self.on_account(account, commands, |record| record.read_unsent_again(UnsentPurpose::Prompt));
@@ -801,7 +829,7 @@ impl App {
         match action {
             Action::ShowPage(name) => self.show_page(&name),
             Action::SelectAccount(index) => {
-                if let Some(path) = self.list.records().get(index).map(|record| record.path.clone()) {
+                if let Some(path) = self.list.rows().get(index).map(|record| record.path.clone()) {
                     let effects = self.list.select(path.as_str());
                     self.list_effects(effects, &mut commands);
                 }
@@ -964,6 +992,32 @@ impl App {
                 self.on_current(&mut commands, AccountRecord::sign_out);
             }
 
+            Action::LibrarySearch(text) => self.on_current(&mut commands, |record| Effects::call(record.finder.search(&text))),
+            Action::LibraryToggleSite(site) => self.on_current(&mut commands, |record| Effects::maybe(record.finder.toggle_site(&site))),
+            Action::LibraryChoose(address) => {
+                if let Some(record) = self.list.current_mut() {
+                    record.finder.choose(&address);
+                }
+            }
+            Action::LibraryFolderTyped(folder) => {
+                if let Some(record) = self.list.current_mut() {
+                    record.finder.folder = folder;
+                }
+            }
+            Action::LibraryChooseFolder => {
+                if let Some(account) = self.current_path().filter(|_| self.folder_dialog.is_none()) {
+                    self.folder_dialog = Some(FolderDialog { account, replace: false, over_window: false, for_library: true });
+                    commands.push(Command::ChooseFolder);
+                }
+            }
+            Action::AddLibrary => {
+                let home = self.home.clone();
+                self.on_current(&mut commands, |record| {
+                    let folder = record.finder.folder.clone();
+                    Effects::maybe(record.finder.add(&folder, &home))
+                });
+            }
+
             Action::SetStartAtLogin(on) => commands.push(Command::SetAutostart(on)),
             Action::SetShowProgress(on) => self.save(&mut commands, |desktop| desktop.show_progress = on),
             Action::SetShowInPlaces(on) => self.save(&mut commands, |desktop| desktop.show_in_places = on),
@@ -1053,9 +1107,21 @@ impl App {
         if kind == APP_REGISTRATION && self.current().is_some_and(|record| app_registration::has_secret(record.account.service)) {
             kind = GOOGLE_REGISTRATION.to_owned();
         }
-        // A question about what leaves the folder behind first reads what is not uploaded.
-        if kind == "anotherFolder" || kind == "disconnect" {
+        // A question about what leaves the folder behind first reads what is not uploaded: the
+        // libraries' too, for an account that goes with them.
+        if kind == "anotherFolder" || kind == "disconnect" || kind == REMOVE_LIBRARY {
             self.on_current(commands, |record| record.read_unsent(UnsentPurpose::Prompt));
+        }
+        if kind == "disconnect" {
+            for library in self.libraries_of_current() {
+                self.on_account(&library, commands, |record| record.read_unsent(UnsentPurpose::Prompt));
+            }
+        }
+        // Add Library opens anew; its finding starts once the consent is given (`settle`).
+        if kind == ADD_LIBRARY {
+            if let Some(record) = self.list.current_mut() {
+                record.finder.close();
+            }
         }
         self.dialog = Some(Dialog { kind, account, ..Dialog::default() });
     }
@@ -1078,7 +1144,41 @@ impl App {
                 let effects = self.list.remove(&path);
                 self.list_effects(effects, commands);
             }
+            REMOVE_LIBRARY => {
+                if let Some(account) = self.list.parent_of(path.as_str()).map(|record| record.path.clone()) {
+                    self.on_account(&account, commands, |record| record.remove_library(&path));
+                }
+            }
             _ => {}
+        }
+    }
+
+    /// The objects of the libraries of the account shown.
+    fn libraries_of_current(&self) -> Vec<OwnedObjectPath> {
+        let Some(current) = self.current() else { return Vec::new() };
+        self.list.libraries_of(current.path.as_str()).map(|record| record.path.clone()).collect()
+    }
+
+    /// Add Library, open for the account shown: its finding starts once the consent is given,
+    /// and the library it added, once listed, is shown with its Status.
+    fn follow_add_library(&mut self, commands: &mut Vec<Command>) {
+        if !self.dialog.as_ref().is_some_and(|dialog| dialog.kind == ADD_LIBRARY) {
+            return;
+        }
+        let Some(record) = self.list.current() else { return };
+        let added = record.finder.added.clone().filter(|added| self.list.record(added.as_str()).is_some());
+        if let Some(added) = added {
+            self.dialog = None;
+            if let Some(record) = self.list.current_mut() {
+                record.finder.close();
+            }
+            let effects = self.list.select(added.as_str());
+            self.list_effects(effects, commands);
+            self.show_page(STATUS);
+            return;
+        }
+        if record.account.all_files_consent == ALL_FILES_GIVEN && !record.finder.started && record.account_available {
+            self.on_current(commands, |record| Effects::call(record.finder.start()));
         }
     }
 
@@ -1132,6 +1232,7 @@ impl App {
         if !window_view::shows(self.page, Presence::of(&self.list)) {
             self.show_page(self.page);
         }
+        self.follow_add_library(commands);
         let current = self.current_path();
         // An account gone: its folder awaits no answer.
         if self.folder_wait.as_ref().is_some_and(|wait| self.list.record(wait.account.as_str()).is_none()) {

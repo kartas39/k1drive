@@ -492,11 +492,14 @@ fails. Google keeps a version for 30 days, or fewer where a file has 100.
 `k1drivectl sync pin <folder>`. Status shows how much is left to download. Kept files are not
 downloaded past the free space to keep, set on Account Settings: 10 GiB at first.
 
-**Open a SharePoint library?** With a OneDrive work or school account, from a terminal for now:
-once `k1drivectl account consent` has allowed it, `k1drivectl library find` lists the libraries of
-the sites you follow, and `k1drivectl library add '<address>' <empty folder>` shows one in a folder
-of its own. It is read-only, or synced both ways, as the account is. More:
-[command-line.md](command-line.md#accounts).
+**Open a SharePoint library?** With a OneDrive work or school account, open **Account Settings**
+and press **Add Library…** under **SharePoint Libraries**. It asks first to allow access to files
+shared with you, then lists the sites you follow; search for another site, or paste the library's
+address from your browser, and choose an empty folder. The library shows in the sidebar under its
+account, with its own Status, Issues and **Library Settings**, where **Remove This Library…**
+forgets it and leaves its files as local files. It is read-only, or synced both ways, as the account
+is. From a terminal: `k1drivectl library find` and `k1drivectl library add '<address>' <empty
+folder>`; more in [command-line.md](command-line.md#accounts).
 
 **See why something is downloading?** Run `k1drivectl sync transfers` to see the files; with
 several accounts, `k1drivectl --account <email> sync transfers`. In Plasma, the long ones also

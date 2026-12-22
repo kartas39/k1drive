@@ -196,15 +196,45 @@ export component AccountSettingsPage inherits Rectangle {
             if Store.account-settings.available && Store.account-settings.sync-error != "": InlineMessage {
                 text: Store.account-settings.sync-error;
             }
+            // A Remove of this library that was refused.
+            if Store.account-settings.available && Store.account-settings.library && Store.account-settings.library-error != "": InlineMessage {
+                text: Store.account-settings.library-error;
+            }
             // A Remove of this account that was refused.
             if Store.account-settings.available && Store.account-settings.remove-error != "": InlineMessage {
                 text: Store.account-settings.remove-error;
             }
+            // A library: which one, where it is in SharePoint, and the account it is reached with.
+            if Store.account-settings.available && Store.account-settings.library: FormHeader {
+                title: "Library";
+            }
+            if Store.account-settings.available && Store.account-settings.library: FormCard {
+                FormTextRow {
+                    text: Store.account-settings.library-name;
+                    description: Store.account-settings.library-site != "" ? "A library of the site " + Store.account-settings.library-site : "";
+                    icon: "folder";
+                }
+                if Store.account-settings.library-address != "": FormSeparator { }
+                if Store.account-settings.library-address != "": FormButtonRow {
+                    text: "Open in Browser";
+                    description: Store.account-settings.library-address;
+                    icon: "globe";
+                    clicked => {
+                        Store.open-url(Store.account-settings.library-address);
+                    }
+                }
+                FormSeparator { }
+                FormTextRow {
+                    text: Store.account-settings.library-account;
+                    description: "The account it signs in with: signing in, its consent and its mode are that account's.";
+                    icon: "person";
+                }
+            }
             // The account: its name here, and the account of its service behind it.
-            if Store.account-settings.available: FormHeader {
+            if Store.account-settings.available && !Store.account-settings.library: FormHeader {
                 title: "Account";
             }
-            if Store.account-settings.available: FormCard {
+            if Store.account-settings.available && !Store.account-settings.library: FormCard {
                 FormTextRow {
                     text: "Name";
                     description: Store.account-settings.label;
@@ -277,13 +307,54 @@ export component AccountSettingsPage inherits Rectangle {
                     }
                 }
             }
+            // An organization's account's SharePoint document libraries, each in a folder of its
+            // own: a click shows one; Add Library… finds another.
+            if Store.account-settings.libraries-shown: FormHeader {
+                title: "SharePoint Libraries";
+            }
+            if Store.account-settings.libraries-shown && Store.account-settings.library-error != "": InlineMessage {
+                text: Store.account-settings.library-error;
+            }
+            if Store.account-settings.libraries-shown: FormCard {
+                for library in Store.account-libraries: VerticalLayout {
+                    FormButtonRow {
+                        text: library.name;
+                        description: library.site != "" ? library.site + " · " + library.folder : library.folder;
+                        icon: "folder";
+                        clicked => {
+                            Store.select-account(library.index);
+                        }
+                    }
+                    FormSeparator { }
+                }
+                FormButtonRow {
+                    text: "Add Library…";
+                    description: Store.account-settings.add-library-note;
+                    icon: "add";
+                    enabled: Store.account-settings.add-library-enabled;
+                    clicked => {
+                        Store.open-dialog("addLibrary");
+                    }
+                }
+            }
+            // A library syncs as its account does: its mode is said, and changed there.
+            if Store.account-settings.has-folder && Store.account-settings.library: FormHeader {
+                title: "Sync";
+            }
+            if Store.account-settings.has-folder && Store.account-settings.library: FormCard {
+                FormTextRow {
+                    text: Store.account-settings.two-way ? "Two-way sync" : "Read-only";
+                    description: Store.account-settings.two-way-description;
+                    icon: "arrow_sync";
+                }
+            }
             // How the folder syncs: the account's mode. While a switch is under way the switch
             // shows the mode asked for, and what it waits for is below it with its ways out; a
             // switch to two-way that waits in the browser, on the card over the window.
-            if Store.account-settings.has-folder: FormHeader {
+            if Store.account-settings.has-folder && !Store.account-settings.library: FormHeader {
                 title: "Sync";
             }
-            if Store.account-settings.has-folder: FormCard {
+            if Store.account-settings.has-folder && !Store.account-settings.library: FormCard {
                 FormSwitchRow {
                     text: "Two-way sync";
                     description: Store.account-settings.two-way-description;
@@ -322,11 +393,12 @@ export component AccountSettingsPage inherits Rectangle {
             if Store.account-settings.has-folder: FormCard {
                 FormTextRow {
                     text: Store.account-settings.folder-text;
-                    description: "Your " + Store.window.service + " on this device";
+                    description: Store.account-settings.library ? "This library on this device" : "Your " + Store.window.service + " on this device";
                     icon: "cloud";
                 }
                 // A folder that stopped is given another on Status, by its own Use Another Folder….
-                if Store.account-settings.another-folder: FormButtonRow {
+                // A library's is given another by removing it and adding it again.
+                if Store.account-settings.another-folder && !Store.account-settings.library: FormButtonRow {
                     text: "Use Another Folder…";
                     description: "Your " + Store.window.service + " moves to another empty folder; this one keeps its files as plain files.";
                     icon: "folder_open";
@@ -426,8 +498,8 @@ export component AccountSettingsPage inherits Rectangle {
                         }
                     }
                 }
-                if Store.account-settings.has-folder && Store.account-settings.signed-in: FormSeparator { }
-                if Store.account-settings.signed-in: FormButtonRow {
+                if Store.account-settings.has-folder && Store.account-settings.signed-in && !Store.account-settings.library: FormSeparator { }
+                if Store.account-settings.signed-in && !Store.account-settings.library: FormButtonRow {
                     text: "Sign Out";
                     description: "The folder stays with the files already downloaded, but nothing syncs until you sign in again.";
                     icon: "sign_out";
@@ -436,7 +508,22 @@ export component AccountSettingsPage inherits Rectangle {
                     }
                 }
             }
-            if Store.account-settings.available: FormCard {
+            if Store.account-settings.available && Store.account-settings.library: FormCard {
+                top-margin: K.large * 3;
+                FormButtonRow {
+                    text: "Remove This Library…";
+                    description: "K1Drive stops syncing this folder and forgets the library. Nothing in SharePoint is deleted.";
+                    icon: "delete";
+                    enabled: Store.account-settings.remove-enabled;
+                    clicked => {
+                        Store.open-dialog("removeLibrary");
+                    }
+                }
+                if Store.account-settings.removing: BusyRow {
+                    text: "Removing…";
+                }
+            }
+            if Store.account-settings.available && !Store.account-settings.library: FormCard {
                 top-margin: K.large * 3;
                 // One Remove at a time: it forgets the folder first, which can take a while.
                 FormButtonRow {

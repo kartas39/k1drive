@@ -62,10 +62,41 @@ fn the_space_is_read_with_the_word_of_a_drive_with_no_limit() {
 }
 
 #[test]
-fn fetching_reads_the_account_and_each_interface_of_its_folder() {
+fn fetching_reads_the_account_each_interface_of_its_folder_and_its_libraries() {
     let mut record = record();
     let effects = record.fetch();
-    assert_eq!(effects.calls, vec![AccountCall::FetchAccount { then_mode_call: None }, AccountCall::FetchSync { round: 1 }]);
+    assert_eq!(
+        effects.calls,
+        vec![AccountCall::FetchAccount { then_mode_call: None }, AccountCall::FetchSync { round: 1 }, AccountCall::FetchLibraries]
+    );
+    let mut library = AccountRecord::new(OwnedObjectPath::try_from(format!("{PATH}/Libraries/cccccccccccc")).unwrap());
+    assert!(library.is_library());
+    assert_eq!(library.fetch().calls, vec![AccountCall::FetchLibrary, AccountCall::FetchSync { round: 1 }]);
+}
+
+#[test]
+fn the_libraries_listed_follow_their_changes() {
+    let mut record = record();
+    let library = OwnedObjectPath::try_from(format!("{PATH}/Libraries/cccccccccccc")).unwrap();
+    record.apply(changed(k1drive_dbus::LIBRARIES_INTERFACE_NAME, [("List", Variant::from(vec![library.clone()]))]));
+    assert_eq!(record.library_paths, vec![library]);
+    let effects = record.apply(AccountEvent::Changed {
+        interface: k1drive_dbus::LIBRARIES_INTERFACE_NAME.to_owned(),
+        properties: of([]),
+        invalidated: true,
+    });
+    assert_eq!(effects.calls, vec![AccountCall::FetchLibraries]);
+}
+
+#[test]
+fn one_library_removal_at_a_time_and_its_refusal_is_said() {
+    let mut record = record();
+    let library = OwnedObjectPath::try_from(format!("{PATH}/Libraries/cccccccccccc")).unwrap();
+    assert_eq!(record.remove_library(&library).calls, vec![AccountCall::RemoveLibrary(library.clone())]);
+    assert!(record.remove_library(&library).calls.is_empty());
+    record.apply(AccountEvent::LibraryRemoved(Err("busy".to_owned())));
+    assert!(!record.removing_library);
+    assert_eq!(record.library_error, "The library was not removed: busy");
 }
 
 #[test]

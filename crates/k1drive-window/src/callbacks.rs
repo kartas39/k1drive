@@ -126,6 +126,12 @@ pub fn connect(window: &MainWindow, handler: Rc<dyn Handler>) {
     store.on_add_ignore_pattern({ let h = handler.clone(); move |pattern| h.act(Action::AddIgnorePattern(pattern.into())) });
     store.on_remove_ignore_pattern({ let h = handler.clone(); move |pattern| h.act(Action::RemoveIgnorePattern(pattern.into())) });
     store.on_sign_out({ let h = handler.clone(); move || h.act(Action::SignOut) });
+    store.on_library_search({ let h = handler.clone(); move |text| h.act(Action::LibrarySearch(text.into())) });
+    store.on_library_toggle_site({ let h = handler.clone(); move |site| h.act(Action::LibraryToggleSite(site.into())) });
+    store.on_library_choose({ let h = handler.clone(); move |address| h.act(Action::LibraryChoose(address.into())) });
+    store.on_library_folder_typed({ let h = handler.clone(); move |folder| h.act(Action::LibraryFolderTyped(folder.into())) });
+    store.on_library_choose_folder({ let h = handler.clone(); move || h.act(Action::LibraryChooseFolder) });
+    store.on_add_chosen_library({ let h = handler.clone(); move || h.act(Action::AddLibrary) });
 
     store.on_set_start_at_login({ let h = handler.clone(); move |on| h.act(Action::SetStartAtLogin(on)) });
     store.on_set_show_progress({ let h = handler.clone(); move |on| h.act(Action::SetShowProgress(on)) });
