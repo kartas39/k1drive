@@ -21,11 +21,11 @@ fn listed(paths: &[&str]) -> DaemonEvent {
 }
 
 fn running(paths: &[&str]) -> AccountList {
-    let mut list = AccountList::new(String::new(), "0.2.99", "abc1234def");
+    let mut list = AccountList::new(String::new(), "0.2.9", "abc1234def");
     let accounts: Vec<OwnedObjectPath> = paths.iter().map(|text| path(text)).collect();
     list.apply_daemon(DaemonEvent::Fetched(Ok(of([
         ("List", Variant::from(accounts)),
-        ("Version", Variant::from("0.2.99")),
+        ("Version", Variant::from("0.2.9")),
         ("Commit", Variant::from("abc1234def")),
     ]))));
     list
@@ -144,7 +144,7 @@ fn a_sign_in_refused_by_a_service_of_another_build_says_to_restart_it() {
     let mut list = AccountList::new(String::new(), "0.3.0", "def");
     list.apply_daemon(DaemonEvent::Fetched(Ok(of([
         ("List", Variant::from(Vec::<OwnedObjectPath>::new())),
-        ("Version", Variant::from("0.2.99")),
+        ("Version", Variant::from("0.2.9")),
         ("Commit", Variant::from("abc")),
     ]))));
     list.add_account(CloudService::OneDrive, &AppRegistration::default(), READ_WRITE);
@@ -182,7 +182,7 @@ fn the_daemon_of_another_build_is_named() {
     assert_eq!(list.daemon_build_mismatch(), "Service: 0.2.4 — restart it to use this version");
     // Two builds of main between releases: one version, another commit.
     list.apply_daemon(DaemonEvent::Fetched(Ok(of([
-        ("Version", Variant::from("0.2.99")),
+        ("Version", Variant::from("0.2.9")),
         ("Commit", Variant::from("5254595123456789")),
     ]))));
     assert_eq!(list.daemon_build_mismatch(), "Service: commit 5254595 — restart it to use this version");
@@ -190,7 +190,7 @@ fn the_daemon_of_another_build_is_named() {
     assert_eq!(list.daemon_build_mismatch(), "Service: an older version — restart it to use this version");
     list.apply_daemon(DaemonEvent::OwnerChanged(false));
     assert_eq!(list.daemon_build_mismatch(), "");
-    assert_eq!(list.version_line(), "Version 0.2.99 · commit abc1234");
+    assert_eq!(list.version_line(), "Version 0.2.9 · commit abc1234");
 }
 
 #[test]

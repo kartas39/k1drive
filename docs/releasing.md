@@ -16,7 +16,8 @@ the scripts it names; the package repository: `scripts/build-package-repository.
    the release's already, and `docs/release-notes/X.Y.Z.md` has a line for each change
    ([The version](#the-version), [Writing release notes](#writing-release-notes)). The message of
    the commit to tag carries no `[skip ci]`: GitHub skips a push's workflows by it, and the tag's
-   push is a push of that commit.
+   push is a push of that commit. When the last commit of `main` carries it, tag the last one
+   that does not, if the ones after it change nothing the release has.
 2. **A dry run, if you want one.** Nothing requires it: the tagged run makes the same builds and
    checks, and publishes nothing when one fails. A dry run finds a failure before there is a tag
    to delete. Start it with `gh workflow run release.yml --ref main`, or on GitHub under
@@ -27,7 +28,7 @@ the scripts it names; the package repository: `scripts/build-package-repository.
 
    ```
    git fetch origin
-   git tag vX.Y.Z origin/main
+   git tag vX.Y.Z origin/main    # or the commit of step 1
    git push origin vX.Y.Z
    ```
 
@@ -176,13 +177,14 @@ release, `X.Y.Z-0` for any other build, a local package or a dry run (`X.Y.Z-0.f
 RPM on Fedora 45). The release's packages so always replace a build of their version: a local
 package of the release's commit, `--dev-tools` included, never stays installed in their place.
 
-**Between releases** a build of `main` so sorts after the release it follows and before the next
-one: `0.6.2-1 < 0.6.3-0 < 0.6.3-1`. Two builds of `main` between releases
-have the same version and are told apart by their commit; the second is put over the first with
-`dnf reinstall` ([developing.md](developing.md#building-the-rpm-packages)).
+**Between releases**, once the version is set, a build of `main` so sorts after the release it
+follows and before the next one: `0.6.2-1 < 0.6.3-0 < 0.6.3-1`. Two builds of `main` between
+releases have the same version and are told apart by their commit; the second is put over the first
+with `dnf reinstall` ([developing.md](developing.md#building-the-rpm-packages)).
 
 **The release check.** The tag does not choose the version: it must be `v` and the file's
-version, else the run fails before anything is built. `--version X.Y.Z` of `scripts/build-rpm.sh` and `scripts/build-deb.sh` refuses the same.
+version, else the run fails before anything is built. `--version X.Y.Z` of `scripts/build-rpm.sh`
+and `scripts/build-deb.sh` refuses the same.
 
 ```
 scripts/version.sh build            # X.Y.Z: the file's version, any build's

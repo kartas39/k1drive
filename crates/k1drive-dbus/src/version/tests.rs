@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn a_line_names_the_program_the_version_and_the_short_commit() {
     assert_eq!(
-        line("k1drived", "0.3.99", "52545951234567890abcdef1234567890abcdef1"),
-        "k1drived 0.3.99 (commit 5254595)"
+        line("k1drived", "0.6.3", "52545951234567890abcdef1234567890abcdef1"),
+        "k1drived 0.6.3 (commit 5254595)"
     );
     assert_eq!(line("k1drivectl", "0.4.0", "unknown"), "k1drivectl 0.4.0 (commit unknown)");
 }

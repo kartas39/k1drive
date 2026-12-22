@@ -34,9 +34,9 @@ fn only_a_newer_release_is_said() {
     assert_eq!(newer(running("0.2.4"), release("v0.2.5")), said("0.2.5"));
     assert_eq!(newer(running("0.2.5"), release("v0.2.5")), None);
     assert_eq!(newer(running("0.2.6"), release("v0.2.5")), None);
-    // main between releases: above the release before it, below the next.
-    assert_eq!(newer(running("0.3.99"), release("v0.3.1")), None);
-    assert_eq!(newer(running("0.3.99"), release("v0.4.0")), said("0.4.0"));
+    // A build of main has the next release's version: above the release before it.
+    assert_eq!(newer(running("0.6.3"), release("v0.6.2")), None);
+    assert_eq!(newer(running("0.6.3"), release("v0.10.0")), said("0.10.0"));
     assert_eq!(newer(running("0.2.4"), release("nightly")), None);
 }
 
