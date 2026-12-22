@@ -6,7 +6,7 @@
 //! once read: a shared folder's rights are the permissions that name it. The download address of
 //! each item a program reads, and when it was given: Graph hands out an address that works
 //! for about an hour, and a read of 32 KiB should not cost a request for one each time
-//! ([`ADDRESS_KEPT`]).
+//! ([`ADDRESS_KEPT`]). It is forgotten once a new content of the item was sent.
 //!
 //! **Answers for:** the request of each operation and the guard of its precondition
 //! (`crate::drive`), the state it makes of an answer (`item_state`), its error
@@ -21,6 +21,7 @@
 // test: an_item_is_read_by_its_id_and_by_its_name_and_none_is_nothing_there
 // test: a_content_is_read_with_its_tag_and_hash_and_an_expired_address_is_asked_again
 // test: a_range_is_read_from_the_address_kept_and_one_that_fails_is_asked_afresh
+// test: the_address_kept_for_a_file_is_forgotten_once_a_new_content_of_it_is_sent
 // test: each_write_is_guarded_as_its_kind_says_and_answers_the_items_state
 // test: a_write_whose_drive_cannot_be_read_after_it_is_uncertain
 // test: an_upload_goes_by_parts_and_says_where_the_session_stands
@@ -163,6 +164,17 @@ impl OneDrive {
             None => self.client.content_url(id).await.map_err(content_error)?,
         };
         Ok((found, ContentSource::Download { address }))
+    }
+}
+
+impl OneDrive {
+    /// Forgets the download address of the file whose content was sent to `target`: it was given
+    /// for the content before. Called once the content was sent, whatever the answer: one that
+    /// was lost may be of a content OneDrive took. A new file has no address kept.
+    fn forget_address_of(&self, target: &UploadTarget) {
+        if let UploadTarget::Existing { item, .. } = target {
+            self.forget_content_range(item);
+        }
     }
 }
 
@@ -333,7 +345,9 @@ impl CloudDrive for OneDrive {
     }
 
     async fn send_empty_file(&self, target: &UploadTarget, mtime: i64) -> Result<CloudItemState, CloudError> {
-        let sent = self.client.upload_empty(target, mtime).await.map_err(write_error)?;
+        let answer = self.client.upload_empty(target, mtime).await;
+        self.forget_address_of(target);
+        let sent = answer.map_err(write_error)?;
         self.written_state(&sent).await
     }
 
@@ -345,8 +359,13 @@ impl CloudDrive for OneDrive {
     /// an item whose content changed since the session opened, and takes it after a rename, so
     /// the item is not read before the last part. `k1drive-write-test` checks both on a test
     /// account.
-    async fn send_upload_part(&self, _target: &UploadTarget, session: &UploadSession, part: &UploadPart) -> Result<UploadPartAnswer, CloudError> {
-        match self.client.send_fragment(session, part).await.map_err(write_error)? {
+    async fn send_upload_part(&self, target: &UploadTarget, session: &UploadSession, part: &UploadPart) -> Result<UploadPartAnswer, CloudError> {
+        let answer = self.client.send_fragment(session, part).await;
+        // The content is the one before until the last part.
+        if !matches!(answer, Ok(FragmentOutcome::More(_))) {
+            self.forget_address_of(target);
+        }
+        match answer.map_err(write_error)? {
             FragmentOutcome::More(progress) => Ok(UploadPartAnswer::More(progress)),
             FragmentOutcome::Done(answer) => Ok(UploadPartAnswer::Done(Box::new(self.written_state(&answer).await?))),
         }

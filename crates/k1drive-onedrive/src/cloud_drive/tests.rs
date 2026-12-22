@@ -157,6 +157,43 @@ async fn a_range_is_read_from_the_address_kept_and_one_that_fails_is_asked_afres
     assert_eq!(count(&server, "GET", "/me/drive/items/F").await, 2, "a forgotten address is asked afresh");
 }
 
+/// The address kept for a file served the content it had: once another was sent, whole or by
+/// parts, the next range is read from a fresh one. A part that is not the last, and a file
+/// written into another item, leave it.
+#[tokio::test]
+async fn the_address_kept_for_a_file_is_forgotten_once_a_new_content_of_it_is_sent() {
+    let server = MockServer::start().await;
+    mount_drive(&server).await;
+    let mut item = file("F", "e", "c");
+    item["@microsoft.graph.downloadUrl"] = json!(format!("{}/dl/f", server.uri()));
+    Mock::given(method("GET")).and(path("/me/drive/items/F")).respond_with(ResponseTemplate::new(200).set_body_json(item)).mount(&server).await;
+    Mock::given(method("GET")).and(path("/dl/f")).respond_with(ResponseTemplate::new(206).insert_header("content-range", "bytes 0-1/3").set_body_bytes(b"ab".to_vec())).mount(&server).await;
+    Mock::given(method("PUT")).and(path("/me/drive/items/F/content")).respond_with(ResponseTemplate::new(200).set_body_json(file("F", "e2", "c2"))).mount(&server).await;
+    Mock::given(method("PATCH")).and(path("/me/drive/items/F")).respond_with(ResponseTemplate::new(200).set_body_json(file("F", "e3", "c2"))).mount(&server).await;
+    let unit = crate::drive::FRAGMENT_UNIT;
+    let size = unit + 1;
+    Mock::given(method("PUT")).and(path("/up/s1")).and(header("content-range", format!("bytes 0-{}/{size}", unit - 1).as_str()))
+        .respond_with(ResponseTemplate::new(202).set_body_json(json!({ "nextExpectedRanges": [format!("{unit}-")] }))).mount(&server).await;
+    Mock::given(method("PUT")).and(path("/up/s1")).and(header("content-range", format!("bytes {unit}-{unit}/{size}").as_str()))
+        .respond_with(ResponseTemplate::new(200).set_body_json(file("F", "e4", "c3"))).mount(&server).await;
+    let drive = drive(&server);
+    let range = ByteRange { from: 0, end: Some(2) };
+    let is_kept = || crate::lock(&drive.addresses).contains_key("F");
+    let target = UploadTarget::Existing { item: id("F"), precondition: precondition("e", "c", "c") };
+
+    drive.read_content_range(&id("F"), range).await.unwrap();
+    drive.send_empty_file(&target, 0).await.unwrap();
+    assert!(!is_kept(), "a content sent whole");
+
+    drive.read_content_range(&id("F"), range).await.unwrap();
+    let session = UploadSession { address: format!("{}/up/s1", server.uri()), expires_at: None, size };
+    let content: Arc<dyn k1drive_cloud::UploadContent> = Arc::new(bytes::Bytes::from(vec![7; size as usize]));
+    drive.send_upload_part(&target, &session, &UploadPart::new(Arc::clone(&content), 0, unit).unwrap()).await.unwrap();
+    assert!(is_kept(), "the content is the old one until the last part");
+    drive.send_upload_part(&target, &session, &UploadPart::new(content, unit, 1).unwrap()).await.unwrap();
+    assert!(!is_kept(), "a content sent by parts");
+}
+
 #[tokio::test]
 async fn each_write_is_guarded_as_its_kind_says_and_answers_the_items_state() {
     let server = MockServer::start().await;
