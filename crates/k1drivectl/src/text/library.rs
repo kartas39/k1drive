@@ -94,13 +94,37 @@ pub fn library_find_text(sites: &[SiteRow], is_cut: bool, searched: Option<&str>
     out
 }
 
-/// `library add` went through: `folder` shows the library from now on.
-pub fn library_added_text(row: &LibraryRow) -> String {
-    format!(
-        "Added the library {}. Its files show up in {}, and can be read there but not changed.\n",
-        row.label(),
-        row.folder
-    )
+/// `library add` went through: `folder` shows the library from now on, as the account's mode
+/// has it.
+pub fn library_added_text(row: &LibraryRow, is_read_write: bool, prefix: &str) -> String {
+    let use_of_it = match is_read_write {
+        true => "What you change there is uploaded to SharePoint.".to_owned(),
+        false => format!("The account is read-only, so they can be read there but not changed: `{prefix} account mode read-write` changes that for the whole account."),
+    };
+    format!("Added the library {}. Its files show up in {}. {use_of_it}\n", row.label(), row.folder)
+}
+
+/// What `library remove` says before its question, as `account remove` does: what the folder of
+/// the library `row` is left as.
+pub fn remove_library_question_text(row: &LibraryRow) -> String {
+    match row.folder.as_str() {
+        "" => format!("K1Drive forgets the library {} on this computer. Nothing in SharePoint is deleted.", row.label()),
+        folder => format!(
+            "K1Drive stops syncing {folder}, the library {}. The files downloaded so far, and your own, stay there as \
+             local files; the rest are only in SharePoint. Nothing in SharePoint is deleted.",
+            row.label()
+        ),
+    }
+}
+
+/// What `account remove` adds to what it says before its question, for an account with `count`
+/// SharePoint libraries: they go with it. Empty for none.
+pub fn libraries_removed_too_text(count: usize) -> String {
+    match count {
+        0 => String::new(),
+        1 => " Its SharePoint library is removed too; its folder stays as it is.".to_owned(),
+        count => format!(" Its {count} SharePoint libraries are removed too; their folders stay as they are."),
+    }
 }
 
 /// `library remove` went through.

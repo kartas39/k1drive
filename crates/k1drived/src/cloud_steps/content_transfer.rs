@@ -49,9 +49,9 @@
 use std::ffi::OsString;
 use std::sync::Arc;
 
-use k1drive_cloud::{CloudCapabilities, CloudDrive, CloudError, CloudItemId, ContentHasher, ContentNotRead, UploadContent, UploadPart, UploadPartAnswer, UploadTarget, WritePrecondition};
+use k1drive_cloud::{CloudCapabilities, CloudDrive, CloudError, CloudItemId, ContentHasher, ContentNotRead, StoredContent, UploadContent, UploadPart, UploadPartAnswer, UploadTarget, WritePrecondition};
 use k1drive_tree::{
-    CloudItemReference, ConfirmedItem, ContentHash, ContentVersion, ItemMemory, ItemPlace, ItemVersions, MismatchedItem, MismatchedItemStanding, OwnUploadContent, RecordedRequest, RequestRecord, UploadSessionAddress,
+    CloudItemReference, ConfirmedItem, ContentHash, ContentVersion, ItemMemory, ItemPlace, ItemVersions, LocalItemId, MismatchedItem, MismatchedItemStanding, OwnUploadContent, RecordedRequest, RequestRecord, UploadSessionAddress,
     UploadSessionRecord, UploadSessionStanding,
 };
 use tokio_util::sync::CancellationToken;
@@ -227,6 +227,18 @@ fn to_cloud_session(session: &UploadSessionRecord) -> k1drive_cloud::UploadSessi
     k1drive_cloud::UploadSession { address: session.address.as_str().to_owned(), expires_at: session.expires_at, size: session.content.size(), mtime: session.content.mtime().0 }
 }
 
+/// The content the cloud answered is not the one sent: it made it of that one
+/// (`StoredContent::MayBeRewritten`), and the step's commit takes it as a newer version of the
+/// cloud's. Never sent again: it would be changed again. An answer that carries no hash is taken
+/// as sent.
+fn note_rewritten_content(item: LocalItemId, sent: &mut SentContent) {
+    let Some(ContentVersion::Hashed { hash: Some(answered), .. }) = &sent.item.content else { return };
+    if *answered != sent.sent_hash {
+        tracing::debug!("the cloud changed the content sent for item {item}: the folder takes the cloud's");
+        sent.item.rewritten_from = Some(sent.sent_hash.clone());
+    }
+}
+
 /// The place of a new file, when `target` is one.
 pub(super) fn find_new_file_place(target: &ContentTarget) -> Option<&NewFilePlace> {
     match target {
@@ -336,7 +348,9 @@ impl ContentTransfer {
     /// transfer as its case of [`TransferEnd`].
     ///
     /// Before it answers, the hash of the answer is asked
-    /// ([`check_sent_content`](Self::check_sent_content)).
+    /// ([`check_sent_content`](Self::check_sent_content)) — but for a drive that may change what it
+    /// is sent, whose content is taken as a newer version of the cloud's
+    /// ([`note_rewritten_content`]).
     pub(super) async fn send(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>) -> Result<SentContent, TransferEnd> {
         let (id, size) = (item.local_item_id, file.size());
         if let Some(outcome) = self.find_stop() {
@@ -344,7 +358,7 @@ impl ContentTransfer {
         }
         let memory = self.cloud.store.read_items(move |items| items.find_item_memory(id)).await.map_err(fail_store)?;
         self.running_steps.tell_progress(id, 0, size);
-        let sent = match decide_upload_start(&memory, size) {
+        let mut sent = match decide_upload_start(&memory, size) {
             UploadStart::Empty => return self.send_empty_content(item, target, file).await,
             UploadStart::Resume(session) => match self.find_session_target(target, &session).await? {
                 Some(session_target) => self.go_on_with_session(item, &session_target, file, session).await?,
@@ -355,7 +369,10 @@ impl ContentTransfer {
             },
             UploadStart::Open => self.open_session(item, target, file).await?,
         };
-        self.check_sent_content(item, target, &sent).await?;
+        match self.cloud.own_drive().capabilities().stored_content {
+            StoredContent::AsSent => self.check_sent_content(item, target, &sent).await?,
+            StoredContent::MayBeRewritten => note_rewritten_content(id, &mut sent),
+        }
         Ok(sent)
     }
 

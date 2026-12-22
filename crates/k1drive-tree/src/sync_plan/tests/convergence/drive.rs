@@ -220,7 +220,7 @@ impl CloudChanges {
     fn confirm(&self, id: &str) -> Option<ConfirmedItem> {
         let item = self.items.get(id)?;
         let content = item.content.map(|(size, mtime)| ContentVersion::Hashed { size, mtime, mtime_nsec: 0, hash: Some(format!("h{size}-{mtime}").into()), content_tag: Some(format!("c-h{size}-{mtime}").into()) });
-        Some(ConfirmedItem { web_link_extension: None, item: reference(id), parent: reference(&item.parent), name: item.name.clone().into(), content, item_tag: item.item_tag.as_str().into() })
+        Some(ConfirmedItem { web_link_extension: None, rewritten_from: None, item: reference(id), parent: reference(&item.parent), name: item.name.clone().into(), content, item_tag: item.item_tag.as_str().into() })
     }
 
     /// One request of this client, as the cloud takes it: guarded by the item tag the step

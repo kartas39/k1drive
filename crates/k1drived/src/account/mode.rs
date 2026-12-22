@@ -146,9 +146,17 @@ impl AccountService {
     /// again, the folder told and awaited (`AccountFolder::hold_unsent_changes`, which
     /// answers how many are unsent at that moment), then the token. A change made here between the plan's
     /// reading and the hold stays here unsent, under the hold, as after a forced switch:
-    /// the switch is not put off again for it. Nothing for an account with no wish.
+    /// the switch is not put off again for it. Nothing for an account with no wish, and
+    /// nothing yet while another of its folders has changes to send or is being brought up:
+    /// that one's next plan asks again.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) async fn switch_to_read_only_when_sent(&self) {
+        let uploads = crate::panic::lock(&self.uploads).as_ref().and_then(Weak::upgrade);
+        if let Some(folders) = &uploads {
+            if folders.is_coming_up().await || folders.count_unsent_to_send().await > 0 {
+                return;
+            }
+        }
         // The mode is written only while the wish still stands, in the one update of `config.toml` that forgets it:
         // a wish the user took back a moment ago switches nothing.
         let written = self.config.update_account(&self.id, |account| {
@@ -167,7 +175,6 @@ impl AccountService {
                 return;
             }
         }
-        let uploads = crate::panic::lock(&self.uploads).as_ref().and_then(Weak::upgrade);
         self.end_switch_to_read_only(uploads).await;
     }
 

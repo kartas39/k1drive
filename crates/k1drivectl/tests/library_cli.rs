@@ -103,7 +103,7 @@ async fn a_library_is_listed_and_removed_by_its_name() {
         assert_eq!(out_text(&run(&address, &["account", "list"])).lines().count(), 2, "a library is no account");
         let unknown = run(&address, &["library", "remove", "Plans"]);
         assert!(!unknown.status.success() && err_text(&unknown).contains("is no library of this account"), "{unknown:?}");
-        let removed = run(&address, &["library", "remove", "marketing - documents"]);
+        let removed = run(&address, &["library", "remove", "marketing - documents", "--yes"]);
         assert!(removed.status.success(), "{removed:?}");
         assert!(out_text(&removed).starts_with("Removed the library Marketing - Documents"), "{removed:?}");
         assert!(out_text(&run(&address, &["library", "list"])).starts_with("No SharePoint libraries"));

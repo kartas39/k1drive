@@ -49,7 +49,7 @@ pub(super) async fn folder_command(
             });
             if said::is_forget_asked(folder.as_deref(), is_gone) {
                 let named = folder.as_deref().filter(|folder| !folder.is_empty()).unwrap_or("the account's folder");
-                ask_to_go_on(proxy, yes, service, &said::forget_question_text(named, service)).await?;
+                ask_to_go_on(std::slice::from_ref(proxy), yes, service.name(), &said::forget_question_text(named, service)).await?;
             }
             explained(chosen, proxy, SyncAction::Forget, unlimited_folder().await?.unregister().await).await?;
             println!("{tag}{}", said::FORGOTTEN);
@@ -226,10 +226,10 @@ async fn ignore(daemon: &Daemon, chosen: &Chosen, proxy: &FolderProxies<'_>, act
     Ok(())
 }
 
-/// Before a Forget and before the removal of an account, neither of which is refused for
-/// what is unsent: says how many items of this computer wait to be sent
-/// (`UploadQueue.UnsentCount()`, answered for a folder in any state), when any — "N items are
-/// waiting to be sent to OneDrive: … If you go on, they are not sent." — then `leaving`, what
+/// Before a Forget and before the removal of an account or of a library, none of which is
+/// refused for what is unsent: says how many items of this computer, in all of `folders`, wait
+/// to be sent to `name` (`UploadQueue.UnsentCount()`, answered for a folder in any state), when
+/// any — "N items are waiting to be sent to OneDrive: … If you go on, they are not sent." — then `leaving`, what
 /// the command leaves, and asks whether to go on. Asked whenever it is called: a forgotten
 /// folder is taken again only empty. With `is_asking_skipped` — the command's `--yes` — it says the count
 /// and goes on unasked, as a script needs. `Ok` when the caller goes on; a "no" is the error
@@ -238,10 +238,17 @@ async fn ignore(daemon: &Daemon, chosen: &Chosen, proxy: &FolderProxies<'_>, act
 /// a loop that reads a list) nothing is read from it and the command fails, naming `--yes`;
 /// so does an input that ends with no answer. The texts and the two decisions are
 /// `text::folder`'s.
-pub(crate) async fn ask_to_go_on(proxy: &FolderProxies<'_>, is_asking_skipped: bool, service: CloudService, leaving: &str) -> anyhow::Result<()> {
+pub(crate) async fn ask_to_go_on(folders: &[FolderProxies<'_>], is_asking_skipped: bool, name: &str, leaving: &str) -> anyhow::Result<()> {
     use std::io::{IsTerminal as _, Write as _};
-    let count = proxy.queue.unsent_count().await.map_err(|error| error.to_string());
-    if let Some(warning) = said::unsent_warning_text(count.as_ref().map(|count| *count).map_err(String::as_str), service) {
+    let count = async {
+        let mut count = 0;
+        for folder in folders {
+            count += folder.queue.unsent_count().await?;
+        }
+        zbus::Result::Ok(count)
+    };
+    let count = count.await.map_err(|error| error.to_string());
+    if let Some(warning) = said::unsent_warning_text(count.as_ref().map(|count| *count).map_err(String::as_str), name) {
         eprintln!("{warning}");
     }
     match said::decide_go_on_question(is_asking_skipped, std::io::stdin().is_terminal()) {

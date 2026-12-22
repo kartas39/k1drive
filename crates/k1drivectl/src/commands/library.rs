@@ -5,7 +5,7 @@ use anyhow::{anyhow, bail, Context as _};
 use k1drive_dbus::accounts::{AccountProxy, LibrariesProxy};
 use k1drive_dbus::rows::SharePointSite;
 use k1drive_dbus::Refusal;
-use k1drivectl::text::library::{choose_library, consent_first_text, library_added_text, library_find_text, library_list_text, library_removed_text, SiteRow};
+use k1drivectl::text::library::{choose_library, consent_first_text, remove_library_question_text, library_added_text, library_find_text, library_list_text, library_removed_text, SiteRow};
 use k1drivectl::text::refusals::{explain_library_error, explain_sync_error, Context, SyncAction};
 use k1drivectl::text::status::account_block;
 
@@ -39,10 +39,11 @@ pub(crate) async fn library(daemon: &Daemon, option: Option<&str>, command: Libr
                 }
                 _ => anyhow!(explain_library_error("the library was not added", &error)),
             })?;
-            print!("{}{}", chosen.tag(), library_added_text(&read::library_row(daemon, &path).await?));
+            let is_read_write = daemon.account(&chosen.account.path).await?.mode().await? == "read-write";
+            print!("{}{}", chosen.tag(), library_added_text(&read::library_row(daemon, &path).await?, is_read_write, &chosen.prefix()));
             Ok(())
         }
-        LibraryCmd::Remove { library } => {
+        LibraryCmd::Remove { library, yes } => {
             let mut rows = Vec::new();
             for path in libraries.list().await? {
                 rows.push((read::library_row(daemon, &path).await?, path));
@@ -50,6 +51,7 @@ pub(crate) async fn library(daemon: &Daemon, option: Option<&str>, command: Libr
             let shown: Vec<_> = rows.iter().map(|(row, _)| row.clone()).collect();
             let row = choose_library(&shown, &library, &chosen.prefix()).map_err(|why| anyhow!(why))?;
             let (_, path) = rows.iter().find(|(other, _)| other.id == row.id).context("a library that was listed")?;
+            super::sync::folder::ask_to_go_on(&[daemon.sync(path).await?], yes, "SharePoint", &remove_library_question_text(row)).await?;
             // Without the answer limit: answered once the folder is forgotten.
             let removed = daemon.unlimited_libraries(&chosen.account.path).await?.remove(&path.as_ref()).await;
             removed.map_err(|error| anyhow!(explain_library_error("the library was not removed", &error)))?;

@@ -26,6 +26,8 @@
 // test: an_answer_with_another_hash_for_a_new_file_is_remembered_and_its_removal_asked
 // test: an_answer_with_another_hash_for_an_existing_item_keeps_the_fact_of_the_own_upload
 // test: an_answer_with_another_hash_and_no_valid_size_keeps_no_fact_of_the_own_upload
+// test: a_library_that_changes_what_it_is_sent_is_taken_as_newer_and_never_sent_again
+// test: a_library_that_keeps_a_content_as_sent_agrees_with_the_folder
 // test: a_changed_file_of_several_parts_goes_into_its_item
 // test: a_rename_in_cloud_does_not_hold_back_the_content_sent_into_the_item
 // test: a_change_of_the_content_in_cloud_during_the_session_refuses_its_last_part

@@ -41,14 +41,14 @@ fn a_pause_says_when_it_ends() {
 #[test]
 fn the_unsent_changes_are_said_with_their_count_and_none_is_not_said() {
     let kinds = "new or changed files and folders, renames, deletions";
-    assert_eq!(unsent_warning_text(Ok(0), CloudService::OneDrive), None);
-    assert_eq!(unsent_warning_text(Ok(1), CloudService::OneDrive), Some(format!("1 item is waiting to be sent to OneDrive: {kinds}. If you go on, it is not sent.")));
-    assert_eq!(unsent_warning_text(Ok(12), CloudService::OneDrive), Some(format!("12 items are waiting to be sent to OneDrive: {kinds}. If you go on, they are not sent.")));
+    assert_eq!(unsent_warning_text(Ok(0), "OneDrive"), None);
+    assert_eq!(unsent_warning_text(Ok(1), "OneDrive"), Some(format!("1 item is waiting to be sent to OneDrive: {kinds}. If you go on, it is not sent.")));
+    assert_eq!(unsent_warning_text(Ok(12), "OneDrive"), Some(format!("12 items are waiting to be sent to OneDrive: {kinds}. If you go on, they are not sent.")));
     assert_eq!(
-        unsent_warning_text(Err("the daemon does not answer"), CloudService::OneDrive).as_deref(),
+        unsent_warning_text(Err("the daemon does not answer"), "OneDrive").as_deref(),
         Some("Could not read how many items are waiting to be sent to OneDrive (the daemon does not answer); if you go on, any that are waiting are not sent.")
     );
-    assert_eq!(unsent_warning_text(Ok(1), CloudService::GoogleDrive), Some(format!("1 item is waiting to be sent to Google Drive: {kinds}. If you go on, it is not sent.")));
+    assert_eq!(unsent_warning_text(Ok(1), "Google Drive"), Some(format!("1 item is waiting to be sent to Google Drive: {kinds}. If you go on, it is not sent.")));
 }
 
 /// Before its question a Forget says what the folder is left as, and that it is registered

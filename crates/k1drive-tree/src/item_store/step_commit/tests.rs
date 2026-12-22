@@ -27,7 +27,7 @@ fn confirmed_content(size: u64, hash: &str) -> ContentVersion {
 }
 
 fn confirmed(item_id: &str, parent_id: &str, name: &str, content: Option<ContentVersion>, item_tag: &str) -> ConfirmedItem {
-    ConfirmedItem { web_link_extension: None, item: reference(item_id), parent: reference(parent_id), name: name.into(), content, item_tag: item_tag.into() }
+    ConfirmedItem { web_link_extension: None, rewritten_from: None, item: reference(item_id), parent: reference(parent_id), name: name.into(), content, item_tag: item_tag.into() }
 }
 
 fn row(store: &mut TreeStore, id: LocalItemId) -> Item {
@@ -222,6 +222,31 @@ fn content_sent_is_clouds_content_and_the_content_agreed_on() {
     assert_eq!(store.item_store().commit_send_content(&planned_from, &confirmed("A", "R", "a.txt", Some(confirmed_content(11, "h11")), "e-A-3"), None).unwrap(), StepCommitOutcome::Written);
     let sent = row(&mut store, file);
     assert_eq!(sent.synced_content, Some(confirmed_content(11, "h11")));
+    assert_eq!(sent.local.unwrap().content.unwrap().size(), 12);
+    assert!(sent.unsent_since.is_some());
+}
+
+#[test]
+fn a_content_the_cloud_made_of_the_one_sent_is_newer_than_the_files() {
+    let mut store = store_with_listed_root();
+    let file = show_file(&mut store, "A", "a.txt");
+    let rewritten = |size, hash: &str, sent: &str, tag: &str| ConfirmedItem { rewritten_from: Some(sent.into()), ..confirmed("A", "R", "a.txt", Some(confirmed_content(size, hash)), tag) };
+    write_here(&mut store, file, 9);
+    let written_here = row(&mut store, file).local.unwrap().content.unwrap();
+    commit(&mut store, file, |items, planned_from| items.commit_send_content(planned_from, &rewritten(20, "h20", "h9", "e-A-2"), None));
+    let sent = row(&mut store, file);
+    let own = with_hash(&written_here, &"h9".into());
+    assert_eq!((sent.local.unwrap().content, sent.synced_content), (Some(own.clone()), Some(own)));
+    assert_eq!((sent.cloud.unwrap().content, sent.unsent_since), (Some(confirmed_content(20, "h20")), None));
+
+    // Changed again while it was sent: the change is the file's own, and no conflict with what
+    // the cloud made of the content it began with.
+    write_here(&mut store, file, 11);
+    let planned_from = versions(&mut store, file);
+    write_here(&mut store, file, 12);
+    assert_eq!(store.item_store().commit_send_content(&planned_from, &rewritten(22, "h22", "h11", "e-A-3"), None).unwrap(), StepCommitOutcome::Written);
+    let sent = row(&mut store, file);
+    assert_eq!((sent.synced_content, sent.cloud.unwrap().content), (Some(confirmed_content(22, "h22")), Some(confirmed_content(22, "h22"))));
     assert_eq!(sent.local.unwrap().content.unwrap().size(), 12);
     assert!(sent.unsent_since.is_some());
 }

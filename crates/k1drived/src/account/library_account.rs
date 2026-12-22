@@ -1,20 +1,21 @@
 //! A document library's folder as an account of its own ([`LibraryAccount`], #70): the folder
 //! asks one [`FolderAccount`] for its sign-in, its mode, its drive and its quota, and a
-//! library's answers differ from its account's in all but the first.
+//! library's answers differ from its account's in the last two.
 //!
 //! The sign-in is the account's, while the account has the consent to reach all files for the
 //! mode it runs in (`all_files_consent`): without it no library is reached, as after a sign-out
 //! and a sign-in, or a switch of mode, that the person did not allow it again. A library's folder
-//! then waits, with its files as they are, until it is given again. The folder is read-only
-//! whatever the account's mode is. Its drive is the library's, and its quota is the one read of
-//! that drive.
+//! then waits, with its files as they are, until it is given again. The folder is read-only or
+//! read-write as the account is, and what is unsent in it counts with what is unsent in the
+//! account's own when the account is to turn read-only. Its drive is the library's, and its quota
+//! is the one read of that drive.
 //!
 //! **State owned:** the library's snapshot, derived from the account's at each change of it
 //! ([`derive()`]) by one task, which ends with the library; its quota is kept here alone.
 //!
 //! **Tested without the rest:**
 // test: a_library_is_signed_in_while_its_account_has_the_consent_to_reach_all_files
-// test: a_library_is_read_only_whatever_its_accounts_mode_is
+// test: a_library_has_its_accounts_mode
 // test: a_library_keeps_its_own_drive_and_quota_as_its_account_changes
 
 use super::all_files_consent::AllFilesConsent;
@@ -23,8 +24,10 @@ use crate::config::LibraryConfig;
 
 /// A library of an account, as its folder sees its account.
 pub(crate) struct LibraryAccount {
-    /// Keeps the account, whose sign-in this is.
-    _account: Arc<AccountService>,
+    /// The account, whose sign-in and mode these are.
+    account: Arc<AccountService>,
+    /// The library's id, which its folder's counts are told under.
+    id: AccountId,
     state: StateHandle,
     quota: Quota,
     span: tracing::Span,
@@ -51,7 +54,7 @@ impl LibraryAccount {
                 }
             }
         });
-        Arc::new(Self { _account: Arc::clone(account), quota: Quota::new(state.clone(), None), state, span, follower })
+        Arc::new(Self { account: Arc::clone(account), id: library.id.clone(), quota: Quota::new(state.clone(), None), state, span, follower })
     }
 }
 
@@ -62,8 +65,10 @@ impl Drop for LibraryAccount {
 }
 
 impl FolderAccount for LibraryAccount {
+    /// Of the account as it is now, whether the follower saw its last change or not: a switch to
+    /// read-only tells the folder at once, and an older mode must not turn it back.
     fn snapshot(&self) -> AccountSnapshot {
-        self.state.get()
+        derive(&self.account.state().get(), &self.state.get())
     }
 
     fn changes(&self) -> tokio::sync::watch::Receiver<AccountSnapshot> {
@@ -74,8 +79,9 @@ impl FolderAccount for LibraryAccount {
         self.quota.clone()
     }
 
-    /// Nothing: a library is read-only always.
-    fn recheck_mode(&self) {}
+    fn recheck_mode(&self) {
+        self.account.recheck_mode();
+    }
 
     /// Said alone: the client asks for the library's drive by its id, so another one that
     /// answers is nothing the account's sign-in can be at fault for.
@@ -83,8 +89,9 @@ impl FolderAccount for LibraryAccount {
         tracing::warn!(parent: &self.span, "SharePoint answered with the drive {drive}, which is not the library's");
     }
 
-    /// Nothing: the account's wish for read-only waits for its own folder.
-    fn tell_unsent_count(&self, _unsent: u64) {}
+    fn tell_unsent_count(&self, unsent: u64) {
+        self.account.tell_unsent_count_of(&self.id, unsent);
+    }
 
     fn span(&self) -> tracing::Span {
         self.span.clone()
@@ -103,7 +110,6 @@ fn derive(account: &AccountSnapshot, own: &AccountSnapshot) -> AccountSnapshot {
         label: own.label.clone(),
         live_drive: own.live_drive.clone(),
         quota: own.quota.clone(),
-        mode: Mode::ReadOnly,
         mode_note: None,
         read_only_wish: None,
         ..account.clone()

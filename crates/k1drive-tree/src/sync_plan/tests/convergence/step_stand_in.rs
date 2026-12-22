@@ -77,7 +77,7 @@ impl StepStandIn {
     fn confirm_where_it_is(&mut self, store: &mut TreeStore, row: &Item, content: Option<ContentVersion>) -> Option<ConfirmedItem> {
         let place = row.cloud.as_ref().and_then(|cloud| cloud.place.clone())?;
         let parent = store.item_store().find_item(place.parent_local_item_id).unwrap().and_then(|parent| parent.cloud_item)?;
-        Some(ConfirmedItem { web_link_extension: row.cloud_web_link_extension.clone(), item: row.cloud_item.clone()?, parent, name: row.cloud_own_name.clone()?, content, item_tag: format!("e-{}", self.next_answer()).into() })
+        Some(ConfirmedItem { web_link_extension: row.cloud_web_link_extension.clone(), rewritten_from: None, item: row.cloud_item.clone()?, parent, name: row.cloud_own_name.clone()?, content, item_tag: format!("e-{}", self.next_answer()).into() })
     }
 
     /// Runs `step` to its end: asks the cloud or changes the folder, as far as these tests
@@ -191,7 +191,7 @@ impl StepStandIn {
         let outcome = match step {
             CloudStep::MakeDirectory { item, parent, name } | CloudStep::SendNewFile { item, parent, name } => {
                 let answer = self.next_answer();
-                let made = ConfirmedItem { web_link_extension: None, item: reference(&format!("N{answer}")), parent: parent.clone(), name: name.to_string_lossy().into_owned(), content: self.confirm_content(item.local.as_ref()), item_tag: format!("e-{answer}").into() };
+                let made = ConfirmedItem { web_link_extension: None, rewritten_from: None, item: reference(&format!("N{answer}")), parent: parent.clone(), name: name.to_string_lossy().into_owned(), content: self.confirm_content(item.local.as_ref()), item_tag: format!("e-{answer}").into() };
                 if made.content.is_some() {
                     store.item_store().commit_send_new_file(item, parent, name, &made, None)
                 } else {

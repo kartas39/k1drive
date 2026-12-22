@@ -11,7 +11,7 @@
 
 use std::sync::{Arc, Weak};
 
-use super::folder::{Standing, Sync, Why};
+use super::folder::{Down, Is, Standing, Sync, Why};
 use super::FolderLifecycle;
 use crate::account::folder_drive::DriveAvailabilityWatch;
 use crate::account::{HeldUnsentChanges, AccountFolder};
@@ -166,6 +166,18 @@ impl FolderLifecycle {
 
 #[async_trait::async_trait]
 impl AccountFolder for FolderLifecycle {
+    /// Whether the folder is recorded, and its first sync of this run has not opened its store
+    /// yet. Not one that could not be brought up, nor one held back: its next try may never come.
+    async fn is_coming_up(&self) -> bool {
+        let folder = self.folder.read().await;
+        let is_on_its_way = match &folder.is {
+            Is::Down(_, Down::NotYetUp) => true,
+            Is::Up(up) => matches!(up.sync, Sync::Stopped(Why::NotStarted | Why::Interrupted)),
+            _ => false,
+        };
+        is_on_its_way && folder.acted_on().is_some() && folder.store().is_none()
+    }
+
     /// `RefreshInfo` read the quota: applied to the running sync's `CloudSpace`
     /// (`apply_quota(quota, now)`: who reads the quota applies it), and then the plan's
     /// task woken (`WakeCause::QuotaRead`), which takes what is free from `CloudSpace`

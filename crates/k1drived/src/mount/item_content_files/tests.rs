@@ -29,6 +29,7 @@ fn mark<T: Send + 'static>(fixture: &ItemFixture, content_files: &Arc<ItemConten
 
 fn confirmed_file(path: &str, content: &[u8], content_tag: &str, mtime: i64) -> ConfirmedItem {
     ConfirmedItem {
+        rewritten_from: None,
         item: ItemFixture::cloud_reference_of(path),
         parent: ItemFixture::cloud_reference_of(""),
         name: path.into(),
@@ -325,7 +326,7 @@ fn a_directory_made_in_cloud_is_marked_with_its_item_id_when_it_is_on_disk() {
     let fixture = ItemFixture::new();
     let made = fixture.make_own_directory("photos");
     let content_files = make_content_files(&fixture);
-    let (versions, confirmed) = (ItemVersions::of(&made), ConfirmedItem { web_link_extension: None, item: ItemFixture::cloud_reference_of("photos"), parent: ItemFixture::cloud_reference_of(""), name: "photos".into(), content: None, item_tag: "e-photos".into() });
+    let (versions, confirmed) = (ItemVersions::of(&made), ConfirmedItem { web_link_extension: None, rewritten_from: None, item: ItemFixture::cloud_reference_of("photos"), parent: ItemFixture::cloud_reference_of(""), name: "photos".into(), content: None, item_tag: "e-photos".into() });
 
     let (step, answer) = (versions.clone(), confirmed.clone());
     mark(&fixture, &content_files, move |content_files| content_files.mark_made_directory(&step, &answer)).expect("a directory with no binding is left");

@@ -71,8 +71,15 @@ pub(crate) async fn account(daemon: &Daemon, option: Option<&str>, command: Acco
             let sync = daemon.sync(&target.path).await?;
             let folder = sync.folder.path().await.unwrap_or_default();
             // Never refused for what is unsent: the user is told what stays only here, and may leave it.
-            let leaving = k1drivectl::text::folder::remove_question_text(&target.label, &folder, target.service);
-            super::sync::folder::ask_to_go_on(&sync, yes, target.service, &leaving).await?;
+            let mut folders = vec![daemon.sync(&target.path).await?];
+            let libraries = daemon.libraries(&target.path).await?.list().await?;
+            for library in &libraries {
+                folders.push(daemon.sync(library).await?);
+            }
+            let mut leaving = k1drivectl::text::folder::remove_question_text(&target.label, &folder, target.service);
+            leaving.push_str(&k1drivectl::text::library::libraries_removed_too_text(libraries.len()));
+            let name = if libraries.is_empty() { target.service.name() } else { "OneDrive and SharePoint" };
+            super::sync::folder::ask_to_go_on(&folders, yes, name, &leaving).await?;
             // Without the answer limit: answered once the account's folder is forgotten.
             let result = daemon.unlimited_manager().await?.remove(&target.path.as_ref()).await;
             if let Err(error) = result {

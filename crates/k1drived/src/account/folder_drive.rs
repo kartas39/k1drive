@@ -127,24 +127,7 @@ impl FolderDrive for AccountService {
     }
 
     fn tell_unsent_count(&self, unsent: u64) {
-        let shown = self.state.get().read_only_wish;
-        if shown.is_none() && !self.config.account(&self.id).is_some_and(|account| account.read_only_wanted) {
-            return;
-        }
-        // Written when it changed: every plan says the count, and most say the one before.
-        if shown.is_some_and(|wish| wish.unsent != unsent) {
-            self.state.update(|s| {
-                if let Some(wish) = &mut s.read_only_wish {
-                    wish.unsent = unsent;
-                }
-            });
-        }
-        if unsent == 0 {
-            // In a task of its own: the plan's task, which calls this, never waits for the switch, which waits for it.
-            if let (Some(service), Ok(runtime)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) {
-                crate::task_start::task_on(&runtime, async move { service.switch_to_read_only_when_sent().await });
-            }
-        }
+        self.tell_unsent_count_of(&self.id, unsent);
     }
 }
 
