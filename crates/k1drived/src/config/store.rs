@@ -7,7 +7,7 @@ use k1drive_proxy::proxy_setting::ProxySetting;
 
 use crate::config::atomic::write_atomic;
 use crate::config::{
-    check_label, AccountConfig, AccountId, AppRegistration, Config, ConfigTrouble, DriveId, Mode, OnBattery, Paths, RootConfig,
+    check_label, AccountConfig, AccountId, AppRegistration, Config, ConfigTrouble, DriveId, FolderEntry, LibraryConfig, Mode, OnBattery, Paths, RootConfig,
     SecretStoreKind, SecretStoreSetting,
 };
 
@@ -271,7 +271,7 @@ impl ConfigStore {
     pub fn add_account(&self, label: &str) -> Result<AccountConfig, ConfigError> {
         self.update(|config| {
             let label = check_label(label, config, None).map_err(ConfigError::InvalidLabel)?;
-            let id = AccountId::fresh(config.accounts.iter().map(|a| &a.id));
+            let id = AccountId::fresh(config.folder_ids());
             let account = AccountConfig::new(id, label);
             config.accounts.push(account.clone());
             Ok(account)
@@ -297,11 +297,42 @@ impl ConfigStore {
         })
     }
 
-    /// The registration's record of the account's folder (`None`: forgotten). The drive
-    /// stays: it is the account's, not the folder's.
+    /// The folder `id`, an account's own or a library's, as the file last said.
+    pub fn folder(&self, id: &AccountId) -> Option<FolderEntry> {
+        self.lock().config.folder(id)
+    }
+
+    /// `change` made to the folder `id`, an account's own or a library's, and written.
+    pub fn update_folder(&self, id: &AccountId, change: impl FnOnce(&mut FolderEntry)) -> Result<(), ConfigError> {
+        self.update(|config| config.update_folder(id, change).ok_or_else(|| ConfigError::NoAccount(id.clone())))
+    }
+
+    /// The registration's record of the folder `id` (`None`: forgotten). The drive
+    /// stays: it is the account's or the library's, not the folder's.
     pub fn set_root(&self, id: &AccountId, root: Option<RootConfig>) -> Result<(), ConfigError> {
-        self.update_account(id, |account| {
-            account.root = root;
+        self.update_folder(id, |folder| folder.root = root)
+    }
+
+    /// A library of the account `account`, after its others, with a fresh id and no folder.
+    /// Refused `DriveTaken` when an account or a library has the drive: a drive is one folder.
+    pub(crate) fn add_library(&self, account: &AccountId, library: impl FnOnce(AccountId) -> LibraryConfig) -> Result<LibraryConfig, ConfigError> {
+        self.update(|config| {
+            let library = library(AccountId::fresh(config.folder_ids()));
+            let service = config.account(account).ok_or_else(|| ConfigError::NoAccount(account.clone()))?.service;
+            if let Some(label) = library.drive_id.as_ref().and_then(|drive| config.find_label_with_drive(drive)) {
+                return Err(ConfigError::DriveTaken { label, service });
+            }
+            config.account_mut(account).expect("found above").drives.push(library.clone());
+            Ok(library)
+        })
+    }
+
+    /// Takes the library `id` out of the file; none is no failure.
+    pub(crate) fn remove_library(&self, id: &AccountId) -> Result<(), ConfigError> {
+        self.update(|config| {
+            for account in &mut config.accounts {
+                account.drives.retain(|library| library.id != *id);
+            }
             Ok(())
         })
     }
@@ -324,8 +355,13 @@ impl ConfigStore {
     /// a hand edit — the mode set back to read-only — counts at once, not at the next
     /// write. `None` for a store that is poisoned, a file that cannot be read now, and an
     /// account that is not there: callers take that as read-only, and the gate fails closed.
+    /// A library's is its account's mode, with the library's own drive.
     pub fn write_standing(&self, id: &AccountId) -> Option<WriteStanding> {
         let config = self.current()?;
+        let library = || config.accounts.iter().find_map(|account| Some((account, account.drives.iter().find(|library| library.id == *id)?)));
+        if let Some((account, library)) = library() {
+            return Some(WriteStanding { mode: account.mode, recorded_drive: library.drive_id.clone(), service: account.service });
+        }
         let account = config.account(id)?;
         Some(WriteStanding { mode: account.mode, recorded_drive: account.drive_id.clone(), service: account.service })
     }

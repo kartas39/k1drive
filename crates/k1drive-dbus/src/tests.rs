@@ -8,6 +8,13 @@ fn an_account_path_is_one_element_below_the_manager() {
     }
 }
 
+#[test]
+fn a_librarys_path_is_below_its_accounts() {
+    let path = library_path("3f9a1c0e5b7d", "8c21d07a44e1").unwrap();
+    assert_eq!(path.as_str(), "/io/github/kartas39/K1Drive/Accounts/3f9a1c0e5b7d/Libraries/8c21d07a44e1");
+    assert_eq!((library_path("a/b", "c"), library_path("a", "")), (None, None));
+}
+
 /// Only the bus's answer for a property that is not there says the daemon has none; an
 /// object that is gone, or a failed call, does not.
 #[test]

@@ -1,6 +1,6 @@
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -16,7 +16,8 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::account::{AccountError, AccountService, Siblings};
+use crate::account::{AccountError, AccountService, FolderAccount, Siblings};
+use crate::cloud_service::DriveConnection;
 use sign_in::SignIns;
 use crate::config::{AccountConfig, AccountId, AccountPaths, ConfigError, ConfigStore, ConfigTrouble, OnBattery, Paths};
 use crate::account::secret::{AccountSecrets, Missing, SecretStores};
@@ -34,7 +35,7 @@ const USER_AGENT: &str = concat!("k1drive/", env!("CARGO_PKG_VERSION"));
 
 /// The drive an account's folder shows, asked once as the account is made
 /// ([`Options::drive`]).
-pub type DriveOf = Arc<dyn Fn(&AccountService) -> anyhow::Result<Option<crate::cloud_service::DriveConnection>> + Send + Sync>;
+pub type DriveOf = Arc<dyn Fn(&AccountService) -> anyhow::Result<Option<DriveConnection>> + Send + Sync>;
 
 /// The account's own drive, in its cloud, through its tokens: what `main` gives.
 pub fn own_drive() -> DriveOf {
@@ -82,14 +83,19 @@ pub trait Bus: Send + Sync {
     /// over `manager`, beside the `ObjectManager` the connection was built with
     /// (`daemon::startup`), and starts announcing what `Accounts` announces by itself.
     async fn serve(&self, connection: &Connection, manager: &Arc<AccountManager>) -> zbus::Result<()>;
-    /// Puts an account's `Account` and the interfaces of its folder at `path`; the tasks
+    /// Puts an account's `Account`, its `Libraries`, which `manager` adds and removes, and the
+    /// interfaces of its folder at its path; the tasks
     /// that send their signals. One that fails part of the way leaves no task running; what
     /// it put on the bus is taken off by [`unexport`](Self::unexport), `partly`.
-    async fn export(&self, connection: &Connection, path: &ObjectPath<'_>, account: Arc<AccountService>, sync: Arc<SyncService>) -> zbus::Result<Vec<JoinHandle<()>>>;
+    async fn export(&self, connection: &Connection, manager: &Arc<AccountManager>, account: &Arc<Account>) -> zbus::Result<Vec<JoinHandle<()>>>;
     /// Takes an account's interfaces off the bus, every one whatever the one before
     /// answered. `partly`: some may not be there (an account whose adding failed while putting them),
     /// which is then not worth a warning.
     async fn unexport(&self, connection: &Connection, path: &ObjectPath<'_>, partly: bool) -> zbus::Result<()>;
+    /// As [`export`](Self::export), a library's `Library` and the interfaces of its folder.
+    async fn export_library(&self, connection: &Connection, library: &Arc<Library>) -> zbus::Result<Vec<JoinHandle<()>>>;
+    /// As [`unexport`](Self::unexport), of a library.
+    async fn unexport_library(&self, connection: &Connection, path: &ObjectPath<'_>, partly: bool) -> zbus::Result<()>;
     /// Says how the sign-in `sign_in` of `Accounts.SignIn` ended: `Accounts.SignInFinished`,
     /// after the change of `Accounts.List` when it made an account (`listed`). `account` is
     /// `/` when the outcome names none.
@@ -122,13 +128,15 @@ impl AccountsWatch {
 #[derive(Debug)]
 pub struct Outside(pub String);
 
-/// One account: its sign-in, its folder, and the tasks that turn their state into
-/// `PropertiesChanged`.
+/// One account: its sign-in, its folder, its libraries, and the tasks that turn their state
+/// into `PropertiesChanged`.
 pub struct Account {
     pub id: AccountId,
     pub path: OwnedObjectPath,
     pub account: Arc<AccountService>,
     pub sync: Arc<SyncService>,
+    /// Its document libraries ([`Account::libraries`]), written by `libraries` alone.
+    pub(crate) libraries: watch::Sender<Vec<Arc<Library>>>,
     paths: AccountPaths,
     signals: Mutex<Vec<JoinHandle<()>>>,
 }
@@ -203,6 +211,8 @@ pub struct AccountManager {
     /// What of the secret store `config.toml` names the start waits for, which was not there
     /// (`secret_service_wait`); `None`: nothing.
     secret_store_awaited: watch::Sender<Option<Missing>>,
+    /// For the objects that call the manager. Weak: it keeps nothing alive.
+    me: Weak<AccountManager>,
 }
 
 impl AccountManager {
@@ -219,7 +229,7 @@ impl AccountManager {
         let proxy = ProxyResolver::new(snapshot.proxy(), desktop_bus.clone(), options.proxy_environment.clone());
         let http = HttpClient::new(&proxy, USER_AGENT);
         let proxy_configuration = watch::Sender::new(ProxyConfiguration { setting: snapshot.proxy(), manual: snapshot.kept_manual_proxy() });
-        Arc::new(Self {
+        Arc::new_cyclic(|me| Self {
             config,
             paths,
             options,
@@ -235,6 +245,7 @@ impl AccountManager {
             newer_release: watch::Sender::new(None),
             release_check: CancellationToken::new(),
             secret_store_awaited: watch::Sender::new(None),
+            me: me.clone(),
         })
     }
 
@@ -247,8 +258,9 @@ impl AccountManager {
         Arc::clone(&self.options.bus)
     }
 
-    /// The accounts as their folders see each other: the same accounts as
-    /// [`accounts`](Self::accounts), in the same order.
+    /// The folders of the accounts as they see each other: each account's of
+    /// [`accounts`](Self::accounts) and those of its libraries, in the order they were loaded
+    /// and added.
     pub fn registry(&self) -> &Arc<Registry> {
         &self.registry
     }
@@ -306,7 +318,7 @@ impl AccountManager {
     /// `Accounts.LastError` says so.
     pub(crate) async fn load(&self) {
         let config = self.config.snapshot();
-        for (entry, held) in config.accounts.iter().zip(config.holds()) {
+        for (index, (entry, held)) in config.accounts.iter().zip(config.holds()).enumerate() {
             let taken = self.accounts().iter().any(|a| a.id == entry.id);
             if taken || account_path(&entry.id).is_none() || self.paths.account(&entry.id).is_none() {
                 self.config.note_trouble(ConfigTrouble::AccountNotLoaded { label: entry.label.clone(), hold: held });
@@ -324,6 +336,7 @@ impl AccountManager {
                         account.sync.folder_lifecycle().hold_back(why).await;
                     }
                     account.sync.folder_lifecycle().restore().await;
+                    self.load_libraries(&account, index, entry).await;
                 }
                 Err(e) => self.config.note_trouble(ConfigTrouble::AccountNotBuilt { label: entry.label.clone(), detail: e.to_string() }),
             }
@@ -335,10 +348,7 @@ impl AccountManager {
     fn build(&self, entry: &AccountConfig) -> anyhow::Result<Arc<Account>> {
         let path = account_path(&entry.id).ok_or_else(|| anyhow::anyhow!("{:?} cannot name an object", entry.id))?;
         let paths = self.paths.account(&entry.id).ok_or_else(|| anyhow::anyhow!("{:?} is not an account id", entry.id))?;
-        // Everything in it goes with the account, and is nobody else's.
-        if let Err(e) = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&paths.dir) {
-            tracing::warn!("cannot create {}: {e}", paths.dir.display());
-        }
+        create_dir(&paths.dir);
         let secrets = Arc::new(AccountSecrets::new(self.options.secret_stores.clone(), Arc::clone(&self.config), &entry.id));
         let account = AccountService::new(
             Arc::clone(&self.config),
@@ -351,38 +361,39 @@ impl AccountManager {
         );
         self.siblings.add(&account);
         let account_section = AccountSection::new(Arc::clone(&self.config), entry.id.clone(), entry.service, paths.folder_record.clone());
-        let config = self.config.snapshot();
-        // The folder asks its account for the sign-in, the one quota, the mode
-        // worked out again when the folder finds that the account may not write, and tells it
-        // of a drive that is not the folder's. A folder registered while signed in shows
-        // the cloud only with a drive to show, and a restored one starts syncing as it is
-        // brought up.
-        let cloud = (self.options.drive)(&account)?.map(|connection| Cloud {
-            connection,
-            paths: SyncPaths {
-                tree_db: paths.tree_db.clone(),
-                thumbnails: self.options.thumbnails.clone(),
-            },
-        });
-        let sync = SyncService::new(Wiring {
-            cloud,
-            baloo: (self.options.baloo)(),
-            desktop_bus: self.desktop_bus.clone(),
-            transfers: Transfers { ceiling: config.transfer_ceiling(), large: config.transfer_large(), download_after: config.download_after() },
-            ..Wiring::new(Arc::clone(&self.registry), Arc::clone(&account) as Arc<dyn crate::account::FolderAccount>, account_section)
-        });
+        let connection = (self.options.drive)(&account)?;
+        let sync = self.build_folder(Arc::clone(&account) as Arc<dyn FolderAccount>, account_section, connection, &paths.tree_db);
         // A switch to read-only asks the folder what waits to be uploaded.
         let uploads: std::sync::Weak<FolderLifecycle> = Arc::downgrade(sync.folder_lifecycle());
         account.set_uploads(uploads);
-        Ok(Arc::new(Account { id: entry.id.clone(), path, account, sync, paths, signals: Mutex::new(Vec::new()) }))
+        let libraries = watch::Sender::new(Vec::new());
+        Ok(Arc::new(Account { id: entry.id.clone(), path, account, sync, libraries, paths, signals: Mutex::new(Vec::new()) }))
     }
 
-    /// Puts `account`'s objects on the bus.
-    pub async fn export(&self, connection: &Connection, account: &Account) -> zbus::Result<()> {
-        let path = account.path.as_ref();
-        let signals = self.options.bus.export(connection, &path, Arc::clone(&account.account), Arc::clone(&account.sync)).await?;
+    /// One folder, an account's own or a library's, whose section of `config.toml` is
+    /// `account_section`, with its tree store at `tree_db`. The folder asks `account` for the
+    /// sign-in, the one quota, the mode worked out again when the folder finds that the account
+    /// may not write, and tells it of a drive that is not the folder's. A folder registered while
+    /// signed in shows the cloud only with a drive to show (`connection`), and a restored one
+    /// starts syncing as it is brought up.
+    fn build_folder(&self, account: Arc<dyn FolderAccount>, account_section: AccountSection, connection: Option<DriveConnection>, tree_db: &Path) -> Arc<SyncService> {
+        let config = self.config.snapshot();
+        let paths = SyncPaths { tree_db: tree_db.to_path_buf(), thumbnails: self.options.thumbnails.clone() };
+        SyncService::new(Wiring {
+            cloud: connection.map(|connection| Cloud { connection, paths }),
+            baloo: (self.options.baloo)(),
+            desktop_bus: self.desktop_bus.clone(),
+            transfers: Transfers { ceiling: config.transfer_ceiling(), large: config.transfer_large(), download_after: config.download_after() },
+            ..Wiring::new(Arc::clone(&self.registry), account, account_section)
+        })
+    }
+
+    /// Puts `account`'s objects on the bus, then those of its libraries.
+    pub async fn export(&self, connection: &Connection, account: &Arc<Account>) -> zbus::Result<()> {
+        let me = self.me.upgrade().ok_or_else(|| zbus::Error::Failure("the daemon is stopping".into()))?;
+        let signals = self.options.bus.export(connection, &me, account).await?;
         crate::panic::lock(&account.signals).extend(signals);
-        Ok(())
+        self.export_libraries(connection, account).await
     }
 
     /// Takes `account`'s objects off the bus; `partly` when not all of them may be there.
@@ -436,7 +447,8 @@ impl AccountManager {
 
     /// `Accounts.Remove`: the folder forgotten exactly as `Folder.Unregister` forgets it —
     /// never refused for what is unsent: the caller warns first, by
-    /// `UploadQueue.UnsentCount()` —, its tree store with it — then a sign-in under way
+    /// `UploadQueue.UnsentCount()` —, its tree store with it, and those of its libraries before
+    /// it — then a sign-in under way
     /// cancelled, the refresh token and the cached name and quota deleted, the account taken
     /// out of `config.toml`, its token deleted from the store not in use too, where a switch
     /// may have left it, its directory deleted with what is left in it, and its object off the
@@ -464,7 +476,14 @@ impl AccountManager {
         // Retired first, each under its own lock, so that no call on the account's own
         // objects can register a folder or store a sign-in in between: the folder
         // forgotten (a held account's too), then the sign-in.
-        let forgotten = account.sync.folder_lifecycle().retire().await?;
+        let libraries = self.retire_libraries(&account).await?;
+        let forgotten = match account.sync.folder_lifecycle().retire().await {
+            Ok(forgotten) => forgotten,
+            Err(e) => {
+                self.unretire_libraries(&account).await;
+                return Err(e.into());
+            }
+        };
         let failed = match account.account.retire().await {
             Err(e) => Some((ManagerError::Failed(format!("cannot delete the sign-in: {e}")), false)),
             Ok(()) => self.config.remove_account(&account.id).err().map(|e| (ManagerError::from(e), true)),
@@ -472,8 +491,10 @@ impl AccountManager {
         if let Some((error, signed_out)) = failed {
             account.account.unretire();
             account.sync.folder_lifecycle().unretire().await;
+            self.unretire_libraries(&account).await;
             let left = HalfRemoved {
                 forgotten,
+                libraries,
                 still_recorded: self.config.account(&account.id).is_some_and(|a| a.root.is_some()),
                 signed_out,
             };
@@ -490,6 +511,7 @@ impl AccountManager {
                 account.id
             ),
         }
+        self.drop_libraries(connection, &account).await;
         self.unexport(connection, &account, false).await;
         self.unlist(&account);
         self.siblings.remove(&account.id);
@@ -553,28 +575,27 @@ impl AccountManager {
         Ok(())
     }
 
-    /// The account whose folder holds `path`, for `Files`: the one whose
-    /// folder is a component prefix of it with its directory part resolved — a folder
-    /// reached through a link (`/home` → `/var/home`) — or, only when that cannot be
-    /// resolved, taken as given. The file itself is never opened.
-    pub(crate) async fn route(&self, path: &Path) -> Option<Arc<Account>> {
+    /// The folder that holds `path`, an account's own or a library's, for `Files`: the one that is a component prefix of it with its directory part
+    /// resolved — a folder reached through a link (`/home` → `/var/home`) — or, only when that
+    /// cannot be resolved, taken as given. The file itself is never opened.
+    pub(crate) async fn route(&self, path: &Path) -> Option<Arc<SyncService>> {
         let folders = self.folders();
         let given = path.to_path_buf();
         let resolved = crate::task_start::blocking(move || resolve_parent(&given)).await.ok().flatten();
         holder(&folders, path, resolved.as_deref()).cloned()
     }
 
-    /// The accounts that have a folder, each with it.
-    fn folders(&self) -> Vec<(Arc<Account>, PathBuf)> {
-        self.accounts().into_iter().filter_map(|account| account.sync.folder_lifecycle().root().map(|root| (account, root.path))).collect()
+    /// The folders there are, of the accounts and their libraries, each with where it is.
+    fn folders(&self) -> Vec<(Arc<SyncService>, PathBuf)> {
+        self.registry.accounts().into_iter().filter_map(|folder| folder.folder_lifecycle().root().map(|root| (folder, root.path))).collect()
     }
 
-    /// The account whose folder `path` itself is, for `Files.WebUrl`: the parent resolved
+    /// The folder `path` itself is, for `Files.WebUrl`: the parent resolved
     /// and the name kept, as [`route`](Self::route) and `SyncRoot::open_item` take a path.
     /// `route` answers for such a path too — a folder is a prefix of itself, and `Pin`
     /// takes an account's folder — so whoever tells the two apart asks this first:
     /// `Files.WebUrl` does, and [`menu`](Self::menu) relies on that order.
-    pub(crate) async fn folder_itself(&self, path: &Path) -> Option<Arc<Account>> {
+    pub(crate) async fn folder_itself(&self, path: &Path) -> Option<Arc<SyncService>> {
         let folders = self.folders();
         let given = path.to_path_buf();
         crate::task_start::blocking(move || {
@@ -586,16 +607,16 @@ impl AccountManager {
         .flatten()
     }
 
-    /// Every path routed to its account, grouped by account in the order the accounts are
+    /// Every path routed to its folder, grouped by folder in the order the folders are
     /// first named; the first path in no account's folder (`OutsideRoot` on the bus), before
     /// anything is done.
-    pub async fn route_all(&self, paths: &[String]) -> Result<Vec<(Arc<Account>, Vec<PathBuf>)>, Outside> {
-        let mut groups: Vec<(Arc<Account>, Vec<PathBuf>)> = Vec::new();
+    pub async fn route_all(&self, paths: &[String]) -> Result<Vec<(Arc<SyncService>, Vec<PathBuf>)>, Outside> {
+        let mut groups: Vec<(Arc<SyncService>, Vec<PathBuf>)> = Vec::new();
         for path in paths {
-            let account = self.route(Path::new(path)).await.ok_or_else(|| Outside(path.clone()))?;
-            match groups.iter_mut().find(|(a, _)| Arc::ptr_eq(a, &account)) {
+            let folder = self.route(Path::new(path)).await.ok_or_else(|| Outside(path.clone()))?;
+            match groups.iter_mut().find(|(f, _)| Arc::ptr_eq(f, &folder)) {
                 Some((_, group)) => group.push(PathBuf::from(path)),
-                None => groups.push((account, vec![PathBuf::from(path)])),
+                None => groups.push((folder, vec![PathBuf::from(path)])),
             }
         }
         Ok(groups)
@@ -616,12 +637,12 @@ impl AccountManager {
         let given: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
         let placed = crate::task_start::blocking(move || {
             let real = real_folders(&folders);
-            let mut groups: Vec<(Arc<Account>, Vec<usize>)> = Vec::new();
+            let mut groups: Vec<(Arc<SyncService>, Vec<usize>)> = Vec::new();
             let mut account_folder = None;
             for (index, path) in given.iter().enumerate() {
                 let resolved = resolve_parent(path);
                 if let Some(account) = resolved.as_deref().and_then(|resolved| itself(&folders, &real, resolved)) {
-                    account_folder = (given.len() == 1).then(|| account.sync.service());
+                    account_folder = (given.len() == 1).then(|| account.service());
                     continue;
                 }
                 let Some(account) = holder(&folders, path, resolved.as_deref()) else { continue };
@@ -637,25 +658,26 @@ impl AccountManager {
         let mut parts = Vec::new();
         for (account, indices) in groups {
             let own: Vec<PathBuf> = indices.iter().map(|index| PathBuf::from(&paths[*index])).collect();
-            let part = account.sync.file_calls().menu_part(&own).await;
+            let part = account.file_calls().menu_part(&own).await;
             parts.push((indices, part));
         }
         menu::decide(paths, &parts, account_folder)
     }
 
-    /// Brings up every account's folder, one after another, in account order.
+    /// Brings up every folder, each account's and its libraries' after it, one after another, in
+    /// account order.
     ///
     /// An account whose bring-up panics is left down, saying so, and the next account is
     /// brought up all the same: a defect that one account's folder meets would otherwise
     /// keep the daemon from starting.
     pub(crate) async fn resume_all(&self) {
         use futures_util::FutureExt;
-        for account in self.accounts() {
-            let Err(panic) = std::panic::AssertUnwindSafe(account.sync.folder_lifecycle().resume()).catch_unwind().await else { continue };
+        for account in self.registry.accounts() {
+            let Err(panic) = std::panic::AssertUnwindSafe(account.folder_lifecycle().resume()).catch_unwind().await else { continue };
             let panic = crate::panic::message(panic);
-            tracing::error!("bringing up the folder of the account {} panicked: {panic}", account.id);
-            if std::panic::AssertUnwindSafe(account.sync.folder_lifecycle().bring_up_panicked(&panic)).catch_unwind().await.is_err() {
-                tracing::error!("the folder of the account {} could not be left down either; it stays as the panic left it", account.id);
+            tracing::error!("bringing up the folder of the account {} panicked: {panic}", account.id());
+            if std::panic::AssertUnwindSafe(account.folder_lifecycle().bring_up_panicked(&panic)).catch_unwind().await.is_err() {
+                tracing::error!("the folder of the account {} could not be left down either; it stays as the panic left it", account.id());
             }
         }
     }
@@ -671,6 +693,8 @@ impl Drop for AccountManager {
 struct HalfRemoved {
     /// The folder that was forgotten, if one was.
     forgotten: Option<PathBuf>,
+    /// The folders of its libraries, which were forgotten too.
+    libraries: Vec<PathBuf>,
     /// Whether `config.toml`, as the daemon holds it, still records a folder for the account.
     still_recorded: bool,
     /// Whether the sign-in was deleted.
@@ -724,12 +748,23 @@ impl HalfRemoved {
             (None, true) => left.push_str(", and its folder is left as it was"),
             (None, false) => {}
         }
+        for folder in &self.libraries {
+            left.push_str(&format!(", and the folder {} of a library is no longer registered (the files in it are kept)", folder.display()));
+        }
         format!("the account {label:?} is not removed: {why}; {left}. Remove it again, or go on using it")
     }
 }
 
-/// Removes an account's own directory, with everything the daemon kept in it. Whether it is
-/// gone.
+/// Makes an account's or a library's own directory: everything in it goes with the account or
+/// the library, and is nobody else's.
+fn create_dir(dir: &Path) {
+    if let Err(e) = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir) {
+        tracing::warn!("cannot create {}: {e}", dir.display());
+    }
+}
+
+/// Removes an account's or a library's own directory, with everything the daemon kept in it.
+/// Whether it is gone.
 fn remove_account_dir(dir: &Path) -> bool {
     match std::fs::remove_dir_all(dir) {
         Ok(()) => true,
@@ -773,7 +808,7 @@ fn resolve_parent(path: &Path) -> Option<PathBuf> {
 /// first: `..`, and a link to a directory in another account's folder, lead where the
 /// file really is. Taken as given only when it cannot be resolved (the file cannot be
 /// there then), and never with a `.` or `..`.
-fn holder<'a>(folders: &'a [(Arc<Account>, PathBuf)], path: &Path, resolved: Option<&Path>) -> Option<&'a Arc<Account>> {
+fn holder<'a>(folders: &'a [(Arc<SyncService>, PathBuf)], path: &Path, resolved: Option<&Path>) -> Option<&'a Arc<SyncService>> {
     let holds = |path: &Path| folders.iter().find(|(_, root)| path.starts_with(root)).map(|(account, _)| account);
     match resolved {
         Some(resolved) => holds(resolved),
@@ -783,16 +818,18 @@ fn holder<'a>(folders: &'a [(Arc<Account>, PathBuf)], path: &Path, resolved: Opt
 }
 
 /// Each of `folders` resolved, in their order; `None` for one that cannot be. Blocking.
-fn real_folders(folders: &[(Arc<Account>, PathBuf)]) -> Vec<Option<PathBuf>> {
+fn real_folders(folders: &[(Arc<SyncService>, PathBuf)]) -> Vec<Option<PathBuf>> {
     folders.iter().map(|(_, root)| std::fs::canonicalize(root).ok()).collect()
 }
 
 /// The account whose folder `resolved` — a path out of [`resolve_parent`] — itself is:
 /// as the folder is recorded, or as it resolves (`real`, out of [`real_folders`]).
-fn itself<'a>(folders: &'a [(Arc<Account>, PathBuf)], real: &[Option<PathBuf>], resolved: &Path) -> Option<&'a Arc<Account>> {
+fn itself<'a>(folders: &'a [(Arc<SyncService>, PathBuf)], real: &[Option<PathBuf>], resolved: &Path) -> Option<&'a Arc<SyncService>> {
     folders.iter().zip(real).find(|((_, root), real)| resolved == root || real.as_deref() == Some(resolved)).map(|((account, _), _)| account)
 }
 
+mod libraries;
+pub use libraries::Library;
 mod manual_proxy;
 pub use manual_proxy::ProxyConfiguration;
 mod secret_service_wait;

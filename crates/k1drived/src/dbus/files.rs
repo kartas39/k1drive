@@ -25,7 +25,7 @@ impl From<Outside> for Fault {
 }
 
 /// `io.github.kartas39.K1Drive.Files` (`dbus/io.github.kartas39.K1Drive.Files.xml`): the per-file calls, each
-/// routed by path to the account whose folder holds it.
+/// routed by path to the folder that holds it, an account's own or a library's.
 pub(crate) struct Files {
     pub(crate) manager: Arc<AccountManager>,
 }
@@ -35,17 +35,17 @@ pub(crate) struct Files {
 impl Files {
     async fn hydrate(&self, path: &str) -> Result<(), Fault> {
         let account = self.manager.route(Path::new(path)).await.ok_or_else(|| outside(path))?;
-        Ok(account.sync.file_calls().hydrate_now(Path::new(path)).await?)
+        Ok(account.file_calls().hydrate_now(Path::new(path)).await?)
     }
 
     async fn dehydrate(&self, path: &str) -> Result<(), Fault> {
         let account = self.manager.route(Path::new(path)).await.ok_or_else(|| outside(path))?;
-        Ok(account.sync.file_calls().dehydrate(Path::new(path)).await?)
+        Ok(account.file_calls().dehydrate(Path::new(path)).await?)
     }
 
     async fn item_state(&self, path: &str) -> String {
         match self.manager.route(Path::new(path)).await {
-            Some(account) => account.sync.file_calls().item_state(Path::new(path)).await,
+            Some(account) => account.file_calls().item_state(Path::new(path)).await,
             None => "not-managed".into(),
         }
     }
@@ -56,11 +56,11 @@ impl Files {
     async fn pin(&self, paths: Vec<String>) -> Result<u32, Fault> {
         let groups = self.manager.route_all(&paths).await?;
         for (account, paths) in &groups {
-            account.sync.file_calls().check_pinnable(paths).await?;
+            account.file_calls().check_pinnable(paths).await?;
         }
         let mut queued = 0;
         for (account, paths) in groups {
-            queued += account.sync.file_calls().pin(&paths).await?;
+            queued += account.file_calls().pin(&paths).await?;
         }
         Ok(queued)
     }
@@ -72,11 +72,11 @@ impl Files {
     async fn unpin(&self, paths: Vec<String>) -> Result<u32, Fault> {
         let groups = self.manager.route_all(&paths).await?;
         for (account, paths) in &groups {
-            account.sync.file_calls().check_pinnable(paths).await?;
+            account.file_calls().check_pinnable(paths).await?;
         }
         let mut unpinned = 0;
         for (account, paths) in groups {
-            unpinned += account.sync.file_calls().unpin(&paths).await?;
+            unpinned += account.file_calls().unpin(&paths).await?;
         }
         Ok(unpinned)
     }
@@ -87,7 +87,7 @@ impl Files {
     #[zbus(out_args("usage", "entries"))]
     async fn space_breakdown(&self, path: &str, levels: u32, smallest_share: f64) -> Result<(SpaceUsageRow, Vec<SpaceEntryRow>), Fault> {
         let account = self.manager.route(Path::new(path)).await.ok_or_else(|| outside(path))?;
-        let breakdown = account.sync.file_calls().break_down_space(Path::new(path), levels, smallest_share).await?;
+        let breakdown = account.file_calls().break_down_space(Path::new(path), levels, smallest_share).await?;
         Ok((usage_row(breakdown.usage), breakdown.entries.into_iter().map(entry_row).collect()))
     }
 
@@ -97,11 +97,11 @@ impl Files {
     async fn free_up(&self, paths: Vec<String>) -> Result<(u32, u64, u32), Fault> {
         let groups = self.manager.route_all(&paths).await?;
         for (account, paths) in &groups {
-            account.sync.file_calls().check_free_up(paths).await?;
+            account.file_calls().check_free_up(paths).await?;
         }
         let mut total = (0, 0, 0);
         for (account, paths) in groups {
-            let freed = account.sync.file_calls().free_up(&paths).await?;
+            let freed = account.file_calls().free_up(&paths).await?;
             total.0 += freed.files;
             total.1 += freed.bytes;
             total.2 += freed.pinned;
@@ -133,10 +133,10 @@ impl Files {
     #[zbus(out_args("url"))]
     async fn web_url(&self, path: &str) -> Result<String, Fault> {
         if let Some(account) = self.manager.folder_itself(Path::new(path)).await {
-            return Ok(account.sync.file_calls().root_web_url().await?);
+            return Ok(account.file_calls().root_web_url().await?);
         }
         let account = self.manager.route(Path::new(path)).await.ok_or_else(|| outside(path))?;
-        Ok(account.sync.file_calls().web_url(Path::new(path)).await?)
+        Ok(account.file_calls().web_url(Path::new(path)).await?)
     }
 
     /// The revisions the cloud keeps of the file at `path`, newest first, and the file's item tag
@@ -144,7 +144,7 @@ impl Files {
     #[zbus(out_args("etag", "revisions"))]
     async fn revisions(&self, path: &str) -> Result<(String, Vec<FileRevision>), Fault> {
         let account = self.manager.route(Path::new(path)).await.ok_or_else(|| outside(path))?;
-        let (etag, revisions) = account.sync.file_calls().list_revisions(Path::new(path)).await?;
+        let (etag, revisions) = account.file_calls().list_revisions(Path::new(path)).await?;
         Ok((etag, revisions.into_iter().map(revision_row).collect()))
     }
 
@@ -152,7 +152,7 @@ impl Files {
     /// while the file there is still what `etag` says.
     async fn restore_revision(&self, path: &str, etag: &str, revision_id: &str) -> Result<(), Fault> {
         let account = self.manager.route(Path::new(path)).await.ok_or_else(|| outside(path))?;
-        Ok(account.sync.file_calls().restore_revision(Path::new(path), etag, revision_id).await?)
+        Ok(account.file_calls().restore_revision(Path::new(path), etag, revision_id).await?)
     }
 }
 

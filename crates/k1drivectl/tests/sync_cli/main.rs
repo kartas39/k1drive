@@ -13,6 +13,7 @@
 mod common;
 mod activity;
 mod fuse;
+mod library;
 mod refusals;
 mod registration;
 mod settings;

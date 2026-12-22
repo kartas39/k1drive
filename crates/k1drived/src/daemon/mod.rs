@@ -1,7 +1,8 @@
 //! The accounts of one daemon: the manager at `/io/github/kartas39/K1Drive/Accounts` —
 //! `io.github.kartas39.K1Drive.Accounts`, `io.github.kartas39.K1Drive.Files` and the `ObjectManager` — and, for each
 //! account, its `Account`, its folder's interfaces (`Folder`, `Transfers`, `UploadQueue`,
-//! `Conflicts`, `LocalScan`, `ActivityLog`) and `TokenExport` at `/io/github/kartas39/K1Drive/Accounts/<id>`.
+//! `Conflicts`, `LocalScan`, `ActivityLog`) and `TokenExport` at `/io/github/kartas39/K1Drive/Accounts/<id>`,
+//! and each of its SharePoint libraries with a folder's interfaces below it (§3.4).
 //!
 //! [`startup::start`] is the daemon's startup, and says its order.
 //!

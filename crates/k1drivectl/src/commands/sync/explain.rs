@@ -141,7 +141,7 @@ pub(super) async fn fail_if_holders_unhealthy(folders: &Folders, paths: &[String
 /// `path` as the daemon takes it: absolute, and there. The directory the name is in is
 /// resolved; the name itself is not, so that a symbolic link given as the last component
 /// reaches the daemon as the link, which the daemon opens with `O_NOFOLLOW`.
-pub(super) fn absolute_str(path: &str) -> anyhow::Result<String> {
+pub(crate) fn absolute_str(path: &str) -> anyhow::Result<String> {
     let given = std::path::Path::new(path);
     std::fs::symlink_metadata(given).with_context(|| no_such_path_text(path))?;
     let absolute = match (given.parent(), given.file_name()) {

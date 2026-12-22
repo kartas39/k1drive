@@ -48,6 +48,27 @@ k1drivectl account consent                    # a work or school account: reach 
   waits until you have. `K1DRIVE_NO_BROWSER=1` keeps the sign-in page from opening in the browser
   here: the address is printed only.
 
+**SharePoint libraries** of a OneDrive work or school account, each in a folder of its own:
+
+```
+k1drivectl library find [<text>]              # the sites you follow, or a search, with their libraries
+k1drivectl library add '<address>' ~/Marketing   # show a library in an empty folder
+k1drivectl library list                       # the libraries added, their folders and any trouble
+k1drivectl library remove <library>           # stop syncing one; the files downloaded stay
+```
+
+- A library can be read, not changed: its folder is read-only, also in an account with two-way
+  sync.
+- `find` and `add` need the account's `account consent` first. Until it is given, they say so and
+  the account goes on as before.
+- The address is the one the browser shows for the library, or for a folder or a file in it. Put it
+  in quotes.
+- `library remove` takes the id, the name, the folder or the address that `library list` shows.
+- After `logout`, or a switch of mode that needs the consent again, the libraries wait until
+  `account consent` has allowed it again.
+- The commands of [Files](#files) work in a library's folder. Those of `sync` without a path act on
+  the account's own folder.
+
 **Your own app registration** ([app-registration.md](app-registration.md)):
 
 ```

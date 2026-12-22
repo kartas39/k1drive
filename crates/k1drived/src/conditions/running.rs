@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use tokio::sync::Notify;
 
-use crate::config::{AccountConfig, Config, OnBattery};
+use crate::config::{Config, FolderEntry, OnBattery};
 
 /// The clock an account's pause is kept by: the time, and a wait. Everything that asks
 /// whether a timed pause is over, or waits for it to be, has the account's one clock, so
@@ -76,8 +76,8 @@ impl Default for Settings {
 }
 
 impl Settings {
-    pub fn of(account: &AccountConfig) -> Self {
-        Self { thumbnails: account.thumbnails_on(), paused_until: account.paused_until.map(|until| until.max(0)), free_space_reserve_gb: account.free_space_reserve_gb() }
+    pub fn of(folder: &FolderEntry) -> Self {
+        Self { thumbnails: folder.thumbnails_on(), paused_until: folder.paused_until.map(|until| until.max(0)), free_space_reserve_gb: folder.free_space_reserve_gb() }
     }
 }
 

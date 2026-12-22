@@ -7,7 +7,8 @@ use std::ops::Deref;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// An account's id: 12 random lowercase hex characters, none that an account present has
+/// An account's id, and a document library's, which has one of the same shape
+/// (`config::LibraryConfig`): 12 random lowercase hex characters, none that an account present has
 /// (a removed account's may come again); in object paths and file paths. One read from a
 /// hand-edited file, or taken from a caller, may be anything:
 /// [`is_valid`](Self::is_valid) says whether it is an id, and an account whose id is not

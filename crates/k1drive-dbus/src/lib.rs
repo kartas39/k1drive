@@ -9,7 +9,10 @@
 //!   sign-in and the quota), its folder's `io.github.kartas39.K1Drive.Folder`,
 //!   `io.github.kartas39.K1Drive.Transfers`, `io.github.kartas39.K1Drive.UploadQueue`,
 //!   `io.github.kartas39.K1Drive.Conflicts`, `io.github.kartas39.K1Drive.LocalScan` and
-//!   `io.github.kartas39.K1Drive.ActivityLog`, and `io.github.kartas39.K1Drive.TokenExport`.
+//!   `io.github.kartas39.K1Drive.ActivityLog`, and `io.github.kartas39.K1Drive.TokenExport`;
+//!   and `io.github.kartas39.K1Drive.Libraries`, its SharePoint document libraries;
+//! - one object per library of an account, [`library_path`]: `io.github.kartas39.K1Drive.Library`
+//!   and the interfaces of its folder, which are those of an account's.
 //!
 //! No name carries a version: the daemon and every client of it ship together.
 //!
@@ -64,6 +67,8 @@ pub const ACCOUNTS_PATH: &str = "/io/github/kartas39/K1Drive/Accounts";
 pub const ACCOUNTS_INTERFACE_NAME: &str = "io.github.kartas39.K1Drive.Accounts";
 pub const FILES_INTERFACE_NAME: &str = "io.github.kartas39.K1Drive.Files";
 pub const ACCOUNT_INTERFACE_NAME: &str = "io.github.kartas39.K1Drive.Account";
+pub const LIBRARIES_INTERFACE_NAME: &str = "io.github.kartas39.K1Drive.Libraries";
+pub const LIBRARY_INTERFACE_NAME: &str = "io.github.kartas39.K1Drive.Library";
 pub const TOKEN_EXPORT_INTERFACE_NAME: &str = "io.github.kartas39.K1Drive.TokenExport";
 pub const DEV_TOOLS_INTERFACE_NAME: &str = "io.github.kartas39.K1Drive.DevTools";
 pub const FOLDER_INTERFACE_NAME: &str = "io.github.kartas39.K1Drive.Folder";
@@ -95,10 +100,23 @@ pub mod sign_in {
 /// lowercase hex characters — always can; one read from a hand-edited
 /// `config.toml` might not.
 pub fn account_path(id: &str) -> Option<OwnedObjectPath> {
-    let one_element = !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-    one_element.then(|| {
+    is_one_element(id).then(|| {
         OwnedObjectPath::try_from(format!("{ACCOUNTS_PATH}/{id}")).expect("a checked element makes a valid path")
     })
+}
+
+/// The object path of the library `library` of the account `account`:
+/// `/io/github/kartas39/K1Drive/Accounts/<account>/Libraries/<library>`; `None` as
+/// [`account_path`] for either id.
+pub fn library_path(account: &str, library: &str) -> Option<OwnedObjectPath> {
+    (is_one_element(account) && is_one_element(library)).then(|| {
+        OwnedObjectPath::try_from(format!("{ACCOUNTS_PATH}/{account}/Libraries/{library}")).expect("checked elements make a valid path")
+    })
+}
+
+/// Whether `id` can be one element of an object path.
+fn is_one_element(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 /// The prefix every named refusal of the daemon's own carries. A client that

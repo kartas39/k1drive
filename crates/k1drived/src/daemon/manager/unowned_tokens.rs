@@ -43,7 +43,11 @@ impl AccountManager {
         let mut accounts: BTreeSet<AccountId> = config.accounts.iter().map(|account| account.id.clone()).collect();
         accounts.extend(self.accounts().iter().map(|account| account.id.clone()));
         // The folders `config.toml` records, which a gone account's folder may be now.
-        let folders: Vec<PathBuf> = config.accounts.iter().filter_map(|account| account.root.as_ref().map(|root| root.path.clone())).collect();
+        let folders: Vec<PathBuf> = config.recorded_folders();
+        // A library has no token of its own: what is left of one that is gone needs no store.
+        for (id, library) in self.unowned_libraries() {
+            self.remove_what_is_left(&format!("the library {id}"), &library.dir, &library.folder_record, &folders).await;
+        }
         let store = self.secret_store();
         for id in unowned_tokens(&self.paths.account_directories(), &accounts) {
             let slot = SecretId::AccountToken(id.clone());
@@ -68,13 +72,13 @@ impl AccountManager {
             match decide(item) {
                 // The store does not answer: neither would it for the next one.
                 Cleanup::Wait => return,
-                Cleanup::RemoveDirectory if self.unowned_client_secret_gone(store.as_ref(), &id).await => self.remove_what_is_left(&id, &folders).await,
+                Cleanup::RemoveDirectory if self.unowned_client_secret_gone(store.as_ref(), &id).await => self.remove_account_left(&id, &folders).await,
                 Cleanup::RemoveDirectory => {}
                 Cleanup::DeleteToken => match tokio::time::timeout(STORE_ANSWER, store.delete_while_open(&slot)).await {
                     Ok(Ok(())) => {
                         tracing::info!("deleted {token}, which no account in config.toml owns");
                         if self.unowned_client_secret_gone(store.as_ref(), &id).await {
-                            self.remove_what_is_left(&id, &folders).await;
+                            self.remove_account_left(&id, &folders).await;
                         }
                     }
                     Ok(Err(SecretError::Locked)) => {
@@ -110,16 +114,29 @@ impl AccountManager {
         }
     }
 
-    /// What is left of account `id` once it has no token: its folder is seen to as its
-    /// record there says ([`decide_folder`], then [`decide_at_path`]), then its directory is
-    /// removed, which holds what nothing reads any more. Anything not done keeps the directory,
-    /// as the record by which the next start tries again. No folder is registered meanwhile:
-    /// the folders of the accounts there are — those the daemon runs, and `in_config`, those
-    /// `config.toml` has — are what a gone account's folder may be now, and nothing at its path
-    /// is touched before it is known to be none of them.
-    async fn remove_what_is_left(&self, id: &AccountId, in_config: &[PathBuf]) {
+    /// What is left of account `id` once it has no token: each of its libraries, then its own
+    /// folder and its directory. A library that is not all given back keeps the account's
+    /// directory, which the library's record is in.
+    async fn remove_account_left(&self, id: &AccountId, in_config: &[PathBuf]) {
         let Some(paths) = self.paths.account(id) else { return };
-        let record = folder_record::read(&paths.folder_record);
+        for library in paths.library_directories().iter().filter_map(|library| paths.library(library)) {
+            if !self.remove_what_is_left(&format!("a library of the account {id}"), &library.dir, &library.folder_record, in_config).await {
+                return;
+            }
+        }
+        self.remove_what_is_left(&format!("the account {id}"), &paths.dir, &paths.folder_record, in_config).await;
+    }
+
+    /// What is left of `owner`, an account or a library that is gone, in its directory `dir`;
+    /// whether nothing is now. Its folder is seen to as `record`, its record there, says
+    /// ([`decide_folder`], then [`decide_at_path`]), then its directory is removed, which holds
+    /// what nothing reads any more. Anything not done keeps the directory, as the record by
+    /// which the next start tries again. No folder is registered meanwhile: the folders there
+    /// are — those the daemon runs, and `in_config`, those `config.toml` has — are what a gone
+    /// one's folder may be now, and nothing at its path is touched before it is known to be none
+    /// of them.
+    async fn remove_what_is_left(&self, owner: &str, dir: &Path, record: &Path, in_config: &[PathBuf]) -> bool {
+        let record = folder_record::read(record);
         let held = self.registry.hold_registrations().await;
         let mut folders = held.folders.clone();
         folders.extend_from_slice(in_config);
@@ -144,7 +161,7 @@ impl AccountManager {
             },
             cleanup => cleanup,
         };
-        let left = format!("the folder of the account {id}, which config.toml no longer has");
+        let left = format!("the folder of {owner}, which config.toml no longer has");
         let done = match (cleanup, record.as_ref().ok().and_then(Option::as_ref), &resolved) {
             (FolderCleanup::GiveBack { baloo }, Some(record), Some((resolved, _))) => {
                 // At the path as it resolves, which the table of mounts names; Baloo's
@@ -164,7 +181,7 @@ impl AccountManager {
                 self.include_in_baloo(record, baloo).await
             }
             (FolderCleanup::InUse, Some(record), _) => {
-                tracing::info!("{}, {left}, is another account's now; it is not touched", record.path.display());
+                tracing::info!("{}, {left}, is another one's now; it is not touched", record.path.display());
                 true
             }
             (FolderCleanup::Unknown, ..) => true,
@@ -172,12 +189,14 @@ impl AccountManager {
         };
         drop(held);
         if !done {
-            tracing::warn!("{} stays, and the next start sees to {left} again", paths.dir.display());
-            return;
+            tracing::warn!("{} stays, and the next start sees to {left} again", dir.display());
+            return false;
         }
-        if remove_account_dir(&paths.dir) {
-            tracing::info!("removed {}, the directory of the account {id}, which config.toml no longer has", paths.dir.display());
+        let removed = remove_account_dir(dir);
+        if removed {
+            tracing::info!("removed {}, the directory of {owner}, which config.toml no longer has", dir.display());
         }
+        removed
     }
 
     /// Takes Baloo's exclusion of `record`'s folder off where this daemon added it (`baloo`);

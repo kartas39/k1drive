@@ -1,6 +1,7 @@
-//! The account's section of `config.toml` ([`AccountSection`]), and the account's own record of
-//! its folder (`accounts/<id>/folder.toml`): every read and write of them by the folder's
-//! parts goes through here.
+//! The folder's section of `config.toml` ([`AccountSection`]): its account's, or a SharePoint
+//! library's `[[accounts.drives]]` entry under its account (#70); and the folder's own record
+//! (`accounts/<id>/folder.toml`, or `accounts/<id>/libraries/<library>/folder.toml`): every read
+//! and write of them by the folder's parts goes through here.
 //!
 //! Two writers of the section go around it, and write only their own fields: the drive the
 //! sync's listing records (`listing::listing_cycle::DriveRecord`, made here, written from a
@@ -28,8 +29,9 @@ use crate::local::IgnoreList;
 #[derive(Clone)]
 pub struct AccountSection {
     store: Arc<ConfigStore>,
-    /// The account's id.
-    account: AccountId,
+    /// The folder's id: its account's, or that of one of the account's SharePoint libraries,
+    /// whose `[[accounts.drives]]` entry is its section (`Config::folder`).
+    folder: AccountId,
     /// The account's service, whose word `config.toml` keeps as the folder's `source`.
     service: CloudService,
     /// The account's own record of its folder (`crate::config::folder_record`).
@@ -37,15 +39,15 @@ pub struct AccountSection {
 }
 
 impl AccountSection {
-    /// The section of `account`, an account of `service`, in `store`; `record` is where the
-    /// account's own record of its folder is kept.
-    pub(crate) fn new(store: Arc<ConfigStore>, account: AccountId, service: CloudService, record: PathBuf) -> Self {
-        Self { store, account, service, record }
+    /// The section of the folder `folder`, an account's or a library's, of a `service` account,
+    /// in `store`; `record` is where the folder's own record is kept.
+    pub(crate) fn new(store: Arc<ConfigStore>, folder: AccountId, service: CloudService, record: PathBuf) -> Self {
+        Self { store, folder, service, record }
     }
 
-    /// The account's id.
+    /// The folder's id: its account's, or its library's.
     pub fn account_id(&self) -> &AccountId {
-        &self.account
+        &self.folder
     }
 
     /// The account's service, which never changes.
@@ -55,12 +57,12 @@ impl AccountSection {
 
     /// The account's label, as `config.toml` has it, for a refusal that names it.
     pub(crate) fn read_label(&self) -> String {
-        self.store.account(&self.account).map(|account| account.label).unwrap_or_else(|| "another account".into())
+        self.store.folder(&self.folder).map(|account| account.label).unwrap_or_else(|| "another account".into())
     }
 
     /// What a conflict copy is named after: `machine_name` in `config.toml`, or the host's name.
     pub(crate) fn read_machine_name(&self) -> String {
-        let configured = self.store.account(&self.account).map(|a| a.machine_name).unwrap_or_default();
+        let configured = self.store.folder(&self.folder).map(|a| a.machine_name).unwrap_or_default();
         if configured.is_empty() {
             crate::local::machine_name::default_machine_name()
         } else {
@@ -70,29 +72,29 @@ impl AccountSection {
 
     /// The drive `config.toml` records for the account, if it records one.
     pub(crate) fn read_drive(&self) -> Option<DriveId> {
-        self.store.account(&self.account).and_then(|account| account.drive_id)
+        self.store.folder(&self.folder).and_then(|account| account.drive_id)
     }
 
     /// Whether the account may write, as `config.toml` says it, read off the runtime.
     pub(crate) async fn read_write_standing(&self) -> Option<WriteStanding> {
         let section = self.clone();
-        crate::task_start::blocking(move || section.store.write_standing(&section.account)).await.ok().flatten()
+        crate::task_start::blocking(move || section.store.write_standing(&section.folder)).await.ok().flatten()
     }
 
     /// The account's settings that background work goes by, or the defaults.
     pub(crate) fn read_run_settings(&self) -> Settings {
-        self.store.account(&self.account).map(|account| Settings::of(&account)).unwrap_or_default()
+        self.store.folder(&self.folder).map(|account| Settings::of(&account)).unwrap_or_default()
     }
 
     /// The ignore list `config.toml` gives the account, or the defaults.
     pub(crate) fn read_ignore_list(&self) -> IgnoreList {
-        let account = self.store.account(&self.account);
+        let account = self.store.folder(&self.folder);
         IgnoreList::configured(account.as_ref().and_then(|a| a.ignore.as_deref()))
     }
 
     /// The folder `config.toml` records for the account.
     pub(crate) fn read_root(&self) -> Option<RootConfig> {
-        self.store.account(&self.account)?.root
+        self.store.folder(&self.folder)?.root
     }
 
     /// [`read_root`](Self::read_root) from `config.toml` as it is now, read again: a hand
@@ -100,7 +102,7 @@ impl AccountSection {
     /// (caught half-saved, say); `Some(None)` when it records no folder.
     pub(crate) fn read_root_now(&self) -> Option<Option<RootConfig>> {
         let config = self.store.current()?;
-        Some(config.account(&self.account).and_then(|account| account.root.clone()))
+        Some(config.folder(&self.folder).and_then(|folder| folder.root))
     }
 
     /// What records a folder at `root`: `source` is the service's word.
@@ -129,7 +131,7 @@ impl AccountSection {
             self.remove_folder_record()?;
         }
         self.store
-            .set_root(&self.account, root.cloned())
+            .set_root(&self.folder, root.cloned())
             .map_err(|e| SyncError::Config(format!("cannot record the sync folder in {}: {e}", self.store.file().display())))?;
         if root.is_some() {
             self.save_folder_record(root);
@@ -174,7 +176,7 @@ impl AccountSection {
     /// out is gone from memory and still written there.
     pub(crate) fn save_run_settings(&self, before: &Settings, after: &Settings) -> Result<(), SyncError> {
         self.store
-            .update_account(&self.account, |a| {
+            .update_folder(&self.folder, |a| {
                 if after.thumbnails != before.thumbnails {
                     a.thumbnails = Some(after.thumbnails);
                 }
@@ -184,7 +186,6 @@ impl AccountSection {
                 if a.paused_until != after.paused_until {
                     a.paused_until = after.paused_until;
                 }
-                Ok::<_, ConfigError>(())
             })
             .map_err(|e| SyncError::Config(format!("cannot write config.toml: {e}")))
     }
@@ -192,25 +193,23 @@ impl AccountSection {
     /// Writes the account's ignore list.
     pub(crate) fn save_ignore_list(&self, patterns: Vec<String>) -> Result<(), SyncError> {
         self.store
-            .update_account(&self.account, |a| {
+            .update_folder(&self.folder, |a| {
                 a.ignore = Some(patterns);
-                Ok::<_, ConfigError>(())
             })
             .map_err(|e| SyncError::Config(format!("cannot write config.toml: {e}")))
     }
 
     /// Takes the pause off the account's section.
     pub(crate) fn clear_pause(&self) -> Result<(), ConfigError> {
-        self.store.update_account(&self.account, |a| {
+        self.store.update_folder(&self.folder, |a| {
             a.paused_until = None;
-            Ok::<_, ConfigError>(())
         })
     }
 
     /// What a start hands its listing to record the account's drive with: `recorded` is
     /// what `config.toml` records now ([`read_drive`](Self::read_drive)).
     pub(crate) fn make_drive_record(&self, recorded: Option<&DriveId>) -> DriveRecord {
-        DriveRecord { store: Arc::clone(&self.store), account: self.account.clone(), recorded: recorded.map(|drive| drive.clone().into_string()) }
+        DriveRecord { store: Arc::clone(&self.store), account: self.folder.clone(), recorded: recorded.map(|drive| drive.clone().into_string()) }
     }
 
     /// The store itself, for a test that writes `config.toml` as a person or the account

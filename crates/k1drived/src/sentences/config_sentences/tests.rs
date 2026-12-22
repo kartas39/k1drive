@@ -19,6 +19,8 @@ fn each_hold_says_what_the_earlier_account_has() {
             AccountHold::NotGoogleRegistration,
             "a Google Drive account signs in with the client ID of an OAuth client of Google's, ending in .apps.googleusercontent.com, and no tenant",
         ),
+        (AccountHold::NoDrive, "it has no drive_id"),
+        (AccountHold::SameLibrary { other: other() }, "it is the same library as \"Home\""),
         (AccountHold::SameRoot { other: other() }, "its folder has the root id of the folder of \"Home\""),
         (
             AccountHold::NestedFolder { folder: PathBuf::from("/h/a/b"), other: other(), other_folder: PathBuf::from("/h/a") },
@@ -42,6 +44,15 @@ fn each_trouble_of_the_file_says_what_happened_and_to_which_account() {
         ),
         (ConfigTrouble::AccountNotLoaded { label: label(), hold: None }, "the account \"Work\" is not loaded: its id repeats an earlier account's"),
         (ConfigTrouble::AccountNotBuilt { label: label(), detail: "no secret store".into() }, "the account \"Work\" cannot be loaded: no secret store"),
+        (
+            ConfigTrouble::LibraryNotLoaded { label: label(), hold: Some(AccountHold::SameLibrary { other: "Home".into() }) },
+            &format!("the SharePoint library \"Work\" is not loaded: {}", AccountHold::SameLibrary { other: "Home".into() }),
+        ),
+        (
+            ConfigTrouble::LibraryNotLoaded { label: label(), hold: None },
+            "the SharePoint library \"Work\" is not loaded: its id repeats another account's or library's",
+        ),
+        (ConfigTrouble::LibraryNotBuilt { label: label(), detail: "no disk".into() }, "the SharePoint library \"Work\" cannot be loaded: no disk"),
         (
             ConfigTrouble::UnknownSecretStore { value: "file".into() },
             "secret_store = \"file\" in config.toml is not known: choose the store your sign-ins are in: k1drivectl settings \
