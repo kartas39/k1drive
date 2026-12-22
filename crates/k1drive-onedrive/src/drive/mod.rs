@@ -5,15 +5,20 @@
 //! Writes live in [`mod@write`] (folders, rename, move, delete) and [`upload`]
 //! (upload sessions); the daemon's steps towards OneDrive call them, and the scope stays `Files.Read` until an account is switched
 //! to read-write. A file's revisions, and the restore of one, are in [`revisions`]; what a write is
-//! guarded with (`If-Match`), in [`write_guard`].
+//! guarded with (`If-Match`), in [`write_guard`]; a file checked out of a SharePoint library, and its
+//! check-in, in [`check_out`]. Which drive the requests name, the account's
+//! own or one named by its id, is the client's [`DriveAddress`]; the SharePoint sites and the
+//! libraries such a drive is found in are [`sharepoint`]'s.
 
 mod account;
+mod check_out;
 mod drive_address;
 mod error;
 pub mod item;
 mod permissions;
 mod revisions;
 mod send;
+pub mod sharepoint;
 pub mod socket;
 mod upload;
 mod write;
@@ -37,7 +42,7 @@ pub use item::{DriveItem, PackageFacet};
 pub use permissions::Permission;
 pub use revisions::FileRevision;
 pub use send::RetryPolicy;
-pub use upload::{FragmentOutcome, FRAGMENT_SIZE, FRAGMENT_UNIT};
+pub use upload::{ContentTime, FragmentOutcome, FRAGMENT_SIZE, FRAGMENT_UNIT};
 pub use write::{ItemChange, WriteError};
 pub(crate) use write_guard::if_match;
 
@@ -211,7 +216,8 @@ struct QuotaBody {
 
 impl DriveClient {
     /// `base` is Graph's root, ending in `/` (`https://graph.microsoft.com/v1.0/`); `http` is
-    /// the service's client, whose connections it shares.
+    /// the service's client, whose connections it shares. Its requests name the account's own
+    /// drive.
     pub fn new(base: Url, tokens: Arc<dyn TokenSource>, http: &HttpClient) -> Self {
         let pool = TransferPool::new(k1drive_cloud::transfer_pool::DEFAULT_CEILING);
         Self { http: http.clone(), base, address: DriveAddress::Own, tokens, retry: RetryPolicy::default(), pool, reachability: Reachability::new() }

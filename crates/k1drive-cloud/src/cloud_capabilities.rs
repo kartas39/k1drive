@@ -22,6 +22,7 @@ pub struct CloudCapabilities {
     pub push_channel: PushChannelOffer,
     pub byte_ranges: ByteRanges,
     pub case_only_rename: CaseOnlyRename,
+    pub stored_content: StoredContent,
     /// The size of each part of an upload but the last: a multiple of what the service
     /// takes, which it answers part by part.
     pub upload_part_size: u64,
@@ -86,4 +87,15 @@ pub enum ByteRanges {
 pub enum CaseOnlyRename {
     /// As any rename: OneDrive's.
     Direct,
+}
+
+/// What a service keeps of a content it was sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoredContent {
+    /// The bytes sent. An upload that ends with another hash went wrong, and is made again.
+    AsSent,
+    /// The bytes sent, or a content the service made of them: a SharePoint library changes
+    /// every `.docx` and `.xlsx`, and one sent again is changed again (#70). The
+    /// answer to the last part says what is kept, and it is a newer version of the cloud's.
+    MayBeRewritten,
 }

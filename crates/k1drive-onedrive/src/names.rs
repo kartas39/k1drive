@@ -5,10 +5,11 @@
 //! `400` and blocked with the service's message — so the check stays conservative: it
 //! blocks only what Microsoft's page names, never a guess.
 //!
-//! **State owned:** none: one pure function.
+//! **State owned:** none: pure functions.
 //!
 //! **Tested without the rest:**
 // test: names_onedrive_refuses_are_found_and_others_pass
+// test: a_library_refuses_forms_in_its_root_alone
 
 use std::ffi::OsStr;
 
@@ -39,6 +40,12 @@ pub fn refuse_name(name: &OsStr) -> Option<NameRefusal> {
         return Some(NameRefusal::Reserved);
     }
     None
+}
+
+/// Whether a SharePoint library refuses `name`, and why: what OneDrive refuses, and in its root
+/// `forms`, the folder of the library's own pages.
+pub fn refuse_name_in_library(name: &OsStr, is_in_root: bool) -> Option<NameRefusal> {
+    refuse_name(name).or_else(|| (is_in_root && name.eq_ignore_ascii_case("forms")).then_some(NameRefusal::Reserved))
 }
 
 #[cfg(test)]

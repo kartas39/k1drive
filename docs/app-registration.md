@@ -45,6 +45,11 @@ Choose **Save**.
 **API permissions → Add a permission → Microsoft Graph → Delegated permissions**. Select
 `Files.Read`, `Files.ReadWrite`, `User.Read` and `offline_access`, and choose **Add permissions**.
 
+For folders shared with a work or school account and for SharePoint document libraries, add
+`Files.Read.All`, `Files.ReadWrite.All` and `Sites.Read.All` too. K1Drive asks for them only when
+you allow it to reach every file, with **Allow Access…** or `k1drivectl account consent`. In most
+organizations an administrator has to approve them.
+
 If people in the organization may not consent to apps themselves, the administrator chooses
 **Grant admin consent for** the organization.
 

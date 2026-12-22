@@ -55,14 +55,20 @@ fn each_mode_asks_for_its_own_scope() {
 /// having it, and is read-only exactly when the mode is.
 #[test]
 fn the_consent_to_reach_all_files_is_read_from_every_wider_permission_of_the_mode() {
-    assert_eq!((ALL_FILES_SCOPES, ALL_FILES_READ_WRITE_SCOPES), ("Files.Read.All User.Read offline_access", "Files.ReadWrite.All User.Read offline_access"));
+    assert_eq!(
+        (ALL_FILES_SCOPES, ALL_FILES_READ_WRITE_SCOPES),
+        ("Files.Read.All Sites.Read.All User.Read offline_access", "Files.ReadWrite.All Sites.Read.All User.Read offline_access")
+    );
     for (granted, read_only, read_write) in [
-        ("Files.Read.All User.Read offline_access", true, false),
-        ("https://graph.microsoft.com/files.read.all https://graph.microsoft.com/User.Read", true, false),
-        ("Files.ReadWrite.All User.Read", false, true),
-        ("Files.Read.All Files.ReadWrite.All User.Read", true, true),
+        ("Files.Read.All Sites.Read.All User.Read offline_access", true, false),
+        ("https://graph.microsoft.com/files.read.all https://graph.microsoft.com/SITES.READ.ALL https://graph.microsoft.com/User.Read", true, false),
+        ("Files.ReadWrite.All Sites.Read.All User.Read", false, true),
+        ("Files.Read.All Files.ReadWrite.All Sites.Read.All User.Read", true, true),
+        // A grant of before the sites were asked for, which finds no library.
+        ("Files.Read.All Files.ReadWrite.All User.Read", false, false),
+        ("Sites.Read.All Files.Read Files.ReadWrite", false, false),
         ("Files.Read Files.ReadWrite User.Read offline_access", false, false),
-        ("Files.Read.All.Other", false, false),
+        ("Files.Read.All.Other Sites.Read.All", false, false),
         ("", false, false),
     ] {
         assert_eq!((is_all_files_granted(granted, false), is_all_files_granted(granted, true)), (read_only, read_write), "{granted:?}");

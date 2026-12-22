@@ -1,6 +1,7 @@
 //! Microsoft Graph's upload sessions: every non-empty file goes through one, so that a new file
 //! carries `conflictBehavior: fail`, a changed one `If-Match` — its precondition's guard of a
-//! content ([`if_match`]) — and both their time as `fileSystemInfo`. The calls take and answer the
+//! content ([`if_match`]) — and both their time as `fileSystemInfo`, but in a SharePoint library
+//! ([`ContentTime`]). The calls take and answer the
 //! cloud interface's types (`UploadTarget`, `UploadSession`, `UploadProgress`). The caller opens
 //! the session ([`DriveClient::create_upload_session`]), persists it before its first byte, and
 //! sends the file as fragments of at most [`FRAGMENT_SIZE`] — one fragment up to that size —
@@ -56,6 +57,18 @@ const MAX_FRAGMENT: u64 = 60 * 1024 * 1024;
 /// metadata calls' bound rather than a fragment's.
 const SESSION_CALL_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Who tells the drive the time of a content sent through a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContentTime {
+    /// The session's request, as `fileSystemInfo`.
+    WithSession,
+    /// The caller, by a change of the item after the last fragment. In a SharePoint library a
+    /// session that carries the time cannot replace an `.html` or Office file: its last fragment
+    /// is answered `404`, and the item keeps its old content under new tags (measured
+    /// 2026-12-18, #70).
+    AfterLastFragment,
+}
+
 /// What a fragment's answer says.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FragmentOutcome {
@@ -103,29 +116,26 @@ impl DriveClient {
     /// fragments. Graph makes a new file's id itself: an id asked for is not
     /// sent. A small file is one request of a session, with its guard, its time and its hash,
     /// and a session opened with the file's time ends with the cTag the content has:
-    /// `k1drive-write-test` checks both.
-    pub async fn create_upload_session(&self, target: &UploadTarget, size: u64, modified: i64) -> Result<UploadSession, WriteError> {
-        let (url, item, guard) = match target {
+    /// `k1drive-write-test` checks both. `time` says who tells the drive `modified`, the content's
+    /// time.
+    pub async fn create_upload_session(&self, target: &UploadTarget, size: u64, modified: i64, time: ContentTime) -> Result<UploadSession, WriteError> {
+        let (url, mut item, guard) = match target {
             UploadTarget::NewFile { parent, name, .. } => (
                 self.child_url(parent.as_str(), name, Some("createUploadSession"))?,
-                json!({
-                    "@microsoft.graph.conflictBehavior": "fail",
-                    "name": name,
-                    "fileSystemInfo": file_system_info(modified),
-                }),
+                json!({ "@microsoft.graph.conflictBehavior": "fail", "name": name }),
                 None,
             ),
             // By id, the only item there is to replace is this one; `If-Match`
             // is the guard. Said explicitly because `fail` is the default.
             UploadTarget::Existing { item, precondition } => (
                 self.item_url(item.as_str(), Some("createUploadSession"))?,
-                json!({
-                    "@microsoft.graph.conflictBehavior": "replace",
-                    "fileSystemInfo": file_system_info(modified),
-                }),
+                json!({ "@microsoft.graph.conflictBehavior": "replace" }),
                 Some(if_match(precondition, WriteKind::Content)),
             ),
         };
+        if time == ContentTime::WithSession {
+            item["fileSystemInfo"] = file_system_info(modified);
+        }
         let body = json!({ "item": item });
         let response = self
             .send(&url, Auth::Account, Throttle::Return, Bound::Whole(API_TIMEOUT), |client| {
@@ -145,6 +155,7 @@ impl DriveClient {
             address: session.upload_url,
             expires_at: session.expiration_date_time.as_deref().and_then(parse_rfc3339),
             size,
+            mtime: modified,
         })
     }
 

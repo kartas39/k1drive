@@ -26,7 +26,7 @@ use serde_json::json;
 use wiremock::matchers::{body_string_contains, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-const ALL_FILES: &str = "Files.Read.All User.Read offline_access";
+const ALL_FILES: &str = "Files.Read.All Sites.Read.All User.Read offline_access";
 const READ_ONLY: &str = "Files.Read User.Read offline_access";
 
 /// Graph says every drive is of `drive_type` (nothing, empty); the token endpoint's answers beyond
@@ -73,12 +73,12 @@ async fn mock_consent(server: &MockServer, drive_type: &str) {
         Mock::given(method("POST"))
             .and(path(TOKEN_PATH))
             .and(body_string_contains("grant_type=refresh_token"))
-            .and(body_string_contains(format!("scope={scope}+User.Read")))
+            .and(body_string_contains(format!("scope={}", scope.replace(" ", "+"))))
             .respond_with(ResponseTemplate::new(200).set_body_json(body))
             .with_priority(1)
     };
-    refresh("Files.Read.All", json!({"access_token": "AT-ALL", "expires_in": 3600, "scope": ALL_FILES})).mount(server).await;
-    refresh("Files.Read", json!({"access_token": "AT-RO", "expires_in": 3600, "scope": READ_ONLY})).mount(server).await;
+    refresh(ALL_FILES, json!({"access_token": "AT-ALL", "expires_in": 3600, "scope": ALL_FILES})).mount(server).await;
+    refresh(READ_ONLY, json!({"access_token": "AT-RO", "expires_in": 3600, "scope": READ_ONLY})).mount(server).await;
 }
 
 /// The scope every refresh asked for so far, in order.
@@ -313,7 +313,7 @@ async fn the_kind_and_the_grant_kept_decide_the_consent_at_a_start() {
 /// again.
 #[tokio::test]
 async fn a_consent_held_beside_writes_is_given_to_a_read_only_account() {
-    const HELD: &str = "Files.ReadWrite Files.Read.All User.Read offline_access";
+    const HELD: &str = "Files.ReadWrite Files.Read.All Sites.Read.All User.Read offline_access";
     let server = MockServer::start().await;
     mock_microsoft(&server).await;
     // Mounted before `mock_consent`'s: the first of a priority answers.

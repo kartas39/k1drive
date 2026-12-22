@@ -36,7 +36,8 @@ k1drivectl account consent                    # a work or school account: reach 
   Drive's client secret, and its data on this computer. The folder keeps the downloaded files and your own. It asks first,
   and says how many items are waiting to be sent to the cloud, if any. `--yes` skips the question.
 - `account consent` opens the browser for Microsoft's permission to reach every file a work or
-  school account can open: folders shared with it and its organization's libraries. Once it is
+  school account can open, and the SharePoint sites it can read: folders shared with it and its
+  organization's libraries. Once it is
   allowed, the folders shared with the account and added to its files sync. It waits, and
   nothing changes until you allow it. If Microsoft says "Need admin approval", your organization's
   administrator must approve K1Drive first; the account then syncs as before. A personal account

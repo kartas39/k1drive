@@ -47,7 +47,7 @@ pub mod upload_part;
 pub mod web_link;
 
 pub use change_feed::{ChangeCursor, ChangeFeedFrom, ChangePage, ChangePageEnd, CloudChange};
-pub use cloud_capabilities::{ByteRanges, CaseOnlyRename, CloudCapabilities, HashKind, NameFold, NameRule, PushChannelOffer, UnfinishedUpload};
+pub use cloud_capabilities::{ByteRanges, CaseOnlyRename, CloudCapabilities, HashKind, NameFold, NameRule, PushChannelOffer, StoredContent, UnfinishedUpload};
 pub use cloud_drive::CloudDrive;
 pub use cloud_error::{CloudError, MAX_RETRY_AFTER};
 pub use cloud_service::{CloudService, Registration, SignInRule, Use};
