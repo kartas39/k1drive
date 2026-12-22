@@ -24,6 +24,10 @@
 // test: each_write_is_guarded_as_its_kind_says_and_answers_the_items_state
 // test: a_write_whose_drive_cannot_be_read_after_it_is_uncertain
 // test: an_upload_goes_by_parts_and_says_where_the_session_stands
+// test: a_library_is_told_the_time_of_a_content_after_its_last_part
+// test: a_file_a_library_leaves_checked_out_is_checked_in
+// test: a_file_that_cannot_be_checked_in_is_still_sent
+// test: a_library_with_no_total_has_no_limit
 // test: a_refused_write_is_its_cloud_error
 // test: a_thumbnail_refused_at_512_pixels_is_asked_at_graphs_large_size
 // test: a_files_revisions_are_listed_and_one_is_restored_guarded
@@ -47,14 +51,13 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use k1drive_cloud::{
-    AccountKind, ByteRange, ItemAccess, ItemShare, ByteRanges, CaseOnlyRename, ChangeCursor, ChangeFeedFrom, ChangePage, ChangePageEnd, CloudCapabilities, CloudDrive, CloudError, CloudIdentity, CloudItemId, CloudItemState, ContentHasher,
-    ContentRead, ContentTag, DriveId, FileRevision, HashKind, ItemMove, NameFold, NameRefusal, NameRule, PushChannel, PushChannelOffer, Quota, QuotaState, RestoreGate, RevisionId, RevisionRestore, Thumbnail, ThumbnailSize,
+    AccountKind, ByteRange, ByteRanges, CaseOnlyRename, ChangeCursor, ChangeFeedFrom, ChangePage, ChangePageEnd, CloudCapabilities, CloudDrive, CloudError, CloudIdentity, CloudItemId, CloudItemState, ContentHasher, ContentRead, ContentTag, DriveId, FileRevision, HashKind, ItemAccess, ItemMove, ItemShare, NameFold, NameRefusal, NameRule, PushChannel, PushChannelOffer, Quota, QuotaState, RestoreGate, RevisionId, RevisionRestore, StoredContent, Thumbnail, ThumbnailSize,
     UnfinishedUpload, UploadPart, UploadPartAnswer, UploadSession, UploadTarget, WriteKind, WritePrecondition,
 };
 use url::Url;
 
 use crate::drive::item::valid_size;
-use crate::drive::{self, if_match, DeltaFrom, DeltaNext, DeltaPage, DriveAddress, DriveClient, DriveError, DriveItem, FragmentOutcome, ItemChange, Permission, Status, FRAGMENT_SIZE};
+use crate::drive::{self, if_match, ContentTime, DeltaFrom, DeltaNext, DeltaPage, DriveAddress, DriveClient, DriveError, DriveItem, FragmentOutcome, ItemChange, Permission, Status, FRAGMENT_SIZE};
 use crate::quickxor::QuickXor;
 use answer_error::{folder_read_error, read_error, write_error};
 use item_state::{to_change, to_item_state};
@@ -68,8 +71,12 @@ static CAPABILITIES: CloudCapabilities = CloudCapabilities {
     push_channel: PushChannelOffer::Offered,
     byte_ranges: ByteRanges::Served,
     case_only_rename: CaseOnlyRename::Direct,
+    stored_content: StoredContent::AsSent,
     upload_part_size: FRAGMENT_SIZE,
 };
+
+/// What a SharePoint library declares: as OneDrive, but that it may change what it is sent.
+static LIBRARY_CAPABILITIES: CloudCapabilities = CloudCapabilities { stored_content: StoredContent::MayBeRewritten, ..CAPABILITIES };
 
 /// How long a download address is used before a new one is asked for. Graph's last about an
 /// hour; one that stops working sooner is asked for again at once.
@@ -82,6 +89,7 @@ const THUMBNAIL_FALLBACK: &str = "large";
 /// `me/drive`, or another by its id (`drives/{id}`).
 pub struct OneDrive {
     client: DriveClient,
+    kind: DriveKind,
     /// The drive's id: a drive by its id has it from the start; the own drive's is read once
     /// ([`known_drive`](Self::known_drive)).
     drive_id: OnceLock<DriveId>,
@@ -90,13 +98,69 @@ pub struct OneDrive {
     signed_in_address: OnceLock<String>,
 }
 
+/// What the drive is, where the two differ: in the names they refuse and in what they make of
+/// an upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DriveKind {
+    /// A person's OneDrive, of a personal or a work account.
+    OneDrive,
+    /// A document library of a SharePoint site (#70).
+    Library,
+}
+
 impl OneDrive {
     pub fn new(client: DriveClient) -> Self {
         let drive_id = OnceLock::new();
         if let DriveAddress::ById(id) = client.address() {
             let _ = drive_id.set(id.clone());
         }
-        Self { client, drive_id, addresses: Mutex::default(), signed_in_address: OnceLock::new() }
+        Self { client, kind: DriveKind::OneDrive, drive_id, addresses: Mutex::default(), signed_in_address: OnceLock::new() }
+    }
+
+    /// The document library whose drive `client` names.
+    pub fn library(client: DriveClient) -> Self {
+        Self { kind: DriveKind::Library, ..Self::new(client) }
+    }
+
+    /// The item as it is once a library was told `mtime`, the time of the content it was just
+    /// sent as `sent`. The content is what matters: one that is not told is logged, and the item
+    /// keeps SharePoint's own time.
+    async fn tell_content_time(&self, sent: DriveItem, mtime: i64) -> DriveItem {
+        let Some(tag) = sent.e_tag.clone() else { return sent };
+        match self.client.update_item(&sent.id, &tag, &ItemChange { modified: Some(mtime), ..ItemChange::default() }).await {
+            Ok(dated) => dated,
+            Err(error) => {
+                tracing::warn!(item = %sent.id, "a file went up to a SharePoint library, but its time did not: {error}");
+                sent
+            }
+        }
+    }
+
+    /// The item as it is once it was checked in, if a library left `sent`, just written, checked
+    /// out: until then no one else sees it. The content is what matters here too: a check-in
+    /// that fails is logged, and the file stays checked out until it is sent again or the person
+    /// checks it in.
+    async fn check_in_if_out(&self, sent: DriveItem) -> DriveItem {
+        match self.client.is_checked_out(&sent.id).await {
+            Ok(false) => return sent,
+            Ok(true) => {}
+            Err(error) => {
+                tracing::warn!(item = %sent.id, "whether a SharePoint library left a file checked out could not be read: {error}");
+                return sent;
+            }
+        }
+        if let Err(error) = self.client.check_in(&sent.id).await {
+            tracing::warn!(item = %sent.id, "a file went up to a SharePoint library, but is still checked out: {error}");
+            return sent;
+        }
+        match self.client.item(&sent.id).await {
+            Ok(checked_in) if checked_in.deleted.is_none() => checked_in,
+            Ok(_) => sent,
+            Err(error) => {
+                tracing::warn!(item = %sent.id, "a file was checked in, but could not be read after it: {error}");
+                sent
+            }
+        }
     }
 
     /// The changes a page of a delta says, and where it goes on.
@@ -182,11 +246,17 @@ fn read_web_link(found: &DriveItem, page: &str, range: ByteRange) -> ContentRead
 #[async_trait]
 impl CloudDrive for OneDrive {
     fn capabilities(&self) -> &CloudCapabilities {
-        &CAPABILITIES
+        match self.kind {
+            DriveKind::OneDrive => &CAPABILITIES,
+            DriveKind::Library => &LIBRARY_CAPABILITIES,
+        }
     }
 
-    fn refuse_name(&self, name: &OsStr) -> Option<NameRefusal> {
-        crate::names::refuse_name(name)
+    fn refuse_name(&self, name: &OsStr, is_in_root: bool) -> Option<NameRefusal> {
+        match self.kind {
+            DriveKind::OneDrive => crate::names::refuse_name(name),
+            DriveKind::Library => crate::names::refuse_name_in_library(name, is_in_root),
+        }
     }
 
     fn content_hasher(&self) -> Box<dyn ContentHasher> {
@@ -222,11 +292,16 @@ impl CloudDrive for OneDrive {
 
     async fn read_quota(&self) -> Result<Quota, CloudError> {
         let quota = self.client.quota().await.map_err(read_error)?;
+        // A library whose site has no limit of its own says "0 left" of a total of 0: it is not full.
+        let (remaining, state) = match self.kind {
+            DriveKind::Library if quota.total == 0 => (None, QuotaState::Unlimited),
+            _ => (quota.remaining, QuotaState::parse(&quota.state)),
+        };
         Ok(Quota {
             total: quota.total,
             used: quota.used,
-            remaining: quota.remaining,
-            state: QuotaState::parse(&quota.state),
+            remaining,
+            state,
             in_recycle_bin: quota.deleted,
             // OneDrive says nothing of what its other services take.
             in_other_services: None,
@@ -333,22 +408,38 @@ impl CloudDrive for OneDrive {
     }
 
     async fn send_empty_file(&self, target: &UploadTarget, mtime: i64) -> Result<CloudItemState, CloudError> {
-        let sent = self.client.upload_empty(target, mtime).await.map_err(write_error)?;
+        let answer = self.client.upload_empty(target, mtime).await.map_err(write_error)?;
+        let sent = match self.kind {
+            DriveKind::OneDrive => answer,
+            DriveKind::Library => self.check_in_if_out(answer).await,
+        };
         self.written_state(&sent).await
     }
 
     async fn open_upload(&self, target: &UploadTarget, size: u64, mtime: i64) -> Result<UploadSession, CloudError> {
-        self.client.create_upload_session(target, size, mtime).await.map_err(write_error)
+        let time = match self.kind {
+            DriveKind::OneDrive => ContentTime::WithSession,
+            DriveKind::Library => ContentTime::AfterLastFragment,
+        };
+        self.client.create_upload_session(target, size, mtime, time).await.map_err(write_error)
     }
 
     /// The session holds the target's precondition by itself: OneDrive refuses the last part into
     /// an item whose content changed since the session opened, and takes it after a rename, so
     /// the item is not read before the last part. `k1drive-write-test` checks both on a test
     /// account.
+    /// A library is told the content's time after the last part, and then the file is checked in
+    /// if the library left it checked out.
     async fn send_upload_part(&self, _target: &UploadTarget, session: &UploadSession, part: &UploadPart) -> Result<UploadPartAnswer, CloudError> {
         match self.client.send_fragment(session, part).await.map_err(write_error)? {
             FragmentOutcome::More(progress) => Ok(UploadPartAnswer::More(progress)),
-            FragmentOutcome::Done(answer) => Ok(UploadPartAnswer::Done(Box::new(self.written_state(&answer).await?))),
+            FragmentOutcome::Done(answer) => {
+                let sent = match self.kind {
+                    DriveKind::OneDrive => *answer,
+                    DriveKind::Library => self.check_in_if_out(self.tell_content_time(*answer, session.mtime).await).await,
+                };
+                Ok(UploadPartAnswer::Done(Box::new(self.written_state(&sent).await?)))
+            }
         }
     }
 

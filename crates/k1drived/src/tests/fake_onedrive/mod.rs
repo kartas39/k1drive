@@ -17,6 +17,9 @@
 //! removals; the poll of a shortcut every 5 minutes (the tests refresh, and
 //! `decide_shared_folder_wait` is tested alone); and a version restored in a shared folder (its
 //! refusal is tested in `file_revisions`).
+//!
+//! As a SharePoint library ([`Cloud::is_library`]) it changes every `.docx` it is sent, and loses
+//! the last part of a new content of an existing item whose session was told the file's time.
 
 mod sockets;
 
@@ -69,6 +72,7 @@ struct Session {
     /// For an existing item, the cTag its content had when the session was opened: a
     /// change of the content meanwhile ends the session.
     opened_on_content_tag: Option<String>,
+    is_told_time: bool,
 }
 
 pub(crate) fn qx(content: &[u8]) -> String {
@@ -212,6 +216,15 @@ pub struct Cloud {
     /// Every file is answered with a size below 0, as a work account's now and then, its content
     /// and its tags as they are.
     pub(crate) gives_sizes_below_0: bool,
+    /// The drive is a SharePoint library, as one was measured (2026-12-18): what
+    /// [`as_library_keeps`] says of a `.docx`, and no last part into a session of an existing
+    /// item opened with the file's time.
+    pub is_library: bool,
+}
+
+/// What a library keeps of a `.docx` it is sent: another content each time, also of its own.
+pub fn as_library_keeps(content: &[u8]) -> Vec<u8> {
+    [content, b" (kept by SharePoint)"].concat()
 }
 
 impl Cloud {
@@ -950,7 +963,7 @@ impl Cloud {
             }
             Target::New { .. } => None,
         };
-        self.sessions.insert(sid.clone(), Session { target, size, data: Vec::new(), mtime, opened_on_content_tag });
+        self.sessions.insert(sid.clone(), Session { target, size, data: Vec::new(), mtime, opened_on_content_tag, is_told_time: body["item"].get("fileSystemInfo").is_some() });
         ResponseTemplate::new(200).set_body_json(json!({
             "uploadUrl": self.server_link(&format!("upload/{sid}")),
             "expirationDateTime": "2099-01-01T00:00:00Z",
@@ -1046,9 +1059,17 @@ impl Cloud {
                 return error(404, "itemNotFound");
             }
         }
+        let name = match &session.target {
+            Target::New { name, .. } => name.clone(),
+            Target::Existing { id } => self.items.get(id).map(|item| item.name.clone()).unwrap_or_default(),
+        };
+        if self.is_library && session.is_told_time && matches!(session.target, Target::Existing { .. }) {
+            return error(404, "itemNotFound");
+        }
+        let content = if self.is_library && name.ends_with(".docx") { as_library_keeps(&session.data) } else { session.data };
         // The session's own empty file becomes the file.
         self.placeholders.remove(sid);
-        match self.land(&session.target, session.data, session.mtime) {
+        match self.land(&session.target, content, session.mtime) {
             Ok((status, id)) => self.answer(status, &id),
             Err(answer) => answer,
         }
@@ -1149,5 +1170,11 @@ impl FakeGraph {
     pub(crate) fn connection(&self) -> crate::cloud_service::DriveConnection {
         let base = Url::parse(&format!("{}/", self.server.uri())).unwrap();
         crate::cloud_service::connect(crate::cloud_service::CloudService::OneDrive, &crate::cloud_service::ServiceEndpoints::at(&base), Arc::new(StaticToken::new("T")), &HttpClient::direct())
+    }
+
+    /// The drive as a SharePoint library, which it answers as from now on.
+    pub fn library(&self) -> Arc<dyn k1drive_cloud::CloudDrive> {
+        self.with(|cloud| cloud.is_library = true);
+        Arc::new(k1drive_onedrive::OneDrive::library(self.client()))
     }
 }

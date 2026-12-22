@@ -222,7 +222,7 @@ pub(super) async fn hash_content(file: &Arc<LocalContentFile>, hasher: Box<dyn C
 
 /// The session the cloud is asked about, of the session the step memory keeps.
 fn to_cloud_session(session: &UploadSessionRecord) -> k1drive_cloud::UploadSession {
-    k1drive_cloud::UploadSession { address: session.address.as_str().to_owned(), expires_at: session.expires_at, size: session.content.size() }
+    k1drive_cloud::UploadSession { address: session.address.as_str().to_owned(), expires_at: session.expires_at, size: session.content.size(), mtime: session.content.mtime().0 }
 }
 
 /// The place of a new file, when `target` is one.

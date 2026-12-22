@@ -29,3 +29,14 @@ fn names_onedrive_refuses_are_found_and_others_pass() {
     }
     assert_eq!(refuse_name(OsStr::from_bytes(b"caf\xe9")), Some(NameRefusal::NotUtf8));
 }
+
+#[test]
+fn a_library_refuses_forms_in_its_root_alone() {
+    let refuse = |name: &str, is_in_root| refuse_name_in_library(OsStr::new(name), is_in_root);
+    assert_eq!(refuse("forms", true), Some(NameRefusal::Reserved));
+    assert_eq!(refuse("Forms", true), Some(NameRefusal::Reserved));
+    assert_eq!(refuse("forms", false), None);
+    assert_eq!(refuse("forms.txt", true), None);
+    assert_eq!(refuse("CON", false), Some(NameRefusal::Reserved));
+    assert_eq!(refuse_name(OsStr::new("forms")), None, "OneDrive takes it");
+}

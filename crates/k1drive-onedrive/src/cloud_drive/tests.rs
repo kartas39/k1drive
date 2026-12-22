@@ -12,10 +12,13 @@ use super::*;
 use crate::drive::RetryPolicy;
 
 fn drive(server: &MockServer) -> OneDrive {
+    OneDrive::new(client(server))
+}
+
+fn client(server: &MockServer) -> DriveClient {
     let base = Url::parse(&format!("{}/", server.uri())).unwrap();
-    let client = DriveClient::new(base, Arc::new(StaticToken::new("T")), &HttpClient::direct())
-        .with_retry(RetryPolicy { attempts: 3, default_wait: Duration::from_millis(10), max_wait: Duration::from_millis(50) });
-    OneDrive::new(client)
+    DriveClient::new(base, Arc::new(StaticToken::new("T")), &HttpClient::direct())
+        .with_retry(RetryPolicy { attempts: 3, default_wait: Duration::from_millis(10), max_wait: Duration::from_millis(50) })
 }
 
 /// A drive by its id, `b!D1`, on the same server.
@@ -215,6 +218,90 @@ async fn an_upload_goes_by_parts_and_says_where_the_session_stands() {
     assert_eq!(drive.read_upload_progress(&opened).await.unwrap(), UploadPartAnswer::More(UploadProgress { next_offset: unit, expires_at: None }));
     let UploadPartAnswer::Done(state) = drive.send_upload_part(&target, &opened, &UploadPart::new(content, unit, 1).unwrap()).await.unwrap() else { panic!("not done") };
     assert_eq!(state.item.item_id, id("A"));
+}
+
+/// As a library whose site has no limit of its own answered (2026-12-18): "0 left" is not full.
+#[tokio::test]
+async fn a_library_with_no_total_has_no_limit() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/drives/L1")).and(query_param("$select", "quota"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "quota": { "total": 0, "used": 1622355, "remaining": 0, "state": "normal" } })))
+        .up_to_n_times(1).mount(&server).await;
+    Mock::given(method("GET")).and(path("/drives/L1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "quota": { "total": 10, "used": 10, "remaining": 0, "state": "exceeded" } }))).mount(&server).await;
+    let drive = OneDrive::library(client(&server).with_drive(DriveId::new("L1").unwrap()));
+    assert_eq!(drive.read_quota().await.unwrap(), Quota { total: 0, used: 1_622_355, remaining: None, state: QuotaState::Unlimited, in_recycle_bin: None, in_other_services: None });
+    assert_eq!(drive.read_quota().await.unwrap(), Quota { total: 10, used: 10, remaining: Some(0), state: QuotaState::Exceeded, in_recycle_bin: None, in_other_services: None }, "one with a limit can be full");
+}
+
+/// A session that carries the time cannot replace an Office file in a library (#70).
+#[tokio::test]
+async fn a_library_is_told_the_time_of_a_content_after_its_last_part() {
+    let server = MockServer::start().await;
+    let session = format!("{}/up/s1", server.uri());
+    Mock::given(method("POST")).and(path("/drives/L1/items/A/createUploadSession")).and(header("if-match", "c0"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "uploadUrl": session }))).mount(&server).await;
+    Mock::given(method("PUT")).and(path("/up/s1")).respond_with(ResponseTemplate::new(200).set_body_json(file("A", "e1", "c1"))).mount(&server).await;
+    Mock::given(method("PATCH")).and(path("/drives/L1/items/A")).and(header("if-match", "e1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(file("A", "e2", "c1"))).up_to_n_times(1).mount(&server).await;
+    Mock::given(method("PATCH")).respond_with(ResponseTemplate::new(503)).mount(&server).await;
+    let drive = OneDrive::library(client(&server).with_drive(DriveId::new("L1").unwrap()));
+    assert_eq!(drive.capabilities().stored_content, StoredContent::MayBeRewritten);
+    let target = UploadTarget::Existing { item: id("A"), precondition: precondition("e0", "c0", "c0") };
+    for tag in ["e2", "e1"] {
+        let opened = drive.open_upload(&target, 3, 1_714_557_600).await.unwrap();
+        let content: Arc<dyn k1drive_cloud::UploadContent> = Arc::new(bytes::Bytes::from_static(b"abc"));
+        let UploadPartAnswer::Done(state) = drive.send_upload_part(&target, &opened, &UploadPart::new(content, 0, 3).unwrap()).await.unwrap() else { panic!("not done") };
+        assert_eq!(state.item_tag, Some(ItemTag::new(tag)), "as it is after its time was told, or as it went up when that failed");
+    }
+    let bodies = |method: &'static str| {
+        let requests = server.received_requests();
+        async move { requests.await.unwrap().iter().filter(|request| request.method.as_str() == method).map(|request| request.body_json::<Value>().unwrap()).collect::<Vec<_>>() }
+    };
+    assert_eq!(bodies("POST").await[0], json!({ "item": { "@microsoft.graph.conflictBehavior": "replace" } }));
+    assert_eq!(bodies("PATCH").await[0], json!({ "fileSystemInfo": { "lastModifiedDateTime": "2024-05-01T10:00:00Z" } }));
+}
+
+/// A library that requires check-out, where the file `A` is sent whole.
+async fn library_that_requires_check_out(server: &MockServer) -> OneDrive {
+    let session = format!("{}/up/s1", server.uri());
+    Mock::given(method("POST")).and(path("/drives/L1/items/A/createUploadSession")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "uploadUrl": session }))).mount(server).await;
+    Mock::given(method("PUT")).respond_with(ResponseTemplate::new(200).set_body_json(file("A", "e1", "c1"))).mount(server).await;
+    Mock::given(method("PATCH")).and(path("/drives/L1/items/A")).and(header("if-match", "e1")).respond_with(ResponseTemplate::new(200).set_body_json(file("A", "e2", "c1"))).mount(server).await;
+    Mock::given(method("GET")).and(path("/drives/L1/items/A")).and(query_param("$select", "id,publication"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": "A", "publication": { "level": "checkout" } }))).with_priority(1).mount(server).await;
+    Mock::given(method("GET")).and(path("/drives/L1/items/A")).respond_with(ResponseTemplate::new(200).set_body_json(file("A", "e3", "c2"))).mount(server).await;
+    OneDrive::library(client(server).with_drive(DriveId::new("L1").unwrap()))
+}
+
+async fn send_abc(drive: &OneDrive, target: &UploadTarget) -> CloudItemState {
+    let opened = drive.open_upload(target, 3, 1_714_557_600).await.unwrap();
+    let content: Arc<dyn k1drive_cloud::UploadContent> = Arc::new(bytes::Bytes::from_static(b"abc"));
+    let UploadPartAnswer::Done(state) = drive.send_upload_part(target, &opened, &UploadPart::new(content, 0, 3).unwrap()).await.unwrap() else { panic!("not done") };
+    *state
+}
+
+/// Until it is checked in, no one else sees the new content (#70).
+#[tokio::test]
+async fn a_file_a_library_leaves_checked_out_is_checked_in() {
+    let server = MockServer::start().await;
+    let drive = library_that_requires_check_out(&server).await;
+    Mock::given(method("POST")).and(path("/drives/L1/items/A/checkin")).respond_with(ResponseTemplate::new(204)).mount(&server).await;
+    let target = UploadTarget::Existing { item: id("A"), precondition: precondition("e0", "c0", "c0") };
+    let state = send_abc(&drive, &target).await;
+    assert_eq!(state.item_tag, Some(ItemTag::new("e3")), "as it is after the check-in");
+    let state = drive.send_empty_file(&target, 1_714_557_600).await.unwrap();
+    assert_eq!(state.item_tag, Some(ItemTag::new("e3")), "an empty file too");
+    assert_eq!(count(&server, "POST", "/drives/L1/items/A/checkin").await, 2);
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_checked_in_is_still_sent() {
+    let server = MockServer::start().await;
+    let drive = library_that_requires_check_out(&server).await;
+    Mock::given(method("POST")).and(path("/drives/L1/items/A/checkin")).respond_with(ResponseTemplate::new(403)).mount(&server).await;
+    let target = UploadTarget::Existing { item: id("A"), precondition: precondition("e0", "c0", "c0") };
+    assert_eq!(send_abc(&drive, &target).await.item_tag, Some(ItemTag::new("e2")), "as it went up and was told its time");
 }
 
 #[tokio::test]

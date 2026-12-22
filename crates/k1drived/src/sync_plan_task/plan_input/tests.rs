@@ -6,7 +6,7 @@ use k1drive_tree::{CloudChange, CloudContent, CloudItemKind, CloudItemState, Clo
 use super::*;
 use crate::mount::item_fixture::{ItemFixture, START_TIME};
 
-fn facts() -> DaemonFacts {
+pub(crate) fn facts() -> DaemonFacts {
     DaemonFacts {
         items_with_running_step: BTreeSet::new(),
         destinations_of_running_steps: Vec::new(),
@@ -185,4 +185,15 @@ fn a_reserved_name_this_folder_did_not_give_stays_in_cant_be_shown() {
     assert!(fixture.find_item(listed.local_item_id).unwrap().local.is_none());
     let not_shown = fixture.read_rows(|items| items.list_items_not_shown(None, 10));
     assert_eq!(not_shown.iter().map(|item| (item.item.local_item_id, item.reason)).collect::<Vec<_>>(), [(listed.local_item_id, SkipReason::ReservedName)]);
+}
+
+/// Graph refuses `Forms` at a library's top, where its own pages are (#70).
+#[tokio::test]
+async fn a_library_refuses_the_name_of_its_own_pages_in_its_root_alone() {
+    let graph = crate::fake_onedrive::FakeGraph::start().await;
+    let at = |parent| ItemPlace { parent_local_item_id: LocalItemId::new(parent), name: "Forms".into() };
+    let root = ItemPlace { parent_local_item_id: LocalItemId::ROOT, name: "Forms".into() };
+    assert_eq!(find_name_refusal(graph.drive().as_ref(), &root), None);
+    assert_eq!(find_name_refusal(graph.library().as_ref(), &root), Some(Reason::NameReserved));
+    assert_eq!(find_name_refusal(graph.library().as_ref(), &at(77)), None);
 }

@@ -43,12 +43,15 @@ pub const SCOPES: &str = "Files.Read User.Read offline_access";
 pub const READ_WRITE_SCOPES: &str = "Files.ReadWrite User.Read offline_access";
 
 /// A scope of the consent to reach all files: `$files`, the mode's `Files` permission with `.All`,
-/// beside the wider permissions every mode asks with it, then what every scope asks. A wider
-/// permission for both modes (`Sites.Read.All`) is added here, in this one line; a grant of before
+/// beside the wider permissions every mode asks with it, then what every scope asks. Both modes
+/// ask for `Sites.Read.All` too, to find the SharePoint sites the person follows or searches for,
+/// and the document libraries in them (#70): with `Files.Read.All` alone, a work account's
+/// `me/followedSites` and `sites?search=` answer `403 accessDenied`, and a site's `drives` an
+/// empty list, as if it had none (measured on a test tenant, 2026-12-18). A grant of before
 /// lacks it, and so reads as without the consent.
 macro_rules! all_files_scope {
     ($files:literal) => {
-        concat!($files, " User.Read offline_access")
+        concat!($files, " Sites.Read.All User.Read offline_access")
     };
 }
 

@@ -107,6 +107,9 @@ pub struct UploadSession {
     /// The size of the content the session sends: Google Drive's question of where a session
     /// stands names it.
     pub size: u64,
+    /// The time of the content the session sends, Unix seconds: a SharePoint library is told it
+    /// after the last part.
+    pub mtime: i64,
 }
 
 impl std::fmt::Debug for UploadSession {

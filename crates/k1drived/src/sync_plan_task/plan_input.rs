@@ -19,12 +19,12 @@
 //! **Tested without the rest**, over a store in memory:
 // test: the_unsent_that_will_not_be_sent_by_themselves_are_the_refused_for_good_those_the_check_left_and_what_waits_for_them
 // test: the_count_the_account_waits_for_leaves_out_what_will_not_be_sent_by_itself
+// test: a_library_refuses_the_name_of_its_own_pages_in_its_root_alone
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsStr;
 
 use k1drive_cloud::{CloudDrive, NameRefusal};
-use k1drive_tree::{find_wait_end, CallerFacts, CloudFileSystemId, ContentVersion, Item, ItemCounts, ItemFacts, ItemMemory, ItemReader, ItemVersions, LocalItemId, CloudItemReference, PinnedFilesRead, Reason, SharedFolderHold, SyncPlan, SyncPlanInput, TreeError, WaitReason};
+use k1drive_tree::{find_wait_end, CallerFacts, CloudFileSystemId, ContentVersion, Item, ItemCounts, ItemFacts, ItemMemory, ItemPlace, ItemReader, ItemVersions, LocalItemId, CloudItemReference, PinnedFilesRead, Reason, SharedFolderHold, SyncPlan, SyncPlanInput, TreeError, WaitReason};
 
 use super::local_step_tries::LocalStepTries;
 
@@ -183,7 +183,7 @@ fn gather_caller_facts(items: &ItemReader<'_>, facts: &DaemonFacts, local_step_t
 /// writer closed (`content_before_write`). Pure.
 fn describe_item(row: &Item, quiet_time: i64, now: i64, drive: &dyn CloudDrive) -> ItemFacts {
     let local = row.local.as_ref();
-    let name_refusal = local.and_then(|local| local.place.as_ref()).and_then(|place| find_name_refusal(drive, &place.name));
+    let name_refusal = local.and_then(|local| local.place.as_ref()).and_then(|place| find_name_refusal(drive, place));
     let quiet_until = local.and_then(|local| local.content.as_ref()).filter(|_| row.unsent_since.is_some()).and_then(|content| decide_quiet_until(content, quiet_time, now));
     ItemFacts { name_refusal, quiet_until, is_open_for_writing: row.content_before_write.is_some() }
 }
@@ -234,10 +234,10 @@ pub(crate) fn decide_quiet_until(content: &ContentVersion, quiet_time: i64, now:
     (until > now).then_some(until)
 }
 
-/// Why `drive` cannot hold `name`, when it cannot (`CloudDrive::refuse_name`): the reason a row
-/// blocked for it holds, which the window and the CLI word.
-pub(crate) fn find_name_refusal(drive: &dyn CloudDrive, name: &OsStr) -> Option<Reason> {
-    drive.refuse_name(name).map(|refusal| match refusal {
+/// Why `drive` cannot hold an item at `place`, when it cannot (`CloudDrive::refuse_name`): the
+/// reason a row blocked for it holds, which the window and the CLI word.
+pub(crate) fn find_name_refusal(drive: &dyn CloudDrive, place: &ItemPlace) -> Option<Reason> {
+    drive.refuse_name(&place.name, place.parent_local_item_id == LocalItemId::ROOT).map(|refusal| match refusal {
         NameRefusal::Characters => Reason::NameCharacters,
         NameRefusal::Spaces => Reason::NameSpaces,
         NameRefusal::Reserved => Reason::NameReserved,
@@ -246,4 +246,4 @@ pub(crate) fn find_name_refusal(drive: &dyn CloudDrive, name: &OsStr) -> Option<
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

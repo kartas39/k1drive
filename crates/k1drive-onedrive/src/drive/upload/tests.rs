@@ -21,7 +21,7 @@ fn client(server: &MockServer) -> DriveClient {
 
 /// The session at `address` of a file of `size` bytes.
 fn session_at(address: String, size: u64) -> UploadSession {
-    UploadSession { address, expires_at: None, size }
+    UploadSession { address, expires_at: None, size, mtime: 0 }
 }
 
 /// A new file `name` in the folder `parent`.
@@ -53,7 +53,7 @@ async fn a_new_file_is_one_session_and_its_put_goes_without_the_token() {
         .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id": "N", "name": "a b#.txt", "size": 5, "eTag": "e1"})))
         .mount(&up).await;
     let drive = client(&graph);
-    let session = drive.create_upload_session(&new_file("P!1", "a b#.txt"), 5, MAY_1).await.unwrap();
+    let session = drive.create_upload_session(&new_file("P!1", "a b#.txt"), 5, MAY_1, ContentTime::WithSession).await.unwrap();
     let FragmentOutcome::Done(item) = drive.send_fragment(&session, &part_of(b"hello".to_vec(), 0, 5)).await.unwrap() else {
         panic!("one fragment is the whole file")
     };
@@ -82,7 +82,7 @@ async fn a_changed_file_opens_its_session_by_id_guarded_by_its_content_tag() {
         .mount(&graph).await;
     let precondition = WritePrecondition { item_tag: Some(ItemTag::new("e1")), cloud_content_tag: Some(ContentTag::new("c1")), synced_content_tag: None };
     let target = UploadTarget::Existing { item: CloudItemId::new("I"), precondition };
-    let session = client(&graph).create_upload_session(&target, 10, MAY_1).await.unwrap();
+    let session = client(&graph).create_upload_session(&target, 10, MAY_1, ContentTime::WithSession).await.unwrap();
     assert_eq!((session.expires_at, session.size), (Some(MAY_1 + 86_400), 10));
     assert!(session.address.ends_with("/up/s2"));
     assert!(!format!("{session:?}").contains("/up/"), "an upload URL is a credential: never in a log");

@@ -139,7 +139,7 @@ async fn account_consent_asks_only_what_the_accounts_consent_needs() {
     .unwrap()
     .expect("the sign-in address is printed");
     let asked = url::Url::parse(address.trim()).unwrap().query_pairs().find(|(name, _)| name == "scope").unwrap().1.into_owned();
-    assert_eq!(asked, "Files.Read.All User.Read offline_access");
+    assert_eq!(asked, "Files.Read.All Sites.Read.All User.Read offline_access");
     assert_eq!(std::fs::read_to_string(daemon.manager.config().file()).unwrap(), recorded, "nothing is written");
     service.sign_out().await.unwrap();
     let out = tokio::task::spawn_blocking(move || consent.wait_with_output()).await.unwrap().unwrap();

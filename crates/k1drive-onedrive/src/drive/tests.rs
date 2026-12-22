@@ -439,7 +439,7 @@ async fn a_fragment_whose_read_failed_leaves_the_service_reachable() {
     let size = 2 * k1drive_cloud::UploadPart::READ as u64;
     let part = k1drive_cloud::UploadPart::new(Arc::new(FailingAfterFirstRead), 0, size).unwrap();
 
-    let session = k1drive_cloud::UploadSession { address: format!("{}/up/s1", server.uri()), expires_at: None, size };
+    let session = k1drive_cloud::UploadSession { address: format!("{}/up/s1", server.uri()), expires_at: None, size, mtime: 0 };
     let refused = drive.send_fragment(&session, &part).await.unwrap_err();
 
     assert!(matches!(refused, WriteError::PartNotRead(k1drive_cloud::ContentNotRead::Failed { errno: 5 })), "{refused:?}");
