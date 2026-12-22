@@ -21,6 +21,12 @@ pub const REDIRECT_HOST: &str = "http://localhost";
 
 /// Microsoft's scopes and its reading of a granted one, as the token manager and the sign-in
 /// take them.
+///
+/// A read-only account keeps asking for `Files.Read` at every refresh, so its access tokens
+/// cannot write even when its grant is wider: Microsoft allows a refresh to ask for "equivalent
+/// to or a subset of" what was granted, and so keeps enforcing that nothing is written. So a
+/// read-only client cannot damage what is in the cloud: the token holds that, not only the code.
+/// `k1drive-write-test` checks that a token refreshed after the switch back cannot write.
 pub static ACCESS_SCOPES: AccessScopes = AccessScopes {
     read_only: SCOPES,
     read_write: READ_WRITE_SCOPES,
@@ -80,21 +86,6 @@ pub fn is_all_files_granted(scope: &str, read_write: bool) -> bool {
     let asked = if read_write { ALL_FILES_READ_WRITE_SCOPES } else { ALL_FILES_SCOPES };
     let mut wider = asked.split_whitespace().filter(|permission| permission.ends_with(".All"));
     wider.all(|wanted| permissions(scope).any(|p| p.eq_ignore_ascii_case(wanted)))
-}
-
-/// The scope an account signs in and refreshes with: `read_write` says whether its mode is
-/// read-write. A read-only account keeps asking for `Files.Read` at every refresh, so its access
-/// tokens cannot write even when its grant is wider: Microsoft allows a refresh to ask for
-/// "equivalent to or a subset of" what was granted, and so keeps enforcing that nothing is
-/// written. So a read-only client cannot damage what is in the cloud: the token holds that, not
-/// only the code. `k1drive-write-test` checks that a token refreshed after the switch back
-/// cannot write.
-pub fn scopes_for(read_write: bool) -> &'static str {
-    if read_write {
-        READ_WRITE_SCOPES
-    } else {
-        SCOPES
-    }
 }
 
 /// The permissions a token response's `scope` names, without the resource: Microsoft may

@@ -41,8 +41,15 @@ pub struct AccountSnapshot {
     pub trouble: Option<AccountTrouble>,
     /// Why the account runs read-only against `config.toml`, or holds more than it asked
     /// for: `recompute_mode`'s alone to set and to take back. It stands in `LastError`
-    /// where an error would, so one takes the other's place.
+    /// where an error would, so one takes the other's place. `None` while
+    /// `waiting_sign_in` is set.
     pub mode_note: Option<ModeNote>,
+    /// The generation of the sign-in that the account waits for, until it has ended:
+    /// the request of a wider grant or the change of the app registration begun last. A client
+    /// that waits for one takes any `LastError` for its refusal, so the mode's note is not said
+    /// meanwhile (`AccountService::update_with_mode`). Set as such a sign-in begins, and taken
+    /// back by its own end alone (`AccountService::end_sign_in_wait`).
+    pub waiting_sign_in: Option<u64>,
     /// The user asked for read-only while changes were unsent: the account is still
     /// read-write and sends them, and switches by itself when none is left
     /// (`AccountService::keep_read_only_wish`). `None` with no such wish, and once the
@@ -98,6 +105,7 @@ impl Default for AccountSnapshot {
             state: SignInState::SignedOut,
             trouble: None,
             mode_note: None,
+            waiting_sign_in: None,
             read_only_wish: None,
             registration: AppRegistration::BuiltIn,
             registration_changes: 0,

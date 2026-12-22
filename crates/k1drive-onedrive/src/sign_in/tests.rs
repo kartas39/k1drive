@@ -41,12 +41,12 @@ fn each_tenant_has_its_own_authority() {
 #[test]
 fn each_mode_asks_for_its_own_scope() {
     let pkce = Pkce::from_verifier("verifier".into());
-    let url = client().with_scope(scopes_for(true)).authorize_url("http://localhost:1", &pkce, "s");
+    let url = client().with_scope(ACCESS_SCOPES.for_mode(true)).authorize_url("http://localhost:1", &pkce, "s");
     let q: HashMap<String, String> = url.query_pairs().into_owned().collect();
     assert_eq!(q["scope"], "Files.ReadWrite User.Read offline_access");
-    assert_eq!(scopes_for(false), "Files.Read User.Read offline_access");
-    assert!(grants_writes(scopes_for(true)) && !grants_writes(scopes_for(false)));
-    assert!(is_read_only(scopes_for(false)) && !is_read_only(scopes_for(true)));
+    assert_eq!(ACCESS_SCOPES.for_mode(false), "Files.Read User.Read offline_access");
+    assert!(grants_writes(ACCESS_SCOPES.for_mode(true)) && !grants_writes(ACCESS_SCOPES.for_mode(false)));
+    assert!(is_read_only(ACCESS_SCOPES.for_mode(false)) && !is_read_only(ACCESS_SCOPES.for_mode(true)));
 }
 
 /// The consent to reach all files is the mode's wider permission in the grant, however

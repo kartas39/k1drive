@@ -148,7 +148,10 @@ impl AccountService {
             if let Some(previous) = session.cancel.replace(cancel_tx) {
                 let _ = previous.send(());
             }
-            self.state.update(|s| s.clear_error());
+            self.state.update(|s| {
+                s.clear_error();
+                s.waiting_sign_in = Some(session.generation);
+            });
             (attempt, told, session.generation)
         };
         let attempt = SignInAttempt { attempt, cancel: cancel_rx, generation };
@@ -164,6 +167,7 @@ impl AccountService {
             Ok((tokens, browser)) => self.commit_grant_request(request, generation, asked, tokens, browser).await,
             Err(failure) => self.abort_grant_request(request, generation, GrantFailure::Failed(failure), None).await,
         }
+        self.end_sign_in_wait(generation);
     }
 
     /// `request`, once its token response is in: only a grant of what it asked

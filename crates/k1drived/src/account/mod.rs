@@ -216,9 +216,6 @@ pub trait FolderAccount: Send + Sync {
     fn changes(&self) -> tokio::sync::watch::Receiver<state::AccountSnapshot>;
     /// The account's one quota, which the uploads' space check reads and adjusts.
     fn quota(&self) -> Quota;
-    /// Works the account's mode out again: the folder found that the account may not
-    /// write, before anything on the account's side saw why.
-    fn recheck_mode(&self);
     /// The folder's cycle saw the account's token reach `drive`, which is not the drive
     /// the folder was listed from.
     fn drive_seen(&self, drive: &str);
@@ -246,10 +243,6 @@ impl FolderAccount for AccountService {
 
     fn quota(&self) -> Quota {
         self.quota.clone()
-    }
-
-    fn recheck_mode(&self) {
-        self.recompute_mode();
     }
 
     fn drive_seen(&self, drive: &str) {
@@ -551,9 +544,11 @@ impl AccountService {
     /// with `config.toml` as it reads it
     /// (`crate::account_folder::folder_lifecycle::mode::decide_account_holds`).
     ///
-    /// Called whenever one of them may have changed, the folder finding that the
-    /// account may not write included ([`FolderAccount::recheck_mode`]). The folder follows
-    /// `Mode` (`crate::account_folder::folder_lifecycle::mode::watch_account`).
+    /// None of it is said in `LastError` while a sign-in of the account waits
+    /// (`AccountSnapshot::waiting_sign_in`).
+    ///
+    /// Called whenever one of them may have changed. The folder follows `Mode`
+    /// (`crate::account_folder::folder_lifecycle::mode::watch_account`).
     fn recompute_mode(&self) {
         self.update_with_mode(|_| {});
     }
@@ -577,7 +572,7 @@ impl AccountService {
             s.mode = if configured == Mode::ReadWrite && refusal.is_none() { Mode::ReadWrite } else { Mode::ReadOnly };
             let signed_in = s.state == SignInState::SignedIn;
             let why = match refusal {
-                _ if !signed_in => None,
+                _ if !signed_in || s.waiting_sign_in.is_some() => None,
                 _ if !s.wider_grant.is_empty() => Some(ModeNote::WiderGrant(s.wider_grant.clone())),
                 // Said only of an account the file said was read-write when it could last be read.
                 Some(WritesRefusal::ConfigUnreadable) if !was_read_write => None,
@@ -599,6 +594,22 @@ impl AccountService {
         // was granted.
         let now = self.state.get();
         self.tokens.set_scope(scopes.for_grant(now.mode == Mode::ReadWrite, now.all_files_consent == all_files_consent::AllFilesConsent::Given));
+    }
+
+    /// The sign-in `generation` (`AccountSnapshot::waiting_sign_in`) has ended, whichever way: the mode's
+    /// note is said again, unless the sign-in left an error, which stands until the mode is next
+    /// worked out. Nothing for one that gave way to a newer sign-in, which waits still.
+    fn end_sign_in_wait(&self, generation: u64) {
+        let mut is_note_due = false;
+        self.state.update(|s| {
+            if s.waiting_sign_in == Some(generation) {
+                s.waiting_sign_in = None;
+                is_note_due = s.trouble.is_none();
+            }
+        });
+        if is_note_due {
+            self.recompute_mode();
+        }
     }
 
     /// A token asked for with `asked` turned out valid for `granted`:

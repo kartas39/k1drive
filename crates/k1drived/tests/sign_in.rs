@@ -696,3 +696,56 @@ async fn a_google_drive_account_is_added_with_its_own_client_and_secret() {
     assert_eq!(secrets(&s), (None, None), "both secrets go with the account");
     s.no_more_finished().await;
 }
+
+/// A Google Drive account that is read-only and holds a token that can write says so in
+/// `LastError`, but never while a sign-in of it waits for the browser, where a client takes
+/// `LastError` for the answer: a refresh meanwhile says nothing, though a newer sign-in took the
+/// place of the first. The note stands again after a cancel; a refusal says its own reason, and
+/// the next refresh the note.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_token_that_can_write_is_not_said_while_a_sign_in_waits() {
+    const NOTE: &str = "Google keeps this account's permission to change files";
+    let mut s = setup(Duration::from_secs(10)).await;
+    mock_google(&s.server, "google-code", GOOGLE_CLIENT_SECRET, "GRT1").await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .and(body_string_contains("grant_type=refresh_token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"token_type": "Bearer", "access_token": "GAT", "expires_in": 3600, "scope": "https://www.googleapis.com/auth/drive"}),
+        ))
+        .mount(&s.server)
+        .await;
+    let (_, url) = s.manager.sign_in_to_service("google-drive", GOOGLE_CLIENT, GOOGLE_CLIENT_SECRET, "read-only").await.unwrap();
+    simulate_browser(&url, "code=google-code").await;
+    let account_path = s.next_finished().await.3;
+    let account = &s.account(&account_path).await;
+    let service = Arc::clone(&s.daemon.manager.accounts()[0].account);
+    let refresh = async || {
+        service.tokens().invalidate().await;
+        service.tokens().access_token().await.unwrap();
+    };
+    let last_error = async || account.last_error().await.unwrap();
+    refresh().await;
+    assert!(last_error().await.starts_with(NOTE), "{}", last_error().await);
+
+    account.set_mode("read-write", false).await.unwrap();
+    refresh().await;
+    assert_eq!(last_error().await, "", "the switch waits for the browser");
+    let url = account.set_app_registration_with_secret(GOOGLE_CLIENT, SECOND_GOOGLE_CLIENT_SECRET).await.unwrap();
+    // The switch that gave way ends meanwhile, and ends no wait but its own.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    refresh().await;
+    assert_eq!(last_error().await, "", "the change of the app registration waits for the browser");
+    simulate_browser(&url, "error=access_denied").await;
+    eventually("the refusal", || async { !last_error().await.is_empty() }).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(last_error().await.ends_with("The app registration was not changed."), "{}", last_error().await);
+    refresh().await;
+    assert!(last_error().await.starts_with(NOTE), "{}", last_error().await);
+
+    account.set_mode("read-write", false).await.unwrap();
+    refresh().await;
+    assert_eq!(last_error().await, "");
+    account.set_mode("read-only", false).await.unwrap();
+    eventually("the note after the cancel", || async { last_error().await.starts_with(NOTE) }).await;
+}

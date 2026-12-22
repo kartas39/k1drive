@@ -132,8 +132,6 @@ impl FolderAccount for Account {
         Quota::new(self.state.clone(), None)
     }
 
-    fn recheck_mode(&self) {}
-
     fn drive_seen(&self, _drive: &str) {}
 
     fn span(&self) -> tracing::Span {
