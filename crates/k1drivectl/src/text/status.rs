@@ -539,7 +539,7 @@ fn files_line(state: &str, service: CloudService) -> Option<String> {
     match state {
         "ready" => Some(format!("a file that is not downloaded is read from {name} when something reads it")),
         "listing" => Some(format!("the folder is being filled with your {name}'s items")),
-        "waiting" => Some("not yet: the folder is being brought up".to_owned()),
+        "waiting" => Some("the folder is being brought up".to_owned()),
         _ => None,
     }
 }

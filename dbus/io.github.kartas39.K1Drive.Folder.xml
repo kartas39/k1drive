@@ -50,7 +50,8 @@
          that does not carry its root id is left alone. Refused NotUp when
          the bring-up fails and for a folder that only waits (State waiting),
          with `why` among its values, and for one whose sync cannot start,
-         the message saying why.
+         the message saying why. While the folder's sync is being started
+         for the first time (State waiting too), it waits for that start.
          While paused, OneDrive is not asked. -->
     <method name="Refresh"/>
     <!-- Everything OneDrive has that the folder cannot hold, as (full path
