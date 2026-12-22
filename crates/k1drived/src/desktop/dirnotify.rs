@@ -7,7 +7,7 @@
 //! "something is new in this directory: list it again"; one that does not show the directory
 //! ignores it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use k1drive_tree::Store;
 
@@ -37,6 +37,13 @@ pub async fn read_again(connection: &zbus::Connection, directories: Vec<PathBuf>
 /// [`read_again`] for the folder at `folder` and every directory `store` names in it: after
 /// its mount came, or the modes its mount shows changed.
 pub(crate) async fn read_folder_again(connection: zbus::Connection, store: Store, folder: PathBuf) {
+    read_again(&connection, list_shown_directories(&store, &folder).await).await;
+}
+
+/// The directories the folder at `folder` shows, itself first, as `store` names them, at most
+/// [`MOST`]: read before the store goes, for a folder that is forgotten. One the cloud alone has
+/// is among them.
+pub(crate) async fn list_shown_directories(store: &Store, folder: &Path) -> Vec<PathBuf> {
     let mut directories = Vec::new();
     let mut after = None;
     while directories.len() < MOST {
@@ -52,5 +59,5 @@ pub(crate) async fn read_folder_again(connection: zbus::Connection, store: Store
         directories.extend(page.into_iter().map(|(_, path)| folder.join(path)));
     }
     directories.truncate(MOST);
-    read_again(&connection, directories).await;
+    directories
 }

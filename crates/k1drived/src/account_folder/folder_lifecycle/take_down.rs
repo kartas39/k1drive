@@ -11,6 +11,7 @@ use super::folder::{Down, Is, Standing, Stopped, Sync, TakeDownTry, Why};
 use super::FolderLifecycle;
 use crate::account_folder::SyncError;
 use crate::status::folder_trouble::FolderTrouble;
+use crate::status::snapshot::{CycleStatus, LocalStatus, PinnedQueue};
 use crate::sync_tasks::stop_order::TakeDownOutcome;
 
 impl FolderLifecycle {
@@ -117,6 +118,11 @@ impl FolderLifecycle {
             }
         }
         self.forgotten(&stopped).await;
+        // What the folder shows, for whoever lists it now: read while the store that names it is there.
+        let shown = match (&self.wiring.desktop_bus, &kept.parts) {
+            (Some(desktop_bus), Some(parts)) => Some((desktop_bus.clone(), crate::desktop::dirnotify::list_shown_directories(&parts.store, &record.root.path).await)),
+            _ => None,
+        };
         let closed = match kept.parts {
             // In a task of its own: a caller that is cut does not leave a mount half stopped.
             Some(parts) => crate::task_start::task(crate::sync_tasks::stop_order::forget_folder(parts)).await.unwrap_or(TakeDownOutcome::StoreStillOpen),
@@ -127,6 +133,10 @@ impl FolderLifecycle {
                 TakeDownOutcome::StoreClosed
             }
         };
+        // The mount is off: the directories are those on disk now, and one the cloud alone had is gone.
+        if let Some((desktop_bus, directories)) = shown {
+            crate::task_start::task(async move { crate::desktop::dirnotify::read_again(&desktop_bus, directories).await });
+        }
         if closed == TakeDownOutcome::StoreStillOpen {
             tracing::warn!("the tree store of {} is still open somewhere; its files are removed all the same", record.root.path.display());
         }
@@ -146,20 +156,11 @@ impl FolderLifecycle {
     async fn forgotten(&self, stopped: &Stopped<'_>) {
         self.wiring.account_section.save_root_or_log(None);
         stopped.publish_with(|s| {
-            s.cycle.listing = false;
-            s.cycle.items_listed = 0;
-            s.cycle.items_placed = 0;
-            s.cycle.skipped_count = 0;
-            s.cycle.sync_trouble = None;
-            s.cycle.last_checked = 0;
-            s.local.local_bytes = 0;
-            s.local.conflict_count = 0;
-        });
-        // The pins and the queue of the pinned files to download went with the folder's store.
-        self.state.update(|s| {
-            s.local.pinned_count = 0;
-            s.local.pinned_bytes = 0;
-            s.transfers.pinned_queue = crate::status::snapshot::PinnedQueue::default();
+            // All of both is the folder's and its sync's, and starts from nothing with the next one.
+            s.cycle = CycleStatus::default();
+            s.local = LocalStatus::default();
+            // The queue of the pinned files to download went with the folder's store.
+            s.transfers.pinned_queue = PinnedQueue::default();
         });
         // A Forget drops the activity with the folder's store, which the change has
         // already let go of.

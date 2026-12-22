@@ -4,8 +4,9 @@ use std::sync::Arc;
 use super::*;
 use crate::mount::TakeDownCause;
 use crate::account_folder::folder_lifecycle::folder::TakeDownTry;
-use crate::account_folder::folder_lifecycle::staged_folder::{make_folder_lifecycle, read_sync, stage_folder, wait_for_folder, START, the_cause as store_failed};
+use crate::account_folder::folder_lifecycle::staged_folder::{make_folder_lifecycle, make_kept_parts, read_sync, stage_folder, wait_for_folder, START, the_cause as store_failed};
 use crate::account_folder::testing::{read_last_error, read_root_state};
+use crate::mount::item_fixture::ItemFixture;
 
 const MINUTE: i64 = 60;
 
@@ -187,6 +188,59 @@ async fn a_forget_of_a_folder_that_is_taken_down_is_made_and_its_timer_tries_not
     timer.await.unwrap();
     assert!(read_sync(&lifecycle.part, |folder| folder.record().is_none()).await);
     assert!(matches!(lifecycle.part.unregister_root().await, Err(SyncError::NoRoot)), "nothing is left to forget");
+}
+
+/// What is published of a folder and of its sync goes with it, whatever wrote it; what is the
+/// account's stays.
+#[tokio::test]
+async fn a_forget_clears_all_that_is_published_of_the_folder_and_keeps_the_accounts() {
+    let lifecycle = make_folder_lifecycle();
+    let folder = tempfile::tempdir().unwrap();
+    stage_folder(&lifecycle.part, folder.path(), Sync::Stopped(Why::CannotStart(store_failed())), None).await;
+    lifecycle.state.update(|s| {
+        s.cycle.items_listed = 7;
+        s.cycle.last_checked = START;
+        s.cycle.shared_folders = vec![k1drive_dbus::rows::SharedFolder { path: "/h/OneDrive/Trips".into(), owner: "Ann".into(), access: "read".into(), state: "unreachable".into() }];
+        s.local.local_bytes = 4096;
+        s.local.pinned_count = 2;
+        s.local.scan.started = START;
+        s.transfers.pinned_queue.count = 3;
+        s.settings.free_space_reserve_gb = 5;
+    });
+
+    lifecycle.part.unregister_root().await.unwrap();
+    let after = lifecycle.state.get();
+    assert_eq!(after.cycle, crate::status::snapshot::CycleStatus::default());
+    assert_eq!(after.local, crate::status::snapshot::LocalStatus::default());
+    assert_eq!(after.transfers.pinned_queue, crate::status::snapshot::PinnedQueue::default());
+    assert_eq!(after.settings.free_space_reserve_gb, 5, "the account's own setting");
+}
+
+/// Whoever shows a directory of a folder that is forgotten is told to read it again: every
+/// directory the folder showed, one the cloud alone has too, by the store that goes with it.
+#[test]
+fn a_forget_tells_the_desktop_to_read_the_folders_directories_again() {
+    use futures_util::StreamExt;
+
+    let bus = k1drive_dbus::testing::TestBus::start();
+    let fixture = ItemFixture::new();
+    fixture.show_cloud_directory("docs");
+    fixture.runtime().block_on(async {
+        let listener = bus.connect().await;
+        let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface("org.kde.KDirNotify").member("FilesAdded").build().unwrap();
+        let mut told = zbus::MessageStream::for_match_rule(rule, &listener, None).await.unwrap();
+
+        let lifecycle = crate::account_folder::testing::FolderFixture::new().with_folder_lifecycle(None, Some(bus.connect().await));
+        stage_folder(&lifecycle.part, &fixture.folder(), Sync::Stopped(Why::NotStarted), Some(make_kept_parts(&fixture))).await;
+        lifecycle.part.unregister_root().await.unwrap();
+
+        for directory in [fixture.folder(), fixture.folder().join("docs")] {
+            // The bound is the test's own guard against a signal that never comes, not a wait.
+            let message = tokio::time::timeout(std::time::Duration::from_secs(30), told.next()).await.expect("the desktop is told").unwrap().unwrap();
+            let (url,): (String,) = message.body().deserialize().unwrap();
+            assert_eq!(url, format!("file://{}", directory.display()));
+        }
+    });
 }
 
 /// `Accounts.Remove`'s first step is a Forget that is not refused either, and retires the
