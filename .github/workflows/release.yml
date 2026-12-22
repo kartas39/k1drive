@@ -62,18 +62,17 @@ jobs:
         with:
           fetch-depth: 0
 
-      # A release is X.Y.Z, the version in Cargo.toml and never X.Y.99 (main
-      # between releases), and the pushed tag must be vX.Y.Z, on a commit of
-      # main (the full clone above has main): if not, the run stops here,
-      # before anything is built. A dry run takes the file's version as it is,
-      # such as 0.3.99. The packages are X.Y.Z-1 for a release, and X.Y.Z-0 for
+      # A release is X.Y.Z, the version in Cargo.toml, and the pushed tag must
+      # be vX.Y.Z, on a commit of main (the full clone above has main): if not,
+      # the run stops here, before anything is built. A dry run takes the
+      # file's version too. The packages are X.Y.Z-1 for a release, and X.Y.Z-0 for
       # a dry run, which the release of that version replaces (docs/releasing.md,
       # "The version").
       - name: Choose the version
         id: version
         run: |
           if [ "$RELEASE" = true ]; then
-            if ! version=$(scripts/version.sh release 2>&1); then
+            if ! version=$(scripts/version.sh build 2>&1); then
               echo "::error::$version"
               exit 1
             fi

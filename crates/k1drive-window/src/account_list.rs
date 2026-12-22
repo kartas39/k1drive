@@ -177,7 +177,7 @@ impl AccountList {
         ListEffects::of(path, effects)
     }
 
-    /// "Version 0.3.99 · commit 5254595": this build's. Two builds of `main` between releases
+    /// "Version 0.6.3 · commit 5254595": this build's. Two builds of `main` between releases
     /// have one version; the commit tells them apart.
     pub fn version_line(&self) -> String {
         format!("Version {} · commit {}", self.version, short(&self.commit))

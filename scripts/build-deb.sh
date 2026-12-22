@@ -5,8 +5,7 @@
 #                                                      # k1drivectl) and k1drive (the window)
 #     scripts/build-deb.sh k1drive-kde               # the Dolphin plugins: k1drive-kde
 #     scripts/build-deb.sh k1drive --version X.Y.Z   # a release (the release workflow): X.Y.Z
-#                                                      # must be the version in Cargo.toml, and
-#                                                      # not X.Y.99
+#                                                      # must be the version in Cargo.toml
 #
 # One build of each serves every Debian and Ubuntu release, and the RPMs too: the programs are built
 # on Debian 12, the oldest glibc of them, and the plugins on Debian 13, the oldest Qt and KDE
@@ -21,7 +20,7 @@
 # is downloaded by the skia-bindings crate); for the plugins cmake, extra-cmake-modules and the
 # headers of Qt 6 and of KIO, KCoreAddons and KI18n.
 #
-# The version: HEAD's Cargo.toml's as it is (scripts/version.sh), such as 0.3.99 between releases,
+# The version: HEAD's Cargo.toml's as it is (scripts/version.sh), such as 0.6.3,
 # with Debian's revision: X.Y.Z-1 for a release (--version), X.Y.Z-0 for any other build, which
 # the release's packages of the same version always replace. Uncommitted changes are not packaged.
 set -eu

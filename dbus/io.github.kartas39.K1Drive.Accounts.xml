@@ -227,8 +227,8 @@
          account in it could not be loaded, or its secret_store is a value
          this version does not know. Empty when there is none. -->
     <property name="LastError" type="s" access="read"/>
-    <!-- The running daemon's build: its version, X.Y.Z (a release's, or
-         X.Y.99 for main between releases), and the full hash of its commit,
+    <!-- The running daemon's build: its version, X.Y.Z (a release's, which
+         the builds of main before it have too), and the full hash of its commit,
          or "unknown" (docs/releasing.md). A client of another version or
          built from another commit shows that the daemon should be restarted.
          Never change while the daemon runs. -->

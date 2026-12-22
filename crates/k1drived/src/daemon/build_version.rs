@@ -1,6 +1,6 @@
 //! A version of K1Drive as its builds and releases name it: `X.Y.Z`, with a `v` before it on a
-//! tag ([`BuildVersion`]). Between releases a build is `X.Y.99`, below the next release
-//! (docs/releasing.md, "The version").
+//! tag ([`BuildVersion`]). Between releases a build has the next release's
+//! version (docs/releasing.md, "The version").
 //!
 //! **Tested without the rest:**
 // test: versions_are_read_and_written_back

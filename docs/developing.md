@@ -111,8 +111,8 @@ sudo dnf install ./target/rpm/RPMS/$(uname -m)/k1drive*.rpm
 ```
 
 The script packages the committed tree; uncommitted changes are left out. `--dev-tools` adds the
-token export. The version is `Cargo.toml`'s as it is, `0.3.99` between releases, and the packages'
-release is `0`, as in `0.3.99-0.fc45`: the release's packages of the same version, `-1`, replace
+token export. The version is `Cargo.toml`'s as it is, such as `0.6.3`, and the packages'
+release is `0`, as in `0.6.3-0.fc45`: the release's packages of the same version, `-1`, replace
 them ([releasing.md](releasing.md#the-version)). Two builds of `main` have the same version, and
 `dnf install` leaves the first in place. Put the second over it with:
 
@@ -144,10 +144,10 @@ To build as the release does, run these in podman containers of `debian:12` and 
 `scripts/build-rpm.sh --prebuilt target/deb/prebuilt` in one of `fedora:44`.
 `scripts/build-package-repository.sh SITE VERSION NEW [EARLIER...]`, in a container of `debian:13`
 with a GnuPG keyring of one secret key, makes the package repository of the packages in `NEW`, of
-the version `VERSION` such as `0.3.99`, and of the earlier releases' in `EARLIER`, for the address
+the version `VERSION` such as `0.6.3`, and of the earlier releases' in `EARLIER`, for the address
 in `packaging/repository/address`. As root in a
 clean container of a release, `scripts/check-packages.sh SITE VERSION` installs the packages of
-`VERSION`, their version and release such as `0.3.99-0`, from it and checks that they start
+`VERSION`, their version and release such as `0.6.3-0`, from it and checks that they start
 (`--no-kde` on Debian 12). `--upgrade` upgrades to them from the release before, the newest other
 version in `SITE`, while a user's daemon runs, in a container whose first process is systemd: start
 it with `podman run -d --systemd=always … scripts/check-packages.sh --boot`, then run the check with

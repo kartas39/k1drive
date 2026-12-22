@@ -57,7 +57,6 @@ fn every_build_carries_the_files_version_as_it_is() {
     let repo = repository("0.4.2", 3);
     let dir = repo.path();
     assert_eq!(ok(dir, "sh", &["scripts/version.sh", "build"]), "0.4.2");
-    assert_eq!(ok(dir, "sh", &["scripts/version.sh", "release"]), "0.4.2");
     assert_eq!(ok(dir, "sh", &["scripts/version.sh", "commit"]), ok(dir, "git", &["rev-parse", "HEAD"]));
 
     // Neither commits nor tags play a part in the version; tags only in the release notes'
@@ -66,7 +65,6 @@ fn every_build_carries_the_files_version_as_it_is() {
     ok(dir, "git", &["tag", "v0.4.1", "HEAD~2"]);
     ok(dir, "git", &["tag", "v0.3.9", "HEAD~3"]);
     assert_eq!(ok(dir, "sh", &["scripts/version.sh", "build"]), "0.4.2");
-    assert_eq!(ok(dir, "sh", &["scripts/version.sh", "release"]), "0.4.2");
     assert_eq!(ok(dir, "sh", &["scripts/version.sh", "previous", "0.4.2"]), "v0.4.1");
 }
 
@@ -74,25 +72,24 @@ fn every_build_carries_the_files_version_as_it_is() {
 /// is not built with it.
 #[test]
 fn an_uncommitted_version_is_not_taken() {
-    let repo = repository("0.3.99", 1);
+    let repo = repository("0.4.0", 1);
     let dir = repo.path();
-    std::fs::write(dir.join("Cargo.toml"), cargo_toml("0.4.0")).unwrap();
-    assert_eq!(ok(dir, "sh", &["scripts/version.sh", "build"]), "0.3.99");
-    assert!(!run(dir, "sh", &["scripts/version.sh", "release"]).status.success());
-    assert!(!check_release(dir, "0.4.0").status.success());
+    std::fs::write(dir.join("Cargo.toml"), cargo_toml("0.4.1")).unwrap();
+    assert_eq!(ok(dir, "sh", &["scripts/version.sh", "build"]), "0.4.0");
+    assert!(!check_release(dir, "0.4.1").status.success());
 
-    ok(dir, "git", &["commit", "-q", "-am", "the release"]);
-    assert_eq!(ok(dir, "sh", &["scripts/version.sh", "release"]), "0.4.0");
-    assert!(check_release(dir, "0.4.0").status.success());
+    ok(dir, "git", &["commit", "-q", "-am", "the next version"]);
+    assert_eq!(ok(dir, "sh", &["scripts/version.sh", "build"]), "0.4.1");
+    assert!(check_release(dir, "0.4.1").status.success());
 }
 
 #[test]
 fn a_file_without_x_y_z_is_refused() {
     let repo = repository("0.4", 1);
-    let out = run(repo.path(), "sh", &["scripts/version.sh", "release"]);
+    let out = run(repo.path(), "sh", &["scripts/version.sh", "build"]);
     assert!(!out.status.success(), "{out:?}");
     assert!(String::from_utf8_lossy(&out.stderr).contains("no X.Y.Z version"), "{out:?}");
-    assert!(!run(repo.path(), "sh", &["scripts/version.sh", "build"]).status.success());
+    assert!(!check_release(repo.path(), "0.4").status.success());
 }
 
 /// `--version` of build-rpm.sh and build-deb.sh: `version` checked against the repository's.
@@ -117,36 +114,12 @@ fn a_release_carries_only_the_files_version() {
     }
 }
 
-/// `main` between releases is X.Y.99: it builds, and is never released, whatever the tag or
-/// `--version` says.
-#[test]
-fn a_development_version_is_never_released() {
-    let repo = repository("0.3.99", 1);
-    let dir = repo.path();
-    assert_eq!(ok(dir, "sh", &["scripts/version.sh", "build"]), "0.3.99");
-
-    let out = run(dir, "sh", &["scripts/version.sh", "release"]);
-    assert!(!out.status.success(), "{out:?}");
-    assert!(out.stdout.is_empty(), "{out:?}");
-    let why = String::from_utf8_lossy(&out.stderr);
-    assert!(why.contains("0.3.99, a development version (X.Y.99): it is never released"), "{why}");
-
-    let refused = check_release(dir, "0.3.99");
-    assert!(!refused.status.success(), "{refused:?}");
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("a development version"), "{refused:?}");
-
-    // Only a patch of 99 is one.
-    for version in ["0.3.9", "0.3.199", "0.99.0"] {
-        let repo = repository(version, 1);
-        assert_eq!(ok(repo.path(), "sh", &["scripts/version.sh", "release"]), version);
-    }
-}
-
 /// A release's packages are X.Y.Z-1, any other build's X.Y.Z-0 (a local RPM with Fedora's dist tag):
-/// main between its releases, and a build of a release's commit below that release.
+/// a build of main has the next release's version, and sorts after the release it follows and before
+/// the next.
 #[test]
 fn rpm_orders_main_between_its_releases() {
-    let order = ["0.3.1-1", "0.3.99-0.fc45", "0.4.0-0", "0.4.0-0.fc45", "0.4.0-1", "0.4.99-0.fc45", "0.10.0-1"];
+    let order = ["0.6.2-1", "0.6.3-0", "0.6.3-0.fc45", "0.6.3-1", "0.6.4-0.fc45", "0.7.0-1", "0.10.0-1"];
     let pairs: Vec<String> = order.windows(2).map(|w| format!("rpm.vercmp(\"{}\", \"{}\")", w[0], w[1])).collect();
     let lua = format!("%{{lua: print({})}}", pairs.join(" .. \" \" .. "));
     let Ok(out) = Command::new("rpm").args(["--eval", &lua]).output() else {

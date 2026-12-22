@@ -12,13 +12,11 @@ the scripts it names; the package repository: `scripts/build-package-repository.
 
 ## Checklist
 
-1. **The release's commit is on `main`.** It moves `version` in the root `Cargo.toml` from
-   `main`'s `X.Y.99` to the release's, the next minor (`0.3.99` to `0.4.0`), and updates
-   `Cargo.lock` and `tests/fuse-probe/Cargo.lock` with it (`cargo update -w`, in both places).
-   It is pushed straight to `main`, with no pull request: a version tests nothing, and no workflow
-   runs on a push to `main`. Its message carries no `[skip ci]`: GitHub skips a push's
-   workflows by it, and the tag's push is a push of this commit. The notes are on `main`
-   already, under the release's name ([below](#writing-release-notes)).
+1. **`main` is ready.** There is no commit for the release: `version` in the root `Cargo.toml` is
+   the release's already, and `docs/release-notes/X.Y.Z.md` has a line for each change
+   ([The version](#the-version), [Writing release notes](#writing-release-notes)). The message of
+   the commit to tag carries no `[skip ci]`: GitHub skips a push's workflows by it, and the tag's
+   push is a push of that commit.
 2. **A dry run, if you want one.** Nothing requires it: the tagged run makes the same builds and
    checks, and publishes nothing when one fails. A dry run finds a failure before there is a tag
    to delete. Start it with `gh workflow run release.yml --ref main`, or on GitHub under
@@ -48,10 +46,8 @@ the scripts it names; the package repository: `scripts/build-package-repository.
    curl -s https://packages.k1drive.app/deb/dists/stable/main/binary-amd64/Packages | grep '^Version'
    ```
 
-6. **Move `main` to `X.Y.99`** right after the release: `version` in the root `Cargo.toml` from
-   the release's `X.Y.Z` to `X.Y.99` (`0.4.0` to `0.4.99`), with both lock files, pushed straight
-   to `main` as in step 1. Merge nothing into `main` before it: a build of it in between would
-   show the release's version.
+There is no commit after the release either: `main` stays at `X.Y.Z` until the first pull request
+merged after it.
 
 Runs go one at a time, and a running release is never cancelled. GitHub keeps only one run
 waiting: a tag pushed while another run waits replaces that run, and the replaced tag gets no
@@ -78,18 +74,16 @@ git tag -d vX.Y.Z
   address, delete the tag, change the address by a pull request, and tag again. When GitHub gave
   no answer, the step's log has gh's error: rerun the failed jobs. A dry run says either as a
   warning and goes on.
-- **The tag is not `v` and the version in `Cargo.toml`, the version is `X.Y.99`, or the tag's
-  commit is not on `main`.** Nothing was built. Delete the tag, then tag the right commit and push
-  it. `X.Y.99` is `main` between releases: the release's commit (step 1) is not on `main`, or
-  the tag is on a commit before it. If the version in `Cargo.toml` is wrong, fix it by a commit
-  as in step 1 first.
+- **The tag is not `v` and the version in `Cargo.toml`, or the tag's commit is not on `main`.**
+  Nothing was built. Delete the tag, then tag the right commit and push it. If the version in
+  `Cargo.toml` is wrong, fix it by a pull request first.
 - **A build or an install check failed outside the code** (a mirror, the network). Rerun the
   failed jobs: `gh run rerun <run id> --failed`, or **Re-run failed jobs** on the run's page.
 - **The code must change.** Delete the tag, merge the fix into `main` by a pull request, and tag
   the new commit with the same version.
-- **`main` was moved to `X.Y.99` before the release was published.** A fix on `main` cannot be
-  tagged `vX.Y.Z` now, and builds of `X.Y.99` are above it. Delete the tag, and release the fix as
-  the next release, by its own commit (step 1), which renames the notes to its version.
+- **A pull request set the next version before the release was published.** A fix on `main` cannot
+  be tagged `vX.Y.Z` now. Delete the tag, and release the fix as the next version, whose notes take
+  in the lines of the version that was not released.
 - **The `repository` job found no signing key**, or one that is not the key the packages bring.
   The `package-signing` environment has no `PACKAGE_SIGNING_KEY`, or its key's fingerprint is not
   that of `packaging/repository/k1drive.asc` ([below](#the-signing-key)). Set the secret, then
@@ -152,9 +146,8 @@ by itself; a key that leaks is revoked instead.
 ## Writing release notes
 
 The notes are `docs/release-notes/X.Y.Z.md` of the tagged commit; without that file, GitHub lists
-the pull requests merged since the previous tag. Between releases the file is named by the next
-release, the next minor: `docs/release-notes/0.4.0.md` while `main` is `0.3.99`. The first pull
-request with a line for it makes the file; none is made empty ahead. Write them for users, in this
+the pull requests merged since the previous tag. The first pull request merged after a release
+makes the file of the version it sets, whole; each later one adds its line. Write them for users, in this
 order. [0.3.0](release-notes/0.3.0.md) is the example.
 
 1. One line: what the release brings.
@@ -170,36 +163,36 @@ order. [0.3.0](release-notes/0.3.0.md) is the example.
 **One place holds it:** `version` in `[workspace.package]` of the root `Cargo.toml`, `X.Y.Z`.
 Every build carries it as it is, with no suffix: in the packages, in Cargo and on screen. A
 package build takes it from `HEAD`, which is what it packages. The spec's `Version:` is a
-placeholder that `scripts/build-rpm.sh` fills in. Only the release's commit and the move to
-`X.Y.99` after the release change it, so feature pull requests never touch it and can merge in any
-order.
+placeholder that `scripts/build-rpm.sh` fills in.
+
+**Who changes it.** After the release of `X.Y.Z`, `main` stays at `X.Y.Z`. The first pull request
+merged after it sets the next patch version, `X.Y.(Z+1)`, in the root `Cargo.toml`, with
+`Cargo.lock` and `tests/fuse-probe/Cargo.lock` (`cargo update -w`, in both places), and writes that
+version's notes. Later pull requests leave the version alone, so they can merge in any order. A
+release is a tag on `main`, with no commit for it.
 
 **The packages' release** tells a release from any other build of its version: `X.Y.Z-1` for a
 release, `X.Y.Z-0` for any other build, a local package or a dry run (`X.Y.Z-0.fc45` for a local
 RPM on Fedora 45). The release's packages so always replace a build of their version: a local
 package of the release's commit, `--dev-tools` included, never stays installed in their place.
 
-**Between releases** `main` is `X.Y.99`, the development version: after `0.3.1` it is `0.3.99`.
-**A release** is the next minor, `X.(Y+1).0`, set by its commit (checklist step 1) and
-tagged `vX.(Y+1).0`; after it `main` goes to `X.(Y+1).99` (step 6). The package managers order
-them as they were made: `0.3.1 < 0.3.99 < 0.4.0 < 0.4.99`. Two builds of `main` between releases
+**Between releases** a build of `main` so sorts after the release it follows and before the next
+one: `0.6.2-1 < 0.6.3-0 < 0.6.3-1`. Two builds of `main` between releases
 have the same version and are told apart by their commit; the second is put over the first with
 `dnf reinstall` ([developing.md](developing.md#building-the-rpm-packages)).
 
 **The release check.** The tag does not choose the version: it must be `v` and the file's
-version. `X.Y.99` is never released, so a tag on `main` between releases fails before anything is
-built. `--version X.Y.Z` of `scripts/build-rpm.sh` and `scripts/build-deb.sh` refuses the same.
+version, else the run fails before anything is built. `--version X.Y.Z` of `scripts/build-rpm.sh` and `scripts/build-deb.sh` refuses the same.
 
 ```
 scripts/version.sh build            # X.Y.Z: the file's version, any build's
-scripts/version.sh release          # the same, refused when it is X.Y.99
 scripts/version.sh commit           # HEAD's full hash
 scripts/version.sh previous 0.4.0   # the tag before v0.4.0, for the release notes
 ```
 
 **What is shown:** `k1drived --version`, `k1drivectl --version` and `k1drive --version`
-print the program, the version and the commit, `k1drived 0.3.99 (commit 5254595)`; the
-window's sidebar shows `Version 0.3.99 · commit 5254595`; the daemon's `Version` and `Commit`
+print the program, the version and the commit, `k1drived 0.6.3 (commit 5254595)`; the
+window's sidebar shows `Version 0.6.3 · commit 5254595`; the daemon's `Version` and `Commit`
 properties hold the version and the full hash. The version is `Cargo.toml`'s
 (`k1drive_dbus::version`). The commit is `K1DRIVE_COMMIT` when a package build sets it, as its
 tree has no `.git`, else `git rev-parse HEAD`, else `unknown` (`crates/k1drive-dbus/build.rs`).

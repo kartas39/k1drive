@@ -4,7 +4,7 @@
 #     scripts/build-rpm.sh                   # the three binary packages and the source RPM
 #     scripts/build-rpm.sh --sources-only    # only the source tarballs
 #     scripts/build-rpm.sh --version X.Y.Z   # a release (the release workflow): X.Y.Z must be
-#                                            # the version in Cargo.toml, and not X.Y.99
+#                                            # the version in Cargo.toml
 #     scripts/build-rpm.sh --dev-tools       # a local development package: its daemon
 #                                            # serves the token export
 #     scripts/build-rpm.sh --prebuilt DIR    # the binary packages from the programs and
@@ -17,9 +17,9 @@
 # and the spec's build dependencies (`sudo dnf builddep packaging/rpm/k1drive.spec`).
 # Uncommitted changes are not packaged.
 #
-# The version: HEAD's Cargo.toml's as it is (scripts/version.sh), such as 0.3.99
-# between releases. The package's Release: is 1 for a release (--version) and
-# 0 for any other build, such as 0.3.99-0.fc45, which the release's packages of
+# The version: HEAD's Cargo.toml's as it is (scripts/version.sh), such as 0.6.3.
+# The package's Release: is 1 for a release (--version) and
+# 0 for any other build, such as 0.6.3-0.fc45, which the release's packages of
 # the same version always replace. Both are written into the build's copy of
 # the spec, with HEAD's hash; the spec in git holds placeholders
 # (docs/releasing.md).

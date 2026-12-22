@@ -2,8 +2,8 @@
 //! `Version` and `Commit` properties of `io.github.kartas39.K1Drive.Accounts`) and in `k1drivectl --version`.
 //! The commit is worked out at build time by `build.rs`: see there, and docs/releasing.md.
 
-/// `X.Y.Z`, Cargo.toml's as it is, which every crate of the workspace takes: a release's, or
-/// `X.Y.99`, `main` between releases.
+/// `X.Y.Z`, Cargo.toml's as it is, which every crate of the workspace takes: a release's, and of
+/// the builds of `main` before it.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The full hash of the commit built, or `unknown`.
