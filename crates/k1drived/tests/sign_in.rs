@@ -746,6 +746,6 @@ async fn a_token_that_can_write_is_not_said_while_a_sign_in_waits() {
     account.set_mode("read-write", false).await.unwrap();
     refresh().await;
     assert_eq!(last_error().await, "");
-    account.set_mode("read-only", false).await.unwrap();
+    account.cancel_sign_in().await.unwrap();
     eventually("the note after the cancel", || async { last_error().await.starts_with(NOTE) }).await;
 }

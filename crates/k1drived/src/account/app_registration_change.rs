@@ -234,6 +234,9 @@ impl AccountService {
             s.registration_changes += 1;
             s.state = SignInState::SignedIn;
             s.clear_error();
+            // Nothing waits for this sign-in any more: the mode's note is said with the change,
+            // not after the account's info is read.
+            s.waiting_sign_in = None;
         });
         drop(session);
         if let Some(browser) = browser {

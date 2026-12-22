@@ -48,7 +48,8 @@ pub struct AccountSnapshot {
     /// the request of a wider grant or the change of the app registration begun last. A client
     /// that waits for one takes any `LastError` for its refusal, so the mode's note is not said
     /// meanwhile (`AccountService::update_with_mode`). Set as such a sign-in begins, and taken
-    /// back by its own end alone (`AccountService::end_sign_in_wait`).
+    /// back by that sign-in alone: as its change is made, or at its end
+    /// (`AccountService::end_sign_in_wait`).
     pub waiting_sign_in: Option<u64>,
     /// The user asked for read-only while changes were unsent: the account is still
     /// read-write and sends them, and switches by itself when none is left
