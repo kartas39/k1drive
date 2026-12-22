@@ -1,0 +1,28 @@
+# Pull requests that update what K1Drive is built with: once a month, one for all the crates and one
+# for the GitHub Actions. The groups are of these monthly updates alone: a security update, which
+# the repository's settings turn on, is a pull request of its own and comes when its fix does.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    # The workspace, and the VM suite's own one, which has a lock file of its own.
+    directories:
+      - /
+      - /tests/fuse-probe
+    schedule:
+      interval: monthly
+    groups:
+      crates:
+        applies-to: version-updates
+        patterns: ["*"]
+    ignore:
+      # A fork at a pinned commit ([patch.crates-io] in Cargo.toml).
+      - dependency-name: winit
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        applies-to: version-updates
+        patterns: ["*"]
