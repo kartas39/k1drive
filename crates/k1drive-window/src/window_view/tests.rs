@@ -47,27 +47,27 @@ fn a_question_that_leaves_the_folder_says_first_what_waits_to_be_sent() {
     let record = list.record_mut(FIRST).unwrap();
     record.folder.path = "/home/u/OneDrive".into();
     record.unsent.insert(UnsentPurpose::Prompt, 1);
-    let text = dialog_text("disconnect", list.record(FIRST), "");
+    let text = dialog_text("disconnect", list.record(FIRST), &[], "");
     let first = "1 item is waiting to be sent to OneDrive: new or changed files and folders, renames, deletions. If you go on, it is not sent.";
     assert!(text.starts_with(&format!("{first}\n\nK1Drive stops syncing /home/u/OneDrive and signs out")), "{text}");
     assert!(text.contains("stay there as local files"), "{text}");
     list.record_mut(FIRST).unwrap().unsent.insert(UnsentPurpose::Prompt, 3);
-    let text = dialog_text("anotherFolder", list.record(FIRST), "");
+    let text = dialog_text("anotherFolder", list.record(FIRST), &[], "");
     let first = "3 items are waiting to be sent to OneDrive: new or changed files and folders, renames, deletions. If you go on, they are not sent.";
     assert!(text.starts_with(&format!("{first}\n\nYou choose an empty folder")), "{text}");
     let record = list.record_mut(FIRST).unwrap();
     record.unsent.insert(UnsentPurpose::Prompt, 0);
     record.account.service = CloudService::GoogleDrive;
-    let text = dialog_text("anotherFolder", list.record(FIRST), "");
+    let text = dialog_text("anotherFolder", list.record(FIRST), &[], "");
     assert!(text.starts_with("You choose an empty folder, and your Google Drive moves there"), "{text}");
     list.record_mut(FIRST).unwrap().account.service = CloudService::OneDrive;
     let record = list.record_mut(FIRST).unwrap();
     record.folder.path.clear();
     record.unsent.clear();
-    let text = dialog_text("disconnect", list.record(FIRST), "");
+    let text = dialog_text("disconnect", list.record(FIRST), &[], "");
     assert_eq!(text, "K1Drive signs out of this account and forgets it on this device. Nothing in OneDrive is deleted.");
-    assert_eq!(dialog_text("serviceLog", None, "the log"), "the log");
-    assert_eq!(dialog_text("freeUp", list.record(FIRST), ""), "", "a dialog whose words are all its own");
+    assert_eq!(dialog_text("serviceLog", None, &[], "the log"), "the log");
+    assert_eq!(dialog_text("freeUp", list.record(FIRST), &[], ""), "", "a dialog whose words are all its own");
 }
 
 #[test]
@@ -114,4 +114,23 @@ fn the_card_of_a_sign_in_says_what_it_waits_for_and_what_cancel_leaves() {
         "K1Drive waits until you allow it, in your browser, to reach the files shared with you and your organization's libraries. \
          Cancel keeps this account to its own files."
     );
+}
+
+#[test]
+fn disconnect_counts_what_its_libraries_leave_unsent_and_says_they_go_too() {
+    let mut list = list(&[FIRST]);
+    let account = list.record_mut(FIRST).unwrap();
+    account.folder.path = "/home/u/OneDrive".into();
+    account.unsent.insert(UnsentPurpose::Prompt, 1);
+    let library_path = OwnedObjectPath::try_from(format!("{FIRST}/Libraries/cccccccccccc")).unwrap();
+    let mut library = AccountRecord::new(library_path.clone());
+    library.unsent.insert(UnsentPurpose::Prompt, 2);
+    library.library = Some(crate::account_record::LibraryProperties { name: "Documents".into(), ..Default::default() });
+    let text = dialog_text("disconnect", list.record(FIRST), &[&library], "");
+    assert!(text.starts_with("3 items are waiting to be sent to OneDrive and SharePoint"), "{text}");
+    assert!(text.ends_with("Its SharePoint library Documents is removed too, its files kept as local files."), "{text}");
+    library.folder.path = "/home/u/Documents".into();
+    let text = dialog_text(REMOVE_LIBRARY, Some(&library), &[], "");
+    assert!(text.starts_with("2 items are waiting to be sent to SharePoint"), "{text}");
+    assert!(text.contains("K1Drive stops syncing /home/u/Documents and forgets the library Documents"), "{text}");
 }

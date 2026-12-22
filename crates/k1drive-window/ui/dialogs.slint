@@ -3,7 +3,7 @@
 
 import { Button, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
 import { K, Icons } from "theme.slint";
-import { Store, RegistrationCheck } from "store.slint";
+import { Store, RegistrationCheck, LibraryChoiceRow } from "store.slint";
 import { KIcon, Label, DimLabel, SmallLabel, RadioRow, LinkLabel } from "controls.slint";
 
 // A content dialog: its title, what it asks, what else it holds (its children), and the
@@ -552,5 +552,192 @@ export component SignInWaitDialog inherits PromptDialog {
                 Store.copy-sign-in-link();
             }
         }
+    }
+}
+
+// One row of Add Library's list: a site, which a click opens to its libraries or closes; a
+// library under it, which a click chooses; or a line that says its libraries are being read, or
+// could not be.
+component LibraryChoice inherits Rectangle {
+    in property <LibraryChoiceRow> choice;
+    callback toggled();
+    callback chosen();
+    property <bool> pressable: root.choice.kind == "site" || root.choice.kind == "library";
+    border-radius: 4px;
+    background: root.choice.chosen ? K.selected : area.has-hover && root.pressable ? K.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.choice.name;
+    accessible-checkable: root.choice.kind == "library";
+    accessible-checked: root.choice.chosen;
+    accessible-action-default => {
+        area.clicked();
+    }
+    HorizontalLayout {
+        padding: 6px;
+        padding-left: root.choice.kind == "site" ? 6px : 32px;
+        spacing: K.small;
+        if root.choice.kind == "site": VerticalLayout {
+            alignment: center;
+            KIcon {
+                name: root.choice.open ? "chevron_down" : "chevron_right";
+                size: 16px;
+            }
+        }
+        if root.choice.kind == "library": VerticalLayout {
+            alignment: center;
+            KIcon {
+                name: "folder";
+                size: 16px;
+            }
+        }
+        if root.choice.kind == "site" || root.choice.kind == "library": Label {
+            horizontal-stretch: 1;
+            text: root.choice.name;
+            font-weight: root.choice.kind == "site" ? 600 : 400;
+            overflow: elide;
+        }
+        if root.choice.kind == "loading" || root.choice.kind == "error": SmallLabel {
+            horizontal-stretch: 1;
+            text: root.choice.name;
+            wrap: word-wrap;
+        }
+    }
+    area := TouchArea {
+        enabled: root.pressable;
+        clicked => {
+            if root.choice.kind == "site" {
+                root.toggled();
+            } else if root.choice.kind == "library" {
+                root.chosen();
+            }
+        }
+    }
+}
+
+// Add Library, once the consent is given: the sites the person follows, or those a search
+// finds, each opening to its document libraries; or the library's address pasted from the
+// browser. Then an empty folder for it, typed or chosen, and Add. A library chosen fills the
+// address, and a folder chosen fills its field.
+export component AddLibraryDialog inherits PromptDialog {
+    property <string> chosen: Store.add-library.chosen;
+    property <string> folder: Store.add-library.folder;
+    changed chosen => {
+        address.text = root.chosen;
+    }
+    changed folder => {
+        folder-field.text = root.folder;
+    }
+    title: "Add a SharePoint Library";
+    text: "Choose a document library of a site, or paste its address. It syncs to an empty folder of its own, as the account does.";
+    accept-text: Store.add-library.adding ? "Adding…" : "Add";
+    accept-enabled: Store.add-library.can-add;
+    reject-enabled: !Store.add-library.adding;
+    box-width: 36 * K.grid;
+    child-first: true;
+    focus-child => {
+        search.focus();
+    }
+    accepted => {
+        Store.add-chosen-library();
+    }
+    HorizontalLayout {
+        spacing: K.small;
+        search := LineEdit {
+            horizontal-stretch: 1;
+            accessible-label: "Search for a site";
+            placeholder-text: "Search for a site";
+            init => {
+                self.focus();
+            }
+            accepted(text) => {
+                Store.library-search(text);
+            }
+        }
+        Button {
+            text: "Search";
+            icon: Icons.get("search", 16, K.dark);
+            colorize-icon: true;
+            clicked => {
+                Store.library-search(search.text);
+            }
+        }
+    }
+    DimLabel {
+        text: Store.add-library.searched == "" ? "Sites you follow" : "Sites found for “" + Store.add-library.searched + "”";
+    }
+    if Store.add-library.finding: SmallLabel {
+        text: "Looking for sites…";
+    }
+    if !Store.add-library.finding && Store.add-library.find-error != "": SmallLabel {
+        text: "The sites could not be read: " + Store.add-library.find-error;
+        color: K.negative;
+        wrap: word-wrap;
+    }
+    if !Store.add-library.finding && Store.add-library.find-error == "" && Store.library-choices.length == 0: SmallLabel {
+        text: Store.add-library.searched == "" ? "You follow no site. Search for one, or paste the library's address below." : "No site was found. Try other words, or paste the library's address below.";
+        wrap: word-wrap;
+    }
+    VerticalLayout {
+        for row in Store.library-choices: LibraryChoice {
+            choice: row;
+            toggled => {
+                Store.library-toggle-site(row.site-id);
+            }
+            chosen => {
+                Store.library-choose(row.address);
+            }
+        }
+    }
+    if Store.add-library.more: SmallLabel {
+        text: "There are more sites: search to find the one you want.";
+        wrap: word-wrap;
+    }
+    DimLabel {
+        text: "Library address";
+    }
+    address := LineEdit {
+        accessible-label: "Library address";
+        placeholder-text: "https://contoso.sharepoint.com/sites/team/Shared Documents";
+        enabled: !Store.add-library.adding;
+        edited(text) => {
+            Store.library-choose(text);
+        }
+    }
+    DimLabel {
+        text: "Folder";
+    }
+    HorizontalLayout {
+        spacing: K.small;
+        folder-field := LineEdit {
+            horizontal-stretch: 1;
+            accessible-label: "Folder";
+            placeholder-text: "An empty folder, such as ~/SharePoint/Documents";
+            enabled: !Store.add-library.adding;
+            edited(text) => {
+                Store.library-folder-typed(text);
+            }
+            accepted(text) => {
+                if Store.add-library.can-add {
+                    Store.add-chosen-library();
+                }
+            }
+        }
+        Button {
+            text: "Choose…";
+            icon: Icons.get("folder_open", 16, K.dark);
+            colorize-icon: true;
+            enabled: !Store.add-library.adding;
+            clicked => {
+                Store.library-choose-folder();
+            }
+        }
+    }
+    if Store.add-library.adding: SmallLabel {
+        text: "Adding the library…";
+    }
+    if !Store.add-library.adding && Store.add-library.add-error != "": SmallLabel {
+        text: Store.add-library.add-error;
+        color: K.negative;
+        wrap: word-wrap;
     }
 }

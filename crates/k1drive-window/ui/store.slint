@@ -36,6 +36,9 @@ export struct AccountSummary {
     quota-part: float,
     quota-used: string,
     quota-left: string,
+    // A SharePoint library of the account listed above it: a smaller row, its name for its
+    // label, with no avatar and no space.
+    library: bool,
 }
 
 // The window as a whole: the page shown, the account shown, the app's version, the dialog open
@@ -55,6 +58,8 @@ export struct WindowData {
     current: int,
     // The id of the account shown: what was typed for one is not another's.
     current-id: string,
+    // What is shown is a SharePoint library of an account: its settings are Library Settings.
+    current-library: bool,
     // This build's version; a newer release, or empty; where the releases are; a service that
     // runs another build.
     version-line: string,
@@ -69,6 +74,7 @@ export struct WindowData {
     // The page that says how to make the app registration a Google Drive signs in with.
     google-app-page: string,
     // The dialog open: freeUp, unpinAll, rename, anotherFolder, disconnect, serviceLog,
+    // addLibrary, removeLibrary,
     // modeChoice (how an account being added syncs), ownApplication (adding a OneDrive with the
     // user's own app registration), appRegistration (changing it), googleDrive (adding a Google
     // Drive, with the app registration it signs in with), googleRegistration (changing that
@@ -293,6 +299,58 @@ export struct AccountSettingsData {
 
     remove-enabled: bool,
     removing: bool,
+
+    // A library's settings: the library, its site and its address, and the account it is of.
+    library: bool,
+    library-name: string,
+    library-site: string,
+    library-address: string,
+    library-account: string,
+    // An account's SharePoint Libraries: shown for an organization's account alone; Add
+    // Library… and what is said under it; why the last call to the libraries failed.
+    libraries-shown: bool,
+    add-library-enabled: bool,
+    add-library-note: string,
+    library-error: string,
+}
+
+// One library of the account shown, in its Account Settings: the place of its row in the
+// accounts, to show it.
+export struct AccountLibraryRow {
+    name: string,
+    site: string,
+    folder: string,
+    index: int,
+}
+
+// Add Library, for the account shown.
+export struct AddLibraryData {
+    // The consent to reach files shared with the person is not given yet: it is asked first.
+    consent-needed: bool,
+    allow-enabled: bool,
+    // The sites are asked for; the text of the last search; why they could not be read; more
+    // sites than listed.
+    finding: bool,
+    searched: string,
+    find-error: string,
+    more: bool,
+    // The address of the library chosen or pasted, and the folder typed or picked.
+    chosen: string,
+    folder: string,
+    adding: bool,
+    add-error: string,
+    can-add: bool,
+}
+
+// One row of Add Library's list: a site, which opens to its libraries, or a library of the
+// site above it; `loading` and `error` while its libraries are read, or could not be.
+export struct LibraryChoiceRow {
+    kind: string,
+    site-id: string,
+    name: string,
+    address: string,
+    open: bool,
+    chosen: bool,
 }
 
 // Settings: the whole app's.
@@ -470,6 +528,9 @@ export global Store {
     in property <[FileRow]> unreadable-shared-folders;
 
     in property <AccountSettingsData> account-settings;
+    in property <[AccountLibraryRow]> account-libraries;
+    in property <AddLibraryData> add-library;
+    in property <[LibraryChoiceRow]> library-choices;
     in property <[string]> patterns;
     in property <AppSettingsData> app-settings;
     in property <SignInData> sign-in;
@@ -583,6 +644,14 @@ export global Store {
     callback add-ignore-pattern(string);
     callback remove-ignore-pattern(string);
     callback sign-out();
+    // Add Library: a search, a site opened or closed, a library chosen or an address pasted, the
+    // folder typed, Choose… beside it, and Add.
+    callback library-search(string);
+    callback library-toggle-site(string);
+    callback library-choose(string);
+    callback library-folder-typed(string);
+    callback library-choose-folder();
+    callback add-chosen-library();
 
     // Settings.
     callback set-start-at-login(bool);

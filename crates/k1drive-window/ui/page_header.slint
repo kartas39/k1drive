@@ -98,7 +98,7 @@ component PageTabs inherits Rectangle {
             }
         }
         if Store.window.show-account-settings: PageTab {
-            text: "Account Settings";
+            text: Store.window.current-library ? "Library Settings" : "Account Settings";
             selected: root.page == "accountSettings";
             clicked => {
                 root.show-page("accountSettings");

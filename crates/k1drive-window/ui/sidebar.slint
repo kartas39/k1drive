@@ -1,5 +1,5 @@
 // The sidebar: every account, named with its service, with the state of its sync, what needs the
-// user and the space of its drive, the one shown marked; Add Account under them; at its foot
+// user and the space of its drive, each followed by its SharePoint libraries, the one shown marked; Add Account under them; at its foot
 // Settings, the whole app's, and the version.
 
 import { ScrollView } from "std-widgets.slint";
@@ -167,6 +167,75 @@ component AccountRow inherits Rectangle {
                     color: root.account.quota-level == QuotaLevel.normal ? K.dim-text : root.level-color;
                     horizontal-alignment: right;
                 }
+            }
+        }
+    }
+    KeyActivation {
+        activated => {
+            root.clicked();
+        }
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A SharePoint library of the account above it: a smaller row, set in under the account, with
+// the state of its sync and what needs the user; no avatar and no space.
+component LibraryRow inherits Rectangle {
+    in property <AccountSummary> library;
+    in property <bool> selected;
+    callback clicked();
+    border-radius: 4px;
+    background: root.selected ? K.selected : area.has-hover ? K.hover : transparent;
+    accessible-role: tab;
+    accessible-label: "SharePoint library " + root.library.label;
+    accessible-description: root.library.headline;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: 12px;
+        border-radius: 1.5px;
+        background: K.highlight;
+        visible: root.selected;
+    }
+    HorizontalLayout {
+        padding: K.small;
+        padding-left: K.large + 32px;
+        spacing: K.small;
+        VerticalLayout {
+            alignment: center;
+            KIcon {
+                name: root.library.icon;
+                size: 16px;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.library.label;
+                color: K.text;
+                font-size: K.font;
+                overflow: elide;
+            }
+            SmallLabel {
+                text: root.library.headline;
+                overflow: elide;
+            }
+        }
+        if root.library.issues > 0: VerticalLayout {
+            alignment: center;
+            Badge {
+                count: root.library.issues;
             }
         }
     }
@@ -382,11 +451,20 @@ export component Sidebar inherits Rectangle {
                         root.show-page("status");
                     }
                 }
-                for account[index] in Store.accounts: AccountRow {
-                    account: account;
-                    selected: root.account-page && index == Store.window.current;
-                    clicked => {
-                        root.select-account(index);
+                for account[index] in Store.accounts: VerticalLayout {
+                    if !account.library: AccountRow {
+                        account: account;
+                        selected: root.account-page && index == Store.window.current;
+                        clicked => {
+                            root.select-account(index);
+                        }
+                    }
+                    if account.library: LibraryRow {
+                        library: account;
+                        selected: root.account-page && index == Store.window.current;
+                        clicked => {
+                            root.select-account(index);
+                        }
                     }
                 }
                 // Adding needs the service.

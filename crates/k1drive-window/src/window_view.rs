@@ -34,6 +34,10 @@ pub const TYPED_ANOTHER_FOLDER: &str = "typedAnotherFolder";
 /// to choose instead, and what is wrong with this one; for Use Another Folder, the second.
 pub const REFUSED_FOLDER: &str = "refusedFolder";
 pub const REFUSED_ANOTHER_FOLDER: &str = "refusedAnotherFolder";
+/// Add Library: the SharePoint library an account adds, and its folder.
+pub const ADD_LIBRARY: &str = "addLibrary";
+/// The question before a library shown is removed.
+pub const REMOVE_LIBRARY: &str = "removeLibrary";
 
 /// What there is to show: the service, an account chosen, a folder of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,9 +98,14 @@ pub fn unpin_question(record: &AccountRecord) -> String {
 /// sent ([`waiting_to_be_sent`]), then the question. Built again at every change: while the
 /// question is open the count is read again as the upload queue moves (`App`), and the line
 /// goes once nothing waits.
-fn unsent_first(record: &AccountRecord, question: String) -> String {
-    let unsent = record.unsent.get(&UnsentPurpose::Prompt).copied().unwrap_or(0);
-    match waiting_to_be_sent(unsent, record.account.service.name(), "If you go on") {
+fn unsent_first(record: &AccountRecord, libraries: &[&AccountRecord], question: String) -> String {
+    let unsent: u64 = std::iter::once(record).chain(libraries.iter().copied()).map(|record| record.unsent.get(&UnsentPurpose::Prompt).copied().unwrap_or(0)).sum();
+    let cloud = match (record.is_library(), libraries.is_empty()) {
+        (true, _) => "SharePoint".to_owned(),
+        (false, true) => record.account.service.name().to_owned(),
+        (false, false) => format!("{} and SharePoint", record.account.service.name()),
+    };
+    match waiting_to_be_sent(unsent, &cloud, "If you go on") {
         Some(first) => format!("{first}\n\n{question}"),
         None => question,
     }
@@ -152,7 +161,8 @@ pub fn browser_wait_text(wait: &BrowserWait) -> (String, String) {
 
 /// What the dialog `kind`, asked about `record`, says of it; empty for a dialog whose words are
 /// all its own. The service's log is `journal`, empty until it is read.
-pub fn dialog_text(kind: &str, record: Option<&AccountRecord>, journal: &str) -> String {
+/// `libraries` are those of the account `record`, which Disconnect removes too.
+pub fn dialog_text(kind: &str, record: Option<&AccountRecord>, libraries: &[&AccountRecord], journal: &str) -> String {
     match (kind, record) {
         ("serviceLog", _) => journal.to_owned(),
         ("unpinAll", Some(record)) => unpin_question(record),
@@ -168,7 +178,20 @@ pub fn dialog_text(kind: &str, record: Option<&AccountRecord>, journal: &str) ->
                     record.folder.path
                 )
             };
-            unsent_first(record, question)
+            unsent_first(record, &[], question)
+        }
+        (REMOVE_LIBRARY, Some(record)) => {
+            let question = if record.folder.path.is_empty() {
+                format!("K1Drive forgets the library {} on this device. Nothing in SharePoint is deleted.", record.label())
+            } else {
+                format!(
+                    "K1Drive stops syncing {} and forgets the library {} on this device. The files downloaded so far, and your own, \
+                     stay there as local files; the rest are only in SharePoint. Nothing in SharePoint is deleted.",
+                    record.folder.path,
+                    record.label()
+                )
+            };
+            unsent_first(record, &[], question)
         }
         ("disconnect", Some(record)) => {
             let cloud = record.account.service.name();
@@ -181,7 +204,12 @@ pub fn dialog_text(kind: &str, record: Option<&AccountRecord>, journal: &str) ->
                     record.folder.path
                 )
             };
-            unsent_first(record, question)
+            let question = match libraries.len() {
+                0 => question,
+                1 => format!("{question}\n\nIts SharePoint library {} is removed too, its files kept as local files.", libraries[0].label()),
+                count => format!("{question}\n\nIts {count} SharePoint libraries are removed too, their files kept as local files."),
+            };
+            unsent_first(record, libraries, question)
         }
         _ => String::new(),
     }

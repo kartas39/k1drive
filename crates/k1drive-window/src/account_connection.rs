@@ -6,9 +6,9 @@
 //! calls the daemon answers only once the work is done (`Register`, `Unregister`,
 //! `FreeUpSpace`, `FreeUp`, `Pin` and `Unpin` of an item, `SetIgnorePatterns`).
 
-use k1drive_dbus::accounts::{AccountProxy, ActivityLogProxy, ConflictsProxy, FilesProxy, FolderProxy, UploadQueueProxy};
+use k1drive_dbus::accounts::{AccountProxy, ActivityLogProxy, ConflictsProxy, FilesProxy, FolderProxy, LibrariesProxy, UploadQueueProxy};
 use k1drive_dbus::{error_text, RefusalValues};
-use k1drive_dbus::rows::{Conflict, Event, Freed, FreedSpace, KeptBackFiles, KeptBackReason, NotInFolder, SpaceBreakdown};
+use k1drive_dbus::rows::{Conflict, Event, Freed, FreedSpace, KeptBackFiles, KeptBackReason, NotInFolder, SharePointLibrary, SharePointSite, SpaceBreakdown};
 use zbus::proxy::CacheProperties;
 use zbus::OwnedObjectPath;
 
@@ -107,6 +107,19 @@ pub enum AccountCall {
     ItemMenu { number: u64, path: String },
     /// `Files.Pin` of one item, or `Files.Unpin`.
     SetAlwaysKeep { path: String, keep: bool },
+    /// `GetAll` of `Libraries`, on an account's object: the SharePoint libraries it has.
+    FetchLibraries,
+    /// `GetAll` of `Library`, on a library's object: which library it is.
+    FetchLibrary,
+    /// `Libraries.FollowedSites`, or `Libraries.SearchSites` of `text`, as the finding numbered
+    /// `number`.
+    FindSites { number: u64, text: Option<String> },
+    /// `Libraries.SiteLibraries` of the site with this id.
+    SiteLibraries(String),
+    /// `Libraries.Add` of the library at `address`, with `folder` as its folder.
+    AddLibrary { address: String, folder: String },
+    /// `Libraries.Remove` of the library at this path.
+    RemoveLibrary(OwnedObjectPath),
 }
 
 /// A refused call: the D-Bus error's name, its message, and the values a client words its
@@ -174,6 +187,18 @@ pub enum AccountEvent {
     ItemMenuRead { number: u64, answer: Result<MenuOffers, String> },
     /// `Files.Pin` (`keep`) or `Files.Unpin` answered for the item at `path`.
     AlwaysKeepSet { path: String, keep: bool, answer: Result<(), String> },
+    /// `GetAll` of `Libraries` answered.
+    LibrariesFetched(Result<Properties, String>),
+    /// `GetAll` of `Library` answered.
+    LibraryFetched(Result<Properties, String>),
+    /// The finding numbered `number` answered: the sites, and whether there are more.
+    SitesFound { number: u64, answer: Result<(Vec<SharePointSite>, bool), String> },
+    /// `Libraries.SiteLibraries` answered for the site with this id.
+    SiteLibrariesFound { site: String, answer: Result<Vec<SharePointLibrary>, String> },
+    /// `Libraries.Add` answered: the library's object, or why not.
+    LibraryAdded(Result<OwnedObjectPath, CallError>),
+    /// `Libraries.Remove` answered.
+    LibraryRemoved(Result<(), String>),
 }
 
 fn text<T>(answer: zbus::Result<T>) -> Result<T, String> {
@@ -198,6 +223,10 @@ async fn conflicts(connection: &zbus::Connection, path: &OwnedObjectPath) -> zbu
 
 async fn activity(connection: &zbus::Connection, path: &OwnedObjectPath) -> zbus::Result<ActivityLogProxy<'static>> {
     ActivityLogProxy::builder(connection).path(path.clone()).cache_properties(CacheProperties::No).build().await
+}
+
+async fn libraries(connection: &zbus::Connection, path: &OwnedObjectPath) -> zbus::Result<LibrariesProxy<'static>> {
+    LibrariesProxy::builder(connection).path(path.clone()).cache_properties(CacheProperties::No).build().await
 }
 
 async fn files(connection: &zbus::Connection) -> zbus::Result<FilesProxy<'static>> {
@@ -328,6 +357,31 @@ impl AccountCall {
                     if keep { files.pin(&[path.as_str()]).await } else { files.unpin(&[path.as_str()]).await }
                 };
                 AccountEvent::AlwaysKeepSet { keep, answer: text(answer.await).map(|_| ()), path }
+            }
+            Self::FetchLibraries => AccountEvent::LibrariesFetched(text(get_all(limited, path, k1drive_dbus::LIBRARIES_INTERFACE_NAME).await)),
+            Self::FetchLibrary => AccountEvent::LibraryFetched(text(get_all(limited, path, k1drive_dbus::LIBRARY_INTERFACE_NAME).await)),
+            Self::FindSites { number, text: searched } => {
+                let answer = async {
+                    let libraries = libraries(limited, path).await?;
+                    match &searched {
+                        Some(searched) => libraries.search_sites(searched).await,
+                        None => libraries.followed_sites().await,
+                    }
+                };
+                AccountEvent::SitesFound { number, answer: text(answer.await) }
+            }
+            Self::SiteLibraries(site) => {
+                let answer = text(async { libraries(limited, path).await?.site_libraries(&site).await }.await);
+                AccountEvent::SiteLibrariesFound { site, answer: answer.map(|(found, _)| found) }
+            }
+            // Answered once the folder is registered.
+            Self::AddLibrary { address, folder } => {
+                let answer = async { libraries(unlimited, path).await?.add(&address, &folder).await }.await;
+                AccountEvent::LibraryAdded(answer.map_err(|error| CallError::of(&error)))
+            }
+            // Answered once the folder is forgotten.
+            Self::RemoveLibrary(library) => {
+                AccountEvent::LibraryRemoved(text(async { libraries(unlimited, path).await?.remove(&library.as_ref()).await }.await))
             }
         }
     }

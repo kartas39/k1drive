@@ -4,7 +4,7 @@ use zbus::{OwnedObjectPath, Variant};
 use k1drive_text::CloudService;
 
 use super::*;
-use crate::account_connection::AccountCall;
+use crate::account_connection::{AccountCall, AccountEvent};
 use crate::account_record::{READ_ONLY, READ_WRITE};
 use crate::properties::testing::of;
 
@@ -41,6 +41,7 @@ fn a_new_account_gets_a_record_that_reads_itself() {
         vec![
             Call::Account(path(FIRST), AccountCall::FetchAccount { then_mode_call: None }),
             Call::Account(path(FIRST), AccountCall::FetchSync { round: 1 }),
+            Call::Account(path(FIRST), AccountCall::FetchLibraries),
         ]
     );
 }
@@ -295,4 +296,73 @@ fn a_refused_setting_is_the_action_error() {
     assert_eq!(list.action_error, "invalid");
     list.set_pause_on_metered(false);
     assert!(list.action_error.is_empty());
+}
+
+const LIBRARY: &str = "/io/github/kartas39/K1Drive/Accounts/aaaaaaaaaaaa/Libraries/cccccccccccc";
+
+fn libraries_listed(list: &mut AccountList, account: &str, libraries: &[&str]) -> ListEffects {
+    let paths: Vec<OwnedObjectPath> = libraries.iter().map(|text| path(text)).collect();
+    list.apply_account(&path(account), AccountEvent::LibrariesFetched(Ok(of([("List", Variant::from(paths))]))))
+}
+
+#[test]
+fn an_accounts_libraries_get_records_that_read_themselves_and_follow_it_in_the_rows() {
+    let mut list = running(&[FIRST, SECOND]);
+    let effects = libraries_listed(&mut list, FIRST, &[LIBRARY]);
+    assert_eq!(
+        effects.calls,
+        vec![Call::Account(path(LIBRARY), AccountCall::FetchLibrary), Call::Account(path(LIBRARY), AccountCall::FetchSync { round: 1 })]
+    );
+    let rows: Vec<&str> = list.rows().iter().map(|record| record.path.as_str()).collect();
+    assert_eq!(rows, [FIRST, LIBRARY, SECOND]);
+    assert_eq!(list.records().len(), 2);
+    assert_eq!(list.parent_of(LIBRARY).unwrap().path.as_str(), FIRST);
+    assert!(list.record(LIBRARY).unwrap().is_library());
+    libraries_listed(&mut list, FIRST, &[]);
+    assert!(list.record(LIBRARY).is_none());
+}
+
+#[test]
+fn a_library_takes_its_accounts_state_without_its_quota() {
+    let mut list = running(&[FIRST]);
+    libraries_listed(&mut list, FIRST, &[LIBRARY]);
+    list.apply_account(
+        &path(FIRST),
+        AccountEvent::AccountFetched {
+            then_mode_call: None,
+            properties: Ok(of([("State", Variant::from("signed-in")), ("Mode", Variant::from(READ_WRITE)), ("QuotaUsed", Variant::from(5_u64))])),
+        },
+    );
+    assert!(!list.record(LIBRARY).unwrap().account_available);
+    list.apply_account(&path(LIBRARY), AccountEvent::LibraryFetched(Ok(of([("Name", Variant::from("Documents"))]))));
+    let library = list.record(LIBRARY).unwrap();
+    assert!(library.account_available);
+    assert_eq!(library.account.state, "signed-in");
+    assert_eq!(library.account.mode, READ_WRITE);
+    assert_eq!(library.account.quota_used, 0);
+    assert_eq!(library.label(), "Documents");
+    assert_eq!(library.title(), "SharePoint — Documents");
+}
+
+#[test]
+fn a_library_shown_remembers_its_account_and_stays_until_it_goes() {
+    let mut list = running(&[FIRST, SECOND]);
+    libraries_listed(&mut list, FIRST, &[LIBRARY]);
+    let effects = list.select(LIBRARY);
+    assert_eq!(effects.remember.as_deref(), Some("aaaaaaaaaaaa"));
+    assert_eq!(list.current().unwrap().path.as_str(), LIBRARY);
+    assert_eq!(list.current_account().unwrap().path.as_str(), FIRST);
+    list.apply_daemon(listed(&[FIRST, SECOND]));
+    assert_eq!(list.current().unwrap().path.as_str(), LIBRARY);
+    libraries_listed(&mut list, FIRST, &[]);
+    assert_eq!(list.current().unwrap().path.as_str(), FIRST);
+}
+
+#[test]
+fn the_owner_leaving_and_coming_back_reads_the_libraries_again() {
+    let mut list = running(&[FIRST]);
+    libraries_listed(&mut list, FIRST, &[LIBRARY]);
+    list.apply_daemon(DaemonEvent::OwnerChanged(false));
+    let effects = list.apply_daemon(DaemonEvent::OwnerChanged(true));
+    assert!(effects.calls.contains(&Call::Account(path(LIBRARY), AccountCall::FetchLibrary)));
 }

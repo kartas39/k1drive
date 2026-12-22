@@ -13,7 +13,7 @@ import { StatusPage } from "status.slint";
 import { IssuesPage } from "issues.slint";
 import { SpacePage } from "space.slint";
 import { AccountSettingsPage, SettingsPage, SignInPage } from "settings.slint";
-import { AppRegistrationDialog, FolderDialogSmoke, GoogleRegistrationDialog, ModeChoiceDialog, PromptDialog, RenameDialog, ServiceLogDialog, SignInWaitDialog, TypedFolderDialog } from "dialogs.slint";
+import { AddLibraryDialog, AppRegistrationDialog, FolderDialogSmoke, GoogleRegistrationDialog, ModeChoiceDialog, PromptDialog, RenameDialog, ServiceLogDialog, SignInWaitDialog, TypedFolderDialog } from "dialogs.slint";
 
 export { K, Icons, Store, AccountSummary, QuotaLevel, WindowData, CardData, HistoryRow, ServiceData, StatusData, ReasonRow, FileRow, PerFileRow, ConflictRow, IssuesData, AccountSettingsData, AppSettingsData, SignInData, RegistrationCheck }
 
@@ -216,6 +216,35 @@ export component MainWindow inherits Window {
         accepted => {
             Store.accept-dialog();
         }
+        rejected => {
+            Store.close-dialog();
+        }
+    }
+    if Store.window.dialog == "removeLibrary": PromptDialog {
+        title: "Remove " + Store.accounts[Store.window.dialog-account].label + "?";
+        text: Store.window.dialog-text;
+        accept-text: "Remove";
+        accepted => {
+            Store.accept-dialog();
+        }
+        rejected => {
+            Store.close-dialog();
+        }
+    }
+    // Add Library asks for the consent first: the libraries are reached with it.
+    if Store.window.dialog == "addLibrary" && Store.add-library.consent-needed: PromptDialog {
+        title: "Allow Access to SharePoint";
+        text: "To list and sync your organization's SharePoint libraries, K1Drive needs access to files shared with you. Allow it in your browser first; your organization's administrator may have to approve it.";
+        accept-text: "Allow Access…";
+        accept-enabled: Store.add-library.allow-enabled;
+        accepted => {
+            Store.allow-all-files();
+        }
+        rejected => {
+            Store.close-dialog();
+        }
+    }
+    if Store.window.dialog == "addLibrary" && !Store.add-library.consent-needed: AddLibraryDialog {
         rejected => {
             Store.close-dialog();
         }
