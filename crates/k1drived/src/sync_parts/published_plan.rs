@@ -106,10 +106,8 @@ pub(crate) fn list_shown_blocked(answers: &BTreeMap<LocalItemId, ItemAnswer>, me
 /// Whether a wait for the user with `reason` is shown as blocked: not the reason of an item the check at start left
 /// (`Reason::NotReadOnDisk`) nor of one the plan is at fault about
 /// (`Reason::BeingChecked`) — which comes before the groups —, not
-/// a wait for space, and not a reason of the group `waiting`. What is so blocked is not sent by
-/// itself, and a switch to read-only does not wait for it
-/// (`plan_input::count_unsent_not_to_send`). Pure.
-pub(crate) fn decide_is_reason_shown_blocked(reason: &Reason) -> bool {
+/// a wait for space, and not a reason of the group `waiting`. Pure.
+fn decide_is_reason_shown_blocked(reason: &Reason) -> bool {
     match reason {
         // Before the rule of the groups: an item the check at start left reads "could not be read on disk" and one the plan is at fault about "being checked", and neither is ever shown blocked, whatever group its reason is of.
         Reason::NotReadOnDisk | Reason::BeingChecked => return false,

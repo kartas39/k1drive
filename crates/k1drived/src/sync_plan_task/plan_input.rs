@@ -28,7 +28,6 @@ use k1drive_cloud::{CloudDrive, NameRefusal};
 use k1drive_tree::{find_wait_end, CallerFacts, CloudFileSystemId, ContentVersion, Item, ItemCounts, ItemFacts, ItemMemory, ItemReader, ItemVersions, LocalItemId, CloudItemReference, PinnedFilesRead, Reason, SharedFolderHold, SyncPlan, SyncPlanInput, TreeError, WaitReason};
 
 use super::local_step_tries::LocalStepTries;
-use crate::sync_parts::published_plan::decide_is_reason_shown_blocked;
 
 /// What a plan is given that does not change while the sync runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,19 +192,51 @@ fn describe_item(row: &Item, quiet_time: i64, now: i64, drive: &dyn CloudDrive) 
 /// How many of the unsent items `plan` was given will not be sent by themselves: those the
 /// check at start left (`WaitReason::StartUpCheck`), those the cloud refuses for good as
 /// they are (a wait for the user, with a refusal kept in `memories`), those that wait for
-/// the user with a reason the queue shows as blocked ([`decide_is_reason_shown_blocked`]: a
-/// name the cloud cannot hold, a removal in a shared folder not answered for), and those that
-/// wait for such an item (a file made in a directory the cloud refuses), however long the
-/// chain. No other wait is among them: for space, which a read of the quota ends, for the
-/// program that holds a file open, or for what the owner of a shared folder does. Pure.
+/// something that does not end by itself ([`does_wait_for_user_end_by_itself`]: a name the
+/// cloud cannot hold, a shared folder its owner made view-only), and those that wait for such
+/// an item (a file made in a directory the cloud refuses), however long the chain. Pure.
 pub(crate) fn count_unsent_not_to_send(input: &SyncPlanInput, plan: &SyncPlan, memories: &BTreeMap<LocalItemId, ItemMemory>) -> u64 {
     let waits: BTreeMap<LocalItemId, &WaitReason> = plan.waits.iter().map(|wait| (wait.item, &wait.reason)).collect();
     let is_not_to_send = |item: LocalItemId| match find_wait_end(&waits, item) {
         Some((_, WaitReason::StartUpCheck)) => true,
-        Some((refused, WaitReason::User(reason))) => decide_is_reason_shown_blocked(reason) || memories.get(&refused).is_some_and(|memory| memory.refusal.is_some()),
+        Some((refused, WaitReason::User(reason))) => !does_wait_for_user_end_by_itself(reason) || memories.get(&refused).is_some_and(|memory| memory.refusal.is_some()),
         Some((_, WaitReason::AnotherItem(_) | WaitReason::ItemNotGiven(_) | WaitReason::Time { .. } | WaitReason::RunningStep | WaitReason::Listing | WaitReason::ItemsInDirectoryNotGiven(_))) | None => false,
     };
     input.items.iter().filter(|item| item.unsent_since.is_some() && is_not_to_send(item.local_item_id)).count() as u64
+}
+
+/// Whether a wait for the user (`WaitReason::User`) for `reason` ends with nobody doing anything
+/// about the item: the program that holds the file open closes it, a read of the quota finds
+/// space, the first listing of a shared folder is made. What waits for the person, or for the
+/// owner of a shared folder, does not: a kept wish for read-only never waits for it. Pure.
+fn does_wait_for_user_end_by_itself(reason: &Reason) -> bool {
+    match reason {
+        Reason::OpenForWriting | Reason::WaitingForSpace | Reason::TooBig(_) | Reason::BeingChecked => true,
+        // Tried again at a time: the plan answers these with `WaitReason::Time`.
+        Reason::Quota
+        | Reason::OwnerFull
+        | Reason::Locked
+        | Reason::NotFound
+        | Reason::Changed
+        | Reason::ChangedAgain
+        | Reason::Hash
+        | Reason::Paused
+        | Reason::SessionOpen
+        | Reason::SessionEnded
+        | Reason::NameHeld
+        | Reason::QuietTime
+        | Reason::Network
+        | Reason::LocalIo
+        | Reason::Store
+        | Reason::Failed => true,
+        Reason::NameCharacters | Reason::NameSpaces | Reason::NameReserved | Reason::NameNotUtf8 | Reason::TooLarge => false,
+        Reason::Forbidden | Reason::Refused(_) | Reason::NotAllowed(_) | Reason::Blocked | Reason::NotReadOnDisk => false,
+        // A shared folder its owner made view-only, one the account has no consent for, one that
+        // cannot be reached or listed, a directory the cloud does not get, a removal not answered for.
+        Reason::SharedReadOnly | Reason::NotGranted | Reason::Parent | Reason::RemovalNotConfirmed => false,
+        // A reason in no table: nothing says that it ends.
+        Reason::Other(_) => false,
+    }
 }
 
 /// The task's tries that the rows still say: reads the row of every item a kept try was

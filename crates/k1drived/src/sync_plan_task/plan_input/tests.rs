@@ -77,7 +77,8 @@ fn the_count_the_account_waits_for_leaves_out_what_will_not_be_sent_by_itself() 
 }
 
 /// A name the cloud cannot hold is sent once the person renames the file, and a removal in a
-/// shared folder once they answer: neither by itself, and nothing that waits for one of them.
+/// shared folder once they answer: neither by itself, and nothing that waits for one of them. Nor
+/// is a change in a shared folder that its owner, or a consent, keeps from being sent.
 /// What a program holds open and what a full cloud holds back go up by themselves.
 #[test]
 fn a_name_the_cloud_refuses_and_a_removal_not_answered_for_are_not_waited_for() {
@@ -95,7 +96,13 @@ fn a_name_the_cloud_refuses_and_a_removal_not_answered_for_are_not_waited_for() 
         plan.waits = vec![k1drive_tree::ItemWait { item: sent.local_item_id, reason: WaitReason::User(reason) }];
         count_unsent_not_to_send(&round.input, &plan, &round.memories)
     };
-    assert_eq!(count_with(Reason::RemovalNotConfirmed), 1);
+    let not_by_itself = [
+        Reason::NameCharacters, Reason::NameSpaces, Reason::NameReserved, Reason::NameNotUtf8, Reason::TooLarge, Reason::Forbidden, Reason::Refused(None),
+        Reason::SharedReadOnly, Reason::NotGranted, Reason::Parent, Reason::RemovalNotConfirmed, Reason::Other("another build's".into()),
+    ];
+    for reason in not_by_itself {
+        assert_eq!(count_with(reason.clone()), 1, "{reason:?}");
+    }
     for by_itself in [Reason::OpenForWriting, Reason::WaitingForSpace, Reason::TooBig(Some((2, 1))), Reason::BeingChecked] {
         assert_eq!(count_with(by_itself.clone()), 0, "{by_itself:?}");
     }
