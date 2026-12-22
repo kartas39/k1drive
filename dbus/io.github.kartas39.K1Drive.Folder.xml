@@ -131,12 +131,13 @@
     <method name="SyncAnyway"/>
     <!-- The account's folder, up or not; empty when it has none. A folder
          config.toml records has its path from the daemon's start, while
-         State is still waiting: it is not brought up yet. -->
+         State is still waiting: it is being brought up. -->
     <property name="Path" type="s" access="read"/>
     <!-- none | waiting | ready | error.
-         waiting: a folder is recorded and not up yet, and nothing is known
-         to be wrong: it is being brought up. It reads error instead once
-         the bring-up failed. LastError is empty while waiting. -->
+         waiting: a folder is recorded and nothing is known to be wrong: it
+         is being brought up, until its sync has started for the first time
+         (its files on disk are checked before that). It reads error instead
+         once the bring-up failed. LastError is empty while waiting. -->
     <property name="State" type="s" access="read"/>
     <!-- Every current problem, joined with ". ". For the log and for older
          clients: nothing is decided by this text, Overall says the state. -->
@@ -151,7 +152,7 @@
                                         the account waits for the Secret
                                         Service, not on the session bus yet
            offline  no-folder           no folder is registered
-           syncing  starting            the folder is recorded and not up yet
+           syncing  starting            the folder is being brought up
                                         (State is "waiting")
            warning  stopped             the folder's syncing has stopped on an
                                         error (State is "error")

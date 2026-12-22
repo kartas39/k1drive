@@ -161,7 +161,8 @@ pub(in crate::account_folder) enum Sync {
 /// Why the folder's sync does not run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::account_folder) enum Why {
-    /// Nothing has started it yet: the folder came up a moment ago.
+    /// Nothing has started it yet: the folder came up a moment ago, and its first start is under
+    /// way. The bus says `waiting` until that start ends (`publish`).
     NotStarted,
     /// A change of the folder stopped it and has not started it again: the change is
     /// under way, or was cut before its end. The next change starts it.

@@ -348,7 +348,7 @@ pub struct FolderStatus {
 /// ([`overall_text`]); the lines after it are what the daemon counts and measures.
 ///
 /// The lines about the cloud are printed for a folder that shows the cloud; `On this
-/// computer:` and `Always on this device:` for a folder that is up; `Conflicts:` when there
+/// computer:` and `Always on this device:` for a folder that is not `waiting`; `Conflicts:` when there
 /// are any. `prefix` is how a suggested command starts.
 pub fn sync_status_text(status: &FolderStatus, prefix: &str, now: i64) -> String {
     let changes_label = format!("Changes from {}:", status.service.name());
@@ -423,7 +423,8 @@ pub fn sync_status_text(status: &FolderStatus, prefix: &str, now: i64) -> String
             line("Asked to wait:", &asked_to_wait_text(status.retry_after, &status.retry_after_refusal, status.service));
         }
     }
-    // A folder not brought up yet has its path and the state `waiting`: nothing has measured it.
+    // A folder being brought up has its path and the state `waiting`: until its sync
+    // has started, what is measured of it may be missing.
     if !status.path.is_empty() && state != "none" && state != "waiting" {
         if let Some(bytes) = status.local_bytes {
             line("On this computer:", &human_bytes(bytes));
@@ -530,8 +531,8 @@ pub fn held_text(reason: &str) -> &str {
 }
 
 /// What reading a file does in a folder in `state`, for the states where that is known:
-/// `ready` (the folder's mount downloads it), `listing`, and `waiting`, a folder that is not
-/// up yet. `error` says nothing of it — `LastError` does — and `none` has no folder to talk
+/// `ready` (the folder's mount downloads it), `listing`, and `waiting`, a folder that is
+/// being brought up. `error` says nothing of it — `LastError` does — and `none` has no folder to talk
 /// about. `service` is the account's.
 fn files_line(state: &str, service: CloudService) -> Option<String> {
     let name = service.name();

@@ -5,6 +5,11 @@
 //! What the folder's sync says of itself (its trouble, its notes, the counters) is beside
 //! this, in the snapshot, written by the parts that run; `status::snapshot` puts the two
 //! together (`published_state`, `published_error`).
+//!
+//! A folder that came up and whose first sync has not started yet (`Why::NotStarted`) reads
+//! `waiting`, as one that is not up: the start is still to open its store, check its files and
+//! serve its mount. A sync that a change of the folder interrupted leaves it `ready`: the folder is
+//! served, and its sync starts again in a moment.
 
 use crate::cloud_service::ForService;
 use std::sync::Arc;
@@ -94,7 +99,10 @@ pub(in crate::account_folder) fn publish(folder: &Folder, service: crate::cloud_
             let why = down.waits_for().map(str::to_owned).or_else(|| error.as_ref().map(|t| t.said(service).to_string())).unwrap_or_default();
             (state, error, Some(why))
         }
-        Is::Up(_) => (RootState::Ready, None, None),
+        Is::Up(up) => {
+            let state = if matches!(up.sync, Sync::Stopped(Why::NotStarted)) { RootState::Waiting } else { RootState::Ready };
+            (state, None, None)
+        }
     };
     let cannot_start = match &sync {
         SyncView::Stopped(why) => why.clone(),
