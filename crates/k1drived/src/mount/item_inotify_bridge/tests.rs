@@ -287,23 +287,23 @@ fn a_change_of_the_marks_touches_a_file_a_directory_and_the_folder_where_they_ar
     let docs = fixture.show_cloud_directory("docs").local_item_id;
     let file = fixture.show_cloud_file("docs/a.txt", b"hello").local_item_id;
     let watched = tempfile::tempdir().unwrap();
-    let (directory_path, path) = (watched.path().join("docs"), watched.path().join("docs/a.txt"));
+    let [directory_path, path, moved_path] = ["docs", "docs/a.txt", "docs/b.txt"].map(|name| watched.path().join(name));
     fs::create_dir(&directory_path).unwrap();
     fs::write(&path, b"").unwrap();
     let long_ago = UNIX_EPOCH + Duration::from_secs(1_000_000_000);
     fs::File::options().write(true).open(&path).unwrap().set_modified(long_ago).unwrap();
     fs::File::open(&directory_path).unwrap().set_modified(long_ago).unwrap();
-    let page_cache = Arc::new(RecordedPageCache { path: path.clone(), dropped: Default::default() });
+    let page_cache = Arc::new(RecordedPageCache { path: moved_path.clone(), dropped: Default::default() });
     let bridge = Arc::new(ItemInotifyBridge::new(watched.path().to_owned()));
     fs::File::open(watched.path()).unwrap().set_modified(long_ago).unwrap();
     // Queued before the file is moved: it is touched where it is as the thread comes to it.
     bridge.announce([file, docs, LocalItemId::ROOT].map(|item| ItemAnnouncement::MarksChanged { item }).into());
     fixture.move_here(file, "docs/b.txt");
-    fs::rename(&path, watched.path().join("docs/b.txt")).unwrap();
+    fs::rename(&path, &moved_path).unwrap();
     fs::File::open(&directory_path).unwrap().set_modified(long_ago).unwrap();
     bridge.start(Arc::clone(&fixture.read_connections), Some(Arc::clone(&page_cache) as Arc<dyn KernelPageCache>)).unwrap();
     let is_touched = |path: &std::path::Path| fs::metadata(path).unwrap().modified().unwrap() > long_ago;
-    wait_until("the file, the directory and the folder are touched", || is_touched(&watched.path().join("docs/b.txt")) && is_touched(&directory_path) && is_touched(watched.path()));
+    wait_until("the file, the directory and the folder are touched", || is_touched(&moved_path) && is_touched(&directory_path) && is_touched(watched.path()));
     bridge.stop();
     assert_eq!(*page_cache.dropped.lock().unwrap(), [], "the content did not change");
 }

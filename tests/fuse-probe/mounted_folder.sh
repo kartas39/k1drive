@@ -246,11 +246,12 @@ every_emblem_that_changes_is_announced() {
     check_within 10 "the waiting file it leaves out is told as such" last_read_of disk.iso "state=none sync=none pin=none"
 
     before=$(root_touches)
-    check "two are pinned" "$(daemon pin "$F/docs") $(daemon pin "$F/top.txt")" "1 pinned 1 pinned"
-    check_within 10 "the folder itself is touched for the pins" is_root_touched_after "$before"
+    check "a directory is pinned" "$(daemon pin "$F/docs")" "1 pinned"
+    check_within 10 "the folder itself is touched for it" is_root_touched_after "$before"
+    before=$(root_touches)
+    check "a file is pinned" "$(daemon pin "$F/top.txt")" "1 pinned"
+    check_within 10 "the folder itself is touched for that too" is_root_touched_after "$before"
     check "and the pins hold at any depth" "$(pin_of docs/inner/deep.txt) $(pin_of top.txt)" "1 1"
-    # Both touches are over before those of the unpin are counted.
-    wait_for 5 is_root_touched_after $((before + 1))
     before=$(root_touches)
     check "all pins are taken off" "$(daemon unpin "$F")" "1 unpinned"
     check_within 10 "the folder itself is touched for them" is_root_touched_after "$before"
