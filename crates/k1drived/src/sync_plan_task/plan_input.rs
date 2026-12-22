@@ -19,6 +19,7 @@
 //! **Tested without the rest**, over a store in memory:
 // test: the_unsent_that_will_not_be_sent_by_themselves_are_the_refused_for_good_those_the_check_left_and_what_waits_for_them
 // test: the_count_the_account_waits_for_leaves_out_what_will_not_be_sent_by_itself
+// test: a_name_the_cloud_refuses_and_a_removal_not_answered_for_are_not_waited_for
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -27,6 +28,7 @@ use k1drive_cloud::{CloudDrive, NameRefusal};
 use k1drive_tree::{find_wait_end, CallerFacts, CloudFileSystemId, ContentVersion, Item, ItemCounts, ItemFacts, ItemMemory, ItemReader, ItemVersions, LocalItemId, CloudItemReference, PinnedFilesRead, Reason, SharedFolderHold, SyncPlan, SyncPlanInput, TreeError, WaitReason};
 
 use super::local_step_tries::LocalStepTries;
+use crate::sync_parts::published_plan::decide_is_reason_shown_blocked;
 
 /// What a plan is given that does not change while the sync runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -190,16 +192,17 @@ fn describe_item(row: &Item, quiet_time: i64, now: i64, drive: &dyn CloudDrive) 
 
 /// How many of the unsent items `plan` was given will not be sent by themselves: those the
 /// check at start left (`WaitReason::StartUpCheck`), those the cloud refuses for good as
-/// they are (a wait for the user, with a refusal kept in `memories`), and those that wait
-/// for such an item (a file made in a directory the cloud refuses), however long the chain.
-/// A refusal for lack of space is not among them: a read of the quota ends it. Nor is any
-/// other wait for the user — a file held open, a name the cloud cannot hold, the cloud full.
-/// Pure.
+/// they are (a wait for the user, with a refusal kept in `memories`), those that wait for
+/// the user with a reason the queue shows as blocked ([`decide_is_reason_shown_blocked`]: a
+/// name the cloud cannot hold, a removal in a shared folder not answered for), and those that
+/// wait for such an item (a file made in a directory the cloud refuses), however long the
+/// chain. A wait that ends by itself is not among them: for space, which a read of the quota
+/// ends, and for the program that holds a file open. Pure.
 pub(crate) fn count_unsent_not_to_send(input: &SyncPlanInput, plan: &SyncPlan, memories: &BTreeMap<LocalItemId, ItemMemory>) -> u64 {
     let waits: BTreeMap<LocalItemId, &WaitReason> = plan.waits.iter().map(|wait| (wait.item, &wait.reason)).collect();
     let is_not_to_send = |item: LocalItemId| match find_wait_end(&waits, item) {
         Some((_, WaitReason::StartUpCheck)) => true,
-        Some((refused, WaitReason::User(_))) => memories.get(&refused).is_some_and(|memory| memory.refusal.is_some()),
+        Some((refused, WaitReason::User(reason))) => decide_is_reason_shown_blocked(reason) || memories.get(&refused).is_some_and(|memory| memory.refusal.is_some()),
         Some((_, WaitReason::AnotherItem(_) | WaitReason::ItemNotGiven(_) | WaitReason::Time { .. } | WaitReason::RunningStep | WaitReason::Listing | WaitReason::ItemsInDirectoryNotGiven(_))) | None => false,
     };
     input.items.iter().filter(|item| item.unsent_since.is_some() && is_not_to_send(item.local_item_id)).count() as u64

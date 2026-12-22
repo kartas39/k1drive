@@ -76,6 +76,31 @@ fn the_count_the_account_waits_for_leaves_out_what_will_not_be_sent_by_itself() 
     assert_eq!(fixture.read_rows(|items| items.count_unsent()).count, 2, "every unsent change is counted for the warning before a Forget");
 }
 
+/// A name the cloud cannot hold is sent once the person renames the file, and a removal in a
+/// shared folder once they answer: neither by itself, and nothing that waits for one of them.
+/// What a program holds open and what a full cloud holds back go up by themselves.
+#[test]
+fn a_name_the_cloud_refuses_and_a_removal_not_answered_for_are_not_waited_for() {
+    let fixture = ItemFixture::new();
+    fixture.make_own_file("12:30.txt", b"1");
+    fixture.make_own_directory("a:b");
+    fixture.make_own_file("a:b/in.txt", b"2");
+    assert_eq!(plan(&fixture, facts()).unsent_to_send_count, 0, "refused by its name, and in a directory refused by its name");
+    let sent = fixture.make_own_file("sent.txt", b"3");
+    let round = plan(&fixture, facts());
+    assert_eq!(round.unsent_to_send_count, 1);
+
+    let count_with = |reason: Reason| {
+        let mut plan = round.plan.clone();
+        plan.waits = vec![k1drive_tree::ItemWait { item: sent.local_item_id, reason: WaitReason::User(reason) }];
+        count_unsent_not_to_send(&round.input, &plan, &round.memories)
+    };
+    assert_eq!(count_with(Reason::RemovalNotConfirmed), 1);
+    for by_itself in [Reason::OpenForWriting, Reason::WaitingForSpace, Reason::TooBig(Some((2, 1))), Reason::BeingChecked] {
+        assert_eq!(count_with(by_itself.clone()), 0, "{by_itself:?}");
+    }
+}
+
 // -- an exchange of names cut short, through the daemon's placement of what is listed
 
 /// The plans made until one has no step, each with its steps run by the fixture's stand-in.
