@@ -9,7 +9,10 @@
 //! - `/io/github/kartas39/K1Drive/Accounts/<id>`: one account's `io.github.kartas39.K1Drive.Account` (and
 //!   `TokenExport` in a development build), over its `account::AccountService`; and the
 //!   interfaces of its folder — `Folder`, `Transfers`, `UploadQueue`, `Conflicts`,
-//!   `LocalScan`, `ActivityLog` — over its `account_folder::SyncService`.
+//!   `LocalScan`, `ActivityLog` — over its `account_folder::SyncService`; and `Libraries`, its
+//!   SharePoint document libraries.
+//! - `/io/github/kartas39/K1Drive/Accounts/<id>/Libraries/<library>`: one library's
+//!   `io.github.kartas39.K1Drive.Library`, and the interfaces of its folder, as an account's.
 //!
 //! `export` puts them on the bus, `signals` emits what changes by itself
 //! (`properties` is the table of it), and `fault` is how every call is refused.
@@ -24,6 +27,8 @@ pub mod export;
 pub(crate) mod fault;
 pub(crate) mod files;
 pub(crate) mod folder;
+pub(crate) mod libraries;
+pub(crate) mod library;
 pub(crate) mod local_scan;
 mod properties;
 pub(crate) mod signals;

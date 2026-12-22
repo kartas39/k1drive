@@ -65,6 +65,8 @@ impl fmt::Display for AccountHold {
                 "a Google Drive account signs in with the client ID of an OAuth client of Google's, ending in \
                  .apps.googleusercontent.com, and no tenant"
             ),
+            AccountHold::NoDrive => write!(f, "it has no drive_id"),
+            AccountHold::SameLibrary { other } => write!(f, "it is the same library as {other:?}"),
             AccountHold::SameRoot { other } => write!(f, "its folder has the root id of the folder of {other:?}"),
             AccountHold::NestedFolder { folder, other, other_folder } => write!(
                 f,
@@ -85,6 +87,11 @@ impl fmt::Display for ConfigTrouble {
                 write!(f, "the account {label:?} is not loaded: its id repeats an earlier account's")
             }
             ConfigTrouble::AccountNotBuilt { label, detail } => write!(f, "the account {label:?} cannot be loaded: {detail}"),
+            ConfigTrouble::LibraryNotLoaded { label, hold: Some(hold) } => write!(f, "the SharePoint library {label:?} is not loaded: {hold}"),
+            ConfigTrouble::LibraryNotLoaded { label, hold: None } => {
+                write!(f, "the SharePoint library {label:?} is not loaded: its id repeats another account's or library's")
+            }
+            ConfigTrouble::LibraryNotBuilt { label, detail } => write!(f, "the SharePoint library {label:?} cannot be loaded: {detail}"),
             ConfigTrouble::UnknownSecretStore { value } => write!(
                 f,
                 "secret_store = {value:?} in config.toml is not known: choose the store your sign-ins are in: k1drivectl settings \

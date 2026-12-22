@@ -32,6 +32,14 @@ pub async fn start_daemon_signing_in(bus: &TestBus, dir: &Path, server: &wiremoc
     start_daemon_with(bus, dir, k1drived::daemon::manager::no_drive(), endpoints).await
 }
 
+/// [`start_daemon_signing_in`], whose accounts' folders and libraries show the drives of
+/// `server`, through the tokens it gave.
+pub async fn start_daemon_syncing(bus: &TestBus, dir: &Path, server: &wiremock::MockServer) -> k1drived::daemon::startup::Daemon {
+    let base = url::Url::parse(&format!("{}/", server.uri())).unwrap();
+    let endpoints = k1drived::cloud_service::ServiceEndpoints::at(&base);
+    start_daemon_with(bus, dir, k1drived::daemon::manager::own_drive(), endpoints).await
+}
+
 async fn start_daemon_with(
     bus: &TestBus,
     dir: &Path,

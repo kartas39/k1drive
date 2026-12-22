@@ -134,6 +134,12 @@ fn read_error(error: &zbus::Error) -> (Option<Refusal>, String) {
     (Refusal::from_error(error), detail)
 }
 
+/// What to tell a person when a call on an account's libraries (`Libraries`) failed, which
+/// refuses under the bus's own names alone: `what` did not happen, and why.
+pub fn explain_library_error(what: &str, error: &zbus::Error) -> String {
+    format!("{what}: {}", read_error(error).1)
+}
+
 /// The daemon's own message of a failed call: empty when it gave none, and of an error that
 /// is no reply of the daemon's.
 fn message_of(error: &zbus::Error) -> &str {

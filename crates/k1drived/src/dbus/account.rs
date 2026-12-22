@@ -13,7 +13,7 @@ use crate::dbus::token_export::TokenExport;
 
 /// A sign-in with a device code as the bus answers it: the code, where to enter it and how many
 /// seconds it works for; empty strings and 0 when no sign-in was started.
-fn told(code: Option<UserCode>) -> (String, String, u32) {
+pub(crate) fn told(code: Option<UserCode>) -> (String, String, u32) {
     code.map_or_else(Default::default, |code| (code.code, code.verification_uri, code.expires_in))
 }
 

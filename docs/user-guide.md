@@ -470,8 +470,8 @@ says "Need admin approval", and nothing changes until the administrator approves
 account syncs as before meanwhile. Turning two-way sync on or off may ask you to allow it again.
 A personal account and a Google Drive need none of it. From a
 terminal: `k1drivectl account consent`. Once it is allowed, the folders shared with you that you
-added to your files sync ([Folders shared with you](#folders-shared-with-you)); your
-organization's libraries are not synced yet.
+added to your files sync ([Folders shared with you](#folders-shared-with-you)), and your
+organization's libraries can be added, from a terminal for now (see below).
 
 ## How do I…
 
@@ -491,6 +491,11 @@ fails. Google keeps a version for 30 days, or fewer where a file has 100.
 **Keep a folder on this computer?** In Dolphin, choose **Always Keep on This Device**, or run
 `k1drivectl sync pin <folder>`. Status shows how much is left to download. Kept files are not
 downloaded past the free space to keep, set on Account Settings: 10 GiB at first.
+
+**Open a SharePoint library?** With a OneDrive work or school account, from a terminal for now:
+once `k1drivectl account consent` has allowed it, `k1drivectl library find` lists the libraries of
+the sites you follow, and `k1drivectl library add '<address>' <empty folder>` shows one in a folder
+of its own, to read. More: [command-line.md](command-line.md#accounts).
 
 **See why something is downloading?** Run `k1drivectl sync transfers` to see the files; with
 several accounts, `k1drivectl --account <email> sync transfers`. In Plasma, the long ones also

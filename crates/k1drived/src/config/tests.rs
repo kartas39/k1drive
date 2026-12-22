@@ -399,6 +399,22 @@ async fn the_list_refuses_the_read_write_token_export_and_nothing_else() {
     assert!(!export_allowed(&store, &test));
 }
 
+/// A library may be written to as its account may, with the library's own drive.
+#[tokio::test]
+async fn a_library_has_its_accounts_mode_and_its_own_drive() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::in_dir(dir.path());
+    for (mode, read) in [("read-only", Mode::ReadOnly), ("read-write", Mode::ReadWrite)] {
+        std::fs::write(
+            &paths.config_file,
+            format!("[[accounts]]\nid = \"3f9a1c0e5b7d\"\nlabel = \"Work\"\nmode = \"{mode}\"\nservice = \"onedrive\"\ndrive_id = \"D1\"\n[[accounts.drives]]\nid = \"8c21d07a44e1\"\nname = \"Documents\"\ndrive_id = \"b!L1\"\n"),
+        )
+        .unwrap();
+        let standing = open(&paths).write_standing(&id("8c21d07a44e1"));
+        assert_eq!(standing, Some(WriteStanding { mode: read, recorded_drive: Some(drive("b!L1")), service: CloudService::OneDrive }));
+    }
+}
+
 /// A list that is not a list makes the whole file unreadable: the store is poisoned, no
 /// account loads, and nothing is writable.
 #[tokio::test]

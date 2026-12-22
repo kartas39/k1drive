@@ -42,6 +42,11 @@ pub(crate) enum Cmd {
         #[command(subcommand)]
         command: SettingsCmd,
     },
+    /// Find, add, list and remove the SharePoint document libraries of a OneDrive account
+    Library {
+        #[command(subcommand)]
+        command: LibraryCmd,
+    },
     /// Sign an account that is signed out in again with its Microsoft or Google account
     ///
     /// It adds no account: `account add` does. The sign-in page's address is
@@ -67,6 +72,40 @@ pub(crate) enum Cmd {
     Dev {
         #[command(subcommand)]
         command: DevCmd,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum LibraryCmd {
+    /// List the account's libraries: id, site and name, folder with its state, and address;
+    /// every account's when there are several and none is chosen
+    List,
+    /// List the SharePoint sites this account follows, or those a text finds, with the
+    /// libraries of each and their addresses
+    ///
+    /// The account needs the consent to reach all files first, which `account consent` asks
+    /// for.
+    Find {
+        /// What to search for, such as a part of the site's name; without it, the sites followed
+        text: Option<String>,
+    },
+    /// Add a library, with a folder of its own on this computer; it can be read there, not
+    /// changed
+    ///
+    /// The account needs the consent to reach all files first, as for `library find`.
+    Add {
+        /// The library's address, or that of a folder or a file in it, as the browser shows it
+        #[arg(value_name = "ADDRESS")]
+        address: String,
+        /// An empty folder, which shows the library from then on
+        #[arg(value_name = "FOLDER")]
+        folder: String,
+    },
+    /// Remove a library: its folder is no longer synced, and the files downloaded are kept
+    Remove {
+        /// The library: its id, its name, its folder or its address, as `library list` shows them
+        #[arg(value_name = "LIBRARY")]
+        library: String,
     },
 }
 

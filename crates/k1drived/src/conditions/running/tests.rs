@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::{AccountConfig, AccountId};
 
 #[tokio::test]
 async fn thumbnails_go_only_while_on_and_nothing_stops() {
@@ -69,12 +70,13 @@ async fn sync_anyway_lasts_until_a_source_or_the_holds_settings_change() {
 /// each with its default when absent; an unknown `on_battery` falls back.
 #[test]
 fn settings_read_config_toml_with_their_defaults() {
-    let mut account: AccountConfig = toml::from_str("id = \"a\"\nlabel = \"A\"\nmode = \"read-only\"\nservice = \"onedrive\"\n").unwrap();
-    assert_eq!(Settings::of(&account), Settings { thumbnails: true, paused_until: None, free_space_reserve_gb: 10 });
-    account.thumbnails = Some(false);
-    account.paused_until = Some(0);
-    account.free_space_reserve_gb = Some(0);
-    assert_eq!(Settings::of(&account), Settings { thumbnails: false, paused_until: Some(0), free_space_reserve_gb: 0 });
+    let account: AccountConfig = toml::from_str("id = \"a\"\nlabel = \"A\"\nmode = \"read-only\"\nservice = \"onedrive\"\n").unwrap();
+    let mut folder = Config { accounts: vec![account], ..Config::default() }.folder(&AccountId::new("a")).unwrap();
+    assert_eq!(Settings::of(&folder), Settings { thumbnails: true, paused_until: None, free_space_reserve_gb: 10 });
+    folder.thumbnails = Some(false);
+    folder.paused_until = Some(0);
+    folder.free_space_reserve_gb = Some(0);
+    assert_eq!(Settings::of(&folder), Settings { thumbnails: false, paused_until: Some(0), free_space_reserve_gb: 0 });
 
     let read = |text: &str| HoldSettings::of(&toml::from_str::<Config>(text).unwrap());
     assert_eq!(read(""), HoldSettings { pause_on_metered: true, on_battery: OnBattery::PowerSaver });

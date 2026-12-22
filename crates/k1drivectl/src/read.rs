@@ -4,6 +4,7 @@ use k1drive_dbus::accounts::{AccountProxy, FolderProxies};
 use k1drive_dbus::Refusal;
 use k1drive_text::CloudService;
 use k1drivectl::text::accounts::AccountRow;
+use k1drivectl::text::library::LibraryRow;
 use k1drivectl::text::status::{AccountStatus, FolderStatus, LocalScan};
 use k1drivectl::text::transfers::{QueueTotals, TransferSummary};
 use zbus::OwnedObjectPath;
@@ -78,6 +79,20 @@ pub(crate) async fn account_status(daemon: &Daemon, path: &OwnedObjectPath) -> z
         trouble: decided(folder.trouble()).await?.unwrap_or_default(),
         retry_after: decided(transfers.retry_after()).await?.unwrap_or_default(),
         registration: both(account.client_id(), account.tenant()).await?,
+    })
+}
+
+/// The library at `path`, as `library list` shows it.
+pub(crate) async fn library_row(daemon: &Daemon, path: &OwnedObjectPath) -> zbus::Result<LibraryRow> {
+    let (library, sync) = (daemon.library(path).await?, daemon.sync(path).await?);
+    Ok(LibraryRow {
+        id: library.id().await?,
+        site: library.site().await?,
+        name: library.name().await?,
+        web_url: library.web_url().await?,
+        folder: sync.folder.path().await?,
+        state: sync.folder.state().await?,
+        trouble: sync.folder.trouble().await?,
     })
 }
 

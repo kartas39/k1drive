@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod files;
 pub mod folder;
 pub mod formats;
+pub mod library;
 pub mod refusals;
 pub mod settings;
 pub mod status;

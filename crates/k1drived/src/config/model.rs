@@ -7,7 +7,7 @@ use k1drive_proxy::proxy_setting::{ProxyAddress, ProxyLogin, ProxyServer, ProxyS
 use serde::{Deserialize, Serialize};
 
 use crate::config::ids::{drive, drives};
-use crate::config::{AccountHold, AccountId, AppRegistration, DriveId};
+use crate::config::{AccountHold, AccountId, AppRegistration, DriveId, LibraryConfig};
 
 /// The label of an account added by a sign-in that found no email, or one that cannot be a
 /// label ([`signed_in_label`]).
@@ -220,6 +220,10 @@ pub struct AccountConfig {
     /// `keep_read_only_wish`). Absent while no such wish stands.
     #[serde(default, skip_serializing_if = "is_false")]
     pub read_only_wanted: bool,
+    /// The document libraries synced beside the account's own drive, in the order they were
+    /// added (`config::library`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drives: Vec<LibraryConfig>,
 }
 
 impl AccountConfig {
@@ -242,6 +246,7 @@ impl AccountConfig {
             paused_until: None,
             free_space_reserve_gb: None,
             read_only_wanted: false,
+            drives: Vec::new(),
         }
     }
 
@@ -271,16 +276,6 @@ impl AccountConfig {
             AppRegistration::BuiltIn => String::new(),
             AppRegistration::Own { tenant, .. } => tenant.as_stored().to_owned(),
         };
-    }
-
-    /// `thumbnails`, absent meaning on.
-    pub(crate) fn thumbnails_on(&self) -> bool {
-        self.thumbnails.unwrap_or(true)
-    }
-
-    /// `free_space_reserve_gb`, absent meaning [`DEFAULT_FREE_SPACE_RESERVE_GB`].
-    pub(crate) fn free_space_reserve_gb(&self) -> u64 {
-        self.free_space_reserve_gb.unwrap_or(DEFAULT_FREE_SPACE_RESERVE_GB)
     }
 }
 
@@ -595,9 +590,13 @@ fn conflict(earlier: &AccountConfig, later: &AccountConfig) -> Option<AccountHol
     if later.drive_id.is_some() && earlier.service == later.service && earlier.drive_id == later.drive_id {
         return Some(AccountHold::SameDrive { other, service: later.service });
     }
-    let (Some(a), Some(b)) = (&earlier.root, &later.root) else {
-        return None;
-    };
+    find_root_conflict(other, earlier.root.as_ref(), later.root.as_ref())
+}
+
+/// Why the folder `later` cannot be brought up beside `earlier`, the folder of the one labelled
+/// `other`, if it cannot.
+pub(super) fn find_root_conflict(other: String, earlier: Option<&RootConfig>, later: Option<&RootConfig>) -> Option<AccountHold> {
+    let (a, b) = earlier.zip(later)?;
     if !b.id.is_empty() && a.id == b.id {
         return Some(AccountHold::SameRoot { other });
     }

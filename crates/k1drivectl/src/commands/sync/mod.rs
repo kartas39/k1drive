@@ -1,7 +1,7 @@
 //! `sync`: `status`, the commands on the chosen account's folder (`folder.rs`) and the
 //! commands that take a path (`path.rs`).
 
-mod explain;
+pub(crate) mod explain;
 pub(crate) mod folder;
 mod path;
 

@@ -1,0 +1,53 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node>
+  <!-- /io/github/kartas39/K1Drive/Accounts/<id>: the SharePoint document libraries of
+       this account. Each added one is an object of its own below the
+       account's, Libraries/<library>, with io.github.kartas39.K1Drive.Library and
+       the interfaces of a folder. Only a OneDrive account has them: for an
+       account of another service every call is refused Failed. -->
+  <interface name="io.github.kartas39.K1Drive.Libraries">
+    <!-- The sites the account's person follows, as (id, name, address), and
+         whether there are more than these. Asks SharePoint; refused Failed
+         until Account.AllFilesConsent is given, for a personal account, and
+         when SharePoint does not answer, as are SearchSites, SiteLibraries
+         and Add. -->
+    <method name="FollowedSites">
+      <arg name="sites" type="a(sss)" direction="out"/>
+      <arg name="is_cut" type="b" direction="out"/>
+    </method>
+    <!-- The sites the text finds, as FollowedSites answers. -->
+    <method name="SearchSites">
+      <arg name="text" type="s" direction="in"/>
+      <arg name="sites" type="a(sss)" direction="out"/>
+      <arg name="is_cut" type="b" direction="out"/>
+    </method>
+    <!-- The document libraries of the site with this id, as (name, address),
+         the address one Add takes, and whether there are more than these. -->
+    <method name="SiteLibraries">
+      <arg name="site" type="s" direction="in"/>
+      <arg name="libraries" type="a(ss)" direction="out"/>
+      <arg name="is_cut" type="b" direction="out"/>
+    </method>
+    <!-- Adds the library the address is in, with the directory at the path as
+         its folder, and returns its object. The address is one as the
+         browser shows it: the library's, or that of a page, a folder or a
+         file in it. The folder is refused as Folder.Register refuses one,
+         and then the library is not added. Refused InvalidArgs for an
+         address in no library the account reaches, and Failed when the
+         library is added already, to this account or another. -->
+    <method name="Add">
+      <arg name="address" type="s" direction="in"/>
+      <arg name="folder" type="s" direction="in"/>
+      <arg name="library" type="o" direction="out"/>
+    </method>
+    <!-- Forgets the library's folder as Folder.Unregister does, its files kept,
+         and removes the library and its object. Refused InvalidArgs for what
+         is no library of this account. -->
+    <method name="Remove">
+      <arg name="library" type="o" direction="in"/>
+    </method>
+    <!-- The objects of the account's libraries, in the order they were added. -->
+    <property name="List" type="ao" access="read"/>
+  </interface>
+</node>

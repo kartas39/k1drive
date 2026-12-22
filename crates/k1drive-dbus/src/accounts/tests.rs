@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     ACCOUNTS_INTERFACE_NAME, ACCOUNTS_PATH, ACCOUNT_INTERFACE_NAME, ACTIVITY_LOG_INTERFACE_NAME,
-    CONFLICTS_INTERFACE_NAME, DEV_TOOLS_INTERFACE_NAME, FILES_INTERFACE_NAME, FOLDER_INTERFACE_NAME, LOCAL_SCAN_INTERFACE_NAME, SERVICE_NAME,
+    CONFLICTS_INTERFACE_NAME, DEV_TOOLS_INTERFACE_NAME, FILES_INTERFACE_NAME, FOLDER_INTERFACE_NAME, LIBRARIES_INTERFACE_NAME, LIBRARY_INTERFACE_NAME, LOCAL_SCAN_INTERFACE_NAME, SERVICE_NAME,
     TOKEN_EXPORT_INTERFACE_NAME, TRANSFERS_INTERFACE_NAME, UPLOAD_QUEUE_INTERFACE_NAME,
 };
 use zbus::proxy::Defaults;
@@ -35,5 +35,7 @@ fn proxies_use_the_published_names() {
     assert_eq!(defaults::<ConflictsProxy>(), account(CONFLICTS_INTERFACE_NAME));
     assert_eq!(defaults::<LocalScanProxy>(), account(LOCAL_SCAN_INTERFACE_NAME));
     assert_eq!(defaults::<ActivityLogProxy>(), account(ACTIVITY_LOG_INTERFACE_NAME));
+    assert_eq!(defaults::<LibrariesProxy>(), account(LIBRARIES_INTERFACE_NAME));
+    assert_eq!(defaults::<LibraryProxy>(), account(LIBRARY_INTERFACE_NAME));
     assert_eq!(defaults::<TokenExportProxy>(), account(TOKEN_EXPORT_INTERFACE_NAME));
 }

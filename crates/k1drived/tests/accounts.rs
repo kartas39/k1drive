@@ -437,17 +437,16 @@ impl k1drived::daemon::manager::Bus for FailingExports {
     async fn export(
         &self,
         connection: &zbus::Connection,
-        path: &zbus::ObjectPath<'_>,
-        account: Arc<k1drived::account::AccountService>,
-        sync: Arc<k1drived::account_folder::SyncService>,
+        manager: &Arc<k1drived::daemon::manager::AccountManager>,
+        account: &Arc<k1drived::daemon::manager::Account>,
     ) -> zbus::Result<Vec<tokio::task::JoinHandle<()>>> {
-        let signals = k1drived::dbus::export::OnBus.export(connection, path, account, sync).await?;
+        let signals = k1drived::dbus::export::OnBus.export(connection, manager, account).await?;
         if self.failing.load(std::sync::atomic::Ordering::SeqCst) {
             // As an export that failed part of the way leaves it: some of the account's
             // interfaces on the bus, one in the middle not.
             signals.iter().for_each(|task| task.abort());
             let transfers = zbus::names::InterfaceName::from_static_str(k1drive_dbus::TRANSFERS_INTERFACE_NAME)?;
-            connection.object_server().remove_named(path, transfers).await?;
+            connection.object_server().remove_named(&account.path, transfers).await?;
             return Err(zbus::Error::Failure("no folder on this bus".into()));
         }
         Ok(signals)
@@ -455,6 +454,14 @@ impl k1drived::daemon::manager::Bus for FailingExports {
 
     async fn unexport(&self, connection: &zbus::Connection, path: &zbus::ObjectPath<'_>, partly: bool) -> zbus::Result<()> {
         k1drived::dbus::export::OnBus.unexport(connection, path, partly).await
+    }
+
+    async fn export_library(&self, connection: &zbus::Connection, library: &Arc<k1drived::daemon::manager::Library>) -> zbus::Result<Vec<tokio::task::JoinHandle<()>>> {
+        k1drived::dbus::export::OnBus.export_library(connection, library).await
+    }
+
+    async fn unexport_library(&self, connection: &zbus::Connection, path: &zbus::ObjectPath<'_>, partly: bool) -> zbus::Result<()> {
+        k1drived::dbus::export::OnBus.unexport_library(connection, path, partly).await
     }
 
     async fn sign_in_finished(&self, connection: &zbus::Connection, sign_in: u32, outcome: &str, message: &str, account: &zbus::ObjectPath<'_>, listed: bool) -> zbus::Result<()> {
@@ -523,15 +530,22 @@ impl k1drived::daemon::manager::Bus for HeldServe {
     async fn export(
         &self,
         connection: &zbus::Connection,
-        path: &zbus::ObjectPath<'_>,
-        account: Arc<k1drived::account::AccountService>,
-        sync: Arc<k1drived::account_folder::SyncService>,
+        manager: &Arc<k1drived::daemon::manager::AccountManager>,
+        account: &Arc<k1drived::daemon::manager::Account>,
     ) -> zbus::Result<Vec<tokio::task::JoinHandle<()>>> {
-        k1drived::dbus::export::OnBus.export(connection, path, account, sync).await
+        k1drived::dbus::export::OnBus.export(connection, manager, account).await
     }
 
     async fn unexport(&self, connection: &zbus::Connection, path: &zbus::ObjectPath<'_>, partly: bool) -> zbus::Result<()> {
         k1drived::dbus::export::OnBus.unexport(connection, path, partly).await
+    }
+
+    async fn export_library(&self, connection: &zbus::Connection, library: &Arc<k1drived::daemon::manager::Library>) -> zbus::Result<Vec<tokio::task::JoinHandle<()>>> {
+        k1drived::dbus::export::OnBus.export_library(connection, library).await
+    }
+
+    async fn unexport_library(&self, connection: &zbus::Connection, path: &zbus::ObjectPath<'_>, partly: bool) -> zbus::Result<()> {
+        k1drived::dbus::export::OnBus.unexport_library(connection, path, partly).await
     }
 
     async fn sign_in_finished(&self, connection: &zbus::Connection, sign_in: u32, outcome: &str, message: &str, account: &zbus::ObjectPath<'_>, listed: bool) -> zbus::Result<()> {

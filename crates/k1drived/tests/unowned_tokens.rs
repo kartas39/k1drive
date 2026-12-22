@@ -175,9 +175,8 @@ impl k1drived::daemon::manager::Bus for LockingExports {
     async fn export(
         &self,
         _connection: &zbus::Connection,
-        _path: &zbus::ObjectPath<'_>,
-        _account: Arc<k1drived::account::AccountService>,
-        _sync: Arc<k1drived::account_folder::SyncService>,
+        _manager: &Arc<k1drived::daemon::manager::AccountManager>,
+        _account: &Arc<k1drived::daemon::manager::Account>,
     ) -> zbus::Result<Vec<tokio::task::JoinHandle<()>>> {
         self.secret_store.set_locked(true);
         Err(zbus::Error::Failure("no account on this bus".into()))
@@ -185,6 +184,14 @@ impl k1drived::daemon::manager::Bus for LockingExports {
 
     async fn unexport(&self, connection: &zbus::Connection, path: &zbus::ObjectPath<'_>, partly: bool) -> zbus::Result<()> {
         k1drived::dbus::export::OnBus.unexport(connection, path, partly).await
+    }
+
+    async fn export_library(&self, connection: &zbus::Connection, library: &Arc<k1drived::daemon::manager::Library>) -> zbus::Result<Vec<tokio::task::JoinHandle<()>>> {
+        k1drived::dbus::export::OnBus.export_library(connection, library).await
+    }
+
+    async fn unexport_library(&self, connection: &zbus::Connection, path: &zbus::ObjectPath<'_>, partly: bool) -> zbus::Result<()> {
+        k1drived::dbus::export::OnBus.unexport_library(connection, path, partly).await
     }
 
     async fn sign_in_finished(&self, connection: &zbus::Connection, sign_in: u32, outcome: &str, message: &str, account: &zbus::ObjectPath<'_>, listed: bool) -> zbus::Result<()> {
@@ -310,4 +317,33 @@ async fn a_folder_not_all_given_back_keeps_the_directory_until_it_is() {
     started.daemon.manager.remove_unowned_tokens().await;
     assert_eq!(modes(&folder), (0o755, 0o644));
     assert!(!account_dir(dir.path(), GONE).exists());
+}
+
+/// The folder of a library that is gone while its account stays, and those of an account that is
+/// gone with its libraries, are given back, and what was kept of them removed. A library
+/// `config.toml` has is not touched.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_folders_of_libraries_that_are_gone_are_given_back() {
+    const LIBRARY: &str = "5d4f3a2b1c0e";
+    const STAYS: &str = "0a1b2c3d4e5f";
+    let (dir, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write_config(dir.path(), &[(KEPT, "")]);
+    let config = Paths::in_dir(dir.path()).config_file;
+    let text = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, format!("{text}[[accounts.drives]]\nid = \"{STAYS}\"\nname = \"Documents\"\ndrive_id = \"b!L9\"\n")).unwrap();
+    let library_of = |account: &str, library: &str| format!("{account}/libraries/{library}");
+    let gone = [(library_of(KEPT, LIBRARY), home.path().join("Kept")), (library_of(GONE, LIBRARY), home.path().join("Gone"))];
+    for (library, folder) in &gone {
+        stopped_folder(folder);
+        record_folder(dir.path(), library, folder);
+    }
+    let secret_store = Arc::new(SecretMemoryStore::default());
+    let _started = start(dir.path(), &secret_store).await;
+    let removed = || async { gone.iter().all(|(library, _)| !account_dir(dir.path(), library).exists()) && !account_dir(dir.path(), GONE).exists() };
+    eventually("what was left of the libraries is removed", removed).await;
+    for (_, folder) in &gone {
+        let (folder_mode, file_mode) = modes(folder);
+        assert!(folder_mode & 0o200 != 0 && file_mode & 0o200 != 0, "{}: {folder_mode:o} {file_mode:o}", folder.display());
+    }
+    assert!(account_dir(dir.path(), &library_of(KEPT, STAYS)).is_dir());
 }

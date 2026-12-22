@@ -15,6 +15,7 @@ use cli::{AccountCmd, Cli, Cmd, FolderCmd, SyncCmd};
 use commands::account::account;
 #[cfg(feature = "dev-tools")]
 use commands::dev::dev;
+use commands::library::library;
 use commands::login::login;
 use commands::settings::settings;
 use commands::status::status;
@@ -111,6 +112,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     match command {
         Cmd::Account { command } => account(&daemon, option, command).await,
         Cmd::Settings { command } => settings(&daemon, command).await,
+        Cmd::Library { command } => library(&daemon, option, command).await,
         Cmd::Login { device_code } => login(&daemon, option, device_code).await,
         Cmd::Logout => {
             let chosen = daemon.chosen(option).await?.account;

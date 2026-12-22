@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use anyhow::{bail, Context};
-use k1drive_dbus::accounts::{AccountProxy, AccountsProxy, FilesProxy, FolderProxies, FolderProxy};
+use k1drive_dbus::accounts::{AccountProxy, AccountsProxy, FilesProxy, FolderProxies, FolderProxy, LibrariesProxy, LibraryProxy};
 use k1drive_dbus::Refusal;
 use k1drivectl::choice::{self, AccountInfo, Source};
 use k1drivectl::{ACCOUNT_VARIABLE, ANSWER_LIMIT};
@@ -61,6 +61,21 @@ impl Daemon {
 
     pub(crate) async fn account(&self, path: &OwnedObjectPath) -> zbus::Result<AccountProxy<'static>> {
         AccountProxy::builder(&self.connection).path(path.clone()).cache_properties(CacheProperties::No).build().await
+    }
+
+    /// The SharePoint libraries of the account at `path`.
+    pub(crate) async fn libraries(&self, path: &OwnedObjectPath) -> zbus::Result<LibrariesProxy<'static>> {
+        LibrariesProxy::builder(&self.connection).path(path.clone()).cache_properties(CacheProperties::No).build().await
+    }
+
+    /// [`libraries`](Self::libraries) on the [unlimited connection](Self::unlimited_connection).
+    pub(crate) async fn unlimited_libraries(&self, path: &OwnedObjectPath) -> anyhow::Result<LibrariesProxy<'static>> {
+        Ok(LibrariesProxy::builder(self.unlimited_connection().await?).path(path.clone()).cache_properties(CacheProperties::No).build().await?)
+    }
+
+    /// The library at `path`.
+    pub(crate) async fn library(&self, path: &OwnedObjectPath) -> zbus::Result<LibraryProxy<'static>> {
+        LibraryProxy::builder(&self.connection).path(path.clone()).cache_properties(CacheProperties::No).build().await
     }
 
     pub(crate) async fn sync(&self, path: &OwnedObjectPath) -> zbus::Result<FolderProxies<'static>> {
@@ -123,7 +138,8 @@ impl Daemon {
         Ok(Shown { accounts, alone, several })
     }
 
-    /// Every registered folder, with its account's label and proxies: what a path command's
+    /// Every registered folder, each account's own and its libraries', with the account's label
+    /// and proxies: what a path command's
     /// refusal is explained against.
     pub(crate) async fn folders(&self) -> anyhow::Result<Folders> {
         let (mut folders, mut accounts) = (Vec::new(), 0);
@@ -133,14 +149,17 @@ impl Daemon {
                 let root = sync.folder.path().await?;
                 let account = self.account(&path).await?;
                 let (label, service) = (account.label().await?, crate::read::service_of(&account).await?);
-                zbus::Result::Ok(Folder { root, label, service, sync })
+                let mut found = vec![Folder { root, label: label.clone(), service, sync }];
+                for library in self.libraries(&path).await?.list().await? {
+                    let sync = self.sync(&library).await?;
+                    found.push(Folder { root: sync.folder.path().await?, label: label.clone(), service, sync });
+                }
+                zbus::Result::Ok(found)
             };
             match read.await {
-                Ok(folder) => {
+                Ok(found) => {
                     accounts += 1;
-                    if !folder.root.is_empty() {
-                        folders.push(folder);
-                    }
+                    folders.extend(found.into_iter().filter(|folder| !folder.root.is_empty()));
                 }
                 Err(e) if Refusal::says_gone(&e) => {}
                 Err(e) => return Err(e.into()),

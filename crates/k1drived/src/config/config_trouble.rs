@@ -19,6 +19,10 @@ pub enum AccountHold {
     /// A Google Drive account whose `client_id` is not a client ID of Google's, or that has a
     /// `tenant`: it cannot sign in.
     NotGoogleRegistration,
+    /// A library's: its section names no drive.
+    NoDrive,
+    /// A library's: another account or library has its drive.
+    SameLibrary { other: String },
     /// Its folder has the root id of the earlier account's folder.
     SameRoot { other: String },
     /// Its folder is, is inside, or contains the earlier account's folder.
@@ -36,6 +40,10 @@ pub enum ConfigTrouble {
     AccountNotLoaded { label: String, hold: Option<AccountHold> },
     /// An account could not be built.
     AccountNotBuilt { label: String, detail: String },
+    /// A library is not loaded, as an account is not: why it is held, or an id that repeats one.
+    LibraryNotLoaded { label: String, hold: Option<AccountHold> },
+    /// A library's folder cannot be made.
+    LibraryNotBuilt { label: String, detail: String },
     /// `secret_store` is a value this version does not know: no secret is read, nothing is
     /// deleted, until `Accounts.SetSecretStore` names a store.
     UnknownSecretStore { value: String },

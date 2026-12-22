@@ -28,6 +28,48 @@ pub struct AccountPaths {
     pub(crate) folder_record: PathBuf,
 }
 
+/// Where the files of one library of an account are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryPaths {
+    /// `accounts/<account>/libraries/<id>/`: everything in it goes with the library.
+    pub(crate) dir: PathBuf,
+    /// As the account's own folder's.
+    pub(crate) tree_db: PathBuf,
+    pub(crate) folder_record: PathBuf,
+}
+
+impl AccountPaths {
+    /// The files of the account's library `id`; `None` unless `id` is one.
+    pub(crate) fn library(&self, id: &AccountId) -> Option<LibraryPaths> {
+        if !id.is_valid() {
+            return None;
+        }
+        let dir = self.dir.join(LIBRARIES).join(id.as_str());
+        Some(LibraryPaths { tree_db: dir.join(TREE_DB), folder_record: dir.join(FOLDER_RECORD), dir })
+    }
+
+    /// The ids of the directories there are of the account's libraries: those it has, and
+    /// those it had that left their directory behind. Blocking.
+    pub(crate) fn library_directories(&self) -> Vec<AccountId> {
+        ids_in(&self.dir.join(LIBRARIES))
+    }
+}
+
+/// The directory of an account's libraries, in the account's own.
+const LIBRARIES: &str = "libraries";
+
+/// The ids that name a directory in `dir`. A name that is no id is not one of them; a
+/// directory that cannot be read has none. Blocking.
+fn ids_in(dir: &Path) -> Vec<AccountId> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|entry| entry.file_name().to_str().map(AccountId::new))
+        .filter(AccountId::is_valid)
+        .collect()
+}
+
 /// The tree store's file: one SQLite database for each account, in its `accounts/<id>/`.
 pub(crate) const TREE_DB: &str = "fuse.sqlite";
 
@@ -78,13 +120,7 @@ impl Paths {
     /// that is not an account id is not one of them; a directory that cannot be read has
     /// none. Blocking.
     pub(crate) fn account_directories(&self) -> Vec<AccountId> {
-        let Ok(entries) = std::fs::read_dir(self.accounts_dir()) else { return Vec::new() };
-        entries
-            .flatten()
-            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-            .filter_map(|entry| entry.file_name().to_str().map(AccountId::new))
-            .filter(AccountId::is_valid)
-            .collect()
+        ids_in(&self.accounts_dir())
     }
 
     /// `accounts/` under the state directory.

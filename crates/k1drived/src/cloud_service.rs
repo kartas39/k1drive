@@ -150,12 +150,15 @@ pub struct DriveConnection {
     client: ServiceClient,
     pool: Arc<TransferPool>,
     reachability: Arc<Reachability>,
+    /// The SharePoint library the folder opened from it shows, by its drive's id
+    /// ([`for_library`](Self::for_library)); `None`: the account's own drive.
+    library: Option<DriveId>,
 }
 
 impl DriveConnection {
     /// The connection of `client`, with a pool and a reachability of its own.
     pub fn new(client: impl Into<ServiceClient>) -> Self {
-        Self { client: client.into(), pool: TransferPool::new(k1drive_cloud::transfer_pool::DEFAULT_CEILING), reachability: Reachability::new() }
+        Self { client: client.into(), pool: TransferPool::new(k1drive_cloud::transfer_pool::DEFAULT_CEILING), reachability: Reachability::new(), library: None }
     }
 
     /// The service's client.
@@ -173,8 +176,33 @@ impl DriveConnection {
         &self.reachability
     }
 
-    /// The account's own drive, reporting into the account's pool and reachability.
+    /// The same account's connection, for the folder of its SharePoint library whose drive is
+    /// `drive` (#70): [`open`](Self::open) opens the library, on the account's tokens, pool and
+    /// reachability, for Microsoft throttles a person across every drive. `None` for a service
+    /// that has no libraries (Google Drive).
+    pub(crate) fn for_library(&self, drive: DriveId) -> Option<Self> {
+        match &self.client {
+            ServiceClient::OneDrive(_) => Some(Self { library: Some(drive), ..self.clone() }),
+            ServiceClient::GoogleDrive(_) => None,
+        }
+    }
+
+    /// What finds the SharePoint sites the account reaches and the document libraries in them,
+    /// on the account's tokens; `None` for a service that has none. A request the service
+    /// throttles is answered at once, as [`open_alone`](Self::open_alone)'s.
+    pub(crate) fn sharepoint(&self) -> Option<DriveClient> {
+        match &self.client {
+            ServiceClient::OneDrive(client) => Some(client.clone().with_retry(RetryPolicy { attempts: 1, ..RetryPolicy::default() })),
+            ServiceClient::GoogleDrive(_) => None,
+        }
+    }
+
+    /// The folder's own drive, reporting into the account's pool and reachability: the
+    /// account's, or the library the connection is for.
     pub fn open(&self) -> Arc<dyn CloudDrive> {
+        if let (Some(drive), ServiceClient::OneDrive(client)) = (&self.library, &self.client) {
+            return Arc::new(OneDrive::library(self.reporting(client.clone().with_drive(drive.clone()))));
+        }
         match &self.client {
             ServiceClient::OneDrive(client) => Arc::new(OneDrive::new(self.reporting(client.clone()))),
             ServiceClient::GoogleDrive(client) => Arc::new(GoogleDrive::new(client.clone().with_pool(Arc::clone(&self.pool)).with_reachability(Arc::clone(&self.reachability)))),
