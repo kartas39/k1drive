@@ -238,7 +238,8 @@ fn a_forget_tells_the_desktop_to_read_the_folders_directories_again() {
             // The bound is the test's own guard against a signal that never comes, not a wait.
             let message = tokio::time::timeout(std::time::Duration::from_secs(30), told.next()).await.expect("the desktop is told").unwrap().unwrap();
             let (url,): (String,) = message.body().deserialize().unwrap();
-            assert_eq!(url, format!("file://{}", directory.display()));
+            let expected = url::Url::from_directory_path(&directory).unwrap();
+            assert_eq!(url, expected.as_str().trim_end_matches('/'));
         }
     });
 }

@@ -221,7 +221,7 @@ impl AccountFolder for FolderLifecycle {
     /// (`ItemReader::count_unsent`: one saved a moment ago counts, as the folder's mount
     /// writes each before it answers the program that made it) but those the last plan
     /// answered will not be sent by themselves (`PublishedPlan::count_unsent_not_to_send`:
-    /// refused for good, left by the check at start). 0 for an account with no folder and
+    /// refused, left by the check at start, waiting for the person or a shared folder's owner). 0 for an account with no folder and
     /// for a folder whose store is not open.
     async fn count_unsent_to_send(&self) -> u64 {
         // Only the store is kept across the read: the rest of the published folder is let go of first.
