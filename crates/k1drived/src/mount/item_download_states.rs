@@ -116,6 +116,11 @@ pub(super) enum DownloadAsker {
     /// asker's asks the content alone. The one asker whose asking is given up
     /// (`ItemDownloadStates::withdraw_plan`).
     PlanPin { planned_from: ItemVersions },
+    /// The plan's task, for a file sent from here whose content the cloud rewrote and whose
+    /// copy here went for it (`RewrittenFiles`): nobody waits for it, and it waits as the
+    /// plan's does; no step waits for it either, so it lands by the content alone and is not
+    /// asked again when it fails.
+    AfterUpload,
 }
 
 /// One download that runs, told from every other — also from an earlier and a later one
@@ -353,9 +358,10 @@ impl ItemDownloadStates {
     pub(super) fn start_or_join(&self, key: &DownloadKey, asker: &DownloadAsker, waiter: Option<Waiter>) -> ItemDownloadStart {
         let planned_from = match asker {
             DownloadAsker::PlanPin { planned_from } => Some(planned_from.clone()),
-            DownloadAsker::Read | DownloadAsker::OpenForWriting | DownloadAsker::FilesInterface => None,
+            DownloadAsker::Read | DownloadAsker::OpenForWriting | DownloadAsker::FilesInterface | DownloadAsker::AfterUpload => None,
         };
-        let is_asker_beyond_plan = planned_from.is_none();
+        let is_asker_beyond_plan = matches!(asker, DownloadAsker::Read | DownloadAsker::OpenForWriting | DownloadAsker::FilesInterface);
+        let is_asked_by_plan = planned_from.is_some();
         let mut states = crate::panic::lock(&self.states);
         if states.is_stopped {
             drop(states);
@@ -368,9 +374,8 @@ impl ItemDownloadStates {
             waiters.extend(waiter);
             if is_asker_beyond_plan {
                 is_asked_beyond_plan.send_replace(true);
-            } else {
-                *is_plan_asking = true;
             }
+            *is_plan_asking |= is_asked_by_plan;
             return ItemDownloadStart::Joined;
         }
         let number = self.last_run_number.fetch_add(1, Ordering::SeqCst) + 1;
@@ -387,7 +392,7 @@ impl ItemDownloadStates {
             is_file_whole: false,
             abort: None,
             is_asked_beyond_plan: tokio::sync::watch::Sender::new(is_asker_beyond_plan),
-            is_plan_asking: !is_asker_beyond_plan,
+            is_plan_asking: is_asked_by_plan,
             planned_from,
             is_landing_begun: false,
             another_content,
@@ -404,7 +409,8 @@ impl ItemDownloadStates {
 
     /// Whether the download `run` runs and lands for a program, by the content alone: a
     /// program started it, or the plan gave its asking up
-    /// ([`withdraw_plan`](Self::withdraw_plan)). What came of such a download is the
+    /// ([`withdraw_plan`](Self::withdraw_plan)); or for nobody, after an upload
+    /// ([`DownloadAsker::AfterUpload`]). What came of such a download is the
     /// downloader's to record in the activity; the settlement of the plan's step records
     /// what came of one that lands as that step, and one taken out lands nothing.
     pub(super) fn is_landing_for_program(&self, run: &DownloadRun) -> bool {

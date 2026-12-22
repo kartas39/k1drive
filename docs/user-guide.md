@@ -495,7 +495,8 @@ downloaded past the free space to keep, set on Account Settings: 10 GiB at first
 **Open a SharePoint library?** With a OneDrive work or school account, from a terminal for now:
 once `k1drivectl account consent` has allowed it, `k1drivectl library find` lists the libraries of
 the sites you follow, and `k1drivectl library add '<address>' <empty folder>` shows one in a folder
-of its own, to read. More: [command-line.md](command-line.md#accounts).
+of its own. It is read-only, or synced both ways, as the account is. More:
+[command-line.md](command-line.md#accounts).
 
 **See why something is downloading?** Run `k1drivectl sync transfers` to see the files; with
 several accounts, `k1drivectl --account <email> sync transfers`. In Plasma, the long ones also

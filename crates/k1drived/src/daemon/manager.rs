@@ -18,6 +18,7 @@ use url::Url;
 
 use crate::account::{AccountError, AccountService, FolderAccount, Siblings};
 use crate::cloud_service::DriveConnection;
+use account_folders::AccountFolders;
 use sign_in::SignIns;
 use crate::config::{AccountConfig, AccountId, AccountPaths, ConfigError, ConfigStore, ConfigTrouble, OnBattery, Paths};
 use crate::account::secret::{AccountSecrets, Missing, SecretStores};
@@ -27,7 +28,7 @@ use crate::account_folder::registry::Registry;
 use crate::conditions::running::HoldSettings;
 use crate::daemon::build_version::BuildVersion;
 use crate::daemon::release_check::{self, NewerRelease};
-use crate::account_folder::{AccountSection, Cloud, FolderLifecycle, SyncError, SyncPaths, SyncService, Transfers, Wiring};
+use crate::account_folder::{AccountSection, Cloud, SyncError, SyncPaths, SyncService, Transfers, Wiring};
 
 /// How every request of the service names it: to the cloud, and to the package site for a new
 /// version.
@@ -137,6 +138,9 @@ pub struct Account {
     pub sync: Arc<SyncService>,
     /// Its document libraries ([`Account::libraries`]), written by `libraries` alone.
     pub(crate) libraries: watch::Sender<Vec<Arc<Library>>>,
+    /// Its folder and its libraries' as one, which the account's sign-in asks: kept here, for that
+    /// one holds it weakly.
+    _folders: Arc<AccountFolders>,
     paths: AccountPaths,
     signals: Mutex<Vec<JoinHandle<()>>>,
 }
@@ -363,11 +367,12 @@ impl AccountManager {
         let account_section = AccountSection::new(Arc::clone(&self.config), entry.id.clone(), entry.service, paths.folder_record.clone());
         let connection = (self.options.drive)(&account)?;
         let sync = self.build_folder(Arc::clone(&account) as Arc<dyn FolderAccount>, account_section, connection, &paths.tree_db);
-        // A switch to read-only asks the folder what waits to be uploaded.
-        let uploads: std::sync::Weak<FolderLifecycle> = Arc::downgrade(sync.folder_lifecycle());
-        account.set_uploads(uploads);
         let libraries = watch::Sender::new(Vec::new());
-        Ok(Arc::new(Account { id: entry.id.clone(), path, account, sync, libraries, paths, signals: Mutex::new(Vec::new()) }))
+        // A switch to read-only asks the folders what waits to be uploaded.
+        let folders = Arc::new(AccountFolders::new(Arc::clone(&sync), libraries.subscribe()));
+        let uploads: std::sync::Weak<AccountFolders> = Arc::downgrade(&folders);
+        account.set_uploads(uploads);
+        Ok(Arc::new(Account { id: entry.id.clone(), path, account, sync, libraries, _folders: folders, paths, signals: Mutex::new(Vec::new()) }))
     }
 
     /// One folder, an account's own or a library's, whose section of `config.toml` is
@@ -828,6 +833,7 @@ fn itself<'a>(folders: &'a [(Arc<SyncService>, PathBuf)], real: &[Option<PathBuf
     folders.iter().zip(real).find(|((_, root), real)| resolved == root || real.as_deref() == Some(resolved)).map(|((account, _), _)| account)
 }
 
+mod account_folders;
 mod libraries;
 pub use libraries::Library;
 mod manual_proxy;

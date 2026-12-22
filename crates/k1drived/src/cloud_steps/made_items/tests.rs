@@ -15,6 +15,7 @@ fn the_fate_of_a_made_item_is_by_its_row() {
 fn confirmed(folder: &StepsFolder, path: &str) -> ConfirmedItem {
     let answered = folder.graph.with(|cloud| cloud.at(path).cloned()).expect("the made item");
     ConfirmedItem {
+        rewritten_from: None,
         item: ItemFixture::cloud_reference_of(&answered.id),
         parent: ItemFixture::cloud_reference_of(""),
         name: answered.name.clone().into(),

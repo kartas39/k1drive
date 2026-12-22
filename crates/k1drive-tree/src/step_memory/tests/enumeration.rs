@@ -509,7 +509,7 @@ fn listed(kind: ItemKind, id: &str, name: &str, item_tag: &str) -> CloudChange {
 }
 
 fn confirmed(kind: ItemKind, item_id: &str, name: &str, content: ContentVersion) -> ConfirmedItem {
-    ConfirmedItem { web_link_extension: None, item: reference(item_id), parent: reference("D"), name: name.into(), content: (kind == ItemKind::File).then_some(content), item_tag: format!("e-{item_id}-confirmed").into() }
+    ConfirmedItem { web_link_extension: None, rewritten_from: None, item: reference(item_id), parent: reference("D"), name: name.into(), content: (kind == ItemKind::File).then_some(content), item_tag: format!("e-{item_id}-confirmed").into() }
 }
 
 fn apply(store: &mut TreeStore, change: LocalVersionChange) -> LocalItemId {

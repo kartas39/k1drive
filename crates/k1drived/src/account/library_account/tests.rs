@@ -20,11 +20,12 @@ fn a_library_is_signed_in_while_its_account_has_the_consent_to_reach_all_files()
 }
 
 #[test]
-fn a_library_is_read_only_whatever_its_accounts_mode_is() {
+fn a_library_has_its_accounts_mode() {
     let wish = Some(crate::account::state::ReadOnlyWish { unsent: 3 });
     let read_write = AccountSnapshot { mode: Mode::ReadWrite, read_only_wish: wish, ..account(SignInState::SignedIn, AllFilesConsent::Given) };
     let seen = library(&read_write);
-    assert_eq!((seen.state, seen.mode, seen.read_only_wish), (SignInState::SignedIn, Mode::ReadOnly, None));
+    assert_eq!((seen.state, seen.mode, seen.read_only_wish), (SignInState::SignedIn, Mode::ReadWrite, None), "the wish is the account's to show");
+    assert_eq!(library(&AccountSnapshot { mode: Mode::ReadOnly, ..read_write }).mode, Mode::ReadOnly);
 }
 
 #[test]

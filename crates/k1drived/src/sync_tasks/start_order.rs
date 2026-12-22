@@ -124,6 +124,7 @@ use crate::status::report::Report;
 use crate::status::snapshot::SyncStateHandle;
 use crate::sync_plan_task::plan_input::PlanSettings;
 use crate::sync_parts::cloud_space::CloudSpace;
+use crate::sync_parts::rewritten_files::RewrittenFiles;
 use crate::cloud_steps::content_upload::Limits;
 
 /// What a folder keeps from an earlier sync of this run of the daemon: a mount outlives
@@ -631,7 +632,8 @@ fn start_sync_tasks(input: &FolderStartInput, parts: &KeptFolderParts, sending_h
     let made_items = MadeItems::new(cloud.clone());
     let name_holders = NameHolders::new(cloud.clone(), session_cancellations.clone());
     let content_upload = ContentUpload::new(cloud.clone(), lost_answers.clone(), Arc::clone(sending_holds), Arc::clone(cloud_space), Arc::clone(running_steps), input.limits.clone());
-    let cloud_steps = Arc::new(CloudSteps::new(cloud, Arc::clone(&input.tree_lock), Arc::clone(mount.item_content_files()), content_upload, name_holders, lost_answers, made_items, Arc::clone(running_steps), Arc::clone(cloud_space)));
+    let rewritten_files = Arc::new(RewrittenFiles::default());
+    let cloud_steps = Arc::new(CloudSteps::new(cloud, Arc::clone(&input.tree_lock), Arc::clone(mount.item_content_files()), content_upload, name_holders, lost_answers, made_items, Arc::clone(running_steps), Arc::clone(cloud_space), Arc::clone(&rewritten_files)));
     let row_steps = Arc::new(RowSteps::new(store.clone(), Arc::clone(&input.tree_lock), Arc::clone(mount.item_content_files()), Arc::clone(&input.ignore), Arc::clone(running_steps), Arc::clone(input.drives.own())));
     let folder_steps = make_folder_steps(mount.folder_step_parts());
     let step_runners = StepRunners::of_runners(Arc::clone(&folder_steps), cloud_steps, row_steps, input.lease.clone(), stop.clone());
@@ -680,6 +682,7 @@ fn start_sync_tasks(input: &FolderStartInput, parts: &KeptFolderParts, sending_h
         running_steps: Arc::clone(running_steps),
         sending_holds: Arc::clone(sending_holds),
         cloud_space: Arc::clone(cloud_space),
+        rewritten_files,
         published_plan: Arc::clone(published_plan),
         poll: poll.clone(),
         pool: Arc::clone(&input.pool),

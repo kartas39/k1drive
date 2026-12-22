@@ -248,6 +248,7 @@ fn the_pools_class_is_open_for_every_asker_but_the_plans_pin() {
     assert_eq!(decide_pool_class(&DownloadAsker::OpenForWriting), Class::Open);
     assert_eq!(decide_pool_class(&DownloadAsker::FilesInterface), Class::Open);
     assert_eq!(decide_pool_class(&plan_pin(&shown)), Class::Download);
+    assert_eq!(decide_pool_class(&DownloadAsker::AfterUpload), Class::Download);
 }
 
 #[test]
@@ -879,6 +880,23 @@ fn an_open_for_writing_that_joins_the_plans_download_does_not_wait_for_the_pause
 }
 
 #[test]
+fn a_download_after_an_upload_waits_for_the_pause_and_lands_with_no_pin() {
+    let fixture = ItemFixture::new();
+    let shown = fixture.show_cloud_file("report.docx", b"the content");
+    let source = HeldSource::open(&fixture);
+    let downloader = make_downloader(&fixture, &source);
+    fixture.pool.set_paused(true);
+    let heard = ask(&downloader, &shown, DownloadAsker::AfterUpload);
+    wait_until("the download is asked for", || fixture.download_states.count_waiters(&key_of(&shown)) == 1);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert_eq!(fixture.fixture_content_source().list_fetches().len(), 0, "held by the pause");
+
+    fixture.pool.set_paused(false);
+    assert_eq!(hear_soon(&fixture, heard), Some(Ok(())));
+    assert_eq!(fixture.read_disk_file("report.docx").as_deref(), Some(&b"the content"[..]));
+}
+
+#[test]
 fn a_download_whose_landing_removed_what_it_named_starts_the_next_with_a_new_file() {
     let fixture = Arc::new(ItemFixture::new());
     let shown = fixture.show_cloud_file("report.txt", b"the report");
@@ -1392,6 +1410,7 @@ fn a_program_is_the_asker_of_every_download_but_the_plans_pin() {
         assert_eq!(decide_content_asker(&asker), ContentAsker::Program, "{asker:?}");
     }
     assert_eq!(decide_content_asker(&plan_pin(&shown)), ContentAsker::BackgroundWork);
+    assert_eq!(decide_content_asker(&DownloadAsker::AfterUpload), ContentAsker::BackgroundWork);
 }
 
 #[test]

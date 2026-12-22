@@ -5,8 +5,8 @@
        document library of an account. Its folder is on the same object, by
        the interfaces an account's own folder has: Folder, Transfers,
        UploadQueue, Conflicts, LocalScan and ActivityLog. The folder is
-       read-only whatever the account's mode is. Nothing here changes while
-       the library is there. -->
+       read-only or read-write as its account is (Account.Mode). Nothing
+       here changes while the library is there. -->
   <interface name="io.github.kartas39.K1Drive.Library">
     <!-- The last element of the object's path. -->
     <property name="Id" type="s" access="read">

@@ -19,6 +19,7 @@ use k1drive_dbus::rows::{SharePointLibrary, SharePointSite};
 use k1drive_dbus::testing::TestBus;
 use k1drive_dbus::{error_name, library_path, ACCOUNTS_PATH, FOLDER_INTERFACE_NAME, LIBRARIES_INTERFACE_NAME, LIBRARY_INTERFACE_NAME};
 use k1drived::account::testing::SecretMemoryStore;
+use k1drived::account::FolderAccount;
 use k1drived::config::{Mode, Paths};
 use k1drived::daemon::startup::Daemon;
 use serde_json::json;
@@ -305,8 +306,8 @@ async fn a_library_that_repeats_another_is_held_back() {
     assert!(trouble.contains("the SharePoint library \"Again - Documents\" is not loaded"), "{trouble}");
 }
 
-/// The account's sign-out, and a sign-in that asks for its own drive alone, leave its libraries
-/// waiting; they are read-only while the account is read-write.
+/// The account's sign-out, and a sign-in that has not given the consent again, leave its
+/// libraries waiting; they have the account's mode, and a switch to read-only reaches them at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_library_waits_while_its_account_does_not_reach_it() {
     let s = Setup::with(&library_entry(MARKETING, "Marketing", "b!L1")).await;
@@ -321,9 +322,12 @@ async fn a_library_waits_while_its_account_does_not_reach_it() {
     assert_eq!(library.account().snapshot().live_drive, "b!L1", "its drive is its own");
     account.account.state().update(|state| {
         state.mode = Mode::ReadWrite;
-        state.granted_scopes = "Files.ReadWrite.All Sites.Read.All".into();
+        state.granted_scopes = "Files.Read.All Files.ReadWrite.All Sites.Read.All".into();
     });
-    assert_eq!((library.folder_lifecycle().mode(), library.account().snapshot().mode), (Mode::ReadOnly, Mode::ReadOnly));
+    eventually("the library has its account's mode", || async { library.folder_lifecycle().mode() == Mode::ReadWrite }).await;
+    account.account.state().update(|state| state.mode = Mode::ReadOnly);
+    assert_eq!(library.account().snapshot().mode, Mode::ReadOnly, "at once");
+    eventually("the library has its account's mode", || async { library.folder_lifecycle().mode() == Mode::ReadOnly }).await;
 
     account.account.sign_out().await.unwrap();
     signed_in(false).await;
@@ -331,6 +335,31 @@ async fn a_library_waits_while_its_account_does_not_reach_it() {
     s.consent().await;
     signed_in(true).await;
     assert!(!s.server.received_requests().await.unwrap().is_empty());
+}
+
+/// An account that is to turn read-only says what is unsent in all its folders, and a library
+/// that is removed leaves nothing to wait for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_is_unsent_in_a_library_holds_back_its_accounts_switch_to_read_only() {
+    let s = Setup::with(&library_entry(MARKETING, "Marketing", "b!L1")).await;
+    s.consent().await;
+    let account = Arc::clone(&s.daemon.manager.accounts()[0]);
+    let config = account.account.config();
+    let wish = |account: &mut k1drived::config::AccountConfig| {
+        (account.mode, account.read_only_wanted) = (Mode::ReadWrite, true);
+        Ok::<_, k1drived::config::ConfigError>(())
+    };
+    config.update_account(&account.id, wish).unwrap();
+    account.account.state().update(|state| state.granted_scopes = "Files.Read.All Files.ReadWrite.All Sites.Read.All".into());
+    account.account.recheck_mode();
+    let shown = || account.account.state().get().read_only_wish.map(|wish| wish.unsent);
+    account.account.tell_unsent_count(2);
+    account.libraries()[0].sync.account().tell_unsent_count(3);
+    assert_eq!(shown(), Some(5));
+
+    let library = s.libraries.list().await.unwrap().remove(0);
+    s.libraries.remove(&library.as_ref()).await.unwrap();
+    eventually("the switch made by itself", || async { account.account.configured_mode() == Mode::ReadOnly && shown().is_none() }).await;
 }
 
 /// `Accounts.Remove` takes the account's libraries with it.

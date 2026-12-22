@@ -37,6 +37,10 @@ pub(crate) struct StepRunners {
     /// any more (`FolderSteps::forget_unpinned_unfinished_files`); nothing in the
     /// stand-in, whose downloads leave none.
     pub(crate) forget_unpinned_unfinished_files: Arc<dyn Fn() -> RunningFuture<()> + Send + Sync>,
+    /// Starts the download of a file sent from here whose content the cloud rewrote, after
+    /// the step that took the cloud's content, which this is given
+    /// (`FolderSteps::download_sent_file`). Returns at once; nothing in the stand-in.
+    pub(crate) download_sent_file: Arc<dyn Fn(ItemVersions) + Send + Sync>,
 }
 
 impl StepRunners {
@@ -56,7 +60,7 @@ impl StepRunners {
     /// disk. Made by the folder's start (`sync_tasks::start_order`).
     pub(crate) fn of_runners(folder_steps: Arc<FolderSteps>, cloud_steps: Arc<CloudSteps>, row_steps: Arc<RowSteps>, lease: Lease, stop: CancellationToken) -> Self {
         let for_show_steps = (Arc::clone(&folder_steps), lease.clone(), stop.clone());
-        let for_unfinished_files = Arc::clone(&folder_steps);
+        let (for_unfinished_files, for_sent_files) = (Arc::clone(&folder_steps), Arc::clone(&folder_steps));
         StepRunners {
             run_step: Arc::new(move |step| {
                 let (folder_steps, cloud_steps, row_steps, lease, stop) = (Arc::clone(&folder_steps), Arc::clone(&cloud_steps), Arc::clone(&row_steps), lease.clone(), stop.clone());
@@ -91,6 +95,7 @@ impl StepRunners {
                 let folder_steps = Arc::clone(&for_unfinished_files);
                 Box::pin(async move { folder_steps.forget_unpinned_unfinished_files().await })
             }),
+            download_sent_file: Arc::new(move |item| for_sent_files.download_sent_file(&item)),
         }
     }
 }

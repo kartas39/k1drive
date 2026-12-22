@@ -32,12 +32,12 @@ pub fn needs_attention_text(root: &str, detail: &str) -> String {
     }
 }
 
-/// What `sync forget` and `account remove` say first, before what they leave, of the items of
-/// this computer that wait to be sent to the account's `service` (`UploadQueue.UnsentCount`):
+/// What `sync forget`, `account remove` and `library remove` say first, before what they leave,
+/// of the items of this computer that wait to be sent to `name`, the account's service or
+/// SharePoint (`UploadQueue.UnsentCount`):
 /// `count` of them, or why the count cannot be read. `None` for none. Not "uploaded": a
 /// deletion or a rename is sent, not uploaded.
-pub fn unsent_warning_text(count: Result<u64, &str>, service: CloudService) -> Option<String> {
-    let name = service.name();
+pub fn unsent_warning_text(count: Result<u64, &str>, name: &str) -> Option<String> {
     let kinds = "new or changed files and folders, renames, deletions";
     match count {
         Ok(0) => None,

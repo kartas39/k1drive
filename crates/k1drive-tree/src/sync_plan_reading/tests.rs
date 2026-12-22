@@ -296,7 +296,7 @@ fn a_directory_whose_folder_gets_a_shortcut_moves_there_with_what_is_in_it() {
     assert_eq!((reading.plan.steps.len(), parent.clone()), (2, other_reference("B")), "{:?}", reading.plan.steps);
 
     assert_eq!(shared.store.item_store().commit_move_item(&item, false, None).unwrap(), StepCommitOutcome::Written);
-    let confirmed = ConfirmedItem { web_link_extension: None, item: other_reference("N"), parent: other_reference("B"), name: name.clone().into_string().unwrap(), content: Some(listed_content("h-N")), item_tag: "e-N".into() };
+    let confirmed = ConfirmedItem { web_link_extension: None, rewritten_from: None, item: other_reference("N"), parent: other_reference("B"), name: name.clone().into_string().unwrap(), content: Some(listed_content("h-N")), item_tag: "e-N".into() };
     assert_eq!(shared.store.item_store().commit_send_new_file(&new, &parent, &name, &confirmed, None).unwrap(), StepCommitOutcome::Written);
     assert_eq!(shared.row(directory).local.unwrap().place, Some(place(ROOT, "inner")));
     let row = shared.row(made);

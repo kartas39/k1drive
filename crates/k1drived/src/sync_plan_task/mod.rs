@@ -114,6 +114,7 @@
 // test: a_landing_of_a_file_changed_since_makes_a_plan
 // test: what_a_settlement_wrote_is_announced_and_the_conflicts_counted_again_unless_the_loop_is_stopping
 // test: a_download_that_would_not_leave_the_free_space_kept_is_held_and_said
+// test: a_file_the_cloud_rewrote_is_downloaded_after_its_content_was_taken_and_no_other
 // test: the_pool_reaches_its_ceiling_while_there_is_work_beyond_its_slots_and_not_without
 // test: the_folders_above_a_blocked_item_with_a_mark_are_blocked_and_none_above_one_left_here
 // test: an_item_the_plan_answers_more_than_once_has_its_fault_then_its_exclusion_then_its_wait
@@ -128,10 +129,11 @@ use k1drive_dbus::TransferOutcome;
 use k1drive_cloud::CloudDrive;
 use k1drive_cloud::Quota as CloudQuota;
 use k1drive_cloud::transfer_pool::TransferPool;
-use k1drive_tree::{CloudFileSystemId, FolderStep, FullListingCause, LocalItemId, Reason, Store, SyncPlan, SyncStep, WaitReason};
+use k1drive_tree::{CloudFileSystemId, FolderStep, FullListingCause, ItemVersions, LocalItemId, Reason, Store, SyncPlan, SyncStep, WaitReason};
 use tokio_util::sync::CancellationToken;
 
 use crate::sync_parts::published_plan::{decide_marks_changed, list_shown_blocked, ItemAnswer, PublishedPlan};
+use crate::sync_parts::rewritten_files::RewrittenFiles;
 use crate::sync_parts::running_steps::{RunningStep, RunningSteps, StepClass, WithdrawalCause};
 use crate::sync_parts::step_outcome::{StepFailure, StepObstacle, StepOutcome, StepRefusal};
 use crate::sync_parts::shared_folder_states::SharedFolderStates;
@@ -190,6 +192,9 @@ pub(crate) struct SyncPlanTaskParts {
     pub(crate) running_steps: Arc<RunningSteps>,
     pub(crate) sending_holds: Arc<SendingHolds>,
     pub(crate) cloud_space: Arc<CloudSpace>,
+    /// The files sent whose content the cloud rewrote, which the sending notes: each is
+    /// downloaded once the folder took the cloud's content.
+    pub(crate) rewritten_files: Arc<RewrittenFiles>,
     pub(crate) published_plan: Arc<PublishedPlan>,
     /// Asks the listing for a cycle.
     pub(crate) poll: ListingPollHandle,
@@ -1147,6 +1152,7 @@ impl SyncPlanTask {
             let reason = reason.map(|reason| reason.to_string()).unwrap_or_default();
             parts.transfer_ends.tell(TransferEnd { direction: Direction::Upload, id: running.id, path: listed.path, outcome, reason });
         }
+        self.download_rewritten_files(&ended);
         // What was written and changed is said, once no step of these runs: the events, the sync marks of what was sent, the thumbnail filler.
         self.announce_settled_steps(&settled, &written.rows).await;
         let waited_for = parts.published_plan.list_items_waited_for();
@@ -1155,6 +1161,32 @@ impl SyncPlanTask {
         let is_plan_made_since_start = not_landings_alone().any(|(_, is_planned)| *is_planned);
         let downloads_left = ended.iter().zip(&settled).filter(|((step, outcome), (_, settlement))| step_settlement::is_download_left(step, outcome, settlement)).map(|((step, _), _)| step.local_item_id()).collect();
         SettledSteps { is_landings_alone: not_landings_alone().next().is_none(), has_change, is_plan_made_since_start, downloads_left }
+    }
+
+    /// Of `ended`, each step that took the cloud's content of a file sent from here that the
+    /// cloud rewrote (`RewrittenFiles`): the file was whole on this computer until then, and
+    /// is downloaded at once (`StepRunners::download_sent_file`), unless it would not leave
+    /// the free space the account keeps, as with the download of a pinned file. It is then
+    /// online-only, and nothing says so: no one asked to keep it here.
+    fn download_rewritten_files(&self, ended: &[(SyncStep, StepOutcome)]) {
+        let parts = &self.parts;
+        let taken: Vec<&ItemVersions> = ended
+            .iter()
+            .filter_map(|(step, outcome)| match (step, outcome) {
+                (SyncStep::Folder(FolderStep::TakeCloudContent { item }), StepOutcome::Written { .. }) => Some(item),
+                _ => None,
+            })
+            .filter(|item| parts.rewritten_files.take(item.local_item_id))
+            .collect();
+        if taken.is_empty() {
+            return;
+        }
+        let sizes: Vec<u64> = taken.iter().map(|item| item.cloud.as_ref().and_then(|cloud| cloud.content.as_ref()).map_or(0, |content| content.size())).collect();
+        let running_bytes = parts.running_steps.list_steps().iter().filter(|step| step.class == StepClass::Download).map(|step| step.total).sum();
+        let is_held = disk_space::decide_downloads_held_for_space(&sizes, running_bytes, (parts.free_space_reader)(), (parts.free_space_reserve_reader)());
+        for (item, _) in taken.into_iter().zip(is_held).filter(|(_, is_held)| !is_held) {
+            (parts.step_runners.download_sent_file)(item.clone());
+        }
     }
 
     /// Publishes what a plan answered: the answers per item (`describe_plan_answers`,

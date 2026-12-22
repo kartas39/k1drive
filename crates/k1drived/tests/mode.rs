@@ -518,6 +518,24 @@ async fn a_switch_to_read_only_asked_with_changes_unsent_keeps_the_wish_and_is_m
     assert_eq!(f.svc.mode(), Mode::ReadOnly);
 }
 
+/// One of the account's folders tells that nothing of it is unsent while another has changes to
+/// send: the wish goes on waiting, and the switch is made once none has any.
+#[tokio::test]
+async fn a_wish_for_read_only_waits_for_every_folder() {
+    let folders = UnsentFolder::with_unsent(2);
+    let f = read_write_account(&folders).await;
+    f.svc.set_mode("read-only", false).await.unwrap();
+    f.svc.tell_unsent_count(0);
+    // Whatever that call started has run by now: nothing was switched.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(keeps_wish(&f) && f.svc.configured_mode() == Mode::ReadWrite && !folders.is_held.load(Ordering::SeqCst));
+
+    folders.unsent.store(0, Ordering::SeqCst);
+    f.svc.tell_unsent_count(0);
+    let svc = &f.svc;
+    eventually("the switch made by itself", || async move { svc.configured_mode() == Mode::ReadOnly }).await;
+}
+
 /// On the bus a wish for read-only that waits is a state of its own: `ReadOnlyWanted` with
 /// `UnsentBeforeReadOnly`, the count as the folder last told it, and `LastError` says
 /// nothing of it; taken back, both are as with no wish.

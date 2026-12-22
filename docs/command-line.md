@@ -57,13 +57,17 @@ k1drivectl library list                       # the libraries added, their folde
 k1drivectl library remove <library>           # stop syncing one; the files downloaded stay
 ```
 
-- A library can be read, not changed: its folder is read-only, also in an account with two-way
-  sync.
+- A library is read-only or read-write as its account is: `account mode` switches them all. A
+  switch to read-only waits until the changes in every folder of the account are uploaded.
+- SharePoint changes Word and Excel files as they are uploaded, and the folder takes SharePoint's
+  version: it is downloaded at once, unless the disk is short of space. It is then online-only until
+  it is opened.
 - `find` and `add` need the account's `account consent` first. Until it is given, they say so and
   the account goes on as before.
 - The address is the one the browser shows for the library, or for a folder or a file in it. Put it
   in quotes.
-- `library remove` takes the id, the name, the folder or the address that `library list` shows.
+- `library remove` takes the id, the name, the folder or the address that `library list` shows. It
+  asks first, and says how many changes were not uploaded; `--yes` skips the question.
 - After `logout`, or a switch of mode that needs the consent again, the libraries wait until
   `account consent` has allowed it again.
 - The commands of [Files](#files) work in a library's folder. Those of `sync` without a path act on

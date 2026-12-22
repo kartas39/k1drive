@@ -33,6 +33,13 @@ pub struct Library {
     signals: Mutex<Vec<JoinHandle<()>>>,
 }
 
+impl Library {
+    /// The library's folder takes the mode its account has now; a task follows it from then on.
+    async fn follow_mode(&self) {
+        self.sync.folder_lifecycle().follow_mode(self.sync.account().snapshot().mode).await;
+    }
+}
+
 impl Account {
     /// The account's libraries, in the order they were added.
     pub fn libraries(&self) -> Vec<Arc<Library>> {
@@ -62,6 +69,8 @@ impl AccountManager {
             match self.build_library(account, library) {
                 Ok(library) => {
                     self.list_library(account, Arc::clone(&library));
+                    // The folder starts in the mode the account does, before it is restored.
+                    library.follow_mode().await;
                     if let Some(why) = &held {
                         library.sync.folder_lifecycle().hold_back(why).await;
                     }
@@ -106,6 +115,8 @@ impl AccountManager {
             libraries.retain(|other| other.entry.id != library.entry.id);
             self.registry.remove(&library.entry.id);
         });
+        // A switch to read-only that waits for what is unsent waits for nothing of it any more.
+        library.sync.account().tell_unsent_count(0);
     }
 
     /// Puts `library`'s objects on the bus.
@@ -156,6 +167,7 @@ impl AccountManager {
         // Listed before it is on the bus, as an account is, and before its folder is registered:
         // no other folder may overlap it from then on.
         self.list_library(&account, Arc::clone(&library));
+        library.follow_mode().await;
         let made = match self.export_library(connection, &library).await {
             Ok(()) => library.sync.folder_lifecycle().register_root(folder).await.map_err(ManagerError::from),
             Err(e) => Err(ManagerError::Failed(format!("cannot put the library on the bus: {e}"))),

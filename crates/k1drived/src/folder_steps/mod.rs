@@ -430,6 +430,17 @@ impl FolderSteps {
         decide_download_outcome(self.downloader.download_and_land(file, item).await, size)
     }
 
+    /// The content of `item`, a file sent from here whose content the cloud rewrote, is
+    /// downloaded again after `TakeCloudContent` dropped the copy here: `item` is what that
+    /// step was planned from, whose cloud content is what the folder shows now. Asks and
+    /// returns (`ItemDownloader::download_after_upload`): one that fails leaves the file
+    /// online-only, as any file of the cloud's. Called by the plan's task
+    /// (`StepRunners::download_sent_file`).
+    pub(crate) fn download_sent_file(&self, item: &ItemVersions) {
+        let (Some(cloud_item), Some(content)) = (item.cloud_item.clone(), item.cloud.as_ref().and_then(|cloud| cloud.content.clone())) else { return };
+        self.downloader.download_after_upload(ItemToDownload { item: item.local_item_id, cloud_item, content });
+    }
+
     /// The unfinished files the plan alone left (`ItemDownloadStates::list_plan_unfinished_items`)
     /// of files no pin holds for any more (`ItemReader::is_pinned`, one read of the store)
     /// are let go (`ItemDownloadStates::forget_plan_unfinished_files`): such a file is kept

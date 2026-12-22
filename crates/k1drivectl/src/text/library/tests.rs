@@ -54,8 +54,10 @@ fn a_library_is_named_by_its_id_name_folder_or_address() {
 
 #[test]
 fn adding_and_removing_say_what_became_of_the_folder() {
-    let added = library_added_text(&row("a", "Marketing", "Documents"));
-    assert!(added.contains("/home/u/Marketing") && added.contains("not changed"), "{added}");
+    let added = library_added_text(&row("a", "Marketing", "Documents"), false, "k1drivectl");
+    assert!(added.contains("/home/u/Marketing") && added.contains("not changed") && added.contains("`k1drivectl account mode read-write`"), "{added}");
+    let added = library_added_text(&row("a", "Marketing", "Documents"), true, "k1drivectl");
+    assert!(added.contains("What you change there is uploaded") && !added.contains("read-only"), "{added}");
     let removed = library_removed_text(&row("a", "Marketing", "Documents"));
     assert!(removed.contains("Kept: the folder /home/u/Marketing") && removed.contains("Nothing was changed in SharePoint"), "{removed}");
     assert!(library_removed_text(&LibraryRow { folder: String::new(), ..row("a", "", "Plans") }).contains("It had no folder."));
@@ -67,4 +69,17 @@ fn the_consent_is_asked_for_first_by_its_own_command() {
         consent_first_text("Work", "k1drivectl --account Work"),
         "K1Drive may not reach the SharePoint libraries of Work yet: allow it with `k1drivectl --account Work account consent` first"
     );
+}
+
+#[test]
+fn a_removal_says_what_the_librarys_folder_is_left_as_and_an_accounts_says_its_libraries_go_too() {
+    let mut library = row("3f9a1c0e5b7d", "Marketing", "Documents");
+    let said = remove_library_question_text(&library);
+    assert!(said.starts_with("K1Drive stops syncing /home/u/Marketing, the library Marketing - Documents."), "{said}");
+    assert!(said.ends_with("the rest are only in SharePoint. Nothing in SharePoint is deleted."), "{said}");
+    library.folder.clear();
+    assert_eq!(remove_library_question_text(&library), "K1Drive forgets the library Marketing - Documents on this computer. Nothing in SharePoint is deleted.");
+    assert_eq!(libraries_removed_too_text(0), "");
+    assert_eq!(libraries_removed_too_text(1), " Its SharePoint library is removed too; its folder stays as it is.");
+    assert_eq!(libraries_removed_too_text(2), " Its 2 SharePoint libraries are removed too; their folders stay as they are.");
 }

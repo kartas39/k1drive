@@ -129,6 +129,7 @@
 // test: a_withdrawal_waits_for_a_landing_that_has_begun
 // test: a_landing_for_the_plan_that_finds_no_pin_lands_for_a_program_that_asked_too_and_nothing_otherwise
 // test: the_pools_class_is_open_for_every_asker_but_the_plans_pin
+// test: a_download_after_an_upload_waits_for_the_pause_and_lands_with_no_pin
 // test: a_stop_aborts_every_download
 // test: a_refusal_of_the_source_is_typed_by_what_the_plans_task_does_about_it
 // test: a_download_ends_by_what_came_of_it_and_who_asked_case_by_case
@@ -252,20 +253,20 @@ impl FetchedIn {
 }
 
 /// The pool's class a download of `asker` runs in: `Open` for a read, an open for writing
-/// and `Files.Hydrate`, `Download` for the plan's pin. Pure.
+/// and `Files.Hydrate`, `Download` for the plan's pin and after an upload. Pure.
 pub(super) fn decide_pool_class(asker: &DownloadAsker) -> Class {
     match asker {
         DownloadAsker::Read | DownloadAsker::OpenForWriting | DownloadAsker::FilesInterface => Class::Open,
-        DownloadAsker::PlanPin { .. } => Class::Download,
+        DownloadAsker::PlanPin { .. } | DownloadAsker::AfterUpload => Class::Download,
     }
 }
 
 /// Who waits for the content a download of `asker` fetches: a program for a read, an open
-/// for writing and `Files.Hydrate`; nobody for the plan's pin. Pure.
+/// for writing and `Files.Hydrate`; nobody for the plan's pin and after an upload. Pure.
 pub(super) fn decide_content_asker(asker: &DownloadAsker) -> ContentAsker {
     match asker {
         DownloadAsker::Read | DownloadAsker::OpenForWriting | DownloadAsker::FilesInterface => ContentAsker::Program,
-        DownloadAsker::PlanPin { .. } => ContentAsker::BackgroundWork,
+        DownloadAsker::PlanPin { .. } | DownloadAsker::AfterUpload => ContentAsker::BackgroundWork,
     }
 }
 
@@ -600,7 +601,9 @@ impl ItemDownloader {
         let _below = self.directories_with_downloads.begin(self.download_landing.list_directories_above(file.item).await);
         let (end, fetched) = self.fetch_and_land(file, asker, run, unfinished_file, &shown).await;
         if let Some(fetched) = fetched {
-            fetched.end(&end, self.download_states.is_asked_beyond_plan(run));
+            // No plan tries a download after an upload again: what stopped it ended it.
+            let is_tried_again = *asker != DownloadAsker::AfterUpload && !self.download_states.is_asked_beyond_plan(run);
+            fetched.end(&end, !is_tried_again);
         }
         // Asked before the end is told to the states, which remember the key anew then.
         match decide_end_news(&end, self.download_states.find_another_content(run.key())) {
@@ -780,6 +783,13 @@ impl ItemDownloader {
             }
         });
         landed.await.unwrap_or(ItemLandingOutcome::Failed { errno: libc::EIO })
+    }
+
+    /// [`download`](Self::download) of a file sent from here whose content the cloud rewrote
+    /// and whose copy here went for it (`DownloadAsker::AfterUpload`), awaited by nobody.
+    /// Called by `FolderSteps::download_sent_file`.
+    pub(crate) fn download_after_upload(self: &Arc<Self>, file: ItemToDownload) {
+        self.download(file, DownloadAsker::AfterUpload, None);
     }
 
     /// As [`download`](Self::download) for the plan's pin (`DownloadAsker::PlanPin {

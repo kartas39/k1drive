@@ -172,7 +172,9 @@ pub struct HeldUnsentChanges {
 /// What the account asks of its folder: at a switch between the modes, how many changes
 /// are left to send, and holding what is unsent here when the switch is made; and that a
 /// quota it read is applied. Nothing is ever
-/// dropped. The account's `FolderLifecycle` answers (`crate::account_folder::folder_lifecycle::mode`).
+/// dropped. A folder's `FolderLifecycle` answers (`crate::account_folder::folder_lifecycle::mode`),
+/// and for an account, which may have libraries too, all its folders as one
+/// (`crate::daemon::manager::account_folders`).
 #[async_trait::async_trait]
 pub trait AccountFolder: Send + Sync {
     /// How many changes made here are unsent now and will be sent without the user doing
@@ -181,6 +183,11 @@ pub trait AccountFolder: Send + Sync {
     /// refuses for good and those the check at start left. What a switch to read-only
     /// waits for. 0 for an account with no folder.
     async fn count_unsent_to_send(&self) -> u64;
+    /// Whether the folder is still being brought up, so that what is unsent in it cannot be
+    /// counted yet: a kept wish for read-only waits for it.
+    async fn is_coming_up(&self) -> bool {
+        false
+    }
     /// The account switches to read-only now: from this call on the folder sends nothing
     /// (`SendingHolds::set_folder_read_only(true)`, the hold `SendingHold::FolderReadOnly`)
     /// and takes no change (the mount's switch). Returns when both hold, and says whether
@@ -263,18 +270,33 @@ impl FolderAccount for AccountService {
     }
 
     fn tell_unsent_count(&self, unsent: u64) {
+        self.tell_unsent_count_of(&self.id, unsent);
+    }
+}
+
+impl AccountService {
+    /// [`FolderAccount::tell_unsent_count`] of `folder`, the account's own or a library's: the
+    /// count shown is of them all. A library that is removed tells 0.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub(crate) fn tell_unsent_count_of(&self, folder: &AccountId, unsent: u64) {
+        let all_unsent: u64 = {
+            let mut counts = crate::panic::lock(&self.unsent_counts);
+            counts.insert(folder.clone(), unsent);
+            counts.values().sum()
+        };
         let shown = self.state.get().read_only_wish;
         if shown.is_none() && !self.config.account(&self.id).is_some_and(|account| account.read_only_wanted) {
             return;
         }
         // Written when it changed: every plan says the count, and most say the one before.
-        if shown.is_some_and(|wish| wish.unsent != unsent) {
+        if shown.is_some_and(|wish| wish.unsent != all_unsent) {
             self.state.update(|s| {
                 if let Some(wish) = &mut s.read_only_wish {
-                    wish.unsent = unsent;
+                    wish.unsent = all_unsent;
                 }
             });
         }
+        // Of this folder alone: what the others told last may be old by now, and is asked again.
         if unsent == 0 {
             // In a task of its own: the plan's task, which calls this, never waits for the switch, which waits for it.
             if let (Some(service), Ok(runtime)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) {
@@ -326,6 +348,9 @@ pub struct AccountService {
     /// The account's folder, as the mode switch asks it about waiting uploads. Empty until
     /// the accounts manager wires the folder up, and in tests without one.
     uploads: std::sync::Mutex<Option<Weak<dyn AccountFolder>>>,
+    /// How many changes each of the account's folders last told unsent
+    /// ([`tell_unsent_count_of`](Self::tell_unsent_count_of)).
+    unsent_counts: std::sync::Mutex<std::collections::BTreeMap<AccountId, u64>>,
     /// The cloud service the account is of (`config.toml`'s `service`), at its addresses.
     service: CloudService,
     endpoints: ServiceEndpoints,
@@ -397,6 +422,7 @@ impl AccountService {
             cache_lock,
             quota,
             uploads: std::sync::Mutex::new(None),
+            unsent_counts: std::sync::Mutex::default(),
             service,
             endpoints,
             http: http.clone(),

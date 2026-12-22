@@ -34,11 +34,20 @@ pub(in crate::cloud_steps) struct StepsFolder {
 impl StepsFolder {
     /// Over `fixture` as its rows are now, with parts of 320 KiB.
     pub async fn start(fixture: ItemFixture) -> Self {
+        Self::start_with(fixture, |graph, fixture| fixture.cloud_access(graph)).await
+    }
+
+    /// [`start`](Self::start) over a SharePoint library.
+    pub(crate) async fn start_library(fixture: ItemFixture) -> Self {
+        Self::start_with(fixture, |graph, fixture| CloudAccess { drives: crate::cloud_drives::CloudDrives::new(graph.library()), ..fixture.cloud_access(graph) }).await
+    }
+
+    async fn start_with(fixture: ItemFixture, access: fn(&FakeGraph, &ItemFixture) -> CloudAccess) -> Self {
         let graph = fixture.start_fake_onedrive().await;
         // The fake answers items of the store's own drive.
         graph.with(|cloud| cloud.drive_id = Some(DRIVE_ID.to_owned()));
         fixture.sending_holds.set_listing_ended();
-        let access = fixture.cloud_access(&graph);
+        let access = access(&graph, &fixture);
         let pool = Arc::clone(&access.pool);
         let lost_answers = LostAnswers::new(access.clone(), Arc::clone(&fixture.tree_lock));
         let cancellations = SessionCancellations::new(access.clone(), lost_answers.clone(), Arc::clone(&fixture.running_steps));
@@ -56,6 +65,7 @@ impl StepsFolder {
             made_items.clone(),
             Arc::clone(&fixture.running_steps),
             Arc::clone(&fixture.cloud_space),
+            Arc::default(),
         );
         StepsFolder { fixture, graph, steps, name_holders, lost_answers, made_items, cancellations, pool }
     }

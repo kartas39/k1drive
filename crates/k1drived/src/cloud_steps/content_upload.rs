@@ -64,6 +64,8 @@
 // test: an_answer_with_another_hash_for_a_new_file_is_remembered_and_its_removal_asked
 // test: an_answer_with_another_hash_for_an_existing_item_keeps_the_fact_of_the_own_upload
 // test: an_answer_with_another_hash_and_no_valid_size_keeps_no_fact_of_the_own_upload
+// test: a_library_that_changes_what_it_is_sent_is_taken_as_newer_and_never_sent_again
+// test: a_library_that_keeps_a_content_as_sent_agrees_with_the_folder
 // test: a_changed_file_of_several_parts_goes_into_its_item
 // test: a_rename_in_cloud_does_not_hold_back_the_content_sent_into_the_item
 // test: a_change_of_the_content_in_cloud_during_the_session_refuses_its_last_part
@@ -85,9 +87,9 @@ use std::ffi::OsString;
 use std::sync::Arc;
 
 use k1drive_cloud::transfer_pool::{Class, Size, Slot};
-use k1drive_cloud::{CloudCapabilities, CloudDrive, CloudError, CloudItemId, ContentHasher, ContentNotRead, UploadContent, UploadPart, UploadPartAnswer, UploadTarget, WritePrecondition};
+use k1drive_cloud::{CloudCapabilities, CloudDrive, CloudError, CloudItemId, ContentHasher, ContentNotRead, StoredContent, UploadContent, UploadPart, UploadPartAnswer, UploadTarget, WritePrecondition};
 use k1drive_tree::{
-    ConfirmedItem, ContentHash, ContentVersion, ItemMemory, ItemPlace, ItemVersions, MismatchedItem, MismatchedItemStanding, CloudItemReference, OwnUploadContent, RecordedRequest, RequestRecord, TreeError, UploadSessionRecord,
+    ConfirmedItem, ContentHash, ContentVersion, ItemMemory, ItemPlace, ItemVersions, LocalItemId, MismatchedItem, MismatchedItemStanding, CloudItemReference, OwnUploadContent, RecordedRequest, RequestRecord, TreeError, UploadSessionRecord,
     UploadSessionAddress, UploadSessionStanding,
 };
 use tokio_util::sync::CancellationToken;
@@ -223,6 +225,18 @@ pub(super) async fn hash_content(file: &Arc<LocalContentFile>, hasher: Box<dyn C
 /// The session the cloud is asked about, of the session the step memory keeps.
 fn to_cloud_session(session: &UploadSessionRecord) -> k1drive_cloud::UploadSession {
     k1drive_cloud::UploadSession { address: session.address.as_str().to_owned(), expires_at: session.expires_at, size: session.content.size(), mtime: session.content.mtime().0 }
+}
+
+/// The content the cloud answered is not the one sent: it made it of that one
+/// (`StoredContent::MayBeRewritten`), and the step's commit takes it as a newer version of the
+/// cloud's. Never sent again: it would be changed again. An answer that carries no hash is taken
+/// as sent.
+fn note_rewritten_content(item: LocalItemId, sent: &mut SentContent) {
+    let Some(ContentVersion::Hashed { hash: Some(answered), .. }) = &sent.item.content else { return };
+    if *answered != sent.sent_hash {
+        tracing::debug!("the cloud changed the content sent for item {item}: the folder takes the cloud's");
+        sent.item.rewritten_from = Some(sent.sent_hash.clone());
+    }
 }
 
 /// The place of a new file, when `target` is one.
@@ -368,7 +382,8 @@ impl ContentUpload {
     ///
     /// Before it answers, the hash of the answer is asked
     /// ([`check_sent_content`](Self::check_sent_content)) — but for an upload found in
-    /// the cloud by its hash.
+    /// the cloud by its hash, and for a drive that may change what it is sent, whose content is
+    /// taken as a newer version of the cloud's ([`note_rewritten_content`]).
     ///
     /// Called by the runner's `run_send_new_file` and `run_send_content`.
     pub(crate) async fn send_content(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>) -> Result<SentContent, SendContentError> {
@@ -385,7 +400,7 @@ impl ContentUpload {
         }
         let memory = self.cloud.store.read_items(move |items| items.find_item_memory(id)).await.map_err(fail_store)?;
         self.running_steps.tell_progress(id, 0, size);
-        let sent = match decide_upload_start(&memory, size) {
+        let mut sent = match decide_upload_start(&memory, size) {
             UploadStart::Empty => return self.send_empty_content(item, target, file, slot).await,
             UploadStart::Resume(session) => match self.find_session_target(target, &session).await? {
                 Some(session_target) => self.go_on_with_session(item, &session_target, file, session).await?,
@@ -398,7 +413,10 @@ impl ContentUpload {
         };
         // An upload found in the cloud by its hash holds the hash sent: nothing to ask.
         if sent.ended_session.is_some() {
-            self.check_sent_content(item, target, &sent).await?;
+            match self.cloud.drives.own().capabilities().stored_content {
+                StoredContent::AsSent => self.check_sent_content(item, target, &sent).await?,
+                StoredContent::MayBeRewritten => note_rewritten_content(id, &mut sent),
+            }
         }
         slot.succeeded();
         Ok(sent)

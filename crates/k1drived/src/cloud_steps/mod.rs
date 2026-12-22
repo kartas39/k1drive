@@ -136,6 +136,7 @@ use k1drive_tree::{ConfirmedItem, Item, ItemPlace, ItemVersions, LocalItemId, Cl
 use crate::cloud_drives::CloudDrives;
 use crate::mount::{ItemContentFiles, LocalContentFile};
 use crate::sync_parts::cloud_space::CloudSpace;
+use crate::sync_parts::rewritten_files::RewrittenFiles;
 use crate::sync_parts::running_steps::RunningSteps;
 use crate::sync_parts::step_outcome::{RowsChangedFollowUp, StepEvent, StepFailure, StepObstacle, StepOutcome, StepRefusal, StepTrouble};
 
@@ -282,14 +283,16 @@ pub(crate) struct CloudSteps {
     /// Asked about a `NoSpace` of a step that sends no content, and told the bytes of each
     /// upload that was committed (`CloudSpace::count_uploaded`).
     cloud_space: Arc<CloudSpace>,
+    /// Told of each upload that was committed whether the cloud rewrote its content.
+    rewritten_files: Arc<RewrittenFiles>,
 }
 
 impl CloudSteps {
     /// Made by the folder's start (`sync_tasks::start_order::start_sync_tasks`),
     /// with the parts it made before.
     #[allow(clippy::too_many_arguments)]
-    pub fn new(cloud: CloudAccess, tree_lock: Arc<tokio::sync::Mutex<()>>, content_files: Arc<ItemContentFiles>, content_upload: ContentUpload, name_holders: NameHolders, lost_answers: LostAnswers, made_items: MadeItems, running_steps: Arc<RunningSteps>, cloud_space: Arc<CloudSpace>) -> Self {
-        Self { cloud, tree_lock, content_files, content_upload, name_holders, lost_answers, made_items, running_steps, cloud_space }
+    pub fn new(cloud: CloudAccess, tree_lock: Arc<tokio::sync::Mutex<()>>, content_files: Arc<ItemContentFiles>, content_upload: ContentUpload, name_holders: NameHolders, lost_answers: LostAnswers, made_items: MadeItems, running_steps: Arc<RunningSteps>, cloud_space: Arc<CloudSpace>, rewritten_files: Arc<RewrittenFiles>) -> Self {
+        Self { cloud, tree_lock, content_files, content_upload, name_holders, lost_answers, made_items, running_steps, cloud_space, rewritten_files }
     }
 
     /// Runs `step` and answers what came of it: the function of its case. Called by the
@@ -546,15 +549,23 @@ impl CloudSteps {
     }
 
     /// After the commit of an upload was written, with no lock: the file that was sent is
-    /// marked, and the bytes counted off the space the cloud has.
+    /// marked, the bytes counted off the space the cloud has, and whether the cloud rewrote
+    /// the content noted (`RewrittenFiles::note_sent`).
     async fn mark_sent_content(&self, item: &ItemVersions, file: &Arc<LocalContentFile>, sent: &SentContent) {
+        self.cloud_space.count_uploaded(file.size());
+        // The content the cloud made of the one sent is not this file's: its tag would say that
+        // the file holds it. The plan takes the cloud's content, which marks the file.
+        let is_rewritten = sent.item.rewritten_from.is_some();
+        self.rewritten_files.note_sent(item.local_item_id, is_rewritten);
+        if is_rewritten {
+            return;
+        }
         let (content_files, marked_file, confirmed) = (Arc::clone(&self.content_files), Arc::clone(file), sent.item.clone());
         match crate::task_start::blocking(move || content_files.mark_sent_file(&marked_file, &confirmed)).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => tracing::warn!("the file of item {} is not marked as sent: {error}", item.local_item_id),
             Err(error) => tracing::warn!("the marking of the file of item {} ended: {error}", item.local_item_id),
         }
-        self.cloud_space.count_uploaded(file.size());
     }
 
     /// `SendNewFile`: a file made here is sent, with its content, into `parent` under

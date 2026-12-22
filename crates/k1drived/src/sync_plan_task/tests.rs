@@ -30,6 +30,8 @@ struct TaskFixture {
     /// What the task's reader of the free space answers, in bytes: plenty, until a test
     /// says otherwise.
     free_space: Arc<Mutex<Option<u64>>>,
+    /// The files the task had downloaded because the cloud rewrote what was sent of them.
+    files_downloaded: Arc<Mutex<Vec<LocalItemId>>>,
     /// What the task tells of the uploads that ended.
     transfer_ends: TransferEnds,
     /// Kept for as long as the task: the fake OneDrive the cancellations of sessions ask.
@@ -65,15 +67,20 @@ impl TaskFixture {
             })
         };
         let free_space = Arc::new(Mutex::new(Some(u64::MAX)));
+        let files_downloaded = Arc::new(Mutex::new(Vec::new()));
         let task = SyncPlanTask::new(SyncPlanTaskParts {
             store: fixture.store.clone(),
             sync_plan_wake: Arc::clone(&fixture.sync_plan_wake),
             shared_folder_states: Arc::clone(&fixture.shared_folder_states),
-            step_runners: fixture.step_runners_stand_in(),
+            step_runners: {
+                let files_downloaded = Arc::clone(&files_downloaded);
+                StepRunners { download_sent_file: Arc::new(move |item| files_downloaded.lock().unwrap().push(item.local_item_id)), ..fixture.step_runners_stand_in() }
+            },
             session_cancellations: SessionCancellations::new(graph.clone(), LostAnswers::new(graph, Arc::clone(&fixture.tree_lock)), Arc::clone(&fixture.running_steps)),
             running_steps: Arc::clone(&fixture.running_steps),
             sending_holds: Arc::clone(&fixture.sending_holds),
             cloud_space: Arc::clone(&fixture.cloud_space),
+            rewritten_files: Arc::default(),
             published_plan: Arc::clone(&fixture.published_plan),
             poll: fixture.poll_handle().0,
             pool: Arc::clone(&fixture.pool),
@@ -103,7 +110,7 @@ impl TaskFixture {
         });
         // The store's totals reach the state as the mount's build has them do.
         crate::status::store_totals::StoreTotals::new(state.clone()).watch(&fixture.store, Some(4096), fixture.folder()).expect("the store is watched");
-        TaskFixture { fixture, task, state, marks_calls, unsent_counts, last_unsent_count, after_folder_steps, quota_read_count, free_space, transfer_ends, _fake_onedrive: fake_onedrive }
+        TaskFixture { fixture, task, state, marks_calls, unsent_counts, last_unsent_count, after_folder_steps, quota_read_count, free_space, files_downloaded, transfer_ends, _fake_onedrive: fake_onedrive }
     }
 
     fn upload_queue(&self) -> UploadQueueStatus {
@@ -644,6 +651,33 @@ fn a_download_that_would_not_leave_the_free_space_kept_is_held_and_said() {
     let choice = task.hold_downloads_for_space(planned(), &[]);
     assert_eq!(ids(&choice.held), Vec::new());
     assert_eq!(task_fixture.state.get().transfers.disk_space_shortage, None);
+}
+
+/// Settles steps that took the cloud's content, as the loop does when they ended.
+#[test]
+fn a_file_the_cloud_rewrote_is_downloaded_after_its_content_was_taken_and_no_other() {
+    let task_fixture = TaskFixture::new();
+    let (fixture, task) = (&task_fixture.fixture, &task_fixture.task);
+    let files = ["a.docx", "b.docx", "c.docx", "d.docx"].map(|name| ItemVersions::of(&fixture.show_cloud_file(name, b"12345")));
+    let [rewritten, changed_in_cloud, not_taken, without_space] = files.each_ref().map(|item| item.local_item_id);
+    for item in [rewritten, not_taken, without_space] {
+        task.parts.rewritten_files.note_sent(item, true);
+    }
+    let settle = |item: &ItemVersions, outcome: StepOutcome| {
+        let ended = EndedStep { step: SyncStep::Folder(FolderStep::TakeCloudContent { item: item.clone() }), outcome, plan_count_at_start: 0 };
+        fixture.runtime().block_on(task.settle_steps(vec![ended]));
+    };
+    let written = || StepOutcome::Written { events: Vec::new() };
+    settle(&files[0], written());
+    settle(&files[1], written());
+    settle(&files[2], StepOutcome::NotRun(StepObstacle::OpenForWriting));
+    assert_eq!(*task_fixture.files_downloaded.lock().unwrap(), vec![rewritten], "not one the cloud changed ({changed_in_cloud}), nor one whose content was not taken");
+    settle(&files[2], written());
+    assert_eq!(*task_fixture.files_downloaded.lock().unwrap(), vec![rewritten, not_taken], "once its content is taken");
+
+    *task_fixture.free_space.lock().unwrap() = Some(1);
+    settle(&files[3], written());
+    assert_eq!(*task_fixture.files_downloaded.lock().unwrap(), vec![rewritten, not_taken], "{without_space} would not leave the space kept free");
 }
 
 /// Moves `file_count` files through `pool` as the plan's task has its downloads run: as

@@ -98,7 +98,7 @@ impl Answers {
         let Some(parent) = store.item_store().find_item(place.parent_local_item_id)?.and_then(|parent| parent.cloud_item) else { return Ok(None) };
         let Some(item) = row.cloud_item.clone() else { return Ok(None) };
         let Some(name) = row.cloud_own_name.clone() else { return Ok(None) };
-        Ok(Some(ConfirmedItem { web_link_extension: row.cloud_web_link_extension.clone(), item, parent, name, content, item_tag: format!("e-stand-in-{}", self.next_answer()).into() }))
+        Ok(Some(ConfirmedItem { web_link_extension: row.cloud_web_link_extension.clone(), rewritten_from: None, item, parent, name, content, item_tag: format!("e-stand-in-{}", self.next_answer()).into() }))
     }
 
     /// The row that has the binding of `item` now: another than the step's when a file was
@@ -154,7 +154,7 @@ impl Answers {
             CloudStep::MakeDirectory { item, parent, name } | CloudStep::SendNewFile { item, parent, name } => {
                 let answer = self.next_answer();
                 let made_item = CloudItemReference { drive_id: parent.drive_id.clone(), item_id: CloudItemId::new(format!("stand-in-{answer}")) };
-                let made = ConfirmedItem { web_link_extension: None, item: made_item, parent: parent.clone(), name: name.to_string_lossy().into_owned(), content: Self::confirm_content(item.local.as_ref()), item_tag: format!("e-stand-in-{answer}").into() };
+                let made = ConfirmedItem { web_link_extension: None, rewritten_from: None, item: made_item, parent: parent.clone(), name: name.to_string_lossy().into_owned(), content: Self::confirm_content(item.local.as_ref()), item_tag: format!("e-stand-in-{answer}").into() };
                 match made.content {
                     Some(_) => store.item_store().commit_send_new_file(item, parent, name, &made, None)?,
                     None => store.item_store().commit_make_directory(item, parent, name, &made)?,
@@ -257,6 +257,7 @@ impl StepStandIn {
                 Box::pin(async move { stand_in.run_show_steps(items).await })
             }),
             forget_unpinned_unfinished_files: Arc::new(|| Box::pin(async {})),
+            download_sent_file: Arc::new(|_| {}),
         }
     }
 }
