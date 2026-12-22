@@ -420,6 +420,21 @@ fn the_counts_are_the_stores_sum_less_what_the_memory_and_the_answers_take_out()
     assert_eq!(counts, QueueCounts { pending: 16 - 2 - 1, pending_bytes: 1_000 - 20 - 20, blocked: 2, space_waiting: 1, space_waiting_bytes: 20, too_big: 1, too_big_bytes: 20 });
 }
 
+/// A file too big for the space left, then renamed: to a name the cloud cannot hold it is blocked,
+/// to one the plan leaves out it is no change at all. Neither is too big as well.
+#[test]
+fn a_file_too_big_that_is_blocked_or_left_out_is_not_counted_as_too_big() {
+    let count_with = |answer: Option<ItemAnswer>| {
+        let entry = entry(changed_file(), answer);
+        let totals = QueueTotals { unsent: UnsentTotal { count: 3, bytes: 100 }, refused_for_good: Vec::new(), refused_for_space: vec![(entry.item.local_item_id, 20)], removals_to_confirm: Vec::new(), answered: vec![entry] };
+        let counts = count_queue(&totals, &running(None));
+        (counts.pending, counts.blocked, counts.too_big, counts.too_big_bytes)
+    };
+    assert_eq!(count_with(for_user(Reason::TooBig(Some((20, 5))))), (3, 0, 1, 20));
+    assert_eq!(count_with(for_user(Reason::NameCharacters)), (2, 1, 0, 0));
+    assert_eq!(count_with(Some(ItemAnswer::Excluded(ExclusionReason::CannotBeShown))), (2, 0, 0, 0));
+}
+
 #[test]
 fn an_item_the_memory_and_the_answers_both_refuse_is_counted_once() {
     let mut refused = entry(changed_file(), for_user(Reason::Forbidden));

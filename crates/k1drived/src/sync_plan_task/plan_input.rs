@@ -196,8 +196,8 @@ fn describe_item(row: &Item, quiet_time: i64, now: i64, drive: &dyn CloudDrive) 
 /// the user with a reason the queue shows as blocked ([`decide_is_reason_shown_blocked`]: a
 /// name the cloud cannot hold, a removal in a shared folder not answered for), and those that
 /// wait for such an item (a file made in a directory the cloud refuses), however long the
-/// chain. A wait that ends by itself is not among them: for space, which a read of the quota
-/// ends, and for the program that holds a file open. Pure.
+/// chain. No other wait is among them: for space, which a read of the quota ends, for the
+/// program that holds a file open, or for what the owner of a shared folder does. Pure.
 pub(crate) fn count_unsent_not_to_send(input: &SyncPlanInput, plan: &SyncPlan, memories: &BTreeMap<LocalItemId, ItemMemory>) -> u64 {
     let waits: BTreeMap<LocalItemId, &WaitReason> = plan.waits.iter().map(|wait| (wait.item, &wait.reason)).collect();
     let is_not_to_send = |item: LocalItemId| match find_wait_end(&waits, item) {

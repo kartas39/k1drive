@@ -430,7 +430,7 @@ pub struct QueueTotals {
     /// (`ItemReader::list_refusal_reasons(None, ..)`, whole), by item.
     pub(crate) refused_for_good: Vec<LocalItemId>,
     /// The files the memory lists as refused for lack of space
-    /// (`ItemReader::list_space_refusal_reasons`, whole), each with the size of the
+    /// (`ItemReader::list_space_refusal_reasons`, whole, but those left here), each with the size of the
     /// content refused (`Reason::TooBig`'s first figure).
     pub(crate) refused_for_space: Vec<(LocalItemId, u64)>,
     /// The removals that wait for the person's answer (`ItemReader::list_removals_to_confirm`),
@@ -447,8 +447,9 @@ pub struct QueueTotals {
 /// - `blocked`: the items refused for good by the memory, and the answered entries that
 ///   are `blocked` and not among them, the removals that wait for the person's answer
 ///   among these;
-/// - `too_big`, `too_big_bytes`: the files refused for space by the memory, and their
-///   sizes;
+/// - `too_big`, `too_big_bytes`: the files refused for space by the memory that are pending,
+///   and their sizes: one that is blocked too, renamed since to a name the cloud cannot
+///   hold, is counted as blocked alone, and one the plan leaves out not at all;
 /// - `space_waiting`, `space_waiting_bytes`: the answered entries whose reason is
 ///   `WaitingForSpace` ([`decide_queue_reason`]) and that are not among the files refused
 ///   for space;
@@ -466,7 +467,7 @@ pub struct QueueTotals {
 pub fn count_queue(totals: &QueueTotals, sending: &QueueConditions) -> QueueCounts {
     let sending = &describe_conditions_without_pause(sending);
     let refused_for_good: BTreeSet<LocalItemId> = totals.refused_for_good.iter().copied().collect();
-    let refused_for_space: BTreeSet<LocalItemId> = totals.refused_for_space.iter().map(|(item, _)| *item).collect();
+    let mut too_big: BTreeMap<LocalItemId, u64> = totals.refused_for_space.iter().copied().filter(|(item, _)| !refused_for_good.contains(item)).collect();
     let (mut blocked, mut space_waiting, mut space_waiting_bytes) = (refused_for_good.len() as u64, 0u64, 0u64);
     // What is in the store's sum and is not pending: the items, and the bytes of their contents.
     let (mut not_pending, mut not_pending_bytes) = (refused_for_good.len() as u64, 0u64);
@@ -476,12 +477,14 @@ pub fn count_queue(totals: &QueueTotals, sending: &QueueConditions) -> QueueCoun
         let size = find_content_size(kind, &entry.item);
         let Some(state) = decide_queue_state(entry, sending) else {
             // The plan leaves it out.
+            too_big.remove(&item);
             not_pending = not_pending.saturating_add(1);
             not_pending_bytes = not_pending_bytes.saturating_add(size);
             continue;
         };
         match state {
             QueueState::Blocked => {
+                too_big.remove(&item);
                 if !refused_for_good.contains(&item) {
                     blocked = blocked.saturating_add(1);
                     not_pending = not_pending.saturating_add(1);
@@ -490,21 +493,21 @@ pub fn count_queue(totals: &QueueTotals, sending: &QueueConditions) -> QueueCoun
             }
             QueueState::Ready | QueueState::Running | QueueState::Retry | QueueState::Waiting | QueueState::Paused => {
                 let (reason, _) = decide_queue_reason(kind, state, entry, sending);
-                if reason == Some(Reason::WaitingForSpace) && !refused_for_space.contains(&item) {
+                if reason == Some(Reason::WaitingForSpace) && !too_big.contains_key(&item) {
                     space_waiting = space_waiting.saturating_add(1);
                     space_waiting_bytes = space_waiting_bytes.saturating_add(size);
                 }
             }
         }
     }
-    let too_big_bytes = totals.refused_for_space.iter().fold(0u64, |sum, (_, size)| sum.saturating_add(*size));
+    let too_big_bytes = too_big.values().fold(0u64, |sum, size| sum.saturating_add(*size));
     QueueCounts {
         pending: saturate(totals.unsent.count.saturating_sub(not_pending)),
         pending_bytes: totals.unsent.bytes.saturating_sub(not_pending_bytes),
         blocked: saturate(blocked),
         space_waiting: saturate(space_waiting),
         space_waiting_bytes,
-        too_big: saturate(totals.refused_for_space.len() as u64),
+        too_big: saturate(too_big.len() as u64),
         too_big_bytes,
     }
 }
@@ -802,7 +805,13 @@ pub(crate) fn read_entry_paths(items: &ItemReader<'_>, entries: &[&UnsentEntry])
 pub fn read_queue_totals(items: &ItemReader<'_>, answers: &BTreeMap<LocalItemId, ItemAnswer>, running: &[RunningStep]) -> Result<QueueTotals, TreeError> {
     let unsent = items.count_unsent()?;
     let refused_for_good = items.list_refusal_reasons(None, None, usize::MAX)?.into_iter().map(|refused| refused.item).collect();
-    let refused_for_space = items.list_space_refusal_reasons(None, usize::MAX)?.into_iter().map(|refused| (refused.item, refused.reason.sizes().map_or(0, |(size, _)| size))).collect();
+    let mut refused_for_space = Vec::new();
+    for refused in items.list_space_refusal_reasons(None, usize::MAX)? {
+        // One left here since is no change to send, as `count_unsent` has it.
+        if !items.is_ignored(refused.item)? {
+            refused_for_space.push((refused.item, refused.reason.sizes().map_or(0, |(size, _)| size)));
+        }
+    }
     let removals_to_confirm = items.list_removals_to_confirm()?;
     let answered = read_answered_entries(items, &EntrySources::with_removals(&removals_to_confirm, answers, running))?.into_values().collect();
     Ok(QueueTotals { unsent, refused_for_good, refused_for_space, removals_to_confirm, answered })
