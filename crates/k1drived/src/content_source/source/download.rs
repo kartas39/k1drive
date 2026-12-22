@@ -13,8 +13,8 @@
 //!   and drops whatever checkpoint the second download made. Nothing unverified is ever
 //!   committed when the source gave a hash.
 //!
-//! Each read of the stream is followed by one blocking section: the bytes written at their
-//! offset and, when one is due, the checkpoint.
+//! Each full buffer, and what a stream gave before it ended, is one blocking section: the
+//! bytes written at their offset and, when one is due, the checkpoint.
 
 use std::fs::File;
 use std::io;
@@ -22,9 +22,8 @@ use std::os::unix::fs::FileExt;
 
 use k1drive_cloud::CloudItemReference;
 use k1drive_fs::placeholder::{write_progress, Progress};
-use tokio::io::AsyncReadExt;
 
-use super::guards::{check_answer, errno_of, open, resume, same_version, verify, Breaks, End, StartOver, Tuning, BUFFER};
+use super::guards::{check_answer, errno_of, fill, open, resume, same_version, verify, Breaks, End, Filled, StartOver, StreamEnd, Tuning, BUFFER};
 use super::target::Target;
 use super::{ContentSource, Split, Version};
 use super::guards::{drop_checkpoint, usable_checkpoint};
@@ -123,13 +122,9 @@ async fn attempt(
         };
         let mut stream = fetched.stream;
         // A read error mid-stream is a dropped connection, and is continued like a short
-        // stream, not answered `EIO` on the spot.
-        let broke = loop {
-            let read = match stream.read(&mut buffer).await {
-                Ok(0) => break None,
-                Ok(read) => read,
-                Err(e) => break Some(e.to_string()),
-            };
+        // stream, not answered `EIO` on the spot. What came before it is written.
+        let end = loop {
+            let Filled { read, end } = fill(&mut *stream, &mut buffer).await;
             hasher.update(&buffer[..read]);
             let at = written;
             written += read as u64;
@@ -158,9 +153,12 @@ async fn attempt(
                     Ok::<_, io::Error>(buffer)
                 })
                 .await?;
+            if let Some(end) = end {
+                break end;
+            }
         };
-        match broke {
-            None if written >= size => {
+        match end {
+            StreamEnd::Ended if written >= size => {
                 verify(item, &version, hasher.as_ref())?;
                 // More bytes than the file has are not its content, whatever they hash to.
                 if written != size && version.as_ref().is_some_and(|v| v.hash.is_some()) {
@@ -169,8 +167,8 @@ async fn attempt(
                 return Ok(Downloaded { size, version });
             }
             // A break, or a short stream: continue from where the bytes stopped.
-            None => breaks.again(item, &format!("the stream ended after {written} bytes")).await?,
-            Some(why) => breaks.again(item, &format!("the download broke after {written} bytes: {why}")).await?,
+            StreamEnd::Ended => breaks.again(item, &format!("the stream ended after {written} bytes")).await?,
+            StreamEnd::Broke(why) => breaks.again(item, &format!("the download broke after {written} bytes: {why}")).await?,
         }
     }
 }

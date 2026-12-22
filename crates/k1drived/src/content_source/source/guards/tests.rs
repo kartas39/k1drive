@@ -75,3 +75,37 @@ fn an_answer_gives_the_size_it_says_and_one_that_says_none_is_refused() {
     assert_eq!(check(&answer(0, None), 0, 10), Err(libc::EIO));
     assert_eq!(check(&answer(0, None), 0, 0), Err(libc::EIO), "not said is not an empty file");
 }
+
+/// The reads of a stream are joined into full buffers, and what came before its end or its
+/// break is given with it.
+#[tokio::test]
+async fn a_buffer_is_filled_from_many_reads_and_what_came_before_the_end_counts() {
+    async fn fill_all(reads: Vec<io::Result<bytes::Bytes>>) -> Vec<(Vec<u8>, Option<StreamEnd>)> {
+        let mut stream = tokio_util::io::StreamReader::new(futures_util::stream::iter(reads));
+        let mut filled = Vec::new();
+        loop {
+            let mut buffer = [0u8; 8];
+            let Filled { read, end } = fill(&mut stream, &mut buffer).await;
+            let ended = end.is_some();
+            filled.push((buffer[..read].to_vec(), end));
+            if ended {
+                return filled;
+            }
+        }
+    }
+    let read = |bytes: &'static [u8]| Ok(bytes::Bytes::from_static(bytes));
+
+    assert_eq!(
+        fill_all(vec![read(b"abc"), read(b"def"), read(b"ghijk")]).await,
+        [(b"abcdefgh".to_vec(), None), (b"ijk".to_vec(), Some(StreamEnd::Ended))]
+    );
+    assert_eq!(
+        fill_all(vec![read(b"abc"), read(b"defgh")]).await,
+        [(b"abcdefgh".to_vec(), None), (Vec::new(), Some(StreamEnd::Ended))],
+        "an end right after a full buffer"
+    );
+    assert_eq!(
+        fill_all(vec![read(b"abc"), read(b"de"), Err(io::Error::other("gone"))]).await,
+        [(b"abcde".to_vec(), Some(StreamEnd::Broke("gone".into())))]
+    );
+}

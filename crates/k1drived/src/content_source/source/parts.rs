@@ -33,10 +33,9 @@ use std::time::Duration;
 
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use k1drive_fs::placeholder::{write_progress, Progress};
-use tokio::io::AsyncReadExt;
 
 use super::download::Downloaded;
-use super::guards::{check_answer, open, resume, same_version, verify, Breaks, End, StartOver, Tuning, BUFFER};
+use super::guards::{check_answer, fill, open, resume, same_version, verify, Breaks, End, Filled, StartOver, StreamEnd, Tuning, BUFFER};
 use super::target::Target;
 use super::{ContentSource, Fetched, Version};
 use k1drive_cloud::transfer_pool::{Class, Size, Slot, TransferPool};
@@ -373,14 +372,7 @@ impl Attempt<'_> {
                 if want == 0 {
                     break;
                 }
-                let read = match stream.read(&mut buffer[..want]).await {
-                    Ok(0) => break,
-                    Ok(read) => read,
-                    Err(e) => {
-                        broke = Some(e.to_string());
-                        break;
-                    }
-                };
+                let Filled { read, end: stream_end } = fill(&mut *stream, &mut buffer[..want]).await;
                 hasher.update(&buffer[..read]);
                 // Positioned, as a single stream writes (`super::download`). The buffer goes
                 // into the section and comes back.
@@ -391,6 +383,14 @@ impl Attempt<'_> {
                     .await?;
                 at += read as u64;
                 self.advanced(i, at).await?;
+                match stream_end {
+                    None => {}
+                    Some(StreamEnd::Ended) => break,
+                    Some(StreamEnd::Broke(why)) => {
+                        broke = Some(why);
+                        break;
+                    }
+                }
             }
             if at == end {
                 self.lock().hash.combine(hasher.as_ref());

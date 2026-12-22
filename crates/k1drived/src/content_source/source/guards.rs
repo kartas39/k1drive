@@ -1,7 +1,7 @@
-//! What every download checks, whether it runs as one stream (`download`) or in parts
-//! (`parts`): the answer of the source before a byte of it is written, the breaks that are
-//! tried again, the checkpoint a download may continue from, the hash at the end, and the
-//! one time a download starts over.
+//! What every download does alike, whether it runs as one stream (`download`) or in parts
+//! (`parts`): the answer of the source checked before a byte of it is written, the buffer
+//! filled from the stream, the breaks that are tried again, the checkpoint a download may
+//! continue from, the hash at the end, and the one time a download starts over.
 
 use std::fs::File;
 use std::io;
@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use k1drive_fs::placeholder::{read_progress, remove_progress, Progress, XATTR_PROGRESS};
 use k1drive_cloud::{CloudItemReference, ContentHasher};
+use tokio::io::{AsyncRead, AsyncReadExt};
 
 use super::target::Target;
 use super::{ContentSource, Fetched, SourceError, Version};
@@ -23,7 +24,7 @@ const BACK_OFF: Duration = Duration::from_millis(200);
 /// How many breaks end a download.
 const BREAKS: u32 = 3;
 
-/// The bytes a stream reads at once, and a checkpoint's prefix is read back in.
+/// The bytes a stream writes at once ([`fill`]), and a checkpoint's prefix is read back in.
 pub(super) const BUFFER: usize = 256 * 1024;
 
 /// The numbers of a download that a test sets smaller.
@@ -120,6 +121,39 @@ impl Breaks {
         tokio::time::sleep(self.back_off * self.count).await;
         Ok(())
     }
+}
+
+/// What [`fill`] read of a stream.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Filled {
+    /// The bytes read, from the buffer's start. They count also when the stream ended or broke.
+    pub(super) read: usize,
+    /// How the stream ended before the buffer was full; `None` when it is full.
+    pub(super) end: Option<StreamEnd>,
+}
+
+/// How a stream ended.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum StreamEnd {
+    /// It has no more bytes.
+    Ended,
+    /// A read of it failed, and why.
+    Broke(String),
+}
+
+/// Reads `stream` until `buffer` is full or the stream ends. One read gives only what the
+/// network has brought, about 10 KB, and each write is a blocking section: with a write for
+/// each read, the writes took about half of a download's CPU.
+pub(super) async fn fill(stream: &mut (dyn AsyncRead + Send + Unpin), buffer: &mut [u8]) -> Filled {
+    let mut read = 0;
+    while read < buffer.len() {
+        match stream.read(&mut buffer[read..]).await {
+            Ok(0) => return Filled { read, end: Some(StreamEnd::Ended) },
+            Ok(more) => read += more,
+            Err(e) => return Filled { read, end: Some(StreamEnd::Broke(e.to_string())) },
+        }
+    }
+    Filled { read, end: None }
 }
 
 /// A fetch of `[from, end)`, tried again while the source says the failure is passing. A

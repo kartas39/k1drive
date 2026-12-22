@@ -130,3 +130,6 @@ pub(crate) trait ContentSource: Send + Sync {
         None
     }
 }
+
+#[cfg(test)]
+mod tests;
