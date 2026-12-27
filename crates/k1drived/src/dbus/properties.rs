@@ -57,7 +57,7 @@ impl Seen {
         Self {
             snapshot: service.state().get(),
             downloads: service.report().transfers.subscribe().borrow().clone(),
-            read_refusal: service.folder_drive().access().read_refusal,
+            read_refusal: service.folder_drive().availability().read_refusal,
         }
     }
 }

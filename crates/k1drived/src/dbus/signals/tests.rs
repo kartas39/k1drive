@@ -10,7 +10,7 @@ use crate::status::transfers::Transfers as Downloads;
 use crate::status::snapshot::{RootState, SyncStateHandle};
 
 /// The own drive of the account whose state is `account`, and its watch.
-fn drive_of(account: &StateHandle) -> (Arc<dyn FolderDrive>, DriveAccessWatch) {
+fn drive_of(account: &StateHandle) -> (Arc<dyn FolderDrive>, DriveAvailabilityWatch) {
     let drive = crate::account_folder::testing::Account::over(account.clone(), "Personal");
     let changes = drive.changes();
     (drive, changes)

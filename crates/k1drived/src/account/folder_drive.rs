@@ -1,9 +1,9 @@
 //! The drive a folder shows, as the folder asks it ([`FolderDrive`]): whether it may be read and
-//! changed now ([`DriveAccess`]), its quota, and what the folder tells about it. A folder knows no
+//! changed now ([`DriveAvailability`]), its quota, and what the folder tells about it. A folder knows no
 //! account: it is given the drive, and whoever is the drive answers from the account that reaches it.
 //!
 //! An account's own drive is the account itself, [`AccountService`], which answers from its state
-//! ([`decide_own_drive_access`]). An account has exactly one.
+//! ([`decide_own_drive_availability`]). An account has exactly one.
 
 use tokio::sync::watch;
 
@@ -18,9 +18,9 @@ use crate::config::{DriveId, Mode};
 pub trait FolderDrive: Send + Sync {
     /// Whether the drive may be read and changed, as it is now. Asked again each time it matters:
     /// a folder that holds its lock asks under it, as an answer from before may be old by then.
-    fn access(&self) -> DriveAccess;
-    /// Says when to ask [`access`](Self::access) again. A change made after this call is not missed.
-    fn changes(&self) -> DriveAccessWatch;
+    fn availability(&self) -> DriveAvailability;
+    /// Says when to ask [`availability`](Self::availability) again. A change made after this call is not missed.
+    fn changes(&self) -> DriveAvailabilityWatch;
     /// The drive's one quota, which the uploads' space check reads and adjusts.
     fn quota(&self) -> Quota;
     /// The folder's cycle saw the account's token reach `drive`, which is not the drive
@@ -41,7 +41,7 @@ pub trait FolderDrive: Send + Sync {
 
 /// Whether a drive may be read and changed now, and why not.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DriveAccess {
+pub struct DriveAvailability {
     /// Why the drive may not be read now; `None` when it may. The folder's sending is held then,
     /// and no folder is registered.
     pub read_refusal: Option<ReadRefusal>,
@@ -68,13 +68,13 @@ pub enum ReadRefusal {
     WaitingForSecretService,
 }
 
-/// Says that a drive's access may have changed, and nothing of what it is:
-/// [`FolderDrive::access`] is asked then.
-pub struct DriveAccessWatch(watch::Receiver<AccountSnapshot>);
+/// Says that a drive's availability may have changed, and nothing of what it is:
+/// [`FolderDrive::availability`] is asked then.
+pub struct DriveAvailabilityWatch(watch::Receiver<AccountSnapshot>);
 
-impl DriveAccessWatch {
-    /// The access follows `account`, the state of the account that reaches the drive: every
-    /// change of it is told, also one that leaves the access as it was. A hold a step of the sync
+impl DriveAvailabilityWatch {
+    /// The availability follows `account`, the state of the account that reaches the drive: every
+    /// change of it is told, also one that leaves the availability as it was. A hold a step of the sync
     /// set by itself ends at the next of them (`sync_tasks::stop_order::hold_for_sign_out`).
     pub(crate) fn new(account: watch::Receiver<AccountSnapshot>) -> Self {
         Self(account)
@@ -89,8 +89,8 @@ impl DriveAccessWatch {
 
 /// What `account`'s state says of its own drive. Pure. Why it may not be changed is the account's
 /// one decision (`AccountSnapshot::writes_refusal`, which `LastError` says too).
-pub(crate) fn decide_own_drive_access(account: &AccountSnapshot) -> DriveAccess {
-    DriveAccess {
+pub(crate) fn decide_own_drive_availability(account: &AccountSnapshot) -> DriveAvailability {
+    DriveAvailability {
         read_refusal: match account.state {
             SignInState::SignedIn => None,
             SignInState::SignedOut => Some(ReadRefusal::SignedOut),
@@ -106,12 +106,12 @@ pub(crate) fn decide_own_drive_access(account: &AccountSnapshot) -> DriveAccess 
 
 /// The account's own drive.
 impl FolderDrive for AccountService {
-    fn access(&self) -> DriveAccess {
-        decide_own_drive_access(&self.state.get())
+    fn availability(&self) -> DriveAvailability {
+        decide_own_drive_availability(&self.state.get())
     }
 
-    fn changes(&self) -> DriveAccessWatch {
-        DriveAccessWatch::new(self.state.subscribe())
+    fn changes(&self) -> DriveAvailabilityWatch {
+        DriveAvailabilityWatch::new(self.state.subscribe())
     }
 
     fn quota(&self) -> Quota {

@@ -104,7 +104,7 @@ impl FolderLifecycle {
 
     /// A root is bound to the signed-in drive, so there has to be one.
     fn require_sign_in(&self) -> Result<(), SyncError> {
-        if self.wiring.folder_drive.access().read_refusal.is_some() {
+        if self.wiring.folder_drive.availability().read_refusal.is_some() {
             return Err(SyncError::NotSignedIn);
         }
         Ok(())

@@ -747,7 +747,7 @@ fn remove_account_dir(dir: &Path) -> bool {
 /// task goes with the account's other tasks when it is removed.
 async fn follow_mode(account: &Account) {
     let changes = account.account.changes();
-    let mode = account.account.access().mode;
+    let mode = account.account.availability().mode;
     account.sync.folder_lifecycle().follow_mode(mode).await;
     let follower = crate::task_start::task(crate::account_folder::folder_lifecycle::mode::watch_account(changes, Arc::downgrade(account.sync.folder_lifecycle())));
     crate::panic::lock(&account.signals).push(follower);

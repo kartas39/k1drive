@@ -42,12 +42,12 @@ impl FolderLifecycle {
         };
         // Whether the drive may be read and changed now, asked inside the change: what the watcher of the account
         // follows afterwards.
-        let access = self.wiring.folder_drive.access();
+        let availability = self.wiring.folder_drive.availability();
         let section = &self.wiring.account_section;
         let standing_holds = StandingSendingHolds {
             paused_until: decide_paused_until(self.sync_settings.running().stop()),
-            is_signed_out: access.read_refusal.is_some(),
-            writes_refusal: access.writes_refusal,
+            is_signed_out: availability.read_refusal.is_some(),
+            writes_refusal: availability.writes_refusal,
         };
         let recorded_drive = section.read_drive();
         let drive_record = section.make_drive_record(recorded_drive.as_ref());
@@ -63,8 +63,8 @@ impl FolderLifecycle {
             reachability: Arc::clone(&self.reachability),
             proxy: connection.proxy_changes(),
             recorded_drive,
-            // The drive the account's token was last seen to reach (`DriveAccess::live_drive`: read from the cloud at a sign-in), none before the first sign-in: what a start falls back to when neither the store nor `config.toml` names a drive (`decide_check_drive`).
-            account_drive: access.live_drive,
+            // The drive the account's token was last seen to reach (`DriveAvailability::live_drive`: read from the cloud at a sign-in), none before the first sign-in: what a start falls back to when neither the store nor `config.toml` names a drive (`decide_check_drive`).
+            account_drive: availability.live_drive,
             drive_record: Some(drive_record),
             neighbours: Some(self.neighbours()),
             source,
@@ -82,7 +82,7 @@ impl FolderLifecycle {
             running: Arc::clone(self.sync_settings.running()),
             thumbnail_cache: paths.thumbnails,
             standing_holds,
-            all_files_consent: access.all_files_consent,
+            all_files_consent: availability.all_files_consent,
             clock: Arc::new(move || clock.now()),
             wanted,
             take_down_report: me.take_down_report(),

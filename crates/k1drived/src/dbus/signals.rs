@@ -13,7 +13,7 @@ use zbus::object_server::SignalEmitter;
 use zbus::ObjectPath;
 use zbus::Connection;
 
-use crate::account::folder_drive::{DriveAccessWatch, FolderDrive};
+use crate::account::folder_drive::{DriveAvailabilityWatch, FolderDrive};
 use crate::dbus::properties::{self, Changed, EmittedProperty, Seen, AT_ONCE, COALESCED, DECIDED, OVERALL, SPACE, SYNC_REASON};
 use crate::dbus::{ActivityLog, Folder, Transfers};
 use crate::status::snapshot::SyncSnapshot;
@@ -65,7 +65,7 @@ pub(crate) struct FolderSignals {
     ends: mpsc::UnboundedReceiver<TransferEnd>,
     whole: watch::Receiver<SyncSnapshot>,
     /// The folder's drive, and when to ask it again whether it may be read.
-    drive: (Arc<dyn FolderDrive>, DriveAccessWatch),
+    drive: (Arc<dyn FolderDrive>, DriveAvailabilityWatch),
     moving: watch::Receiver<BTreeMap<u64, Transfer>>,
     sent: LastSentFolderProperties,
 }
@@ -83,13 +83,13 @@ impl FolderSignals {
         // And one for the properties sent at once, what is decided of the account as a
         // whole among them: it follows whether the drive may be read and whether anything downloads
         // too.
-        let (mut whole, access, mut moving) = (service.state().subscribe(), service.folder_drive().changes(), service.report().transfers.subscribe());
+        let (mut whole, changes, mut moving) = (service.state().subscribe(), service.folder_drive().changes(), service.report().transfers.subscribe());
         let sent = LastSentFolderProperties::new(seen(&mut whole, service.folder_drive().as_ref(), &mut moving), coalesced);
         // And one for the space, sent on a schedule of its own.
         let (mut space_state, mut space_downloads) = (service.state().subscribe(), service.report().transfers.subscribe());
         let space_sent: Sent = Arc::new(Mutex::new(Seen { snapshot: space_state.borrow_and_update().clone(), downloads: space_downloads.borrow_and_update().clone(), ..Seen::default() }));
         let space = (space_state, space_downloads, space_sent);
-        Self { counters, downloads, space, added: service.report().activity.subscribe(), ends: service.report().transfer_ends.subscribe(), whole, drive: (Arc::clone(service.folder_drive()), access), moving, sent }
+        Self { counters, downloads, space, added: service.report().activity.subscribe(), ends: service.report().transfer_ends.subscribe(), whole, drive: (Arc::clone(service.folder_drive()), changes), moving, sent }
     }
 
     /// The record the folder's calls send through.
@@ -176,16 +176,16 @@ pub(crate) fn seen(
     drive: &dyn FolderDrive,
     downloads: &mut watch::Receiver<BTreeMap<u64, Transfer>>,
 ) -> Seen {
-    Seen { snapshot: state.borrow_and_update().clone(), downloads: downloads.borrow_and_update().clone(), read_refusal: drive.access().read_refusal }
+    Seen { snapshot: state.borrow_and_update().clone(), downloads: downloads.borrow_and_update().clone(), read_refusal: drive.availability().read_refusal }
 }
 
 /// Hands `emit` the properties of [`AT_ONCE`] and [`DECIDED`] that changed since they were
-/// last sent, each change of the published state, the drive's access or the downloads by itself
+/// last sent, each change of the published state, the drive or the downloads by itself
 /// and at once ([`send_at_once`]). `emit` says whether they went out. Returns when
 /// the published state or the downloads go away; the drive is held here, and does not.
 pub(crate) async fn emit_at_once<F, Fut>(
     mut state: watch::Receiver<SyncSnapshot>,
-    (drive, mut access): (Arc<dyn FolderDrive>, DriveAccessWatch),
+    (drive, mut changes): (Arc<dyn FolderDrive>, DriveAvailabilityWatch),
     mut downloads: watch::Receiver<BTreeMap<u64, Transfer>>,
     sent: LastSentFolderProperties,
     mut emit: F,
@@ -196,7 +196,7 @@ pub(crate) async fn emit_at_once<F, Fut>(
     loop {
         tokio::select! {
             changed = state.changed() => if changed.is_err() { return },
-            is_told = access.changed() => if !is_told { return },
+            is_told = changes.changed() => if !is_told { return },
             changed = downloads.changed() => {
                 if changed.is_err() {
                     return;

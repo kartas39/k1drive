@@ -34,7 +34,7 @@ use super::{FileCalls, FolderActivity, FolderLifecycle, UnsyncedItems};
 use super::SyncService;
 use crate::account::quota::Quota;
 use crate::account::state::{AccountSnapshot, SignInState, StateHandle};
-use crate::account::folder_drive::{decide_own_drive_access, DriveAccess, DriveAccessWatch, FolderDrive};
+use crate::account::folder_drive::{decide_own_drive_availability, DriveAvailability, DriveAvailabilityWatch, FolderDrive};
 use crate::conditions::running::Clock;
 use crate::config::ConfigStore;
 use crate::cloud_service::DriveConnection;
@@ -118,14 +118,14 @@ impl Account {
 }
 
 impl FolderDrive for Account {
-    fn access(&self) -> DriveAccess {
-        decide_own_drive_access(&self.state.get())
+    fn availability(&self) -> DriveAvailability {
+        decide_own_drive_availability(&self.state.get())
     }
 
     fn tell_unsent_count(&self, _unsent: u64) {}
 
-    fn changes(&self) -> DriveAccessWatch {
-        DriveAccessWatch::new(self.state.subscribe())
+    fn changes(&self) -> DriveAvailabilityWatch {
+        DriveAvailabilityWatch::new(self.state.subscribe())
     }
 
     fn quota(&self) -> Quota {

@@ -211,7 +211,7 @@ impl SendingHolds {
     }
 
     /// Why the account may not write to the cloud now, or none
-    /// (`DriveAccess::writes_refusal`, by the account's one rule
+    /// (`DriveAvailability::writes_refusal`, by the account's one rule
     /// `account::mode::decide_writes_refusal`: `config.toml` cannot be read or records no
     /// drive, the token reaches another drive than the recorded one, the sign-in grants no
     /// writes, the drive is not seen yet). Called by the owner's watcher of the account

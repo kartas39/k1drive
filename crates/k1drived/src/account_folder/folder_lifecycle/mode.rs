@@ -1,7 +1,7 @@
 //! The folder's side of its account: the ONE watcher of the account's state
 //! ([`watch_account`]), and what the folder does when that changes — it follows the
 //! account's mode, holds its sending while its drive may not be read or changed
-//! (`FolderDrive::access`), and starts a sync that waited for the account's drive.
+//! (`FolderDrive::availability`), and starts a sync that waited for the account's drive.
 //!
 //! A read-only folder's mount refuses every change, and nothing of it is sent; a
 //! read-write one's takes them, and they are sent. A switch stops no task of the sync
@@ -13,7 +13,7 @@ use std::sync::{Arc, Weak};
 
 use super::folder::{Standing, Sync, Why};
 use super::FolderLifecycle;
-use crate::account::folder_drive::DriveAccessWatch;
+use crate::account::folder_drive::DriveAvailabilityWatch;
 use crate::account::{HeldUnsentChanges, AccountFolder};
 use crate::config::Mode;
 use crate::sync_parts::sending_holds::SendingHold;
@@ -39,7 +39,7 @@ impl FolderLifecycle {
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn follow_mode(&self, mode: Mode) {
         // Most changes of the account leave the mode as it is: nothing is written then, and nobody waits for it.
-        if self.folder.read().await.wanted == self.wiring.folder_drive.access().mode {
+        if self.folder.read().await.wanted == self.wiring.folder_drive.availability().mode {
             return;
         }
         // Inside the second door: no task of the sync is stopped for a switch.
@@ -47,7 +47,7 @@ impl FolderLifecycle {
         // The mode the ACCOUNT says now that the lock is held, not `mode` as the caller woke with it: a switch the
         // account made meanwhile (`hold_unsent_changes`) is found made, and is never turned back by an older snapshot.
         let woken_with = mode;
-        let mode = self.wiring.folder_drive.access().mode;
+        let mode = self.wiring.folder_drive.availability().mode;
         if mode != woken_with {
             tracing::debug!("the account {:?} is {} by now, not {} as its folder was told", self.id(), mode.as_str(), woken_with.as_str());
         }
@@ -106,8 +106,8 @@ impl FolderLifecycle {
     /// 1. the mode followed ([`follow_mode`](Self::follow_mode)), which applies the mode
     ///    the account says when the folder's lock is held — never an older one, from before a
     ///    switch the account made since;
-    /// 2. what holds the sending of a running sync set to what the drive says of its
-    ///    access (`FolderDrive::access`), each when it is not what the holds say: signed out —
+    /// 2. what holds the sending of a running sync set to what the drive says of
+    ///    itself (`FolderDrive::availability`), each when it is not what the holds say: signed out —
     ///    `SyncTasks::hold_for_sign_out`; signed in while the holds say signed out —
     ///    `stop_order::release_after_sign_in`; the refusal —
     ///    `SendingHolds::set_writes_refusal`. This is the ONE place that sets and ends
@@ -123,21 +123,21 @@ impl FolderLifecycle {
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(in crate::account_folder) async fn follow_account(&self) {
         // 1: the mode.
-        self.follow_mode(self.wiring.folder_drive.access().mode).await;
-        // 2: what of the drive's access holds the sending of a running sync.
+        self.follow_mode(self.wiring.folder_drive.availability().mode).await;
+        // 2: what the drive says of itself that holds the sending of a running sync.
         let now = self.wiring.clock.now();
         // The handles of the running sync, taken under the folder's lock and used without it.
         let (signed_in_again, waits_for_drive, live_drive) = {
             let folder = self.folder.read().await;
-            let access = self.wiring.folder_drive.access();
+            let availability = self.wiring.folder_drive.availability();
             let signed_in_again = folder.running().and_then(|started| {
-                if started.shared_folder_states.set_consent(access.all_files_consent) {
+                if started.shared_folder_states.set_consent(availability.all_files_consent) {
                     started.tasks.poll().refresh();
                 }
                 let sending_holds = started.tasks.sending_holds();
                 let says_signed_out = sending_holds.find(now) == Some(SendingHold::SignedOut);
-                sending_holds.set_writes_refusal(access.writes_refusal.clone());
-                if access.read_refusal.is_some() {
+                sending_holds.set_writes_refusal(availability.writes_refusal.clone());
+                if availability.read_refusal.is_some() {
                     if !says_signed_out {
                         started.tasks.hold_for_sign_out();
                     }
@@ -146,7 +146,7 @@ impl FolderLifecycle {
                 says_signed_out.then(|| (started.store.clone(), Arc::clone(sending_holds), started.tasks.poll()))
             });
             let waits_for_drive = matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::DriveNotKnown(_))));
-            (signed_in_again, waits_for_drive, access.live_drive)
+            (signed_in_again, waits_for_drive, availability.live_drive)
         };
         if let Some((store, sending_holds, poll)) = signed_in_again {
             crate::sync_tasks::stop_order::release_after_sign_in(&store, &sending_holds, &poll).await;
@@ -275,7 +275,7 @@ impl AccountFolder for FolderLifecycle {
 /// a drive that came to be known. The ONE task of the folder that watches the account;
 /// the accounts manager starts one per account, once the folder has taken the mode the
 /// account started in.
-pub async fn watch_account(mut account: DriveAccessWatch, sync: Weak<FolderLifecycle>) {
+pub async fn watch_account(mut account: DriveAvailabilityWatch, sync: Weak<FolderLifecycle>) {
     loop {
         let Some(lifecycle) = sync.upgrade() else { return };
         lifecycle.follow_account().await;

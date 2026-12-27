@@ -169,7 +169,7 @@ pub(crate) struct StandingSendingHolds {
     pub(crate) is_signed_out: bool,
     /// Why the account may not write to the cloud now, as the account says it; `None` when
     /// it may. As `SendingHolds::set_writes_refusal` takes it. What the folder's drive
-    /// says when the start begins (`DriveAccess::writes_refusal`), as the owner's watcher of the
+    /// says when the start begins (`DriveAvailability::writes_refusal`), as the owner's watcher of the
     /// account sets it afterwards.
     pub(crate) writes_refusal: Option<WritesRefusal>,
 }
@@ -187,7 +187,7 @@ pub(crate) struct FolderStartInput {
     /// channel's for its next try ends at one.
     pub(crate) proxy: watch::Receiver<ProxySetting>,
     /// The drive `config.toml` recorded for the account, and the one the account's token
-    /// was last seen to reach (`DriveAccess::live_drive`, read from the cloud at a
+    /// was last seen to reach (`DriveAvailability::live_drive`, read from the cloud at a
     /// sign-in; none before the first): for the check at start.
     pub(crate) recorded_drive: Option<DriveId>,
     pub(crate) account_drive: Option<DriveId>,
