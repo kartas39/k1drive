@@ -27,7 +27,9 @@
 //! same, in the part that was confirmed — the cloud version as the cloud answered it, the place
 //! that was sent as the place agreed on, the content that was sent as the content agreed on — and
 //! as the local content only when that is still the one that was sent. What the program did since
-//! then differs from what was agreed on, and the next plan sends it. The removal of an item asks
+//! then differs from what was agreed on, and the next plan sends it. A content the cloud made
+//! anew of the one sent is written also where a listing brought it before the commit
+//! (`is_rewritten_content_listed`). The removal of an item asks
 //! all of them: the folder does not show what was removed.
 //!
 //! **Which row is written.** What the cloud confirmed of an item it had is written to the
@@ -87,7 +89,7 @@ use crate::step_memory::{
 };
 use super::{check_can_hold, check_directory, check_empty, find_item_at, refuse, ItemStore};
 use crate::model::{ContentPresence, ContentVersion, Item, ItemKind, ItemPlace, ItemVersion, LocalItemId, CloudItemReference, PlaceByOwnName};
-use crate::sync_plan::{compare_local_content, decide_directory_removal, leave_out_inside_of_files, BelowRemovedDirectoryFacts, ContentChange, DirectoryRemovalOutcome, ItemBelowRemovedDirectory, ItemVersions};
+use crate::sync_plan::{compare_cloud_content, compare_local_content, decide_directory_removal, leave_out_inside_of_files, BelowRemovedDirectoryFacts, ContentChange, DirectoryRemovalOutcome, ItemBelowRemovedDirectory, ItemVersions};
 use crate::{ConfirmedCloudVersion, FoldedName, TreeError};
 
 /// What became of a step's commit.
@@ -150,9 +152,10 @@ impl ItemStore<'_> {
     /// the cloud has the content that was sent, and answered the item as `sent`. The cloud's
     /// version is what was answered, its content is the content agreed on, and the local
     /// content too when that is still the one that was sent — but for a content the cloud made
-    /// of the one sent ([`ConfirmedItem::rewritten_from`]), which the file takes next. `ended_session` is the upload
-    /// session that ended with the upload, when one sent it: it is forgotten, and not
-    /// cancelled.
+    /// of the one sent ([`ConfirmedItem::rewritten_from`]), which the file takes next. Where a
+    /// listing brought that content first, the cloud's version stays what the listing said.
+    /// `ended_session` is the upload session that ended with the upload, when one sent it: it
+    /// is forgotten, and not cancelled.
     pub fn commit_send_content(&mut self, item: &ItemVersions, sent: &ConfirmedItem, ended_session: Option<&UploadSessionAddress>) -> Result<StepCommitOutcome, TreeError> {
         self.write(|tx| commit_send_content(tx, item, sent, ended_session))
     }
@@ -584,13 +587,31 @@ fn find_planned_item_of_cloud(conn: &Connection, planned: &ItemVersions, confirm
     Ok(find_bound_item(conn, &confirmed.item)?.filter(|row| planned.are_cloud_and_synced_those_of(row)))
 }
 
+/// Whether a listing wrote to `row`, since the step of `planned` began, the content the cloud
+/// made of the one sent and answered as `sent`, and nothing else of the row changed. What it
+/// said beside the content may be older than the answer (a library is told the time after the
+/// content came) or newer (a rename since): the rows cannot tell. An older one is followed by
+/// a listing of what came after it, a newer one is said once, so the listing's is the version
+/// to keep. With another content the cloud's was changed again since.
+fn is_rewritten_content_listed(planned: &ItemVersions, row: &Item, sent: &ConfirmedItem) -> bool {
+    let listed = row.cloud.as_ref().and_then(|cloud| cloud.content.as_ref());
+    sent.rewritten_from.is_some()
+        && listed.is_some()
+        && compare_cloud_content(listed, sent.content.as_ref()) == ContentChange::Same
+        && (&planned.synced_place, &planned.synced_content) == (&row.synced_place, &row.synced_content)
+}
+
 /// [`ItemStore::commit_send_content`], inside the caller's transaction, which is dropped on
 /// any error.
 pub(crate) fn commit_send_content(tx: &Transaction<'_>, item: &ItemVersions, sent: &ConfirmedItem, ended_session: Option<&UploadSessionAddress>) -> Result<StepCommitOutcome, TreeError> {
-    let Some(id) = find_planned_item_of_cloud(tx, item, sent)?.map(|row| row.local_item_id) else { return Ok(StepCommitOutcome::RowsChanged) };
-    if !confirm_item(tx, id, sent)? {
-        return Ok(StepCommitOutcome::RowsChanged);
-    }
+    let id = match find_planned_item_of_cloud(tx, item, sent)? {
+        Some(row) if confirm_item(tx, row.local_item_id, sent)? => row.local_item_id,
+        Some(_) => return Ok(StepCommitOutcome::RowsChanged),
+        None => match find_bound_item(tx, &sent.item)?.filter(|row| is_rewritten_content_listed(item, row, sent)) {
+            Some(row) => row.local_item_id,
+            None => return Ok(StepCommitOutcome::RowsChanged),
+        },
+    };
     let mut row = read_row(tx, id)?;
     let sent_content = item.local.as_ref().and_then(|local| local.content.as_ref());
     agree_on_confirmed_content(&mut row, sent_content, sent);
