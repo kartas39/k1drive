@@ -13,6 +13,8 @@ use wiremock::ResponseTemplate;
 use super::*;
 use crate::mount::item_fixture::ItemFixture;
 use crate::fake_google_drive::FakeGoogleDrive;
+use crate::cloud_steps::cloud_access::DriveAccess;
+use crate::cloud_steps::content_transfer::{decide_stop_between_parts, decide_upload_start, UploadStart};
 use crate::cloud_steps::tests::StepsFolder;
 use crate::sync_parts::step_outcome::{RowsChangedFollowUp, StepObstacle, StepOutcome, StepRefusal};
 
@@ -318,7 +320,8 @@ async fn upload_to_google(fixture: &ItemFixture, google: &FakeGoogleDrive, conte
     let item = fixture.versions_of(fixture.make_own_file("a.txt", content).local_item_id);
     fixture.sending_holds.set_listing_ended();
     let client = google.client();
-    let access = CloudAccess { pool: Arc::clone(client.pool()), drives: crate::cloud_drives::CloudDrives::new(Arc::new(GoogleDrive::new(client))), drive_id: fixture.drive_id(), store: fixture.store.clone(), clock: fixture.clock() };
+    let pool = Arc::clone(client.pool());
+    let access = CloudAccess::new(DriveAccess { drives: crate::cloud_drives::CloudDrives::new(Arc::new(GoogleDrive::new(client))), drive_id: fixture.drive_id(), store: fixture.store.clone(), clock: fixture.clock() }, pool);
     let lost_answers = LostAnswers::new(access.clone(), Arc::clone(&fixture.tree_lock));
     let upload = ContentUpload::new(access, lost_answers, Arc::clone(&fixture.sending_holds), Arc::clone(&fixture.cloud_space), Arc::clone(&fixture.running_steps), Limits { part_size: FRAGMENT_UNIT });
     let file = Arc::new(fixture.make_content_files().open_to_send(&item).expect("the file to send"));
@@ -635,6 +638,132 @@ async fn the_upload_slot_is_held_from_the_first_request_to_the_end() {
     assert_eq!((folder.pool.held(Class::Upload), folder.pool.held(Class::Metadata)), (1, 0));
     assert!(matches!(running.await.expect("the step's task"), StepOutcome::Written { .. }));
     assert_eq!(folder.pool.held(Class::Upload), 0);
+}
+
+/// Runs `step` with one slot in the pool and nothing else that takes one: whatever waits for a
+/// slot while one is held waits for the step itself, for ever.
+async fn run_with_one_slot(folder: &StepsFolder, step: &CloudStep) -> StepOutcome {
+    folder.pool.set_limits(1, 1);
+    let mut running = std::pin::pin!(folder.run(step.clone()));
+    loop {
+        tokio::select! {
+            biased;
+            outcome = &mut running => return outcome,
+            () = tokio::task::yield_now() => {
+                let held = folder.pool.held(Class::Upload) + folder.pool.held(Class::Metadata);
+                assert!(held == 0 || !folder.pool.waiting(), "the step waits for a slot that it holds itself");
+            }
+        }
+    }
+}
+
+/// The refusals of an upload through a session that are followed by a read of the cloud (#495):
+/// the opening, a part, and a session gone on with that is gone.
+#[tokio::test]
+async fn an_upload_that_reads_the_cloud_after_a_refusal_holds_no_slot_then() {
+    let content = two_parts();
+
+    // The opening of the session refused: changed by another, and this step's own earlier upload.
+    let (folder, step) = folder_with_a_changed_file(&content).await;
+    folder.graph.with(|cloud| cloud.edit("a.txt", b"another's work"));
+    assert_eq!(run_with_one_slot(&folder, &step).await, StepOutcome::Refused(StepRefusal::ItemChanged));
+    let (folder, step) = folder_with_a_changed_file(&content).await;
+    folder.graph.with(|cloud| cloud.edit("a.txt", &content));
+    assert!(matches!(run_with_one_slot(&folder, &step).await, StepOutcome::Written { .. }));
+
+    // A part refused: the item changed, and the session gone.
+    for (status, expected) in [(412, StepRefusal::ItemChanged), (404, StepRefusal::UploadSessionGone)] {
+        let (folder, step) = folder_with_a_changed_file(&content).await;
+        folder.refuse("PUT", "upload/", status, 1);
+        assert_eq!(run_with_one_slot(&folder, &step).await, StepOutcome::Refused(expected), "a part answered {status}");
+        assert_eq!(folder.memory(step.item().local_item_id).upload_session, None, "a part answered {status}");
+    }
+
+    // The session found gone when it is gone on with.
+    let (folder, step) = folder_with_a_new_file(&content).await;
+    run_stopped_after_the_first_part(&folder, &step).await;
+    folder.graph.with(|cloud| cloud.expire_sessions());
+    assert_eq!(run_with_one_slot(&folder, &step).await, StepOutcome::Refused(StepRefusal::UploadSessionGone));
+}
+
+/// As many uploads refused at once as the pool has slots: each reads what became of it.
+#[tokio::test]
+async fn uploads_refused_in_every_slot_of_the_pool_all_end() {
+    let content = two_parts();
+    let fixture = ItemFixture::new();
+    let mut steps = Vec::new();
+    for name in ["a.txt", "b.txt"] {
+        let shown = fixture.show_cloud_file(name, b"old");
+        fixture.land_copy(shown.local_item_id, b"old");
+        fixture.change_file_here(shown.local_item_id, &content);
+        steps.push(CloudStep::SendContent { item: fixture.versions_of(shown.local_item_id) });
+    }
+    let folder = StepsFolder::start(fixture).await;
+    folder.pool.set_limits(2, 2);
+    folder.graph.with(|cloud| {
+        for name in ["a.txt", "b.txt"] {
+            cloud.edit(name, b"another's work");
+        }
+        // Both openings are in flight before either is answered.
+        cloud.delay("POST", "createUploadSession", Duration::from_millis(300), 2);
+    });
+    let mut running = std::pin::pin!(async { tokio::join!(folder.run(steps[0].clone()), folder.run(steps[1].clone())) });
+    let outcomes = loop {
+        tokio::select! {
+            biased;
+            outcomes = &mut running => break outcomes,
+            () = tokio::task::yield_now() => assert!(folder.pool.held(Class::Upload) < 2 || !folder.pool.waiting(), "both slots are held by uploads that wait for one"),
+        }
+    };
+    let changed = StepOutcome::Refused(StepRefusal::ItemChanged);
+    assert_eq!(outcomes, (changed.clone(), changed));
+}
+
+/// The pool grows by what went up, not by a refusal, whatever the read after it finds.
+#[tokio::test]
+async fn an_upload_found_in_cloud_after_a_refusal_is_no_success_of_the_pool() {
+    let content = two_parts();
+    for (is_refused, size) in [(true, 1), (false, 2)] {
+        let (folder, step) = folder_with_a_changed_file(&content).await;
+        // One slot, and room to grow.
+        folder.pool.set_limits(1, 1);
+        folder.pool.set_limits(8, 8);
+        folder.graph.with(|cloud| {
+            if is_refused {
+                cloud.edit("a.txt", &content);
+            }
+            cloud.delay("POST", "createUploadSession", Duration::from_millis(100), 1);
+        });
+        // Queued while the upload holds the slot: the pool grows by a success only then.
+        let queued = async {
+            while folder.count("POST", "createUploadSession") == 0 {
+                tokio::task::yield_now().await;
+            }
+            drop(folder.pool.acquire(Class::Upload).await);
+        };
+        // Bounded: a step that waited for its own slot would keep the queue waiting too.
+        let both = tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(folder.run(step), queued) });
+        let (outcome, ()) = both.await.expect("the upload and what is queued behind it end");
+        assert!(matches!(outcome, StepOutcome::Written { .. }), "refused {is_refused}: {outcome:?}");
+        assert_eq!(folder.pool.size(), size, "refused {is_refused}");
+    }
+}
+
+/// The last part of a new file went in, its answer was lost, and the file was renamed here: the
+/// upload is found at the place the session sent to.
+#[tokio::test]
+async fn a_session_gone_whose_empty_file_is_elsewhere_is_looked_for_at_that_place() {
+    let (folder, step) = folder_with_a_new_file(&bytes(1000)).await;
+    let item = step.item().local_item_id;
+    folder.graph.with(|cloud| cloud.lose_answers("PUT", "upload/", 1));
+    assert!(matches!(folder.run(step).await, StepOutcome::Refused(StepRefusal::Transient { .. })));
+    folder.fixture.move_here(item, "renamed.txt");
+    let renamed = CloudStep::SendNewFile { item: folder.fixture.versions_of(item), parent: StepsFolder::root(), name: "renamed.txt".into() };
+
+    let outcome = run_with_one_slot(&folder, &renamed).await;
+    assert!(matches!(outcome, StepOutcome::Written { .. }), "{outcome:?}");
+    assert_eq!((folder.count("PUT", "upload/"), folder.cloud_paths()), (1, vec!["a.txt".to_owned()]));
+    assert_eq!(folder.fixture.find_item(item).and_then(|row| row.synced_place), Some(place()));
 }
 
 #[tokio::test]

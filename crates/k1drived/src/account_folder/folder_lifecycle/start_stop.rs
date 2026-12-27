@@ -11,7 +11,7 @@ use super::FolderLifecycle;
 use crate::account_folder::SyncError;
 use crate::status::folder_trouble::FolderTrouble;
 use crate::listing::listing_poller::Schedule;
-use crate::cloud_steps::content_upload::Limits;
+use crate::cloud_steps::content_transfer::Limits;
 use crate::sync_parts::lease::Lease;
 use crate::sync_parts::sync_plan_wake::WakeCause;
 use crate::sync_plan_task::plan_input::PlanSettings;

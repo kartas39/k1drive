@@ -37,7 +37,6 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use k1drive_cloud::transfer_pool::Class;
 use k1drive_cloud::CloudError;
 use k1drive_tree::{LocalItemId, MismatchedItem, CloudItemReference, UploadSessionAddress, UPLOAD_SESSION_OPENING_KEPT};
 
@@ -45,7 +44,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::confirmed_item::to_precondition_of_answer;
 use super::lost_answers::{LostAnswers, SettledRecord};
-use super::CloudAccess;
+use super::cloud_access::CloudAccess;
 use crate::sync_parts::running_steps::{RunningSteps, StepClass};
 use crate::sync_parts::sending_holds::SendingHolds;
 use crate::sync_parts::step_outcome::StepRefusal;
@@ -175,12 +174,9 @@ impl SessionCancellations {
 
     /// Cancels the session at `address` and forgets it when it is gone; what came of it.
     async fn cancel_one_session(&self, address: &UploadSessionAddress) -> CleanedOutcome {
-        let cancelled = {
-            let _slot = self.cloud.pool.acquire(Class::Metadata).await;
-            // A session's address is whole by itself, whatever drive it was opened on: the own
-            // drive's client cancels it.
-            self.cloud.own_drive().cancel_upload(address.as_str()).await
-        };
+        // A session's address is whole by itself, whatever drive it was opened on: the own
+        // drive's client cancels it.
+        let cancelled = self.cloud.ask(self.cloud.own_drive().cancel_upload(address.as_str())).await;
         if let Err(error) = cancelled {
             tracing::info!("an upload session nothing goes on with is not cancelled yet: {error}");
             return CleanedOutcome::Failed { retry_after: Self::find_retry_after(&error) };
@@ -253,8 +249,7 @@ impl SessionCancellations {
         }
         let (id, drive) = (&left.item.item_id, self.cloud.drive_of(&left.item));
         // Whether the cloud does not have the item any more; false for one that is another's by now and left where it is.
-        let removed: Result<bool, CloudError> = {
-            let _slot = self.cloud.pool.acquire(Class::Metadata).await;
+        let removing = async {
             match drive.read_item(id).await {
                 Err(CloudError::NotFound) => Ok(true),
                 Err(error) => Err(error),
@@ -268,7 +263,7 @@ impl SessionCancellations {
                 },
             }
         };
-        let is_gone = match removed {
+        let is_gone = match self.cloud.ask(removing).await {
             Ok(is_gone) => is_gone,
             Err(error) => {
                 tracing::info!("an item an upload left with other content is not removed yet: {error}");

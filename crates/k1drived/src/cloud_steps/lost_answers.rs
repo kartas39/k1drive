@@ -58,13 +58,12 @@
 use std::ffi::{OsStr, OsString};
 use std::sync::Arc;
 
-use k1drive_cloud::transfer_pool::Class;
 use k1drive_cloud::{CloudDrive, CloudError, CloudItemId, CloudItemKind, CloudItemState, WriteKind};
 use k1drive_tree::{ConfirmedItem, ContentHash, DriveId, ItemKind, ItemPlace, ItemVersions, CloudItemReference, RecordedRequest, RequestRecord, StepCommitOutcome, TreeError, TreeStore};
 
 use super::confirmed_item::{decide_precondition, holds_content, is_empty_file, to_confirmed_item, to_sent_name, KnownContent};
 use super::cloud_refusal::decide_read_refusal;
-use super::CloudAccess;
+use super::cloud_access::CloudAccess;
 use crate::sync_parts::step_outcome::{StepFailure, StepOutcome, StepRefusal};
 
 /// A request that changes the cloud, by what it asked: what is compared with the cloud to
@@ -305,21 +304,23 @@ impl LostAnswers {
     /// slot of the pool for itself. `Ok(None)` when nothing is there.
     async fn read_requested_item(&self, item: &ItemVersions, request: &SentRequest<'_>) -> Result<Option<CloudItemState>, FailedRead> {
         let drive = self.asked_drive(item, request);
-        let _slot = self.cloud.pool.acquire(Class::Metadata).await;
-        let read = match request {
-            SentRequest::MakeDirectory { requested_id: Some(requested_id), .. } | SentRequest::SendNewFile { requested_id: Some(requested_id), .. } => read_by_id(drive.as_ref(), requested_id).await,
-            SentRequest::MakeDirectory { parent, name, .. } | SentRequest::SendNewFile { parent, name, .. } => {
-                let name = to_sent_name(name).map_err(|refusal| FailedRead::RefusedForCertain(StepOutcome::Refused(refusal)))?;
-                drive.read_child(&parent.item_id, name).await
-            }
-            SentRequest::SendContent { .. } | SentRequest::SendMove { .. } | SentRequest::SendRemoval => {
-                let Some(cloud_item) = &item.cloud_item else {
-                    return Err(FailedRead::RefusedForCertain(StepOutcome::Failed(StepFailure::AnswerUnreadable { detail: format!("item {} has no item of the cloud to read", item.local_item_id) })));
-                };
-                read_by_id(drive.as_ref(), &cloud_item.item_id).await
-            }
+        let reading = async {
+            let read = match request {
+                SentRequest::MakeDirectory { requested_id: Some(requested_id), .. } | SentRequest::SendNewFile { requested_id: Some(requested_id), .. } => read_by_id(drive.as_ref(), requested_id).await,
+                SentRequest::MakeDirectory { parent, name, .. } | SentRequest::SendNewFile { parent, name, .. } => {
+                    let name = to_sent_name(name).map_err(|refusal| FailedRead::RefusedForCertain(StepOutcome::Refused(refusal)))?;
+                    drive.read_child(&parent.item_id, name).await
+                }
+                SentRequest::SendContent { .. } | SentRequest::SendMove { .. } | SentRequest::SendRemoval => {
+                    let Some(cloud_item) = &item.cloud_item else {
+                        return Err(FailedRead::RefusedForCertain(StepOutcome::Failed(StepFailure::AnswerUnreadable { detail: format!("item {} has no item of the cloud to read", item.local_item_id) })));
+                    };
+                    read_by_id(drive.as_ref(), &cloud_item.item_id).await
+                }
+            };
+            read.map_err(decide_failed_read)
         };
-        read.map_err(decide_failed_read)
+        self.cloud.ask(reading).await
     }
 
     /// The drive the outcome of `request` about `item` is read of (`SentRequest::read_reference`);

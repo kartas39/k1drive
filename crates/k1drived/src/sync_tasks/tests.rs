@@ -20,7 +20,7 @@ use crate::config::Mode;
 use crate::folder::root::SyncRoot;
 use crate::listing::listing_poller::Schedule;
 use crate::mount::item_fixture::{ItemFixture, ROOT_CLOUD_ID};
-use crate::cloud_steps::content_upload::Limits;
+use crate::cloud_steps::content_transfer::Limits;
 use crate::status::report::Report;
 use crate::status::snapshot::{SyncSnapshot, SyncStateHandle};
 use crate::sync_parts::lease::Lease;
