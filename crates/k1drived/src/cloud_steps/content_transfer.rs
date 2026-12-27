@@ -609,7 +609,7 @@ impl ContentTransfer {
                         Err(_) => Err(TransferEnd::SessionGone { target: target.clone(), address: session.address }),
                     };
                 }
-                Err(CloudError::UploadSessionEnded) => return Err(TransferEnd::SessionGone { target: target.clone(), address: address }),
+                Err(CloudError::UploadSessionEnded) => return Err(TransferEnd::SessionGone { target: target.clone(), address }),
                 Err(error) => {
                     return match decide_refusal(&error) {
                         RefusedRequest::NameExists => {

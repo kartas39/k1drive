@@ -657,8 +657,8 @@ async fn run_with_one_slot(folder: &StepsFolder, step: &CloudStep) -> StepOutcom
     }
 }
 
-/// Every refusal that is followed by a read of the cloud (#495): the read has a slot, and the
-/// upload that found its content there is no success of the pool.
+/// The refusals of an upload through a session that are followed by a read of the cloud (#495):
+/// the opening, a part, and a session gone on with that is gone.
 #[tokio::test]
 async fn an_upload_that_reads_the_cloud_after_a_refusal_holds_no_slot_then() {
     let content = two_parts();
@@ -741,7 +741,9 @@ async fn an_upload_found_in_cloud_after_a_refusal_is_no_success_of_the_pool() {
             }
             drop(folder.pool.acquire(Class::Upload).await);
         };
-        let (outcome, ()) = tokio::join!(folder.run(step), queued);
+        // Bounded: a step that waited for its own slot would keep the queue waiting too.
+        let both = tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(folder.run(step), queued) });
+        let (outcome, ()) = both.await.expect("the upload and what is queued behind it end");
         assert!(matches!(outcome, StepOutcome::Written { .. }), "refused {is_refused}: {outcome:?}");
         assert_eq!(folder.pool.size(), size, "refused {is_refused}");
     }
