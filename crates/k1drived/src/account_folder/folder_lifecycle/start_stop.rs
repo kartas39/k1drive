@@ -43,11 +43,10 @@ impl FolderLifecycle {
             return self.refuse_start(stopped, StartRefusal::Mount(why), &root);
         };
         // What stands of the account now: its sign-in and whether it may write, by the function the watcher of the
-        // account sets them by afterwards; `config.toml` is read off the runtime.
+        // account sets them by afterwards.
         let snapshot = self.wiring.account.snapshot();
         let section = &self.wiring.account_section;
-        let standing = section.read_write_standing().await;
-        let account_holds = decide_account_holds(&snapshot, standing.as_ref());
+        let account_holds = decide_account_holds(&snapshot);
         let standing_holds = StandingSendingHolds {
             paused_until: decide_paused_until(self.sync_settings.running().stop()),
             is_signed_out: account_holds.is_signed_out,

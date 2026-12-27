@@ -17,7 +17,7 @@ use std::sync::Arc;
 use super::SyncError;
 use crate::cloud_service::CloudService;
 use crate::conditions::running::Settings;
-use crate::config::{AccountId, ConfigError, ConfigStore, DriveId, RootConfig, WriteStanding};
+use crate::config::{AccountId, ConfigError, ConfigStore, DriveId, RootConfig};
 use crate::folder::root::SyncRoot;
 use crate::listing::listing_cycle::DriveRecord;
 use crate::local::IgnoreList;
@@ -71,12 +71,6 @@ impl AccountSection {
     /// The drive `config.toml` records for the account, if it records one.
     pub(crate) fn read_drive(&self) -> Option<DriveId> {
         self.store.account(&self.account).and_then(|account| account.drive_id)
-    }
-
-    /// Whether the account may write, as `config.toml` says it, read off the runtime.
-    pub(crate) async fn read_write_standing(&self) -> Option<WriteStanding> {
-        let section = self.clone();
-        crate::task_start::blocking(move || section.store.write_standing(&section.account)).await.ok().flatten()
     }
 
     /// The account's settings that background work goes by, or the defaults.

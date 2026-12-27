@@ -321,8 +321,8 @@ impl ConfigStore {
     }
 
     /// What `config.toml` says *now* about account `id`'s writes: the file is read again, so
-    /// a hand edit — the mode set back to read-only — counts at once, not at the next
-    /// write. `None` for a store that is poisoned, a file that cannot be read now, and an
+    /// a hand edit — the mode set back to read-only — counts whenever this is asked, not only
+    /// after the daemon's next write. `None` for a store that is poisoned, a file that cannot be read now, and an
     /// account that is not there: callers take that as read-only, and the gate fails closed.
     pub fn write_standing(&self, id: &AccountId) -> Option<WriteStanding> {
         let config = self.current()?;

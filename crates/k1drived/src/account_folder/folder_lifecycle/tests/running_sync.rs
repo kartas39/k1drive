@@ -8,7 +8,7 @@ use crate::account_folder::folder_lifecycle::folder::{Sync, SyncView, Why};
 use crate::account_folder::folder_lifecycle::staged_folder::{end_running_sync, make_folder_lifecycle_with_drive, read_sync, stage_running_sync};
 use crate::account_folder::testing::read_last_error;
 use crate::conditions::running::Clock;
-use crate::config::{ConfigError, Mode};
+use crate::config::Mode;
 use crate::mount::item_fixture::ItemFixture;
 use crate::sync_parts::running_steps::{RunningStep, StepClass};
 use crate::sync_parts::sending_holds::SendingHold;
@@ -120,17 +120,8 @@ fn the_accounts_state_sets_and_ends_the_holds_of_a_running_sync() {
         stage_running_sync(&lifecycle.part, &fixture, graph.client()).await;
         let holds = lifecycle.part.published_folder().sending_holds.expect("the sync runs");
         let shown = || holds.find(clock.now());
-        // A read-write account of drive d1, as `config.toml` and its state say.
-        let section = &lifecycle.account_section;
-        section.store().record_drive(section.account_id(), &crate::config::DriveId::new("d1").unwrap()).unwrap();
-        section
-            .store()
-            .update_account(section.account_id(), |account| {
-                account.mode = Mode::ReadWrite;
-                Ok::<_, ConfigError>(())
-            })
-            .unwrap();
-        let read_write = AccountSnapshot { state: SignInState::SignedIn, mode: Mode::ReadWrite, granted_scopes: "Files.ReadWrite".into(), live_drive: "d1".into(), ..AccountSnapshot::default() };
+        // A read-write account of drive d1, as its state says; `config.toml` is not asked.
+        let read_write = AccountSnapshot { state: SignInState::SignedIn, mode: Mode::ReadWrite, live_drive: "d1".into(), ..AccountSnapshot::default() };
         lifecycle.account.state().update(|s| *s = read_write.clone());
         lifecycle.part.follow_account(&read_write).await;
         assert!(!matches!(shown(), Some(SendingHold::SignedOut | SendingHold::WritesNotAllowed { .. })), "{:?}", shown());
@@ -146,14 +137,41 @@ fn the_accounts_state_sets_and_ends_the_holds_of_a_running_sync() {
         assert!(!matches!(shown(), Some(SendingHold::SignedOut)), "the sign-in ended the hold: {:?}", shown());
 
         // The token was seen to reach another drive: the account may not write, and the folder says why.
-        let other_drive = AccountSnapshot { live_drive: "d9".into(), ..read_write.clone() };
+        let refusal = WritesRefusal::DriveMismatch { live: "d9".into(), recorded: "d1".into() };
+        let other_drive = AccountSnapshot { mode: Mode::ReadOnly, writes_refusal: Some(refusal.clone()), live_drive: "d9".into(), ..read_write.clone() };
         lifecycle.account.state().update(|s| *s = other_drive.clone());
         lifecycle.part.follow_account(&other_drive).await;
-        assert!(matches!(shown(), Some(SendingHold::WritesNotAllowed { reason: WritesRefusal::DriveMismatch { live, .. } }) if live == "d9"), "{:?}", shown());
+        assert_eq!(shown(), Some(SendingHold::WritesNotAllowed { reason: refusal }));
 
         lifecycle.account.state().update(|s| *s = read_write.clone());
         lifecycle.part.follow_account(&read_write).await;
         assert!(!matches!(shown(), Some(SendingHold::WritesNotAllowed { .. })), "{:?}", shown());
+        end_running_sync(&lifecycle.part).await;
+    });
+}
+
+/// A step the cloud answered "signed out" holds the sending while the account says signed in: that
+/// hold ends at the account's next change, whatever it is, though nothing the folder is held by
+/// changed.
+#[test]
+fn a_hold_a_step_set_for_a_sign_out_ends_at_the_accounts_next_change() {
+    let fixture = ItemFixture::new();
+    fixture.runtime().block_on(async {
+        let graph = fixture.start_fake_onedrive().await;
+        let lifecycle = make_folder_lifecycle_with_drive(&fixture, graph.client());
+        let clock = Arc::clone(&lifecycle.clock);
+        stage_running_sync(&lifecycle.part, &fixture, graph.client()).await;
+        let holds = lifecycle.part.published_folder().sending_holds.expect("the sync runs");
+        lifecycle.account.state().update(|s| s.mode = Mode::ReadWrite);
+        holds.set_signed_out(true);
+        let watcher = tokio::spawn(super::super::mode::watch_account(lifecycle.account.state().subscribe(), Arc::downgrade(&lifecycle.part)));
+        // The watcher looks once as it begins, which ends the first hold.
+        wait_until("the hold ended", || holds.find(clock.now()) != Some(SendingHold::SignedOut)).await;
+
+        holds.set_signed_out(true);
+        lifecycle.account.state().update(|s| s.display_name = "Somebody".into());
+        wait_until("the hold ended", || holds.find(clock.now()) != Some(SendingHold::SignedOut)).await;
+        watcher.abort();
         end_running_sync(&lifecycle.part).await;
     });
 }

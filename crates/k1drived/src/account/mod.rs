@@ -49,7 +49,6 @@ pub mod quota;
 pub mod secret;
 mod sign_in;
 pub(crate) use account_trouble::Refused;
-pub(crate) use mode::decide_writes_refusal;
 pub use attempt::UserCode;
 pub(crate) use sign_in::{claim_new, new_account_access, own_registration, signed_in_sentence, NewAccountAccess, NewAccountRegistration};
 pub mod state;
@@ -540,9 +539,10 @@ impl AccountService {
     /// - its last token carrying `Files.ReadWrite`.
     ///
     /// Which of them fails is [`decide_writes_refusal`]'s to say, the one rule of it: said in
-    /// `LastError` while the account is signed in. The folder holds its sending by the same rule,
-    /// with `config.toml` as it reads it
-    /// (`crate::account_folder::folder_lifecycle::mode::decide_account_holds`).
+    /// `LastError` while the account is signed in, and published as
+    /// `AccountSnapshot::writes_refusal`, by which the folder holds its sending: it asks
+    /// `config.toml` nothing by itself. So a file broken by hand while the daemon runs counts from
+    /// the next time this is worked out, at the latest at the token's renewal.
     ///
     /// None of it is said in `LastError` while a sign-in of the account waits
     /// (`AccountSnapshot::waiting_sign_in`).
@@ -568,8 +568,9 @@ impl AccountService {
         let scopes = self.scopes();
         self.state.update(|s| {
             change(s);
-            let refusal = decide_writes_refusal(standing.as_ref(), &s.granted_scopes, &s.live_drive);
+            let refusal = mode::decide_writes_refusal(standing.as_ref(), &s.granted_scopes, &s.live_drive);
             s.mode = if configured == Mode::ReadWrite && refusal.is_none() { Mode::ReadWrite } else { Mode::ReadOnly };
+            s.writes_refusal = refusal.clone();
             let signed_in = s.state == SignInState::SignedIn;
             let why = match refusal {
                 _ if !signed_in || s.waiting_sign_in.is_some() => None,
