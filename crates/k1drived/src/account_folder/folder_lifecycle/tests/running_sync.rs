@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use futures_util::FutureExt;
 use k1drive_proxy::http_client::HttpClient;
 
 use crate::account::state::{AccountSnapshot, SignInState, WritesRefusal};
@@ -147,6 +148,30 @@ fn the_accounts_state_sets_and_ends_the_holds_of_a_running_sync() {
         lifecycle.account.state().update(|s| *s = read_write.clone());
         lifecycle.part.follow_account().await;
         assert!(!matches!(shown(), Some(SendingHold::WritesNotAllowed { .. })), "{:?}", shown());
+        end_running_sync(&lifecycle.part).await;
+    });
+}
+
+/// The folder asks its drive once it has the folder's lock, not before it waits for it: a sign-out
+/// made while somebody else holds the folder, as a start does for long, is held at once.
+#[test]
+fn a_sign_out_made_while_the_folder_is_held_is_seen_by_the_watcher_that_waited() {
+    let fixture = ItemFixture::new();
+    fixture.runtime().block_on(async {
+        let graph = fixture.start_fake_onedrive().await;
+        let lifecycle = make_folder_lifecycle_with_drive(&fixture, graph.client());
+        let clock = Arc::clone(&lifecycle.clock);
+        stage_running_sync(&lifecycle.part, &fixture, graph.client()).await;
+        let holds = lifecycle.part.published_folder().sending_holds.expect("the sync runs");
+        lifecycle.account.state().update(|s| s.mode = Mode::ReadWrite);
+
+        let held = lifecycle.part.folder.write().await;
+        let mut follows = Box::pin(lifecycle.part.follow_account());
+        assert!((&mut follows).now_or_never().is_none(), "it waits for the folder");
+        lifecycle.account.state().update(|s| s.state = SignInState::SignedOut);
+        drop(held);
+        follows.await;
+        assert_eq!(holds.find(clock.now()), Some(SendingHold::SignedOut));
         end_running_sync(&lifecycle.part).await;
     });
 }

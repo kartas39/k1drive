@@ -181,8 +181,8 @@ pub(crate) fn seen(
 
 /// Hands `emit` the properties of [`AT_ONCE`] and [`DECIDED`] that changed since they were
 /// last sent, each change of the published state, the drive's access or the downloads by itself
-/// and at once ([`send_at_once`]). `emit` says whether they went out. Returns when one of
-/// the three goes away.
+/// and at once ([`send_at_once`]). `emit` says whether they went out. Returns when
+/// the published state or the downloads go away; the drive is held here, and does not.
 pub(crate) async fn emit_at_once<F, Fut>(
     mut state: watch::Receiver<SyncSnapshot>,
     (drive, mut access): (Arc<dyn FolderDrive>, DriveAccessWatch),

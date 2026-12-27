@@ -177,7 +177,7 @@ pub struct HeldUnsentChanges {
 pub trait AccountFolder: Send + Sync {
     /// How many changes made here are unsent now and will be sent without the user doing
     /// anything: the count the folder's plan reports
-    /// ([`FolderDrive::tell_unsent_count`]) — every unsent change but those the cloud
+    /// ([`FolderDrive::tell_unsent_count`](folder_drive::FolderDrive::tell_unsent_count)) — every unsent change but those the cloud
     /// refuses for good and those the check at start left. What a switch to read-only
     /// waits for. 0 for an account with no folder.
     async fn count_unsent_to_send(&self) -> u64;
@@ -470,7 +470,7 @@ impl AccountService {
     ///   recorded drive is never trusted on its own);
     /// - its last token carrying `Files.ReadWrite`.
     ///
-    /// Which of them fails is [`decide_writes_refusal`]'s to say, the one rule of it: said in
+    /// Which of them fails is [`decide_writes_refusal`](mode::decide_writes_refusal)'s to say, the one rule of it: said in
     /// `LastError` while the account is signed in, and published as
     /// `AccountSnapshot::writes_refusal`, by which the folder holds its sending: it asks
     /// `config.toml` nothing by itself. So a file broken by hand while the daemon runs counts from

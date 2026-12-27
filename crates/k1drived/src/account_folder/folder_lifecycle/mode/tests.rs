@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use futures_util::FutureExt;
 use k1drive_cloud::{Quota as CloudQuota, QuotaState};
 
 use super::*;
@@ -85,6 +86,15 @@ fn the_mode_followed_is_the_accounts_own_whatever_the_caller_woke_with() {
         assert!(!mount.access_mode_switch().is_read_write());
         end_scene(&lifecycle.part, mount).await;
     });
+}
+
+/// A change of the account that leaves the mode as it is takes no write lock: a reader of the folder
+/// does not hold it up.
+#[tokio::test]
+async fn a_mode_the_folder_has_already_is_followed_without_the_write_lock() {
+    let lifecycle = make_folder_lifecycle();
+    let _reader = lifecycle.part.folder.read().await;
+    assert!(lifecycle.part.follow_mode(Mode::ReadOnly).now_or_never().is_some(), "it waits for nobody");
 }
 
 /// A folder that is not up only takes the mode, which its next start applies.
@@ -213,6 +223,7 @@ fn a_folder_that_waits_for_its_drive_is_started_once_one_is_named_or_recorded() 
             let lifecycle = make_folder_lifecycle();
             stage_folder(&lifecycle.part, &fixture.folder(), waiting(), None).await;
             let waits = async || read_sync(&lifecycle.part, |folder| matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::DriveNotKnown(_))))).await;
+            lifecycle.account.state().update(|s| s.display_name = "Somebody".into());
             lifecycle.part.follow_account().await;
             assert!(waits().await, "no drive is known yet");
 

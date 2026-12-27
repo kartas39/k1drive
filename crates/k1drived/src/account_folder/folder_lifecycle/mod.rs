@@ -52,7 +52,7 @@ pub struct FolderLifecycle {
     /// [`hold_folder`](Self::hold_folder): by everything that changes which folder is
     /// registered, how, in which mode, or whether the account takes one — for the whole of
     /// the change, with the folder's sync stopped unless the change holds it running. Taken
-    /// for reading by `refresh`, `follow_account` and `retry_after_take_down`, and by a step
+    /// for reading by `refresh`, `follow_mode`, `follow_account` and `retry_after_take_down`, and by a step
     /// towards the folder, through the lease the plan's task is given, while it changes the
     /// folder.
     ///

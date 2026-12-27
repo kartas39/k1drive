@@ -81,8 +81,8 @@ pub struct AccountSnapshot {
     /// (`crate::account_folder::folder_lifecycle::mode::watch_account`).
     pub mode: Mode,
     /// Why the account may not write to the cloud though `config.toml` says read-write (or cannot
-    /// be read); `None` when it may, and when the user chose read-only. Signed out it says nothing:
-    /// that is a hold of its own. `AccountService::update_with_mode`'s alone to set, in one change with
+    /// be read); `None` when it may, and when the user chose read-only. Signed out it may say
+    /// either: that is a hold of its own, which is shown first. `AccountService::update_with_mode`'s alone to set, in one change with
     /// `mode`, which is read-only while there is one. `LastError` says it (`mode_note`), and the
     /// account's folder holds its sending by it.
     pub writes_refusal: Option<WritesRefusal>,

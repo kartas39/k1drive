@@ -275,7 +275,7 @@ pub(crate) enum StartRefusal {
     /// the owner of the folder's state starts the folder again when the account changes
     /// (its sign-in, its profile read): its watcher of the account does
     /// (`account_folder::folder_lifecycle::mode::watch_account`, for a sync that is
-    /// `Why::CannotStart` with `StartRefusal::DriveNotKnown`).
+    /// `Why::DriveNotKnown`).
     DriveNotKnown,
     /// The backing directory, the mount or a thread of it.
     Mount(String),
