@@ -88,7 +88,7 @@ impl PollAnswer {
                 "bad_verification_code" => PollAnswer::BadCode { description },
                 _ => PollAnswer::Refused { error, description },
             },
-            Err(OAuthError::InvalidGrant(description)) => PollAnswer::Refused { error: "invalid_grant".into(), description },
+            Err(OAuthError::InvalidGrant(description) | OAuthError::ConsentRequired(description)) => PollAnswer::Refused { error: "invalid_grant".into(), description },
             Err(OAuthError::Unreachable(why)) => PollAnswer::Unreachable(why),
             Err(OAuthError::Transient(why)) => PollAnswer::Transient(why),
         }

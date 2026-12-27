@@ -33,3 +33,14 @@ fn a_refresh_asks_a_wider_scope_only_where_the_grant_has_it() {
     assert_eq!(asked(&WITHOUT), [["ro", "rw"]; 3], "a service that needs no consent asks its mode's scope");
     assert_eq!((WITH.for_mode(false), WITH.for_mode(true)), ("ro", "rw"), "a sign-in asks its mode's scope");
 }
+
+/// A consent goes before the mode does, and nothing is narrower than reading.
+#[test]
+fn a_scope_no_longer_allowed_gives_way_to_the_next_narrower_one() {
+    let chain = |scopes: &AccessScopes, from: &'static str| {
+        std::iter::successors(Some(from), |asked| scopes.narrower(asked)).collect::<Vec<_>>()
+    };
+    assert_eq!(chain(&WITH, "libs-rw"), ["libs-rw", "all-rw", "rw", "ro"]);
+    assert_eq!(chain(&WITH, "libs-ro"), ["libs-ro", "all-ro", "ro"]);
+    assert_eq!(chain(&WITHOUT, "rw"), ["rw", "ro"]);
+}

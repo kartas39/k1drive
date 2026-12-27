@@ -17,6 +17,8 @@ use crate::secret::{SecretError, RefreshTokenStore};
 const REFRESH_MARGIN: Duration = Duration::from_secs(5 * 60);
 
 pub const SESSION_EXPIRED: &str = "Session expired. Sign in again.";
+/// What an account is signed out with when not even reading its files is allowed any more.
+pub const ACCESS_WITHDRAWN: &str = "Access was withdrawn. Sign in again to allow it.";
 pub const STORE_LOCKED: &str = "Secret storage is locked.";
 
 /// What a refresh that fails says to the account it is for: the daemon's account state.
@@ -24,8 +26,8 @@ pub trait RefreshReport: Send + Sync {
     /// The refresh could not be made, and the user should know why. The account stays signed
     /// in.
     fn failed(&self, message: &str);
-    /// The refresh token is no longer valid: the account is signed out, and `message` says
-    /// why.
+    /// The refresh token is no longer valid, or nothing is allowed with it any more: the account
+    /// is signed out, and `message` says why.
     fn signed_out(&self, message: &str);
 }
 
@@ -100,6 +102,13 @@ enum RefreshFailure {
     Auth(AuthError),
     /// The service refused it.
     Refused(OAuthError),
+}
+
+/// Why a refresh of the account's own token gave none, what follows for the account done.
+enum RefreshRefusal {
+    Auth(AuthError),
+    /// What was asked for is not allowed ([`OAuthError::ConsentRequired`]): the caller's to act on.
+    ConsentRequired(String),
 }
 
 pub struct TokenManager {
@@ -327,14 +336,43 @@ impl TokenManager {
         if let Some(own) = self.fresh_own(self.asked()) {
             return Ok(own);
         }
-        let oauth = crate::lock(&self.oauth).clone().ok_or(AuthError::SignedOut)?;
-        let (response, granted) = self.refresh_with(&oauth).await?;
-        crate::lock(&self.cached).own = Some(Cached::from_response(&response, oauth.scope()));
+        loop {
+            let oauth = crate::lock(&self.oauth).clone().ok_or(AuthError::SignedOut)?;
+            match self.refresh_with(&oauth).await {
+                Ok((response, granted)) => {
+                    crate::lock(&self.cached).own = Some(Cached::from_response(&response, oauth.scope()));
+                    self.tell_granted(oauth.scope(), &granted);
+                    return Ok((response.access_token, granted));
+                }
+                Err(RefreshRefusal::ConsentRequired(why)) => self.narrow_scope(oauth.scope(), &why)?,
+                Err(RefreshRefusal::Auth(error)) => return Err(error),
+            }
+        }
+    }
+
+    /// The scope a refresh `asked` for is not allowed any more, as `why` says, and the refresh
+    /// token is good still. The account is told that the next narrower one is what it is granted,
+    /// so that its next refresh asks for that. Where there is none, not even reading is allowed:
+    /// the account is signed out, and its refresh token stays, for access may be given back.
+    fn narrow_scope(&self, asked: &'static str, why: &str) -> Result<(), AuthError> {
+        tracing::warn!("a token for {asked:?} is refused, for it is not allowed any more: {why}");
+        if let Some(narrower) = self.scopes.narrower(asked) {
+            self.tell_granted(asked, narrower);
+            if self.asked() != asked {
+                return Ok(());
+            }
+        }
+        self.clear();
+        self.state.signed_out(ACCESS_WITHDRAWN);
+        Err(AuthError::SignedOut)
+    }
+
+    /// The hook is told that a token asked for with `asked` is `granted`.
+    fn tell_granted(&self, asked: &'static str, granted: &str) {
         let hook = crate::lock(&self.on_granted).clone();
         if let Some(hook) = hook {
-            hook(oauth.scope(), &granted);
+            hook(asked, granted);
         }
-        Ok((response.access_token, granted))
     }
 
     /// An access token that can change nothing (`docs/developing.md`, "Exporting an access
@@ -360,7 +398,11 @@ impl TokenManager {
             return Ok(token);
         }
         let oauth = crate::lock(&self.oauth).clone().ok_or(AuthError::SignedOut)?.with_scope(read_only);
-        let (response, granted) = self.refresh_with(&oauth).await?;
+        // One that is not allowed says nothing of the account's own token.
+        let (response, granted) = self.refresh_with(&oauth).await.map_err(|refusal| match refusal {
+            RefreshRefusal::Auth(error) => error,
+            RefreshRefusal::ConsentRequired(why) => AuthError::Transient(format!("{} gives no read-only token: {why}", oauth.endpoints().issuer)),
+        })?;
         if !(self.scopes.is_read_only)(&granted) {
             return Err(AuthError::Transient(format!(
                 "{} answered a request for a read-only token with one valid for {granted:?}; it is not handed out",
@@ -408,31 +450,33 @@ impl TokenManager {
 
     /// One refresh of a token of the account's own with `oauth`, under the refresh lock, which
     /// the caller holds ([`request_refresh`](Self::request_refresh)), and an `invalid_grant`
-    /// turned into a sign-out. The response and what its token is valid for; the cache itself
-    /// is the caller's to fill.
-    async fn refresh_with(&self, oauth: &OAuthClient) -> Result<(TokenResponse, String), AuthError> {
-        match self.request_refresh(oauth, oauth.scope()).await {
+    /// turned into a sign-out; a scope that is not allowed is left to the caller. The response
+    /// and what its token is valid for; the cache itself is the caller's to fill.
+    async fn refresh_with(&self, oauth: &OAuthClient) -> Result<(TokenResponse, String), RefreshRefusal> {
+        let error = match self.request_refresh(oauth, oauth.scope()).await {
             Ok(response) => {
                 let granted = response.granted(oauth.scope());
-                Ok((response, granted))
+                return Ok((response, granted));
             }
-            Err(RefreshFailure::Auth(error)) => Err(error),
+            Err(RefreshFailure::Refused(OAuthError::ConsentRequired(why))) => return Err(RefreshRefusal::ConsentRequired(why)),
+            Err(RefreshFailure::Auth(error)) => error,
             Err(RefreshFailure::Refused(OAuthError::InvalidGrant(_))) => {
                 if let Err(e) = self.secrets.delete().await {
                     tracing::warn!("cannot delete the stored refresh token after an invalid grant: {e}");
                 }
                 self.clear();
                 self.state.signed_out(SESSION_EXPIRED);
-                Err(AuthError::SignedOut)
+                AuthError::SignedOut
             }
             Err(RefreshFailure::Refused(OAuthError::Rejected { error, description })) => {
                 let message = format!("{} rejected the token refresh: {error}: {description}", oauth.endpoints().issuer);
                 self.state.failed(&message);
-                Err(AuthError::Transient(message))
+                AuthError::Transient(message)
             }
-            Err(RefreshFailure::Refused(OAuthError::Unreachable(message))) => Err(AuthError::Unreachable(message)),
-            Err(RefreshFailure::Refused(OAuthError::Transient(message))) => Err(AuthError::Transient(message)),
-        }
+            Err(RefreshFailure::Refused(OAuthError::Unreachable(message))) => AuthError::Unreachable(message),
+            Err(RefreshFailure::Refused(OAuthError::Transient(message))) => AuthError::Transient(message),
+        };
+        Err(RefreshRefusal::Auth(error))
     }
 
     /// The request of a refresh for `scope` with `oauth` and the stored refresh token, the

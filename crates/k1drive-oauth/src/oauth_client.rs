@@ -69,6 +69,11 @@ pub enum OAuthError {
     /// The code or refresh token is no longer valid; the user must sign in again.
     #[error("invalid_grant: {0}")]
     InvalidGrant(String),
+    /// The code or refresh token is good, but the person or their administrator allowed the app
+    /// no such scope, or withdrew it: Microsoft's `invalid_grant` that says `consent_required`,
+    /// AADSTS65001. A narrower scope may be given still.
+    #[error("invalid_grant: {0}")]
+    ConsentRequired(String),
     /// Rejected for another reason (unknown client ID, bad redirect URI, …).
     #[error("{error}: {description}")]
     Rejected { error: String, description: String },
@@ -88,6 +93,9 @@ struct ErrorBody {
     error: String,
     #[serde(default)]
     error_description: String,
+    /// Microsoft's: which `invalid_grant` it is.
+    #[serde(default)]
+    suberror: String,
 }
 
 #[derive(Clone)]
@@ -260,10 +268,10 @@ impl OAuthClient {
             .json()
             .await
             .map_err(|e| OAuthError::Transient(format!("unreadable error response ({status}): {}", e.without_url())))?;
-        if body.error == "invalid_grant" {
-            Err(OAuthError::InvalidGrant(body.error_description))
-        } else {
-            Err(OAuthError::Rejected { error: body.error, description: body.error_description })
+        match (body.error.as_str(), body.suberror.as_str()) {
+            ("invalid_grant", "consent_required") => Err(OAuthError::ConsentRequired(body.error_description)),
+            ("invalid_grant", _) => Err(OAuthError::InvalidGrant(body.error_description)),
+            _ => Err(OAuthError::Rejected { error: body.error, description: body.error_description }),
         }
     }
 }

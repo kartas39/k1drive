@@ -317,6 +317,69 @@ async fn invalid_grant_signs_out() {
     assert_eq!(s.last_error, SESSION_EXPIRED);
 }
 
+/// Microsoft's refusal of a scope that is not allowed, for a refresh that asks for `scope`.
+async fn mock_not_allowed(server: &MockServer, scope: &str, expect: u64) {
+    Mock::given(method("POST"))
+        .and(path("/common/oauth2/v2.0/token"))
+        .and(body_string_contains(format!("scope={scope}+")))
+        .respond_with(ResponseTemplate::new(400).set_body_json(
+            json!({"error": "invalid_grant", "suberror": "consent_required", "error_codes": [65001], "error_description": "AADSTS65001"}),
+        ))
+        .expect(expect)
+        .mount(server)
+        .await;
+}
+
+/// Writing is not allowed any more: the account is told, asks to read, and stays signed in with
+/// its refresh token.
+#[tokio::test]
+async fn a_scope_no_longer_allowed_is_given_up_and_the_narrower_one_asked() {
+    let server = MockServer::start().await;
+    mock_not_allowed(&server, "Files.ReadWrite", 1).await;
+    read_only_refresh(Duration::ZERO).expect(1).mount(&server).await;
+    let store = Arc::new(RefreshTokenMemoryStore::with_token("RT0"));
+    let (tokens, state) = read_write_manager(&server, store.clone());
+    let tokens = Arc::new(tokens);
+    let (told, me) = (Arc::new(std::sync::Mutex::new(Vec::new())), Arc::downgrade(&tokens));
+    let heard = Arc::clone(&told);
+    // As the daemon does: the next refresh asks for what is granted.
+    tokens.set_on_granted(Arc::new(move |asked, granted: &str| {
+        heard.lock().unwrap().push((asked, granted.to_owned()));
+        if !(SCOPES.grants_writes)(granted) {
+            me.upgrade().unwrap().set_scope(SCOPES.read_only);
+        }
+    }));
+    assert_eq!(tokens.access_token().await.unwrap(), "AT-RO");
+    assert_eq!(told.lock().unwrap()[0], (SCOPES.read_write, SCOPES.read_only.to_owned()));
+    assert_eq!(state.get().state, SignInState::SignedIn);
+    assert!(store.current().is_some());
+}
+
+/// Not even reading is allowed any more: signed out, saying so, and the refresh token is kept.
+#[tokio::test]
+async fn an_account_whose_access_was_withdrawn_is_signed_out_and_keeps_its_refresh_token() {
+    let server = MockServer::start().await;
+    mock_not_allowed(&server, "Files.Read", 1).await;
+    let store = Arc::new(RefreshTokenMemoryStore::with_token("RT0"));
+    let (tokens, state) = manager(&server, store.clone());
+    assert_eq!(tokens.access_token().await, Err(AuthError::SignedOut));
+    let s = state.get();
+    assert_eq!((s.state, s.last_error.as_str()), (SignInState::SignedOut, ACCESS_WITHDRAWN));
+    assert_eq!(store.current().as_deref(), Some("RT0"));
+}
+
+/// The read-only token of an account that writes, refused, takes nothing from the account.
+#[tokio::test]
+async fn a_read_only_token_that_is_not_allowed_leaves_the_account_as_it_is() {
+    let server = MockServer::start().await;
+    mock_not_allowed(&server, "Files.Read", 1).await;
+    let store = Arc::new(RefreshTokenMemoryStore::with_token("RT0"));
+    let (tokens, state) = read_write_manager(&server, store.clone());
+    assert!(matches!(tokens.read_only_token().await, Err(AuthError::Transient(_))));
+    assert_eq!(state.get().state, SignInState::SignedIn);
+    assert_eq!(store.current().as_deref(), Some("RT0"));
+}
+
 /// A token endpoint that does not answer: told apart from a server error, and the session kept.
 #[tokio::test]
 async fn a_token_endpoint_that_does_not_answer_is_unreachable_and_keeps_the_session() {

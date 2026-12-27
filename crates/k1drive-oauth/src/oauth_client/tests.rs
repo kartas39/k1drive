@@ -117,6 +117,16 @@ async fn refresh_maps_invalid_grant() {
     assert!(matches!(err, OAuthError::InvalidGrant(ref d) if d == "expired"), "{err:?}");
 }
 
+/// Microsoft's answer to a scope nobody allowed, as measured (2026-12-27): the refresh token is good.
+#[tokio::test]
+async fn a_scope_not_allowed_is_told_apart_from_a_token_no_longer_valid() {
+    let server = MockServer::start().await;
+    let body = json!({"error": "invalid_grant", "suberror": "consent_required", "error_codes": [65001], "error_description": "AADSTS65001"});
+    mock_token(&server, 400, body).await;
+    let err = mock_client(&server).refresh("RT").await.unwrap_err();
+    assert!(matches!(err, OAuthError::ConsentRequired(ref d) if d == "AADSTS65001"), "{err:?}");
+}
+
 #[tokio::test]
 async fn other_client_errors_are_rejected() {
     let server = MockServer::start().await;

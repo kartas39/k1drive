@@ -6,6 +6,7 @@
 //! the values themselves are the service's, which its own tests read (`k1drive-onedrive`'s
 //! `sign_in` for Microsoft's).
 // test: a_refresh_asks_a_wider_scope_only_where_the_grant_has_it
+// test: a_scope_no_longer_allowed_gives_way_to_the_next_narrower_one
 
 /// A service's scopes and its reading of a granted scope. A read-only account asks for
 /// `read_only` at every refresh, so that its tokens cannot write whatever its grant is.
@@ -74,8 +75,7 @@ impl AccessScopes {
     }
 
     /// The scope an account refreshes with: its mode's, with the consent its grant has, `given`,
-    /// and never one it has not: a refresh that asks what was never consented may be refused,
-    /// which signs the account out.
+    /// and never one it has not: a refresh that asks what was never consented is refused.
     pub fn for_grant(&self, read_write: bool, given: GivenConsent) -> &'static str {
         let consent = match given {
             GivenConsent::None => None,
@@ -83,6 +83,24 @@ impl AccessScopes {
             GivenConsent::Libraries => self.libraries.as_ref(),
         };
         consent.map_or_else(|| self.for_mode(read_write), |consent| consent.for_mode(read_write))
+    }
+
+    /// What to ask for where `asked`, one of these scopes, is no longer allowed: without the
+    /// consent to find libraries, then without the one to reach all files, then to read alone.
+    /// `None` for the scope that only reads, which nothing is narrower than.
+    pub fn narrower(&self, asked: &str) -> Option<&'static str> {
+        let consent = |of: &Option<ConsentScopes>, read_write| of.as_ref().map(|consent| consent.for_mode(read_write));
+        [false, true].into_iter().find_map(|read_write| {
+            let mode = self.for_mode(read_write);
+            let all_files = consent(&self.all_files, read_write);
+            if consent(&self.libraries, read_write) == Some(asked) {
+                Some(all_files.unwrap_or(mode))
+            } else if all_files == Some(asked) {
+                Some(mode)
+            } else {
+                (read_write && asked == self.read_write).then_some(self.read_only)
+            }
+        })
     }
 }
 

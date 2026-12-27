@@ -78,7 +78,7 @@ async fn mock_consent(server: &MockServer, drive_type: &str) {
             .and(body_string_contains("grant_type=refresh_token"))
             .and(body_string_contains(format!("scope={}", scope.replace(" ", "+"))))
             .respond_with(ResponseTemplate::new(200).set_body_json(body))
-            .with_priority(1)
+            .with_priority(2)
     };
     refresh(ALL_FILES, json!({"access_token": "AT-ALL", "expires_in": 3600, "scope": ALL_FILES})).mount(server).await;
     refresh(LIBRARIES, json!({"access_token": "AT-LIB", "expires_in": 3600, "scope": LIBRARIES})).mount(server).await;
@@ -192,6 +192,33 @@ async fn an_organizations_account_reaches_all_files_once_its_consent_is_granted(
     assert_eq!(s.service.tokens().access_token().await.unwrap(), "AT-ALL");
     assert_eq!(refreshes(&s.server).await.last().unwrap(), ALL_FILES, "every refresh asks for it");
     assert_eq!(s.account.begin_all_files_consent().await.unwrap(), "", "given already: no sign-in");
+}
+
+/// The consent is withdrawn at Microsoft: the refresh that asks for it is refused, and the
+/// account gives it up and syncs on with what it may still do, signed in, its refresh token kept.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_consent_that_was_withdrawn_is_given_up_and_the_account_stays_signed_in() {
+    let s = signed_in("business").await;
+    s.wait_for_consent("not-given").await;
+    let url = s.account.begin_all_files_consent().await.unwrap();
+    simulate_browser(&url, "code=all-code").await;
+    s.wait_for_consent("given").await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .and(body_string_contains("scope=Files.Read.All+"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(
+            json!({"error": "invalid_grant", "suberror": "consent_required", "error_codes": [65001], "error_description": "AADSTS65001"}),
+        ))
+        .with_priority(1)
+        .expect(1)
+        .mount(&s.server)
+        .await;
+    s.service.tokens().invalidate().await;
+    assert_eq!(s.service.tokens().access_token().await.unwrap(), "AT-RO");
+    s.wait_for_consent("not-given").await;
+    assert_eq!(s.account.state().await.unwrap(), "signed-in");
+    assert_eq!(s.refresh_token().as_deref(), Some("RT6"));
+    assert_eq!(s.kept().granted_scopes, READ_ONLY);
 }
 
 /// A consent that is cancelled, refused in the browser ("Need admin approval" among them),
