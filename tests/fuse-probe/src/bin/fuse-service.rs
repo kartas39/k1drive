@@ -92,12 +92,11 @@ async fn serve() {
         record_mode(Mode::ReadWrite);
     }
     let mode = section.store().account(section.account_id()).map_or(Mode::ReadOnly, |account| account.mode);
-    // What a read-write account needs to be allowed to write, besides `config.toml`: a sign-in that
-    // allows changes, last seen to reach the drive recorded.
+    // An account signed in to the drive recorded. Nothing refuses the changes of a read-write one
+    // (`AccountSnapshot::writes_refusal`).
     let account = StateHandle::new(AccountSnapshot {
         state: SignInState::SignedIn,
         mode,
-        granted_scopes: "Files.ReadWrite offline_access".into(),
         live_drive: fake_drive.into(),
         ..AccountSnapshot::default()
     });

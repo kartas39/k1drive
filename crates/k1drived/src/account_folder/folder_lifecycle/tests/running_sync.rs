@@ -152,8 +152,8 @@ fn the_accounts_state_sets_and_ends_the_holds_of_a_running_sync() {
     });
 }
 
-/// The folder asks its drive once it has the folder's lock, not before it waits for it: a sign-out
-/// made while somebody else holds the folder, as a start does for long, is held at once.
+/// The watcher acts on no answer its drive gave before it waited for the folder: a sign-out made
+/// while somebody else holds the folder, as a start does for long, is held at once.
 #[test]
 fn a_sign_out_made_while_the_folder_is_held_is_seen_by_the_watcher_that_waited() {
     let fixture = ItemFixture::new();
