@@ -48,10 +48,11 @@ async fn state_before_the_cache_is_written(fact: fn(&AccountService), is_seen: f
     })
 }
 
-/// Another drive is published with the refusal it means, and before the disk is waited for: the
-/// folder, which holds its sending by the refusal, never reads the new drive with leave to write.
+/// Another drive is published with the refusal it means, and before the disk is waited for: while
+/// it is, the folder, which holds its sending by the refusal, does not read the new drive with
+/// leave to write.
 #[tokio::test]
-async fn another_drive_is_never_said_with_leave_to_write() {
+async fn another_drive_is_not_said_with_leave_to_write_while_the_disk_is_waited_for() {
     let seen = state_before_the_cache_is_written(|account| account.drive_seen("D9"), |s| s.live_drive == "D9").await;
     assert!(matches!(seen.writes_refusal, Some(WritesRefusal::DriveMismatch { .. })), "{:?}", seen.writes_refusal);
     assert_eq!(seen.mode, Mode::ReadOnly);
@@ -59,7 +60,7 @@ async fn another_drive_is_never_said_with_leave_to_write() {
 
 /// So is a grant that cannot write any more.
 #[tokio::test]
-async fn a_narrower_grant_is_never_said_with_leave_to_write() {
+async fn a_narrower_grant_is_not_said_with_leave_to_write_while_the_disk_is_waited_for() {
     let seen = state_before_the_cache_is_written(|account| account.note_granted(READ_WRITE, READ), |s| s.granted_scopes == READ).await;
     assert_eq!((seen.writes_refusal, seen.mode), (Some(WritesRefusal::SignInToWrite), Mode::ReadOnly));
 }
