@@ -195,7 +195,7 @@ fn refusal<T: std::fmt::Debug>(result: zbus::Result<T>) -> (String, String) {
 async fn an_account_finds_its_libraries_once_it_has_the_consent() {
     let s = Setup::with("").await;
     let (name, message) = refusal(s.libraries.followed_sites().await);
-    assert!(name == FAILED && message.contains("allow access to all files first"), "{name}: {message}");
+    assert!(name == FAILED && message.contains("sign in"), "signed out: {name}: {message}");
 
     s.consent().await;
 

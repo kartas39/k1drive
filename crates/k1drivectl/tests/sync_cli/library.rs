@@ -214,6 +214,13 @@ impl Respond for SharePoint {
 #[ignore = "mounts a filesystem: run in the VM (tests/fuse-probe/run.sh cli)"]
 async fn a_library_of_a_read_write_account_is_synced_both_ways() {
     let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/me/drive"))
+        .and(query_param("$select", "driveType"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"driveType": "business"})))
+        .with_priority(1)
+        .mount(&server)
+        .await;
     Mock::given(method("POST"))
         .and(path_regex(r"^/[^/]+/oauth2/v2\.0/token$"))
         .and(body_string_contains("code=lib-code"))
@@ -240,7 +247,9 @@ async fn a_library_of_a_read_write_account_is_synced_both_ways() {
     let done = tokio::task::spawn_blocking(move || {
         let account = run_signing_in(&address, &["account", "add", "--mode", "read-write"], "code=good-code");
         assert!(account.status.success(), "{account:?}");
-        let added = run_signing_in(&address, &["library", "add", ADDRESS, folder.to_str().unwrap()], "code=lib-code");
+        let allowed = run_signing_in(&address, &["account", "consent"], "code=lib-code");
+        assert!(allowed.status.success(), "{allowed:?}");
+        let added = run(&address, &["library", "add", ADDRESS, folder.to_str().unwrap()]);
         assert!(added.status.success() && out_text(&added).contains("What you change there is uploaded"), "{added:?}");
         let wait_for = |what: &str, is_so: &dyn Fn() -> bool| {
             for _ in 0..1500 {

@@ -21,6 +21,9 @@ const NO_LIBRARIES_HERE: &str = "Only a OneDrive work or school account has Shar
 /// What finding sites is refused with before the consent is given.
 const NOT_ALLOWED: &str = "K1Drive may not reach this account's SharePoint libraries yet: allow access to all files first";
 
+/// What it is refused with while the consent is not known: signed out, or the account's kind not read.
+const NOT_KNOWN: &str = "it is not known yet whether K1Drive may reach this account's SharePoint libraries: sign in, or try again once the account's info is read";
+
 impl AccountService {
     /// Whether the account reaches SharePoint libraries now: a OneDrive account with the consent
     /// to reach all files for the mode it runs in.
@@ -69,7 +72,8 @@ impl AccountService {
 fn find_sites_refusal(has_sites: bool, consent: AllFilesConsent) -> Option<&'static str> {
     match (has_sites, consent) {
         (false, _) | (true, AllFilesConsent::NotNeeded) => Some(NO_LIBRARIES_HERE),
-        (true, AllFilesConsent::NotGiven | AllFilesConsent::NotKnown) => Some(NOT_ALLOWED),
+        (true, AllFilesConsent::NotGiven) => Some(NOT_ALLOWED),
+        (true, AllFilesConsent::NotKnown) => Some(NOT_KNOWN),
         (true, AllFilesConsent::Given) => None,
     }
 }
