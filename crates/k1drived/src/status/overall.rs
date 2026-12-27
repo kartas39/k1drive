@@ -36,6 +36,9 @@ pub fn reason(read_refusal: Option<ReadRefusal>, s: &SyncSnapshot, downloads: us
         Some(ReadRefusal::SigningIn) => return Reason::SigningIn,
         Some(ReadRefusal::SignedOut) => return Reason::SignedOut,
         Some(ReadRefusal::WaitingForSecretService) => return Reason::WaitingForSecretService,
+        Some(ReadRefusal::ConsentMissing) => return Reason::ConsentMissing,
+        // The account's kind is read at the start: until then nothing is known to be wrong.
+        Some(ReadRefusal::ConsentNotKnown) => return Reason::Starting,
         None => {}
     }
     let state = published_state(s);
@@ -82,10 +85,10 @@ pub fn reason(read_refusal: Option<ReadRefusal>, s: &SyncSnapshot, downloads: us
 /// `Folder.SyncReason`: what the folder's sync is doing, the reason that holds when nothing
 /// needs the person: under every [`reason`] of a folder that runs, what needs the person
 /// and trouble included. `None` while the folder does not run: signing in, signed out,
-/// waiting for the Secret Service, no folder, starting, stopped.
+/// waiting for the Secret Service or for the consent, no folder, starting, stopped.
 pub fn sync_reason(read_refusal: Option<ReadRefusal>, s: &SyncSnapshot, downloads: usize) -> Option<Reason> {
     match reason(read_refusal, s, downloads) {
-        Reason::SigningIn | Reason::SignedOut | Reason::WaitingForSecretService | Reason::NoFolder | Reason::Starting | Reason::Stopped => None,
+        Reason::SigningIn | Reason::SignedOut | Reason::WaitingForSecretService | Reason::ConsentMissing | Reason::NoFolder | Reason::Starting | Reason::Stopped => None,
         _ => Some(decide_sync_reason(s, downloads)),
     }
 }

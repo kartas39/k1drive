@@ -39,6 +39,7 @@ fn the_offline_reasons_offer_their_way_out() {
         (Reason::SigningIn, "Signing in…", Action::CancelSignIn),
         (Reason::SignedOut, "Signed out of OneDrive", Action::SignIn),
         (Reason::WaitingForSecretService, "Waiting for the wallet", Action::None),
+        (Reason::ConsentMissing, "Waiting for access to this library", Action::None),
         (Reason::NoFolder, "No OneDrive folder yet", Action::ChooseFolder),
         (Reason::Starting, "Starting…", Action::None),
     ];

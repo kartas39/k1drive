@@ -355,13 +355,8 @@ impl ConfigStore {
     /// a hand edit — the mode set back to read-only — counts whenever this is asked, not only
     /// after the daemon's next write. `None` for a store that is poisoned, a file that cannot be read now, and an
     /// account that is not there: callers take that as read-only, and the gate fails closed.
-    /// A library's is its account's mode, with the library's own drive.
     pub fn write_standing(&self, id: &AccountId) -> Option<WriteStanding> {
         let config = self.current()?;
-        let library = || config.accounts.iter().find_map(|account| Some((account, account.drives.iter().find(|library| library.id == *id)?)));
-        if let Some((account, library)) = library() {
-            return Some(WriteStanding { mode: account.mode, recorded_drive: library.drive_id.clone(), service: account.service });
-        }
         let account = config.account(id)?;
         Some(WriteStanding { mode: account.mode, recorded_drive: account.drive_id.clone(), service: account.service })
     }

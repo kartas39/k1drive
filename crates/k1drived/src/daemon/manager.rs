@@ -377,12 +377,12 @@ impl AccountManager {
     }
 
     /// One folder, an account's own or a library's, whose section of `config.toml` is
-    /// `account_section`, with its tree store at `tree_db`. The folder asks `account` for the
-    /// sign-in, the one quota, the mode worked out again when the folder finds that the account
-    /// may not write, and tells it of a drive that is not the folder's. A folder registered while
+    /// `account_section`, with its tree store at `tree_db`. The folder asks `folder_drive`
+    /// whether it may be read and changed, and for its quota, and tells it of a drive that is not
+    /// the folder's. A folder registered while
     /// signed in shows the cloud only with a drive to show (`connection`), and a restored one
     /// starts syncing as it is brought up.
-    fn build_folder(&self, account: Arc<dyn FolderAccount>, account_section: AccountSection, connection: Option<DriveConnection>, tree_db: &Path) -> Arc<SyncService> {
+    fn build_folder(&self, folder_drive: Arc<dyn FolderDrive>, account_section: AccountSection, connection: Option<DriveConnection>, tree_db: &Path) -> Arc<SyncService> {
         let config = self.config.snapshot();
         let paths = SyncPaths { tree_db: tree_db.to_path_buf(), thumbnails: self.options.thumbnails.clone() };
         SyncService::new(Wiring {
@@ -390,7 +390,7 @@ impl AccountManager {
             baloo: (self.options.baloo)(),
             desktop_bus: self.desktop_bus.clone(),
             transfers: Transfers { ceiling: config.transfer_ceiling(), large: config.transfer_large(), download_after: config.download_after() },
-            ..Wiring::new(Arc::clone(&self.registry), account, account_section)
+            ..Wiring::new(Arc::clone(&self.registry), folder_drive, account_section)
         })
     }
 

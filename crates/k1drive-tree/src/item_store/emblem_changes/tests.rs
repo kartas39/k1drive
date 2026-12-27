@@ -158,7 +158,7 @@ fn a_merge_and_a_commit_towards_the_cloud_tell_the_item_that_is_agreed_and_a_pin
     let told = watched.told(move |tree| {
         let versions = ItemVersions::of(&row(tree, sent));
         let content = ContentVersion::Hashed { size: 9, mtime: 1000, mtime_nsec: 0, hash: Some("h9".into()), content_tag: None };
-        let confirmed = ConfirmedItem { web_link_extension: None, item: reference("F"), parent: reference("R"), name: "f".into(), content: Some(content), item_tag: "e2".into() };
+        let confirmed = ConfirmedItem { web_link_extension: None, rewritten_from: None, item: reference("F"), parent: reference("R"), name: "f".into(), content: Some(content), item_tag: "e2".into() };
         assert_eq!(tree.item_store().commit_send_content(&versions, &confirmed, None).unwrap(), StepCommitOutcome::Written);
     });
     assert_eq!(told, items([sent]));

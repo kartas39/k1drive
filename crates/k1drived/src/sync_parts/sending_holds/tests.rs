@@ -121,11 +121,11 @@ fn each_cause_is_set_and_cleared_by_itself_and_wakes_the_plan() {
     holds.set_paused(None);
     assert_eq!((holds.find(NOW), is_plan_woken(&wake)), (None, true));
 
-    holds.set_signed_out(true);
-    assert_eq!((holds.find(NOW), is_plan_woken(&wake)), (Some(SendingHold::SignedOut), true));
-    holds.set_signed_out(true);
+    holds.set_read_refusal(Some(ReadRefusal::SignedOut));
+    assert_eq!((holds.find(NOW), is_plan_woken(&wake)), (Some(SendingHold::NotReadable { refusal: ReadRefusal::SignedOut }), true));
+    holds.set_read_refusal(Some(ReadRefusal::SignedOut));
     assert!(!is_plan_woken(&wake));
-    holds.set_signed_out(false);
+    holds.set_read_refusal(None);
     assert_eq!((holds.find(NOW), is_plan_woken(&wake)), (None, true));
 
     holds.set_writes_refusal(Some(WritesRefusal::SignInToWrite));
@@ -163,8 +163,8 @@ fn the_first_cause_in_the_order_of_the_cases_is_the_one_shown() {
     assert_eq!((holds.find(NOW), holds.find_end(NOW + 30)), (Some(SendingHold::Paused { until: None }), None), "a pause until resumed ends by nothing");
     holds.set_writes_refusal(Some(WritesRefusal::SignInToWrite));
     assert_eq!((holds.find(NOW), holds.find_end(NOW + 30)), (Some(SendingHold::WritesNotAllowed { reason: WritesRefusal::SignInToWrite }), None));
-    holds.set_signed_out(true);
-    assert_eq!(holds.find(NOW), Some(SendingHold::SignedOut));
+    holds.set_read_refusal(Some(ReadRefusal::SignedOut));
+    assert_eq!(holds.find(NOW), Some(SendingHold::NotReadable { refusal: ReadRefusal::SignedOut }));
     holds.set_stopping();
     assert_eq!((holds.find(NOW), holds.find_end(NOW + 30)), (Some(SendingHold::Stopping), None));
 }
@@ -173,7 +173,7 @@ fn the_first_cause_in_the_order_of_the_cases_is_the_one_shown() {
 fn a_throttle_holds_no_download_and_a_pause_does() {
     let every_hold = [
         (SendingHold::Stopping, true),
-        (SendingHold::SignedOut, true),
+        (SendingHold::NotReadable { refusal: ReadRefusal::SignedOut }, true),
         (SendingHold::WritesNotAllowed { reason: WritesRefusal::SignInToWrite }, false),
         (SendingHold::Paused { until: None }, true),
         (SendingHold::Paused { until: Some(NOW) }, true),

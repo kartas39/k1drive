@@ -449,6 +449,10 @@ impl AccountFolder for UnsentFolder {
         self.unsent.load(Ordering::SeqCst)
     }
 
+    async fn is_coming_up(&self) -> bool {
+        false
+    }
+
     async fn hold_unsent_changes(&self) -> HeldUnsentChanges {
         self.is_held.store(true, Ordering::SeqCst);
         HeldUnsentChanges { unsent: self.unsent.load(Ordering::SeqCst), is_request_in_flight: self.is_request_in_flight.load(Ordering::SeqCst) }

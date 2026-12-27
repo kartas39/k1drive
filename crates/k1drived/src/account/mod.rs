@@ -39,7 +39,7 @@
 
 pub mod account_trouble;
 pub mod all_files_consent;
-pub(crate) mod library_account;
+pub(crate) mod library_drive;
 mod sharepoint_sites;
 mod app_registration_change;
 pub(crate) mod attempt;

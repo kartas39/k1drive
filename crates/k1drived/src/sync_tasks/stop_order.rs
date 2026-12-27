@@ -14,6 +14,7 @@
 // test: a_step_that_waits_for_the_lease_under_the_stoppers_write_lock_does_not_hold_the_stop
 // test: a_sign_out_holds_all_sending_and_stops_no_task
 // test: a_sign_in_makes_every_next_try_due_ends_the_hold_wakes_the_plan_and_asks_for_a_cycle
+// test: a_librarys_consent_given_again_does_all_that_a_sign_in_does
 // test: a_refresh_wakes_the_plan_and_asks_for_a_cycle
 // test: a_folder_taken_down_has_no_mount_and_a_closed_store
 // test: a_folder_forgotten_has_its_write_bits_and_a_closed_store
@@ -28,6 +29,7 @@ use k1drive_tree::{Reason, Store, UnsentTotal};
 
 use super::start_order::{KeptFolderParts, StartedFolder};
 use super::SyncTasks;
+use crate::account::folder_drive::ReadRefusal;
 use crate::folder::root::SyncRoot;
 use crate::listing::listing_poller::ListingPollHandle;
 use crate::sync_parts::sending_holds::SendingHolds;
@@ -67,16 +69,17 @@ impl SyncTasks {
         }
     }
 
-    /// The account signed out: all sending is held (`SendingHolds::set_signed_out`, which
-    /// wakes the plan) and uploads stop after their part; no task stops, and the
+    /// Nothing of the folder's drive may be read any more, for `refusal`: the account signed out,
+    /// or a library's consent is missing. All sending is held (`SendingHolds::set_read_refusal`,
+    /// which wakes the plan) and uploads stop after their part; no task stops, and the
     /// mount goes on taking changes. Called by the owner's watcher of the
-    /// account (`FolderLifecycle::follow_account`) when the folder's drive says signed
-    /// out; the same watcher ends the hold ([`release_after_sign_in`]). The plan's task
+    /// account (`FolderLifecycle::follow_account`) when the folder's drive says
+    /// so; the same watcher ends the hold ([`release_after_sign_in`]). The plan's task
     /// sets the same hold itself when a step is answered that the account is signed out
     /// (`sync_plan_task`'s settlement), whichever comes first: that hold too is ended by
     /// the owner's watcher, at the account's next change while the drive may be read.
-    pub(crate) fn hold_for_sign_out(&self) {
-        self.sending_holds.set_signed_out(true);
+    pub(crate) fn hold_for_read_refusal(&self, refusal: ReadRefusal) {
+        self.sending_holds.set_read_refusal(Some(refusal));
     }
 
     /// A refresh the user asked for: the plan's task is woken with
@@ -94,14 +97,15 @@ impl SyncTasks {
 
 }
 
-/// The account signed in: what the cloud refused as not allowed may be allowed now
+/// The folder's drive may be read again, as the account signed in or a library's consent was
+/// given: what the cloud refused as not allowed may be allowed now
 /// (`StepMemory::forget_refusals_for(&Reason::Forbidden)`), every next try is due
 /// (`StepMemory::clear_next_tries`) — both through `store`, a failure of either a warning
-/// —, then the hold ends (`SendingHolds::set_signed_out(false)`, which wakes the plan) and
+/// —, then the hold ends (`SendingHolds::set_read_refusal(None)`, which wakes the plan) and
 /// the listing is asked for a cycle (`ListingPollHandle::refresh`). Called by the owner's
 /// watcher of the account (`FolderLifecycle::follow_account`) — the ONE that sets and ends
-/// the hold of a sign-out from outside the sync — when the folder's drive says
-/// signed in and the holds say signed out (`SendingHolds::find`), with the store, the
+/// the hold from outside the sync — when the folder's drive says that it may be
+/// read and the holds say that it may not (`SendingHolds::has_read_refusal`), with the store, the
 /// holds and the poll of the running sync (`StartedFolder::store`,
 /// `SyncTasks::sending_holds`, `SyncTasks::poll`). One task alone sets and ends it, and
 /// asks the drive under the folder's lock, so no hold is set from an answer older than the start's.
@@ -112,7 +116,7 @@ pub(crate) async fn release_after_sign_in(store: &Store, sending_holds: &Sending
     if let Err(error) = store.call(|store| store.step_memory().clear_next_tries()).await {
         tracing::warn!("cannot make the next tries due: {error}");
     }
-    sending_holds.set_signed_out(false);
+    sending_holds.set_read_refusal(None);
     poll.refresh();
 }
 

@@ -60,7 +60,7 @@ pub(crate) fn make_start_input_over(fixture: &ItemFixture, connection: DriveConn
         lease: Lease::on(&Arc::new(tokio::sync::RwLock::new(()))),
         ignore: Arc::clone(&fixture.ignore),
         state: SyncStateHandle::new(SyncSnapshot::default()),
-        quota: Quota::detached(),
+        quota: Quota::of_its_own(),
         settings: PlanSettings::of("this-computer".into()),
         schedule: Schedule::polled(LONG, Vec::new()),
         running: Arc::new(Running::default()),

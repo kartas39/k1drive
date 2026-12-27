@@ -16,6 +16,12 @@ impl AccountFolder for Folder {
         self.is_coming_up
     }
 
+    fn has_request_in_flight(&self) -> bool {
+        self.is_request_in_flight
+    }
+
+    fn quota_read(&self, _quota: &k1drive_cloud::Quota) {}
+
     async fn hold_unsent_changes(&self) -> HeldUnsentChanges {
         HeldUnsentChanges { unsent: self.unsent, is_request_in_flight: self.is_request_in_flight }
     }

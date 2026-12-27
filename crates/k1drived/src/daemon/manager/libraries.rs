@@ -16,8 +16,8 @@ use tokio::task::JoinHandle;
 use zbus::{Connection, ObjectPath, OwnedObjectPath};
 
 use super::{create_dir, remove_account_dir, Account, AccountManager, ManagerError};
-use crate::account::library_account::LibraryAccount;
-use crate::account::FolderAccount;
+use crate::account::folder_drive::FolderDrive;
+use crate::account::library_drive::LibraryDrive;
 use crate::account_folder::{AccountSection, SyncError, SyncService};
 use crate::config::{AccountConfig, AccountId, ConfigTrouble, LibraryConfig, LibraryPaths};
 
@@ -36,7 +36,7 @@ pub struct Library {
 impl Library {
     /// The library's folder takes the mode its account has now; a task follows it from then on.
     async fn follow_mode(&self) {
-        self.sync.folder_lifecycle().follow_mode(self.sync.account().snapshot().mode).await;
+        self.sync.folder_lifecycle().follow_mode(self.sync.folder_drive().availability().mode).await;
     }
 }
 
@@ -92,10 +92,10 @@ impl AccountManager {
             None => None,
         };
         let account_section = AccountSection::new(Arc::clone(&self.config), entry.id.clone(), account.account.service(), paths.folder_record.clone());
-        let sign_in = LibraryAccount::new(&account.account, entry) as Arc<dyn FolderAccount>;
-        let sync = self.build_folder(sign_in, account_section, connection, &paths.tree_db);
+        let folder_drive = LibraryDrive::new(&account.account, entry) as Arc<dyn FolderDrive>;
+        let sync = self.build_folder(folder_drive, account_section, connection, &paths.tree_db);
         let follower = {
-            let changes = sync.account().changes();
+            let changes = sync.folder_drive().changes();
             crate::task_start::task(crate::account_folder::folder_lifecycle::mode::watch_account(changes, Arc::downgrade(sync.folder_lifecycle())))
         };
         Ok(Arc::new(Library { path, account: account.path.clone(), entry: entry.clone(), sync, paths, signals: Mutex::new(vec![follower]) }))
@@ -116,7 +116,7 @@ impl AccountManager {
             self.registry.remove(&library.entry.id);
         });
         // A switch to read-only that waits for what is unsent waits for nothing of it any more.
-        library.sync.account().tell_unsent_count(0);
+        library.sync.folder_drive().tell_unsent_count(0);
     }
 
     /// Puts `library`'s objects on the bus.

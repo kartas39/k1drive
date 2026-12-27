@@ -338,7 +338,7 @@ fn a_landing_alone_is_a_download_written_with_nothing_else_kept_or_asked() {
 
     for settlement in [
         StepSettlement { cycle: CycleRequest::Changes, ..landed.clone() },
-        StepSettlement { hold: Some(SendingHold::SignedOut), ..landed.clone() },
+        StepSettlement { hold: Some(SendingHold::NotReadable { refusal: ReadRefusal::SignedOut }), ..landed.clone() },
         StepSettlement { local_step_tries: LocalStepTriesChange::FailedTry { reason: Reason::LocalIo, next_try_at: Some(NOW + 1) }, ..landed.clone() },
         StepSettlement { memory: vec![MemoryWrite::FailedTry { reason: Reason::Network, next_try_at: None }], ..landed.clone() },
     ] {

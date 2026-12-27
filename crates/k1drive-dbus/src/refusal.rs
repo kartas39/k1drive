@@ -48,7 +48,7 @@ impl RefusalValues {
 
 /// Every name a call to the daemon is refused under.
 ///
-/// The first twenty-five are the daemon's own, under [`ERROR_PREFIX`](crate::ERROR_PREFIX);
+/// The first twenty-six are the daemon's own, under [`ERROR_PREFIX`](crate::ERROR_PREFIX);
 /// then the bus's names the daemon and its object server answer with; and a name this build
 /// does not know, kept as it came ([`Refusal::Other`]).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -76,6 +76,9 @@ pub enum Refusal {
     AlreadyRegistered,
     /// Nobody is signed in.
     NotSignedIn,
+    /// The folder shows a SharePoint library, and the person has not allowed K1Drive to reach all
+    /// files yet (`Account.BeginAllFilesConsent`).
+    ConsentMissing,
     /// A folder filled from a directory that has no directory yet.
     NoSource,
     /// `Conflicts.Dismiss` of a path that names no conflict.
@@ -127,7 +130,7 @@ pub enum Refusal {
 
 impl Refusal {
     /// Every variant but [`Refusal::Other`].
-    pub const ALL: [Refusal; 31] = [
+    pub const ALL: [Refusal; 32] = [
         Self::NotEmpty,
         Self::ForeignFolder,
         Self::Unsupported,
@@ -139,6 +142,7 @@ impl Refusal {
         Self::OutsideRoot,
         Self::AlreadyRegistered,
         Self::NotSignedIn,
+        Self::ConsentMissing,
         Self::NoSource,
         Self::NoConflict,
         Self::NotAllowed,
@@ -175,6 +179,7 @@ impl Refusal {
             Self::OutsideRoot => "io.github.kartas39.K1Drive.Error.OutsideRoot",
             Self::AlreadyRegistered => "io.github.kartas39.K1Drive.Error.AlreadyRegistered",
             Self::NotSignedIn => "io.github.kartas39.K1Drive.Error.NotSignedIn",
+            Self::ConsentMissing => "io.github.kartas39.K1Drive.Error.ConsentMissing",
             Self::NoSource => "io.github.kartas39.K1Drive.Error.NoSource",
             Self::NoConflict => "io.github.kartas39.K1Drive.Error.NoConflict",
             Self::NotAllowed => "io.github.kartas39.K1Drive.Error.NotAllowed",

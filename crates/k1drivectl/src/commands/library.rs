@@ -77,8 +77,7 @@ async fn list(daemon: &Daemon, option: Option<&str>) -> anyhow::Result<()> {
                 Err(e) => return Err(e.into()),
             }
         }
-        let is_reached = daemon.account(&account.path).await?.all_files_consent().await? == "given";
-        let text = library_list_text(&rows, rows.is_empty() || is_reached, &shown.prefix(account));
+        let text = library_list_text(&rows, &shown.prefix(account));
         match shown.alone {
             true => print!("{text}"),
             false => print!("{}", account_block(&account.label, &text)),
@@ -108,11 +107,12 @@ async fn find(daemon: &Daemon, chosen: &Chosen, libraries: &LibrariesProxy<'_>, 
 }
 
 /// Refuses before SharePoint is asked when the account has not given the consent to reach all
-/// files, which its libraries need: `account consent` asks for it.
+/// files, which its libraries need: `account consent` asks for it. While the kind of the account
+/// is not known, whether it has to is not known either: the daemon answers.
 async fn require_consent(daemon: &Daemon, chosen: &Chosen) -> anyhow::Result<()> {
     let account: AccountProxy<'_> = daemon.account(&chosen.account.path).await?;
-    match account.all_files_consent().await?.as_str() {
-        "not-given" | "not-known" => bail!("{}", consent_first_text(&chosen.account.label, &chosen.prefix())),
-        _ => Ok(()),
+    if account.all_files_consent().await? == "not-given" {
+        bail!("{}", consent_first_text(&chosen.account.label, &chosen.prefix()));
     }
+    Ok(())
 }

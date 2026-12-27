@@ -693,7 +693,7 @@ pub(crate) fn decide_queue_note(hold: Option<&SendingHold>) -> Option<UploadQueu
     match hold {
         Some(SendingHold::Throttled { until }) => Some(UploadQueueNote::Throttled(*until)),
         Some(SendingHold::WritesNotAllowed { reason }) => Some(UploadQueueNote::WritesNotAllowed(reason.clone())),
-        Some(SendingHold::Stopping | SendingHold::SignedOut | SendingHold::FolderReadOnly | SendingHold::Paused { .. } | SendingHold::Unreachable | SendingHold::FirstListingNotEnded) | None => None,
+        Some(SendingHold::Stopping | SendingHold::NotReadable { .. } | SendingHold::FolderReadOnly | SendingHold::Paused { .. } | SendingHold::Unreachable | SendingHold::FirstListingNotEnded) | None => None,
     }
 }
 

@@ -4,7 +4,7 @@ use futures_util::FutureExt;
 use k1drive_proxy::http_client::HttpClient;
 
 use crate::account::state::{AccountSnapshot, SignInState, WritesRefusal};
-use crate::account::folder_drive::FolderDrive;
+use crate::account::folder_drive::{FolderDrive, ReadRefusal};
 use crate::account::AccountFolder;
 use crate::account_folder::folder_lifecycle::folder::{Sync, SyncView, Why};
 use crate::account_folder::folder_lifecycle::staged_folder::{end_running_sync, make_folder_lifecycle_with_drive, read_sync, stage_running_sync};
@@ -126,17 +126,25 @@ fn the_accounts_state_sets_and_ends_the_holds_of_a_running_sync() {
         let read_write = AccountSnapshot { state: SignInState::SignedIn, mode: Mode::ReadWrite, live_drive: "d1".into(), ..AccountSnapshot::default() };
         lifecycle.account.state().update(|s| *s = read_write.clone());
         lifecycle.part.follow_account().await;
-        assert!(!matches!(shown(), Some(SendingHold::SignedOut | SendingHold::WritesNotAllowed { .. })), "{:?}", shown());
+        assert!(!matches!(shown(), Some(SendingHold::NotReadable { refusal: ReadRefusal::SignedOut } | SendingHold::WritesNotAllowed { .. })), "{:?}", shown());
 
         let signed_out = AccountSnapshot { state: SignInState::SignedOut, ..read_write.clone() };
         lifecycle.account.state().update(|s| *s = signed_out.clone());
         lifecycle.part.follow_account().await;
-        assert_eq!(shown(), Some(SendingHold::SignedOut));
+        assert_eq!(shown(), Some(SendingHold::NotReadable { refusal: ReadRefusal::SignedOut }));
         assert!(lifecycle.part.published_folder().running().cloned().is_some(), "no task is stopped for a sign-out");
 
         lifecycle.account.state().update(|s| *s = read_write.clone());
         lifecycle.part.follow_account().await;
-        assert!(!matches!(shown(), Some(SendingHold::SignedOut)), "the sign-in ended the hold: {:?}", shown());
+        assert!(!matches!(shown(), Some(SendingHold::NotReadable { refusal: ReadRefusal::SignedOut })), "the sign-in ended the hold: {:?}", shown());
+
+        // A library's folder is held for its account's consent: any reason ends with the drive that may be read again.
+        for refusal in [ReadRefusal::ConsentMissing, ReadRefusal::ConsentNotKnown] {
+            holds.set_read_refusal(Some(refusal));
+            assert_eq!(shown(), Some(SendingHold::NotReadable { refusal }));
+            lifecycle.part.follow_account().await;
+            assert!(!holds.has_read_refusal(), "{refusal:?}");
+        }
 
         // The token was seen to reach another drive: the account may not write, and the folder says why.
         let refusal = WritesRefusal::DriveMismatch { live: "d9".into(), recorded: "d1".into() };
@@ -171,7 +179,7 @@ fn a_sign_out_made_while_the_folder_is_held_is_seen_by_the_watcher_that_waited()
         lifecycle.account.state().update(|s| s.state = SignInState::SignedOut);
         drop(held);
         follows.await;
-        assert_eq!(holds.find(clock.now()), Some(SendingHold::SignedOut));
+        assert_eq!(holds.find(clock.now()), Some(SendingHold::NotReadable { refusal: ReadRefusal::SignedOut }));
         end_running_sync(&lifecycle.part).await;
     });
 }
@@ -189,14 +197,14 @@ fn a_hold_a_step_set_for_a_sign_out_ends_at_the_accounts_next_change() {
         stage_running_sync(&lifecycle.part, &fixture, graph.client()).await;
         let holds = lifecycle.part.published_folder().sending_holds.expect("the sync runs");
         lifecycle.account.state().update(|s| s.mode = Mode::ReadWrite);
-        holds.set_signed_out(true);
+        holds.set_read_refusal(Some(ReadRefusal::SignedOut));
         let watcher = tokio::spawn(super::super::mode::watch_account(lifecycle.account.changes(), Arc::downgrade(&lifecycle.part)));
         // The watcher looks once as it begins, which ends the first hold.
-        wait_until("the hold ended", || holds.find(clock.now()) != Some(SendingHold::SignedOut)).await;
+        wait_until("the hold ended", || holds.find(clock.now()) != Some(SendingHold::NotReadable { refusal: ReadRefusal::SignedOut })).await;
 
-        holds.set_signed_out(true);
+        holds.set_read_refusal(Some(ReadRefusal::SignedOut));
         lifecycle.account.state().update(|s| s.display_name = "Somebody".into());
-        wait_until("the hold ended", || holds.find(clock.now()) != Some(SendingHold::SignedOut)).await;
+        wait_until("the hold ended", || holds.find(clock.now()) != Some(SendingHold::NotReadable { refusal: ReadRefusal::SignedOut })).await;
         watcher.abort();
         end_running_sync(&lifecycle.part).await;
     });

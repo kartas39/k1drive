@@ -237,7 +237,7 @@ impl CloudSpace {
             // As `SpaceChange::HasSpace::free_space` of that quota: nothing that waits is taken to fit.
             Some(false) => Some(0),
             // The account's figure is that read's, less what went up since.
-            Some(true) => Some(self.quota.state().get().quota.remaining),
+            Some(true) => Some(self.quota.figures().remaining),
         }
     }
 

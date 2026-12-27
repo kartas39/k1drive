@@ -1,6 +1,8 @@
 //! What `library` says: the libraries an account has, those that can be added, and what adding
 //! and removing one did (#70).
 
+use k1drive_dbus::overall::Reason;
+
 use super::formats::{indented, shell_word};
 
 /// One library of an account, as `library list` shows it.
@@ -16,6 +18,8 @@ pub struct LibraryRow {
     pub state: String,
     /// `Folder.Trouble`.
     pub trouble: String,
+    /// `Folder.Overall`'s reason; `None` for one this build does not know.
+    pub reason: Option<Reason>,
 }
 
 impl LibraryRow {
@@ -37,9 +41,9 @@ pub struct SiteRow {
 }
 
 /// `library list`: each library with its folder and its trouble; `prefix` starts the commands
-/// suggested. While the account has not given the consent to reach all files (`is_reached`
-/// false), that its libraries wait for it.
-pub fn library_list_text(rows: &[LibraryRow], is_reached: bool, prefix: &str) -> String {
+/// suggested. While the account is signed out, or has not given the consent to reach all files,
+/// that its libraries wait for it.
+pub fn library_list_text(rows: &[LibraryRow], prefix: &str) -> String {
     if rows.is_empty() {
         return format!("No SharePoint libraries. `{prefix} library find` lists those you can add.\n");
     }
@@ -54,10 +58,16 @@ pub fn library_list_text(rows: &[LibraryRow], is_reached: bool, prefix: &str) ->
             out.push_str(&format!("  Trouble: {}\n", indented(&row.trouble).trim()));
         }
     }
-    if !is_reached {
+    let is_any = |reason| rows.iter().any(|row| row.reason == Some(reason));
+    if is_any(Reason::ConsentMissing) {
         out.push_str(&format!(
-            "\nK1Drive may not reach this account's SharePoint libraries now, as after a sign-out: their folders wait, with \
-             the files that are downloaded. `{prefix} account consent` allows it again.\n"
+            "\nK1Drive may not reach this account's SharePoint libraries now: their folders wait, with the files that are \
+             downloaded. `{prefix} account consent` allows it.\n"
+        ));
+    } else if is_any(Reason::SignedOut) {
+        out.push_str(&format!(
+            "\nThis account is signed out: its libraries' folders wait, with the files that are downloaded. `{prefix} login` \
+             signs it in.\n"
         ));
     }
     out

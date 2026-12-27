@@ -360,7 +360,7 @@ impl ItemFixture {
             shared_folder_states,
             running_steps: Arc::new(RunningSteps::new()),
             published_plan: Arc::new(PublishedPlan::new()),
-            cloud_space: Arc::new(CloudSpace::new(Quota::detached())),
+            cloud_space: Arc::new(CloudSpace::new(Quota::of_its_own())),
             pool,
             sync_state,
             split_download_share: Share::new(),

@@ -9,21 +9,26 @@ fn row(id: &str, site: &str, name: &str) -> LibraryRow {
         folder: format!("/home/u/{site}"),
         state: "ready".into(),
         trouble: String::new(),
+        reason: Some(Reason::UpToDate),
     }
 }
 
 #[test]
 fn the_list_shows_each_librarys_folder_and_trouble_and_when_they_wait_for_the_consent() {
-    assert_eq!(library_list_text(&[], true, "k1drivectl"), "No SharePoint libraries. `k1drivectl library find` lists those you can add.\n");
+    assert_eq!(library_list_text(&[], "k1drivectl"), "No SharePoint libraries. `k1drivectl library find` lists those you can add.\n");
     let mut rows = [row("3f9a1c0e5b7d", "Marketing", "Documents"), row("8c21d07a44e1", "", "Plans")];
     rows[0].trouble = "SharePoint does not answer".into();
     rows[1].folder.clear();
-    let shown = library_list_text(&rows, true, "k1drivectl");
+    let shown = library_list_text(&rows, "k1drivectl");
     assert!(shown.starts_with("3f9a1c0e5b7d  Marketing - Documents\n  Folder:  /home/u/Marketing (ready)\n"), "{shown}");
     assert!(shown.contains("  Trouble: SharePoint does not answer\n8c21d07a44e1  Plans\n  Folder:  (no folder)\n"), "{shown}");
     assert!(!shown.contains("may not reach"), "{shown}");
-    let waiting = library_list_text(&rows, false, "k1drivectl --account Work");
-    assert!(waiting.contains("their folders wait") && waiting.contains("`k1drivectl --account Work account consent` allows it again"), "{waiting}");
+    rows[1].reason = Some(Reason::ConsentMissing);
+    let waiting = library_list_text(&rows, "k1drivectl --account Work");
+    assert!(waiting.contains("their folders wait") && waiting.contains("`k1drivectl --account Work account consent` allows it"), "{waiting}");
+    rows[1].reason = Some(Reason::SignedOut);
+    let signed_out = library_list_text(&rows, "k1drivectl --account Work");
+    assert!(signed_out.contains("`k1drivectl --account Work login`") && !signed_out.contains("account consent"), "{signed_out}");
 }
 
 #[test]

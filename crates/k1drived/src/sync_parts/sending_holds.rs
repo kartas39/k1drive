@@ -1,8 +1,8 @@
 //! What holds all sending to the cloud: the state of the sending as a whole, and its ONE
 //! owner.
 //!
-//! **State owned:** the causes that hold now: the folder's sync stopping, the sign-out, the account
-//! not being allowed to write, the folder being read-only, the pause, the cloud's throttle with its
+//! **State owned:** the causes that hold now: the folder's sync stopping, the drive that may not be
+//! read (a sign-out, a library's missing consent), the account not being allowed to write, the folder being read-only, the pause, the cloud's throttle with its
 //! end, Microsoft not answering the account's requests, the first listing of this run not having
 //! ended. Each is set and cleared by its own cause, through the functions here, and every change
 //! wakes the plan (`WakeCause::SendingHoldChanged`); none is stored. It is here, below the plan's
@@ -33,6 +33,7 @@ use std::time::Duration;
 use k1drive_cloud::MAX_RETRY_AFTER;
 use k1drive_cloud::reachability::Reachability;
 
+use crate::account::folder_drive::ReadRefusal;
 use crate::account::state::WritesRefusal;
 
 use crate::sync_parts::running_steps::StepClass;
@@ -43,8 +44,9 @@ use crate::sync_parts::sync_plan_wake::{SyncPlanWake, WakeCause};
 pub(crate) enum SendingHold {
     /// The folder's sync is stopping.
     Stopping,
-    /// The account is signed out.
-    SignedOut,
+    /// Nothing of the drive may be read: the account is signed out, or a library's consent is
+    /// missing.
+    NotReadable { refusal: ReadRefusal },
     /// The account may not write to the cloud: why, by the account's own rule
     /// (`account::mode::decide_writes_refusal`).
     WritesNotAllowed { reason: WritesRefusal },
@@ -68,7 +70,7 @@ pub(crate) enum SendingHold {
 }
 
 /// Whether `hold` holds a step of `class`. Pure. Every hold holds what is sent
-/// (`Content`, `Metadata`); a download is held by the stop, the sign-out, the pause and
+/// (`Content`, `Metadata`); a download is held by the stop, a drive that may not be read, the pause and
 /// an unreachable Microsoft alone; a step towards the folder or of the rows by none. Private: who asks whether a
 /// step is held asks `SendingHolds::is_held` or `list_held_classes`, which ask this of
 /// every hold.
@@ -76,7 +78,7 @@ fn decide_is_held(hold: Option<&SendingHold>, class: StepClass) -> bool {
     let Some(hold) = hold else { return false };
     match class {
         StepClass::Content | StepClass::Metadata => true,
-        StepClass::Download => matches!(hold, SendingHold::Stopping | SendingHold::SignedOut | SendingHold::Paused { .. } | SendingHold::Unreachable),
+        StepClass::Download => matches!(hold, SendingHold::Stopping | SendingHold::NotReadable { .. } | SendingHold::Paused { .. } | SendingHold::Unreachable),
         StepClass::Folder | StepClass::Hash | StepClass::Row => false,
     }
 }
@@ -84,7 +86,7 @@ fn decide_is_held(hold: Option<&SendingHold>, class: StepClass) -> bool {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 struct Holds {
     is_stopping: bool,
-    is_signed_out: bool,
+    read_refusal: Option<ReadRefusal>,
     writes_refusal: Option<WritesRefusal>,
     is_folder_read_only: bool,
     paused_until: Option<Option<i64>>,
@@ -103,7 +105,7 @@ impl Holds {
         let paused = self.paused_until.filter(|until| until.is_none_or(|until| until > now));
         let holds = [
             self.is_stopping.then_some(SendingHold::Stopping),
-            self.is_signed_out.then_some(SendingHold::SignedOut),
+            self.read_refusal.map(|refusal| SendingHold::NotReadable { refusal }),
             self.writes_refusal.clone().map(|reason| SendingHold::WritesNotAllowed { reason }),
             self.is_folder_read_only.then_some(SendingHold::FolderReadOnly),
             paused.map(|until| SendingHold::Paused { until }),
@@ -195,7 +197,7 @@ impl SendingHolds {
         let ends = crate::panic::lock(&self.holds).list(now).into_iter().filter_map(|hold| match hold {
             SendingHold::Paused { until } => until,
             SendingHold::Throttled { until } => Some(until),
-            SendingHold::Stopping | SendingHold::SignedOut | SendingHold::WritesNotAllowed { .. } | SendingHold::FolderReadOnly | SendingHold::Unreachable | SendingHold::FirstListingNotEnded => None,
+            SendingHold::Stopping | SendingHold::NotReadable { .. } | SendingHold::WritesNotAllowed { .. } | SendingHold::FolderReadOnly | SendingHold::Unreachable | SendingHold::FirstListingNotEnded => None,
         });
         ends.min()
     }
@@ -205,9 +207,16 @@ impl SendingHolds {
         self.change(|holds| holds.paused_until = paused_until);
     }
 
-    /// A step was answered that the account is signed out; or the account signed in.
-    pub(crate) fn set_signed_out(&self, is_signed_out: bool) {
-        self.change(|holds| holds.is_signed_out = is_signed_out);
+    /// Why nothing of the drive may be read now, or that it may: the drive's own answer
+    /// (`DriveAvailability::read_refusal`), or a step that was answered that the account is signed
+    /// out.
+    pub(crate) fn set_read_refusal(&self, refusal: Option<ReadRefusal>) {
+        self.change(|holds| holds.read_refusal = refusal);
+    }
+
+    /// Whether nothing of the drive may be read, as last set.
+    pub(crate) fn has_read_refusal(&self) -> bool {
+        crate::panic::lock(&self.holds).read_refusal.is_some()
     }
 
     /// Why the account may not write to the cloud now, or none

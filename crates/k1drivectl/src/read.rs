@@ -1,6 +1,7 @@
 //! What the commands read of the daemon into the types `text/` prints.
 
 use k1drive_dbus::accounts::{AccountProxy, FolderProxies};
+use k1drive_dbus::overall::Reason;
 use k1drive_dbus::Refusal;
 use k1drive_text::CloudService;
 use k1drivectl::text::accounts::AccountRow;
@@ -93,6 +94,7 @@ pub(crate) async fn library_row(daemon: &Daemon, path: &OwnedObjectPath) -> zbus
         folder: sync.folder.path().await?,
         state: sync.folder.state().await?,
         trouble: sync.folder.trouble().await?,
+        reason: Reason::parse(&sync.folder.overall().await?.reason),
     })
 }
 

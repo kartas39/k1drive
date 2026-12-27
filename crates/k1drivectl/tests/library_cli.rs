@@ -99,7 +99,7 @@ async fn a_library_is_listed_and_removed_by_its_name() {
     blocking(move || {
         let listed = out_text(&run(&address, &["library", "list"]));
         assert!(listed.starts_with(&format!("8c21d07a44e1  Marketing - Documents\n  Folder:  (no folder)\n  Address: {ADDRESS}\n")), "{listed}");
-        assert!(listed.contains("may not reach this account's SharePoint libraries now"), "{listed}");
+        assert!(listed.contains("This account is signed out") && !listed.contains("account consent"), "{listed}");
         assert_eq!(out_text(&run(&address, &["account", "list"])).lines().count(), 2, "a library is no account");
         let unknown = run(&address, &["library", "remove", "Plans"]);
         assert!(!unknown.status.success() && err_text(&unknown).contains("is no library of this account"), "{unknown:?}");

@@ -13,7 +13,8 @@ use super::folder::{Down, Folder, Is, Record, Standing, Stopped, Sync, Up, Why};
 use crate::config::{AccountHold, DriveId, RootConfig};
 use crate::status::folder_trouble::FolderTrouble;
 use super::FolderLifecycle;
-use crate::account_folder::SyncError;
+use crate::account::folder_drive::ReadRefusal;
+use crate::account_folder::{SyncError, CONSENT_NOT_KNOWN};
 use crate::cloud_service::CloudService;
 use crate::cloud_service::ForService;
 use crate::folder::root::{self, SyncRoot};
@@ -53,7 +54,7 @@ impl FolderLifecycle {
         // A folder that is up refuses at once: its sync is not stopped for a call that
         // changes nothing.
         if self.published_folder().record.is_some() && self.published_folder().down.is_none() {
-            self.require_sign_in()?;
+            self.require_readable_drive()?;
             return Err(SyncError::AlreadyRegistered);
         }
         let mut stopped = self.change().await;
@@ -70,7 +71,7 @@ impl FolderLifecycle {
     async fn register_in(&self, stopped: &mut Stopped<'_>, path: &Path) -> Result<(), SyncError> {
         self.restore_in(stopped).await;
         check_standing(stopped.folder(), self.service())?;
-        self.require_sign_in()?;
+        self.require_readable_drive()?;
         check_absent(stopped.folder())?;
         if self.wiring.cloud.is_none() {
             return Err(SyncError::Unsupported { path: None, why: "no drive is configured for this account, so there is nothing to show in a folder".into() });
@@ -102,12 +103,14 @@ impl FolderLifecycle {
         }
     }
 
-    /// A root is bound to the signed-in drive, so there has to be one.
-    fn require_sign_in(&self) -> Result<(), SyncError> {
-        if self.wiring.folder_drive.availability().read_refusal.is_some() {
-            return Err(SyncError::NotSignedIn);
+    /// A root is bound to the drive, so the drive has to be one that may be read now.
+    fn require_readable_drive(&self) -> Result<(), SyncError> {
+        match self.wiring.folder_drive.availability().read_refusal {
+            None => Ok(()),
+            Some(ReadRefusal::SignedOut | ReadRefusal::SigningIn | ReadRefusal::WaitingForSecretService) => Err(SyncError::NotSignedIn),
+            Some(ReadRefusal::ConsentMissing) => Err(SyncError::ConsentMissing),
+            Some(ReadRefusal::ConsentNotKnown) => Err(SyncError::Unreachable(CONSENT_NOT_KNOWN.into())),
         }
-        Ok(())
     }
 
     /// A registration the daemon did not hold before this call.

@@ -7,6 +7,7 @@ use futures_util::FutureExt;
 use k1drive_tree::{ContentVersion, ItemPlace, LocalItemId, MismatchedItem, RecordedRequest, RequestRecord, UploadSessionRecord, UploadSessionAddress, UPLOAD_SESSION_OPENING_KEPT};
 
 use super::*;
+use crate::account::folder_drive::ReadRefusal;
 use crate::mount::item_fixture::ItemFixture;
 use crate::cloud_steps::tests::StepsFolder;
 
@@ -308,9 +309,9 @@ async fn a_cleaning_asks_the_listing_for_a_record_the_cloud_refuses_to_be_read_f
 #[tokio::test]
 async fn a_cleaning_asks_nothing_while_sending_is_held_or_after_the_stop() {
     let (folder, addresses) = folder_with_abandoned_sessions(1).await;
-    folder.fixture.sending_holds.set_signed_out(true);
+    folder.fixture.sending_holds.set_read_refusal(Some(ReadRefusal::SignedOut));
     assert_eq!(clean(&folder, &CancellationToken::new()).await, (None, BTreeSet::new(), 0));
-    folder.fixture.sending_holds.set_signed_out(false);
+    folder.fixture.sending_holds.set_read_refusal(None);
     let stop = CancellationToken::new();
     stop.cancel();
     assert_eq!(clean(&folder, &stop).await, (None, BTreeSet::new(), 0));

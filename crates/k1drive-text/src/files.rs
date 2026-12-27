@@ -194,7 +194,7 @@ const NO_REVISIONS_FOLDER: Sentence = Each {
 };
 
 /// Every name of [`Refusal`], in its order.
-pub static REFUSALS: [RefusalText; 31] = [
+pub static REFUSALS: [RefusalText; 32] = [
     as_failed(Refusal::NotEmpty),
     // Of a registration alone, which the command line words with the other refusals of one.
     as_failed(Refusal::ForeignFolder),
@@ -295,6 +295,8 @@ pub static REFUSALS: [RefusalText; 31] = [
         without_detail: None,
         several: OF_ONE,
     },
+    // Said by the daemon: a library's folder alone.
+    as_failed(Refusal::ConsentMissing),
     // Of a download alone.
     RefusalText {
         refusal: Refusal::NoSource,

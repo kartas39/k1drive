@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use k1drive_cloud::{CloudItemId, ContentTag, ItemTag, UploadPart, UploadSession, UploadTarget, WritePrecondition};
-use k1drive_onedrive::drive::{DeltaFrom, DeltaNext, DriveClient, DriveError, DriveItem, FragmentOutcome, ItemChange, WriteError, FRAGMENT_SIZE, FRAGMENT_UNIT};
+use k1drive_onedrive::drive::{ContentTime, DeltaFrom, DeltaNext, DriveClient, DriveError, DriveItem, FragmentOutcome, ItemChange, WriteError, FRAGMENT_SIZE, FRAGMENT_UNIT};
 use k1drive_onedrive::quickxor::QuickXor;
 use serde_json::{json, Value};
 
@@ -93,7 +93,7 @@ pub fn guarded_by_ctag(id: &str, ctag: &str) -> UploadTarget {
 
 /// The session at `address` of a content of `size` bytes, as one opened by hand is sent to.
 pub fn session_at(address: &str, size: u64) -> UploadSession {
-    UploadSession { address: address.to_owned(), expires_at: None, size }
+    UploadSession { address: address.to_owned(), expires_at: None, size, mtime: 0 }
 }
 
 pub fn quickxor(bytes: &[u8]) -> String {
@@ -343,7 +343,7 @@ impl Run {
         let content = Bytes::from(self.content(total as usize));
         let hash = quickxor(&content);
         let target = new_file_in(&self.folder, "large.bin");
-        let session = step!("the session", self.drive.create_upload_session(&target, total, T0 + 7200).await);
+        let session = step!("the session", self.drive.create_upload_session(&target, total, T0 + 7200, ContentTime::WithSession).await);
         match self.drive.send_fragment(&session, &part_of(&content, 0, FRAGMENT_SIZE)).await {
             Ok(FragmentOutcome::More(progress)) if progress.next_offset == FRAGMENT_SIZE => {}
             Ok(FragmentOutcome::More(progress)) => return Fail(format!("after the first fragment OneDrive expects {}", progress.next_offset)),
@@ -389,7 +389,7 @@ impl Run {
         let content = Bytes::from(self.content(total as usize));
         let hash = quickxor(&content);
         let target = guarded_by_etag(&item.id, &etag);
-        let session = step!("the session", self.drive.create_upload_session(&target, total, T0 + 60).await);
+        let session = step!("the session", self.drive.create_upload_session(&target, total, T0 + 60, ContentTime::WithSession).await);
         match self.drive.send_fragment(&session, &part_of(&content, 0, FRAGMENT_SIZE)).await {
             Ok(FragmentOutcome::More(progress)) if progress.next_offset == FRAGMENT_SIZE => {}
             Ok(other) => return Fail(format!("after the first fragment: {other:?}")),
@@ -414,7 +414,7 @@ impl Run {
         let item = step!("the file", self.put("opening.bin", b"before".to_vec(), T0).await);
         let (etag, ctag) = (item.e_tag.clone().unwrap_or_default(), item.c_tag.clone().unwrap_or_default());
         // Only the opening is measured: no content goes to the session.
-        step!("the session", self.drive.create_upload_session(&guarded_by_ctag(&item.id, &ctag), 0, T0 + 60).await);
+        step!("the session", self.drive.create_upload_session(&guarded_by_ctag(&item.id, &ctag), 0, T0 + 60, ContentTime::WithSession).await);
         let read = step!("the file after the opening", self.drive.item(&item.id).await);
         let etag_rose = read.e_tag.as_deref() != Some(etag.as_str());
         match read.c_tag.as_deref() == Some(ctag.as_str()) {
@@ -432,7 +432,7 @@ impl Run {
         let content = Bytes::from(self.content(total as usize));
         let hash = quickxor(&content);
         let target = guarded_by_ctag(&item.id, &ctag);
-        let session = step!("the session", self.drive.create_upload_session(&target, total, T0 + 60).await);
+        let session = step!("the session", self.drive.create_upload_session(&target, total, T0 + 60, ContentTime::WithSession).await);
         match self.drive.send_fragment(&session, &part_of(&content, 0, FRAGMENT_UNIT)).await {
             Ok(FragmentOutcome::More(progress)) if progress.next_offset == FRAGMENT_UNIT => {}
             Ok(other) => return Fail(format!("after the first fragment: {other:?}")),
@@ -572,7 +572,7 @@ pub async fn send(drive: &DriveClient, target: &UploadTarget, content: Vec<u8>, 
         return drive.upload_empty(target, time).await;
     }
     let total = content.len() as u64;
-    let session = drive.create_upload_session(target, total, time).await?;
+    let session = drive.create_upload_session(target, total, time, ContentTime::WithSession).await?;
     match drive.send_fragment(&session, &part_of(&Bytes::from(content), 0, total)).await? {
         FragmentOutcome::Done(item) => Ok(*item),
         FragmentOutcome::More(progress) => Err(WriteError::Transient(format!("a one-fragment session expects byte {}", progress.next_offset).into())),

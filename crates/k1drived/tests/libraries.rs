@@ -15,12 +15,14 @@ use std::time::Duration;
 
 use common::*;
 use k1drive_dbus::accounts::{AccountProxy, AccountsProxy, FilesProxy, FolderProxy, LibrariesProxy, LibraryProxy};
+use k1drive_dbus::overall::Reason;
 use k1drive_dbus::rows::{SharePointLibrary, SharePointSite};
 use k1drive_dbus::testing::TestBus;
 use k1drive_dbus::{error_name, library_path, ACCOUNTS_PATH, FOLDER_INTERFACE_NAME, LIBRARIES_INTERFACE_NAME, LIBRARY_INTERFACE_NAME};
+use k1drived::account::all_files_consent::AllFilesConsent;
+use k1drived::account::folder_drive::{FolderDrive, ReadRefusal};
 use k1drived::account::testing::SecretMemoryStore;
-use k1drived::account::FolderAccount;
-use k1drived::config::{Mode, Paths};
+use k1drived::config::{DriveId, Mode, Paths};
 use k1drived::daemon::startup::Daemon;
 use serde_json::json;
 use wiremock::matchers::{body_string_contains, header, method, path, query_param};
@@ -313,27 +315,36 @@ async fn a_library_waits_while_its_account_does_not_reach_it() {
     let s = Setup::with(&library_entry(MARKETING, "Marketing", "b!L1")).await;
     let account = Arc::clone(&s.daemon.manager.accounts()[0]);
     let library = Arc::clone(&account.libraries()[0].sync);
-    let signed_in = async |wanted: bool| {
-        eventually("the library follows its account", || async { (library.account().snapshot().state.as_str() == "signed-in") == wanted }).await;
+    let on_bus = s.folder(&s.libraries.list().await.unwrap()[0]).await;
+    let refused = async |wanted: Option<ReadRefusal>, reason: Reason| {
+        eventually("the library follows its account", || async { library.folder_drive().availability().read_refusal == wanted }).await;
+        assert_eq!(on_bus.overall().await.unwrap(), reason.into());
     };
-    signed_in(false).await;
+    refused(Some(ReadRefusal::SignedOut), Reason::SignedOut).await;
     s.consent().await;
-    signed_in(true).await;
-    assert_eq!(library.account().snapshot().live_drive, "b!L1", "its drive is its own");
+    refused(None, Reason::NoFolder).await;
+    assert_eq!(library.folder_drive().availability().live_drive, DriveId::new("b!L1"), "its drive is its own");
     account.account.state().update(|state| {
         state.mode = Mode::ReadWrite;
         state.granted_scopes = "Files.Read.All Files.ReadWrite.All Sites.Read.All".into();
     });
     eventually("the library has its account's mode", || async { library.folder_lifecycle().mode() == Mode::ReadWrite }).await;
     account.account.state().update(|state| state.mode = Mode::ReadOnly);
-    assert_eq!(library.account().snapshot().mode, Mode::ReadOnly, "at once");
+    assert_eq!(library.folder_drive().availability().mode, Mode::ReadOnly, "at once");
     eventually("the library has its account's mode", || async { library.folder_lifecycle().mode() == Mode::ReadOnly }).await;
 
+    // The grant without the consent, as after a sign-in that did not ask for it again.
+    account.account.state().update(|state| state.all_files_consent = AllFilesConsent::NotGiven);
+    refused(Some(ReadRefusal::ConsentMissing), Reason::ConsentMissing).await;
+    let home = tempfile::tempdir().unwrap();
+    let (name, message) = refusal(on_bus.register(home.path().to_str().unwrap()).await);
+    assert!(name.ends_with(".ConsentMissing") && message.contains("allow access to all files"), "{name}: {message}");
+
     account.account.sign_out().await.unwrap();
-    signed_in(false).await;
+    refused(Some(ReadRefusal::SignedOut), Reason::SignedOut).await;
     assert_eq!(s.libraries.list().await.unwrap().len(), 1, "it stays the account's");
     s.consent().await;
-    signed_in(true).await;
+    refused(None, Reason::NoFolder).await;
     assert!(!s.server.received_requests().await.unwrap().is_empty());
 }
 
@@ -351,10 +362,10 @@ async fn what_is_unsent_in_a_library_holds_back_its_accounts_switch_to_read_only
     };
     config.update_account(&account.id, wish).unwrap();
     account.account.state().update(|state| state.granted_scopes = "Files.Read.All Files.ReadWrite.All Sites.Read.All".into());
-    account.account.recheck_mode();
+    account.account.drive_seen("D1");
     let shown = || account.account.state().get().read_only_wish.map(|wish| wish.unsent);
     account.account.tell_unsent_count(2);
-    account.libraries()[0].sync.account().tell_unsent_count(3);
+    account.libraries()[0].sync.folder_drive().tell_unsent_count(3);
     assert_eq!(shown(), Some(5));
 
     let library = s.libraries.list().await.unwrap().remove(0);

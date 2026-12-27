@@ -24,6 +24,9 @@
          filesystem that cannot hold one (`why` among its values says
          which). Refused AlreadyRegistered while the account has a folder,
          up or not: one config.toml records counts from the daemon's start.
+         Refused NotSignedIn while the account is not signed in, and
+         ConsentMissing for a SharePoint library the account may not reach
+         before Account.BeginAllFilesConsent.
          A registration that fails is undone in config.toml. -->
     <method name="Register">
       <arg name="path" type="s" direction="in"/>
@@ -152,6 +155,10 @@
            offline  waiting-for-secret-service
                                         the account waits for the Secret
                                         Service, not on the session bus yet
+           offline  consent-missing     the folder shows a SharePoint library,
+                                        and the person has not allowed access
+                                        to all files yet
+                                        (Account.BeginAllFilesConsent)
            offline  no-folder           no folder is registered
            syncing  starting            the folder is being brought up
                                         (State is "waiting")
@@ -188,7 +195,7 @@
          Overall's paused, held-back, throttled, listing, transferring and
          up-to-date, the first that holds in Overall's order; empty while the
          folder does not run (signing-in, signed-out,
-         waiting-for-secret-service, no-folder, starting, stopped). Announced the moment it changes, as Overall is. A client
+         waiting-for-secret-service, consent-missing, no-folder, starting, stopped). Announced the moment it changes, as Overall is. A client
          says it under a reason that needs the person: conflicts during a
          pause. -->
     <property name="SyncReason" type="s" access="read"/>

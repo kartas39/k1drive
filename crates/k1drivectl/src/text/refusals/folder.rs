@@ -188,6 +188,10 @@ fn shared(told: &Told<'_>, refusal: &Refusal) -> String {
             "the account is not signed in, and `{prefix} sync register` binds the folder to the \
              account's {name}. Sign in first with `{prefix} login`"
         ),
+        Refusal::ConsentMissing => format!(
+            "K1Drive may not reach this account's SharePoint libraries yet: allow it with \
+             `{prefix} account consent` first"
+        ),
         Refusal::NoAccount => "that account is gone: it was removed meanwhile. `k1drivectl \
              account list` shows the accounts there are"
             .to_owned(),
@@ -292,6 +296,7 @@ fn forget(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::OutsideRoot
         | Refusal::AlreadyRegistered
         | Refusal::NotSignedIn
+        | Refusal::ConsentMissing
         | Refusal::NoSource
         | Refusal::NoConflict
         | Refusal::NotAllowed
@@ -335,6 +340,7 @@ fn remove(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::OutsideRoot
         | Refusal::AlreadyRegistered
         | Refusal::NotSignedIn
+        | Refusal::ConsentMissing
         | Refusal::NoSource
         | Refusal::NoConflict
         | Refusal::NotAllowed
@@ -372,6 +378,7 @@ fn refresh(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::OutsideRoot
         | Refusal::AlreadyRegistered
         | Refusal::NotSignedIn
+        | Refusal::ConsentMissing
         | Refusal::NoSource
         | Refusal::NoConflict
         | Refusal::NotAllowed
@@ -414,6 +421,7 @@ fn hydrate(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::OutsideRoot
         | Refusal::AlreadyRegistered
         | Refusal::NotSignedIn
+        | Refusal::ConsentMissing
         | Refusal::NoSource
         | Refusal::NoConflict
         | Refusal::NotAllowed
@@ -452,6 +460,7 @@ fn dehydrate(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::OutsideRoot
         | Refusal::AlreadyRegistered
         | Refusal::NotSignedIn
+        | Refusal::ConsentMissing
         | Refusal::NoSource
         | Refusal::NoConflict
         | Refusal::NotAllowed
@@ -490,6 +499,7 @@ fn free_up_space(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::OutsideRoot
         | Refusal::AlreadyRegistered
         | Refusal::NotSignedIn
+        | Refusal::ConsentMissing
         | Refusal::NoSource
         | Refusal::NoConflict
         | Refusal::NotAllowed
@@ -544,6 +554,7 @@ fn uploads(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::OutsideRoot
         | Refusal::AlreadyRegistered
         | Refusal::NotSignedIn
+        | Refusal::ConsentMissing
         | Refusal::NoSource
         | Refusal::NoConflict
         | Refusal::NotAllowed
@@ -582,6 +593,7 @@ fn settings(told: &Told<'_>, refusal: &Refusal) -> String {
         | Refusal::OutsideRoot
         | Refusal::AlreadyRegistered
         | Refusal::NotSignedIn
+        | Refusal::ConsentMissing
         | Refusal::NoSource
         | Refusal::NoConflict
         | Refusal::NotAllowed
