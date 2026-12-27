@@ -84,7 +84,7 @@ use crate::status::snapshot::{SyncSnapshot, SyncStateHandle};
 use crate::status::throttle_wait::ThrottleWait;
 use crate::sync_plan_task::step_runners::StepRunners;
 use crate::sync_parts::cloud_space::CloudSpace;
-use crate::cloud_steps::CloudAccess;
+use crate::cloud_steps::cloud_access::{CloudAccess, DriveAccess};
 use crate::sync_parts::sending_holds::SendingHolds;
 
 /// The content source of the fixture.
@@ -501,7 +501,7 @@ impl ItemFixture {
     pub fn cloud_access(&self, fake_onedrive: &FakeGraph) -> CloudAccess {
         let client = fake_onedrive.client();
         let pool = Arc::clone(client.pool());
-        CloudAccess { drives: crate::cloud_drives::CloudDrives::new(Arc::new(k1drive_onedrive::OneDrive::new(client))), pool, drive_id: self.drive_id(), store: self.store.clone(), clock: self.clock() }
+        CloudAccess::new(DriveAccess { drives: crate::cloud_drives::CloudDrives::new(Arc::new(k1drive_onedrive::OneDrive::new(client))), drive_id: self.drive_id(), store: self.store.clone(), clock: self.clock() }, pool)
     }
 
     /// The local contents of the folder as a step towards the cloud reads and marks them,

@@ -15,11 +15,10 @@
 // test: a_made_item_that_cannot_be_removed_is_left_and_said
 // test: the_fate_of_a_made_item_is_by_its_row
 
-use k1drive_cloud::transfer_pool::Class;
 use k1drive_cloud::{CloudError, WritePrecondition};
 use k1drive_tree::{ConfirmedItem, Item, ItemVersions};
 
-use super::CloudAccess;
+use super::cloud_access::CloudAccess;
 use crate::sync_parts::step_outcome::RowsChangedFollowUp;
 
 /// What is done about an item a step made in the cloud whose commit wrote nothing.
@@ -76,14 +75,13 @@ impl MadeItems {
             return RowsChangedFollowUp::CycleWanted;
         }
         let (made_id, drive) = (&made.item.item_id, self.cloud.drive_of(&made.item));
-        let removed = {
-            let _slot = self.cloud.pool.acquire(Class::Metadata).await;
+        let removing = async {
             match made.content {
                 Some(_) => drive.remove_item(made_id, &WritePrecondition { item_tag: Some(made.item_tag.clone()), ..WritePrecondition::default() }).await,
                 None => drive.remove_directory(made_id).await,
             }
         };
-        match removed {
+        match self.cloud.ask(removing).await {
             Ok(()) | Err(CloudError::NotFound) => RowsChangedFollowUp::MadeItemRemoved(made.item.clone()),
             Err(error) => {
                 tracing::warn!("what item {id} made in the cloud before its row went is not removed there: {error}");

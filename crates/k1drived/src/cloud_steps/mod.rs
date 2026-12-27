@@ -29,9 +29,9 @@
 //!    `remember_temporary_name(item, TemporaryName { name, toward })`, `toward` that
 //!    local place;
 //! 3. sends the request, with no lock held, and with a slot of the account's pool
-//!    (`CloudAccess::pool`): `Class::Metadata` taken here for a step that sends no
-//!    content, held for its requests and let go before any wait; the upload's by
-//!    `ContentUpload`. The plan's task takes none;
+//!    (`cloud_access`): `CloudAccess::ask` around each request of a step that sends no
+//!    content, `CloudAccess::run_transfer` around an upload (`content_upload`); whoever
+//!    holds a slot waits for no other. The plan's task takes none;
 //! 4. a refusal is read (`cloud_refusal::decide_refusal`); a taken name, a changed item and a
 //!    missing item are looked at once more only for the two causes no listing will ever show — the
 //!    empty file of an upload session, and its own earlier request whose answer was lost
@@ -129,19 +129,21 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use k1drive_cloud::transfer_pool::{Class, TransferPool};
 use k1drive_cloud::{CloudDrive, CloudError, CloudItemId, ItemMove, WriteKind, WritePrecondition};
-use k1drive_tree::{ConfirmedItem, Item, ItemPlace, ItemVersions, LocalItemId, CloudItemReference, CloudStep, RecordedRequest, RequestRecord, RowRefusal, RowRefusalReason, StepCommitOutcome, Store, TemporaryName, TreeError, TreeStore};
+use k1drive_tree::{ConfirmedItem, Item, ItemPlace, ItemVersions, LocalItemId, CloudItemReference, CloudStep, RecordedRequest, RequestRecord, RowRefusal, RowRefusalReason, StepCommitOutcome, TemporaryName, TreeError, TreeStore};
 
-use crate::cloud_drives::CloudDrives;
 use crate::mount::{ItemContentFiles, LocalContentFile};
 use crate::sync_parts::cloud_space::CloudSpace;
 use crate::sync_parts::running_steps::RunningSteps;
 use crate::sync_parts::step_outcome::{RowsChangedFollowUp, StepEvent, StepFailure, StepObstacle, StepOutcome, StepRefusal, StepTrouble};
 
+/// What the steps ask the cloud through, and the slots of the account's pool.
+pub(crate) mod cloud_access;
 /// The cloud's answer to a step as its commit takes it, and the precondition of a write.
 pub(crate) mod confirmed_item;
-/// A file's content sent: empty at once, otherwise through an upload session.
+/// One upload of a content, from its first request to its last, with a slot of the pool.
+pub(crate) mod content_transfer;
+/// A file's content sent, and what is made of a refusal of it.
 pub(crate) mod content_upload;
 /// A refusal of the cloud, by what a step does about it.
 pub(crate) mod cloud_refusal;
@@ -158,58 +160,13 @@ pub(crate) mod session_cancellations;
 pub(crate) mod upload_content_file;
 
 use confirmed_item::{decide_precondition, to_confirmed_item, to_sent_name, KnownContent};
-use content_upload::{hash_content, ContentTarget, ContentUpload, NewFilePlace, SendContentError, SentContent};
+use cloud_access::CloudAccess;
+use content_transfer::{hash_content, ContentTarget, NewFilePlace, SendContentError, SentContent};
+use content_upload::ContentUpload;
 use cloud_refusal::{decide_plain_refusal, decide_read_refusal, decide_refusal, RefusedRequest};
 use lost_answers::{FailedRead, LostAnswerFate, LostAnswers, SentRequest};
 use made_items::MadeItems;
 use name_holders::{NameHolder, NameHolders};
-
-/// What every part that asks the cloud is made with.
-#[derive(Clone)]
-pub(crate) struct CloudAccess {
-    /// The folder's drives: a request about an item goes to the drive of its reference
-    /// (`drive_of`), what names no item to the account's own.
-    pub(crate) drives: CloudDrives,
-    /// The account's transfer pool: a request that sends no content holds a slot of it
-    /// (`Class::Metadata`).
-    pub(crate) pool: Arc<TransferPool>,
-    /// The account's own drive: what an answer's item and parent are referenced in when the
-    /// answer names it in any spelling. A step whose reference names a drive neither this nor
-    /// one the folder opened is answered `StepFailure::AnswerUnreadable`, and nothing is sent.
-    pub(crate) drive_id: k1drive_tree::DriveId,
-    pub(crate) store: Store,
-    /// Unix seconds: the account's clock, which the tests hold.
-    pub(crate) clock: Arc<dyn Fn() -> i64 + Send + Sync>,
-}
-
-impl CloudAccess {
-    /// The drive a request about the item `reference` names goes to.
-    pub(crate) fn drive_of(&self, reference: &CloudItemReference) -> Arc<dyn CloudDrive> {
-        self.drives.of(&reference.drive_id)
-    }
-
-    /// The account's own drive: the questions that name no item (its quota).
-    pub(crate) fn own_drive(&self) -> &Arc<dyn CloudDrive> {
-        self.drives.own()
-    }
-
-    /// What a `NoSpace` of a request into the drive `drive_id`, for content of `size` bytes,
-    /// answers: in the account's own drive, what `cloud_space` reads of its quota
-    /// (`CloudSpace::refuse_for_space`); in another — a folder shared with the account —,
-    /// `StepRefusal::OwnerFull`, with no read: the owner's quota is not the account's.
-    pub(crate) async fn refuse_for_space(&self, cloud_space: &CloudSpace, drive_id: &k1drive_tree::DriveId, size: u64) -> StepRefusal {
-        if *drive_id != self.drive_id {
-            return StepRefusal::OwnerFull;
-        }
-        cloud_space.refuse_for_space(self.own_drive().as_ref(), size, (self.clock)()).await
-    }
-
-    /// Whether the steps send requests about an item of the drive `id`: the account's own, or one
-    /// the folder opened.
-    pub(crate) fn is_reached(&self, id: &k1drive_tree::DriveId) -> bool {
-        *id == self.drive_id || self.drives.is_opened(id)
-    }
-}
 
 /// What the job of a commit answers: the commit's outcome, and the item's paths for the
 /// event, relative to the folder.
@@ -496,10 +453,7 @@ impl CloudSteps {
             return outcome;
         }
         let request = SentRequest::MakeDirectory { parent, name, requested_id: requested_id.as_ref() };
-        let answered = {
-            let _slot = self.cloud.pool.acquire(Class::Metadata).await;
-            drive.make_directory(&parent.item_id, cloud_name, requested_id.as_ref()).await
-        };
+        let answered = self.cloud.ask(drive.make_directory(&parent.item_id, cloud_name, requested_id.as_ref())).await;
         let made = match answered {
             Ok(answer) => match to_confirmed_item(&answer, &self.cloud.drive_id, KnownContent::Nothing) {
                 Ok(made) => Ok(Some(made)),
@@ -758,10 +712,7 @@ impl CloudSteps {
             if let Err(outcome) = self.remember_before_request(item, Some(name), None).await {
                 return outcome;
             }
-            let read = {
-                let _slot = self.cloud.pool.acquire(Class::Metadata).await;
-                self.cloud.drive_of(&cloud_item).read_item(&cloud_item.item_id).await
-            };
+            let read = self.cloud.ask(self.cloud.drive_of(&cloud_item).read_item(&cloud_item.item_id)).await;
             match read {
                 Ok(answer) => to_confirmed_item(&answer, &self.cloud.drive_id, KnownContent::of_moved(item)).map(Some).map_err(|failure| {
                     // Read again it answers the same, as after a lost answer ([`follow_lost_answer`](Self::follow_lost_answer)).
@@ -778,10 +729,7 @@ impl CloudSteps {
             }
             let request = SentRequest::SendMove { parent, name, own_name_after: &own_name_after };
             let change = ItemMove { name: sent_name.clone(), parent: is_directory_other.then(|| parent.item_id.clone()), mtime: None };
-            let answered = {
-                let _slot = self.cloud.pool.acquire(Class::Metadata).await;
-                self.cloud.drive_of(&cloud_item).move_item(&cloud_item.item_id, &change, &precondition).await
-            };
+            let answered = self.cloud.ask(self.cloud.drive_of(&cloud_item).move_item(&cloud_item.item_id, &change, &precondition)).await;
             match answered {
                 Ok(answer) => match to_confirmed_item(&answer, &self.cloud.drive_id, KnownContent::of_moved(item)) {
                     Ok(moved) => Ok(Some(moved)),
@@ -856,10 +804,7 @@ impl CloudSteps {
         if let Err(outcome) = self.remember_before_request(item, None, Some(RecordedRequest::SendFileRemoval)).await {
             return outcome;
         }
-        let answered = {
-            let _slot = self.cloud.pool.acquire(Class::Metadata).await;
-            self.cloud.drive_of(&cloud_item).remove_item(&cloud_item.item_id, &precondition).await
-        };
+        let answered = self.cloud.ask(self.cloud.drive_of(&cloud_item).remove_item(&cloud_item.item_id, &precondition)).await;
         if let Err(outcome) = self.follow_removal_answer(item, answered).await {
             return outcome;
         }
@@ -940,10 +885,7 @@ impl CloudSteps {
             Ok(false) => return StepOutcome::RowsChanged(RowsChangedFollowUp::Nothing),
             Err(error) => return fail_store(error),
         }
-        let answered = {
-            let _slot = self.cloud.pool.acquire(Class::Metadata).await;
-            self.cloud.drive_of(&cloud_item).remove_directory(&cloud_item.item_id).await
-        };
+        let answered = self.cloud.ask(self.cloud.drive_of(&cloud_item).remove_directory(&cloud_item.item_id)).await;
         if let Err(outcome) = self.follow_removal_answer(item, answered).await {
             return outcome;
         }
@@ -976,10 +918,7 @@ impl CloudSteps {
         if let Err(outcome) = self.remember_before_request(item, None, Some(RecordedRequest::SendShortcutRemoval)).await {
             return outcome;
         }
-        let answered = {
-            let _slot = self.cloud.pool.acquire(Class::Metadata).await;
-            self.cloud.drive_of(&cloud_item).remove_directory(&cloud_item.item_id).await
-        };
+        let answered = self.cloud.ask(self.cloud.drive_of(&cloud_item).remove_directory(&cloud_item.item_id)).await;
         if let Err(outcome) = self.follow_removal_answer(item, answered).await {
             return outcome;
         }

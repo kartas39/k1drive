@@ -9,7 +9,7 @@ use k1drive_tree::{ItemMemory, LocalItemId, RequestRecord, SyncStep};
 use serde_json::json;
 use wiremock::ResponseTemplate;
 
-use super::content_upload::Limits;
+use super::content_transfer::Limits;
 use super::session_cancellations::SessionCancellations;
 use super::*;
 use crate::fake_onedrive::{qx, FakeGraph};
@@ -39,7 +39,7 @@ impl StepsFolder {
         graph.with(|cloud| cloud.drive_id = Some(DRIVE_ID.to_owned()));
         fixture.sending_holds.set_listing_ended();
         let access = fixture.cloud_access(&graph);
-        let pool = Arc::clone(&access.pool);
+        let pool = Arc::clone(access.pool());
         let lost_answers = LostAnswers::new(access.clone(), Arc::clone(&fixture.tree_lock));
         let cancellations = SessionCancellations::new(access.clone(), lost_answers.clone(), Arc::clone(&fixture.running_steps));
         let made_items = MadeItems::new(access.clone());

@@ -174,7 +174,7 @@ fn a_stop_during_an_upload_does_not_wait_for_its_answer_and_the_next_start_goes_
     fixture.make_own_file("a.txt", &content);
     // Past the file's quiet time: the first plan sends it.
     fixture.now.fetch_add(60, std::sync::atomic::Ordering::SeqCst);
-    let started_with = |input: &mut crate::sync_tasks::start_order::FolderStartInput| input.limits = crate::cloud_steps::content_upload::Limits { part_size: FRAGMENT_UNIT };
+    let started_with = |input: &mut crate::sync_tasks::start_order::FolderStartInput| input.limits = crate::cloud_steps::content_transfer::Limits { part_size: FRAGMENT_UNIT };
     fixture.runtime().block_on(async {
         let graph = fixture.start_fake_onedrive().await;
         // The answer to the first part takes an hour.

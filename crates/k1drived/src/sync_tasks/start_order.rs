@@ -96,7 +96,8 @@ use crate::cloud_steps::lost_answers::LostAnswers;
 use crate::cloud_steps::made_items::MadeItems;
 use crate::cloud_steps::name_holders::NameHolders;
 use crate::cloud_steps::session_cancellations::SessionCancellations;
-use crate::cloud_steps::{CloudAccess, CloudSteps};
+use crate::cloud_steps::cloud_access::{CloudAccess, DriveAccess};
+use crate::cloud_steps::CloudSteps;
 use crate::status::snapshot::{LocalScan, ScanState};
 use crate::sync_parts::cloud_space::SpaceChange;
 use crate::sync_parts::sending_holds::SendingHolds;
@@ -124,7 +125,7 @@ use crate::status::report::Report;
 use crate::status::snapshot::SyncStateHandle;
 use crate::sync_plan_task::plan_input::PlanSettings;
 use crate::sync_parts::cloud_space::CloudSpace;
-use crate::cloud_steps::content_upload::Limits;
+use crate::cloud_steps::content_transfer::Limits;
 
 /// What a folder keeps from an earlier sync of this run of the daemon: a mount outlives
 /// a sync, and so does its store and what the mount was made with. Answered by
@@ -624,7 +625,7 @@ async fn read_quota_before_first_plan(drive: &dyn CloudDrive, space: &CloudSpace
 fn start_sync_tasks(input: &FolderStartInput, parts: &KeptFolderParts, sending_holds: &Arc<crate::sync_parts::sending_holds::SendingHolds>, cloud_space: &Arc<CloudSpace>) -> SyncTasks {
     let KeptFolderParts { store, mount, sync_plan_wake, shared_folder_states, running_steps, published_plan, drive_id } = parts;
     let stop = CancellationToken::new();
-    let cloud = CloudAccess { drives: input.drives.clone(), pool: Arc::clone(&input.pool), drive_id: drive_id.clone(), store: store.clone(), clock: Arc::clone(&input.clock) };
+    let cloud = CloudAccess::new(DriveAccess { drives: input.drives.clone(), drive_id: drive_id.clone(), store: store.clone(), clock: Arc::clone(&input.clock) }, Arc::clone(&input.pool));
     let lost_answers = LostAnswers::new(cloud.clone(), Arc::clone(&input.tree_lock));
     let session_cancellations = SessionCancellations::new(cloud.clone(), lost_answers.clone(), Arc::clone(running_steps));
     let made_items = MadeItems::new(cloud.clone());

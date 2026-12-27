@@ -29,14 +29,13 @@
 use std::ffi::{OsStr, OsString};
 use std::sync::{Arc, Mutex};
 
-use k1drive_cloud::transfer_pool::Class;
 use k1drive_cloud::{CloudError, CloudItemKind, CloudItemState, UnfinishedUpload};
 use k1drive_tree::{ConfirmedItem, ContentHash, EmptyFileSession, ItemPlace, ItemVersions, LocalItemId, CloudItemReference, OpeningWindow, UploadSessionAddress};
 
 use super::confirmed_item::{holds_content, is_empty_file, to_confirmed_item, to_precondition_of_answer, to_sent_name, KnownContent};
 use super::cloud_refusal::{decide_read_refusal, decide_refusal, RefusedRequest};
 use super::session_cancellations::SessionCancellations;
-use super::CloudAccess;
+use super::cloud_access::CloudAccess;
 use crate::sync_parts::step_outcome::{StepFailure, StepOutcome, StepRefusal};
 
 /// How far the cloud's clock may be behind or ahead of this computer's when the time an
@@ -215,8 +214,7 @@ impl NameHolders {
     /// read, with a slot of the pool for itself.
     async fn read_holder(&self, parent: &CloudItemReference, name: &OsStr) -> Result<Option<CloudItemState>, StepOutcome> {
         let name = to_sent_name(name).map_err(StepOutcome::Refused)?;
-        let _slot = self.cloud.pool.acquire(Class::Metadata).await;
-        self.cloud.drive_of(parent).read_child(&parent.item_id, name).await.map_err(|error| StepOutcome::Refused(decide_read_refusal(error)))
+        self.cloud.ask(self.cloud.drive_of(parent).read_child(&parent.item_id, name)).await.map_err(|error| StepOutcome::Refused(decide_read_refusal(error)))
     }
 
     /// Notes the sessions of `sessions` that name no end as first seen at `now`, those
@@ -301,10 +299,7 @@ impl NameHolders {
             }
             NameHolder::OwnEmptyFile(empty_file) => {
                 let precondition = facts.holder.as_ref().map(to_precondition_of_answer).unwrap_or_default();
-                let removed = {
-                    let _slot = self.cloud.pool.acquire(Class::Metadata).await;
-                    drive.remove_item(&empty_file.item_id, &precondition).await
-                };
+                let removed = self.cloud.ask(drive.remove_item(&empty_file.item_id, &precondition)).await;
                 match removed {
                     Ok(()) | Err(CloudError::NotFound) => {
                         tracing::info!("the name of item {} was held in the cloud by the empty file of an upload session this folder opened: removed", item.local_item_id);
