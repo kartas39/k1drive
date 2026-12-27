@@ -241,13 +241,14 @@ impl AccountService {
 
     /// The authorization URL of the attempt `browser`: Microsoft's account picker for a
     /// read-only sign-in, so that any account can be chosen; pinned to this account whenever it
-    /// asks for `Files.ReadWrite` or for the consent to reach all files — its password asked for
+    /// asks for `Files.ReadWrite` or for a consent beyond its mode — its password asked for
     /// again, with its email filled in when it is known: from the state, `account.json`, or —
     /// after a sign-out, which forgets both — the `login_hint` `config.toml` keeps.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(super) fn authorize_url(&self, browser: &BrowserAttempt) -> String {
-        let all_files = self.scopes().all_files.as_ref().map(|all_files| all_files.read_only);
-        if !(self.scopes().grants_writes)(browser.scope()) && all_files != Some(browser.scope()) {
+        let scopes = self.scopes();
+        let is_consent = [&scopes.all_files, &scopes.libraries].into_iter().flatten().any(|consent| consent.read_only == browser.scope());
+        if !(scopes.grants_writes)(browser.scope()) && !is_consent {
             return browser.picker_url();
         }
         let email = [

@@ -104,6 +104,8 @@ pub struct AccountSnapshot {
     /// `Account.AllFilesConsent`: where the consent to reach all files stands, worked out with
     /// the mode (`AccountService::update_with_mode`).
     pub all_files_consent: crate::account::all_files_consent::AllFilesConsent,
+    /// `Account.LibrariesConsent`: where the consent to find libraries stands, worked out with it.
+    pub libraries_consent: crate::account::libraries_consent::LibrariesConsent,
 }
 
 impl Default for AccountSnapshot {
@@ -128,6 +130,7 @@ impl Default for AccountSnapshot {
             live_drive: String::new(),
             account_kind: None,
             all_files_consent: Default::default(),
+            libraries_consent: Default::default(),
         }
     }
 }

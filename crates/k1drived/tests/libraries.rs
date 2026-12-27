@@ -1,5 +1,5 @@
 //! The SharePoint document libraries of an account over a private bus, against a fake Microsoft
-//! (wiremock): found once the account has the consent to reach all files, loaded from `config.toml`, refused
+//! (wiremock): found once the account has the consent to find them, loaded from `config.toml`, refused
 //! with nothing left behind, held back, waiting while the account does not reach them, and gone
 //! with a removal of theirs or of their account. And the checked-in XML of the interfaces
 //! `Libraries` and `Library` against the live ones.
@@ -131,7 +131,7 @@ impl Setup {
         Self { daemon, client, manager, libraries, server, dir, _bus: bus }
     }
 
-    /// The account signs in, then gives the consent to reach all files.
+    /// The account signs in, then gives the consent to find libraries.
     async fn consent(&self) {
         let account = self.account_proxy().await;
         let url = account.begin_sign_in().await.unwrap();
@@ -139,9 +139,9 @@ impl Setup {
         // Its profile and its kind read too: what the consent's sign-in is pinned to, and whether
         // it is asked at all.
         eventually("signed in", || async { account.all_files_consent().await.unwrap() == "not-given" }).await;
-        let url = account.begin_all_files_consent().await.unwrap();
+        let url = account.begin_libraries_consent().await.unwrap();
         assert_eq!(simulate_browser(&url, "code=lib-code").await.status(), 200);
-        eventually("the consent given", || async { account.all_files_consent().await.unwrap() == "given" }).await;
+        eventually("the consent given", || async { account.libraries_consent().await.unwrap() == "given" }).await;
     }
 
     async fn account_proxy(&self) -> AccountProxy<'static> {
@@ -190,7 +190,7 @@ fn refusal<T: std::fmt::Debug>(result: zbus::Result<T>) -> (String, String) {
     }
 }
 
-/// Found once the account has the consent to reach all files, and refused before.
+/// Found once the account has the consent to find them, and refused before.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_account_finds_its_libraries_once_it_has_the_consent() {
     let s = Setup::with("").await;
@@ -391,6 +391,23 @@ async fn a_library_waits_while_its_account_does_not_reach_it() {
     account.account.state().update(|state| state.mode = Mode::ReadOnly);
     assert_eq!(library.folder_drive().availability().mode, Mode::ReadOnly, "at once");
     eventually("the library has its account's mode", || async { library.folder_lifecycle().mode() == Mode::ReadOnly }).await;
+
+    // All files, and no sites: the library goes on, and only looking for one is refused.
+    let give = |granted: &str| {
+        account.account.state().update(|state| {
+            state.granted_scopes = granted.into();
+            state.wider_grant.clear();
+        });
+        account.account.drive_seen("D1");
+    };
+    give("Files.Read.All User.Read offline_access");
+    assert_eq!(library.folder_drive().availability().read_refusal, None);
+    let home = tempfile::tempdir().unwrap();
+    for (name, message) in [refusal(s.libraries.followed_sites().await), refusal(s.libraries.add(ADDRESS, home.path().to_str().unwrap()).await)] {
+        assert!(name == FAILED && message.contains("allow access to them first"), "{name}: {message}");
+    }
+    give(WIDE);
+    s.libraries.followed_sites().await.unwrap();
 
     // The grant without the consent, as after a sign-in that did not ask for it again.
     account.account.state().update(|state| state.all_files_consent = AllFilesConsent::NotGiven);

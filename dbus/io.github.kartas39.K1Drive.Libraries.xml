@@ -9,7 +9,7 @@
   <interface name="io.github.kartas39.K1Drive.Libraries">
     <!-- The sites the account's person follows, as (id, name, address), and
          whether there are more than these. Asks SharePoint; refused Failed
-         until Account.AllFilesConsent is given, for a personal account, and
+         until Account.LibrariesConsent is given, for a personal account, and
          when SharePoint does not answer, as are SearchSites, SiteLibraries
          and Add. -->
     <method name="FollowedSites">

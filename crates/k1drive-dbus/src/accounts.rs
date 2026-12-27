@@ -232,6 +232,16 @@ pub trait Account {
     /// code: the code, the address and how many seconds it works for, all empty and 0 where none
     /// is needed.
     fn begin_all_files_consent_with_device_code(&self) -> zbus::Result<(String, String, u32)>;
+    /// Begins the sign-in that asks for the consent to find the organization's libraries, and to
+    /// reach all files with it: its URL, empty where it is given already. Refused as
+    /// [`begin_all_files_consent`](Self::begin_all_files_consent), and `Failed` for an account
+    /// that has no libraries. Ends as that one does, with
+    /// [`libraries_consent`](Self::libraries_consent); not granted, it takes nothing away.
+    fn begin_libraries_consent(&self) -> zbus::Result<String>;
+    /// [`begin_libraries_consent`](Self::begin_libraries_consent), whose sign-in is with a device
+    /// code: the code, the address and how many seconds it works for, all empty and 0 where it is
+    /// given already.
+    fn begin_libraries_consent_with_device_code(&self) -> zbus::Result<(String, String, u32)>;
 
     /// The last element of the object path.
     #[zbus(property)]
@@ -273,6 +283,11 @@ pub trait Account {
     /// personal Microsoft account), `not-given`, `given`, or empty while not known.
     #[zbus(property)]
     fn all_files_consent(&self) -> zbus::Result<String>;
+    /// Where the consent to find the organization's libraries stands, which adding one needs:
+    /// `unavailable` (a Google Drive account, a personal Microsoft account), `not-given`, `given`,
+    /// or empty while not known.
+    #[zbus(property)]
+    fn libraries_consent(&self) -> zbus::Result<String>;
     #[zbus(property)]
     fn display_name(&self) -> zbus::Result<String>;
     #[zbus(property)]
@@ -397,7 +412,7 @@ pub trait Folder {
 )]
 pub trait Libraries {
     /// The sites the account's person follows, and whether there are more. Refused `Failed` until
-    /// [`AccountProxy::all_files_consent`] is given, and for a personal account.
+    /// [`AccountProxy::libraries_consent`] is given, and for a personal account.
     fn followed_sites(&self) -> zbus::Result<(Vec<SharePointSite>, bool)>;
     /// The sites `text` finds, and whether there are more.
     fn search_sites(&self, text: &str) -> zbus::Result<(Vec<SharePointSite>, bool)>;

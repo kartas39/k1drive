@@ -334,7 +334,7 @@ fn the_service_gone_ends_a_sign_in_and_says_so() {
     let mut record = available();
     ask_all_files(&mut record, Ok("https://all"));
     record.service_gone();
-    assert!(!record.asking_all_files() && record.sign_in_url.is_empty());
+    assert!(!record.asking_consent() && record.sign_in_url.is_empty());
     assert_eq!(record.account_error, "Access to files shared with you was not allowed: the K1Drive service stopped. Allow it again.");
 
     let mut record = available();
@@ -651,11 +651,11 @@ fn a_change_of_app_registration_waits_for_its_sign_in() {
 
 /// Asks for the consent to reach all files, and answers it with `url`.
 fn ask_all_files(record: &mut AccountRecord, url: Result<&str, &str>) -> Effects {
-    let call = match record.ask_all_files_consent().calls.as_slice() {
-        [AccountCall::BeginAllFilesConsent { call }] => *call,
+    let call = match record.ask_consent(Consent::AllFiles).calls.as_slice() {
+        [AccountCall::BeginConsent { consent: Consent::AllFiles, call }] => *call,
         calls => panic!("{calls:?}"),
     };
-    record.apply(AccountEvent::AllFilesConsentBegun { call, answer: url.map(str::to_owned).map_err(str::to_owned) })
+    record.apply(AccountEvent::ConsentBegun { call, answer: url.map(str::to_owned).map_err(str::to_owned) })
 }
 
 /// The consent to reach all files opens its sign-in and waits for it, as the command line does:
@@ -671,49 +671,71 @@ fn the_consent_to_reach_all_files_waits_for_its_sign_in() {
     let effects = ask_all_files(&mut record, Ok("https://login.example/all"));
     assert_eq!(effects.open.as_deref(), Some("https://login.example/all"));
     assert_eq!(effects.calls, vec![AccountCall::FetchAccount { then_mode_call: None }]);
-    assert!(record.asking_all_files() && record.all_files_sign_in_pending());
+    assert!(record.asking_consent() && record.consent_sign_in_pending());
     record.apply(AccountEvent::AccountFetched { then_mode_call: None, properties: Ok(of([("LastError", Variant::from(""))])) });
-    assert!(record.all_files_sign_in_pending(), "LastError cleared: it goes on");
+    assert!(record.consent_sign_in_pending(), "LastError cleared: it goes on");
     record.apply(changed(k1drive_dbus::ACCOUNT_INTERFACE_NAME, [("LastError", Variant::from("Need admin approval"))]));
-    assert!(!record.asking_all_files() && record.sign_in_url.is_empty());
+    assert!(!record.asking_consent() && record.sign_in_url.is_empty());
 
     // Given up here: the daemon's sign-in is cancelled.
     ask_all_files(&mut record, Ok("https://x"));
-    assert_eq!(record.cancel_all_files_consent().calls, vec![AccountCall::CancelSignIn]);
-    assert!(!record.asking_all_files() && record.sign_in_url.is_empty());
-    assert_eq!(record.cancel_all_files_consent(), Effects::default());
+    assert_eq!(record.cancel_consent().calls, vec![AccountCall::CancelSignIn]);
+    assert!(!record.asking_consent() && record.sign_in_url.is_empty());
+    assert_eq!(record.cancel_consent(), Effects::default());
 
     // Signed out meanwhile.
     ask_all_files(&mut record, Ok("https://x"));
     record.apply(changed(k1drive_dbus::ACCOUNT_INTERFACE_NAME, [("State", Variant::from("signed-out"))]));
-    assert!(!record.asking_all_files() && record.sign_in_url.is_empty());
+    assert!(!record.asking_consent() && record.sign_in_url.is_empty());
     record.apply(changed(k1drive_dbus::ACCOUNT_INTERFACE_NAME, [("State", Variant::from(SIGNED_IN))]));
 
     // Through.
     ask_all_files(&mut record, Ok("https://x"));
     record.apply(changed(k1drive_dbus::ACCOUNT_INTERFACE_NAME, [("AllFilesConsent", Variant::from(ALL_FILES_GIVEN))]));
-    assert!(!record.asking_all_files() && record.sign_in_url.is_empty());
+    assert!(!record.asking_consent() && record.sign_in_url.is_empty());
 
     // Needed no more: read again. A refused call says so.
     assert_eq!(ask_all_files(&mut record, Ok("")).calls, vec![AccountCall::FetchAccount { then_mode_call: None }]);
-    assert!(!record.asking_all_files());
+    assert!(!record.asking_consent());
     ask_all_files(&mut record, Err("not signed in"));
-    assert!(!record.asking_all_files());
+    assert!(!record.asking_consent());
     assert_eq!(record.account_error, "Access to all files was not asked for: not signed in");
 
     // It takes the place of a switch to two-way that waits, and a change of app registration
     // takes its place; an answer come late is dropped.
     switch(&mut record, READ_WRITE);
     ask_all_files(&mut record, Ok("https://all"));
-    assert!(record.switching_to.is_empty() && record.all_files_sign_in_pending());
-    let call = match record.ask_all_files_consent().calls.as_slice() {
-        [AccountCall::BeginAllFilesConsent { call }] => *call,
+    assert!(record.switching_to.is_empty() && record.consent_sign_in_pending());
+    let call = match record.ask_consent(Consent::AllFiles).calls.as_slice() {
+        [AccountCall::BeginConsent { consent: Consent::AllFiles, call }] => *call,
         calls => panic!("{calls:?}"),
     };
     change(&mut record, &own(), Ok("https://registration"));
-    assert!(!record.asking_all_files() && record.registration_sign_in_pending());
-    assert_eq!(record.apply(AccountEvent::AllFilesConsentBegun { call, answer: Ok("https://late".into()) }), Effects::default());
+    assert!(!record.asking_consent() && record.registration_sign_in_pending());
+    assert_eq!(record.apply(AccountEvent::ConsentBegun { call, answer: Ok("https://late".into()) }), Effects::default());
     assert_eq!(record.sign_in_url, "https://registration");
+}
+
+/// The consent to find libraries waits for `LibrariesConsent`, not for the consent to reach all
+/// files, which the account may have given long ago.
+#[test]
+fn the_consent_to_find_libraries_waits_for_its_own_answer() {
+    let mut record = available();
+    let begin = |record: &mut AccountRecord, answer: Result<String, String>| {
+        let effects = record.ask_consent(Consent::Libraries);
+        let [AccountCall::BeginConsent { consent: Consent::Libraries, call }] = effects.calls.as_slice() else { panic!("{effects:?}") };
+        record.apply(AccountEvent::ConsentBegun { call: *call, answer });
+    };
+    begin(&mut record, Ok("https://libraries".into()));
+    record.apply(changed(k1drive_dbus::ACCOUNT_INTERFACE_NAME, [("AllFilesConsent", Variant::from(ALL_FILES_GIVEN))]));
+    assert_eq!(record.browser_sign_in(), Some(BrowserSignIn::Libraries));
+    assert_eq!(record.cancel_sign_in().calls, vec![AccountCall::CancelSignIn]);
+    assert_eq!(record.browser_sign_in(), None);
+    begin(&mut record, Ok("https://libraries".into()));
+    record.apply(changed(k1drive_dbus::ACCOUNT_INTERFACE_NAME, [("LibrariesConsent", Variant::from(LIBRARIES_GIVEN))]));
+    assert!(!record.asking_consent() && record.sign_in_url.is_empty());
+    begin(&mut record, Err("not signed in".into()));
+    assert_eq!(record.account_error, "Access to the SharePoint libraries was not asked for: not signed in");
 }
 
 /// One sign-in of the account at a time: a change of app registration, a switch to two-way and

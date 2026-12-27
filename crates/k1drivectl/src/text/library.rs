@@ -76,7 +76,7 @@ pub fn library_list_text(rows: &[LibraryRow], prefix: &str) -> String {
 /// `library find` or `library add` before the account `label` gave the consent to reach all
 /// files, which its libraries need.
 pub fn consent_first_text(label: &str, prefix: &str) -> String {
-    format!("K1Drive may not reach the SharePoint libraries of {label} yet: allow it with `{prefix} account consent` first")
+    format!("K1Drive may not look for the SharePoint libraries of {label} yet: allow it with `{prefix} account consent --libraries` first")
 }
 
 /// `library find`: the `sites` found, by the text `searched` or, with none, as the ones the

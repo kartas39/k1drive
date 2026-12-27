@@ -41,6 +41,17 @@ pub enum BrowserSignIn {
     /// The consent to reach all files: the files shared with the account and its organization's
     /// libraries.
     AllFiles,
+    /// The consent to find the organization's libraries.
+    Libraries,
+}
+
+/// A consent of an account beyond its mode, which a sign-in of its own asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Consent {
+    /// To reach all files.
+    AllFiles,
+    /// To find the organization's libraries, and to reach all files with it: asked by Add Library.
+    Libraries,
 }
 
 /// Whether the service on the bus is this window's build.

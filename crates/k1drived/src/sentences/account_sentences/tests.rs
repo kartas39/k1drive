@@ -141,6 +141,16 @@ fn each_failure_of_the_consent_to_reach_all_files_says_the_account_syncs_as_befo
         let trouble = AccountTrouble::Grant { request: GrantRequest::AllFiles, failure };
         assert_eq!(trouble.said(CloudService::OneDrive).to_string(), sentence);
     }
+    let libraries = |failure| AccountTrouble::Grant { request: GrantRequest::Libraries, failure }.said(CloudService::OneDrive).to_string();
+    assert_eq!(
+        libraries(GrantFailure::Failed(SignInFailure::AccessDenied)),
+        "Microsoft did not give K1Drive access to your organization's SharePoint sites. If it said \"Need admin approval\", your \
+         organization's administrator must approve K1Drive first. Nothing changed: the account syncs as before."
+    );
+    assert_eq!(
+        libraries(GrantFailure::ConfigUnreadable),
+        "config.toml cannot be read now, so the access to the SharePoint libraries was not saved; nothing changed: the account syncs as before."
+    );
 }
 
 /// Each way a change of app registration does not go through says so: another cloud in

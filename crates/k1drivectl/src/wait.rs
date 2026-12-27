@@ -27,15 +27,33 @@ pub(crate) async fn wait_for_read_write(proxy: &AccountProxy<'_>) -> anyhow::Res
     }
 }
 
-/// Polls `proxy` until `BeginAllFilesConsent`'s sign-in has ended: `Ok` once `AllFilesConsent`
-/// is `given`, `Err` with `LastError`, which says why and that nothing changed, when the consent
-/// did not go through. `State` cannot tell, as for [`wait_for_read_write`].
-pub(crate) async fn wait_for_all_files_consent(proxy: &AccountProxy<'_>) -> anyhow::Result<()> {
+/// A consent beyond an account's mode, which a sign-in of its own asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Consent {
+    /// To reach all files: `BeginAllFilesConsent`, `AllFilesConsent`.
+    AllFiles,
+    /// To find the organization's libraries too: `BeginLibrariesConsent`, `LibrariesConsent`.
+    Libraries,
+}
+
+impl Consent {
+    /// Where it stands, as the account says.
+    pub(crate) async fn read(self, proxy: &AccountProxy<'_>) -> zbus::Result<String> {
+        match self {
+            Self::AllFiles => proxy.all_files_consent().await,
+            Self::Libraries => proxy.libraries_consent().await,
+        }
+    }
+}
+
+/// Polls `proxy` until the sign-in that asks for `consent` has ended: `Ok` once it is `given`,
+/// `Err` with `LastError`, which says why and that nothing changed, when it did not go through. `State` cannot tell, as for [`wait_for_read_write`].
+pub(crate) async fn wait_for_consent(proxy: &AccountProxy<'_>, consent: Consent) -> anyhow::Result<()> {
     loop {
-        if proxy.all_files_consent().await? == "given" {
+        if consent.read(proxy).await? == "given" {
             return Ok(());
         }
-        // `BeginAllFilesConsent` clears `LastError` before it answers, so anything in it now is
+        // Beginning it clears `LastError` before it answers, so anything in it now is
         // why the consent did not go through. Cancelled, it says nothing: the caller stops waiting.
         let last_error = proxy.last_error().await?;
         if !last_error.is_empty() {

@@ -67,6 +67,8 @@ impl ForService for Refused {
 /// a token without it, and what a sign-in that timed out adds: an organization's administrator
 /// may have to approve K1Drive first, and the sign-in page then says so and goes no further.
 const ALL_FILES_NOT_GIVEN: &str = "did not give K1Drive access to files shared with you and your organization's libraries.";
+/// The same of a refused consent to find the organization's libraries.
+const LIBRARIES_NOT_GIVEN: &str = "did not give K1Drive access to your organization's SharePoint sites.";
 const ADMIN_APPROVAL: &str = "If it said \"Need admin approval\", your organization's administrator must approve K1Drive first.";
 
 /// What a consent to reach all files that did not go through says last: the account is as it
@@ -74,19 +76,24 @@ const ADMIN_APPROVAL: &str = "If it said \"Need admin approval\", your organizat
 const SYNCS_AS_BEFORE: &str = "Nothing changed: the account syncs as before.";
 
 /// Why a sign-in that asked a wider grant did not go through, for `request`: a switch to
-/// read-write says that the account stays read-only, a consent to reach all files that the
+/// read-write says that the account stays read-only, a consent that the
 /// account syncs as before, and what Microsoft's "Need admin approval" means.
 fn say_grant_failure(f: &mut fmt::Formatter<'_>, request: GrantRequest, failure: &GrantFailure, service: CloudService) -> fmt::Result {
     let (company, name) = (service.company(), service.name());
     let (tail, what) = match request {
         GrantRequest::Writes => (STAYS_READ_ONLY, "the switch to read-write"),
         GrantRequest::AllFiles => ("nothing changed: the account syncs as before.", "the access to all files"),
+        GrantRequest::Libraries => ("nothing changed: the account syncs as before.", "the access to the SharePoint libraries"),
     };
     match (request, failure) {
-        (GrantRequest::AllFiles, GrantFailure::Failed(SignInFailure::AccessDenied | SignInFailure::DeviceCodeDeclined) | GrantFailure::NotGranted { .. }) => {
-            write!(f, "{company} {ALL_FILES_NOT_GIVEN} {ADMIN_APPROVAL} {SYNCS_AS_BEFORE}")
+        (
+            GrantRequest::AllFiles | GrantRequest::Libraries,
+            GrantFailure::Failed(SignInFailure::AccessDenied | SignInFailure::DeviceCodeDeclined) | GrantFailure::NotGranted { .. },
+        ) => {
+            let not_given = if request == GrantRequest::Libraries { LIBRARIES_NOT_GIVEN } else { ALL_FILES_NOT_GIVEN };
+            write!(f, "{company} {not_given} {ADMIN_APPROVAL} {SYNCS_AS_BEFORE}")
         }
-        (GrantRequest::AllFiles, GrantFailure::Failed(SignInFailure::BrowserTimedOut | SignInFailure::DeviceCodeExpired)) => {
+        (GrantRequest::AllFiles | GrantRequest::Libraries, GrantFailure::Failed(SignInFailure::BrowserTimedOut | SignInFailure::DeviceCodeExpired)) => {
             write!(f, "Timed out waiting for the sign-in. {ADMIN_APPROVAL} {SYNCS_AS_BEFORE}")
         }
         (_, GrantFailure::Failed(failure)) => failure.say(f, service),

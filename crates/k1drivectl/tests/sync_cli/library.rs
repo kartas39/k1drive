@@ -17,7 +17,7 @@ use super::*;
 
 const ADDRESS: &str = "https://h.example/sites/Marketing/Shared%20Documents";
 
-/// `account consent` lets the account reach its libraries, and `library add` registers the folder. Then its files are read as
+/// `account consent --libraries` lets the account find its libraries, and `library add` registers the folder. Then its files are read as
 /// they are downloaded, nothing can be made in it, the calls by path find it, and after the
 /// removal what was downloaded stays, the user's own again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -66,7 +66,7 @@ async fn a_library_is_added_read_and_removed() {
     let done = tokio::task::spawn_blocking(move || {
         let account = run_signing_in(&address, &["account", "add", "--mode", "read-only"], "code=good-code");
         assert!(account.status.success(), "{account:?}");
-        let allowed = run_signing_in(&address, &["account", "consent"], "code=lib-code");
+        let allowed = run_signing_in(&address, &["account", "consent", "--libraries"], "code=lib-code");
         assert!(allowed.status.success(), "{allowed:?}");
         let added = run(&address, &["library", "add", ADDRESS, folder.to_str().unwrap()]);
         assert!(added.status.success(), "{added:?}");
@@ -247,7 +247,7 @@ async fn a_library_of_a_read_write_account_is_synced_both_ways() {
     let done = tokio::task::spawn_blocking(move || {
         let account = run_signing_in(&address, &["account", "add", "--mode", "read-write"], "code=good-code");
         assert!(account.status.success(), "{account:?}");
-        let allowed = run_signing_in(&address, &["account", "consent"], "code=lib-code");
+        let allowed = run_signing_in(&address, &["account", "consent", "--libraries"], "code=lib-code");
         assert!(allowed.status.success(), "{allowed:?}");
         let added = run(&address, &["library", "add", ADDRESS, folder.to_str().unwrap()]);
         assert!(added.status.success() && out_text(&added).contains("What you change there is uploaded"), "{added:?}");

@@ -11,12 +11,12 @@ use zbus::OwnedObjectPath;
 
 use crate::account_connection::{AccountEvent, CallError, RemovalsAnswer, UnsentPurpose};
 use crate::account_list::{AccountList, ListEffects};
-use crate::account_record::{AccountRecord, Effects, ALL_FILES_GIVEN, READ_ONLY, READ_WRITE};
+use crate::account_record::{AccountRecord, Effects, LIBRARIES_GIVEN, READ_ONLY, READ_WRITE};
 use crate::app_registration::{self, AppRegistration};
 use crate::daemon_connection::{Call, Event, ManualProxy};
 use crate::folder_choice::{FolderAnswer, FolderRefusal};
 use crate::settings_view::{DesktopSettings, ON_BATTERY, PROXY};
-use crate::sign_in_wait::BrowserSignIn;
+use crate::sign_in_wait::{BrowserSignIn, Consent};
 use crate::notifier::{Notice, Notifier};
 use crate::removals_notice::{NoticeChange, RemovalsNotices};
 use crate::transfer_jobs::{Direction, JobCommand, JobIds, TransferEnd, TransferJobs};
@@ -114,6 +114,7 @@ pub enum Action {
     RefreshAccountInfo,
     SetTwoWay(bool),
     AllowAllFiles,
+    AllowLibraries,
     SwitchToReadOnlyNow,
     KeepTwoWay,
     SetThumbnails(bool),
@@ -971,7 +972,8 @@ impl App {
 
             Action::RefreshAccountInfo => self.on_current(&mut commands, AccountRecord::refresh_account_info),
             Action::SetTwoWay(on) => self.on_current(&mut commands, |record| record.set_mode(if on { READ_WRITE } else { READ_ONLY }, false)),
-            Action::AllowAllFiles => self.on_current(&mut commands, AccountRecord::ask_all_files_consent),
+            Action::AllowAllFiles => self.on_current(&mut commands, |record| record.ask_consent(Consent::AllFiles)),
+            Action::AllowLibraries => self.on_current(&mut commands, |record| record.ask_consent(Consent::Libraries)),
             Action::SwitchToReadOnlyNow => self.on_current(&mut commands, |record| record.set_mode(READ_ONLY, true)),
             Action::KeepTwoWay => self.on_current(&mut commands, |record| record.set_mode(READ_WRITE, false)),
             Action::SetThumbnails(on) => self.on_current(&mut commands, |record| record.set_thumbnails(on)),
@@ -1184,7 +1186,7 @@ impl App {
             self.show_page(STATUS);
             return;
         }
-        if record.account.all_files_consent == ALL_FILES_GIVEN && !record.finder.started && record.account_available {
+        if record.account.libraries_consent == LIBRARIES_GIVEN && !record.finder.started && record.account_available {
             self.on_current(commands, |record| Effects::call(record.finder.start()));
         }
     }

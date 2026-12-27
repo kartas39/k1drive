@@ -106,12 +106,12 @@ async fn find(daemon: &Daemon, chosen: &Chosen, libraries: &LibrariesProxy<'_>, 
     Ok(())
 }
 
-/// Refuses before SharePoint is asked when the account has not given the consent to reach all
-/// files, which its libraries need: `account consent` asks for it. While the kind of the account
-/// is not known, whether it has to is not known either: the daemon answers.
+/// Refuses before SharePoint is asked when the account has not given the consent to find its
+/// organization's libraries: `account consent --libraries` asks for it. While the kind of the
+/// account is not known, whether it has any is not known either: the daemon answers.
 async fn require_consent(daemon: &Daemon, chosen: &Chosen) -> anyhow::Result<()> {
     let account: AccountProxy<'_> = daemon.account(&chosen.account.path).await?;
-    if account.all_files_consent().await? == "not-given" {
+    if account.libraries_consent().await? == "not-given" {
         bail!("{}", consent_first_text(&chosen.account.label, &chosen.prefix()));
     }
     Ok(())

@@ -114,6 +114,8 @@ fn the_card_of_a_sign_in_says_what_it_waits_for_and_what_cancel_leaves() {
         "K1Drive waits until you allow it, in your browser, to reach the files shared with you and your organization's libraries. \
          Cancel keeps this account to its own files."
     );
+    let (_, text) = browser_wait_text(&wait(BrowserSignIn::Libraries, CloudService::OneDrive, false));
+    assert_eq!(text, "K1Drive waits until you allow it, in your browser, to find your organization's SharePoint libraries. Cancel changes nothing.");
 }
 
 #[test]

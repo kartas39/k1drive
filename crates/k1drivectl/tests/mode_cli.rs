@@ -13,6 +13,7 @@ use std::process::Stdio;
 use common::{err_text, out_text, run};
 use k1drive_dbus::testing::TestBus;
 use k1drived::account::all_files_consent::AllFilesConsent;
+use k1drived::account::libraries_consent::LibrariesConsent;
 use k1drived::account::state::SignInState;
 use k1drived::config::{DriveId, Mode};
 
@@ -100,7 +101,7 @@ async fn account_mode_shows_the_mode_and_read_write_starts_its_sign_in_for_any_a
 
 /// `account consent`: refused for an account that is not signed in, and for one whose kind is
 /// not known; nothing to ask of one that needs none or has it; otherwise its sign-in starts, asks
-/// for `Files.Read.All` and waits, and nothing changes before the grant. The account signed out
+/// for `Files.Read.All`, with `--libraries` for the sites too, and waits, and nothing changes before the grant. The account signed out
 /// from elsewhere ends the wait.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn account_consent_asks_only_what_the_accounts_consent_needs() {
@@ -127,22 +128,40 @@ async fn account_consent_asks_only_what_the_accounts_consent_needs() {
         assert!(out_text(&out).starts_with(said), "{out:?}");
     }
 
-    service.state().update(|s| s.all_files_consent = AllFilesConsent::NotGiven);
+    for (consent, said) in [(LibrariesConsent::Given, Some("Already allowed: K1Drive can find")), (LibrariesConsent::Unavailable, None)] {
+        service.state().update(|s| s.libraries_consent = consent);
+        let out = run(bus.address(), &["account", "consent", "--libraries"]);
+        match said {
+            Some(said) => assert!(out.status.success() && out_text(&out).starts_with(said), "{out:?}"),
+            None => assert!(!out.status.success() && err_text(&out).contains("Only a OneDrive work or school account"), "{out:?}"),
+        }
+    }
+
     daemon.manager.config().record_drive(&account.id, &DriveId::new("D1").unwrap()).unwrap();
     let recorded = std::fs::read_to_string(daemon.manager.config().file()).unwrap();
-    let mut consent = common::command(bus.address(), &["account", "consent"], &[]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    let stdout = consent.stdout.take().unwrap();
-    let address = tokio::task::spawn_blocking(move || {
-        BufReader::new(stdout).lines().map_while(Result::ok).find(|line| line.trim_start().starts_with("http"))
-    })
-    .await
-    .unwrap()
-    .expect("the sign-in address is printed");
-    let asked = url::Url::parse(address.trim()).unwrap().query_pairs().find(|(name, _)| name == "scope").unwrap().1.into_owned();
-    assert_eq!(asked, "Files.Read.All Sites.Read.All User.Read offline_access");
-    assert_eq!(std::fs::read_to_string(daemon.manager.config().file()).unwrap(), recorded, "nothing is written");
-    service.sign_out().await.unwrap();
-    let out = tokio::task::spawn_blocking(move || consent.wait_with_output()).await.unwrap().unwrap();
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
-    assert!(err_text(&out).contains("nothing changed"), "{out:?}");
+    for (options, scope) in [
+        (&["account", "consent"][..], "Files.Read.All User.Read offline_access"),
+        (&["account", "consent", "--libraries"], "Files.Read.All Sites.Read.All User.Read offline_access"),
+    ] {
+        service.state().update(|s| {
+            s.state = SignInState::SignedIn;
+            s.all_files_consent = AllFilesConsent::NotGiven;
+            s.libraries_consent = LibrariesConsent::NotGiven;
+        });
+        let mut consent = common::command(bus.address(), options, &[]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let stdout = consent.stdout.take().unwrap();
+        let address = tokio::task::spawn_blocking(move || {
+            BufReader::new(stdout).lines().map_while(Result::ok).find(|line| line.trim_start().starts_with("http"))
+        })
+        .await
+        .unwrap()
+        .expect("the sign-in address is printed");
+        let asked = url::Url::parse(address.trim()).unwrap().query_pairs().find(|(name, _)| name == "scope").unwrap().1.into_owned();
+        assert_eq!(asked, scope);
+        assert_eq!(std::fs::read_to_string(daemon.manager.config().file()).unwrap(), recorded, "nothing is written");
+        service.sign_out().await.unwrap();
+        let out = tokio::task::spawn_blocking(move || consent.wait_with_output()).await.unwrap().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(err_text(&out).contains("nothing changed"), "{out:?}");
+    }
 }

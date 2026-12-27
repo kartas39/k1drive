@@ -5,7 +5,7 @@
 //! **Tested without the rest:** the scope of each mode and grant, over a service of each kind;
 //! the values themselves are the service's, which its own tests read (`k1drive-onedrive`'s
 //! `sign_in` for Microsoft's).
-// test: a_refresh_asks_the_all_files_scope_only_where_the_grant_has_it
+// test: a_refresh_asks_a_wider_scope_only_where_the_grant_has_it
 
 /// A service's scopes and its reading of a granted scope. A read-only account asks for
 /// `read_only` at every refresh, so that its tokens cannot write whatever its grant is.
@@ -21,13 +21,27 @@ pub struct AccessScopes {
     pub is_read_only: fn(&str) -> bool,
     /// What each mode asks for with the consent to reach all files the person can open;
     /// `None` for a service whose scopes reach them already.
-    pub all_files: Option<AllFilesScopes>,
+    pub all_files: Option<ConsentScopes>,
+    /// What each mode asks for with the consent to find the organization's libraries, which has
+    /// the consent to reach all files in it; `None` for a service that has none.
+    pub libraries: Option<ConsentScopes>,
 }
 
-/// The scopes of the consent to reach all files, by mode, and the reading of a granted scope
+/// The consents beyond its mode's scope that an account's grant has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GivenConsent {
+    /// None.
+    None,
+    /// To reach all files the person can open.
+    AllFiles,
+    /// To reach all files, and to find the organization's libraries.
+    Libraries,
+}
+
+/// The scopes of a consent beyond the mode's scope, by mode, and the reading of a granted scope
 /// for it.
 #[derive(Debug)]
-pub struct AllFilesScopes {
+pub struct ConsentScopes {
     /// What a read-only account with the consent asks for.
     pub read_only: &'static str,
     /// What a read-write account with the consent asks for.
@@ -37,7 +51,7 @@ pub struct AllFilesScopes {
     pub is_granted: fn(&str, bool) -> bool,
 }
 
-impl AllFilesScopes {
+impl ConsentScopes {
     /// What an account with the consent asks for in its mode: `read_write` says whether it is
     /// read-write.
     pub fn for_mode(&self, read_write: bool) -> &'static str {
@@ -59,13 +73,16 @@ impl AccessScopes {
         }
     }
 
-    /// The scope an account refreshes with: its mode's, or its mode's with the consent to
-    /// reach all files where `is_all_files_granted` says its grant has that consent.
-    pub fn for_grant(&self, read_write: bool, is_all_files_granted: bool) -> &'static str {
-        match &self.all_files {
-            Some(all_files) if is_all_files_granted => all_files.for_mode(read_write),
-            _ => self.for_mode(read_write),
-        }
+    /// The scope an account refreshes with: its mode's, with the consent its grant has, `given`,
+    /// and never one it has not: a refresh that asks what was never consented may be refused,
+    /// which signs the account out.
+    pub fn for_grant(&self, read_write: bool, given: GivenConsent) -> &'static str {
+        let consent = match given {
+            GivenConsent::None => None,
+            GivenConsent::AllFiles => self.all_files.as_ref(),
+            GivenConsent::Libraries => self.libraries.as_ref(),
+        };
+        consent.map_or_else(|| self.for_mode(read_write), |consent| consent.for_mode(read_write))
     }
 }
 

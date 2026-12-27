@@ -2,7 +2,7 @@
 //! ([`account_libraries`]), and Add Library ([`add_library`], [`choices`]).
 
 use crate::account_list::AccountList;
-use crate::account_record::{AccountRecord, ALL_FILES_GIVEN, SIGNED_IN};
+use crate::account_record::{AccountRecord, LIBRARIES_GIVEN, SIGNED_IN};
 use crate::{folder_text, AccountLibraryRow, AddLibraryData, LibraryChoiceRow};
 
 /// The libraries of the account `record`, each with the place of its row in the sidebar.
@@ -28,8 +28,8 @@ pub fn add_library(record: Option<&AccountRecord>) -> AddLibraryData {
     let Some(record) = record.filter(|record| !record.is_library()) else { return AddLibraryData::default() };
     let finder = &record.finder;
     AddLibraryData {
-        consent_needed: record.account.all_files_consent != ALL_FILES_GIVEN,
-        allow_enabled: record.account.state == SIGNED_IN && !record.asking_all_files() && !record.changing_registration(),
+        consent_needed: record.account.libraries_consent != LIBRARIES_GIVEN,
+        allow_enabled: record.account.state == SIGNED_IN && !record.asking_consent() && !record.changing_registration(),
         finding: finder.finding,
         searched: finder.searched.as_str().into(),
         find_error: finder.find_error.as_str().into(),

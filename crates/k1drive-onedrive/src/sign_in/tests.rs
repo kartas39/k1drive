@@ -49,33 +49,43 @@ fn each_mode_asks_for_its_own_scope() {
     assert!(is_read_only(ACCESS_SCOPES.for_mode(false)) && !is_read_only(ACCESS_SCOPES.for_mode(true)));
 }
 
-/// The consent to reach all files is the mode's wider permission in the grant, however
-/// Microsoft spells it; `Files.ReadWrite.All` holds it for a read-only account too, and
-/// `Files.Read.All` alone does not for a read-write one. Each mode's scope asks it, reads as
-/// having it, and is read-only exactly when the mode is.
+/// The consent to reach all files is the mode's own `Files` permission with `.All` in the grant,
+/// however Microsoft spells it, and the consent to find libraries is that one and
+/// `Sites.Read.All`: a grant of before libraries has the first alone. Each mode's scope asks its
+/// consent, reads as having it, and is read-only exactly when the mode is.
 #[test]
-fn the_consent_to_reach_all_files_is_read_from_every_wider_permission_of_the_mode() {
+fn each_consent_is_read_from_the_wider_permissions_of_the_mode() {
+    assert_eq!((ALL_FILES_SCOPES, ALL_FILES_READ_WRITE_SCOPES), ("Files.Read.All User.Read offline_access", "Files.ReadWrite.All User.Read offline_access"));
     assert_eq!(
-        (ALL_FILES_SCOPES, ALL_FILES_READ_WRITE_SCOPES),
+        (LIBRARIES_SCOPES, LIBRARIES_READ_WRITE_SCOPES),
         ("Files.Read.All Sites.Read.All User.Read offline_access", "Files.ReadWrite.All Sites.Read.All User.Read offline_access")
     );
-    for (granted, read_only, read_write) in [
-        ("Files.Read.All Sites.Read.All User.Read offline_access", true, false),
-        ("https://graph.microsoft.com/files.read.all https://graph.microsoft.com/SITES.READ.ALL https://graph.microsoft.com/User.Read", true, false),
-        ("Files.ReadWrite.All Sites.Read.All User.Read", false, true),
-        ("Files.Read.All Files.ReadWrite.All Sites.Read.All User.Read", true, true),
-        // A grant of before the sites were asked for, which finds no library.
-        ("Files.Read.All Files.ReadWrite.All User.Read", false, false),
-        ("Sites.Read.All Files.Read Files.ReadWrite", false, false),
-        ("Files.Read Files.ReadWrite User.Read offline_access", false, false),
-        ("Files.Read.All.Other Sites.Read.All", false, false),
-        ("", false, false),
+    // Each consent, for a read-only account and for a read-write one.
+    for (granted, all_files, libraries) in [
+        ("Files.Read.All User.Read offline_access", (true, false), (false, false)),
+        ("Files.ReadWrite.All User.Read", (false, true), (false, false)),
+        ("Files.Read.All Files.ReadWrite.All User.Read", (true, true), (false, false)),
+        ("Files.Read.All Sites.Read.All User.Read offline_access", (true, false), (true, false)),
+        (
+            "https://graph.microsoft.com/files.read.all https://graph.microsoft.com/SITES.READ.ALL https://graph.microsoft.com/User.Read",
+            (true, false),
+            (true, false),
+        ),
+        ("Files.ReadWrite.All Sites.Read.All User.Read", (false, true), (false, true)),
+        ("Files.Read.All Files.ReadWrite.All Sites.Read.All User.Read", (true, true), (true, true)),
+        ("Sites.Read.All Files.Read Files.ReadWrite", (false, false), (false, false)),
+        ("Files.Read Files.ReadWrite User.Read offline_access", (false, false), (false, false)),
+        ("Files.Read.All.Other Sites.Read.All", (false, false), (false, false)),
+        ("", (false, false), (false, false)),
     ] {
-        assert_eq!((is_all_files_granted(granted, false), is_all_files_granted(granted, true)), (read_only, read_write), "{granted:?}");
+        assert_eq!((is_all_files_granted(granted, false), is_all_files_granted(granted, true)), all_files, "{granted:?}");
+        assert_eq!((is_libraries_granted(granted, false), is_libraries_granted(granted, true)), libraries, "{granted:?}");
     }
-    let all_files = ACCESS_SCOPES.all_files.as_ref().expect("Microsoft has the consent");
-    assert!((all_files.is_granted)(all_files.read_only, false) && (all_files.is_granted)(all_files.read_write, true));
-    assert!(is_read_only(all_files.read_only) && grants_writes(all_files.read_write) && !grants_writes(all_files.read_only));
+    for consent in [&ACCESS_SCOPES.all_files, &ACCESS_SCOPES.libraries] {
+        let consent = consent.as_ref().expect("Microsoft has the consent");
+        assert!((consent.is_granted)(consent.read_only, false) && (consent.is_granted)(consent.read_write, true));
+        assert!(is_read_only(consent.read_only) && grants_writes(consent.read_write) && !grants_writes(consent.read_only));
+    }
 }
 
 /// A granted scope is read however Microsoft spells it: with the resource or without, in

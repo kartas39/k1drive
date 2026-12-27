@@ -154,6 +154,11 @@ pub fn browser_wait_text(wait: &BrowserWait) -> (String, String) {
              libraries. Cancel keeps this account to its own files."
                 .to_owned(),
         ),
+        BrowserSignIn::Libraries => (
+            "Allow Access in Your Browser",
+            "K1Drive waits until you allow it, in your browser, to find your organization's SharePoint libraries. Cancel changes nothing."
+                .to_owned(),
+        ),
     };
     let text = if wait.own_registration { format!("{text} {}", own_registration_hint(wait.service)) } else { text };
     (title.to_owned(), text)

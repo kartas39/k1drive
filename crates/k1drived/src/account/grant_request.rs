@@ -1,14 +1,15 @@
 //! The sign-ins that widen a signed-in account's grant: the switch to read-write
-//! (`GrantRequest::Writes`, begun by `mode`'s `set_mode`) and the consent to reach all files
-//! (`GrantRequest::AllFiles`). Each is a sign-in pinned to the account, taken only for the
+//! (`GrantRequest::Writes`, begun by `mode`'s `set_mode`), the consent to reach all files
+//! (`GrantRequest::AllFiles`) and the one to find the organization's libraries
+//! (`GrantRequest::Libraries`), which asks for all files too. Each is a sign-in pinned to the account, taken only for the
 //! account's own drive, that changes nothing but `LastError` when it does not go through; the
-//! account syncs on with the token it has meanwhile. The consent is the switch's sign-in with
-//! another scope and another commit, so the two are one.
+//! account syncs on with the token it has meanwhile. A consent is the switch's sign-in with
+//! another scope and another commit, so they are one.
 //!
 //! **State owned:** none of its own: the attempt's generation and cancel are the account's
 //! `session`'s, shared with every sign-in of the account.
 //!
-//! **Tested without the rest:** the read-write switch's tests (`mode`'s), and the consent's
+//! **Tested without the rest:** the read-write switch's tests (`mode`'s), and the consents'
 //! over a fake Microsoft (`tests/all_files_consent.rs`); the drive a grant is taken for, pure:
 // test: a_grant_is_taken_only_for_the_accounts_own_recorded_drive
 
@@ -22,6 +23,8 @@ pub enum GrantRequest {
     /// The consent to reach every file the person can open: folders shared with them and their
     /// organization's libraries.
     AllFiles,
+    /// The consent to find their organization's libraries, and to reach every file with it.
+    Libraries,
 }
 
 impl GrantRequest {
@@ -30,7 +33,17 @@ impl GrantRequest {
     fn scope(self, scopes: &k1drive_oauth::access_scopes::AccessScopes, read_write: bool) -> Option<&'static str> {
         match self {
             Self::Writes => Some(scopes.read_write),
-            Self::AllFiles => scopes.all_files.as_ref().map(|all_files| all_files.for_mode(read_write)),
+            Self::AllFiles | Self::Libraries => self.consent_scopes(scopes).map(|consent| consent.for_mode(read_write)),
+        }
+    }
+
+    /// The scopes of the consent the request asks; `None` for the switch to read-write, and for a
+    /// consent the service has not.
+    fn consent_scopes(self, scopes: &k1drive_oauth::access_scopes::AccessScopes) -> Option<&k1drive_oauth::access_scopes::ConsentScopes> {
+        match self {
+            Self::Writes => None,
+            Self::AllFiles => scopes.all_files.as_ref(),
+            Self::Libraries => scopes.libraries.as_ref(),
         }
     }
 
@@ -40,6 +53,7 @@ impl GrantRequest {
             match self {
                 Self::Writes => "sign in first; then switch the account to read-write",
                 Self::AllFiles => "sign in first; then allow access to all files",
+                Self::Libraries => "sign in first; then allow access to the SharePoint libraries",
             }
             .into(),
         )
@@ -48,10 +62,9 @@ impl GrantRequest {
     /// Whether a token response to the request, which asked for `asked`, `granted` what it
     /// asked.
     fn is_granted(self, scopes: &k1drive_oauth::access_scopes::AccessScopes, asked: &str, granted: &str) -> bool {
-        match (self, &scopes.all_files) {
-            (Self::Writes, _) => (scopes.grants_writes)(granted),
-            (Self::AllFiles, Some(all_files)) => (all_files.is_granted)(granted, asked == all_files.read_write),
-            (Self::AllFiles, None) => false,
+        match self {
+            Self::Writes => (scopes.grants_writes)(granted),
+            Self::AllFiles | Self::Libraries => self.consent_scopes(scopes).is_some_and(|consent| (consent.is_granted)(granted, asked == consent.read_write)),
         }
     }
 }
@@ -65,7 +78,7 @@ impl AccountService {
     /// recorded, and every refresh asks for it.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn begin_all_files_consent(self: &Arc<Self>) -> Result<String, ModeError> {
-        let started = self.ask_all_files_consent(async |oauth| self.start_in_browser(oauth).await).await?;
+        let started = self.ask_consent(GrantRequest::AllFiles, async |oauth| self.start_in_browser(oauth).await).await?;
         Ok(started.unwrap_or_default())
     }
 
@@ -74,25 +87,47 @@ impl AccountService {
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn begin_all_files_consent_with_device_code(self: &Arc<Self>) -> Result<Option<UserCode>, ModeError> {
         self.offers_device_code().map_err(ModeError::Failed)?;
-        self.ask_all_files_consent(async |oauth| Self::start_with_device_code(oauth).await).await
+        self.ask_consent(GrantRequest::AllFiles, async |oauth| Self::start_with_device_code(oauth).await).await
     }
 
-    /// The consent's sign-in, which `start` starts, where one is needed.
-    async fn ask_all_files_consent<A>(self: &Arc<Self>, start: impl AsyncFnOnce(OAuthClient) -> Result<(Attempt, A), SignInFailure>) -> Result<Option<A>, ModeError> {
+    /// `Account.BeginLibrariesConsent`: begins the sign-in that asks for the consent to find the
+    /// organization's libraries, and to reach all files with it, given already or not: one page.
+    /// Answers its URL; empty when it is given already. Refused as
+    /// [`begin_all_files_consent`](Self::begin_all_files_consent), and `Failed` for an account
+    /// that has no libraries. Not granted, it takes nothing away: the consent to reach all files
+    /// stands as it did.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub async fn begin_libraries_consent(self: &Arc<Self>) -> Result<String, ModeError> {
+        let started = self.ask_consent(GrantRequest::Libraries, async |oauth| self.start_in_browser(oauth).await).await?;
+        Ok(started.unwrap_or_default())
+    }
+
+    /// [`begin_libraries_consent`](Self::begin_libraries_consent) with a device code, as
+    /// [`begin_all_files_consent_with_device_code`](Self::begin_all_files_consent_with_device_code).
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub async fn begin_libraries_consent_with_device_code(self: &Arc<Self>) -> Result<Option<UserCode>, ModeError> {
+        self.offers_device_code().map_err(ModeError::Failed)?;
+        self.ask_consent(GrantRequest::Libraries, async |oauth| Self::start_with_device_code(oauth).await).await
+    }
+
+    /// The sign-in of the consent `request`, which `start` starts, where one is needed.
+    async fn ask_consent<A>(
+        self: &Arc<Self>,
+        request: GrantRequest,
+        start: impl AsyncFnOnce(OAuthClient) -> Result<(Attempt, A), SignInFailure>,
+    ) -> Result<Option<A>, ModeError> {
         if self.is_retired() {
             return Err(ModeError::Failed(RETIRED.into()));
         }
         self.refuse_while_waiting().map_err(ModeError::Failed)?;
         let snapshot = self.state.get();
         if snapshot.state != SignInState::SignedIn {
-            return Err(GrantRequest::AllFiles.not_signed_in());
+            return Err(request.not_signed_in());
         }
-        match snapshot.all_files_consent {
-            all_files_consent::AllFilesConsent::NotNeeded | all_files_consent::AllFilesConsent::Given => return Ok(None),
-            all_files_consent::AllFilesConsent::NotKnown => return Err(ModeError::Failed(KIND_NOT_KNOWN.into())),
-            all_files_consent::AllFilesConsent::NotGiven => {}
+        if !is_consent_to_ask(request, &snapshot)? {
+            return Ok(None);
         }
-        self.begin_grant_request(GrantRequest::AllFiles, snapshot, start).await.map(Some)
+        self.begin_grant_request(request, snapshot, start).await.map(Some)
     }
 
     /// Begins the sign-in of `request` for the account as `snapshot` read it, signed in: the
@@ -108,7 +143,7 @@ impl AccountService {
         start: impl AsyncFnOnce(OAuthClient) -> Result<(Attempt, A), SignInFailure>,
     ) -> Result<A, ModeError> {
         let Some(scope) = request.scope(self.scopes(), snapshot.mode == Mode::ReadWrite) else {
-            return Err(ModeError::Failed(format!("{} asks for no consent of its own to reach all files", self.service.name())));
+            return Err(ModeError::Failed(format!("{} asks for no such consent", self.service.name())));
         };
         // The sign-in is taken only for the account's recorded drive: with none recorded it
         // could only fail, after the trip through the browser. So the drive is asked for now,
@@ -256,6 +291,7 @@ impl AccountService {
         match request {
             GrantRequest::Writes => tracing::info!("the account {:?} is read-write now", self.id),
             GrantRequest::AllFiles => tracing::info!("the account {:?} reaches all files now", self.id),
+            GrantRequest::Libraries => tracing::info!("the account {:?} finds its organization's libraries now", self.id),
         }
     }
 
@@ -276,7 +312,29 @@ impl AccountService {
     }
 }
 
-/// What the consent is refused with while the account's kind was not read: it is read with the
+/// Whether the consent `request` has to be asked of an account as `snapshot` says it, or is given
+/// or not needed; refused where it cannot be.
+fn is_consent_to_ask(request: GrantRequest, snapshot: &AccountSnapshot) -> Result<bool, ModeError> {
+    use all_files_consent::AllFilesConsent;
+    use libraries_consent::LibrariesConsent;
+    let kind_not_known = || Err(ModeError::Failed(KIND_NOT_KNOWN.into()));
+    match request {
+        GrantRequest::Writes => Ok(true),
+        GrantRequest::AllFiles => match snapshot.all_files_consent {
+            AllFilesConsent::NotNeeded | AllFilesConsent::Given => Ok(false),
+            AllFilesConsent::NotKnown => kind_not_known(),
+            AllFilesConsent::NotGiven => Ok(true),
+        },
+        GrantRequest::Libraries => match snapshot.libraries_consent {
+            LibrariesConsent::Unavailable => Err(ModeError::Failed(sharepoint_sites::NO_LIBRARIES_HERE.into())),
+            LibrariesConsent::Given => Ok(false),
+            LibrariesConsent::NotKnown => kind_not_known(),
+            LibrariesConsent::NotGiven => Ok(true),
+        },
+    }
+}
+
+/// What a consent is refused with while the account's kind was not read: it is read with the
 /// account's info, at every start and sign-in.
 const KIND_NOT_KNOWN: &str =
     "it is not known yet whether this is a work or school account, the only kind that needs it; try again once the account's info is read";
@@ -287,6 +345,7 @@ fn registration_changed_sentence(request: GrantRequest) -> &'static str {
     match request {
         GrantRequest::Writes => "the account's app registration changed meanwhile; switch it to read-write again",
         GrantRequest::AllFiles => "the account's app registration changed meanwhile; allow access to all files again",
+        GrantRequest::Libraries => "the account's app registration changed meanwhile; allow access to the SharePoint libraries again",
     }
 }
 
@@ -295,6 +354,7 @@ fn granted_sentence(request: GrantRequest, who: &str, service: CloudService) -> 
     match request {
         GrantRequest::Writes => format!("{who} can change files in {} now.", service.name()),
         GrantRequest::AllFiles => format!("K1Drive can reach files shared with {who} and the organization's libraries now."),
+        GrantRequest::Libraries => format!("K1Drive can find the SharePoint libraries of {who}'s organization now."),
     }
 }
 

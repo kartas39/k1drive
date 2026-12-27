@@ -5,7 +5,7 @@ use k1drive_dbus::overall::Reason;
 
 use crate::account_list::AccountList;
 use crate::account_record::{
-    AccountRecord, ALL_FILES_GIVEN, ALL_FILES_NOT_GIVEN, FREE_SPACE_RESERVE_LIMIT, READ_ONLY, READ_WRITE, SIGNED_IN, SIGNING_IN,
+    AccountRecord, ALL_FILES_GIVEN, ALL_FILES_NOT_GIVEN, LIBRARIES_GIVEN, LIBRARIES_NOT_GIVEN, FREE_SPACE_RESERVE_LIMIT, READ_ONLY, READ_WRITE, SIGNED_IN, SIGNING_IN,
     WAITING_FOR_SECRET_SERVICE,
 };
 use crate::account_status::plural;
@@ -72,7 +72,7 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
     };
     // One sign-in of the account at a time: no other while a change of app registration or the
     // consent to reach all files is asked for or waits.
-    let changing_registration = record.changing_registration() || record.asking_all_files();
+    let changing_registration = record.changing_registration() || record.asking_consent();
     // The consent to reach all files, of an organization's account alone: a personal account and
     // a Google Drive account reach the files shared with them already.
     let all_files_given = account.all_files_consent == ALL_FILES_GIVEN;
@@ -118,14 +118,8 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
         free_space_reserve: folder.free_space_reserve as i32,
         remove_enabled: list.removing.is_none() && !waiting,
         removing: list.removing.as_ref() == Some(&record.path),
-        libraries_shown: !record.is_library() && all_files_shown,
+        libraries_shown: !record.is_library() && signed_in && [LIBRARIES_GIVEN, LIBRARIES_NOT_GIVEN].contains(&account.libraries_consent.as_str()),
         add_library_enabled: signed_in && record.removing_library.is_none(),
-        add_library_note: if all_files_given {
-            "Each library syncs to a folder of its own, as this account does."
-        } else {
-            "First allow access to files shared with you, above: the libraries are reached with it."
-        }
-        .into(),
         library_error: record.library_error.as_ref().map(|error| error.text.as_str()).unwrap_or_default().into(),
         ..AccountSettingsData::default()
     };

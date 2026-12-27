@@ -1,5 +1,5 @@
 //! `k1drivectl library` against the daemon over a private bus, Microsoft played by wiremock: the
-//! refusal before the account's consent to reach all files, what is found, a refused folder, and the
+//! refusal before the account's consent to find libraries, what is found, a refused folder, and the
 //! list and the removal of a library that was added. Adding one for real mounts its folder:
 //! `sync_cli/library.rs`, in the VM.
 
@@ -19,7 +19,7 @@ async fn blocking<T: Send + 'static>(command: impl FnOnce() -> T + Send + 'stati
 }
 
 /// `ann@outlook.com` of an organization on drive D1: the code `good-code` signs in, `lib-code`
-/// gives the consent to reach all files, and the site Marketing has the library Documents.
+/// gives the consent to find libraries, and the site Marketing has the library Documents.
 async fn mock_sharepoint(server: &MockServer) {
     Mock::given(method("GET"))
         .and(path("/me/drive"))
@@ -62,10 +62,10 @@ async fn finding_a_library_needs_the_consent_and_shows_its_address() {
         for command in [&["library", "find"][..], &["library", "add", ADDRESS, "."]] {
             let refused = run(&address, command);
             assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-            assert!(err_text(&refused).contains("allow it with `k1drivectl account consent` first"), "{refused:?}");
+            assert!(err_text(&refused).contains("allow it with `k1drivectl account consent --libraries` first"), "{refused:?}");
         }
 
-        let allowed = run_signing_in(&address, &["account", "consent"], "code=lib-code");
+        let allowed = run_signing_in(&address, &["account", "consent", "--libraries"], "code=lib-code");
         assert!(allowed.status.success(), "{allowed:?}");
         let listed = format!("Marketing  https://h.example/sites/Marketing\n  Documents\n    {ADDRESS}\n\nAdd a library with `k1drivectl library add '<ADDRESS>' <FOLDER>`.\n");
         assert_eq!(out_text(&run(&address, &["library", "find"])), listed);

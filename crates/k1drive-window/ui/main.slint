@@ -231,14 +231,14 @@ export component MainWindow inherits Window {
             Store.close-dialog();
         }
     }
-    // Add Library asks for the consent first: the libraries are reached with it.
+    // Add Library asks for the consent first: the libraries are found with it.
     if Store.window.dialog == "addLibrary" && Store.add-library.consent-needed: PromptDialog {
         title: "Allow Access to SharePoint";
-        text: "To list and sync your organization's SharePoint libraries, K1Drive needs access to files shared with you. Allow it in your browser first; your organization's administrator may have to approve it.";
+        text: "To find your organization's SharePoint libraries, K1Drive needs your permission to see its sites and to reach the files shared with you. Allow it in your browser first; your organization's administrator may have to approve it.";
         accept-text: "Allow Access…";
         accept-enabled: Store.add-library.allow-enabled;
         accepted => {
-            Store.allow-all-files();
+            Store.allow-libraries();
         }
         rejected => {
             Store.close-dialog();

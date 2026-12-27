@@ -310,7 +310,6 @@ export struct AccountSettingsData {
     // Library… and what is said under it; why the last call to the libraries failed.
     libraries-shown: bool,
     add-library-enabled: bool,
-    add-library-note: string,
     library-error: string,
 }
 
@@ -325,7 +324,7 @@ export struct AccountLibraryRow {
 
 // Add Library, for the account shown.
 export struct AddLibraryData {
-    // The consent to reach files shared with the person is not given yet: it is asked first.
+    // The consent to find the organization's libraries is not given yet: it is asked first.
     consent-needed: bool,
     allow-enabled: bool,
     // The sites are asked for; the text of the last search; why they could not be read; more
@@ -637,6 +636,8 @@ export global Store {
     callback refresh-account-info();
     callback set-two-way(bool);
     callback allow-all-files();
+    // The consent to find the organization's libraries, asked by Add Library.
+    callback allow-libraries();
     callback switch-to-read-only-now();
     callback keep-two-way();
     callback set-thumbnails(bool);

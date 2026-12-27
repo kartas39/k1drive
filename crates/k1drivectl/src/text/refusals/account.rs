@@ -99,13 +99,15 @@ pub enum AccountAction<'a> {
     /// `Account.BeginAllFilesConsent`: the account's label, and how a command suggested about the
     /// account starts.
     AllFilesConsent(&'a str, &'a str),
+    /// `Account.BeginLibrariesConsent`, with the same two.
+    LibrariesConsent(&'a str, &'a str),
     /// `Accounts.SetPauseOnMetered` or `SetOnBattery`: a setting every account shares.
     Settings,
 }
 
 /// What to tell a person when a call on the accounts failed: `Accounts.SignIn`,
-/// `Account.SetLabel`, `BeginSignIn`, `SignOut`, `SetMode`, `SetAppRegistration` or
-/// `BeginAllFilesConsent`.
+/// `Account.SetLabel`, `BeginSignIn`, `SignOut`, `SetMode`, `SetAppRegistration`,
+/// `BeginAllFilesConsent` or `BeginLibrariesConsent`.
 /// These refuse under the bus's own names — `InvalidArgs` for a label, a client ID or a
 /// tenant the rules refuse, `Failed` for the rest — so the name decides, and the daemon's
 /// message is kept as the reason.
@@ -137,6 +139,10 @@ fn account_text(action: AccountAction<'_>, refusal: Option<&Refusal>, detail: &s
             format!("cannot allow access to all files for {label}: it is not signed in. Sign in first: `{prefix} login`")
         }
         AllFilesConsent(label, _) => format!("cannot allow access to all files for {label}: {detail}"),
+        LibrariesConsent(label, prefix) if refusal == Some(&Refusal::NotSignedIn) => {
+            format!("cannot allow access to the SharePoint libraries for {label}: it is not signed in. Sign in first: `{prefix} login`")
+        }
+        LibrariesConsent(label, _) => format!("cannot allow access to the SharePoint libraries for {label}: {detail}"),
         Settings => format!("the setting was not changed: {detail}"),
     }
 }

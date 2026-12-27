@@ -186,16 +186,6 @@ impl AccountList {
         self.records.iter().find(|record| record.path.as_str() == account)
     }
 
-    /// The account shown, or the account of the library shown.
-    pub fn current_account(&self) -> Option<&AccountRecord> {
-        let current = self.current()?;
-        if current.is_library() {
-            self.parent_of(current.path.as_str())
-        } else {
-            Some(current)
-        }
-    }
-
     /// The account or the library shown.
     pub fn current(&self) -> Option<&AccountRecord> {
         self.current.as_ref().and_then(|path| self.record(path.as_str()))

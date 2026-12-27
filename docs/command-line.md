@@ -28,6 +28,7 @@ k1drivectl logout                             # sign out and delete the stored t
 k1drivectl login                              # sign in again
 k1drivectl login --device-code                # sign in with a code, on any device
 k1drivectl account consent                    # a work or school account: reach files shared with it
+k1drivectl account consent --libraries        # and find its organization's SharePoint libraries
 ```
 
 - `account add` needs `--mode`: `read-only`, or `read-write` for two-way sync. The sign-in asks
@@ -36,9 +37,9 @@ k1drivectl account consent                    # a work or school account: reach 
   Drive's client secret, and its data on this computer. The folder keeps the downloaded files and your own. It asks first,
   and says how many items are waiting to be sent to the cloud, if any. `--yes` skips the question.
 - `account consent` opens the browser for Microsoft's permission to reach every file a work or
-  school account can open, and the SharePoint sites it can read: folders shared with it and its
-  organization's libraries. Once it is
-  allowed, the folders shared with the account and added to its files sync. It waits, and
+  school account can open. Once it is allowed, the folders shared with the account and added to its
+  files sync. With `--libraries` it asks, on the same page, for the SharePoint sites the account can
+  read too, which adding a library needs. It waits, and
   nothing changes until you allow it. If Microsoft says "Need admin approval", your organization's
   administrator must approve K1Drive first; the account then syncs as before. A personal account
   and a Google Drive need none of it, and the command says so.
@@ -62,14 +63,14 @@ k1drivectl library remove <library>           # stop syncing one; the files down
 - SharePoint changes Word and Excel files as they are uploaded, and the folder takes SharePoint's
   version: it is downloaded at once, unless the disk is short of space. It is then online-only until
   it is opened.
-- `find` and `add` need the account's `account consent` first. Until it is given, they say so and
-  the account goes on as before.
+- `find` and `add` need `account consent --libraries` first. Until it is given, they say so and the
+  account goes on as before.
 - The address is the one the browser shows for the library, or for a folder or a file in it. Put it
   in quotes.
 - `library remove` takes the id, the name, the folder or the address that `library list` shows. It
   asks first, and says how many changes were not uploaded; `--yes` skips the question.
-- After `logout`, or a switch of mode that needs the consent again, the libraries wait until
-  `account consent` has allowed it again.
+- After `logout`, or a switch of mode that needs the permission again, the libraries wait until
+  `account consent` has allowed it. `--libraries` is needed only to find or add one.
 - The commands of [Files](#files) work in a library's folder. Those of `sync` without a path act on
   the account's own folder.
 

@@ -1,4 +1,4 @@
-//! The consent to reach all files, against a fake Microsoft (wiremock) and over a private bus: an
+//! The consent to reach all files, and the one to find an organization's libraries, against a fake Microsoft (wiremock) and over a private bus: an
 //! organization's account asks it with a sign-in of its own, pinned to it, and only a grant of it
 //! for the account's own drive is taken; a refused, narrower, foreign or cancelled sign-in changes
 //! nothing; nothing of it is written to `config.toml`; every refresh asks it once the grant has it.
@@ -17,22 +17,24 @@ use k1drive_dbus::error_name;
 use k1drive_dbus::testing::TestBus;
 use k1drive_oauth::secret::RefreshTokenMemoryStore;
 use k1drived::account::all_files_consent::AllFilesConsent;
+use k1drived::account::libraries_consent::LibrariesConsent;
 use k1drived::account::cache::AccountInfo;
 use k1drived::account::secret::SecretId;
 use k1drived::account::testing::{single_account, SecretMemoryStore};
 use k1drived::account::AccountService;
-use k1drived::config::{AccountId, ConfigStore, DriveId, Paths};
+use k1drived::config::{AccountId, ConfigError, ConfigStore, DriveId, Mode, Paths};
 use serde_json::json;
 use wiremock::matchers::{body_string_contains, header, method, path, query_param};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
-const ALL_FILES: &str = "Files.Read.All Sites.Read.All User.Read offline_access";
+const ALL_FILES: &str = "Files.Read.All User.Read offline_access";
+const LIBRARIES: &str = "Files.Read.All Sites.Read.All User.Read offline_access";
 const READ_ONLY: &str = "Files.Read User.Read offline_access";
 
 /// Graph says every drive is of `drive_type` (nothing, empty); the token endpoint's answers beyond
 /// `mock_microsoft`'s: the code `all-code` grants the consent (AT6/RT6, drive D1), `narrow-code`
 /// grants only `Files.Read` (AT3, D1), `other-code` is another Microsoft account that grants it
-/// (AT4, D9). A refresh answers what it was asked for: `AT-ALL` for the consent, `AT-RO` for
+/// (AT4, D9), `lib-code` grants the consent to find libraries (AT7/RT7, D1). A refresh answers what it was asked for: `AT-ALL` for the consent, `AT-RO` for
 /// `Files.Read`.
 async fn mock_consent(server: &MockServer, drive_type: &str) {
     if !drive_type.is_empty() {
@@ -55,7 +57,8 @@ async fn mock_consent(server: &MockServer, drive_type: &str) {
     code("all-code", json!({"access_token": "AT6", "expires_in": 3600, "refresh_token": "RT6", "scope": ALL_FILES})).mount(server).await;
     code("narrow-code", json!({"access_token": "AT3", "expires_in": 3600, "refresh_token": "RT3", "scope": READ_ONLY})).mount(server).await;
     code("other-code", json!({"access_token": "AT4", "expires_in": 3600, "refresh_token": "RT4", "scope": ALL_FILES})).mount(server).await;
-    for (token, drive) in [("AT6", "D1"), ("AT3", "D1"), ("AT4", "D9"), ("AT-ALL", "D1"), ("AT-RO", "D1")] {
+    code("lib-code", json!({"access_token": "AT7", "expires_in": 3600, "refresh_token": "RT7", "scope": LIBRARIES})).mount(server).await;
+    for (token, drive) in [("AT7", "D1"), ("AT-LIB", "D1"), ("AT6", "D1"), ("AT3", "D1"), ("AT4", "D9"), ("AT-ALL", "D1"), ("AT-RO", "D1")] {
         Mock::given(method("GET"))
             .and(path("/me/drive"))
             .and(header("authorization", format!("Bearer {token}")))
@@ -78,6 +81,7 @@ async fn mock_consent(server: &MockServer, drive_type: &str) {
             .with_priority(1)
     };
     refresh(ALL_FILES, json!({"access_token": "AT-ALL", "expires_in": 3600, "scope": ALL_FILES})).mount(server).await;
+    refresh(LIBRARIES, json!({"access_token": "AT-LIB", "expires_in": 3600, "scope": LIBRARIES})).mount(server).await;
     refresh(READ_ONLY, json!({"access_token": "AT-RO", "expires_in": 3600, "scope": READ_ONLY})).mount(server).await;
 }
 
@@ -313,7 +317,7 @@ async fn the_kind_and_the_grant_kept_decide_the_consent_at_a_start() {
 /// again.
 #[tokio::test]
 async fn a_consent_held_beside_writes_is_given_to_a_read_only_account() {
-    const HELD: &str = "Files.ReadWrite Files.Read.All Sites.Read.All User.Read offline_access";
+    const HELD: &str = "Files.ReadWrite Files.Read.All User.Read offline_access";
     let server = MockServer::start().await;
     mock_microsoft(&server).await;
     // Mounted before `mock_consent`'s: the first of a priority answers.
@@ -349,4 +353,159 @@ async fn a_consent_held_beside_writes_is_given_to_a_read_only_account() {
     svc.tokens().access_token().await.unwrap();
     let asked = refreshes(&server).await;
     assert_eq!((asked.first().map(String::as_str), asked.last().map(String::as_str)), (Some(READ_ONLY), Some(ALL_FILES)), "the next refresh asks for it");
+}
+
+/// Both consents of the account now.
+fn consents(service: &AccountService) -> (AllFilesConsent, LibrariesConsent) {
+    let state = service.state().get();
+    (state.all_files_consent, state.libraries_consent)
+}
+
+/// An account that allowed all files, as one did before libraries, is asked for the sites only by
+/// the consent to find libraries, which asks for both on one page. That one cancelled, refused, or
+/// granted without the sites takes nothing away: the account keeps its token and its consent, and
+/// refreshes as before. Granted, every refresh asks for both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_consent_to_find_libraries_is_asked_apart_and_takes_nothing_away() {
+    let s = signed_in("business").await;
+    s.wait_for_consent("not-given").await;
+    let url = s.account.begin_all_files_consent().await.unwrap();
+    simulate_browser(&url, "code=all-code").await;
+    s.wait_for_consent("given").await;
+    assert_eq!(s.account.libraries_consent().await.unwrap(), "not-given", "all files, and no sites");
+    let config_before = s.config_text();
+    let unchanged = async || {
+        assert_eq!(s.refresh_token().as_deref(), Some("RT6"));
+        assert_eq!(consents(&s.service), (AllFilesConsent::Given, LibrariesConsent::NotGiven));
+        assert_eq!(s.account.state().await.unwrap(), "signed-in");
+        s.service.tokens().invalidate().await;
+        assert_eq!(s.service.tokens().access_token().await.unwrap(), "AT-ALL");
+        assert_eq!(refreshes(&s.server).await.last().unwrap(), ALL_FILES, "the sites are not asked for");
+    };
+    unchanged().await;
+
+    let url = s.account.begin_libraries_consent().await.unwrap();
+    let query: HashMap<String, String> = url::Url::parse(&url).unwrap().query_pairs().into_owned().collect();
+    assert_eq!(query["scope"], LIBRARIES, "both on one page");
+    assert_eq!((query["prompt"].as_str(), query["login_hint"].as_str()), ("login", "test@outlook.com"));
+    s.account.cancel_sign_in().await.unwrap();
+    unchanged().await;
+    assert_eq!(s.account.last_error().await.unwrap(), "", "a cancel says nothing");
+
+    for answer in ["error=access_denied&error_description=AADSTS90094", "code=all-code"] {
+        let url = s.account.begin_libraries_consent().await.unwrap();
+        simulate_browser(&url, answer).await;
+        let said = s.wait_for_error("Need admin approval").await;
+        assert!(said.starts_with("Microsoft did not give K1Drive access to your organization's SharePoint sites.") && said.ends_with("the account syncs as before."), "{said}");
+        unchanged().await;
+    }
+
+    let url = s.account.begin_libraries_consent().await.unwrap();
+    let page = simulate_browser(&url, "code=lib-code").await.text().await.unwrap();
+    assert!(page.contains("K1Drive can find the SharePoint libraries of test@outlook.com"), "{page}");
+    eventually("the consent", || async { s.account.libraries_consent().await.unwrap() == "given" }).await;
+    assert_eq!((consents(&s.service).0, s.refresh_token().as_deref()), (AllFilesConsent::Given, Some("RT7")));
+    assert_eq!((s.config_text(), s.kept().granted_scopes.as_str()), (config_before, LIBRARIES));
+    s.service.tokens().invalidate().await;
+    assert_eq!(s.service.tokens().access_token().await.unwrap(), "AT-LIB");
+    assert_eq!(refreshes(&s.server).await.last().unwrap(), LIBRARIES);
+    assert_eq!(s.account.begin_libraries_consent().await.unwrap(), "", "given already: no sign-in");
+}
+
+/// With nothing allowed yet the consent to find libraries gives both at once, with a device code
+/// too. An account that has no libraries, one signed out and one whose kind is not known are
+/// refused it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_consent_to_find_libraries_gives_both_and_only_to_an_organizations_account() {
+    let s = signed_in("business").await;
+    s.wait_for_consent("not-given").await;
+    mock_device_code(&s.server, 900).await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .and(body_string_contains("device_code=DC"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"access_token": "AT7", "expires_in": 3600, "refresh_token": "RT7", "scope": LIBRARIES})))
+        .with_priority(1)
+        .mount(&s.server)
+        .await;
+    let (code, _, expires_in) = s.account.begin_libraries_consent_with_device_code().await.unwrap();
+    assert_eq!((code.as_str(), expires_in), (USER_CODE, 900));
+    s.wait_for_consent("given").await;
+    assert_eq!(consents(&s.service), (AllFilesConsent::Given, LibrariesConsent::Given));
+    s.account.sign_out().await.unwrap();
+    let refused = s.account.begin_libraries_consent().await.unwrap_err();
+    assert_eq!(error_name(&refused).as_deref(), Some("io.github.kartas39.K1Drive.Error.NotSignedIn"), "{refused:?}");
+
+    for (drive_type, standing, said) in [("personal", "unavailable", "Only a OneDrive work or school account"), ("", "", "work or school account")] {
+        let other = signed_in(drive_type).await;
+        let account = &other.account;
+        eventually("the kind", || async move { account.libraries_consent().await.unwrap() == standing }).await;
+        let refused = account.begin_libraries_consent().await.unwrap_err();
+        assert!(refused.to_string().contains(said), "{refused:?}");
+        assert_eq!(other.refresh_token().as_deref(), Some("RT1"));
+    }
+}
+
+/// At a start each grant kept is asked for as it is, in either mode, and no permission it has not:
+/// one of before libraries has no sites, and one with the sites and all files of the other mode
+/// alone, as after a switch, has neither consent. The account stays signed in.
+#[tokio::test]
+async fn a_refresh_asks_for_what_the_grant_kept_has_and_no_more() {
+    const READ_WRITE: &str = "Files.ReadWrite User.Read offline_access";
+    const ALL_FILES_READ_WRITE: &str = "Files.ReadWrite.All User.Read offline_access";
+    const LIBRARIES_READ_WRITE: &str = "Files.ReadWrite.All Sites.Read.All User.Read offline_access";
+    let (none, all, both) = (
+        (AllFilesConsent::NotGiven, LibrariesConsent::NotGiven),
+        (AllFilesConsent::Given, LibrariesConsent::NotGiven),
+        (AllFilesConsent::Given, LibrariesConsent::Given),
+    );
+    for (mode, kept, asked, standing) in [
+        (Mode::ReadOnly, READ_ONLY, READ_ONLY, none),
+        (Mode::ReadOnly, ALL_FILES, ALL_FILES, all),
+        (Mode::ReadOnly, LIBRARIES, LIBRARIES, both),
+        (Mode::ReadWrite, READ_WRITE, READ_WRITE, none),
+        (Mode::ReadWrite, ALL_FILES_READ_WRITE, ALL_FILES_READ_WRITE, all),
+        (Mode::ReadWrite, LIBRARIES_READ_WRITE, LIBRARIES_READ_WRITE, both),
+        (Mode::ReadWrite, "Files.ReadWrite Files.Read.All Sites.Read.All User.Read", READ_WRITE, none),
+    ] {
+        let server = MockServer::start().await;
+        // A refresh is granted what it asked for.
+        Mock::given(method("POST"))
+            .and(path(TOKEN_PATH))
+            .and(body_string_contains("grant_type=refresh_token"))
+            .respond_with(|request: &Request| {
+                let scope = url::form_urlencoded::parse(&request.body).find(|(name, _)| name == "scope").unwrap().1.into_owned();
+                ResponseTemplate::new(200).set_body_json(json!({"access_token": "AT-RO", "expires_in": 3600, "scope": scope}))
+            })
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        mock_consent(&server, "business").await;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::in_dir(dir.path());
+        let config = ConfigStore::open(&paths);
+        let id = config.add_account("Work").unwrap().id;
+        config.record_drive(&id, &DriveId::new("D1").unwrap()).unwrap();
+        let set_mode = |account: &mut k1drived::config::AccountConfig| {
+            account.mode = mode;
+            Ok::<_, ConfigError>(())
+        };
+        config.update_account(&id, set_mode).unwrap();
+        let info = AccountInfo {
+            email: "test@outlook.com".into(),
+            granted_scopes: kept.into(),
+            drive_id: "D1".into(),
+            account_kind: "organization".into(),
+            ..AccountInfo::default()
+        };
+        k1drived::account::cache::save(&paths.account(&id).unwrap().account_cache, &info).unwrap();
+        let svc = single_account(dir.path(), endpoints(&server), Arc::new(RefreshTokenMemoryStore::with_token("RT0")), Duration::from_secs(5)).await.unwrap();
+        svc.startup().await;
+        wait_for(svc.state(), |s| s.display_name == "Test User").await;
+        svc.tokens().invalidate().await;
+        svc.tokens().access_token().await.unwrap();
+        let state = svc.state().get();
+        assert_eq!((state.mode, state.state.as_str(), consents(&svc)), (mode, "signed-in", standing), "{kept}");
+        let refreshes = refreshes(&server).await;
+        assert!(refreshes.len() > 1 && refreshes.iter().all(|scope| scope == asked), "{kept}: {refreshes:?}");
+    }
 }

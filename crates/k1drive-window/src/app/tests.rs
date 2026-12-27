@@ -326,8 +326,8 @@ fn the_window_waits_for_a_sign_in_in_the_browser() {
 
     // The consent to reach all files.
     let commands = app.action(Action::AllowAllFiles, now);
-    let [AccountCall::BeginAllFilesConsent { call }] = &calls(&commands)[..] else { panic!("{commands:?}") };
-    told(&mut app, AccountEvent::AllFilesConsentBegun { call: *call, answer: Ok(url.into()) });
+    let [AccountCall::BeginConsent { consent: Consent::AllFiles, call }] = &calls(&commands)[..] else { panic!("{commands:?}") };
+    told(&mut app, AccountEvent::ConsentBegun { call: *call, answer: Ok(url.into()) });
     assert_eq!(kind(&app), Some(BrowserSignIn::AllFiles));
     blocked(&mut app);
     assert_eq!(calls(&app.action(Action::CancelSignIn, now)), vec![AccountCall::CancelSignIn]);
@@ -452,6 +452,7 @@ fn the_window_waits_for_the_open_folder_dialog() {
         Action::RefreshAccountInfo,
         Action::SetTwoWay(false),
         Action::AllowAllFiles,
+        Action::AllowLibraries,
         Action::SwitchToReadOnlyNow,
         Action::KeepTwoWay,
         Action::SetThumbnails(false),
@@ -1137,10 +1138,12 @@ fn add_library_finds_the_sites_once_the_consent_is_given_and_shows_the_library_i
     let library = format!("{FIRST}/Libraries/cccccccccccc");
     let now = Instant::now();
     let mut app = app(&[FIRST]);
-    app.message(account_said(FIRST, [("State", Variant::from("signed-in")), ("AllFilesConsent", Variant::from("not-given"))]), now);
+    app.message(account_said(FIRST, [("State", Variant::from("signed-in")), ("AllFilesConsent", Variant::from("given")), ("LibrariesConsent", Variant::from("not-given"))]), now);
     let commands = app.action(Action::OpenDialog(ADD_LIBRARY.to_owned()), now);
-    assert!(calls(&commands).is_empty(), "nothing is found before the consent");
-    let commands = app.message(account_said(FIRST, [("AllFilesConsent", Variant::from("given"))]), now);
+    assert!(calls(&commands).is_empty(), "nothing is found before the consent, all files allowed or not");
+    let commands = app.action(Action::AllowLibraries, now);
+    assert!(matches!(calls(&commands).as_slice(), [AccountCall::BeginConsent { consent: Consent::Libraries, .. }]), "{commands:?}");
+    let commands = app.message(account_said(FIRST, [("LibrariesConsent", Variant::from("given"))]), now);
     assert!(matches!(calls(&commands).as_slice(), [AccountCall::FindSites { text: None, .. }]), "{commands:?}");
     app.action(Action::LibraryChoose("https://contoso.sharepoint.com/sites/a/Documents".to_owned()), now);
     app.action(Action::LibraryFolderTyped("~/Documents".to_owned()), now);
@@ -1166,7 +1169,7 @@ fn add_library_finds_the_sites_once_the_consent_is_given_and_shows_the_library_i
 fn a_folder_picked_for_add_library_goes_in_its_field() {
     let now = Instant::now();
     let mut app = app(&[FIRST]);
-    app.message(account_said(FIRST, [("State", Variant::from("signed-in")), ("AllFilesConsent", Variant::from("given"))]), now);
+    app.message(account_said(FIRST, [("State", Variant::from("signed-in")), ("LibrariesConsent", Variant::from("given"))]), now);
     app.action(Action::OpenDialog(ADD_LIBRARY.to_owned()), now);
     let commands = app.action(Action::LibraryChooseFolder, now);
     assert!(commands.contains(&Command::ChooseFolder));

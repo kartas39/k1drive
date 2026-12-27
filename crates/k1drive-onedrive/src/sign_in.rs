@@ -7,10 +7,10 @@
 // test: each_tenant_has_its_own_authority
 // test: each_mode_asks_for_its_own_scope
 // test: granted_scopes_are_read_by_permission
-// test: the_consent_to_reach_all_files_is_read_from_every_wider_permission_of_the_mode
+// test: each_consent_is_read_from_the_wider_permissions_of_the_mode
 // test: token_requests_go_to_the_tenants_endpoint
 
-use k1drive_oauth::access_scopes::{AccessScopes, AllFilesScopes};
+use k1drive_oauth::access_scopes::{AccessScopes, ConsentScopes};
 use k1drive_oauth::oauth_client::{AuthorizationParameters, OAuthEndpoints};
 use url::Url;
 
@@ -32,7 +32,8 @@ pub static ACCESS_SCOPES: AccessScopes = AccessScopes {
     read_write: READ_WRITE_SCOPES,
     grants_writes,
     is_read_only,
-    all_files: Some(AllFilesScopes { read_only: ALL_FILES_SCOPES, read_write: ALL_FILES_READ_WRITE_SCOPES, is_granted: is_all_files_granted }),
+    all_files: Some(ConsentScopes { read_only: ALL_FILES_SCOPES, read_write: ALL_FILES_READ_WRITE_SCOPES, is_granted: is_all_files_granted }),
+    libraries: Some(ConsentScopes { read_only: LIBRARIES_SCOPES, read_write: LIBRARIES_READ_WRITE_SCOPES, is_granted: is_libraries_granted }),
 };
 
 /// Microsoft's own parameters of its authorization address: the code comes back in the query
@@ -48,19 +49,6 @@ pub const SCOPES: &str = "Files.Read User.Read offline_access";
 /// What a read-write account asks for: changing its files too.
 pub const READ_WRITE_SCOPES: &str = "Files.ReadWrite User.Read offline_access";
 
-/// A scope of the consent to reach all files: `$files`, the mode's `Files` permission with `.All`,
-/// beside the wider permissions every mode asks with it, then what every scope asks. Both modes
-/// ask for `Sites.Read.All` too, to find the SharePoint sites the person follows or searches for,
-/// and the document libraries in them (#70): with `Files.Read.All` alone, a work account's
-/// `me/followedSites` and `sites?search=` answer `403 accessDenied`, and a site's `drives` an
-/// empty list, as if it had none (measured on a test tenant, 2026-12-18). A grant of before
-/// lacks it, and so reads as without the consent.
-macro_rules! all_files_scope {
-    ($files:literal) => {
-        concat!($files, " Sites.Read.All User.Read offline_access")
-    };
-}
-
 /// What a read-only account with the consent to reach all files asks for: every file the
 /// person can open, folders shared with them and their organization's libraries.
 ///
@@ -73,22 +61,43 @@ macro_rules! all_files_scope {
 /// `Files.ReadWrite.All`, `Sites.Read.All` and `Sites.ReadWrite.All`. An ordinary employee asked
 /// for them gets no consent page, only a request for an administrator's approval where the tenant
 /// has one, and so could not sign in at all.
-pub const ALL_FILES_SCOPES: &str = all_files_scope!("Files.Read.All");
+pub const ALL_FILES_SCOPES: &str = "Files.Read.All User.Read offline_access";
 
 /// What a read-write account with the consent to reach all files asks for.
-pub const ALL_FILES_READ_WRITE_SCOPES: &str = all_files_scope!("Files.ReadWrite.All");
+pub const ALL_FILES_READ_WRITE_SCOPES: &str = "Files.ReadWrite.All User.Read offline_access";
+
+/// What a read-only account with the consent to find its organization's libraries asks for:
+/// `Sites.Read.All`, beside what reaches every file. It finds the SharePoint sites the person
+/// follows or searches for, and the document libraries in them (#70): with `Files.Read.All` alone,
+/// a work account's `me/followedSites` and `sites?search=` answer `403 accessDenied`, and a site's
+/// `drives` an empty list, as if it had none (measured on a test tenant, 2026-12-18). A consent of
+/// its own, asked when a library is added: a library that was added is a drive, reached with
+/// [`ALL_FILES_SCOPES`] alone, as shared folders are, and an account that gave that one is not
+/// asked again.
+pub const LIBRARIES_SCOPES: &str = "Files.Read.All Sites.Read.All User.Read offline_access";
+
+/// What a read-write account with the consent to find its organization's libraries asks for.
+pub const LIBRARIES_READ_WRITE_SCOPES: &str = "Files.ReadWrite.All Sites.Read.All User.Read offline_access";
 
 /// Whether a token valid for `scope` has the consent to reach all files for the mode
-/// `read_write` says: it names every permission ending in `.All` of that mode's scope, each
-/// itself, in any case, with or without the resource. Itself, not a wider one: every refresh asks
-/// for it once given, and a permission never consented, `Files.Read.All` where only
-/// `Files.ReadWrite.All` was, may be refused, which signs the account out. So a read-only account
-/// granted `Files.ReadWrite.All` alone has not given it, nor a read-write one granted
-/// `Files.Read.All` alone.
+/// `read_write` says: it names the mode's own `Files` permission with `.All`, in any case, with or
+/// without the resource. That one, not a wider one: every refresh asks for it once given, and a
+/// permission never consented, `Files.Read.All` where only `Files.ReadWrite.All` was, may be
+/// refused, which signs the account out. So a read-only account granted `Files.ReadWrite.All`
+/// alone has not given it, nor a read-write one granted `Files.Read.All` alone.
 pub fn is_all_files_granted(scope: &str, read_write: bool) -> bool {
-    let asked = if read_write { ALL_FILES_READ_WRITE_SCOPES } else { ALL_FILES_SCOPES };
-    let mut wider = asked.split_whitespace().filter(|permission| permission.ends_with(".All"));
-    wider.all(|wanted| permissions(scope).any(|p| p.eq_ignore_ascii_case(wanted)))
+    has_permission(scope, if read_write { "Files.ReadWrite.All" } else { "Files.Read.All" })
+}
+
+/// Whether a token valid for `scope` has the consent to find libraries for the mode `read_write`
+/// says: the consent to reach all files, and `Sites.Read.All`. Without the first the second is of
+/// no use: a library found could not be synced.
+pub fn is_libraries_granted(scope: &str, read_write: bool) -> bool {
+    is_all_files_granted(scope, read_write) && has_permission(scope, "Sites.Read.All")
+}
+
+fn has_permission(scope: &str, wanted: &str) -> bool {
+    permissions(scope).any(|p| p.eq_ignore_ascii_case(wanted))
 }
 
 /// The permissions a token response's `scope` names, without the resource: Microsoft may

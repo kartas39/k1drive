@@ -41,7 +41,7 @@ fn add_library_asks_for_the_consent_until_it_is_given() {
     assert!(add_library(list.record(ACCOUNT)).consent_needed);
     list.apply_account(
         &path(ACCOUNT),
-        AccountEvent::AccountFetched { then_mode_call: None, properties: Ok(of([("AllFilesConsent", Variant::from(ALL_FILES_GIVEN))])) },
+        AccountEvent::AccountFetched { then_mode_call: None, properties: Ok(of([("LibrariesConsent", Variant::from(LIBRARIES_GIVEN))])) },
     );
     assert!(!add_library(list.record(ACCOUNT)).consent_needed);
 }

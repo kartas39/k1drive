@@ -147,6 +147,25 @@
       <arg name="verification_uri" type="s" direction="out"/>
       <arg name="expires_in" type="u" direction="out"/>
     </method>
+    <!-- Begins the sign-in that asks Microsoft for the consent to find the
+         SharePoint libraries of the person's organization, which
+         Libraries.Add needs, and with it, on the same page, for the consent
+         to reach all files, given already or not. Answers its URL as
+         BeginAllFilesConsent; empty where LibrariesConsent is "given".
+         Refused as that one, and Failed where LibrariesConsent is
+         "unavailable". It ends as that one does, both consents given; not
+         granted, only LastError changes, and AllFilesConsent stands as it
+         did. A library already added needs AllFilesConsent alone. -->
+    <method name="BeginLibrariesConsent">
+      <arg name="sign_in_url" type="s" direction="out"/>
+    </method>
+    <!-- BeginLibrariesConsent, whose sign-in is with a device code, as
+         BeginAllFilesConsentWithDeviceCode. -->
+    <method name="BeginLibrariesConsentWithDeviceCode">
+      <arg name="user_code" type="s" direction="out"/>
+      <arg name="verification_uri" type="s" direction="out"/>
+      <arg name="expires_in" type="u" direction="out"/>
+    </method>
     <!-- SetAppRegistration for a Google Drive account, whose app
          registration is the client ID and the client secret of an OAuth
          client of type Desktop app in Google Cloud, as
@@ -200,8 +219,8 @@
     <!-- signed-out | signing-in | signed-in | waiting-for-secret-service:
          the Secret Service config.toml names was not on the session bus at
          the start, and the account waits for it. Meanwhile BeginSignIn,
-         SignOut, SetMode, SetAppRegistration, BeginAllFilesConsent and the
-         token export are refused, saying why. -->
+         SignOut, SetMode, SetAppRegistration, BeginAllFilesConsent,
+         BeginLibrariesConsent and the token export are refused, saying why. -->
     <property name="State" type="s" access="read"/>
     <property name="LastError" type="s" access="read"/>
     <!-- A switch to read-only that waits: the user asked for read-only
@@ -224,6 +243,13 @@
          granted for the mode it runs in; empty while the kind of a Microsoft
          account was not read yet. -->
     <property name="AllFilesConsent" type="s" access="read"/>
+    <!-- Where the consent to find the organization's SharePoint libraries
+         stands (BeginLibrariesConsent): "unavailable" for an account that has
+         none (a Google Drive account, a personal Microsoft account),
+         "not-given" or "given" for an organization's account, "given" only
+         with the consent to reach all files for the mode it runs in; empty
+         while the kind of a Microsoft account was not read yet. -->
+    <property name="LibrariesConsent" type="s" access="read"/>
     <property name="DisplayName" type="s" access="read"/>
     <property name="Email" type="s" access="read"/>
     <!-- The account's one quota, whoever reads it: the account's info (a

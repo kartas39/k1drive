@@ -72,7 +72,7 @@ fn adding_and_removing_say_what_became_of_the_folder() {
 fn the_consent_is_asked_for_first_by_its_own_command() {
     assert_eq!(
         consent_first_text("Work", "k1drivectl --account Work"),
-        "K1Drive may not reach the SharePoint libraries of Work yet: allow it with `k1drivectl --account Work account consent` first"
+        "K1Drive may not look for the SharePoint libraries of Work yet: allow it with `k1drivectl --account Work account consent --libraries` first"
     );
 }
 

@@ -1,7 +1,7 @@
 //! The SharePoint sites and the document libraries an account reaches (#70): those its person
 //! follows, those a search finds, a site's libraries, and the library an address from the browser
-//! is in. They need the consent to reach all files (`all_files_consent`), which asks for
-//! `Sites.Read.All` too: before it is given, every one is refused, and says why, rather than
+//! is in. They need the consent to find libraries (`libraries_consent`): before it is given,
+//! every one is refused, and says why, rather than
 //! letting Graph answer with an empty list as if there were none.
 //!
 //! **State owned:** none.
@@ -12,26 +12,19 @@
 use k1drive_onedrive::drive::sharepoint::{Found, Library, Site};
 use k1drive_onedrive::drive::{DriveClient, DriveError};
 
-use super::all_files_consent::AllFilesConsent;
+use super::libraries_consent::LibrariesConsent;
 use super::*;
 
 /// What an account of a service with no libraries answers.
-const NO_LIBRARIES_HERE: &str = "Only a OneDrive work or school account has SharePoint libraries";
+pub(super) const NO_LIBRARIES_HERE: &str = "Only a OneDrive work or school account has SharePoint libraries";
 
 /// What finding sites is refused with before the consent is given.
-const NOT_ALLOWED: &str = "K1Drive may not reach this account's SharePoint libraries yet: allow access to all files first";
+const NOT_ALLOWED: &str = "K1Drive may not look for this account's SharePoint libraries yet: allow access to them first";
 
 /// What it is refused with while the consent is not known: signed out, or the account's kind not read.
-const NOT_KNOWN: &str = "it is not known yet whether K1Drive may reach this account's SharePoint libraries: sign in, or try again once the account's info is read";
+const NOT_KNOWN: &str = "it is not known yet whether K1Drive may look for this account's SharePoint libraries: sign in, or try again once the account's info is read";
 
 impl AccountService {
-    /// Whether the account reaches SharePoint libraries now: a OneDrive account with the consent
-    /// to reach all files for the mode it runs in.
-    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub fn reaches_libraries(&self) -> bool {
-        self.connection().sharepoint().is_some() && self.state.get().all_files_consent == AllFilesConsent::Given
-    }
-
     /// The SharePoint sites the account's person follows.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn followed_sites(&self) -> Result<Found<Site>, AccountError> {
@@ -60,7 +53,7 @@ impl AccountService {
     /// What finds sites and libraries, once the account may.
     fn sharepoint(&self) -> Result<DriveClient, AccountError> {
         let client = self.connection().sharepoint();
-        if let Some(refusal) = find_sites_refusal(client.is_some(), self.state.get().all_files_consent) {
+        if let Some(refusal) = find_sites_refusal(client.is_some(), self.state.get().libraries_consent) {
             return Err(AccountError::Failed(refusal.into()));
         }
         client.ok_or_else(|| AccountError::Failed(NO_LIBRARIES_HERE.into()))
@@ -68,13 +61,13 @@ impl AccountService {
 }
 
 /// Why sites cannot be looked for, if they cannot, in an account whose service has libraries
-/// (`has_sites`) and whose consent to reach all files stands as `consent`. Pure.
-fn find_sites_refusal(has_sites: bool, consent: AllFilesConsent) -> Option<&'static str> {
+/// (`has_sites`) and whose consent to find them stands as `consent`. Pure.
+fn find_sites_refusal(has_sites: bool, consent: LibrariesConsent) -> Option<&'static str> {
     match (has_sites, consent) {
-        (false, _) | (true, AllFilesConsent::NotNeeded) => Some(NO_LIBRARIES_HERE),
-        (true, AllFilesConsent::NotGiven) => Some(NOT_ALLOWED),
-        (true, AllFilesConsent::NotKnown) => Some(NOT_KNOWN),
-        (true, AllFilesConsent::Given) => None,
+        (false, _) | (true, LibrariesConsent::Unavailable) => Some(NO_LIBRARIES_HERE),
+        (true, LibrariesConsent::NotGiven) => Some(NOT_ALLOWED),
+        (true, LibrariesConsent::NotKnown) => Some(NOT_KNOWN),
+        (true, LibrariesConsent::Given) => None,
     }
 }
 

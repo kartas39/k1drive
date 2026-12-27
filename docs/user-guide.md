@@ -464,14 +464,14 @@ The waiting changes then stay here, and go up when you turn two-way sync on agai
 
 **Files shared with you.** A work or school account reaches only its own OneDrive until Microsoft
 allows K1Drive more. **Files shared with you** on Account Settings says which it is, and **Allow
-Access…** asks, in your browser, for every file you can open and the SharePoint sites you can
-read: folders shared with you and your organization's libraries. Many organizations let only their administrator allow it: Microsoft then
-says "Need admin approval", and nothing changes until the administrator approves K1Drive. Your
+Access…** asks, in your browser, for every file you can open, such as folders shared with you. Many
+organizations let only their administrator allow it: Microsoft then says "Need admin approval", and nothing changes until the administrator approves K1Drive. Your
 account syncs as before meanwhile. Turning two-way sync on or off may ask you to allow it again.
 A personal account and a Google Drive need none of it. From a
 terminal: `k1drivectl account consent`. Once it is allowed, the folders shared with you that you
-added to your files sync ([Folders shared with you](#folders-shared-with-you)), and your
-organization's libraries can be added ([How do I…](#how-do-i), **Open a SharePoint library?**).
+added to your files sync ([Folders shared with you](#folders-shared-with-you)). Adding a SharePoint
+library asks for one permission more, to find your organization's sites, and only then
+([How do I…](#how-do-i), **Open a SharePoint library?**).
 
 ## How do I…
 
@@ -493,8 +493,8 @@ fails. Google keeps a version for 30 days, or fewer where a file has 100.
 downloaded past the free space to keep, set on Account Settings: 10 GiB at first.
 
 **Open a SharePoint library?** With a OneDrive work or school account, open **Account Settings**
-and press **Add Library…** under **SharePoint Libraries**. It asks first to allow access to files
-shared with you, then lists the sites you follow; search for another site, or paste the library's
+and press **Add Library…** under **SharePoint Libraries**. The first time it asks, in your
+browser, for permission to see your organization's sites and the files shared with you; then it lists the sites you follow; search for another site, or paste the library's
 address from your browser, and choose an empty folder. The library shows in the sidebar under its
 account, with its own Status, Issues and **Library Settings**, where **Remove This Library…**
 forgets it and leaves its files as local files. It is read-only, or synced both ways, as the account

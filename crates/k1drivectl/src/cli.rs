@@ -83,16 +83,16 @@ pub(crate) enum LibraryCmd {
     /// List the SharePoint sites this account follows, or those a text finds, with the
     /// libraries of each and their addresses
     ///
-    /// The account needs the consent to reach all files first, which `account consent` asks
-    /// for.
+    /// The account needs permission to find its organization's libraries first, which
+    /// `account consent --libraries` asks for.
     Find {
         /// What to search for, such as a part of the site's name; without it, the sites followed
         text: Option<String>,
     },
     /// Add a library, with a folder of its own on this computer
     ///
-    /// It is read-only or read-write as its account is. The account needs the consent to reach all
-    /// files first, as for `library find`.
+    /// It is read-only or read-write as its account is. The account needs permission
+    /// first, as for `library find`.
     Add {
         /// The library's address, or that of a folder or a file in it, as the browser shows it
         #[arg(value_name = "ADDRESS")]
@@ -211,6 +211,10 @@ pub(crate) enum AccountCmd {
     /// grant it: Microsoft then says "Need admin approval". Personal Microsoft accounts and Google
     /// Drive accounts need none of it.
     Consent {
+        /// Allow finding the organization's SharePoint libraries too, which `library find` and
+        /// `library add` need: both permissions are asked for on one page
+        #[arg(long)]
+        libraries: bool,
         #[arg(long, help = DEVICE_CODE_HELP)]
         device_code: bool,
     },

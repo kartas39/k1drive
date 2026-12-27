@@ -351,7 +351,6 @@ fn a_library_shown_remembers_its_account_and_stays_until_it_goes() {
     let effects = list.select(LIBRARY);
     assert_eq!(effects.remember.as_deref(), Some("aaaaaaaaaaaa"));
     assert_eq!(list.current().unwrap().path.as_str(), LIBRARY);
-    assert_eq!(list.current_account().unwrap().path.as_str(), FIRST);
     list.apply_daemon(listed(&[FIRST, SECOND]));
     assert_eq!(list.current().unwrap().path.as_str(), LIBRARY);
     libraries_listed(&mut list, FIRST, &[]);

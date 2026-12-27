@@ -18,6 +18,7 @@ use crate::item_menu::MenuOffers;
 use crate::ring_chart::{smallest_share, RINGS};
 use crate::transfer_jobs::TransferEnd;
 use crate::properties::Properties;
+use crate::sign_in_wait::Consent;
 
 /// The interfaces of an account's folder whose properties the window reads, in the order
 /// `GetAll` asks them.
@@ -72,8 +73,8 @@ pub enum AccountCall {
     /// `SetAppRegistrationWithSecret` with the client ID and the secret of `registration`, as the
     /// change numbered `call`.
     SetAppRegistrationWithSecret { registration: AppRegistration, call: u64 },
-    /// `BeginAllFilesConsent`, as the consent numbered `call`.
-    BeginAllFilesConsent { call: u64 },
+    /// `BeginAllFilesConsent` or `BeginLibrariesConsent`, as the consent numbered `call`.
+    BeginConsent { consent: Consent, call: u64 },
     Register(String),
     /// `Unregister`; then `Register` of `register`, the folder in its place.
     Unregister { register: String },
@@ -160,8 +161,8 @@ pub enum AccountEvent {
     /// `SetAppRegistration` answered: the page of its sign-in, empty for the registration the
     /// account has already.
     AppRegistrationSet { call: u64, answer: Result<String, String> },
-    /// `BeginAllFilesConsent` answered: the page of its sign-in, empty where none is needed.
-    AllFilesConsentBegun { call: u64, answer: Result<String, String> },
+    /// `BeginConsent` answered: the page of its sign-in, empty where none is needed.
+    ConsentBegun { call: u64, answer: Result<String, String> },
     /// A call of the folder answered whose answer only says whether it failed.
     SyncCallDone(Result<(), String>),
     /// `Unregister` answered; `register` is the folder to register next.
@@ -283,9 +284,18 @@ impl AccountCall {
                     async { account(limited, path).await?.set_app_registration_with_secret(&registration.client_id, &registration.secret).await }.await,
                 ),
             },
-            Self::BeginAllFilesConsent { call } => AccountEvent::AllFilesConsentBegun {
+            Self::BeginConsent { consent, call } => AccountEvent::ConsentBegun {
                 call,
-                answer: text(async { account(limited, path).await?.begin_all_files_consent().await }.await),
+                answer: text(
+                    async {
+                        let account = account(limited, path).await?;
+                        match consent {
+                            Consent::AllFiles => account.begin_all_files_consent().await,
+                            Consent::Libraries => account.begin_libraries_consent().await,
+                        }
+                    }
+                    .await,
+                ),
             },
             Self::Register(folder_path) => {
                 let answer = async { folder(unlimited, path).await?.register(&folder_path).await }.await;
