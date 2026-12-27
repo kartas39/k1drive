@@ -457,6 +457,9 @@ impl AccountFolder for UnsentFolder {
         self.asked_again.fetch_add(1, Ordering::SeqCst);
         self.is_request_in_flight.load(Ordering::SeqCst)
     }
+
+    /// No test of the switch reads the quota.
+    fn quota_read(&self, _quota: &k1drive_cloud::Quota) {}
 }
 
 /// An account that runs read-write with no sign-in made: `config.toml` says read-write and

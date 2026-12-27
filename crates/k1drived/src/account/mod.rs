@@ -171,6 +171,8 @@ pub struct HeldUnsentChanges {
 /// are left to send, and holding what is unsent here when the switch is made; and that a
 /// quota it read is applied. Nothing is ever
 /// dropped. The account's `FolderLifecycle` answers (`crate::account_folder::folder_lifecycle::mode`).
+/// No method has a default: an implementor that forgot one would have the account give its token
+/// up during an upload, say, and nothing would tell.
 #[async_trait::async_trait]
 pub trait AccountFolder: Send + Sync {
     /// How many changes made here are unsent now and will be sent without the user doing
@@ -198,12 +200,10 @@ pub trait AccountFolder: Send + Sync {
     /// again, after [`hold_unsent_changes`](Self::hold_unsent_changes) answered that one
     /// was, until none is. It must hold no door of the folder and wait for nothing: the
     /// folder was switched once, and the account's own wait is the only one.
-    fn has_request_in_flight(&self) -> bool {
-        false
-    }
+    fn has_request_in_flight(&self) -> bool;
     /// The account's quota was just read (`RefreshInfo`): a full cloud, or a file
     /// too big for what was left, is decided again by it.
-    fn quota_read(&self, _quota: &k1drive_cloud::Quota) {}
+    fn quota_read(&self, quota: &k1drive_cloud::Quota);
 }
 
 /// What an account's folder asks of its account (`crate::account_folder`): the one thing the folder
