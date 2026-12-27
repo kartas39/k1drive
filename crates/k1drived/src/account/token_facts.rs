@@ -43,6 +43,7 @@ impl AccountService {
     /// A token asked for with `asked` turned out valid for `granted`. A read-only request answered
     /// with a token that can write — consent Microsoft still holds — is logged, shown in
     /// `LastError`, and used to read only; `TokenExport` hands such a token to nobody.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(super) fn read_grant(&self, asked: &str, granted: &str) -> TokenFacts {
         let is_read_only = self.scopes().is_read_only;
         let is_wider = is_read_only(asked) && !is_read_only(granted);
@@ -61,12 +62,14 @@ impl AccountService {
 
     /// `facts` published with the mode worked out by them, and then kept in `account.json`: the
     /// folder's sending is held before the disk is waited for.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(super) fn take_token_facts(&self, facts: &TokenFacts) {
         self.update_with_mode(|s| facts.apply(s));
         self.save_token_facts(facts);
     }
 
     /// `facts` kept in `account.json`, which is written only when it says otherwise.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(super) fn save_token_facts(&self, facts: &TokenFacts) {
         self.save_cache(|info| {
             if let Some(grant) = &facts.grant {
