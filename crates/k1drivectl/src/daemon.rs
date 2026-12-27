@@ -68,6 +68,15 @@ impl Daemon {
         LibrariesProxy::builder(&self.connection).path(path.clone()).cache_properties(CacheProperties::No).build().await
     }
 
+    /// The objects of the libraries of the account at `path`. None from a daemon of an older build,
+    /// not restarted, which has no libraries.
+    pub(crate) async fn library_paths(&self, path: &OwnedObjectPath) -> zbus::Result<Vec<OwnedObjectPath>> {
+        match self.libraries(path).await?.list().await {
+            Err(e) if Refusal::says_gone(&e) => Ok(Vec::new()),
+            answer => answer,
+        }
+    }
+
     /// [`libraries`](Self::libraries) on the [unlimited connection](Self::unlimited_connection).
     pub(crate) async fn unlimited_libraries(&self, path: &OwnedObjectPath) -> anyhow::Result<LibrariesProxy<'static>> {
         Ok(LibrariesProxy::builder(self.unlimited_connection().await?).path(path.clone()).cache_properties(CacheProperties::No).build().await?)
@@ -150,9 +159,14 @@ impl Daemon {
                 let account = self.account(&path).await?;
                 let (label, service) = (account.label().await?, crate::read::service_of(&account).await?);
                 let mut found = vec![Folder { root, label: label.clone(), service, sync }];
-                for library in self.libraries(&path).await?.list().await? {
+                for library in self.library_paths(&path).await? {
                     let sync = self.sync(&library).await?;
-                    found.push(Folder { root: sync.folder.path().await?, label: label.clone(), service, sync });
+                    match sync.folder.path().await {
+                        Ok(root) => found.push(Folder { root, label: label.clone(), service, sync }),
+                        // Removed while this ran: the account's other folders stay.
+                        Err(e) if Refusal::says_gone(&e) => {}
+                        Err(e) => return Err(e),
+                    }
                 }
                 zbus::Result::Ok(found)
             };

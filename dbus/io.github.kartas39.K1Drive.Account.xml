@@ -211,7 +211,8 @@
          is made, forced (SetMode("read-only", true)) or taken back
          (SetMode("read-write")); it survives a restart of the daemon.
          UnsentBeforeReadOnly is how many changes are still to send, as the
-         folder last counted them: 0 until its first count after a
+         account's folders, its own and its SharePoint libraries', last
+         counted them: 0 until its first count after a
          restart, and 0 while ReadOnlyWanted is false. A state, not an
          error: LastError says nothing of it. -->
     <property name="ReadOnlyWanted" type="b" access="read"/>

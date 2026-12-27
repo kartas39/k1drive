@@ -95,8 +95,8 @@ fn one_library_removal_at_a_time_and_its_refusal_is_said() {
     assert_eq!(record.remove_library(&library).calls, vec![AccountCall::RemoveLibrary(library.clone())]);
     assert!(record.remove_library(&library).calls.is_empty());
     record.apply(AccountEvent::LibraryRemoved(Err("busy".to_owned())));
-    assert!(!record.removing_library);
-    assert_eq!(record.library_error, "The library was not removed: busy");
+    assert!(record.removing_library.is_none());
+    assert_eq!(record.library_error, Some(LibraryError { library, text: "The library was not removed: busy".to_owned() }));
 }
 
 #[test]

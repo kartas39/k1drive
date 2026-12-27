@@ -809,8 +809,8 @@ pub(crate) fn decide_place(case: &ItemCase<'_>, here: PlaceChange, in_cloud: Pla
 /// agreed one. It takes two uploads in a row that the cloud stores with other content than
 /// was sent: the second one's fact replaces the first one's, the first one's content is
 /// taken for the cloud's, and then the second one's is listed. SharePoint document
-/// libraries rewrite Office files so (measured on one work tenant, 2026-12-18), and K1Drive
-/// does not sync those; a person's OneDrive for Business on that tenant did not, and no
+/// libraries rewrite Office files so (measured on one work tenant, 2026-12-18), and an upload to
+/// one writes no such fact (`StoredContent::MayBeRewritten`); a person's OneDrive for Business on that tenant did not, and no
 /// report of it was found for a personal OneDrive. A tenant with a policy of its own is not
 /// ruled out, so such a row gets this answer, which ends at once with both sides equal,
 /// also for a file whose space was freed up.

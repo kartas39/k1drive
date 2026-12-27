@@ -119,14 +119,14 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
         remove_enabled: list.removing.is_none() && !waiting,
         removing: list.removing.as_ref() == Some(&record.path),
         libraries_shown: !record.is_library() && all_files_shown,
-        add_library_enabled: signed_in && !record.removing_library,
+        add_library_enabled: signed_in && record.removing_library.is_none(),
         add_library_note: if all_files_given {
             "Each library syncs to a folder of its own, as this account does."
         } else {
             "First allow access to files shared with you, above: the libraries are reached with it."
         }
         .into(),
-        library_error: record.library_error.as_str().into(),
+        library_error: record.library_error.as_ref().map(|error| error.text.as_str()).unwrap_or_default().into(),
         ..AccountSettingsData::default()
     };
     library_settings(list, record, on, data)
@@ -139,6 +139,8 @@ fn library_settings(list: &AccountList, record: &AccountRecord, two_way: bool, d
     let Some(library) = &record.library else { return data };
     let parent = list.parent_of(record.path.as_str());
     let account = parent.map(AccountRecord::label).unwrap_or_default();
+    // Of this library alone: its account keeps the last of any.
+    let error = parent.and_then(|parent| parent.library_error.as_ref()).filter(|error| error.library == record.path);
     let two_way_description = if two_way {
         format!("Two-way, as the account {account}: what you change in the folder is uploaded to SharePoint.")
     } else {
@@ -151,9 +153,9 @@ fn library_settings(list: &AccountList, record: &AccountRecord, two_way: bool, d
         library_address: library.web_url.as_str().into(),
         library_account: account.into(),
         two_way_description: two_way_description.into(),
-        remove_enabled: parent.is_some_and(|parent| !parent.removing_library),
-        removing: parent.is_some_and(|parent| parent.removing_library),
-        library_error: parent.map(|parent| parent.library_error.as_str()).unwrap_or_default().into(),
+        remove_enabled: parent.is_some_and(|parent| parent.removing_library.is_none()),
+        removing: parent.is_some_and(|parent| parent.removing_library.as_ref() == Some(&record.path)),
+        library_error: error.map(|error| error.text.as_str()).unwrap_or_default().into(),
         ..data
     }
 }

@@ -209,6 +209,7 @@ async fn a_forget_clears_all_that_is_published_of_the_folder_and_keeps_the_accou
     });
 
     lifecycle.part.unregister_root().await.unwrap();
+    assert_eq!(lifecycle.account.unsent_told(), Some(0), "an account counts nothing of a folder that is gone");
     let after = lifecycle.state.get();
     assert_eq!(after.cycle, crate::status::snapshot::CycleStatus::default());
     assert_eq!(after.local, crate::status::snapshot::LocalStatus::default());

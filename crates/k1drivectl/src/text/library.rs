@@ -150,7 +150,8 @@ pub fn library_removed_text(row: &LibraryRow) -> String {
 /// them, its folder or its address, in any case. `Err` is what to tell the person when there is
 /// not exactly one.
 pub fn choose_library<'a>(rows: &'a [LibraryRow], wanted: &str, prefix: &str) -> Result<&'a LibraryRow, String> {
-    let wanted = wanted.trim();
+    // A shell completes a folder with a `/` after it.
+    let wanted = Some(wanted.trim().trim_end_matches('/')).filter(|wanted| !wanted.is_empty()).unwrap_or(wanted);
     let is_named = |value: &str| !value.is_empty() && value.to_lowercase() == wanted.to_lowercase();
     let named: Vec<&LibraryRow> =
         rows.iter().filter(|row| [&row.id, &row.name, &row.label(), &row.folder, &row.web_url].into_iter().any(|value| is_named(value))).collect();

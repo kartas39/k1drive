@@ -471,7 +471,7 @@ account syncs as before meanwhile. Turning two-way sync on or off may ask you to
 A personal account and a Google Drive need none of it. From a
 terminal: `k1drivectl account consent`. Once it is allowed, the folders shared with you that you
 added to your files sync ([Folders shared with you](#folders-shared-with-you)), and your
-organization's libraries can be added, from a terminal for now (see below).
+organization's libraries can be added ([How do I…](#how-do-i), **Open a SharePoint library?**).
 
 ## How do I…
 

@@ -102,11 +102,19 @@ impl AccountManager {
     }
 
     /// Makes `library` one of `account`'s, after its others, and one of the daemon's folders.
+    /// Nobody is told of it before [`announce_libraries`](Self::announce_libraries): a client reads
+    /// a library's objects as soon as it is told, once, and they have to be on the bus.
     fn list_library(&self, account: &Account, library: Arc<Library>) {
-        account.libraries.send_modify(|libraries| {
+        account.libraries.send_if_modified(|libraries| {
             self.registry.add(&library.sync);
             libraries.push(library);
+            false
         });
+    }
+
+    /// `Libraries.List` says the libraries `account` has now.
+    fn announce_libraries(&self, account: &Account) {
+        account.libraries.send_modify(|_| {});
     }
 
     /// Takes `library` out of both lists.
@@ -169,7 +177,10 @@ impl AccountManager {
         self.list_library(&account, Arc::clone(&library));
         library.follow_mode().await;
         let made = match self.export_library(connection, &library).await {
-            Ok(()) => library.sync.folder_lifecycle().register_root(folder).await.map_err(ManagerError::from),
+            Ok(()) => {
+                self.announce_libraries(&account);
+                library.sync.folder_lifecycle().register_root(folder).await.map_err(ManagerError::from)
+            }
             Err(e) => Err(ManagerError::Failed(format!("cannot put the library on the bus: {e}"))),
         };
         if let Err(refused) = made {
@@ -217,15 +228,15 @@ impl AccountManager {
 
     /// The folders of `account`'s libraries forgotten, before `Accounts.Remove` forgets its own;
     /// the folders there were. The first that cannot be leaves the ones before it without a
-    /// folder, and every library a library.
-    pub(super) async fn retire_libraries(&self, account: &Account) -> Result<Vec<std::path::PathBuf>, SyncError> {
+    /// folder, which the failure says, and every library a library.
+    pub(super) async fn retire_libraries(&self, account: &Account) -> Result<Vec<std::path::PathBuf>, (Vec<std::path::PathBuf>, SyncError)> {
         let mut forgotten = Vec::new();
         for library in account.libraries() {
             match library.sync.folder_lifecycle().retire().await {
                 Ok(folder) => forgotten.extend(folder),
                 Err(e) => {
                     self.unretire_libraries(account).await;
-                    return Err(e);
+                    return Err((forgotten, e));
                 }
             }
         }

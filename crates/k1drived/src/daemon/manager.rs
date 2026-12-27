@@ -482,12 +482,20 @@ impl AccountManager {
         // Retired first, each under its own lock, so that no call on the account's own
         // objects can register a folder or store a sign-in in between: the folder
         // forgotten (a held account's too), then the sign-in.
-        let libraries = self.retire_libraries(&account).await?;
+        let own_folder_left = |libraries, error: SyncError| {
+            let still_recorded = self.config.account(&account.id).is_some_and(|a| a.root.is_some());
+            let left = HalfRemoved { forgotten: None, libraries, still_recorded, signed_out: false };
+            left.refusal(&account.account.state().get().label, error.into())
+        };
+        let libraries = match self.retire_libraries(&account).await {
+            Ok(libraries) => libraries,
+            Err((libraries, e)) => return Err(own_folder_left(libraries, e)),
+        };
         let forgotten = match account.sync.folder_lifecycle().retire().await {
             Ok(forgotten) => forgotten,
             Err(e) => {
                 self.unretire_libraries(&account).await;
-                return Err(e.into());
+                return Err(own_folder_left(libraries, e));
             }
         };
         let failed = match account.account.retire().await {
@@ -709,12 +717,14 @@ struct HalfRemoved {
 
 impl HalfRemoved {
     /// `error`, which is what failed, under the same name and saying what the removal had
-    /// done by then.
+    /// done by then. A folder's failure with nothing done before it is said as it is.
     fn refusal(&self, label: &str, error: ManagerError) -> ManagerError {
         match error {
             ManagerError::InvalidArgs(why) => ManagerError::InvalidArgs(self.text(label, &why)),
             ManagerError::Failed(why) => ManagerError::Failed(self.text(label, &why)),
             ManagerError::NoAccount(id) => ManagerError::NoAccount(self.gone_from_config(label, &id)),
+            // The account's own folder could not be forgotten, and those of libraries were.
+            ManagerError::Sync(error) if !self.libraries.is_empty() => ManagerError::Failed(self.text(label, &error.to_string())),
             other @ (ManagerError::Sync(_) | ManagerError::SignIn(_)) => other,
         }
     }

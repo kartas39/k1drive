@@ -26,7 +26,8 @@
          up or not: one config.toml records counts from the daemon's start.
          Refused NotSignedIn while the account is not signed in, and
          ConsentMissing for a SharePoint library the account may not reach
-         before Account.BeginAllFilesConsent.
+         before Account.BeginAllFilesConsent, or Unreachable for one while
+         Account.AllFilesConsent is empty.
          A registration that fails is undone in config.toml. -->
     <method name="Register">
       <arg name="path" type="s" direction="in"/>

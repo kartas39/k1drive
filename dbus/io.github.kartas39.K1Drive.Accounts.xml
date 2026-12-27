@@ -124,10 +124,13 @@
     <!-- Removes an account: forgets its folder exactly as Folder.Unregister
          does, cancels a sign-in under way, deletes its refresh token, its
          cached name and quota and its tree store, then removes the object.
-         The folder's files are kept. NoAccount for a
+         Its SharePoint libraries (Libraries.List) go with it, their folders
+         forgotten first, in the same way.
+         The folders' files are kept. NoAccount for a
          path that names no account. Never refused for changes made here
          that are not sent, as Folder.Unregister is not: the caller warns
-         with UploadQueue.UnsentCount before it calls. Failed when the token
+         with UploadQueue.UnsentCount, of the account and of each library,
+         before it calls. Failed when the token
          cannot be deleted or config.toml
          cannot be written after the folder was forgotten: the account stays,
          and the message says what was done to its folder and its sign-in. -->

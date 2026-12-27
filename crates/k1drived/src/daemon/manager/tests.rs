@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use super::{HalfRemoved, ManagerError};
+use crate::account_folder::SyncError;
 use crate::config::ConfigError;
 
 /// A removal that failed half-way says only what is true of the folder, and answers
@@ -22,6 +23,12 @@ fn a_half_removal_says_what_was_done_under_the_failures_own_name() {
 
     let with_library = HalfRemoved { forgotten: None, libraries: vec!["/home/u/Marketing".into()], still_recorded: false, signed_out: false }.text("Personal", "why");
     assert!(with_library.contains("the folder /home/u/Marketing of a library is no longer registered"), "{with_library}");
+
+    // The own folder could not be forgotten: said as it is, or with the libraries forgotten before it.
+    let failed = |libraries| HalfRemoved { forgotten: None, libraries, still_recorded: true, signed_out: false }.refusal("Personal", ManagerError::Sync(SyncError::Io("no space".into())));
+    assert!(matches!(failed(Vec::new()), ManagerError::Sync(SyncError::Io(_))));
+    let with_library = failed(vec!["/home/u/Marketing".into()]).to_string();
+    assert!(with_library.contains("no space") && with_library.contains("/home/u/Marketing of a library is no longer registered"), "{with_library}");
 
     let half = |forgotten| HalfRemoved { forgotten, libraries: Vec::new(), still_recorded: true, signed_out: true };
     let gone = half(folder()).refusal("Personal", ManagerError::from(ConfigError::NoAccount(crate::config::AccountId::new("3f9a"))));

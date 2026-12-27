@@ -23,7 +23,9 @@ use k1drived::account::all_files_consent::AllFilesConsent;
 use k1drived::account::folder_drive::{FolderDrive, ReadRefusal};
 use k1drived::account::testing::SecretMemoryStore;
 use k1drived::config::{DriveId, Mode, Paths};
+use k1drived::daemon::manager::{Account, AccountManager, Bus, Library};
 use k1drived::daemon::startup::Daemon;
+use k1drived::dbus::export::OnBus;
 use serde_json::json;
 use wiremock::matchers::{body_string_contains, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -98,6 +100,11 @@ struct Setup {
 impl Setup {
     /// The daemon on a `config.toml` of [`write_config`], its account signed out.
     async fn with(rest: &str) -> Self {
+        Self::on(rest, Arc::new(OnBus)).await
+    }
+
+    /// [`with`](Self::with), the daemon's objects served by `exports`.
+    async fn on(rest: &str, exports: Arc<dyn Bus>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         write_config(dir.path(), rest);
         let server = MockServer::start().await;
@@ -111,7 +118,7 @@ impl Setup {
             baloo: k1drived::desktop::baloo::Baloo::disabled,
             thumbnails: None,
             drive: k1drived::daemon::manager::own_drive(),
-            bus: Arc::new(k1drived::dbus::export::OnBus),
+            bus: exports,
             proxy_environment: Default::default(),
             latest_release: None,
         };
@@ -227,6 +234,58 @@ async fn a_library_that_is_refused_leaves_nothing_behind() {
     assert_eq!(std::fs::read_to_string(full.join("mine.txt")).unwrap(), "mine");
 }
 
+/// A bus on which no library can be put, which takes its time to say so.
+struct NoLibraryExports;
+
+#[async_trait::async_trait]
+impl Bus for NoLibraryExports {
+    async fn serve(&self, connection: &zbus::Connection, manager: &Arc<AccountManager>) -> zbus::Result<()> {
+        OnBus.serve(connection, manager).await
+    }
+
+    async fn export(&self, connection: &zbus::Connection, manager: &Arc<AccountManager>, account: &Arc<Account>) -> zbus::Result<Vec<tokio::task::JoinHandle<()>>> {
+        OnBus.export(connection, manager, account).await
+    }
+
+    async fn unexport(&self, connection: &zbus::Connection, path: &zbus::ObjectPath<'_>, partly: bool) -> zbus::Result<()> {
+        OnBus.unexport(connection, path, partly).await
+    }
+
+    async fn export_library(&self, _connection: &zbus::Connection, _library: &Arc<Library>) -> zbus::Result<Vec<tokio::task::JoinHandle<()>>> {
+        // Long enough for a `List` announced before this to reach the bus.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        Err(zbus::Error::Failure("no library on this bus".into()))
+    }
+
+    async fn unexport_library(&self, connection: &zbus::Connection, path: &zbus::ObjectPath<'_>, partly: bool) -> zbus::Result<()> {
+        OnBus.unexport_library(connection, path, partly).await
+    }
+
+    async fn sign_in_finished(&self, connection: &zbus::Connection, sign_in: u32, outcome: &str, message: &str, account: &zbus::ObjectPath<'_>, listed: bool) -> zbus::Result<()> {
+        OnBus.sign_in_finished(connection, sign_in, outcome, message, account, listed).await
+    }
+}
+
+/// `Libraries.List` says no library before its objects are on the bus: a client reads them once,
+/// as soon as it is told, and would take a library that is not there yet for one with no service.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_library_is_announced_only_once_it_is_on_the_bus() {
+    use futures_util::{FutureExt, StreamExt};
+    let s = Setup::on("", Arc::new(NoLibraryExports)).await;
+    s.consent().await;
+    let properties = zbus::fdo::PropertiesProxy::builder(&s.client).destination(k1drive_dbus::SERVICE_NAME).path(s.account()).build().await.unwrap();
+    let mut changes = properties.receive_properties_changed().await.unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let (name, message) = refusal(s.libraries.add(ADDRESS, home.path().to_str().unwrap()).await);
+    assert!(name == FAILED && message.contains("no library on this bus"), "{name}: {message}");
+    // What was sent before the refusal is here before it: one connection's messages keep their order.
+    while let Some(Some(change)) = changes.next().now_or_never() {
+        let args = change.args().unwrap();
+        assert!(args.interface_name.as_str() != LIBRARIES_INTERFACE_NAME, "{args:?}");
+    }
+    assert!(s.libraries.list().await.unwrap().is_empty());
+}
+
 /// A library of `config.toml` is an object below its account's, not an account, with the
 /// folder's interfaces; it can be added once; removed, it is gone everywhere.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -249,7 +308,7 @@ async fn a_library_is_loaded_at_the_start_and_removed() {
     s.consent().await;
     let home = tempfile::tempdir().unwrap();
     let (name, message) = refusal(s.libraries.add(ADDRESS, home.path().to_str().unwrap()).await);
-    assert!(name == FAILED && message.contains("Marketing - Documents"), "{name}: {message}");
+    assert!(name == FAILED && message == "this library is already added as 'Marketing - Documents'", "{name}: {message}");
 
     assert!(s.library_dir(MARKETING).is_dir());
     assert_eq!(refusal(s.libraries.remove(&s.account().as_ref()).await).0, INVALID_ARGS, "an account is no library");

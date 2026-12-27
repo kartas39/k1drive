@@ -72,7 +72,7 @@ pub(crate) async fn account(daemon: &Daemon, option: Option<&str>, command: Acco
             let folder = sync.folder.path().await.unwrap_or_default();
             // Never refused for what is unsent: the user is told what stays only here, and may leave it.
             let mut folders = vec![daemon.sync(&target.path).await?];
-            let libraries = daemon.libraries(&target.path).await?.list().await?;
+            let libraries = daemon.library_paths(&target.path).await?;
             for library in &libraries {
                 folders.push(daemon.sync(library).await?);
             }

@@ -49,7 +49,7 @@ fn what_is_found_is_shown_with_the_addresses_to_add() {
 #[test]
 fn a_library_is_named_by_its_id_name_folder_or_address() {
     let rows = [row("3f9a1c0e5b7d", "Marketing", "Documents"), row("8c21d07a44e1", "Sales", "Documents")];
-    for named in ["3f9a1c0e5b7d", "marketing - documents", "/home/u/Marketing", "https://contoso.sharepoint.com/sites/Marketing/Documents"] {
+    for named in ["3f9a1c0e5b7d", "marketing - documents", "/home/u/Marketing", "/home/u/Marketing/", "https://contoso.sharepoint.com/sites/Marketing/Documents"] {
         assert_eq!(choose_library(&rows, named, "k1drivectl").unwrap().id, "3f9a1c0e5b7d", "{named}");
     }
     let several = choose_library(&rows, "Documents", "k1drivectl").unwrap_err();

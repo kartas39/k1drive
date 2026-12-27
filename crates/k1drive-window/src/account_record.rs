@@ -295,6 +295,13 @@ pub struct LibraryProperties {
     pub web_url: String,
 }
 
+/// What the last call to `Libraries` could not do, and the library it was about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryError {
+    pub library: OwnedObjectPath,
+    pub text: String,
+}
+
 /// What the daemon last said of one account, or of one SharePoint library of an account, and
 /// the calls to it under way. A library's record has no `Account` of its own: its account's
 /// properties are copied into it ([`AccountRecord::share_account`]).
@@ -381,9 +388,9 @@ pub struct AccountRecord {
     /// Add Library's finding, for an account.
     pub finder: LibraryFinder,
     /// A library's removal was asked for and has not answered.
-    pub removing_library: bool,
+    pub removing_library: Option<OwnedObjectPath>,
     /// What the last call to `Libraries` could not do.
-    pub library_error: String,
+    pub library_error: Option<LibraryError>,
 }
 
 impl AccountRecord {
@@ -434,8 +441,8 @@ impl AccountRecord {
             library_available: false,
             library_paths: Vec::new(),
             finder: LibraryFinder::default(),
-            removing_library: false,
-            library_error: String::new(),
+            removing_library: None,
+            library_error: None,
         }
     }
 
@@ -601,7 +608,7 @@ impl AccountRecord {
         self.transfers = TransfersProperties { pool_size, pool_ceiling, large_stream_limit, ..TransfersProperties::default() };
         self.not_uploaded.known = false;
         self.library_available = false;
-        self.removing_library = false;
+        self.removing_library = None;
         self.finder.close();
     }
 
@@ -977,9 +984,9 @@ impl AccountRecord {
                 Effects::none()
             }
             AccountEvent::LibraryRemoved(answer) => {
-                self.removing_library = false;
-                if let Err(error) = answer {
-                    self.library_error = format!("The library was not removed: {error}");
+                let library = self.removing_library.take();
+                if let (Err(error), Some(library)) = (answer, library) {
+                    self.library_error = Some(LibraryError { library, text: format!("The library was not removed: {error}") });
                 }
                 Effects::none()
             }
@@ -1406,11 +1413,11 @@ impl AccountRecord {
     /// Removes the library at `library`, one of this account's: its folder is forgotten, its
     /// files kept. One removal at a time.
     pub fn remove_library(&mut self, library: &OwnedObjectPath) -> Effects {
-        if self.removing_library {
+        if self.removing_library.is_some() {
             return Effects::none();
         }
-        self.removing_library = true;
-        self.library_error.clear();
+        self.removing_library = Some(library.clone());
+        self.library_error = None;
         Effects::call(AccountCall::RemoveLibrary(library.clone()))
     }
 

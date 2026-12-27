@@ -111,7 +111,8 @@ enum Shortcut {
 /// facet, one whose target is not named, and one into the drive's own items are not shown. `None`
 /// for an item that is no shortcut.
 ///
-/// A library would need uploads of its own (measured on a test tenant, 2026-12-18, #70).
+/// A shortcut's target is sent to as an ordinary OneDrive, and a library needs uploads of its own
+/// (`OneDrive::library`; measured on a test tenant, 2026-12-18, #70).
 /// SharePoint rewrites a `.docx` and an `.xlsx` on every upload, and an `.html` sent with
 /// `fileSystemInfo`, so the check of the sent content against the answer would send it again
 /// without end. A replace by an upload session with `fileSystemInfo` has its last fragment answered

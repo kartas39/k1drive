@@ -2,9 +2,10 @@
 //! asks it as an account's own folder asks the account (`super::folder_drive`).
 //!
 //! The sign-in and the mode are the account's. A library is read while the account has the consent
-//! to reach all files for the mode it runs in (`all_files_consent`): without it nothing of the
-//! library is asked, as after a sign-out and a sign-in, or a switch of mode, that the person did
-//! not allow it again. Its folder then waits, with its files as they are, until it is given again.
+//! to reach all files for the mode it runs in (`all_files_consent`): without it, as after
+//! a sign-out and a sign-in, or a switch of mode, that the person did not allow it again, nothing
+//! is sent to the library and none of its files downloaded by the plan. Its folder then waits, with
+//! its files as they are, until it is given again; its listing is still asked for, and refused.
 //! What is unsent in it counts with what is unsent in the account's own when the account is to
 //! turn read-only. Its drive is the library's, and its quota is the one read of that drive.
 //!

@@ -855,6 +855,8 @@ impl App {
             }
             Action::OpenUrl(url) => commands.push(Command::OpenUrl(url)),
             Action::OpenDialog(kind) => self.open_dialog(kind, &mut commands),
+            // Escape closes a dialog whatever its Cancel says: one that waits for the answer to its Add stays for it.
+            Action::CloseDialog if self.is_adding_library() => {}
             Action::CloseDialog => self.dialog = None,
             Action::AcceptDialog => self.accept_dialog(&mut commands),
             Action::TypeFolderInstead => {
@@ -1157,6 +1159,11 @@ impl App {
     fn libraries_of_current(&self) -> Vec<OwnedObjectPath> {
         let Some(current) = self.current() else { return Vec::new() };
         self.list.libraries_of(current.path.as_str()).map(|record| record.path.clone()).collect()
+    }
+
+    /// Whether Add Library is open and waits for the answer to its Add.
+    fn is_adding_library(&self) -> bool {
+        self.dialog.as_ref().is_some_and(|dialog| dialog.kind == ADD_LIBRARY) && self.list.current().is_some_and(|record| record.finder.adding)
     }
 
     /// Add Library, open for the account shown: its finding starts once the consent is given,

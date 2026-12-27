@@ -30,6 +30,9 @@ pub enum ConfigError {
     /// [`ConfigStore::record_drive`] of a drive another account of the service has; its label.
     #[error("this {} account is already connected as '{label}'", service.company())]
     DriveTaken { label: String, service: crate::cloud_service::CloudService },
+    /// [`ConfigStore::add_library`] of a library whose drive has a folder already; the label it has.
+    #[error("this library is already added as '{label}'")]
+    LibraryTaken { label: String },
 }
 
 /// What `config.toml` says about one account's writes, from one reading of the file: the
@@ -314,13 +317,15 @@ impl ConfigStore {
     }
 
     /// A library of the account `account`, after its others, with a fresh id and no folder.
-    /// Refused `DriveTaken` when an account or a library has the drive: a drive is one folder.
+    /// Refused `LibraryTaken` when an account or a library has the drive: a drive is one folder.
     pub(crate) fn add_library(&self, account: &AccountId, library: impl FnOnce(AccountId) -> LibraryConfig) -> Result<LibraryConfig, ConfigError> {
         self.update(|config| {
             let library = library(AccountId::fresh(config.folder_ids()));
-            let service = config.account(account).ok_or_else(|| ConfigError::NoAccount(account.clone()))?.service;
+            if config.account(account).is_none() {
+                return Err(ConfigError::NoAccount(account.clone()));
+            }
             if let Some(label) = library.drive_id.as_ref().and_then(|drive| config.find_label_with_drive(drive)) {
-                return Err(ConfigError::DriveTaken { label, service });
+                return Err(ConfigError::LibraryTaken { label });
             }
             config.account_mut(account).expect("found above").drives.push(library.clone());
             Ok(library)
