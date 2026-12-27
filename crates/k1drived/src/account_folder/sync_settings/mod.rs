@@ -30,7 +30,7 @@ fn folder_settings(run: &Settings, ignore: &IgnoreList) -> FolderSettings {
 /// pause reaches, are read from the folder as last published; nothing here changes the
 /// folder.
 pub struct SyncSettings {
-    /// The account's span (`FolderAccount::span`): every method runs in it.
+    /// The account's span (`FolderDrive::span`): every method runs in it.
     span: tracing::Span,
     account_section: AccountSection,
     /// What background work runs now (`conditions::running`): the one place every reader

@@ -5,8 +5,16 @@ use k1drive_dbus::rows::Transfer;
 use zbus::Variant;
 
 use super::*;
+use crate::account::state::{AccountSnapshot, StateHandle};
 use crate::status::transfers::Transfers as Downloads;
 use crate::status::snapshot::{RootState, SyncStateHandle};
+
+/// The own drive of the account whose state is `account`, and its watch.
+fn drive_of(account: &StateHandle) -> (Arc<dyn FolderDrive>, DriveAccessWatch) {
+    let drive = crate::account_folder::testing::Account::over(account.clone(), "Personal");
+    let changes = drive.changes();
+    (drive, changes)
+}
 
 /// A download moves its `Downloads` entry on with every
 /// read, and a listing the counters with every page, but what goes on
@@ -58,7 +66,7 @@ async fn the_overall_state_is_sent_when_it_changes_and_not_again_when_it_does_no
     use k1drive_dbus::overall::{Overall, Reason};
     use k1drive_dbus::FOLDER_INTERFACE_NAME;
 
-    use crate::account::state::{SignInState, StateHandle};
+    use crate::account::state::SignInState;
     use crate::status::snapshot::RootState;
     use crate::status::sync_trouble::{CycleError, SyncTrouble};
 
@@ -67,9 +75,9 @@ async fn the_overall_state_is_sent_when_it_changes_and_not_again_when_it_does_no
     let transfers = Downloads::default();
     let sent: Arc<Mutex<Vec<Changed>>> = Arc::default();
     let log = Arc::clone(&sent);
-    let (mut states, mut accounts, mut downloads) = (state.subscribe(), account.subscribe(), transfers.subscribe());
-    let shown = seen(&mut states, &mut accounts, &mut downloads);
-    tokio::spawn(emit_at_once(states, accounts, downloads, LastSentFolderProperties::new(shown, Sent::default()), move |changed| {
+    let (mut states, drive, mut downloads) = (state.subscribe(), drive_of(&account), transfers.subscribe());
+    let shown = seen(&mut states, drive.0.as_ref(), &mut downloads);
+    tokio::spawn(emit_at_once(states, drive, downloads, LastSentFolderProperties::new(shown, Sent::default()), move |changed| {
         log.lock().unwrap().push(changed);
         std::future::ready(true)
     }));
@@ -163,7 +171,7 @@ async fn a_reason_is_not_sent_ahead_of_the_count_it_speaks_of() {
     use k1drive_dbus::overall::{Overall, Reason};
     use k1drive_dbus::{CONFLICTS_INTERFACE_NAME, FOLDER_INTERFACE_NAME};
 
-    use crate::account::state::{SignInState, StateHandle};
+    use crate::account::state::SignInState;
     use crate::status::snapshot::RootState;
 
     let state = SyncStateHandle::new(SyncSnapshot::default());
@@ -176,11 +184,11 @@ async fn a_reason_is_not_sent_ahead_of_the_count_it_speaks_of() {
     let transfers = Downloads::default();
     // Both tasks send to one log, as both send on one connection.
     let sent: Arc<Mutex<Vec<Changed>>> = Arc::default();
-    let (mut states, mut accounts, mut downloads) = (state.subscribe(), account.subscribe(), transfers.subscribe());
-    let from = seen(&mut states, &mut accounts, &mut downloads);
+    let (mut states, drive, mut downloads) = (state.subscribe(), drive_of(&account), transfers.subscribe());
+    let from = seen(&mut states, drive.0.as_ref(), &mut downloads);
     let counters: Sent = Arc::new(tokio::sync::Mutex::new(from.clone()));
     let log = Arc::clone(&sent);
-    tokio::spawn(emit_at_once(states, accounts, downloads, LastSentFolderProperties::new(from, Arc::clone(&counters)), move |changed| {
+    tokio::spawn(emit_at_once(states, drive, downloads, LastSentFolderProperties::new(from, Arc::clone(&counters)), move |changed| {
         log.lock().unwrap().push(changed);
         std::future::ready(true)
     }));
@@ -226,7 +234,7 @@ async fn what_a_change_says_of_the_folder_and_of_the_whole_goes_out_in_one_messa
     use k1drive_dbus::overall::{Overall, Reason};
     use k1drive_dbus::FOLDER_INTERFACE_NAME;
 
-    use crate::account::state::{SignInState, StateHandle};
+    use crate::account::state::SignInState;
     use crate::status::sync_trouble::{CycleError, SyncTrouble};
 
     let state = SyncStateHandle::new(SyncSnapshot::default());
@@ -239,9 +247,9 @@ async fn what_a_change_says_of_the_folder_and_of_the_whole_goes_out_in_one_messa
     let transfers = Downloads::default();
     let sent: Arc<Mutex<Vec<Changed>>> = Arc::default();
     let log = Arc::clone(&sent);
-    let (mut states, mut accounts, mut downloads) = (state.subscribe(), account.subscribe(), transfers.subscribe());
-    let shown = seen(&mut states, &mut accounts, &mut downloads);
-    tokio::spawn(emit_at_once(states, accounts, downloads, LastSentFolderProperties::new(shown, Sent::default()), move |changed| {
+    let (mut states, drive, mut downloads) = (state.subscribe(), drive_of(&account), transfers.subscribe());
+    let shown = seen(&mut states, drive.0.as_ref(), &mut downloads);
+    tokio::spawn(emit_at_once(states, drive, downloads, LastSentFolderProperties::new(shown, Sent::default()), move |changed| {
         log.lock().unwrap().push(changed);
         std::future::ready(true)
     }));

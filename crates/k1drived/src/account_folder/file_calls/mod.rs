@@ -44,7 +44,7 @@ impl From<FilesRefusal> for SyncError {
 /// of a revision in flight, which the account's switch to read-only waits for, and the turn of
 /// the one that runs.
 pub struct FileCalls {
-    /// The account's span (`FolderAccount::span`): every method runs in it.
+    /// The account's span (`FolderDrive::span`): every method runs in it.
     span: tracing::Span,
     account_section: AccountSection,
     /// The folder's drives: a file is asked of the drive of its binding; `None` when the

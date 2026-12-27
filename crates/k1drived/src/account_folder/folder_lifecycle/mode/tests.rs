@@ -3,30 +3,10 @@ use std::sync::Arc;
 use k1drive_cloud::{Quota as CloudQuota, QuotaState};
 
 use super::*;
-use crate::account::state::WritesRefusal;
 use crate::account::AccountFolder;
 use crate::account_folder::folder_lifecycle::staged_folder::{make_folder_lifecycle, make_kept_parts, publish_running_view, read_sync, stage_folder};
 use crate::mount::item_fixture::ItemFixture;
 use crate::sync_parts::running_steps::RunningStep;
-
-/// What of the account holds the folder's sending: signed out for any state but signed in, and
-/// why it may not write, as the account says it.
-#[test]
-fn what_of_the_account_holds_the_sending_is_its_sign_in_and_its_refusal() {
-    // (the sign-in, why the account may not write, signed out)
-    let cases = [
-        (SignInState::SignedIn, None, false),
-        (SignInState::SignedOut, None, true),
-        (SignInState::SigningIn, None, true),
-        (SignInState::WaitingForSecretService, None, true),
-        (SignInState::SignedIn, Some(WritesRefusal::ConfigUnreadable), false),
-        (SignInState::SignedOut, Some(WritesRefusal::SignInToWrite), true),
-    ];
-    for (state, writes_refusal, is_signed_out) in cases {
-        let snapshot = AccountSnapshot { state, writes_refusal: writes_refusal.clone(), ..AccountSnapshot::default() };
-        assert_eq!(decide_account_holds(&snapshot), AccountHolds { is_signed_out, writes_refusal }, "{state:?}");
-    }
-}
 
 /// The account switches to read-only while the folder's sync does not run but its mount is
 /// still served: the folder takes the mode, the kept mount takes no change from then on,
@@ -233,7 +213,7 @@ fn a_folder_that_waits_for_its_drive_is_started_once_one_is_named_or_recorded() 
             let lifecycle = make_folder_lifecycle();
             stage_folder(&lifecycle.part, &fixture.folder(), waiting(), None).await;
             let waits = async || read_sync(&lifecycle.part, |folder| matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::DriveNotKnown(_))))).await;
-            lifecycle.part.follow_account(&lifecycle.account.state().get()).await;
+            lifecycle.part.follow_account().await;
             assert!(waits().await, "no drive is known yet");
 
             let drive = crate::config::DriveId::new("d1").unwrap();
@@ -241,7 +221,7 @@ fn a_folder_that_waits_for_its_drive_is_started_once_one_is_named_or_recorded() 
                 true => drop(lifecycle.account_section.store().record_drive(lifecycle.account_section.account_id(), &drive).unwrap()),
                 false => lifecycle.account.state().update(|s| s.live_drive = "d1".into()),
             }
-            lifecycle.part.follow_account(&lifecycle.account.state().get()).await;
+            lifecycle.part.follow_account().await;
             // The fixture has no drive to sync with, so the start that was tried says something else.
             assert!(!waits().await, "started, recorded: {is_recorded}");
         }

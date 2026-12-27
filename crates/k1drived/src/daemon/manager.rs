@@ -16,6 +16,7 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+use crate::account::folder_drive::FolderDrive;
 use crate::account::{AccountError, AccountService, Siblings};
 use sign_in::SignIns;
 use crate::config::{AccountConfig, AccountId, AccountPaths, ConfigError, ConfigStore, ConfigTrouble, OnBattery, Paths};
@@ -369,7 +370,7 @@ impl AccountManager {
             baloo: (self.options.baloo)(),
             desktop_bus: self.desktop_bus.clone(),
             transfers: Transfers { ceiling: config.transfer_ceiling(), large: config.transfer_large(), download_after: config.download_after() },
-            ..Wiring::new(Arc::clone(&self.registry), Arc::clone(&account) as Arc<dyn crate::account::FolderAccount>, account_section)
+            ..Wiring::new(Arc::clone(&self.registry), Arc::clone(&account) as Arc<dyn FolderDrive>, account_section)
         });
         // A switch to read-only asks the folder what waits to be uploaded.
         let uploads: std::sync::Weak<FolderLifecycle> = Arc::downgrade(sync.folder_lifecycle());
@@ -745,8 +746,8 @@ fn remove_account_dir(dir: &Path) -> bool {
 /// in the account's mode now, and a task switches it whenever `Account.Mode` changes. The
 /// task goes with the account's other tasks when it is removed.
 async fn follow_mode(account: &Account) {
-    let changes = account.account.state().subscribe();
-    let mode = changes.borrow().mode;
+    let changes = account.account.changes();
+    let mode = account.account.access().mode;
     account.sync.folder_lifecycle().follow_mode(mode).await;
     let follower = crate::task_start::task(crate::account_folder::folder_lifecycle::mode::watch_account(changes, Arc::downgrade(account.sync.folder_lifecycle())));
     crate::panic::lock(&account.signals).push(follower);

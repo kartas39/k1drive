@@ -17,7 +17,7 @@ use crate::status::report::Report;
 /// `Report`, and the machine's name from its section of `config.toml`. It owns nothing: the
 /// rows are written by the sync's steps.
 pub struct FolderActivity {
-    /// The account's span (`FolderAccount::span`): every method runs in it.
+    /// The account's span (`FolderDrive::span`): every method runs in it.
     span: tracing::Span,
     account_section: AccountSection,
     report: Report,

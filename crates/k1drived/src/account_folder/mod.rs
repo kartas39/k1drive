@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use tokio::sync::watch;
 
-use crate::account::FolderAccount;
+use crate::account::folder_drive::FolderDrive;
 use crate::folder::root::RegisterError;
 use crate::status::report::Report;
 use crate::status::snapshot::{SyncSnapshot, SyncStateHandle};
@@ -159,10 +159,10 @@ impl From<RegisterError> for SyncError {
 /// It holds the parts and the handles they share, and does nothing itself: every call goes to
 /// the part that answers it. The parts hold no `Arc` of each other in a cycle.
 pub struct SyncService {
-    /// The account's span (`FolderAccount::span`): every method runs in it.
+    /// The account's span (`FolderDrive::span`): every method runs in it.
     span: tracing::Span,
     account_section: AccountSection,
-    account: Arc<dyn FolderAccount>,
+    folder_drive: Arc<dyn FolderDrive>,
     state: SyncStateHandle,
     /// The activity log, the conflicts, the downloads under way and the folder's space,
     /// shared with the folder's mount and its sync (`FolderLifecycle::report`).
@@ -183,10 +183,10 @@ impl SyncService {
     /// to the registry ([`registry::Registry::add`]).
     pub fn new(wiring: Wiring) -> Arc<Self> {
         // What it starts here is the account's too.
-        let span = wiring.account.span();
+        let span = wiring.folder_drive.span();
         let _span = span.enter();
         let account_section = wiring.account_section.clone();
-        let account = Arc::clone(&wiring.account);
+        let folder_drive = Arc::clone(&wiring.folder_drive);
         let state = SyncStateHandle::new(SyncSnapshot { service: account_section.service(), ..SyncSnapshot::default() });
         // The account's one pool and reachability, which every drive of the account reports into;
         // a folder with no cloud has its own, which nothing reports into.
@@ -230,7 +230,7 @@ impl SyncService {
         Arc::new(Self {
             span: span.clone(),
             account_section,
-            account,
+            folder_drive,
             state,
             report,
             folder_lifecycle,
@@ -260,11 +260,11 @@ impl SyncService {
         &self.account_section
     }
 
-    /// The folder's account: its sign-in is part of the account's overall state
+    /// The drive the folder shows: whether it may be read is part of the folder's overall state
     /// (`status::overall`).
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub fn account(&self) -> &Arc<dyn FolderAccount> {
-        &self.account
+    pub fn folder_drive(&self) -> &Arc<dyn FolderDrive> {
+        &self.folder_drive
     }
 
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]

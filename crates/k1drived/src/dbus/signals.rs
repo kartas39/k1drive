@@ -13,7 +13,7 @@ use zbus::object_server::SignalEmitter;
 use zbus::ObjectPath;
 use zbus::Connection;
 
-use crate::account::state::AccountSnapshot;
+use crate::account::folder_drive::{DriveAccessWatch, FolderDrive};
 use crate::dbus::properties::{self, Changed, EmittedProperty, Seen, AT_ONCE, COALESCED, DECIDED, OVERALL, SPACE, SYNC_REASON};
 use crate::dbus::{ActivityLog, Folder, Transfers};
 use crate::status::snapshot::SyncSnapshot;
@@ -64,7 +64,8 @@ pub(crate) struct FolderSignals {
     added: broadcast::Receiver<crate::status::activity::Event>,
     ends: mpsc::UnboundedReceiver<TransferEnd>,
     whole: watch::Receiver<SyncSnapshot>,
-    sign_in: watch::Receiver<AccountSnapshot>,
+    /// The folder's drive, and when to ask it again whether it may be read.
+    drive: (Arc<dyn FolderDrive>, DriveAccessWatch),
     moving: watch::Receiver<BTreeMap<u64, Transfer>>,
     sent: LastSentFolderProperties,
 }
@@ -80,15 +81,15 @@ impl FolderSignals {
         let mut downloads = service.report().transfers.subscribe();
         let coalesced: Sent = Arc::new(Mutex::new(Seen { snapshot: counters.borrow_and_update().clone(), downloads: downloads.borrow_and_update().clone(), ..Seen::default() }));
         // And one for the properties sent at once, what is decided of the account as a
-        // whole among them: it follows the account's sign-in and whether anything downloads
+        // whole among them: it follows whether the drive may be read and whether anything downloads
         // too.
-        let (mut whole, mut sign_in, mut moving) = (service.state().subscribe(), service.account().changes(), service.report().transfers.subscribe());
-        let sent = LastSentFolderProperties::new(seen(&mut whole, &mut sign_in, &mut moving), coalesced);
+        let (mut whole, access, mut moving) = (service.state().subscribe(), service.folder_drive().changes(), service.report().transfers.subscribe());
+        let sent = LastSentFolderProperties::new(seen(&mut whole, service.folder_drive().as_ref(), &mut moving), coalesced);
         // And one for the space, sent on a schedule of its own.
         let (mut space_state, mut space_downloads) = (service.state().subscribe(), service.report().transfers.subscribe());
         let space_sent: Sent = Arc::new(Mutex::new(Seen { snapshot: space_state.borrow_and_update().clone(), downloads: space_downloads.borrow_and_update().clone(), ..Seen::default() }));
         let space = (space_state, space_downloads, space_sent);
-        Self { counters, downloads, space, added: service.report().activity.subscribe(), ends: service.report().transfer_ends.subscribe(), whole, sign_in, moving, sent }
+        Self { counters, downloads, space, added: service.report().activity.subscribe(), ends: service.report().transfer_ends.subscribe(), whole, drive: (Arc::clone(service.folder_drive()), access), moving, sent }
     }
 
     /// The record the folder's calls send through.
@@ -100,13 +101,13 @@ impl FolderSignals {
     /// `path`, which are on the bus already; the tasks that send them, to stop when the
     /// account goes.
     pub(crate) async fn start(self, connection: &Connection, path: &ObjectPath<'_>) -> zbus::Result<Vec<JoinHandle<()>>> {
-        let Self { counters, downloads, space, mut added, ends, whole, sign_in, moving, sent } = self;
+        let Self { counters, downloads, space, mut added, ends, whole, drive, moving, sent } = self;
         let folder = connection.object_server().interface::<_, Folder>(path).await?;
         // Every interface of the folder is on the same object: one emitter sends for all.
         let emitter = folder.signal_emitter().to_owned();
         let at_once_emitter = emitter.clone();
         let coalesced_sent = Arc::clone(&sent.coalesced);
-        let at_once = crate::task_start::task(emit_at_once(whole, sign_in, moving, sent, move |changed| {
+        let at_once = crate::task_start::task(emit_at_once(whole, drive, moving, sent, move |changed| {
             let emitter = at_once_emitter.clone();
             async move { properties::emit(&emitter, changed).await.inspect_err(|e| tracing::warn!("cannot emit PropertiesChanged for the folder: {e}")).is_ok() }
         }));
@@ -168,22 +169,23 @@ fn find_changed_at_once(old: &Seen, new: &Seen) -> Changed {
     changed
 }
 
-/// What the three hold now, each taken as seen.
+/// What the three say now: the two states taken as seen, and `drive` asked, whose watch took its
+/// change as seen when it told of it.
 pub(crate) fn seen(
     state: &mut watch::Receiver<SyncSnapshot>,
-    account: &mut watch::Receiver<AccountSnapshot>,
+    drive: &dyn FolderDrive,
     downloads: &mut watch::Receiver<BTreeMap<u64, Transfer>>,
 ) -> Seen {
-    Seen { snapshot: state.borrow_and_update().clone(), downloads: downloads.borrow_and_update().clone(), sign_in: account.borrow_and_update().state }
+    Seen { snapshot: state.borrow_and_update().clone(), downloads: downloads.borrow_and_update().clone(), read_refusal: drive.access().read_refusal }
 }
 
 /// Hands `emit` the properties of [`AT_ONCE`] and [`DECIDED`] that changed since they were
-/// last sent, each change of the published state, the sign-in or the downloads by itself
+/// last sent, each change of the published state, the drive's access or the downloads by itself
 /// and at once ([`send_at_once`]). `emit` says whether they went out. Returns when one of
 /// the three goes away.
 pub(crate) async fn emit_at_once<F, Fut>(
     mut state: watch::Receiver<SyncSnapshot>,
-    mut account: watch::Receiver<AccountSnapshot>,
+    (drive, mut access): (Arc<dyn FolderDrive>, DriveAccessWatch),
     mut downloads: watch::Receiver<BTreeMap<u64, Transfer>>,
     sent: LastSentFolderProperties,
     mut emit: F,
@@ -194,7 +196,7 @@ pub(crate) async fn emit_at_once<F, Fut>(
     loop {
         tokio::select! {
             changed = state.changed() => if changed.is_err() { return },
-            changed = account.changed() => if changed.is_err() { return },
+            is_told = access.changed() => if !is_told { return },
             changed = downloads.changed() => {
                 if changed.is_err() {
                     return;
@@ -208,7 +210,7 @@ pub(crate) async fn emit_at_once<F, Fut>(
                 }
             }
         }
-        send_at_once(&sent, || seen(&mut state, &mut account, &mut downloads), &mut emit).await;
+        send_at_once(&sent, || seen(&mut state, drive.as_ref(), &mut downloads), &mut emit).await;
     }
 }
 

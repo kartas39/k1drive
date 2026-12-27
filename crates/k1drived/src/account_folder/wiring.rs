@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use super::account_section::AccountSection;
 use super::registry::Registry;
-use crate::account::FolderAccount;
+use crate::account::folder_drive::FolderDrive;
 use crate::conditions::running::{Clock, SystemClock};
 use crate::desktop::baloo::Baloo;
 use crate::cloud_service::DriveConnection;
@@ -55,8 +55,9 @@ impl Default for Transfers {
 pub struct Wiring {
     /// The folders of the daemon's accounts.
     pub(crate) registry: Arc<Registry>,
-    /// The folder's account: its sign-in, its quota, and what the folder tells it.
-    pub(crate) account: Arc<dyn FolderAccount>,
+    /// The drive the folder shows: whether it may be read and changed, its quota, and what the
+    /// folder tells it.
+    pub(crate) folder_drive: Arc<dyn FolderDrive>,
     /// The account's section of `config.toml`, and its own record of its folder.
     pub(crate) account_section: AccountSection,
     /// `None`: the account has no drive, and no folder can be registered for it.
@@ -76,10 +77,10 @@ pub struct Wiring {
 impl Wiring {
     /// The wiring of the daemon for what has only one real answer: the system's clock, the
     /// default transfer limits, and no Baloo. The caller sets what its account has.
-    pub fn new(registry: Arc<Registry>, account: Arc<dyn FolderAccount>, account_section: AccountSection) -> Self {
+    pub fn new(registry: Arc<Registry>, folder_drive: Arc<dyn FolderDrive>, account_section: AccountSection) -> Self {
         Self {
             registry,
-            account,
+            folder_drive,
             account_section,
             cloud: None,
             baloo: Baloo::disabled(),

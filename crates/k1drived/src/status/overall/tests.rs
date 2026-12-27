@@ -15,10 +15,10 @@ struct Overall {
     trouble: String,
 }
 
-/// The reason of an account whose sign-in stands at `sign_in`, whose folder publishes `s`,
+/// The reason of an account whose drive may not be read for `read_refusal`, whose folder publishes `s`,
 /// and which has `downloads` downloads under way, with the sentence of its trouble.
-fn overall(sign_in: SignInState, s: &SyncSnapshot, downloads: usize) -> Overall {
-    Overall { reason: reason(sign_in, s, downloads), trouble: trouble(s) }
+fn overall(read_refusal: Option<ReadRefusal>, s: &SyncSnapshot, downloads: usize) -> Overall {
+    Overall { reason: reason(read_refusal, s, downloads), trouble: trouble(s) }
 }
 
 /// A folder that is up and at rest: `up-to-date` for an account that is signed in.
@@ -31,7 +31,7 @@ fn healthy() -> SyncSnapshot {
 
 /// What a signed-in account with nothing downloading is, its folder publishing `s`.
 fn of(s: &SyncSnapshot) -> Overall {
-    overall(SignInState::SignedIn, s, 0)
+    overall(None, s, 0)
 }
 
 /// [`healthy`] after `change`, decided.
@@ -80,7 +80,7 @@ fn an_account_signing_in_is_offline() {
     // Whatever its folder says.
     let mut s = healthy();
     s.upload_queue.blocked_count = 3;
-    assert_eq!(overall(SignInState::SigningIn, &s, 1), plain(Reason::SigningIn));
+    assert_eq!(overall(Some(ReadRefusal::SigningIn), &s, 1), plain(Reason::SigningIn));
     assert_eq!(Reason::SigningIn.state(), State::Offline);
 }
 
@@ -88,7 +88,7 @@ fn an_account_signing_in_is_offline() {
 fn an_account_not_signed_in_is_offline() {
     let mut s = healthy();
     s.cycle.sync_trouble = blocking("signed out");
-    assert_eq!(overall(SignInState::SignedOut, &s, 0), about(Reason::SignedOut, "signed out"));
+    assert_eq!(overall(Some(ReadRefusal::SignedOut), &s, 0), about(Reason::SignedOut, "signed out"));
     assert_eq!(Reason::SignedOut.state(), State::Offline);
 }
 
@@ -97,8 +97,8 @@ fn an_account_waiting_for_the_secret_service_is_offline() {
     // Whatever its folder says: it is up, and nothing syncs.
     let mut s = healthy();
     s.upload_queue.pending_count = 2;
-    assert_eq!(overall(SignInState::WaitingForSecretService, &s, 0), plain(Reason::WaitingForSecretService));
-    assert_eq!(sync_reason(SignInState::WaitingForSecretService, &s, 0), None);
+    assert_eq!(overall(Some(ReadRefusal::WaitingForSecretService), &s, 0), plain(Reason::WaitingForSecretService));
+    assert_eq!(sync_reason(Some(ReadRefusal::WaitingForSecretService), &s, 0), None);
     assert_eq!(Reason::WaitingForSecretService.state(), State::Offline);
 }
 
@@ -127,7 +127,7 @@ fn the_first_listing_is_syncing() {
 
 #[test]
 fn anything_moving_or_waiting_to_upload_is_transferring() {
-    assert_eq!(overall(SignInState::SignedIn, &healthy(), 1), plain(Reason::Transferring), "a download");
+    assert_eq!(overall(None, &healthy(), 1), plain(Reason::Transferring), "a download");
     assert_eq!(with(|s| s.upload_queue.uploads = vec![k1drive_dbus::rows::Transfer { id: 0, path: "/home/u/OneDrive/a".into(), done: 1, total: 2 }]), plain(Reason::Transferring), "an upload");
     assert_eq!(with(|s| s.upload_queue.pending_count = 1), plain(Reason::Transferring), "a change waiting to upload");
     assert_eq!(Reason::Transferring.state(), State::Syncing);
@@ -325,8 +325,8 @@ fn the_first_rule_that_holds_decides() {
     assert_eq!(of(&s).reason, Reason::Starting);
     s.folder.root_path.clear();
     assert_eq!(of(&s).reason, Reason::NoFolder);
-    assert_eq!(overall(SignInState::SignedOut, &s, 0).reason, Reason::SignedOut);
-    assert_eq!(overall(SignInState::SigningIn, &s, 0).reason, Reason::SigningIn);
+    assert_eq!(overall(Some(ReadRefusal::SignedOut), &s, 0).reason, Reason::SignedOut);
+    assert_eq!(overall(Some(ReadRefusal::SigningIn), &s, 0).reason, Reason::SigningIn);
 }
 
 /// A pause is said over trouble that does not stop the folder, and the trouble's sentence
@@ -362,7 +362,7 @@ fn the_trouble_is_published_under_every_reason() {
     s.local.conflict_count = 1;
     let said = |reason| about(reason, &may_not_write().said(CloudService::OneDrive).to_string());
     assert_eq!(of(&s), said(Reason::Conflicts));
-    assert_eq!(overall(SignInState::SignedOut, &s, 0), said(Reason::SignedOut));
+    assert_eq!(overall(Some(ReadRefusal::SignedOut), &s, 0), said(Reason::SignedOut));
 
     // A folder that has stopped says everything `LastError` says.
     s.cycle.sync_trouble = blocking("the tree store: disk I/O error");
@@ -400,7 +400,7 @@ fn an_account_cloud_asked_to_wait_is_paused_until_the_wait_is_over() {
     assert_eq!(listing.reason, Reason::Throttled);
     let mut moving = healthy();
     moving.transfers.throughput.retry_after = 300;
-    assert_eq!(overall(SignInState::SignedIn, &moving, 3).reason, Reason::Throttled);
+    assert_eq!(overall(None, &moving, 3).reason, Reason::Throttled);
     // In place of the trouble its uploads' hold says, which is this wait; the sentence stays.
     let held = with(|s| {
         s.upload_queue.note = Some(UploadQueueNote::Throttled(1_700_000_300));
@@ -421,15 +421,15 @@ fn an_account_cloud_asked_to_wait_is_paused_until_the_wait_is_over() {
 
 /// The sync reason of a signed-in account with nothing downloading, its folder publishing `s`.
 fn sync_of(s: &SyncSnapshot) -> Option<Reason> {
-    sync_reason(SignInState::SignedIn, s, 0)
+    sync_reason(None, s, 0)
 }
 
 #[test]
 fn a_folder_that_does_not_run_has_no_sync_reason() {
     let mut s = healthy();
     s.upload_queue.pending_count = 1;
-    assert_eq!(sync_reason(SignInState::SigningIn, &s, 0), None);
-    assert_eq!(sync_reason(SignInState::SignedOut, &s, 0), None);
+    assert_eq!(sync_reason(Some(ReadRefusal::SigningIn), &s, 0), None);
+    assert_eq!(sync_reason(Some(ReadRefusal::SignedOut), &s, 0), None);
     assert_eq!(sync_of(&SyncSnapshot::default()), None, "no folder");
     let mut starting = s.clone();
     starting.folder.root_state = RootState::Waiting;
@@ -455,7 +455,7 @@ fn with_nothing_needing_the_person_the_sync_reason_is_the_reason() {
         change(&mut s);
         assert_eq!((of(&s).reason, sync_of(&s)), (reason, Some(reason)));
     }
-    assert_eq!(sync_reason(SignInState::SignedIn, &healthy(), 1), Some(Reason::Transferring), "a download");
+    assert_eq!(sync_reason(None, &healthy(), 1), Some(Reason::Transferring), "a download");
 }
 
 /// Under what needs the person, and under trouble, the sync reason says what the folder

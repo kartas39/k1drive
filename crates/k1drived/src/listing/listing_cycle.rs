@@ -483,12 +483,12 @@ impl ListingCycle {
         });
         match decide_drive_check(&id, stored.as_deref(), kept.as_deref(), taken_by.as_deref()) {
             DriveCheck::SameDrive => {}
-            DriveCheck::OtherAccount { folder_drive } => {
+            DriveCheck::OtherAccount { listed_drive } => {
                 // The account learns which drive its token reaches now.
                 if let Some(neighbours) = &self.neighbours {
                     (neighbours.drive_seen)(&id);
                 }
-                return Err(CycleError::OtherAccount(folder_drive));
+                return Err(CycleError::OtherAccount(listed_drive));
             }
             DriveCheck::DriveTaken { label } => return Err(CycleError::DriveTaken(label)),
         }

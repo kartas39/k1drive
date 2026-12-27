@@ -55,7 +55,7 @@ pub struct AccountSnapshot {
     /// read-write and sends them, and switches by itself when none is left
     /// (`AccountService::keep_read_only_wish`). `None` with no such wish, and once the
     /// account is read-only. `recompute_mode`'s to set and to take back; its count is
-    /// `FolderAccount::tell_unsent_count`'s. `Account.ReadOnlyWanted` and
+    /// `FolderDrive::tell_unsent_count`'s. `Account.ReadOnlyWanted` and
     /// `Account.UnsentBeforeReadOnly`: a state of its own, never in `LastError`.
     pub read_only_wish: Option<ReadOnlyWish>,
     /// The app registration the account signs in with: its one copy in memory, set from

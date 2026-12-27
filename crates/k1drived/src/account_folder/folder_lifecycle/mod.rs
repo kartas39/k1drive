@@ -39,7 +39,7 @@ use folder::{Folder, PublishedFolder};
 /// A folder that is up shows the cloud through its mount (`crate::mount`); the lifecycle
 /// starts and stops the sync behind it, and keeps what a stopped sync leaves.
 pub struct FolderLifecycle {
-    /// The account's span (`FolderAccount::span`): every method runs in it.
+    /// The account's span (`FolderDrive::span`): every method runs in it.
     span: tracing::Span,
     /// What the account's folder was made with: the registry, the account, its section of
     /// `config.toml`, the cloud, and the rest of [`Wiring`]. Never changed.
@@ -156,15 +156,15 @@ impl FolderLifecycle {
     /// The account's quota, which the uploads' space check reads and adjusts: the one
     /// `Account` serves.
     fn quota(&self) -> crate::account::quota::Quota {
-        self.wiring.account.quota()
+        self.wiring.folder_drive.quota()
     }
 
     /// What this folder's cycles ask of, or tell, the rest of the daemon: a drive that is
     /// not the folder's is told to the account, which records it and works its mode out
     /// again.
     fn neighbours(&self) -> listing_cycle::Neighbours {
-        let account = Arc::clone(&self.wiring.account);
-        listing_cycle::Neighbours { drive_seen: Arc::new(move |drive| account.drive_seen(drive)) }
+        let folder_drive = Arc::clone(&self.wiring.folder_drive);
+        listing_cycle::Neighbours { drive_seen: Arc::new(move |drive| folder_drive.drive_seen(drive)) }
     }
 
     /// The drives a folder shows; without them, none can be registered.

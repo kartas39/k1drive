@@ -1,7 +1,7 @@
 use super::*;
 
-fn other_account(folder_drive: &str) -> DriveCheck {
-    DriveCheck::OtherAccount { folder_drive: folder_drive.to_owned() }
+fn other_account(listed_drive: &str) -> DriveCheck {
+    DriveCheck::OtherAccount { listed_drive: listed_drive.to_owned() }
 }
 
 #[test]

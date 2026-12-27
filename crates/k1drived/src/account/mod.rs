@@ -42,6 +42,7 @@ pub mod all_files_consent;
 mod app_registration_change;
 pub(crate) mod attempt;
 pub mod cache;
+pub mod folder_drive;
 pub mod grant_request;
 pub mod secret_file_store;
 mod mode;
@@ -176,7 +177,7 @@ pub struct HeldUnsentChanges {
 pub trait AccountFolder: Send + Sync {
     /// How many changes made here are unsent now and will be sent without the user doing
     /// anything: the count the folder's plan reports
-    /// ([`FolderAccount::tell_unsent_count`]) — every unsent change but those the cloud
+    /// ([`FolderDrive::tell_unsent_count`]) — every unsent change but those the cloud
     /// refuses for good and those the check at start left. What a switch to read-only
     /// waits for. 0 for an account with no folder.
     async fn count_unsent_to_send(&self) -> u64;
@@ -203,75 +204,6 @@ pub trait AccountFolder: Send + Sync {
     /// The account's quota was just read (`RefreshInfo`): a full cloud, or a file
     /// too big for what was left, is decided again by it.
     fn quota_read(&self, quota: &k1drive_cloud::Quota);
-}
-
-/// What an account's folder asks of its account (`crate::account_folder`): the one thing the folder
-/// is made with for all of it. The daemon's is the [`AccountService`].
-pub trait FolderAccount: Send + Sync {
-    /// The account's state as published: whether somebody is signed in, the mode it runs
-    /// in, what its sign-in grants, and the drive its token was last seen to reach.
-    fn snapshot(&self) -> state::AccountSnapshot;
-    /// The state as it changes: the folder asks the cloud again at a sign-in.
-    fn changes(&self) -> tokio::sync::watch::Receiver<state::AccountSnapshot>;
-    /// The account's one quota, which the uploads' space check reads and adjusts.
-    fn quota(&self) -> Quota;
-    /// The folder's cycle saw the account's token reach `drive`, which is not the drive
-    /// the folder was listed from.
-    fn drive_seen(&self, drive: &str);
-    /// The folder's plan counted `unsent` unsent changes. For an account whose user asked
-    /// for read-only while changes were unsent: the count shown is this one
-    /// (`AccountSnapshot::read_only_wish`, written here when it changed), and at
-    /// 0 the account switches (`AccountService::switch_to_read_only_when_sent`, in a task
-    /// of its own: this never waits). Nothing for an account that keeps no such wish.
-    /// Called by the folder, from the report it gave its sync
-    /// (`FolderStartInput::unsent_count_report`), after every published plan.
-    fn tell_unsent_count(&self, unsent: u64);
-    /// The account's span (`k1drive_logging::account_span`): the folder's own work is in it, so
-    /// that its lines name the account.
-    fn span(&self) -> tracing::Span;
-}
-
-impl FolderAccount for AccountService {
-    fn snapshot(&self) -> state::AccountSnapshot {
-        self.state.get()
-    }
-
-    fn changes(&self) -> tokio::sync::watch::Receiver<state::AccountSnapshot> {
-        self.state.subscribe()
-    }
-
-    fn quota(&self) -> Quota {
-        self.quota.clone()
-    }
-
-    fn drive_seen(&self, drive: &str) {
-        AccountService::drive_seen(self, drive);
-    }
-
-    fn span(&self) -> tracing::Span {
-        self.span.clone()
-    }
-
-    fn tell_unsent_count(&self, unsent: u64) {
-        let shown = self.state.get().read_only_wish;
-        if shown.is_none() && !self.config.account(&self.id).is_some_and(|account| account.read_only_wanted) {
-            return;
-        }
-        // Written when it changed: every plan says the count, and most say the one before.
-        if shown.is_some_and(|wish| wish.unsent != unsent) {
-            self.state.update(|s| {
-                if let Some(wish) = &mut s.read_only_wish {
-                    wish.unsent = unsent;
-                }
-            });
-        }
-        if unsent == 0 {
-            // In a task of its own: the plan's task, which calls this, never waits for the switch, which waits for it.
-            if let (Some(service), Ok(runtime)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) {
-                crate::task_start::task_on(&runtime, async move { service.switch_to_read_only_when_sent().await });
-            }
-        }
-    }
 }
 
 /// Serializes sign-in commits, cancellation and sign-out against each other. `generation`
@@ -335,7 +267,7 @@ pub struct AccountService {
     /// Set by `Accounts.Remove`: no sign-in is begun or stored from then on.
     retired: std::sync::atomic::AtomicBool,
     /// The service itself, for the one task it starts from a call that has no `Arc` of it
-    /// (`FolderAccount::tell_unsent_count`). Weak: it keeps nothing alive.
+    /// (`FolderDrive::tell_unsent_count`). Weak: it keeps nothing alive.
     me: Weak<AccountService>,
 }
 
@@ -361,7 +293,7 @@ impl AccountService {
         http: &HttpClient,
     ) -> Arc<Self> {
         let label = config.account(id).map(|a| a.label).unwrap_or_default();
-        // From its entry in `config.toml`, and given to its folder (`FolderAccount::span`).
+        // From its entry in `config.toml`, and given to its folder (`FolderDrive::span`).
         let span = k1drive_logging::account_span(&label);
         let registration = config.app_registration(id);
         let service = config.account(id).map(|a| a.service).unwrap_or_default();

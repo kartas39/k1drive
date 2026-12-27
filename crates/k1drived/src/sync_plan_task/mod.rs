@@ -238,7 +238,7 @@ pub(crate) struct SyncPlanTaskParts {
     /// plan's own reading): every unsent change but those the cloud refuses for good, those
     /// the check at start left, and what waits for one of them. Who shows the count and
     /// waits for "nothing is left to send" — the account that keeps a wish for read-only
-    /// (`FolderAccount::tell_unsent_count`): a switch waits for what will be sent, and
+    /// (`FolderDrive::tell_unsent_count`): a switch waits for what will be sent, and
     /// what will not stays here under the hold as after a forced switch. It is NOT the
     /// count a Forget warns with (`UnsyncedItems::count_unsent`: every unsent change, as
     /// all of them stay only here). The task is the ONE that says it; nobody asks the

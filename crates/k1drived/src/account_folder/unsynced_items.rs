@@ -72,7 +72,7 @@ struct QueueSources {
 /// items the folder does not show, and how many changes are unsent. It owns nothing, and
 /// changes nothing.
 pub struct UnsyncedItems {
-    /// The account's span (`FolderAccount::span`): every method runs in it.
+    /// The account's span (`FolderDrive::span`): every method runs in it.
     span: tracing::Span,
     account_section: AccountSection,
     /// The file of the folder's tree store, for a count of what is unsent while the folder

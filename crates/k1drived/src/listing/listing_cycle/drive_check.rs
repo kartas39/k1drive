@@ -22,7 +22,7 @@ pub(crate) enum DriveCheck {
     /// The folder's drive, or the first one it is given: it is listed.
     SameDrive,
     /// Not the folder's drive: the token is another account's now. The folder's drive.
-    OtherAccount { folder_drive: String },
+    OtherAccount { listed_drive: String },
     /// `config.toml` recorded no drive for the account, and another account has this one:
     /// that account's label.
     DriveTaken { label: String },
@@ -42,8 +42,8 @@ pub(crate) enum DriveCheck {
 ///   where it was recorded (`ConfigStore::record_drive`, the sign-in's guard);
 /// - otherwise [`DriveCheck::SameDrive`].
 pub(crate) fn decide_drive_check(live: &str, store_drive: Option<&str>, config_drive: Option<&str>, taken_by: Option<&str>) -> DriveCheck {
-    if let Some(folder_drive) = store_drive.or(config_drive).filter(|folder_drive| DriveId::new(*folder_drive) != DriveId::new(live)) {
-        return DriveCheck::OtherAccount { folder_drive: folder_drive.to_owned() };
+    if let Some(listed_drive) = store_drive.or(config_drive).filter(|listed_drive| DriveId::new(*listed_drive) != DriveId::new(live)) {
+        return DriveCheck::OtherAccount { listed_drive: listed_drive.to_owned() };
     }
     match taken_by.filter(|_| config_drive.is_none()) {
         Some(label) => DriveCheck::DriveTaken { label: label.to_owned() },

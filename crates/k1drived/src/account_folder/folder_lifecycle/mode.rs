@@ -1,7 +1,7 @@
 //! The folder's side of its account: the ONE watcher of the account's state
 //! ([`watch_account`]), and what the folder does when that changes — it follows the
-//! account's mode, holds its sending while the account is signed out or may not write
-//! ([`decide_account_holds`]), and starts a sync that waited for the account's drive.
+//! account's mode, holds its sending while its drive may not be read or changed
+//! (`FolderDrive::access`), and starts a sync that waited for the account's drive.
 //!
 //! A read-only folder's mount refuses every change, and nothing of it is sent; a
 //! read-write one's takes them, and they are sent. A switch stops no task of the sync
@@ -11,11 +11,9 @@
 
 use std::sync::{Arc, Weak};
 
-use tokio::sync::watch;
-
 use super::folder::{Standing, Sync, Why};
 use super::FolderLifecycle;
-use crate::account::state::{AccountSnapshot, SignInState, WritesRefusal};
+use crate::account::folder_drive::DriveAccessWatch;
 use crate::account::{HeldUnsentChanges, AccountFolder};
 use crate::config::Mode;
 use crate::sync_parts::sending_holds::SendingHold;
@@ -41,7 +39,7 @@ impl FolderLifecycle {
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn follow_mode(&self, mode: Mode) {
         // Most changes of the account leave the mode as it is: nothing is written then, and nobody waits for it.
-        if self.folder.read().await.wanted == self.wiring.account.snapshot().mode {
+        if self.folder.read().await.wanted == self.wiring.folder_drive.access().mode {
             return;
         }
         // Inside the second door: no task of the sync is stopped for a switch.
@@ -49,7 +47,7 @@ impl FolderLifecycle {
         // The mode the ACCOUNT says now that the lock is held, not `mode` as the caller woke with it: a switch the
         // account made meanwhile (`hold_unsent_changes`) is found made, and is never turned back by an older snapshot.
         let woken_with = mode;
-        let mode = self.wiring.account.snapshot().mode;
+        let mode = self.wiring.folder_drive.access().mode;
         if mode != woken_with {
             tracing::debug!("the account {:?} is {} by now, not {} as its folder was told", self.id(), mode.as_str(), woken_with.as_str());
         }
@@ -101,71 +99,45 @@ async fn switch_kept_mount(mount: &crate::mount::ItemMount, mode: Mode) {
     }
 }
 
-/// What of the account holds the folder's sending, beside the folder's own access mode.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AccountHolds {
-    /// Nobody is signed in.
-    pub(crate) is_signed_out: bool,
-    /// Why the account may not write to the cloud now; `None` when it may, and when it is
-    /// read-only by the user's choice (that is the folder's own hold,
-    /// `SendingHold::FolderReadOnly`).
-    pub(crate) writes_refusal: Option<WritesRefusal>,
-}
-
-/// What `snapshot`, the account's state, holds of the folder's sending. Pure. `is_signed_out`
-/// for any state but signed in. The refusal is the account's own (`AccountSnapshot::writes_refusal`,
-/// which `LastError` says too): the folder has no rule of its own, and does not read
-/// `config.toml` for it. The folder's own
-/// trouble (`cycle.sync_trouble`) is no part of it: a cycle that fails for another
-/// account's drive tells the account (`drive_seen`), and the refusal follows from the
-/// snapshot. One function for the start (`StandingSendingHolds::is_signed_out`,
-/// `writes_refusal`) and for every later change ([`watch_account`]).
-pub fn decide_account_holds(snapshot: &AccountSnapshot) -> AccountHolds {
-    AccountHolds {
-        is_signed_out: snapshot.state != SignInState::SignedIn,
-        writes_refusal: snapshot.writes_refusal.clone(),
-    }
-}
-
 impl FolderLifecycle {
-    /// The account's state changed to `snapshot`: what the folder does about it, all of
+    /// The account's state changed: what the folder does about it, all of
     /// it here. In this order:
     ///
     /// 1. the mode followed ([`follow_mode`](Self::follow_mode)), which applies the mode
-    ///    the account says when the folder's lock is held — never `snapshot`'s, which may
-    ///    be older than a switch the account made since;
-    /// 2. what holds the sending of a running sync set to what [`decide_account_holds`]
-    ///    answers of `snapshot`, each when it is not what the holds say: signed out —
+    ///    the account says when the folder's lock is held — never an older one, from before a
+    ///    switch the account made since;
+    /// 2. what holds the sending of a running sync set to what the drive says of its
+    ///    access (`FolderDrive::access`), each when it is not what the holds say: signed out —
     ///    `SyncTasks::hold_for_sign_out`; signed in while the holds say signed out —
     ///    `stop_order::release_after_sign_in`; the refusal —
     ///    `SendingHolds::set_writes_refusal`. This is the ONE place that sets and ends
-    ///    them from outside the sync, and it applies the snapshots in their order: no
-    ///    hold set from an older snapshot outlives a newer one. The consent to reach all
+    ///    them from outside the sync. The drive is asked once the folder's lock is held, which
+    ///    a start keeps for long: no hold is set from an answer older than the start's. The consent to reach all
     ///    files goes to the running sync's `SharedFolderStates` (what holds a shared folder
     ///    that refuses its listing); a change lists the shortcuts again (`refresh`);
     /// 3. a folder whose sync could not start because no drive was known
-    ///    (`Why::DriveNotKnown`) started again, inside a change, when the snapshot or
+    ///    (`Why::DriveNotKnown`) started again, inside a change, when the account or
     ///    `config.toml` names a drive now.
     ///
     /// Called by [`watch_account`] and by nobody else.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(in crate::account_folder) async fn follow_account(&self, snapshot: &AccountSnapshot) {
+    pub(in crate::account_folder) async fn follow_account(&self) {
         // 1: the mode.
-        self.follow_mode(snapshot.mode).await;
-        // 2: what of the account holds the sending of a running sync.
-        let holds = decide_account_holds(snapshot);
+        self.follow_mode(self.wiring.folder_drive.access().mode).await;
+        // 2: what of the drive's access holds the sending of a running sync.
         let now = self.wiring.clock.now();
         // The handles of the running sync, taken under the folder's lock and used without it.
-        let (signed_in_again, waits_for_drive) = {
+        let (signed_in_again, waits_for_drive, live_drive) = {
             let folder = self.folder.read().await;
+            let access = self.wiring.folder_drive.access();
             let signed_in_again = folder.running().and_then(|started| {
-                if started.shared_folder_states.set_consent(snapshot.all_files_consent) {
+                if started.shared_folder_states.set_consent(access.all_files_consent) {
                     started.tasks.poll().refresh();
                 }
                 let sending_holds = started.tasks.sending_holds();
                 let says_signed_out = sending_holds.find(now) == Some(SendingHold::SignedOut);
-                sending_holds.set_writes_refusal(holds.writes_refusal.clone());
-                if holds.is_signed_out {
+                sending_holds.set_writes_refusal(access.writes_refusal.clone());
+                if access.read_refusal.is_some() {
                     if !says_signed_out {
                         started.tasks.hold_for_sign_out();
                     }
@@ -174,13 +146,13 @@ impl FolderLifecycle {
                 says_signed_out.then(|| (started.store.clone(), Arc::clone(sending_holds), started.tasks.poll()))
             });
             let waits_for_drive = matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::DriveNotKnown(_))));
-            (signed_in_again, waits_for_drive)
+            (signed_in_again, waits_for_drive, access.live_drive)
         };
         if let Some((store, sending_holds, poll)) = signed_in_again {
             crate::sync_tasks::stop_order::release_after_sign_in(&store, &sending_holds, &poll).await;
         }
         // 3: a folder that waited for the account's drive, when one is named now.
-        if waits_for_drive && (!snapshot.live_drive.is_empty() || self.wiring.account_section.read_drive().is_some()) {
+        if waits_for_drive && (live_drive.is_some() || self.wiring.account_section.read_drive().is_some()) {
             let mut stopped = self.change().await;
             if matches!(stopped.folder().up().map(|up| &up.sync), Some(Sync::Stopped(Why::DriveNotKnown(_)))) && stopped.folder().standing == Standing::Active {
                 self.start_sync(&mut stopped).await;
@@ -298,18 +270,17 @@ impl AccountFolder for FolderLifecycle {
 }
 
 /// The owner's watcher of the account, for as long as both exist: at every change of the
-/// account's state (`FolderAccount::changes`) it has the folder follow it
+/// account's state (`FolderDrive::changes`) it has the folder follow it
 /// ([`FolderLifecycle::follow_account`]) — its mode, its sign-out, whether it may write, and
 /// a drive that came to be known. The ONE task of the folder that watches the account;
 /// the accounts manager starts one per account, once the folder has taken the mode the
 /// account started in.
-pub async fn watch_account(mut account: watch::Receiver<AccountSnapshot>, sync: Weak<FolderLifecycle>) {
+pub async fn watch_account(mut account: DriveAccessWatch, sync: Weak<FolderLifecycle>) {
     loop {
-        let snapshot = account.borrow_and_update().clone();
         let Some(lifecycle) = sync.upgrade() else { return };
-        lifecycle.follow_account(&snapshot).await;
+        lifecycle.follow_account().await;
         drop(lifecycle);
-        if account.changed().await.is_err() {
+        if !account.changed().await {
             return;
         }
     }

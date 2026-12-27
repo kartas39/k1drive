@@ -16,7 +16,6 @@ use super::FolderLifecycle;
 use crate::account_folder::SyncError;
 use crate::cloud_service::CloudService;
 use crate::cloud_service::ForService;
-use crate::account::state::SignInState;
 use crate::folder::root::{self, SyncRoot};
 use crate::content_source::cloud_source::CloudSource;
 use crate::content_source::source::ContentSource;
@@ -105,7 +104,7 @@ impl FolderLifecycle {
 
     /// A root is bound to the signed-in drive, so there has to be one.
     fn require_sign_in(&self) -> Result<(), SyncError> {
-        if self.wiring.account.snapshot().state != SignInState::SignedIn {
+        if self.wiring.folder_drive.access().read_refusal.is_some() {
             return Err(SyncError::NotSignedIn);
         }
         Ok(())

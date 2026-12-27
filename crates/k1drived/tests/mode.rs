@@ -17,7 +17,8 @@ use k1drive_dbus::accounts::{AccountProxy, TokenExportProxy};
 use k1drive_dbus::error_name;
 use k1drive_dbus::testing::TestBus;
 use k1drived::account::state::{ReadOnlyWish, SignInState, WritesRefusal};
-use k1drived::account::{drive_not_known, AccountFolder, AccountService, FolderAccount, HeldUnsentChanges};
+use k1drived::account::{drive_not_known, AccountFolder, AccountService, HeldUnsentChanges};
+use k1drived::account::folder_drive::FolderDrive;
 use k1drived::cloud_service::CloudService;
 use k1drived::cloud_service::ForService;
 use k1drived::account::cache::AccountInfo;
@@ -479,7 +480,7 @@ async fn read_write_account(folder: &Arc<UnsentFolder>) -> Fixture {
         s.state = SignInState::SignedIn;
         s.granted_scopes = READ_WRITE.to_owned();
     });
-    FolderAccount::drive_seen(&*f.svc, "D1");
+    FolderDrive::drive_seen(&*f.svc, "D1");
     assert_eq!((f.svc.mode(), f.svc.state().get().mode_note), (Mode::ReadWrite, None), "the account runs read-write");
     let uploads: std::sync::Weak<UnsentFolder> = Arc::downgrade(folder);
     f.svc.set_uploads(uploads);
@@ -535,7 +536,7 @@ async fn the_bus_says_a_wish_for_read_only_with_its_count_and_not_as_an_error() 
         })
         .unwrap();
     s.service.state().update(|state| state.granted_scopes = READ_WRITE.to_owned());
-    FolderAccount::drive_seen(&*s.service, "D1");
+    FolderDrive::drive_seen(&*s.service, "D1");
     let uploads: std::sync::Weak<UnsentFolder> = Arc::downgrade(&folder);
     s.service.set_uploads(uploads);
     assert_eq!(s.account.mode().await.unwrap(), "read-write");

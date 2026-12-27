@@ -34,7 +34,7 @@ use super::{FileCalls, FolderActivity, FolderLifecycle, UnsyncedItems};
 use super::SyncService;
 use crate::account::quota::Quota;
 use crate::account::state::{AccountSnapshot, SignInState, StateHandle};
-use crate::account::FolderAccount;
+use crate::account::folder_drive::{decide_own_drive_access, DriveAccess, DriveAccessWatch, FolderDrive};
 use crate::conditions::running::Clock;
 use crate::config::ConfigStore;
 use crate::cloud_service::DriveConnection;
@@ -92,7 +92,7 @@ impl Clock for ManualClock {
     }
 }
 
-/// An account as its folder sees it: a state the test changes ([`state`](Self::state)),
+/// An account's own drive as its folder sees it: a state the test changes ([`state`](Self::state)),
 /// and a quota kept in that state. What the folder tells it goes nowhere.
 pub(crate) struct Account {
     state: StateHandle,
@@ -117,15 +117,15 @@ impl Account {
     }
 }
 
-impl FolderAccount for Account {
-    fn snapshot(&self) -> AccountSnapshot {
-        self.state.get()
+impl FolderDrive for Account {
+    fn access(&self) -> DriveAccess {
+        decide_own_drive_access(&self.state.get())
     }
 
     fn tell_unsent_count(&self, _unsent: u64) {}
 
-    fn changes(&self) -> watch::Receiver<AccountSnapshot> {
-        self.state.subscribe()
+    fn changes(&self) -> DriveAccessWatch {
+        DriveAccessWatch::new(self.state.subscribe())
     }
 
     fn quota(&self) -> Quota {
@@ -235,7 +235,7 @@ impl FolderFixture<()> {
             self.pool = Arc::clone(cloud.connection.pool());
         }
         self.with(|base| {
-            let mut wiring = Wiring { cloud, ..Wiring::new(Registry::new(), Arc::clone(&base.account) as Arc<dyn FolderAccount>, base.account_section.clone()) };
+            let mut wiring = Wiring { cloud, ..Wiring::new(Registry::new(), Arc::clone(&base.account) as Arc<dyn FolderDrive>, base.account_section.clone()) };
             wiring.desktop_bus = desktop_bus;
             wiring.clock = Arc::clone(&base.clock) as Arc<dyn Clock>;
             let reachability = match &wiring.cloud {
@@ -384,7 +384,7 @@ impl Builder {
             Some(state) => Account::over(state, &label),
             None => Account::signed_in(&label),
         };
-        let mut wiring = Wiring { cloud: self.cloud, ..Wiring::new(Arc::clone(&registry), account as Arc<dyn FolderAccount>, account_section) };
+        let mut wiring = Wiring { cloud: self.cloud, ..Wiring::new(Arc::clone(&registry), account as Arc<dyn FolderDrive>, account_section) };
         if let Some(clock) = &self.clock {
             wiring.clock = Arc::clone(clock) as Arc<dyn Clock>;
         }

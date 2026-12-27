@@ -15,7 +15,7 @@
 //! change.
 //!
 //! `Overall`, `SyncReason` and `Trouble` are rows too ([`DECIDED`]): what they say is decided
-//! by `status::overall`, from the published state, the downloads and the account's sign-in.
+//! by `status::overall`, from the published state, the downloads and whether the drive may be read.
 //!
 //! Not here: the properties nothing changes while the daemon runs (`MachineName`, the
 //! account's `Id`, `Accounts.Version` and `Commit`), and `Accounts.LastError`, which is set
@@ -29,25 +29,25 @@ use tokio::sync::Mutex;
 use zbus::object_server::SignalEmitter;
 use zbus::Variant;
 
-use crate::account::state::SignInState;
+use crate::account::folder_drive::ReadRefusal;
 use crate::status::overall;
 use crate::status::snapshot::{published_error, published_state, SyncSnapshot};
 use crate::status::transfers::{large_files, Transfer};
 use crate::account_folder::SyncService;
 
 /// What the properties are read from: the published state, the downloads under way, and
-/// where the account's sign-in stands.
+/// why the folder's drive may not be read, if it may not.
 #[derive(Debug, Clone)]
 pub(crate) struct Seen {
     pub(crate) snapshot: SyncSnapshot,
     pub(crate) downloads: BTreeMap<u64, Transfer>,
-    pub(crate) sign_in: SignInState,
+    pub(crate) read_refusal: Option<ReadRefusal>,
 }
 
 impl Default for Seen {
     /// As an account starts: nothing published, nothing moving, signed out.
     fn default() -> Self {
-        Self { snapshot: SyncSnapshot::default(), downloads: BTreeMap::new(), sign_in: SignInState::SignedOut }
+        Self { snapshot: SyncSnapshot::default(), downloads: BTreeMap::new(), read_refusal: Some(ReadRefusal::SignedOut) }
     }
 }
 
@@ -57,7 +57,7 @@ impl Seen {
         Self {
             snapshot: service.state().get(),
             downloads: service.report().transfers.subscribe().borrow().clone(),
-            sign_in: service.account().snapshot().state,
+            read_refusal: service.folder_drive().access().read_refusal,
         }
     }
 }
@@ -249,11 +249,11 @@ properties! {
     /// [`AT_ONCE`].
     DECIDED<Seen>:
     /// The state and the reason for it.
-    OVERALL: k1drive_dbus::overall::Overall = FOLDER, "Overall", |s| overall::reason(s.sign_in, &s.snapshot, s.downloads.len()).into();
+    OVERALL: k1drive_dbus::overall::Overall = FOLDER, "Overall", |s| overall::reason(s.read_refusal, &s.snapshot, s.downloads.len()).into();
     /// What the folder's sync is doing when nothing needs the person: one of `Overall`'s
     /// reasons, spelled; empty while the folder does not run.
     SYNC_REASON: String = FOLDER, "SyncReason",
-        |s| overall::sync_reason(s.sign_in, &s.snapshot, s.downloads.len()).map_or_else(String::new, |reason| reason.as_str().to_owned());
+        |s| overall::sync_reason(s.read_refusal, &s.snapshot, s.downloads.len()).map_or_else(String::new, |reason| reason.as_str().to_owned());
     /// The sentence of the trouble there is now, whatever the reason is; or empty.
     TROUBLE: String = FOLDER, "Trouble", |s| overall::trouble(&s.snapshot);
 }

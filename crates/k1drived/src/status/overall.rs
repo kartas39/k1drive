@@ -10,7 +10,7 @@
 
 use k1drive_dbus::overall::Reason;
 
-use crate::account::state::SignInState;
+use crate::account::folder_drive::ReadRefusal;
 use crate::status::snapshot::{published_error, published_state, running_trouble, SyncSnapshot};
 use crate::status::sync_trouble::TroubleKind;
 
@@ -31,12 +31,12 @@ pub fn trouble(s: &SyncSnapshot) -> String {
 
 /// Why the account is in its state: the first rule that holds decides, in the order
 /// written. Nothing is read from a sentence: every rule is a fact of the snapshot.
-pub fn reason(sign_in: SignInState, s: &SyncSnapshot, downloads: usize) -> Reason {
-    match sign_in {
-        SignInState::SigningIn => return Reason::SigningIn,
-        SignInState::SignedOut => return Reason::SignedOut,
-        SignInState::WaitingForSecretService => return Reason::WaitingForSecretService,
-        SignInState::SignedIn => {}
+pub fn reason(read_refusal: Option<ReadRefusal>, s: &SyncSnapshot, downloads: usize) -> Reason {
+    match read_refusal {
+        Some(ReadRefusal::SigningIn) => return Reason::SigningIn,
+        Some(ReadRefusal::SignedOut) => return Reason::SignedOut,
+        Some(ReadRefusal::WaitingForSecretService) => return Reason::WaitingForSecretService,
+        None => {}
     }
     let state = published_state(s);
     if s.folder.root_path.is_empty() || state == "none" {
@@ -83,8 +83,8 @@ pub fn reason(sign_in: SignInState, s: &SyncSnapshot, downloads: usize) -> Reaso
 /// needs the person: under every [`reason`] of a folder that runs, what needs the person
 /// and trouble included. `None` while the folder does not run: signing in, signed out,
 /// waiting for the Secret Service, no folder, starting, stopped.
-pub fn sync_reason(sign_in: SignInState, s: &SyncSnapshot, downloads: usize) -> Option<Reason> {
-    match reason(sign_in, s, downloads) {
+pub fn sync_reason(read_refusal: Option<ReadRefusal>, s: &SyncSnapshot, downloads: usize) -> Option<Reason> {
+    match reason(read_refusal, s, downloads) {
         Reason::SigningIn | Reason::SignedOut | Reason::WaitingForSecretService | Reason::NoFolder | Reason::Starting | Reason::Stopped => None,
         _ => Some(decide_sync_reason(s, downloads)),
     }
