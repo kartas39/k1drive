@@ -36,13 +36,13 @@
 //! **An empty file is one request, and is on record** as every request of one answer is
 //! (`k1drive_tree::RequestRecord`, written before `send_empty_file` leaves): it goes when
 //! the cloud refuses for certain, and with the step's commit; an answer that says nothing
-//! certain leaves it standing ([`TransferEnd::AnswerLost`]). An upload
+//! certain leaves it standing (`TransferEnd::AnswerLost`). An upload
 //! through a session writes none: the opening and the session are its record.
 //!
 //! **The pool's slot** is held by whoever runs the transfer (`CloudAccess::run_transfer`), from
-//! before [`ContentTransfer::send`] begins to its end. So nothing here waits for a slot: it is
-//! made with a [`DriveAccess`], which has no pool. What takes another look at the cloud ends the
-//! transfer ([`TransferEnd`]), and is `content_upload`'s.
+//! before `ContentTransfer::send` begins to its end. So nothing here waits for a slot: it is
+//! made with a `DriveAccess`, which has no pool. What takes another look at the cloud ends the
+//! transfer (`TransferEnd`), and is `content_upload`'s.
 //!
 //! **Tested** through `ContentUpload::send_content` (`content_upload`, which names the tests).
 

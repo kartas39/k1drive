@@ -8,7 +8,7 @@
 //! (#495). So the pool is private here, a slot is never handed out, and there are two ways to one:
 //! - [`CloudAccess::ask`], around one request that sends no content;
 //! - [`CloudAccess::run_transfer`], around one file's content going up. What runs there is made
-//!   with a [`DriveAccess`], which has no pool: a refusal that needs another look at the cloud ends
+//!   with a `DriveAccess`, which has no pool: a refusal that needs another look at the cloud ends
 //!   the transfer, and the look is taken after it, by who has the `CloudAccess`.
 //!
 //! **Tested without the rest** by the parts that ask:
