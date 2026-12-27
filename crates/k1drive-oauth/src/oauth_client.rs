@@ -196,9 +196,14 @@ impl OAuthClient {
     /// A refresh with `refresh_token`, asking for the client's scope where the service takes
     /// one ([`OAuthEndpoints::refresh_names_scope`]).
     pub async fn refresh(&self, refresh_token: &str) -> Result<TokenResponse, OAuthError> {
+        self.refresh_for(refresh_token, self.scope).await
+    }
+
+    /// A refresh with `refresh_token` that asks for `scope` instead of the client's.
+    pub(crate) async fn refresh_for(&self, refresh_token: &str, scope: &str) -> Result<TokenResponse, OAuthError> {
         let mut form = vec![("grant_type", "refresh_token"), ("refresh_token", refresh_token)];
         if self.endpoints.refresh_names_scope {
-            form.push(("scope", self.scope));
+            form.push(("scope", scope));
         }
         self.token_request(&form).await
     }

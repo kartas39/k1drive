@@ -24,7 +24,9 @@ reaches the folder.
 - Removing an account deletes its refresh token and its client secret.
 - **An upload session's URL** lets anyone holding it write that one file until it expires. It is
   kept only in the account's store (mode `0600`). It is never logged or published over D-Bus, and
-  the account's token is never sent to it.
+  the account's token for Microsoft Graph is never sent to it. A URL of a SharePoint host that
+  does not carry its own authorisation is sent a token for that host alone, over https; that
+  token is kept in memory only.
 - **No token and no URL reaches a log or an error message.** Every request error that
   `k1drived` turns into text leaves its URL out. So a pre-authenticated download or thumbnail
   link never reaches the journal, and neither does a redirect's `Location`.

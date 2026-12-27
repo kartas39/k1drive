@@ -1,5 +1,6 @@
-//! The one way a request leaves [`DriveClient`]: who it is authorised as ([`Auth`]), and
-//! what happens when the answer is `429` or `503` ([`Throttle`]).
+//! The one way a request leaves [`DriveClient`]: who it is authorised as ([`Auth`], and which
+//! token its address then takes, [`TokenOf`]), and what happens when the answer is `429` or
+//! `503` ([`Throttle`]).
 //!
 //! Reads wait here and ask again ([`Throttle::Wait`]). Writes get the answer back
 //! ([`Throttle::Return`]) and come back as
@@ -26,7 +27,7 @@ use super::write::retry_after;
 use super::{DriveClient, DriveError};
 use k1drive_cloud::reachability::RequestEnd;
 use k1drive_cloud::ContentNotRead;
-use k1drive_oauth::token::AuthError;
+use k1drive_oauth::token::{AuthError, SiteAccess};
 
 /// How long to wait out throttling (`429`, `503`): `Retry-After` when given,
 /// capped, and how many answers of that kind to take before giving up.
@@ -46,14 +47,24 @@ impl Default for RetryPolicy {
 /// What a request is authorised by.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Auth {
-    /// The account's token, from the client's token source. A `401` is answered once by
-    /// dropping the cached token and asking again; a second one is an error.
+    /// The account's token, from the client's token source. A second `401` is an error.
     Account,
-    /// A pre-authenticated download URL: it carries its own authorisation, and never gets
-    /// a token.
+    /// A download address Graph gave: by what its address needs ([`DriveClient::token_of`]).
     Link,
-    /// An upload session's URL: pre-authenticated as well.
+    /// An upload session's address: likewise.
     Session,
+}
+
+/// Whose token a request carries. A `401` to one is answered once by dropping that token and
+/// asking again with another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TokenOf {
+    /// None: the address carries its own authorisation, or is of a host that gets no token.
+    Nobody,
+    /// The account's, for Graph.
+    Account,
+    /// The one of this SharePoint host.
+    Site(String, SiteAccess),
 }
 
 impl Auth {
@@ -89,6 +100,25 @@ pub(super) enum Bound {
 }
 
 impl DriveClient {
+    /// Whose token a request to `url` carries. An address Graph gave gets one in two cases alone:
+    /// on a SharePoint host, without an authorisation of its own (`site_address`), that host's;
+    /// and Graph's own `/content`, where Graph serves the file itself
+    /// ([`content_url`](Self::content_url)), the account's. No redirect is followed with it.
+    fn token_of(&self, url: &Url, auth: Auth) -> TokenOf {
+        let access = match auth {
+            Auth::Account => return TokenOf::Account,
+            Auth::Link => SiteAccess::Read,
+            Auth::Session => SiteAccess::Write,
+        };
+        if let Some(host) = (self.find_site)(url) {
+            return TokenOf::Site(host, access);
+        }
+        match auth {
+            Auth::Link if url.origin() == self.base.origin() && url.path().ends_with("/content") => TokenOf::Account,
+            _ => TokenOf::Nobody,
+        }
+    }
+
     /// Sends a request to `url`, built anew by `request` for each try on the client its host
     /// goes through, and bounded as `bound` says. The answer comes back whatever its status,
     /// except for what `auth` and `throttle` take care of here.
@@ -100,7 +130,11 @@ impl DriveClient {
         bound: Bound,
         request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
     ) -> Result<reqwest::Response, DriveError> {
-        let service = auth.service();
+        let token_of = self.token_of(url, auth);
+        let service = match &token_of {
+            TokenOf::Site(..) => "SharePoint",
+            _ => auth.service(),
+        };
         let mut renewed = false;
         let mut throttled = 0;
         loop {
@@ -110,12 +144,10 @@ impl DriveClient {
                 .client_for(url)
                 .await
                 .map_err(|e| DriveError::Transient(format!("cannot make an HTTP client: {}", e.without_url()).into()))?;
-            let (request, sent_token) = match auth {
-                Auth::Account => {
-                    let token = self.token().await?;
-                    (request(&client).bearer_auth(&token), Some(token))
-                }
-                Auth::Link | Auth::Session => (request(&client), None),
+            let sent_token = self.token(&token_of).await?;
+            let request = match &sent_token {
+                Some(token) => request(&client).bearer_auth(token),
+                None => request(&client),
             };
             let began = Instant::now();
             let sent = match bound {
@@ -144,11 +176,15 @@ impl DriveClient {
             self.reachability.note(RequestEnd::Answered);
             let status = Status::of(&response);
             match (classify(status, ""), auth, throttle) {
-                (Kind::Unauthorized, Auth::Account, _) if !renewed => {
+                (Kind::Unauthorized, ..) if !renewed && sent_token.is_some() => {
                     renewed = true;
                     if let Some(token) = &sent_token {
                         self.tokens.reject(token).await;
                     }
+                }
+                // Not of the session, which stays: the next try asks it where it stands.
+                (Kind::Unauthorized, Auth::Session, _) if sent_token.is_some() => {
+                    return Err(DriveError::Transient("SharePoint rejected the access token".into()))
                 }
                 (Kind::Unauthorized, Auth::Account, _) => {
                     return Err(DriveError::Failed(Detail::answered("Microsoft Graph rejected the access token", status, "")))
@@ -175,11 +211,16 @@ impl DriveClient {
         }
     }
 
-    /// The account's access token. A token endpoint that does not answer is a try with no
+    /// The access token `token_of` says. A token endpoint that does not answer is a try with no
     /// answer (`k1drive_cloud::reachability`).
-    async fn token(&self) -> Result<String, DriveError> {
+    async fn token(&self, token_of: &TokenOf) -> Result<Option<String>, DriveError> {
         let began = Instant::now();
-        self.tokens.access_token().await.map_err(|e| match e {
+        let token = match token_of {
+            TokenOf::Nobody => return Ok(None),
+            TokenOf::Account => self.tokens.access_token().await,
+            TokenOf::Site(host, access) => self.tokens.site_token(host, *access).await,
+        };
+        token.map(Some).map_err(|e| match e {
             AuthError::SignedOut => DriveError::SignedOut,
             AuthError::Locked => DriveError::Transient("the secret storage is locked".into()),
             AuthError::Unreachable(message) => {

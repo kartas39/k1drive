@@ -565,3 +565,82 @@ async fn set_scope_keeps_the_client() {
     let pkce = crate::pkce::Pkce::from_verifier("v".into());
     assert!(oauth.authorize_url("http://localhost:1", &pkce, "s").path().starts_with("/consumers/"));
 }
+
+/// The answer to a refresh for `scope`, `expect` times.
+async fn mock_site_refresh(server: &MockServer, host: &str, status: u16, body: serde_json::Value, expect: u64) {
+    let scope: String = url::form_urlencoded::byte_serialize(format!("https://{host}/.default").as_bytes()).collect();
+    Mock::given(method("POST"))
+        .and(path("/common/oauth2/v2.0/token"))
+        .and(body_string_contains(format!("scope={scope}")))
+        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+        .expect(expect)
+        .mount(server)
+        .await;
+}
+
+fn site_answer(access: &str) -> serde_json::Value {
+    json!({ "access_token": access, "expires_in": 3600, "refresh_token": "RT1", "scope": "https://a.sharepoint.com/AllSites.Write https://a.sharepoint.com/Files.ReadWrite.All" })
+}
+
+#[tokio::test]
+async fn a_sites_token_is_its_hosts_own_and_says_nothing_of_the_accounts_grant() {
+    let server = MockServer::start().await;
+    mock_site_refresh(&server, "a.sharepoint.com", 200, site_answer("SITE-A"), 1).await;
+    mock_site_refresh(&server, "b.sharepoint.com", 200, site_answer("SITE-B"), 1).await;
+    let store = Arc::new(RefreshTokenMemoryStore::with_token("RT0"));
+    let (tokens, _) = read_write_manager(&server, Arc::clone(&store));
+    tokens.seed(&response("GRAPH", 3600)).await;
+    let told = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hook = Arc::clone(&told);
+    tokens.set_on_granted(Arc::new(move |_, _| hook.store(true, std::sync::atomic::Ordering::SeqCst)));
+
+    let (one, two) = tokio::join!(tokens.site_token("a.sharepoint.com", SiteAccess::Write), tokens.site_token("a.sharepoint.com", SiteAccess::Read));
+    assert_eq!((one.unwrap().as_str(), two.unwrap().as_str()), ("SITE-A", "SITE-A"), "one refresh for both");
+    assert_eq!(tokens.site_token("b.sharepoint.com", SiteAccess::Read).await.unwrap(), "SITE-B");
+    assert_eq!(store.current().as_deref(), Some("RT1"), "the rotated refresh token is stored");
+    assert!(!told.load(std::sync::atomic::Ordering::SeqCst), "the grant is Graph's to say");
+    assert_eq!(tokens.access_token().await.unwrap(), "GRAPH");
+}
+
+#[tokio::test]
+async fn a_host_that_gives_no_token_signs_nobody_out() {
+    for refusal in [json!({ "error": "invalid_grant", "error_description": "AADSTS65001" }), json!({ "error": "invalid_resource", "error_description": "AADSTS500011" })] {
+        let server = MockServer::start().await;
+        mock_site_refresh(&server, "other.sharepoint.com", 400, refusal, 1).await;
+        let store = Arc::new(RefreshTokenMemoryStore::with_token("RT0"));
+        let (tokens, state) = read_write_manager(&server, Arc::clone(&store));
+        tokens.seed(&response("GRAPH", 3600)).await;
+        let error = tokens.site_token("other.sharepoint.com", SiteAccess::Read).await.unwrap_err();
+        assert!(matches!(&error, AuthError::Transient(message) if message.contains("other.sharepoint.com") && message.contains("AADSTS")), "{error:?}");
+        assert_eq!((state.get().state, state.get().last_error.as_str()), (SignInState::SignedIn, ""));
+        assert_eq!(store.current().as_deref(), Some("RT0"));
+        assert_eq!(tokens.access_token().await.unwrap(), "GRAPH");
+    }
+}
+
+#[tokio::test]
+async fn a_read_only_account_gets_a_sites_token_to_read_with_alone() {
+    let server = MockServer::start().await;
+    mock_site_refresh(&server, "a.sharepoint.com", 200, site_answer("SITE"), 2).await;
+    let (tokens, _) = read_write_manager(&server, Arc::new(RefreshTokenMemoryStore::with_token("RT0")));
+    assert_eq!(tokens.site_token("a.sharepoint.com", SiteAccess::Write).await.unwrap(), "SITE");
+
+    tokens.set_scope(SCOPES.read_only);
+    assert!(tokens.site_token("a.sharepoint.com", SiteAccess::Write).await.is_err(), "the token kept from before does not write");
+    assert_eq!(tokens.site_token("a.sharepoint.com", SiteAccess::Read).await.unwrap(), "SITE", "asked for again in the new mode");
+}
+
+#[tokio::test]
+async fn a_sites_token_is_dropped_alone_when_its_host_rejects_it_and_with_the_accounts_own() {
+    let server = MockServer::start().await;
+    mock_site_refresh(&server, "a.sharepoint.com", 200, site_answer("SITE"), 2).await;
+    let (tokens, _) = read_write_manager(&server, Arc::new(RefreshTokenMemoryStore::with_token("RT0")));
+    tokens.seed(&response("GRAPH", 3600)).await;
+    tokens.site_token("a.sharepoint.com", SiteAccess::Read).await.unwrap();
+    tokens.reject("SITE").await;
+    assert_eq!(tokens.access_token().await.unwrap(), "GRAPH");
+    tokens.site_token("a.sharepoint.com", SiteAccess::Read).await.unwrap();
+
+    tokens.forget().await.unwrap();
+    assert!(matches!(tokens.site_token("a.sharepoint.com", SiteAccess::Read).await, Err(AuthError::SignedOut)));
+}

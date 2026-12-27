@@ -1,5 +1,11 @@
 //! Access tokens for a service's callers: cached, refreshed on demand, one refresh at a time.
+//!
+//! Beside the account's own token there is one for each SharePoint host its files are served
+//! from ([`TokenManager::site_token`]), got with the same refresh token and kept with the
+//! account's: what drops that one drops these. Only a refresh of the account's own token says
+//! what the account is granted and whether it is signed out.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -74,6 +80,26 @@ struct Slots {
     /// A read-write account's read-only token (`read_only_token`), kept apart: `access_token`
     /// never hands it out.
     read_only: Option<Cached>,
+    /// The tokens for SharePoint hosts, by host (`site_token`): `access_token` never hands
+    /// one out. `asked` is what the account's own token was asked for then.
+    sites: HashMap<String, Cached>,
+}
+
+/// What a request with a SharePoint host's token does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SiteAccess {
+    /// It reads a file.
+    Read,
+    /// It is of an upload.
+    Write,
+}
+
+/// Why a refresh gave no token.
+enum RefreshFailure {
+    /// No answer of the service's says it.
+    Auth(AuthError),
+    /// The service refused it.
+    Refused(OAuthError),
 }
 
 pub struct TokenManager {
@@ -137,14 +163,14 @@ impl TokenManager {
     }
 
     /// Caches `response`'s access token, obtained by asking for `asked`, as the account's
-    /// own. A read-only token kept from before is dropped with the token it replaces.
+    /// own. The other tokens kept from before are dropped with the token it replaces.
     pub async fn seed_as(&self, response: &TokenResponse, asked: &'static str) {
         let _refreshing = self.refreshing.lock().await;
         self.set_own(response, asked);
     }
 
     fn set_own(&self, response: &TokenResponse, asked: &'static str) {
-        *crate::lock(&self.cached) = Slots { own: Some(Cached::from_response(response, asked)), read_only: None };
+        *crate::lock(&self.cached) = Slots { own: Some(Cached::from_response(response, asked)), ..Slots::default() };
     }
 
     fn clear(&self) {
@@ -252,13 +278,15 @@ impl TokenManager {
     /// The service rejected `token` (a 401): the cached tokens are dropped, as by
     /// [`invalidate`](Self::invalidate), while one of them is still `token`. Requests sent at
     /// once with one token are each rejected: the first that renews it leaves the renewed
-    /// one cached, and a later answer to the old token does not drop it.
+    /// one cached, and a later answer to the old token does not drop it. A SharePoint host's
+    /// token is dropped alone: the host's refusal says nothing of the others.
     pub async fn reject(&self, token: &str) {
         // One lock for the look and the drop: a renewal between them would be dropped.
         let mut slots = crate::lock(&self.cached);
         if [&slots.own, &slots.read_only].into_iter().flatten().any(|cached| cached.token == token) {
             *slots = Slots::default();
         }
+        slots.sites.retain(|_, cached| cached.token != token);
     }
 
     /// Deletes the stored refresh token and clears the cached access tokens, holding the
@@ -343,19 +371,83 @@ impl TokenManager {
         Ok(response.access_token)
     }
 
-    /// One refresh with `oauth`, under the refresh lock, which the caller holds: the rotated
-    /// refresh token stored, and an `invalid_grant` turned into a sign-out. The response and
-    /// what its token is valid for; the cache itself is the caller's to fill.
+    /// A token for the SharePoint host `host` (`contoso.sharepoint.com`), whose addresses are
+    /// asked with one of its own. It is got by a refresh that asks for all the account was ever
+    /// granted there (`.default`): a narrower scope is refused, for the consent was given for
+    /// Graph alone. So a read-only account's may be able to write (limitations log F66), and
+    /// for [`SiteAccess::Write`] such an account is refused one. A host that gives none, as
+    /// another organization's may, is a request that failed: it signs nobody out, and what the
+    /// answer says is granted is told to nobody.
+    pub async fn site_token(&self, host: &str, access: SiteAccess) -> Result<String, AuthError> {
+        let fresh = |asked: &'static str| {
+            let slots = crate::lock(&self.cached);
+            slots.sites.get(host).filter(|c| c.fresh() && c.asked == asked).map(|c| c.token.clone())
+        };
+        let check = |asked: &'static str| match access {
+            SiteAccess::Write if !(self.scopes.grants_writes)(asked) => Err(AuthError::Transient(format!("the account is read-only: nothing is sent to {host}"))),
+            _ => Ok(asked),
+        };
+        if let Some(token) = fresh(check(self.asked())?) {
+            return Ok(token);
+        }
+        let _refreshing = self.refreshing.lock().await;
+        // As for the account's own: the token may be there by now, or the mode another.
+        let oauth = crate::lock(&self.oauth).clone().ok_or(AuthError::SignedOut)?;
+        let asked = check(oauth.scope())?;
+        if let Some(token) = fresh(asked) {
+            return Ok(token);
+        }
+        let response = self.request_refresh(&oauth, &format!("https://{host}/.default")).await.map_err(|failure| match failure {
+            RefreshFailure::Auth(error) => error,
+            RefreshFailure::Refused(OAuthError::Unreachable(message)) => AuthError::Unreachable(message),
+            RefreshFailure::Refused(error) => AuthError::Transient(format!("{} gave no token for {host}: {error}", oauth.endpoints().issuer)),
+        })?;
+        crate::lock(&self.cached).sites.insert(host.to_owned(), Cached::from_response(&response, asked));
+        Ok(response.access_token)
+    }
+
+    /// One refresh of a token of the account's own with `oauth`, under the refresh lock, which
+    /// the caller holds ([`request_refresh`](Self::request_refresh)), and an `invalid_grant`
+    /// turned into a sign-out. The response and what its token is valid for; the cache itself
+    /// is the caller's to fill.
     async fn refresh_with(&self, oauth: &OAuthClient) -> Result<(TokenResponse, String), AuthError> {
+        match self.request_refresh(oauth, oauth.scope()).await {
+            Ok(response) => {
+                let granted = response.granted(oauth.scope());
+                Ok((response, granted))
+            }
+            Err(RefreshFailure::Auth(error)) => Err(error),
+            Err(RefreshFailure::Refused(OAuthError::InvalidGrant(_))) => {
+                if let Err(e) = self.secrets.delete().await {
+                    tracing::warn!("cannot delete the stored refresh token after an invalid grant: {e}");
+                }
+                self.clear();
+                self.state.signed_out(SESSION_EXPIRED);
+                Err(AuthError::SignedOut)
+            }
+            Err(RefreshFailure::Refused(OAuthError::Rejected { error, description })) => {
+                let message = format!("{} rejected the token refresh: {error}: {description}", oauth.endpoints().issuer);
+                self.state.failed(&message);
+                Err(AuthError::Transient(message))
+            }
+            Err(RefreshFailure::Refused(OAuthError::Unreachable(message))) => Err(AuthError::Unreachable(message)),
+            Err(RefreshFailure::Refused(OAuthError::Transient(message))) => Err(AuthError::Transient(message)),
+        }
+    }
+
+    /// The request of a refresh for `scope` with `oauth` and the stored refresh token, the
+    /// rotated one stored. The caller holds the refresh lock.
+    async fn request_refresh(&self, oauth: &OAuthClient, scope: &str) -> Result<TokenResponse, RefreshFailure> {
         let locked = || {
             self.state.failed(STORE_LOCKED);
-            AuthError::Locked
+            RefreshFailure::Auth(AuthError::Locked)
         };
+        let failed = |error: SecretError| RefreshFailure::Auth(AuthError::Transient(error.to_string()));
         let refresh_token = match self.secrets.load().await {
             Ok(Some(token)) => token,
-            Ok(None) => return Err(AuthError::SignedOut),
+            Ok(None) => return Err(RefreshFailure::Auth(AuthError::SignedOut)),
             Err(SecretError::Locked) => return Err(locked()),
-            Err(e) => return Err(AuthError::Transient(e.to_string())),
+            Err(e) => return Err(failed(e)),
         };
         // The app registration's secret, where its service has one: read with the token, kept
         // nowhere else.
@@ -367,39 +459,15 @@ impl TokenManager {
             }
             Ok(None) => oauth,
             Err(SecretError::Locked) => return Err(locked()),
-            Err(e) => return Err(AuthError::Transient(e.to_string())),
+            Err(e) => return Err(failed(e)),
         };
-        match oauth.refresh(&refresh_token).await {
-            Ok(response) => {
-                if let Some(rotated) = response.refresh_token.as_deref() {
-                    if rotated != refresh_token {
-                        // A rotated refresh token keeps the grant of the one it replaces
-                        // (RFC 6749 §6), whatever this refresh asked for.
-                        self.secrets
-                            .store(rotated)
-                            .await
-                            .map_err(|e| AuthError::Transient(e.to_string()))?;
-                    }
-                }
-                let granted = response.granted(oauth.scope());
-                Ok((response, granted))
-            }
-            Err(OAuthError::InvalidGrant(_)) => {
-                if let Err(e) = self.secrets.delete().await {
-                    tracing::warn!("cannot delete the stored refresh token after an invalid grant: {e}");
-                }
-                self.clear();
-                self.state.signed_out(SESSION_EXPIRED);
-                Err(AuthError::SignedOut)
-            }
-            Err(OAuthError::Rejected { error, description }) => {
-                let message = format!("{} rejected the token refresh: {error}: {description}", oauth.endpoints().issuer);
-                self.state.failed(&message);
-                Err(AuthError::Transient(message))
-            }
-            Err(OAuthError::Unreachable(message)) => Err(AuthError::Unreachable(message)),
-            Err(OAuthError::Transient(message)) => Err(AuthError::Transient(message)),
+        let response = oauth.refresh_for(&refresh_token, scope).await.map_err(RefreshFailure::Refused)?;
+        if let Some(rotated) = response.refresh_token.as_deref().filter(|rotated| *rotated != refresh_token) {
+            // A rotated refresh token keeps the grant of the one it replaces (RFC 6749 §6),
+            // whatever this refresh asked for.
+            self.secrets.store(rotated).await.map_err(failed)?;
         }
+        Ok(response)
     }
 }
 
@@ -410,8 +478,12 @@ impl TokenManager {
 pub trait TokenSource: Send + Sync {
     async fn access_token(&self) -> Result<String, AuthError>;
     /// The service refused `token`, one `access_token` gave: the next is another, unless a
-    /// request that ran beside it had it renewed already.
+    /// request that ran beside it had it renewed already. One `site_token` gave, likewise.
     async fn reject(&self, token: &str);
+    /// A token for the SharePoint host `host`. A source of one token has none.
+    async fn site_token(&self, host: &str, _access: SiteAccess) -> Result<String, AuthError> {
+        Err(AuthError::Transient(format!("there is no token for {host}")))
+    }
 }
 
 #[async_trait::async_trait]
@@ -422,6 +494,10 @@ impl TokenSource for TokenManager {
 
     async fn reject(&self, token: &str) {
         TokenManager::reject(self, token).await
+    }
+
+    async fn site_token(&self, host: &str, access: SiteAccess) -> Result<String, AuthError> {
+        TokenManager::site_token(self, host, access).await
     }
 }
 
