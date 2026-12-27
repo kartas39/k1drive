@@ -316,9 +316,8 @@ impl AccountService {
             .read_drive_id()
             .await
             .map_err(|e| ModeError::Failed(format!("cannot check which drive the token reaches: {e}")))?;
-        self.record_live_drive(live.as_str());
+        self.take_token_facts(&token_facts::TokenFacts::default().with_drive(live.as_str()));
         if drive != live {
-            self.recompute_mode();
             return Err(ModeError::WritesNotAllowed(format!(
                 "the account's token reaches drive {live}, not drive {drive}, which config.toml records \
                  and write_test_drive_ids lists; it is not handed out, and the account runs read-only",

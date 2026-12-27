@@ -222,8 +222,8 @@ impl AccountService {
         let written = self
             .tokens
             .commit_as(&tokens, asked, || {
-                self.record_granted(asked, &granted);
-                self.record_live_drive(identity.drive.as_str());
+                let facts = self.read_grant(asked, &granted).with_drive(identity.drive.as_str());
+                self.save_token_facts(&facts);
                 // The check again, and the write it allows, in one step.
                 let written = self.config.update(|config| match grant_refusal(config, &self.id, &identity.drive, &who) {
                     Some(why) => Err(why),
@@ -238,6 +238,7 @@ impl AccountService {
                     None => Ok(()),
                 });
                 self.update_with_mode(|s| {
+                    facts.apply(s);
                     if written.is_ok() {
                         s.clear_error();
                     }

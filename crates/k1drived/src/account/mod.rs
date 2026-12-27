@@ -53,6 +53,7 @@ pub(crate) use account_trouble::Refused;
 pub use attempt::UserCode;
 pub(crate) use sign_in::{claim_new, new_account_access, own_registration, signed_in_sentence, NewAccountAccess, NewAccountRegistration};
 pub mod state;
+mod token_facts;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub(crate) mod unowned_token;
@@ -518,7 +519,7 @@ impl AccountService {
             // the note goes, and an error said since stays.
             s.set_mode_note(why);
             // What Microsoft holds: a read-only request answered with a token that can write
-            // (`record_granted`) keeps the consent that answer names, though its token is used to
+            // (`read_grant`) keeps the consent that answer names, though its token is used to
             // read only.
             let held = if s.wider_grant.is_empty() { &s.granted_scopes } else { &s.wider_grant };
             s.all_files_consent = all_files_consent::decide_all_files_consent(scopes, s.account_kind, s.mode, held);
@@ -546,38 +547,10 @@ impl AccountService {
     }
 
     /// A token asked for with `asked` turned out valid for `granted`:
-    /// recorded, and the mode worked out again. The token manager calls this after every
+    /// recorded, with the mode worked out by it. The token manager calls this after every
     /// refresh, with its refresh lock held.
     fn note_granted(&self, asked: &str, granted: &str) {
-        self.record_granted(asked, granted);
-        self.recompute_mode();
-    }
-
-    /// Keeps what a token may be used for in the state and in `account.json`: what it was
-    /// granted, but never more than was asked for. A read-only request answered
-    /// with a token that can write — consent Microsoft still holds — is logged, shown in
-    /// `LastError`, and used to read only; `TokenExport` hands such a token to nobody.
-    fn record_granted(&self, asked: &str, granted: &str) {
-        let is_read_only = self.scopes().is_read_only;
-        let wider = is_read_only(asked) && !is_read_only(granted);
-        let usable = if wider { asked } else { granted };
-        if wider {
-            tracing::warn!(
-                "account {:?}: a request for {asked:?} was answered with a token valid for {granted:?}; it is used to read only",
-                self.id
-            );
-        }
-        let mut changed = false;
-        self.state.update(|s| {
-            s.wider_grant = if wider { granted.to_owned() } else { String::new() };
-            if s.granted_scopes != usable {
-                s.granted_scopes = usable.to_owned();
-                changed = true;
-            }
-        });
-        if changed {
-            self.save_cache(|info| info.granted_scopes = usable.to_owned());
-        }
+        self.take_token_facts(&self.read_grant(asked, granted));
     }
 
     /// A folder's cycle saw the account's token reach `drive`, which is not the drive the folder
@@ -585,30 +558,19 @@ impl AccountService {
     /// read-write account turns read-only rather than writing on as before.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) fn drive_seen(&self, drive: &str) {
-        self.record_live_drive(drive);
-        self.recompute_mode();
+        self.take_token_facts(&token_facts::TokenFacts::default().with_drive(drive));
     }
 
-    /// The account's token was seen to reach `drive` (`GET /me/drive`): kept in the state and
-    /// in `account.json`. The mode is the caller's to work out again.
-    fn record_live_drive(&self, drive: &str) {
-        let mut changed = false;
-        self.state.update(|s| {
-            if s.live_drive != drive {
-                s.live_drive = drive.to_owned();
-                changed = true;
-            }
-        });
-        if changed {
-            self.save_cache(|info| info.drive_id = drive.to_owned());
-        }
-    }
-
-    /// One read-modify-write of `account.json`, under its lock.
+    /// One read-modify-write of `account.json`, under its lock; nothing is written when `change`
+    /// changes nothing.
     fn save_cache(&self, change: impl FnOnce(&mut AccountInfo)) {
         let _cache = crate::panic::lock(&self.cache_lock);
         let mut info = crate::account::cache::load(&self.cache).unwrap_or_default();
+        let before = info.clone();
         change(&mut info);
+        if info == before {
+            return;
+        }
         if let Err(e) = crate::account::cache::save(&self.cache, &info) {
             tracing::warn!("cannot write the account cache: {e}");
         }

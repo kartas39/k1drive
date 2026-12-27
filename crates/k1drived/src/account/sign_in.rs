@@ -668,9 +668,10 @@ impl AccountService {
         // What the sign-in granted, and the drive it reached, decide the mode: a
         // read-write account that signed in again with Files.ReadWrite, to its own drive, is
         // read-write again, said with `signed-in`. Neither is on the bus by itself.
-        self.record_live_drive(identity.drive.as_str());
-        self.record_granted(asked, &tokens.granted(asked));
+        let facts = self.read_grant(asked, &tokens.granted(asked)).with_drive(identity.drive.as_str());
+        self.save_token_facts(&facts);
         self.update_with_mode(|s| {
+            facts.apply(s);
             s.state = SignInState::SignedIn;
             s.clear_error();
         });
