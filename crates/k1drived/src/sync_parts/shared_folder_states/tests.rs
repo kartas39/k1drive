@@ -1,9 +1,30 @@
+use k1drive_cloud::LibraryRuleUnread;
+use k1drive_tree::{CloudFileSystem, CloudItemId, CloudItemReference, DriveId, LocalItemId};
+
 use super::*;
 
 const NOW: i64 = 10_000;
 
 fn read(access: ItemAccess) -> KnownSharedFolder {
     KnownSharedFolder { access: Some(AccessReading { access, owner: None, read_at: NOW }), ..KnownSharedFolder::default() }
+}
+
+/// The shared folders the rows have, each with the kind of its drive and the rule they keep.
+fn rows(shared: &[(CloudFileSystemId, DriveKind, Option<LibraryReadOnly>)]) -> CloudFileSystems {
+    let row = |(number, &(id, kind, library_rule)): (i64, &(CloudFileSystemId, DriveKind, Option<LibraryReadOnly>))| CloudFileSystem {
+        id,
+        folder: CloudItemReference { drive_id: DriveId::new("d2").unwrap(), item_id: CloudItemId::new(format!("F{number}")) },
+        shown_at: LocalItemId::new(100 + number),
+        drive_kind: Some(kind),
+        is_drive_root: false,
+        library_rule,
+        inside: None,
+    };
+    CloudFileSystems::new((0..).zip(shared).map(row).collect())
+}
+
+fn library(library_rule: Option<LibraryReadOnly>) -> KnownSharedFolder {
+    KnownSharedFolder { is_library: true, library_rule, ..KnownSharedFolder::default() }
 }
 
 fn troubled(trouble: SharedFolderTrouble) -> KnownSharedFolder {
@@ -71,7 +92,7 @@ fn the_access_is_read_at_the_first_listing_when_asked_again_and_hourly() {
 
 #[test]
 fn the_states_hold_each_shared_folder_and_forget_one_the_rows_do_not_have() {
-    let (viewed, edited, gone) = (CloudFileSystemId::new(1), CloudFileSystemId::new(2), CloudFileSystemId::new(3));
+    let (viewed, edited, gone) = (CloudFileSystemId::new(2), CloudFileSystemId::new(3), CloudFileSystemId::new(4));
     let states = SharedFolderStates::new(Arc::new(|| NOW));
     assert!(states.is_access_due(edited));
     states.set_access(viewed, ItemShare { access: ItemAccess::Read, owner: None });
@@ -81,8 +102,8 @@ fn the_states_hold_each_shared_folder_and_forget_one_the_rows_do_not_have() {
     assert_eq!(states.take_access_changes(), vec![viewed, edited], "the mount answered `unknown` before: no change for the third");
     assert_eq!(states.take_access_changes(), Vec::new());
     states.set_trouble(gone, Some(SharedFolderTrouble::FolderRefused));
-    assert!(!states.set_consent(AllFilesConsent::NotKnown));
-    assert!(states.set_consent(AllFilesConsent::NotGiven));
+    assert!(!states.set_account(AllFilesConsent::NotKnown, false));
+    assert!(states.set_account(AllFilesConsent::NotGiven, false));
 
     assert_eq!(states.list_holds(), BTreeMap::from([(viewed, SharedFolderHold::ReadOnly), (gone, SharedFolderHold::NotGranted)]));
     assert_eq!(states.list_unwritable(), BTreeSet::from([viewed]));
@@ -94,7 +115,7 @@ fn the_states_hold_each_shared_folder_and_forget_one_the_rows_do_not_have() {
     assert!(!states.find(edited).is_access_asked);
     assert_eq!(states.take_access_changes(), Vec::new(), "read again, the same");
 
-    states.keep_only(&BTreeSet::from([viewed, edited]));
+    states.follow(&rows(&[(viewed, DriveKind::OneDrive, None), (edited, DriveKind::OneDrive, None)]));
     assert_eq!(states.find(gone), KnownSharedFolder::default());
     assert_eq!(states.list_holds(), BTreeMap::from([(viewed, SharedFolderHold::ReadOnly)]));
 }
@@ -111,10 +132,58 @@ fn a_shared_folder_is_said_by_its_trouble_the_consent_and_its_access() {
         (troubled(SharedFolderTrouble::ChangesNotListed), AllFilesConsent::NotGiven, ChangesNotListed),
     ];
     for (state, consent, said) in cases {
-        assert_eq!(decide_shared_folder_state(&state, consent), said, "{state:?} {consent:?}");
+        assert_eq!(decide_shared_folder_state(&state, consent, true), said, "{state:?} {consent:?}");
     }
     let states = SharedFolderStates::new(Arc::new(|| NOW));
     states.set_access(CloudFileSystemId::new(4), ItemShare { access: ItemAccess::Read, owner: Some("Owner".into()) });
     assert_eq!(states.describe(CloudFileSystemId::new(4)), (Some("Owner".into()), Some(ItemAccess::Read), Syncing));
     assert_eq!(states.describe(CloudFileSystemId::new(5)), (None, None, Syncing), "not read yet");
+}
+
+/// Whatever keeps changes out of a library, the folder is read-only and says it; in an account that
+/// is read-only itself it says nothing. A trouble goes before it, in a library's own words.
+#[test]
+fn a_library_takes_changes_only_while_its_rule_says_so() {
+    let given = AllFilesConsent::Given;
+    for rule in LibraryReadOnly::ALL {
+        let state = library(Some(rule));
+        assert_eq!(decide_shared_folder_hold(&state, given), Some(SharedFolderHold::ReadOnly), "{rule:?}");
+        assert!(!is_shared_folder_writable(&state), "{rule:?}");
+        assert_eq!(decide_shared_folder_state(&state, given, true), SharedFolderState::Library(rule));
+        assert_eq!(decide_shared_folder_state(&state, given, false), SharedFolderState::Syncing);
+        assert_eq!(decide_shown_access(&state), (rule != LibraryReadOnly::NotChecked).then_some(ItemAccess::Read));
+        assert_eq!(decide_shared_folder_hold(&KnownSharedFolder { trouble: Some(SharedFolderTrouble::FolderRefused), ..state }, given), Some(SharedFolderHold::Unreachable));
+    }
+    let open = library(None);
+    assert_eq!((decide_shared_folder_hold(&open, given), is_shared_folder_writable(&open), decide_shown_access(&open)), (None, true, Some(ItemAccess::Write)));
+    let refused = KnownSharedFolder { trouble: Some(SharedFolderTrouble::FolderRefused), ..open };
+    assert_eq!(decide_shared_folder_state(&refused, given, true), SharedFolderState::LibraryUnreachable);
+    assert_eq!(decide_shared_folder_state(&refused, AllFilesConsent::NotGiven, true), SharedFolderState::NotGranted);
+}
+
+#[test]
+fn a_library_is_followed_with_the_rule_the_rows_keep_and_then_by_its_own_readings() {
+    let (new, known, person) = (CloudFileSystemId::new(2), CloudFileSystemId::new(3), CloudFileSystemId::new(4));
+    let kept = rows(&[(new, DriveKind::SharePoint, Some(LibraryReadOnly::NotChecked)), (known, DriveKind::SharePoint, None), (person, DriveKind::OneDrive, None)]);
+    let states = SharedFolderStates::new(Arc::new(|| NOW));
+    // Met before its shortcut was listed, so before it was known for a library.
+    states.set_trouble(new, None);
+    states.follow(&kept);
+    assert_eq!(states.list_unwritable(), BTreeSet::from([new]), "with no answer yet it is not written to");
+    assert!(states.set_account(AllFilesConsent::Given, true));
+    assert_eq!([new, known, person].map(|shared| states.wants_library_rule(shared)), [true, true, false]);
+
+    states.take_library_rule(new, &Err(LibraryRuleUnread::Unanswered("503".into())));
+    assert_eq!(states.list_unwritable(), BTreeSet::from([new]));
+    states.take_library_rule(new, &Ok(None));
+    states.take_library_rule(known, &Ok(Some(LibraryReadOnly::CheckOut)));
+    assert_eq!(states.list_unwritable(), BTreeSet::from([known]), "one library alone");
+    assert_eq!(states.take_access_changes(), vec![new, known]);
+    // The rows of before the readings change nothing of them.
+    states.follow(&kept);
+    assert_eq!(states.list_holds(), BTreeMap::from([(known, SharedFolderHold::ReadOnly)]));
+    assert_eq!(states.describe(known), (None, Some(ItemAccess::Read), SharedFolderState::Library(LibraryReadOnly::CheckOut)));
+
+    assert!(states.set_account(AllFilesConsent::Given, false), "the reason is said no more");
+    assert!(!states.wants_library_rule(known) && !states.set_account(AllFilesConsent::Given, false));
 }

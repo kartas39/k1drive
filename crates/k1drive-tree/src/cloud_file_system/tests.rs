@@ -5,7 +5,7 @@ const SHARED: CloudFileSystemId = CloudFileSystemId::new(2);
 
 /// The folder `folder`, shown at the row `shown_at`, as the file system `number`.
 fn file_system(number: i64, folder: &str, shown_at: i64, inside: Option<i64>) -> CloudFileSystem {
-    CloudFileSystem { id: CloudFileSystemId::new(number), folder: reference(folder), shown_at: id(shown_at), drive_kind: None, is_drive_root: number == 1, inside: inside.map(CloudFileSystemId::new) }
+    CloudFileSystem { id: CloudFileSystemId::new(number), folder: reference(folder), shown_at: id(shown_at), drive_kind: None, library_rule: None, is_drive_root: number == 1, inside: inside.map(CloudFileSystemId::new) }
 }
 
 /// The account's own file system, and the folder `T` shown at the row 3.

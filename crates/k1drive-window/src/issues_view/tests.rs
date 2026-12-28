@@ -105,7 +105,7 @@ fn the_badge_counts_kept_versions_and_the_changes_that_cannot_upload() {
 fn a_shared_folder_that_cannot_sync_is_listed_with_what_to_do() {
     let shared = |path: &str, state: &str| k1drive_dbus::rows::SharedFolder { path: path.into(), owner: "Ann".into(), access: "write".into(), state: state.into() };
     let mut record = record();
-    record.folder.shared_folders = vec![shared("/h/OneDrive/Trips", "syncing")];
+    record.folder.shared_folders = vec![shared("/h/OneDrive/Trips", "syncing"), shared("/h/OneDrive/Team", "check-out")];
     assert!(list_unreadable_shared_folders(Some(&record)).is_empty() && data(Some(&record)).nothing);
     record.folder.shared_folders.push(shared("/h/OneDrive/Old", "unreachable"));
     let listed = list_unreadable_shared_folders(Some(&record));

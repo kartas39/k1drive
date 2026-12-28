@@ -8,7 +8,7 @@
 use tokio::sync::watch;
 
 use super::all_files_consent::AllFilesConsent;
-use super::library_rule::LibraryRuleRead;
+use k1drive_cloud::LibraryRuleRead;
 use super::quota::Quota;
 use super::state::{AccountSnapshot, SignInState, WritesRefusal};
 use super::AccountService;

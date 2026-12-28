@@ -116,8 +116,9 @@ impl FolderLifecycle {
     ///    `SendingHolds::set_writes_refusal`. This is the ONE place that sets and ends
     ///    them from outside the sync. The drive is asked once the folder's lock is held, which
     ///    a start keeps for long: no hold is set from an answer older than the start's. The consent to reach all
-    ///    files goes to the running sync's `SharedFolderStates` (what holds a shared folder
-    ///    that refuses its listing); a change lists the shortcuts again (`refresh`);
+    ///    files and the mode go to the running sync's `SharedFolderStates` (what holds a shared folder
+    ///    that refuses its listing, and whether the rules of a library matter); a change that asks
+    ///    for it lists the shortcuts again (`refresh`);
     /// 3. a folder whose sync could not start because no drive was known
     ///    (`Why::DriveNotKnown`) started again, inside a change, when the account or
     ///    `config.toml` names a drive now.
@@ -134,7 +135,7 @@ impl FolderLifecycle {
             let folder = self.folder.read().await;
             let availability = self.wiring.folder_drive.availability();
             let signed_in_again = folder.running().and_then(|started| {
-                if started.shared_folder_states.set_consent(availability.all_files_consent) {
+                if started.shared_folder_states.set_account(availability.all_files_consent, availability.mode == Mode::ReadWrite) {
                     started.tasks.poll().refresh();
                 }
                 let sending_holds = started.tasks.sending_holds();

@@ -24,7 +24,7 @@ fn the_accounts_own_file_system_is_there_from_the_stores_making() {
     assert_eq!(store.item_store().reader().find_own_drive().unwrap(), DriveId::new("d1"));
     write_full_listing(&mut store, CloudFileSystemId::OWN, &[listed_root()], "link");
     let own = store.item_store().reader().read_cloud_file_systems().unwrap().find(CloudFileSystemId::OWN).cloned();
-    assert_eq!(own, Some(CloudFileSystem { id: CloudFileSystemId::OWN, folder: reference("R"), shown_at: ROOT, drive_kind: None, is_drive_root: true, inside: None }));
+    assert_eq!(own, Some(CloudFileSystem { id: CloudFileSystemId::OWN, folder: reference("R"), shown_at: ROOT, drive_kind: None, library_rule: None, is_drive_root: true, inside: None }));
     assert!(is_refused_by_schema(store.conn.execute("DELETE FROM cloud_file_systems", []).map_err(TreeError::from)));
 }
 
@@ -283,6 +283,28 @@ fn the_kind_of_a_shared_folders_drive_is_what_its_shortcut_says() {
     assert_eq!(drive_after(to("T", DriveKind::SharePoint, true)), (Some(DriveKind::SharePoint), true));
     assert_eq!(drive_after(to("Z", DriveKind::OneDrive, false)), (Some(DriveKind::SharePoint), true));
     assert_rules_hold(&mut store);
+}
+
+/// What SharePoint answered of a library is kept with it; a new one, and one whose shortcut comes
+/// again, was not asked. A person's OneDrive has no such rule.
+#[test]
+fn a_library_is_not_checked_until_its_rule_is_written_and_goes_with_its_shortcut() {
+    use k1drive_cloud::LibraryReadOnly;
+    let mut store = store_with_listed_root();
+    let to = |drive_kind| listed_shortcut_to("S", "R", "shared", ShortcutTarget { folder: other_reference("T"), drive_kind, is_drive_root: false });
+    write_listing_of_changes(&mut store, &[to(DriveKind::OneDrive)]);
+    assert_eq!(find_shared_folder(&mut store, "T").unwrap().library_rule, None);
+    write_listing_of_changes(&mut store, &[to(DriveKind::SharePoint)]);
+    let shared = find_shared_folder(&mut store, "T").unwrap();
+    assert_eq!(shared.library_rule, Some(LibraryReadOnly::NotChecked));
+    for rule in [None, Some(LibraryReadOnly::Approval)] {
+        store.item_store().set_library_rule(shared.id, rule).unwrap();
+        write_listing_of_changes(&mut store, &[to(DriveKind::SharePoint)]);
+        assert_eq!(find_shared_folder(&mut store, "T").unwrap().library_rule, rule, "a page changes nothing of it");
+    }
+    write_listing_of_changes(&mut store, &[CloudChange::Removed(CloudItemId::new("S"))]);
+    write_listing_of_changes(&mut store, &[to(DriveKind::SharePoint)]);
+    assert_eq!(find_shared_folder(&mut store, "T").unwrap().library_rule, Some(LibraryReadOnly::NotChecked));
 }
 
 /// The account's first listing after the store was lost has yet to name the shortcut of a folder

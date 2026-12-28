@@ -138,7 +138,7 @@ impl FolderDrive for Account {
         false
     }
 
-    fn library_rule_read(&self, _read: &crate::account::library_rule::LibraryRuleRead) {}
+    fn library_rule_read(&self, _read: &k1drive_cloud::LibraryRuleRead) {}
 
     fn span(&self) -> tracing::Span {
         self.span.clone()

@@ -64,6 +64,7 @@ pub fn list_unreadable_shared_folders(record: Option<&AccountRecord>) -> Vec<Fil
         .folder
         .shared_folders
         .iter()
+        .filter(|folder| k1drive_text::shared_folders::is_unreadable(&folder.state))
         .filter_map(|folder| {
             let why = k1drive_text::shared_folders::state_text(&folder.state, k1drive_text::Client::Desktop, drive)?;
             Some(FileRow { path: folder.path.as_str().into(), why: why.into() })

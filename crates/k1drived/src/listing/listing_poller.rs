@@ -23,7 +23,7 @@
 //! (`SharedFolderStates::ask_access_again`); a shared folder's own time wakes the task for the
 //! shared folders alone. When the rows cannot be read, they are read again on the retry schedule.
 //! The states of the shared folders the rows do not have are forgotten
-//! (`SharedFolderStates::keep_only`).
+//! (`SharedFolderStates::follow`).
 //!
 //! **Tested without the rest**, over a real cycle, the fixture's store and the fake
 //! OneDrive, on the real clock with short waits (a request to the fake is real I/O):
@@ -342,7 +342,7 @@ async fn follow_shared_folders(cycle: &ListingCycle, timers: &mut SharedFolderTi
         written: cycle.take_shortcuts_written().iter().filter_map(|folder| file_systems.find_of_folder(folder)).map(|shared| shared.id).collect(),
         full_listing_asked: asked.into_iter().collect(),
     };
-    cycle.shared_folder_states().keep_only(&seen.present);
+    cycle.shared_folder_states().follow(&file_systems);
     timers.follow(&seen, now);
     Ok(file_systems)
 }

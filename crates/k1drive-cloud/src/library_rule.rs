@@ -7,6 +7,8 @@
 //!
 //! **Tested without the rest:**
 // test: each_reason_is_read_back_from_its_word
+// test: what_a_reading_says_of_the_library_stands_until_another_answer
+// test: the_last_answer_is_read_back_as_it_was_kept
 
 /// Why the library is read-only: the person's rights, a rule its owner set, or that neither is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +59,35 @@ pub enum LibraryRuleUnread {
     /// The answer was a refusal, or none that can be read.
     #[error("{0}")]
     NotSaid(String),
+}
+
+/// What a reading of a library's rule came to: why the library takes no changes, `None` when it does.
+pub type LibraryRuleRead = Result<Option<LibraryReadOnly>, LibraryRuleUnread>;
+
+/// The word kept of a library that takes changes.
+const TAKES_CHANGES: &str = "none";
+
+/// The word `rule`, the last answer about a library, is kept as over a restart.
+pub fn kept_library_rule(rule: Option<LibraryReadOnly>) -> &'static str {
+    rule.map_or(TAKES_CHANGES, LibraryReadOnly::as_str)
+}
+
+/// The rule kept as `word`: a library with none is not checked yet.
+pub fn library_rule_from_kept(word: &str) -> Option<LibraryReadOnly> {
+    match word {
+        TAKES_CHANGES => None,
+        word => Some(LibraryReadOnly::from_word(word).unwrap_or(LibraryReadOnly::NotChecked)),
+    }
+}
+
+/// What holds of the library after `read`, with `before` it: the last answer stands when the next
+/// one does not come, or says nothing; with none before it, the library is not written to.
+pub fn decide_library_rule_after(before: Option<LibraryReadOnly>, read: &LibraryRuleRead) -> Option<LibraryReadOnly> {
+    match (read, before) {
+        (Ok(rule), _) => *rule,
+        (Err(LibraryRuleUnread::NotSaid(_)), Some(LibraryReadOnly::NotChecked)) => Some(LibraryReadOnly::NotSaid),
+        (Err(_), before) => before,
+    }
 }
 
 #[cfg(test)]

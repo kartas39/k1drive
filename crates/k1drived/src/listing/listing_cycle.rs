@@ -39,7 +39,9 @@
 //! folder shared with the account in the same turn: no check of the account (the account's cycle
 //! checks it); the folder's drive opened (`CloudDrives::open`); the person's access read when it is
 //! due (`SharedFolderStates::is_access_due`, `CloudDrive::read_access`; a read that fails leaves
-//! the access as it was); then steps 2 to 5 for its file system, its pages read with
+//! the access as it was), or of a SharePoint library, at each cycle of a read-write account, whether it
+//! takes changes (`CloudDrive::read_library_rule`), which has the person's rights and is kept in the
+//! rows; then steps 2 to 5 for its file system, its pages read with
 //! `CloudDrive::read_folder_changes` and its items read again in its drive. A refusal that says
 //! something of the folder (`shared_folder_states::decide_shared_folder_trouble`) is its trouble,
 //! and its listing is given up, so that nothing waits for one that may never end; a page the cloud
@@ -85,6 +87,7 @@
 // test: a_drive_another_account_has_recorded_is_not_listed_into_this_folder
 // test: the_first_cycle_records_the_accounts_drive_in_config_toml
 // test: a_shared_folders_cycle_lists_it_at_its_shortcut_and_reads_its_access
+// test: a_library_behind_a_shortcut_is_asked_whether_it_takes_changes_at_each_cycle
 // test: a_shared_folder_that_refuses_its_listing_is_its_own_trouble_and_its_listing_is_given_up
 // test: a_shared_folders_refused_cursor_asks_a_full_listing_of_the_others_in_its_drive
 // test: a_kept_page_the_account_is_forbidden_is_gone_on_from
@@ -94,7 +97,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use k1drive_cloud::{ChangeFeedFrom, CloudDrive, CloudError, ItemAccess};
+use k1drive_cloud::{ChangeFeedFrom, CloudDrive, CloudError, DriveKind, ItemAccess};
 use k1drive_tree::{ChangePageEnd, CloudChange, CloudFileSystem, CloudFileSystemId, CloudItemId, CloudItemReference, CloudItemState, ListedChangeOutcome, ListedPageOutcome, ListingId, ListingKind, ListingUnderWay, Store, TreeError};
 use tokio_util::sync::CancellationToken;
 
@@ -371,7 +374,7 @@ impl ListingCycle {
     }
 
     /// One cycle of the listing of `shared`, a folder shared with the account: its drive opened,
-    /// its access read when due, then its changes. Called by `ListingPoller` when its listing is
+    /// its access or a library's rule read when due, then its changes. Called by `ListingPoller` when its listing is
     /// due. What it met of the folder is the folder's state (`SharedFolderStates::set_trouble`):
     /// cleared by a page the cloud gives of it, set by a refusal that says it, left by any other
     /// failure.
@@ -380,7 +383,10 @@ impl ListingCycle {
         let Some(drive) = self.drives.open(&shared.folder.drive_id, shared.drive_kind) else {
             return Err(CycleError::Apply("the service reaches no drive of a folder shared with the account".into()));
         };
-        self.read_access_when_due(shared, drive.as_ref(), cancel).await?;
+        match shared.drive_kind {
+            Some(DriveKind::SharePoint) => self.read_library_rule_of(shared, drive.as_ref(), cancel).await?,
+            _ => self.read_access_when_due(shared, drive.as_ref(), cancel).await?,
+        }
         let source = ListingSource { file_system: shared.id, drive, folder: Some(shared.folder.item_id.clone()) };
         self.list(&source, cancel).await
     }
@@ -395,6 +401,23 @@ impl ListingCycle {
         match cancellable(cancel, drive.read_access(&shared.folder.item_id)).await? {
             Ok(access) => self.shared_folder_states.set_access(shared.id, access),
             Err(error) => tracing::info!("the access to the shared folder {} could not be read: {error}", shared.id),
+        }
+        Ok(())
+    }
+
+    /// Whether `shared`, a library or a folder in one, takes changes, asked in its `drive` while the
+    /// account is read-write: kept in its state, and an answer other than the rows' in the rows. As
+    /// of a library by itself, nothing is sent into it before its first listing ends, so not before
+    /// it was asked; an answer that does not come fails no cycle.
+    async fn read_library_rule_of(&self, shared: &CloudFileSystem, drive: &dyn CloudDrive, cancel: &CancellationToken) -> Result<(), CycleError> {
+        if !self.shared_folder_states.wants_library_rule(shared.id) {
+            return Ok(());
+        }
+        let read = cancellable(cancel, drive.read_library_rule(Some(&shared.folder.item_id))).await?;
+        self.shared_folder_states.take_library_rule(shared.id, &read);
+        if let Some(rule) = read.ok().filter(|rule| *rule != shared.library_rule) {
+            let id = shared.id;
+            self.store.call(move |store| store.item_store().set_library_rule(id, rule)).await?;
         }
         Ok(())
     }

@@ -529,7 +529,7 @@ impl ItemLookup {
             counts_below,
             is_downloading_below: item.kind == ItemKind::Directory && wants(XATTR_STATE) && self.directories_with_downloads.is_downloading_below(node),
             is_blocked_below: item.kind == ItemKind::Directory && wants(XATTR_SYNC) && self.published_plan.is_blocked_below(node),
-            shared_access: shared_folder.map(|shared| self.shared_folder_states.find(shared).access.map_or(k1drive_cloud::ItemAccess::Unknown, |reading| reading.access)),
+            shared_access: shared_folder.map(|shared| self.shared_folder_states.find_shown_access(shared)),
         };
         Ok((item, facts))
     }

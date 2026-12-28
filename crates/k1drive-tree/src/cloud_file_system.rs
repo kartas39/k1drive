@@ -21,7 +21,7 @@
 // test: the_root_of_a_drive_is_the_folders_own_or_the_directory_a_whole_drive_is_shown_at
 // test: a_folder_is_inside_another_through_any_between_them
 
-use k1drive_cloud::DriveKind;
+use k1drive_cloud::{DriveKind, LibraryReadOnly};
 
 use crate::model::{CloudItemReference, Item, LocalItemId};
 
@@ -63,6 +63,9 @@ pub struct CloudFileSystem {
     /// `folder` is the root of its drive: the account's own always, a shared one where its shortcut
     /// says so.
     pub is_drive_root: bool,
+    /// Why `folder`, a SharePoint library or a folder in one, takes no changes, as SharePoint last
+    /// answered: `NotChecked` until it did. `None` where it takes them, and of any other folder.
+    pub library_rule: Option<LibraryReadOnly>,
     /// The shared folder whose listing has `folder` in it too: the owner moved the one into the
     /// other. It is shown at its own shortcut alone ([`Item::is_shown_at_shortcut`]).
     pub inside: Option<CloudFileSystemId>,

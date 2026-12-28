@@ -25,8 +25,8 @@
 //!
 //! - version 39, to a store of any version from 31 on but 32. For the shortcuts to SharePoint
 //!   libraries, which are shown from then on, it adds the columns [`COLUMNS_OF_39`] of
-//!   `cloud_file_systems`, what drive each shared folder is in and whether it is its root: a person's OneDrive for
-//!   every one the store has. A store that holds a shortcut skipped for its library asks for one full
+//!   `cloud_file_systems`: what drive each shared folder is in, whether it is its root, and the last
+//!   answer about a library. Every one the store has is in a person's OneDrive. A store that holds a shortcut skipped for its library asks for one full
 //!   listing, as a listing of changes does not name it while it does not change; any other asks the
 //!   cloud for nothing;
 //! - version 38, to a store of version 31, 33, 34, 35, 36 or 37. For the queue of the pinned files

@@ -72,8 +72,11 @@ pub(crate) const COLUMNS_OF_38: [(&str, &str); 2] = [("items", "is_pinned INTEGE
 /// The columns version 39 added to `cloud_file_systems`, as the table is made with them and as a
 /// store of version 36 or later is given them (`old_store`), both of a shared folder: what drive it
 /// is in ([`CloudFileSystem::drive_kind`](crate::CloudFileSystem::drive_kind)), as
-/// `DriveKind::as_str` says it, and whether it is that drive's root.
-pub(crate) const COLUMNS_OF_39: [(&str, &str); 2] = [("cloud_file_systems", "drive_kind TEXT"), ("cloud_file_systems", "is_drive_root INTEGER NOT NULL DEFAULT 0")];
+/// `DriveKind::as_str` says it, whether it is that drive's root, and the last answer about a library
+/// ([`CloudFileSystem::library_rule`](crate::CloudFileSystem::library_rule)), as
+/// `kept_library_rule` writes it.
+pub(crate) const COLUMNS_OF_39: [(&str, &str); 3] =
+    [("cloud_file_systems", "drive_kind TEXT"), ("cloud_file_systems", "is_drive_root INTEGER NOT NULL DEFAULT 0"), ("cloud_file_systems", "library_rule TEXT")];
 
 /// The columns of `added` of `table`, as they stand in its `CREATE TABLE`: after its last
 /// column and on its line, where SQLite writes a column a store was given.

@@ -240,7 +240,7 @@ async fn a_library_refuses_the_name_of_its_own_pages_in_its_root_alone() {
     let shared = |id: i64, drive: &str, shown_at: i64, is_drive_root: bool| {
         let folder = CloudItemReference { drive_id: k1drive_tree::DriveId::new(drive).unwrap(), item_id: k1drive_tree::CloudItemId::new("T") };
         drives.open(&folder.drive_id, Some(DriveKind::SharePoint));
-        CloudFileSystem { id: CloudFileSystemId::new(id), folder, shown_at: LocalItemId::new(shown_at), drive_kind: Some(DriveKind::SharePoint), is_drive_root, inside: None }
+        CloudFileSystem { id: CloudFileSystemId::new(id), folder, shown_at: LocalItemId::new(shown_at), drive_kind: Some(DriveKind::SharePoint), library_rule: None, is_drive_root, inside: None }
     };
     let shared = [shared(2, "b!whole", 20, true), shared(3, "b!part", 30, false)];
     assert_eq!(refusal(&drives, &shared, root, 1), None, "the account's own is a person's OneDrive");

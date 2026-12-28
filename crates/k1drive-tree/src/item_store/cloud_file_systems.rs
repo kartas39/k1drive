@@ -2,15 +2,17 @@
 //! are, the directory each is shown at, and what becomes of the rows when one comes or goes.
 //!
 //! **State owned:** the table `cloud_file_systems`, a row per file system: its key (the drive and
-//! the folder), what drive that is, where it is shown, and its cursor. The cursor's columns are written by
+//! the folder), what drive that is and, of a library, whether it takes changes, where it is
+//! shown, and its cursor. The cursor's columns are written by
 //! `cloud_versions::listing_under_way` and `full_listing_request`, the others here: by a page of
 //! the account's listing ([`show_shortcut`](crate::item_store::cloud_file_systems::show_shortcut)),
 //! by the end of that listing
 //! ([`remove_without_shortcut`](crate::item_store::cloud_file_systems::remove_without_shortcut)),
 //! by the commit of a removal
 //! ([`remove_shown_at`](crate::item_store::cloud_file_systems::remove_shown_at)),
-//! and by the check at start of a store that was lost
-//! ([`ItemStore::show_shared_folder_by_mark`]). The account's own is made with the schema, and
+//! by the check at start of a store that was lost
+//! ([`ItemStore::show_shared_folder_by_mark`]), and by the shared folder's own cycle, which asks
+//! SharePoint of a library ([`ItemStore::set_library_rule`]). The account's own is made with the schema, and
 //! gets its drive and root as they are learnt.
 //!
 //! **The file system of a row** is `items.cloud_file_system_id`, and follows one rule
@@ -38,8 +40,9 @@
 // test: a_shortcut_that_shows_a_folder_is_left_whatever_its_target_is_said_to_be
 // test: a_folder_shown_by_a_mark_is_the_one_the_listing_finds
 // test: the_kind_of_a_shared_folders_drive_is_what_its_shortcut_says
+// test: a_library_is_not_checked_until_its_rule_is_written_and_goes_with_its_shortcut
 // test: a_folder_shown_by_a_mark_stays_while_its_shortcut_is_not_listed_yet
-use k1drive_cloud::DriveKind;
+use k1drive_cloud::{kept_library_rule, library_rule_from_kept, DriveKind, LibraryReadOnly};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use super::bindings::{exchange_binding, make_cloud_item};
@@ -132,6 +135,14 @@ impl ItemStore<'_> {
             Ok(())
         })
     }
+
+    /// SharePoint answered `rule` of the library, or the folder in one, that `file_system` is.
+    pub fn set_library_rule(&mut self, file_system: CloudFileSystemId, rule: Option<LibraryReadOnly>) -> Result<(), TreeError> {
+        self.write(|tx| {
+            tx.prepare_cached("UPDATE cloud_file_systems SET library_rule = ?2 WHERE cloud_file_system_id = ?1")?.execute(params![file_system.as_i64(), kept_library_rule(rule)])?;
+            Ok(())
+        })
+    }
 }
 
 /// [`ItemReader::read_cloud_file_systems`].
@@ -139,21 +150,26 @@ pub(super) fn read_cloud_file_systems(conn: &Connection) -> Result<CloudFileSyst
     let mut statement = conn.prepare_cached(
         "SELECT cloud_file_system_id, drive_id, folder_id, shown_at_id,
                 (SELECT items.cloud_file_system_id FROM items WHERE items.cloud_drive_id = drive_id AND items.cloud_item_id = folder_id AND items.cloud_parent_id IS NOT NULL),
-                drive_kind, is_drive_root
+                drive_kind, is_drive_root, library_rule
          FROM cloud_file_systems WHERE drive_id IS NOT NULL AND folder_id IS NOT NULL ORDER BY cloud_file_system_id",
     )?;
-    let rows = statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?, row.get::<_, Option<i64>>(4)?, row.get::<_, Option<String>>(5)?, row.get::<_, bool>(6)?)))?.collect::<Result<Vec<_>, _>>()?;
-    let file_system = |(id, drive, folder, shown_at, inside, drive_kind, is_drive_root): (i64, String, String, i64, Option<i64>, Option<String>, bool)| {
-        Some(CloudFileSystem {
-            id: CloudFileSystemId::new(id),
-            folder: CloudItemReference { drive_id: DriveId::new(drive)?, item_id: CloudItemId::new(folder) },
+    let rows = statement.query_map([], |row| {
+        let id = CloudFileSystemId::new(row.get(0)?);
+        let drive_kind = row.get::<_, Option<String>>(5)?.as_deref().and_then(DriveKind::from_word);
+        let library_rule = row.get::<_, Option<String>>(7)?;
+        let (drive_id, folder) = (DriveId::new(row.get::<_, String>(1)?), CloudItemId::new(row.get::<_, String>(2)?));
+        let (shown_at, inside, is_drive_root): (i64, Option<i64>, bool) = (row.get(3)?, row.get(4)?, row.get(6)?);
+        Ok(drive_id.map(|drive_id| CloudFileSystem {
+            id,
+            folder: CloudItemReference { drive_id, item_id: folder },
             shown_at: LocalItemId::new(shown_at),
-            drive_kind: drive_kind.as_deref().and_then(DriveKind::from_word),
-            is_drive_root: is_drive_root || CloudFileSystemId::new(id) == CloudFileSystemId::OWN,
+            drive_kind,
+            is_drive_root: is_drive_root || id == CloudFileSystemId::OWN,
+            library_rule: if drive_kind == Some(DriveKind::SharePoint) { library_rule_from_kept(library_rule.as_deref().unwrap_or_default()) } else { None },
             inside: inside.map(CloudFileSystemId::new),
-        })
-    };
-    Ok(CloudFileSystems::new(rows.into_iter().filter_map(file_system).collect()))
+        }))
+    })?;
+    Ok(CloudFileSystems::new(rows.filter_map(Result::transpose).collect::<Result<Vec<_>, _>>()?))
 }
 
 /// [`ItemReader::find_own_drive`].

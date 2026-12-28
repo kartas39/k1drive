@@ -91,7 +91,7 @@ pub const REASONS: &[ReasonText] = &[
         }),
         detailed: Some(Same("Too big: needs {needs}, {free} free.")),
     },
-    bare("shared-read-only", "In a folder shared with you to view only: it goes up if the owner lets you edit."),
+    bare("shared-read-only", "In a folder shared with you that is read-only here: it goes up once you can edit it."),
     ReasonText {
         key: "not-granted",
         bare: Some(Each {
@@ -100,7 +100,7 @@ pub const REASONS: &[ReasonText] = &[
         }),
         detailed: None,
     },
-    bare("owner-full", "The owner's {service} is full: tried again later."),
+    bare("owner-full", "No space is left where this shared folder is stored: tried again later."),
     ReasonText {
         key: "removal-not-confirmed",
         bare: Some(Each {

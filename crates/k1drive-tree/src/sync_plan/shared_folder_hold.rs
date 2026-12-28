@@ -17,7 +17,8 @@ use super::sending_obstacle::SendingObstacle;
 /// What holds back what is sent of the items of one shared folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SharedFolderHold {
-    /// The folder is shared to view only: nothing is sent until the owner gives Edit back.
+    /// The folder is shared to view only, or is in a library that takes no changes: nothing is sent
+    /// until it does.
     ReadOnly,
     /// The folder cannot be read: the owner deleted it or stopped sharing it.
     Unreachable,

@@ -7,40 +7,13 @@
 //! `library_rule` across a restart.
 //!
 //! **Answers for:** the folder's listing cycle asks, while `config.toml` says read-write, and tells
-//! here what came. The last answer stands when the next one does not come, or says nothing; with none before
-//! it, the library is not written to.
-//!
-//! **Tested without the rest:**
-// test: what_a_reading_says_of_the_library_stands_until_another_answer
-// test: the_last_answer_is_read_back_from_the_cache
+//! here what came. What stands after it is `k1drive_cloud::decide_library_rule_after`, as it is for a
+//! library behind a shortcut (`sync_parts::shared_folder_states`).
 
-use k1drive_cloud::{LibraryReadOnly, LibraryRuleUnread};
+use k1drive_cloud::{decide_library_rule_after, kept_library_rule, LibraryReadOnly, LibraryRuleRead};
 
 use super::AccountService;
 use crate::config::Mode;
-
-/// What a reading of a library's rule came to: why the library takes no changes, `None` when it does.
-pub(crate) type LibraryRuleRead = Result<Option<LibraryReadOnly>, LibraryRuleUnread>;
-
-/// The word in `account.json` of a library that takes changes.
-const TAKES_CHANGES: &str = "none";
-
-/// What holds of the library after `read`, with `before` it.
-fn decide_after_reading(before: Option<LibraryReadOnly>, read: &LibraryRuleRead) -> Option<LibraryReadOnly> {
-    match (read, before) {
-        (Ok(rule), _) => *rule,
-        (Err(LibraryRuleUnread::NotSaid(_)), Some(LibraryReadOnly::NotChecked)) => Some(LibraryReadOnly::NotSaid),
-        (Err(_), before) => before,
-    }
-}
-
-/// The rule `account.json` keeps as `word`.
-pub(super) fn from_cache(word: &str) -> Option<LibraryReadOnly> {
-    match word {
-        TAKES_CHANGES => None,
-        word => Some(LibraryReadOnly::from_word(word).unwrap_or(LibraryReadOnly::NotChecked)),
-    }
-}
 
 impl AccountService {
     /// Whether the account's drive is a library to be written to, whose rules matter.
@@ -59,16 +32,13 @@ impl AccountService {
             tracing::warn!("the account {:?}: whether its library takes changes could not be read: {failure}", self.id);
         }
         let before = self.state.get().library_rule;
-        let rule = decide_after_reading(before, read);
+        let rule = decide_library_rule_after(before, read);
         if rule != before {
             tracing::info!("the account {:?}: its library takes changes: {}", self.id, rule.map_or("yes", LibraryReadOnly::as_str));
             self.update_with_mode(|s| s.library_rule = rule);
         }
         if let Ok(rule) = read {
-            self.save_cache(|info| rule.map_or(TAKES_CHANGES, LibraryReadOnly::as_str).clone_into(&mut info.library_rule));
+            self.save_cache(|info| kept_library_rule(*rule).clone_into(&mut info.library_rule));
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

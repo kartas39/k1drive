@@ -247,11 +247,14 @@ fn a_shared_folder_says_whose_it_is_the_access_and_what_keeps_it_from_syncing() 
     list.record_mut(PATH).unwrap().folder.shared_folders = vec![
         shared("/home/u/OneDrive/Trips", "Ann", "write", "syncing"),
         shared("/home/u/OneDrive/Plans", "", "unknown", "not-granted"),
+        shared("/home/u/OneDrive/Team", "", "read", "check-out"),
     ];
     let rows = list_shared_folder_rows(list.record(PATH));
     assert_eq!((rows[0].name.as_str(), rows[0].description.as_str(), rows[0].line.as_str()), ("Trips", "Shared by Ann · Can edit", ""));
     assert_eq!((rows[1].name.as_str(), rows[1].description.as_str()), ("Plans", "Shared with you"));
     assert!(rows[1].line.contains("Allow Access…"), "{}", rows[1].line);
+    assert_eq!(rows[2].description, "Shared with you · Can view");
+    assert!(rows[2].line.contains("requires files to be checked out"), "{}", rows[2].line);
     assert!(list_shared_folder_rows(None).is_empty());
 }
 

@@ -134,7 +134,8 @@ pub enum Reason {
     /// With no sizes it is only the key every such reason is summed under
     /// (`NotUploadedSummary()`), which no row holds.
     TooBig(Option<(u64, u64)>),
-    /// In a folder shared with the account to view only: sent if the owner gives Edit back.
+    /// In a folder shared with the account to view only, or in a library that takes no changes: sent
+    /// once it takes them.
     SharedReadOnly,
     /// In a folder shared with the account, which a work or school account may not reach
     /// before it allows access to all files.

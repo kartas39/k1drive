@@ -952,6 +952,41 @@ async fn a_shared_folders_cycle_lists_it_at_its_shortcut_and_reads_its_access() 
     assert_eq!(folder.graph.with(|cloud| cloud.count("GET", "permissions")), 1, "the access is not due again");
 }
 
+/// The folder `T` as one in a SharePoint library: whether it takes changes is asked at each cycle of
+/// a read-write account, in place of the access; the answer holds that folder, and the last one
+/// stands while the next does not come.
+#[tokio::test]
+async fn a_library_behind_a_shortcut_is_asked_whether_it_takes_changes_at_each_cycle() {
+    use k1drive_cloud::LibraryReadOnly;
+    let folder = ListedFolder::start_with_shared_folder().await;
+    folder.run().await.expect("the account's cycle");
+    let listed = folder.shared_folder("T");
+    let library = CloudFileSystem { drive_kind: Some(DriveKind::SharePoint), library_rule: Some(LibraryReadOnly::NotChecked), ..listed };
+    let states = &folder.fixture.shared_folder_states;
+    states.follow(&k1drive_tree::CloudFileSystems::new(vec![library.clone()]));
+    let server = &folder.graph.server;
+    let ids = serde_json::json!({ "sharepointIds": { "listId": "L", "siteUrl": format!("{}/sites/Team", server.uri()), "listItemId": "7" } });
+    wiremock::Mock::given(wiremock::matchers::path(format!("/drives/{SHARED_DRIVE}/items/T"))).and(wiremock::matchers::query_param("$select", "sharepointIds"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(ids)).with_priority(1).mount(server).await;
+    let settings = |requires_check_out: bool| wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        "EffectiveBasePermissions": { "High": "66224", "Low": "1010539519" },
+        "ParentList": { "ForceCheckout": requires_check_out, "EnableModeration": false, "EnableMinorVersions": false, "DraftVersionVisibility": 0 }
+    }));
+    for answer in [settings(true), wiremock::ResponseTemplate::new(503), settings(false)] {
+        wiremock::Mock::given(wiremock::matchers::path_regex("/_api/web/lists")).respond_with(answer).up_to_n_times(1).with_priority(1).mount(server).await;
+    }
+
+    folder.run_shared_folder(&library).await.expect("the cycle of a read-only account");
+    assert_eq!(states.find(library.id).library_rule, Some(LibraryReadOnly::NotChecked), "nothing is asked");
+    states.set_account(crate::account::all_files_consent::AllFilesConsent::Given, true);
+    for rule in [Some(LibraryReadOnly::CheckOut), Some(LibraryReadOnly::CheckOut), None] {
+        folder.run_shared_folder(&library).await.expect("the cycle");
+        assert_eq!(states.find(library.id).library_rule, rule);
+        assert_eq!(states.list_unwritable().contains(&library.id), rule.is_some());
+    }
+    assert_eq!(folder.graph.with(|cloud| cloud.count("GET", "permissions")), 0, "its rights came with the rule");
+}
+
 /// A shared folder that refuses its listing, the first page or a later one, is its own trouble, and
 /// the account's cycle has none. Its listing is given up, which the plan is told: nothing waits for
 /// what may never end. The next cycle that ends clears the trouble, and lists all there is.

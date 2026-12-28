@@ -104,7 +104,7 @@ fn name_as_before_34(conn: &Connection) {
 /// Gives the store behind `conn`, made at this build's version, the shape of version 38: no word of
 /// the drive a shared folder is in.
 fn shape_as_before_39(conn: &Connection) {
-    conn.execute_batch("ALTER TABLE cloud_file_systems DROP COLUMN drive_kind; ALTER TABLE cloud_file_systems DROP COLUMN is_drive_root;").unwrap();
+    conn.execute_batch("ALTER TABLE cloud_file_systems DROP COLUMN drive_kind; ALTER TABLE cloud_file_systems DROP COLUMN is_drive_root; ALTER TABLE cloud_file_systems DROP COLUMN library_rule;").unwrap();
 }
 
 /// Gives the store behind `conn`, made at this build's version, the shape of version 37 (after that

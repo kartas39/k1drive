@@ -220,7 +220,7 @@ pub(crate) struct FolderStartInput {
     /// What holds all sending now.
     pub(crate) standing_holds: StandingSendingHolds,
     /// The account's consent to reach all files, as it stands now: what a folder shared with a
-    /// work or school account that refuses its listing is held by (`SharedFolderStates::set_consent`).
+    /// work or school account that refuses its listing is held by (`SharedFolderStates::set_account`).
     /// Its changes afterwards are set by the owner's watcher.
     pub(crate) all_files_consent: AllFilesConsent,
     /// Unix seconds: the account's clock.
@@ -353,10 +353,10 @@ pub(crate) async fn start_folder_sync(input: FolderStartInput) -> Result<Started
         return Err(refuse(StartRefusal::DriveNotKnown));
     };
 
-    // The drives of the folders shared with the account the rows have, before anything reads an item of them.
-    open_shared_folder_drives(&input.drives, &store).await;
-    let sync_plan_wake = Arc::new(SyncPlanWake::new());
+    // The folders shared with the account the rows have, before anything reads an item of them or asks whether it takes changes.
     let shared_folder_states = Arc::new(SharedFolderStates::new(Arc::clone(&input.clock)));
+    follow_shared_folders(&input.drives, &shared_folder_states, &store).await;
+    let sync_plan_wake = Arc::new(SyncPlanWake::new());
     let running_steps = Arc::new(RunningSteps::new());
     let published_plan = Arc::new(PublishedPlan::new());
     let setup = ItemMountSetup {
@@ -504,18 +504,20 @@ async fn start_sync_over_parts(input: &FolderStartInput, parts: KeptFolderParts)
     let cloud_space = Arc::new(CloudSpace::new(input.quota.clone()));
     // No read at all once the daemon's end came: the first plan then takes the cloud for not full.
     input.daemon_end.run_until_cancelled(read_quota_before_first_plan(input.drives.own().as_ref(), &cloud_space, &parts.store, (input.clock)())).await;
-    parts.shared_folder_states.set_consent(input.all_files_consent);
+    parts.shared_folder_states.set_account(input.all_files_consent, input.wanted == Mode::ReadWrite);
     let tasks = start_sync_tasks(input, &parts, &sending_holds, &cloud_space);
     let KeptFolderParts { store, mount, sync_plan_wake, shared_folder_states, running_steps, published_plan, drive_id } = parts;
     Ok(StartedFolder { store, mount, tasks, sync_plan_wake, shared_folder_states, running_steps, published_plan, cloud_space, drive_id })
 }
 
-/// Opens the drive of every shared folder the rows of `store` have (`CloudDrives::open`), before
+/// Opens the drive of every shared folder the rows of `store` have (`CloudDrives::open`), and gives
+/// `states` what the rows keep of them (`SharedFolderStates::follow`), before
 /// the mount or a step reads an item of one: the listing of a new one opens its drive itself. A
 /// store that cannot be read opens none, and each shared folder's listing opens its own.
-async fn open_shared_folder_drives(drives: &CloudDrives, store: &Store) {
+async fn follow_shared_folders(drives: &CloudDrives, states: &SharedFolderStates, store: &Store) {
     match store.read_items(|items| items.read_cloud_file_systems()).await {
         Ok(file_systems) => {
+            states.follow(&file_systems);
             for shared in file_systems.list_shared_folders() {
                 drives.open(&shared.folder.drive_id, shared.drive_kind);
             }

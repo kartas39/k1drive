@@ -735,7 +735,7 @@ impl AccountService {
                         s.live_drive = info.drive_id.clone();
                         // And what its library was last known to take: it stands until the first
                         // cycle of the folder asks again, before anything is sent.
-                        s.library_rule = library_rule::from_cache(&info.library_rule);
+                        s.library_rule = k1drive_cloud::library_rule_from_kept(&info.library_rule);
                         // And its kind, which decides whether the consent to reach all files
                         // is asked at the first refresh.
                         s.account_kind = k1drive_cloud::AccountKind::parse(&info.account_kind);
