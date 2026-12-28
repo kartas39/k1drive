@@ -301,7 +301,7 @@ crate::dbus::properties::properties! {
     /// `read-only` or `read-write`, as the account runs now (`AccountService::recompute_mode`).
     MODE: String = ACCOUNT, "Mode", |s| s.mode.as_str().to_owned();
     STATE: String = ACCOUNT, "State", |s| s.state.as_str().to_owned();
-    /// `check-out`, `approval`, `drafts`, `not-checked` or `not-said` (`k1drive_cloud::LibraryReadOnly`).
+    /// `view-only`, `check-out`, `approval`, `drafts`, `not-checked` or `not-said` (`k1drive_cloud::LibraryReadOnly`).
     LIBRARY_READ_ONLY: String = ACCOUNT, "LibraryReadOnly", |s| {
         s.writes_refusal.as_ref().and_then(WritesRefusal::of_library).map_or("", k1drive_cloud::LibraryReadOnly::as_str).to_owned()
     };

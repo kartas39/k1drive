@@ -252,6 +252,7 @@ pub(crate) fn say_writes_refusal(refusal: &WritesRefusal, drive: DriveKind) -> S
 /// Why a SharePoint library takes no changes.
 fn library_text(reason: LibraryReadOnly) -> &'static str {
     match reason {
+        LibraryReadOnly::ViewOnly => "you can only view the library",
         LibraryReadOnly::CheckOut => "the library requires check-out",
         LibraryReadOnly::Approval => "the library requires approval of every change",
         LibraryReadOnly::Drafts => "the library hides drafts from its readers",

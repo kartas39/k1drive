@@ -7,6 +7,10 @@ use k1drive_cloud::LibraryReadOnly;
 /// `None` for the empty word of any other account, and for one this build does not know.
 pub fn text(word: &str) -> Option<&'static str> {
     Some(match LibraryReadOnly::from_word(word)? {
+        LibraryReadOnly::ViewOnly => {
+            "You can only view this library, so it is read-only here. Files open and download as usual, and nothing is uploaded. \
+             If you are allowed to edit it, two-way sync goes on by itself."
+        }
         LibraryReadOnly::CheckOut => {
             "This library is read-only here: its owner requires files to be checked out before they are changed. Files open and \
              download as usual, and nothing is uploaded. If the owner turns this off, two-way sync goes on by itself."
@@ -27,6 +31,7 @@ pub fn text(word: &str) -> Option<&'static str> {
 /// The same in a few words, behind the account's mode.
 pub fn short_text(word: &str) -> Option<&'static str> {
     Some(match LibraryReadOnly::from_word(word)? {
+        LibraryReadOnly::ViewOnly => "you can only view the library",
         LibraryReadOnly::CheckOut => "the library requires check-out",
         LibraryReadOnly::Approval => "the library requires approval",
         LibraryReadOnly::Drafts => "the library hides drafts",

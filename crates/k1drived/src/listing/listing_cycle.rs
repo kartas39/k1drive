@@ -518,7 +518,7 @@ impl ListingCycle {
     /// cycle, of a library that is to be written to alone. An answer that does not come fails no cycle.
     async fn read_library_rule(&self, cancel: &CancellationToken) -> Result<(), CycleError> {
         let Some(neighbours) = self.neighbours.as_ref().filter(|neighbours| neighbours.folder_drive.wants_library_rule()) else { return Ok(()) };
-        let read = cancellable(cancel, self.drives.own().read_library_rule()).await?;
+        let read = cancellable(cancel, self.drives.own().read_library_rule(None)).await?;
         neighbours.folder_drive.library_rule_read(&read);
         Ok(())
     }

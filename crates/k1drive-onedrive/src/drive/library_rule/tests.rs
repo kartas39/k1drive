@@ -36,7 +36,62 @@ fn client(server: &MockServer) -> DriveClient {
 }
 
 fn ids(server: &MockServer) -> SharePointIds {
-    SharePointIds { list_id: "4F".into(), site_url: Url::parse(&format!("{}/site/Marketing", server.uri())).unwrap() }
+    SharePointIds { list_id: "4F".into(), site_url: Url::parse(&format!("{}/site/Marketing", server.uri())).unwrap(), list_item_id: None }
+}
+
+/// Every right of who may edit, as a test tenant gave them (2026-12-28).
+const EVERY_RIGHT: &str = "1010539519";
+
+/// The answer about a library that asks for nothing.
+fn plain_settings() -> Value {
+    json!({"ForceCheckout": false, "EnableModeration": false, "EnableMinorVersions": false, "DraftVersionVisibility": 0})
+}
+
+/// `body` with the rights `low`.
+fn with_rights(mut body: Value, low: &str) -> Value {
+    body["EffectiveBasePermissions"] = json!({"High": "66224", "Low": low});
+    body
+}
+
+#[test]
+fn who_may_not_add_or_not_change_files_may_only_view() {
+    let rule = |low: &str, settings: ListSettings| decide_rule_of_place(&Rights { low: low.into() }, settings);
+    let plain = settings(false, false, false, 0);
+    assert_eq!(rule(EVERY_RIGHT, plain), Some(None));
+    // View, add, edit and delete are the bits 1, 2, 4 and 8.
+    assert_eq!(rule("7", plain), Some(None), "who may not delete still adds and changes");
+    for low in ["0", "1", "3", "5", "9"] {
+        assert_eq!(rule(low, plain), Some(Some(LibraryReadOnly::ViewOnly)), "{low}");
+    }
+    assert_eq!(rule("1", settings(true, true, true, 2)), Some(Some(LibraryReadOnly::ViewOnly)), "the owner's rules are for who may edit");
+    assert_eq!(rule("15", settings(true, false, false, 0)), Some(Some(LibraryReadOnly::CheckOut)));
+    assert_eq!(rule("many", plain), None);
+}
+
+/// A folder in a library, as a shortcut to it names it: Graph says which row of the list it is, and
+/// one request has the rights in the folder and the settings of the library. The library's root,
+/// which a shortcut to a whole library names, is no row, and is asked as the library is.
+#[tokio::test]
+async fn a_folders_rights_are_its_own_and_the_settings_its_librarys() {
+    let server = MockServer::start().await;
+    let site = format!("{}/site/Marketing", server.uri());
+    for (item, row) in [("F", json!({"listId": "4F", "siteUrl": site, "listItemId": "12"})), ("R", json!({"listId": "4F", "siteUrl": site}))] {
+        Mock::given(method("GET")).and(path(format!("/me/drive/items/{item}"))).and(query_param("$select", "sharepointIds"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"sharepointIds": row})))
+            .mount(&server).await;
+    }
+    let of_folder = with_rights(json!({"ParentList": {"ForceCheckout": true, "EnableModeration": false, "EnableMinorVersions": false, "DraftVersionVisibility": 0}}), EVERY_RIGHT);
+    Mock::given(method("GET")).and(path("/site/Marketing/_api/web/lists(guid'4F')/items(12)")).and(query_param("$expand", "ParentList"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(of_folder))
+        .mount(&server).await;
+    Mock::given(method("GET")).and(path("/site/Marketing/_api/web/lists(guid'4F')"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(with_rights(plain_settings(), "1")))
+        .mount(&server).await;
+    let drive = client(&server);
+    let folder = drive.share_point_ids(Some("F")).await.unwrap();
+    assert_eq!(drive.library_rule(&folder).await, Ok(Some(LibraryReadOnly::CheckOut)));
+    let root = drive.share_point_ids(Some("R")).await.unwrap();
+    assert_eq!(drive.library_rule(&root).await, Ok(Some(LibraryReadOnly::ViewOnly)));
 }
 
 #[tokio::test]
@@ -47,10 +102,10 @@ async fn a_librarys_settings_are_asked_of_its_site_with_the_sites_token() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"sharePointIds": {"listId": "4F", "siteUrl": site, "siteId": "S"}})))
         .mount(&server).await;
     Mock::given(method("GET")).and(path("/site/Marketing/_api/web/lists(guid'4F')")).and(header("authorization", "Bearer SITE1")).and(header("accept", "application/json;odata=nometadata"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ForceCheckout": true, "EnableModeration": false, "EnableMinorVersions": false, "DraftVersionVisibility": 0})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(with_rights(json!({"ForceCheckout": true, "EnableModeration": false, "EnableMinorVersions": false, "DraftVersionVisibility": 0}), EVERY_RIGHT)))
         .mount(&server).await;
     let drive = client(&server);
-    let found = drive.share_point_ids().await.unwrap();
+    let found = drive.share_point_ids(None).await.unwrap();
     assert_eq!(found, ids(&server));
     assert_eq!(drive.library_rule(&found).await, Ok(Some(LibraryReadOnly::CheckOut)));
 }
@@ -61,7 +116,7 @@ async fn a_drive_that_names_no_site_is_no_failure_that_passes() {
     for body in [json!({}), json!({"sharePointIds": {"listId": "4F"}}), json!({"sharePointIds": {"listId": "4F", "siteUrl": "no address"}})] {
         let server = MockServer::start().await;
         Mock::given(method("GET")).respond_with(ResponseTemplate::new(200).set_body_json(&body)).mount(&server).await;
-        let read = client(&server).share_point_ids().await;
+        let read = client(&server).share_point_ids(None).await;
         assert!(matches!(read, Err(DriveError::Failed(_))), "{body}: {read:?}");
     }
 }
@@ -74,6 +129,7 @@ async fn an_answer_with_no_settings_is_not_said_and_a_failure_is_no_answer() {
         (said(403, json!({})), true, "403"),
         (said(404, json!({})), true, "404"),
         (said(200, json!({"ForceCheckout": false})), true, "no settings"),
+        (said(200, plain_settings()), true, "no rights"),
         (said(429, json!({})), false, "429"),
         (said(503, json!({})), false, "503"),
     ] {

@@ -98,9 +98,10 @@ pub struct OneDrive {
     addresses: Mutex<HashMap<String, (String, Instant)>>,
     /// The address of who signed in, read when a shared folder's rights are first asked.
     signed_in_address: OnceLock<String>,
-    /// Which list of which site a library is, once read; forgotten when the site no longer says its
-    /// rules, for its address may be another by now.
-    share_point_ids: Mutex<Option<SharePointIds>>,
+    /// Which list of which site a library is, by the folder of it that was asked about (`None`: the
+    /// whole), once read; forgotten when the site no longer says its rules, for its address may be
+    /// another by now.
+    share_point_ids: Mutex<HashMap<Option<CloudItemId>, SharePointIds>>,
 }
 
 /// What the drive is, where the two differ: in the names they refuse and in what they make of
@@ -282,20 +283,25 @@ impl CloudDrive for OneDrive {
         Ok(id)
     }
 
-    async fn read_library_rule(&self) -> Result<Option<LibraryReadOnly>, LibraryRuleUnread> {
+    async fn read_library_rule(&self, folder: Option<&CloudItemId>) -> Result<Option<LibraryReadOnly>, LibraryRuleUnread> {
         if self.kind == DriveKind::OneDrive {
             return Ok(None);
         }
-        let known = crate::lock(&self.share_point_ids).clone();
+        let asked = folder.cloned();
+        let known = crate::lock(&self.share_point_ids).get(&asked).cloned();
         let ids = match known {
             Some(ids) => ids,
-            None => self.client.share_point_ids().await.map_err(|error| match error {
+            None => self.client.share_point_ids(folder.map(CloudItemId::as_str)).await.map_err(|error| match error {
                 DriveError::NotFound | DriveError::Failed(_) => LibraryRuleUnread::NotSaid(format!("which list the library is: {error}")),
                 error => LibraryRuleUnread::Unanswered(error.to_string()),
             })?,
         };
         let rule = self.client.library_rule(&ids).await;
-        *crate::lock(&self.share_point_ids) = (!matches!(rule, Err(LibraryRuleUnread::NotSaid(_)))).then_some(ids);
+        let mut kept = crate::lock(&self.share_point_ids);
+        match rule {
+            Err(LibraryRuleUnread::NotSaid(_)) => kept.remove(&asked),
+            _ => kept.insert(asked, ids),
+        };
         rule
     }
 

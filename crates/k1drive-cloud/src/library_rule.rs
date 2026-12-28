@@ -1,16 +1,18 @@
-//! Why a SharePoint library that its account may change is read-only all the same
-//! ([`LibraryReadOnly`]): a setting of the library keeps a file sent to it from the others until
-//! someone checks it in, approves or publishes it, which K1Drive does for nobody (#70). And how the
-//! reading of that setting may fail ([`LibraryRuleUnread`]).
+//! Why a SharePoint library, or a folder in one, that is to be synced both ways is read-only all the
+//! same ([`LibraryReadOnly`]): the person may only view it; or a setting of the library keeps a file
+//! sent to it from the others until someone checks it in, approves or publishes it, which K1Drive
+//! does for nobody (#70). And how the reading of these may fail ([`LibraryRuleUnread`]).
 //!
 //! **State owned:** none.
 //!
 //! **Tested without the rest:**
 // test: each_reason_is_read_back_from_its_word
 
-/// Why the library is read-only: a rule its owner set, or that the rules are not known.
+/// Why the library is read-only: the person's rights, a rule its owner set, or that neither is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LibraryReadOnly {
+    /// The person may not add files or may not change them.
+    ViewOnly,
     /// A file is checked out before it is changed.
     CheckOut,
     /// Every change is approved before the others see it.
@@ -24,11 +26,12 @@ pub enum LibraryReadOnly {
 }
 
 impl LibraryReadOnly {
-    pub const ALL: [LibraryReadOnly; 5] = [Self::CheckOut, Self::Approval, Self::Drafts, Self::NotChecked, Self::NotSaid];
+    pub const ALL: [LibraryReadOnly; 6] = [Self::ViewOnly, Self::CheckOut, Self::Approval, Self::Drafts, Self::NotChecked, Self::NotSaid];
 
     /// Its word on D-Bus (`Account.LibraryReadOnly`) and in `account.json`.
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::ViewOnly => "view-only",
             Self::CheckOut => "check-out",
             Self::Approval => "approval",
             Self::Drafts => "drafts",

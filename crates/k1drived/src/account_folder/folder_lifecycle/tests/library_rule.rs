@@ -41,7 +41,8 @@ async fn answer_library_settings(server: &wiremock::MockServer, answer: Response
 
 fn library_settings(requires_check_out: bool) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(json!({
-        "ForceCheckout": requires_check_out, "EnableModeration": false, "EnableMinorVersions": false, "DraftVersionVisibility": 0
+        "ForceCheckout": requires_check_out, "EnableModeration": false, "EnableMinorVersions": false, "DraftVersionVisibility": 0,
+        "EffectiveBasePermissions": { "High": "66224", "Low": "1010539519" }
     }))
 }
 

@@ -571,17 +571,17 @@ async fn a_librarys_list_is_asked_for_once_and_again_after_a_refusal() {
     let server = MockServer::start().await;
     let ids = json!({"sharePointIds": {"listId": "4F", "siteUrl": format!("{}/sites/Marketing", server.uri())}});
     Mock::given(method("GET")).and(path("/drives/L1")).respond_with(ResponseTemplate::new(200).set_body_json(ids)).mount(&server).await;
-    let settings = json!({"ForceCheckout": false, "EnableModeration": true, "EnableMinorVersions": false, "DraftVersionVisibility": 0});
+    let settings = json!({"ForceCheckout": false, "EnableModeration": true, "EnableMinorVersions": false, "DraftVersionVisibility": 0, "EffectiveBasePermissions": {"High": "66224", "Low": "1010539519"}});
     for (answer, times) in [(ResponseTemplate::new(200).set_body_json(&settings), 2), (ResponseTemplate::new(403), 1), (ResponseTemplate::new(200).set_body_json(&settings), 1)] {
         Mock::given(method("GET")).and(path("/sites/Marketing/_api/web/lists(guid'4F')")).respond_with(answer).up_to_n_times(times).mount(&server).await;
     }
     let drive = OneDrive::library(client(&server).with_drive(DriveId::new("L1").unwrap()));
     let approval = Ok(Some(LibraryReadOnly::Approval));
-    assert_eq!([drive.read_library_rule().await, drive.read_library_rule().await], [approval.clone(), approval.clone()]);
-    assert!(matches!(drive.read_library_rule().await, Err(LibraryRuleUnread::NotSaid(_))));
-    assert_eq!(drive.read_library_rule().await, approval);
+    assert_eq!([drive.read_library_rule(None).await, drive.read_library_rule(None).await], [approval.clone(), approval.clone()]);
+    assert!(matches!(drive.read_library_rule(None).await, Err(LibraryRuleUnread::NotSaid(_))));
+    assert_eq!(drive.read_library_rule(None).await, approval);
     let asked: Vec<bool> = server.received_requests().await.unwrap().iter().map(|request| request.url.path() == "/drives/L1").collect();
     assert_eq!(asked, [true, false, false, false, true, false], "the list alone, where it is known");
-    assert_eq!(OneDrive::new(client(&server)).read_library_rule().await, Ok(None));
+    assert_eq!(OneDrive::new(client(&server)).read_library_rule(None).await, Ok(None));
     assert_eq!(server.received_requests().await.unwrap().len(), 6);
 }

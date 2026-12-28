@@ -49,9 +49,10 @@ pub trait CloudDrive: Send + Sync {
     /// The drive the token reaches, alone: one request, which each listing cycle asks.
     async fn read_drive_id(&self) -> Result<DriveId, CloudError>;
     async fn read_quota(&self) -> Result<Quota, CloudError>;
-    /// Why the drive, a SharePoint library, is not to be written to by a rule of its owner; `None`
-    /// when it takes changes, as a drive that is no library always does.
-    async fn read_library_rule(&self) -> Result<Option<LibraryReadOnly>, LibraryRuleUnread> {
+    /// Why `_folder` of the drive, a SharePoint library, is not to be written to, by the person's
+    /// rights in it and the rules of the library's owner; `None` is the whole library.
+    /// `None` when it takes changes, as a drive that is no library always does.
+    async fn read_library_rule(&self, _folder: Option<&CloudItemId>) -> Result<Option<LibraryReadOnly>, LibraryRuleUnread> {
         Ok(None)
     }
 
