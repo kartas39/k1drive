@@ -169,6 +169,24 @@ Mode:       read-only
     assert!(!built_in.contains("Client ID:") && !built_in.contains("Tenant:"), "{built_in}");
 }
 
+/// A SharePoint library says which it is, and where its page is.
+#[test]
+fn status_shows_which_library_it_is() {
+    let account = super::AccountStatus {
+        label: Some("Marketing - Documents".into()),
+        library: Some(super::Library { name: "Documents".into(), site: "Marketing".into(), address: "https://contoso.sharepoint.com/sites/m/Docs".into() }),
+        ..Default::default()
+    };
+    assert_eq!(
+        status_text(&account, true),
+        "Label:      Marketing - Documents
+Service:    SharePoint
+Library:    Documents, of the site Marketing
+Address:    https://contoso.sharepoint.com/sites/m/Docs
+"
+    );
+}
+
 /// A Google Drive account has its client ID in `status` and no tenant, which Google has not.
 #[test]
 fn status_shows_a_google_drive_registration_without_a_tenant() {

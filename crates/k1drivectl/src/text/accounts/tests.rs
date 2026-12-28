@@ -22,6 +22,17 @@ fn a_sign_in_with_a_device_code_prints_the_code_and_its_address() {
     assert_eq!(works_for(1), "1 second");
 }
 
+/// `logout` names the drives that signed out with the one chosen, when there are.
+#[test]
+fn a_sign_out_names_the_drives_it_took_along() {
+    assert_eq!(signed_out_text("Personal", &[]), "Signed out of Personal.\n");
+    let libraries = ["Marketing - Documents".to_owned(), "Projects - Documents".to_owned()];
+    assert_eq!(
+        signed_out_text("anna@contoso.com", &libraries),
+        "Signed out of anna@contoso.com, and of what signs in with it: Marketing - Documents, Projects - Documents.\n"
+    );
+}
+
 /// Each way `account add` ends, a sign-in with a device code's included: what the daemon says
 /// of an expired code or a declined sign-in is the reason nothing was added.
 #[test]

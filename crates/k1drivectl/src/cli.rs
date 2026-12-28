@@ -7,8 +7,9 @@ use clap::{Parser, Subcommand};
     arg_required_else_help = true,
     about = "Control the K1Drive daemon",
     after_help = "Choosing the account: a command that acts on one account uses the one --account names, \
-                  else the one K1DRIVE_ACCOUNT names, else the only account there is. With several \
-                  accounts and none named, or a name that fits more than one, it stops and lists them. \
+                  else the one K1DRIVE_ACCOUNT names, else the only account there is, or the only one that is \
+                  no SharePoint library. An email that a OneDrive and libraries share means the OneDrive. With \
+                  several accounts and none named, or a name that fits more than one, it stops and lists them. \
                   `status` and `sync status` show every account when none is named. The commands that take \
                   a path (`sync hydrate`, `dehydrate`, `state`, `pin`, `unpin`, `free`, `open`, `versions`, \
                   `restore-version`) act on the account whose folder holds the path; they, `account list`, \
@@ -18,7 +19,7 @@ use clap::{Parser, Subcommand};
 pub(crate) struct Cli {
     /// The account to act on: its id, its label or its email, as `account list` shows them
     /// (label and email in any case). Without it, K1DRIVE_ACCOUNT; without that, the only
-    /// account there is
+    /// account there is, or the only one that is no SharePoint library
     #[arg(long, global = true, value_name = "ACCOUNT", allow_hyphen_values = true)]
     pub(crate) account: Option<String>,
     /// Print this program's version and commit, then the running daemon's; says so when the
@@ -52,12 +53,16 @@ pub(crate) enum Cmd {
     /// It adds no account: `account add` does. The sign-in page's address is
     /// printed; it is also opened in the browser with xdg-open, but only when stdout is a
     /// terminal and K1DRIVE_NO_BROWSER is not set. With --device-code the sign-in is on
-    /// any device, with a code, for a OneDrive account alone.
+    /// any device, with a code, for a OneDrive account alone. The other accounts of the same
+    /// person, such as their SharePoint libraries, are signed in with it.
     Login {
         #[arg(long, help = DEVICE_CODE_HELP)]
         device_code: bool,
     },
     /// Sign the account out and delete its stored token
+    ///
+    /// Every other account of the same person, such as their SharePoint libraries, signs out with
+    /// it. `account remove` ends one alone.
     Logout,
     /// Show the account's sign-in state; every account's when there are several and none is
     /// chosen
@@ -134,7 +139,8 @@ impl LibrarySignIn {
 
 #[derive(Subcommand)]
 pub(crate) enum AccountCmd {
-    /// List every account: id, label, email, sign-in state, mode, and folder with its state
+    /// List every account, a SharePoint library too: id, label, service, email, sign-in state,
+    /// mode, app registration, and folder with its state
     List,
     /// Add an account by signing in to OneDrive or Google Drive; it is named by its email
     ///

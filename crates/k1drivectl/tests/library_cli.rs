@@ -91,3 +91,59 @@ async fn a_library_is_found_in_the_browser_and_by_an_account_that_may_with_none(
     })
     .await;
 }
+
+/// A OneDrive with a library of the same person beside it: a command that names none, or the email
+/// they share, acts on the OneDrive, the library goes by its label, and both sign in and out
+/// together.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_command_means_the_onedrive_beside_a_library_of_the_same_person() {
+    let bus = TestBus::start();
+    let dir = tempfile::tempdir().unwrap();
+    let server = MockServer::start().await;
+    mock_sharepoint(&server).await;
+    let config = format!(
+        r#"
+[[accounts]]
+id = "8c21d07a44e1"
+label = "Marketing - Documents"
+mode = "read-only"
+person = "P1"
+drive_id = "b!l1"
+library = {{ name = "Documents", site = "Marketing", web_url = "{ADDRESS}" }}
+
+[[accounts]]
+id = "3f9a1c0e5b7d"
+label = "Work"
+mode = "read-only"
+person = "P1"
+drive_id = "d1"
+"#
+    );
+    std::fs::write(dir.path().join("config.toml"), config).unwrap();
+    let daemon = common::start_daemon_syncing(&bus, dir.path(), &server).await;
+    assert_eq!(daemon.manager.accounts().len(), 2, "{}", out_text(&run(bus.address(), &["status"])));
+    let address = bus.address().to_owned();
+    let signed_in = move || daemon.manager.accounts().iter().all(|a| a.account.state().get().state == k1drived::account::state::SignInState::SignedIn);
+    blocking(move || {
+        let login = run_signing_in(&address, &["login"], "code=good-code");
+        assert!(login.status.success() && out_text(&login).contains("Signed in to Work as ann@contoso.com."), "{login:?}");
+        for _ in 0..250 {
+            if signed_in() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(signed_in(), "the library signs in with the OneDrive");
+
+        let list = out_text(&run(&address, &["account", "list"]));
+        let lines: Vec<&str> = list.lines().collect();
+        assert!(lines[1].contains("Marketing - Documents  SharePoint") && lines[2].contains("OneDrive"), "{list}");
+        let shown = |name: &str| out_text(&run(&address, &["--account", name, "status"]));
+        assert!(shown("ann@contoso.com").starts_with("Label:      Work\n"));
+        let library = shown("marketing - documents");
+        assert!(library.contains(&format!("Service:    SharePoint\nLibrary:    Documents, of the site Marketing\nAddress:    {ADDRESS}\n")), "{library}");
+        let logout = out_text(&run(&address, &["logout"]));
+        assert_eq!(logout, "Signed out of Work, and of what signs in with it: Marketing - Documents.\n");
+    })
+    .await;
+}

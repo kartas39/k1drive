@@ -8,7 +8,45 @@ fn account(id: &str, label: &str, email: &str) -> AccountInfo {
         label: label.into(),
         email: email.into(),
         service: k1drive_text::CloudService::OneDrive,
+        is_library: false,
     }
+}
+
+fn library(id: &str, label: &str, email: &str) -> AccountInfo {
+    AccountInfo { is_library: true, ..account(id, label, email) }
+}
+
+/// A person's libraries share the email of their OneDrive: the email, and no name at all, mean the
+/// OneDrive, and a library is chosen by its id or label.
+#[test]
+fn a_persons_own_drive_is_chosen_before_their_libraries() {
+    let anna = "anna@contoso.com";
+    let accounts = [
+        library("8c21d07a44e1", "Marketing - Documents", anna),
+        account("3f9a1c0e5b7d", anna, anna),
+        library("11aa22bb33cc", "Projects - Documents", anna),
+    ];
+    let chosen = |accounts: &[AccountInfo], name: Option<&str>| {
+        choose(accounts, name.map(|name| (name, Source::Option))).map(|a| a.id.clone()).map_err(|no| no.exit_status())
+    };
+    assert_eq!(chosen(&accounts, None), Ok("3f9a1c0e5b7d".into()));
+    assert_eq!(chosen(&accounts, Some("ANNA@contoso.com")), Ok("3f9a1c0e5b7d".into()));
+    assert_eq!(chosen(&accounts, Some("projects - documents")), Ok("11aa22bb33cc".into()));
+    assert_eq!(chosen(&accounts, Some("8c21d07a44e1")), Ok("8c21d07a44e1".into()));
+
+    // With no drive of their own: the only library there is, and two have to be told apart.
+    let libraries = [accounts[0].clone(), accounts[2].clone()];
+    assert_eq!(chosen(&libraries[..1], None), Ok("8c21d07a44e1".into()));
+    assert_eq!(chosen(&libraries[..1], Some(anna)), Ok("8c21d07a44e1".into()));
+    assert_eq!((chosen(&libraries, None), chosen(&libraries, Some(anna))), (Err(2), Err(2)));
+
+    // Two drives of people's own, as a OneDrive and a Google Drive of one email.
+    let two = [accounts[0].clone(), accounts[1].clone(), account("44dd55ee66ff", "Google", anna)];
+    assert_eq!((chosen(&two, None), chosen(&two, Some(anna))), (Err(2), Err(2)));
+
+    // A library given the email for a label is meant by it as much as the OneDrive.
+    let named = [library("8c21d07a44e1", anna, anna), account("3f9a1c0e5b7d", "Work", anna)];
+    assert_eq!(chosen(&named, Some(anna)), Err(2));
 }
 
 /// An exact id, else a label, else an email, the last two

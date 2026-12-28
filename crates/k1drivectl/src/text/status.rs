@@ -5,7 +5,7 @@ use k1drive_dbus::overall::{Overall, Reason};
 use k1drive_dbus::rows::RemovalsToConfirm;
 use k1drive_text::CloudService;
 
-use super::formats::{checked_text, human_bytes, local_time, seconds_text};
+use super::formats::{checked_text, drive_name, human_bytes, local_time, seconds_text};
 use super::transfers::waiting_download_text;
 use super::uploads::{removals_to_confirm_text, space_waiting_text, waiting_text};
 
@@ -39,12 +39,23 @@ pub fn account_block(label: &str, block: &str) -> String {
     format!("\n{label}\n{}", super::formats::indented(block))
 }
 
+/// The SharePoint library that is an account's drive (`Account.Library`): its name, its site's,
+/// and the address of its page.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Library {
+    pub name: String,
+    pub site: String,
+    pub address: String,
+}
+
 /// One account as `Account`'s properties say it: what `status` shows. A value is `None`
 /// when the daemon has no such property (an older build, not restarted): its line is left out.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AccountStatus {
     /// The account's service (`Account.Service`).
     pub service: CloudService,
+    /// `None` for a drive of the person's own.
+    pub library: Option<Library>,
     pub label: Option<String>,
     /// `signed-out`, `signing-in` or `signed-in`.
     pub state: Option<String>,
@@ -163,7 +174,11 @@ pub fn status_text(status: &AccountStatus, alone: bool) -> String {
     if let (true, Some(label)) = (alone, &status.label) {
         line("Label:", label);
     }
-    line("Service:", status.service.name());
+    line("Service:", drive_name(status.service, status.library.is_some()));
+    if let Some(Library { name, site, address }) = &status.library {
+        line("Library:", &format!("{name}, of the site {site}"));
+        line("Address:", address);
+    }
     if let Some(state) = &status.state {
         line("State:", state);
     }

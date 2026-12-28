@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context};
 use k1drive_dbus::accounts::AccountProxy;
-use k1drivectl::text::accounts::device_code_text;
+use k1drivectl::text::accounts::{device_code_text, signed_out_text};
 use k1drivectl::text::refusals::{explain_account_error, AccountAction};
 
 use super::browser::{device_code_wait, open_browser, spawn_browser};
@@ -63,4 +63,33 @@ pub(crate) async fn login(daemon: &Daemon, option: Option<&str>, device_code: bo
         email => println!("Signed in to {} as {email}.", chosen.label),
     }
     Ok(())
+}
+
+/// `logout`: signs the chosen account out, and with it every other drive of the same person
+/// (`Account.SignOut`), which are named.
+pub(crate) async fn logout(daemon: &Daemon, option: Option<&str>) -> anyhow::Result<()> {
+    let chosen = daemon.chosen(option).await?.account;
+    let others: Vec<_> = daemon.accounts().await?.into_iter().filter(|account| account.path != chosen.path).collect();
+    let mut signed_in = Vec::new();
+    for other in others {
+        if !is_signed_out(daemon, &other.path).await {
+            signed_in.push(other);
+        }
+    }
+    let result = daemon.account(&chosen.path).await?.sign_out().await;
+    result.map_err(|e| anyhow!(explain_account_error(AccountAction::SignOut(&chosen.label), &e)))?;
+    let mut along = Vec::new();
+    for other in signed_in {
+        if is_signed_out(daemon, &other.path).await {
+            along.push(other.label);
+        }
+    }
+    print!("{}", signed_out_text(&chosen.label, &along));
+    Ok(())
+}
+
+/// Whether the account at `path` is signed out; not one that cannot be read, as one removed.
+async fn is_signed_out(daemon: &Daemon, path: &zbus::OwnedObjectPath) -> bool {
+    let read = async { daemon.account(path).await?.state().await };
+    read.await.is_ok_and(|state| state == "signed-out")
 }

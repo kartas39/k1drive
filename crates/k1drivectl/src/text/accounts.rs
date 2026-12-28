@@ -28,6 +28,8 @@ fn count(n: u32, unit: &str) -> String {
 pub struct AccountRow {
     /// The account's service (`Account.Service`).
     pub service: CloudService,
+    /// Its drive is a SharePoint library.
+    pub is_library: bool,
     pub id: String,
     pub label: String,
     pub email: String,
@@ -77,7 +79,7 @@ pub fn account_list_text(rows: &[AccountRow]) -> String {
             Some(_) => "your own".to_owned(),
         };
         let folder = if row.folder.is_empty() { none() } else { format!("{} ({})", row.folder, row.root_state) };
-        table.push([row.id.clone(), row.label.clone(), row.service.name().to_owned(), email, row.state.clone(), row.mode.clone(), registration, folder]);
+        table.push([row.id.clone(), row.label.clone(), super::formats::drive_name(row.service, row.is_library).to_owned(), email, row.state.clone(), row.mode.clone(), registration, folder]);
     }
     let mut widths = [0; 8];
     for line in &table {
@@ -92,6 +94,15 @@ pub fn account_list_text(rows: &[AccountRow]) -> String {
         out.push('\n');
     }
     out
+}
+
+/// `logout`, done: the account `label`, and `others` that signed out with it, being signed in as
+/// the same person.
+pub fn signed_out_text(label: &str, others: &[String]) -> String {
+    match others {
+        [] => format!("Signed out of {label}.\n"),
+        others => format!("Signed out of {label}, and of what signs in with it: {}.\n", others.join(", ")),
+    }
 }
 
 /// What `account remove` says it did: what was deleted, and what was kept — the folder, as

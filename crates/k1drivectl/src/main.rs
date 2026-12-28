@@ -6,17 +6,16 @@ mod wait;
 
 use std::process::ExitCode;
 
-use anyhow::anyhow;
 use clap::Parser;
 use k1drivectl::choice::NoChoice;
-use k1drivectl::text::refusals::{explain_account_error, is_unanswered, unanswered_text, AccountAction};
+use k1drivectl::text::refusals::{is_unanswered, unanswered_text};
 
 use cli::{AccountCmd, Cli, Cmd, FolderCmd, LibraryCmd, SyncCmd};
 use commands::account::account;
 #[cfg(feature = "dev-tools")]
 use commands::dev::dev;
 use commands::library::library;
-use commands::login::login;
+use commands::login::{login, logout};
 use commands::settings::settings;
 use commands::status::status;
 use commands::sync::sync;
@@ -117,14 +116,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         Cmd::Settings { command } => settings(&daemon, command).await,
         Cmd::Library { command } => library(&daemon, option, command).await,
         Cmd::Login { device_code } => login(&daemon, option, device_code).await,
-        Cmd::Logout => {
-            let chosen = daemon.chosen(option).await?.account;
-            let proxy = daemon.account(&chosen.path).await?;
-            let result = proxy.sign_out().await;
-            result.map_err(|e| anyhow!(explain_account_error(AccountAction::SignOut(&chosen.label), &e)))?;
-            println!("Signed out of {}.", chosen.label);
-            Ok(())
-        }
+        Cmd::Logout => logout(&daemon, option).await,
         Cmd::Status => status(&daemon, option).await,
         Cmd::Sync { command } => sync(&daemon, option, command).await,
         #[cfg(feature = "dev-tools")]

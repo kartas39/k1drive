@@ -8,7 +8,9 @@
 
 With one account, no command needs to be told which. With several, add
 `--account <id, label or email>`, or set `K1DRIVE_ACCOUNT`. Without either, the command lists
-the accounts and stops. `status` and `sync status` show every account when none is named.
+the accounts and stops. SharePoint libraries beside your one OneDrive or Google Drive change nothing:
+without `--account`, or with the email they share with it, a command means that drive. Name a library
+by its label or id. `status` and `sync status` show every account when none is named.
 
 Commands that take a path in the folder find the account from the path. They refuse `--account`,
 and ignore `K1DRIVE_ACCOUNT`. So do `account list`, `account add`, `account rename`,
@@ -60,7 +62,7 @@ k1drivectl library add '<address>' ~/Marketing --mode read-only   # show a libra
 - `library add` needs `--mode`: `read-only`, or `read-write` for two-way sync. `account mode` changes
   it later, for the library alone.
 - The drives of one person sign in and out together: `login` of one signs the others in, and
-  `logout` of one signs them all out.
+  `logout` of one signs them all out, and says which. `account remove` ends one alone.
 - SharePoint changes Word and Excel files as they are uploaded, and the folder takes SharePoint's
   version: it is downloaded at once, unless the disk is short of space. It is then online-only until
   it is opened.

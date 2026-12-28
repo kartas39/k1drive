@@ -78,6 +78,7 @@ impl Daemon {
                     label: account.label().await?,
                     email: account.email().await?,
                     service: crate::read::service_of(&account).await?,
+                    is_library: crate::read::library_of(&account).await?.is_some(),
                     path: path.clone(),
                 })
             };
@@ -103,7 +104,8 @@ impl Daemon {
     }
 
     /// The account a command acts on: the one `--account` names, else the one
-    /// `K1DRIVE_ACCOUNT` names, else the only account there is.
+    /// `K1DRIVE_ACCOUNT` names, else the only account there is, or the only one that is no
+    /// library.
     pub(crate) async fn chosen(&self, option: Option<&str>) -> anyhow::Result<Chosen> {
         let accounts = self.accounts().await?;
         self.check_loaded(&accounts).await?;

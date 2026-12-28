@@ -4,7 +4,7 @@ use k1drive_dbus::accounts::{AccountProxy, FolderProxies};
 use k1drive_dbus::Refusal;
 use k1drive_text::CloudService;
 use k1drivectl::text::accounts::AccountRow;
-use k1drivectl::text::status::{AccountStatus, FolderStatus, LocalScan};
+use k1drivectl::text::status::{AccountStatus, FolderStatus, Library, LocalScan};
 use k1drivectl::text::transfers::{QueueTotals, TransferSummary};
 use zbus::OwnedObjectPath;
 
@@ -51,6 +51,13 @@ pub(crate) async fn service_of(account: &AccountProxy<'_>) -> zbus::Result<Cloud
     Ok(said(account.service()).await.map(|word| CloudService::from_word(&word).unwrap_or_default())?)
 }
 
+/// The SharePoint library that is the drive of `account` (`Account.Library`); `None` for a drive
+/// of the person's own.
+pub(crate) async fn library_of(account: &AccountProxy<'_>) -> zbus::Result<Option<Library>> {
+    let (name, site, address) = said(account.library()).await?;
+    Ok((!name.is_empty()).then_some(Library { name, site, address }))
+}
+
 /// How many changes an account that waits to switch to read-only has still to send
 /// (`Account.ReadOnlyWanted`, `Account.UnsentBeforeReadOnly`); `None` with no such wish.
 pub(crate) async fn read_only_wish(account: &AccountProxy<'_>) -> zbus::Result<Option<u64>> {
@@ -66,6 +73,7 @@ pub(crate) async fn account_status(daemon: &Daemon, path: &OwnedObjectPath) -> z
     let FolderProxies { folder, transfers, .. } = daemon.sync(path).await?;
     Ok(AccountStatus {
         service: service_of(&account).await?,
+        library: library_of(&account).await?,
         label: served(account.label()).await?,
         state: served(account.state()).await?,
         mode: served(account.mode()).await?,
@@ -86,6 +94,7 @@ pub(crate) async fn account_row(daemon: &Daemon, path: &OwnedObjectPath) -> zbus
     let (account, sync) = (daemon.account(path).await?, daemon.sync(path).await?);
     Ok(AccountRow {
         service: service_of(&account).await?,
+        is_library: library_of(&account).await?.is_some(),
         id: account.id().await?,
         label: account.label().await?,
         email: account.email().await?,
