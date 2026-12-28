@@ -117,7 +117,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use k1drive_dbus::rows::{Change, KeptBack, KeptBackFiles, KeptBackReason, NotInFolder, RemovalsToConfirm, Transfer};
-use k1drive_tree::{ContentVersion, Group, Item, ItemKind, ItemMemory, ItemNotShown, ItemReader, LocalItemId, Reason, RemovalToConfirm, Store, TreeError, UnsentTotal, WaitReason, WaitsFor, READ_ONLY_FOLDER};
+use k1drive_tree::{CloudFileSystems, ContentVersion, Group, Item, ItemKind, ItemMemory, ItemNotShown, ItemReader, LocalItemId, Reason, RemovalToConfirm, Store, TreeError, UnsentTotal, WaitReason, WaitsFor, READ_ONLY_FOLDER};
 
 use crate::sync_parts::published_plan::{decide_is_shown_blocked, ItemAnswer, PublishedPlan};
 use crate::sync_parts::running_steps::{RunningStep, RunningSteps, StepClass};
@@ -245,6 +245,9 @@ pub struct UnsentEntry {
     /// What the steps remember of it that its row still says
     /// (`ItemReader::find_item_memory`).
     pub(crate) memory: ItemMemory,
+    /// Whether it is in the account's own drive: in a shared folder's it takes its owner's space,
+    /// and waits for none of the account's.
+    pub(crate) is_in_own_drive: bool,
 }
 
 /// The answer of a removal that waits for the person's answer.
@@ -339,7 +342,8 @@ pub(crate) fn decide_queue_state(entry: &UnsentEntry, sending: &QueueConditions)
 ///   and the free space, 0;
 /// - any other wait: nothing, 0;
 /// - and where none of these gave a reason, while the cloud is full
-///   (`sending.is_cloud_full`) and `kind` sends content: `Reason::WaitingForSpace`.
+///   (`sending.is_cloud_full`), the entry is in the account's own drive and `kind` sends
+///   content: `Reason::WaitingForSpace`.
 ///
 /// What the window says of two of them, neither called blocked:
 /// an item the check at start left reads "could not be read on disk", an item the plan is
@@ -369,7 +373,7 @@ pub(crate) fn decide_queue_reason(kind: UnsentKind, state: QueueState, entry: &U
     if sending.hold == Some(SendingHold::FolderReadOnly) && state == QueueState::Waiting {
         return (Some(Reason::NotAllowed(Some(READ_ONLY_FOLDER.to_owned()))), 0);
     }
-    if sending.is_cloud_full && kind.sends_content() {
+    if sending.is_cloud_full && entry.is_in_own_drive && kind.sends_content() {
         return (Some(Reason::WaitingForSpace), 0);
     }
     (None, 0)
@@ -712,16 +716,17 @@ struct EntrySources<'a> {
     answers: &'a BTreeMap<LocalItemId, ItemAnswer>,
     running: &'a [RunningStep],
     removals_to_confirm: BTreeSet<LocalItemId>,
+    file_systems: CloudFileSystems,
 }
 
 impl<'a> EntrySources<'a> {
     /// Called inside `Store::read_items`, once by each reader below.
     fn read(items: &ItemReader<'_>, answers: &'a BTreeMap<LocalItemId, ItemAnswer>, running: &'a [RunningStep]) -> Result<Self, TreeError> {
-        Ok(Self::with_removals(&items.list_removals_to_confirm()?, answers, running))
+        Self::with_removals(items, &items.list_removals_to_confirm()?, answers, running)
     }
 
-    fn with_removals(removals: &[RemovalToConfirm], answers: &'a BTreeMap<LocalItemId, ItemAnswer>, running: &'a [RunningStep]) -> Self {
-        Self { answers, running, removals_to_confirm: removals.iter().map(|removal| removal.item).collect() }
+    fn with_removals(items: &ItemReader<'_>, removals: &[RemovalToConfirm], answers: &'a BTreeMap<LocalItemId, ItemAnswer>, running: &'a [RunningStep]) -> Result<Self, TreeError> {
+        Ok(Self { answers, running, removals_to_confirm: removals.iter().map(|removal| removal.item).collect(), file_systems: items.read_cloud_file_systems()? })
     }
 }
 
@@ -732,6 +737,7 @@ fn read_unsent_entry(items: &ItemReader<'_>, item: Item, sources: &EntrySources<
     let id = item.local_item_id;
     Ok(UnsentEntry {
         memory: items.find_item_memory(id)?,
+        is_in_own_drive: sources.file_systems.is_in_own_drive(item.cloud_file_system),
         answer: decide_entry_answer(sources.answers.get(&id).cloned(), sources.removals_to_confirm.contains(&id)),
         running: sources.running.iter().find(|step| step.item == id || step.other_items.contains(&id)).cloned(),
         item,
@@ -813,7 +819,7 @@ pub fn read_queue_totals(items: &ItemReader<'_>, answers: &BTreeMap<LocalItemId,
         }
     }
     let removals_to_confirm = items.list_removals_to_confirm()?;
-    let answered = read_answered_entries(items, &EntrySources::with_removals(&removals_to_confirm, answers, running))?.into_values().collect();
+    let answered = read_answered_entries(items, &EntrySources::with_removals(items, &removals_to_confirm, answers, running)?)?.into_values().collect();
     Ok(QueueTotals { unsent, refused_for_good, refused_for_space, removals_to_confirm, answered })
 }
 

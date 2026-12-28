@@ -45,6 +45,7 @@ pub(crate) struct SendingConditions {
     pub(crate) size: Option<u64>,
     /// The time the quiet time of the file's content ends; `None` when it has ended.
     pub(crate) quiet_until: Option<i64>,
+    /// The drive the item is in is the account's own, and full.
     pub(crate) is_cloud_full: bool,
     /// Why the cloud refused what was sent of the item, for good or for lack of space, as
     /// the steps remember it; `None` when it did not.

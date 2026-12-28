@@ -503,10 +503,12 @@ impl CloudSteps {
     }
 
     /// After the commit of an upload was written, with no lock: the file that was sent is
-    /// marked, the bytes counted off the space the cloud has, and whether the cloud rewrote
+    /// marked, the bytes counted off the space the account's own drive has when it went there, and whether the cloud rewrote
     /// the content noted (`RewrittenFiles::note_sent`).
     async fn mark_sent_content(&self, item: &ItemVersions, file: &Arc<LocalContentFile>, sent: &SentContent) {
-        self.cloud_space.count_uploaded(file.size());
+        if sent.item.item.drive_id == self.cloud.drive_id {
+            self.cloud_space.count_uploaded(file.size());
+        }
         // The content the cloud made of the one sent is not this file's: its tag would say that
         // the file holds it. The plan takes the cloud's content, which marks the file.
         let is_rewritten = sent.item.rewritten_from.is_some();

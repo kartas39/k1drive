@@ -131,11 +131,11 @@ pub(crate) fn decide_upload_start(memory: &ItemMemory, size: u64) -> UploadStart
 /// Whether an upload stops before its next part, and as what. Pure. While content is
 /// held (`SendingHolds::is_held(StepClass::Content, now)`: a pause, a stop, the sign-out,
 /// writes that are not allowed, a throttle, no answer from Microsoft): `StepOutcome::NotRun(StepObstacle::SendingStopped)`. For a
-/// full cloud (`CloudSpace::is_full`), when nothing holds:
+/// full drive (the account's own: `CloudSpace::is_full`), when nothing holds:
 /// `StepOutcome::Refused(StepRefusal::NoSpace { free_space: None })`, which the settlement
 /// writes nothing for. Either way the session is kept.
-pub(crate) fn decide_stop_between_parts(is_content_held: bool, is_cloud_full: bool) -> Option<StepOutcome> {
-    match (is_content_held, is_cloud_full) {
+pub(crate) fn decide_stop_between_parts(is_content_held: bool, is_drive_full: bool) -> Option<StepOutcome> {
+    match (is_content_held, is_drive_full) {
         (true, _) => Some(StepOutcome::NotRun(StepObstacle::SendingStopped)),
         (false, true) => Some(StepOutcome::Refused(StepRefusal::NoSpace { free_space: None })),
         (false, false) => None,
@@ -264,9 +264,11 @@ impl ContentTransfer {
         Self { cloud, sending_holds, cloud_space, running_steps, limits }
     }
 
-    /// Whether the upload stops now ([`decide_stop_between_parts`]).
-    fn find_stop(&self) -> Option<StepOutcome> {
-        decide_stop_between_parts(self.sending_holds.is_held(StepClass::Content, (self.cloud.clock)()), self.cloud_space.is_full())
+    /// Whether the upload of `item` into `target` stops now ([`decide_stop_between_parts`]): the
+    /// full cloud is the account's own drive, and stops nothing that goes into another.
+    fn find_stop(&self, item: &ItemVersions, target: &ContentTarget) -> Option<StepOutcome> {
+        let is_drive_full = self.cloud_space.is_full() && *self.find_target_drive(item, target) == self.cloud.drive_id;
+        decide_stop_between_parts(self.sending_holds.is_held(StepClass::Content, (self.cloud.clock)()), is_drive_full)
     }
 
     /// The session of `item` is given up before it ended.
@@ -353,7 +355,7 @@ impl ContentTransfer {
     /// ([`note_rewritten_content`]).
     pub(super) async fn send(&self, item: &ItemVersions, target: &ContentTarget, file: &Arc<LocalContentFile>) -> Result<SentContent, TransferEnd> {
         let (id, size) = (item.local_item_id, file.size());
-        if let Some(outcome) = self.find_stop() {
+        if let Some(outcome) = self.find_stop(item, target) {
             return Err(outcome.into());
         }
         let memory = self.cloud.store.read_items(move |items| items.find_item_memory(id)).await.map_err(fail_store)?;
@@ -583,7 +585,7 @@ impl ContentTransfer {
         let (mut hasher, mut hashed, mut next) = (drive.content_hasher(), 0u64, session.next_offset);
         loop {
             self.running_steps.tell_progress(id, next, size);
-            if let Some(outcome) = self.find_stop() {
+            if let Some(outcome) = self.find_stop(item, target) {
                 tracing::debug!("the upload of item {id} stops at {next} of {size} bytes; its session is kept");
                 return Err(outcome.into());
             }

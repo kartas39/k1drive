@@ -6,13 +6,14 @@
 //! **Tested without the rest**, a test per case of the choice:
 // test: each_step_is_of_its_class
 // test: nothing_of_a_held_class_starts_and_every_other_step_does
+// test: into_a_full_drive_no_content_is_sent_and_into_another_it_is
 // test: no_step_starts_for_a_row_that_a_running_step_or_a_step_started_before_it_carries
 // test: of_a_bounded_class_as_many_start_as_the_limits_leave_beside_what_runs
 // test: the_show_steps_go_apart_and_the_others_keep_the_plans_order
 
 use std::collections::BTreeSet;
 
-use k1drive_tree::{FolderStep, LocalItemId, CloudStep, RowStep, SyncStep};
+use k1drive_tree::{DriveId, FolderStep, LocalItemId, CloudStep, RowStep, SyncStep};
 
 use crate::sync_parts::running_steps::{RunningStep, StepClass};
 
@@ -107,11 +108,21 @@ pub(crate) fn find_download_size(step: &SyncStep) -> Option<u64> {
     }
 }
 
+/// The drive `step` sends content into: the new file's directory's, or the item's own. `None` for
+/// a step that sends none. Pure.
+fn find_content_drive(step: &SyncStep) -> Option<&DriveId> {
+    match step {
+        SyncStep::Cloud(CloudStep::SendNewFile { parent, .. }) => Some(&parent.drive_id),
+        SyncStep::Cloud(CloudStep::SendContent { item }) => item.cloud_item.as_ref().map(|cloud_item| &cloud_item.drive_id),
+        SyncStep::Cloud(_) | SyncStep::Folder(_) | SyncStep::Row(_) => None,
+    }
+}
+
 /// The steps of `planned` to start now, in the plan's order: none one of whose rows has a
 /// running step; of each bounded class as many as `limits` leave beside what runs; none
 /// of a class in `held_classes` (`SendingHolds::list_held_classes`: every cause that
-/// holds, not the one shown alone). Pure.
-pub(crate) fn decide_steps_to_start(planned: Vec<SyncStep>, running: &[RunningStep], limits: &StepLimits, held_classes: &BTreeSet<StepClass>) -> StartChoice {
+/// holds, not the one shown alone); none that sends content into `full_drive`. Pure.
+pub(crate) fn decide_steps_to_start(planned: Vec<SyncStep>, running: &[RunningStep], limits: &StepLimits, held_classes: &BTreeSet<StepClass>, full_drive: Option<&DriveId>) -> StartChoice {
     let mut rows_with_running_step: BTreeSet<LocalItemId> = running.iter().flat_map(|step| std::iter::once(step.item).chain(step.other_items.iter().copied())).collect();
     let count_running = |class: StepClass| running.iter().filter(|step| step.class == class).count();
     let mut content_count = count_running(StepClass::Content);
@@ -130,7 +141,8 @@ pub(crate) fn decide_steps_to_start(planned: Vec<SyncStep>, running: &[RunningSt
             StepClass::Folder | StepClass::Row => None,
         };
         let is_limit_reached = slot.as_ref().is_some_and(|(count, limit)| **count >= *limit);
-        let is_held = held_classes.contains(&described.class) || rows.iter().any(|row| rows_with_running_step.contains(row));
+        let is_drive_full = full_drive.is_some() && find_content_drive(&step) == full_drive;
+        let is_held = held_classes.contains(&described.class) || is_drive_full || rows.iter().any(|row| rows_with_running_step.contains(row));
         if is_held || is_limit_reached {
             choice.downloads_waiting_for_slot += usize::from(!is_held && described.class == StepClass::Download);
             choice.left.push(step);

@@ -68,6 +68,7 @@ impl TaskFixture {
             running_steps: Arc::clone(&fixture.running_steps),
             sending_holds: Arc::clone(&fixture.sending_holds),
             cloud_space: Arc::clone(&fixture.cloud_space),
+            drive_id: fixture.drive_id(),
             rewritten_files: Arc::default(),
             published_plan: Arc::clone(&fixture.published_plan),
             poll: fixture.poll_handle().0,

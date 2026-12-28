@@ -35,6 +35,16 @@ fn what_is_sent_into_a_shortcuts_directory_goes_into_the_shared_folder() {
 }
 
 #[test]
+fn what_is_in_the_own_drive_is_the_accounts_and_in_another_the_owners() {
+    let mut owners = file_system(3, "T", 4, None);
+    owners.folder.drive_id = crate::DriveId::new("d2").unwrap();
+    let file_systems = CloudFileSystems::new(vec![file_system(1, "root", 1, None), file_system(2, "S", 3, None), owners]);
+    let is_own = |number: i64| file_systems.is_in_own_drive(CloudFileSystemId::new(number));
+    assert_eq!([is_own(1), is_own(2), is_own(3), is_own(9)], [true, true, false, false]);
+    assert!(CloudFileSystems::default().is_in_own_drive(CloudFileSystemId::OWN), "before its drive is known");
+}
+
+#[test]
 fn a_folder_is_inside_another_through_any_between_them() {
     let file_systems = CloudFileSystems::new(vec![file_system(1, "root", 1, None), file_system(2, "A", 2, None), file_system(3, "B", 3, Some(2)), file_system(4, "C", 4, Some(3)), file_system(5, "D", 5, None)]);
     let is_inside = |inner: i64, outer: i64| file_systems.is_inside(CloudFileSystemId::new(inner), CloudFileSystemId::new(outer));

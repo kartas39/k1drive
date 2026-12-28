@@ -226,6 +226,7 @@ pub struct SyncPlanInput {
     /// How the cloud tells names of one directory apart: what the plan folds every name by
     /// ([`FoldedName`](crate::FoldedName)), the store's rule.
     pub name_rule: NameRule,
+    /// The account's own drive is full: nothing is said of the drives of the shared folders.
     pub is_cloud_full: bool,
     /// This computer's name, as a conflict copy's name holds it
     /// ([`conflict_copy_name::make_conflict_copy_name`]).
@@ -681,7 +682,7 @@ fn describe_item<'a>(input: &SyncPlanInput, items: &PlanItems<'_>, item: &'a Ite
             name_refusal: input.name_refusals.get(&id).cloned(),
             size: item.local.as_ref().and_then(|local| local.content.as_ref()).map(|content| content.size()),
             quiet_until: input.quiet_until.get(&id).copied(),
-            is_cloud_full: input.is_cloud_full,
+            is_cloud_full: input.is_cloud_full && input.cloud_file_systems.is_in_own_drive(item.cloud_file_system),
             refusal: input.sending_refusals.get(&id).cloned(),
             next_try: input.next_tries.get(&(id, TriedStep::TowardsCloud)).cloned(),
             shared_folder_hold: input.shared_folder_holds.get(&item.cloud_file_system).copied(),

@@ -681,6 +681,7 @@ fn start_sync_tasks(input: &FolderStartInput, parts: &KeptFolderParts, sending_h
         running_steps: Arc::clone(running_steps),
         sending_holds: Arc::clone(sending_holds),
         cloud_space: Arc::clone(cloud_space),
+        drive_id: drive_id.clone(),
         rewritten_files,
         published_plan: Arc::clone(published_plan),
         poll: poll.clone(),

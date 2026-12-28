@@ -99,15 +99,34 @@ fn each_step_is_of_its_class() {
 fn nothing_of_a_held_class_starts_and_every_other_step_does() {
     let planned = vec![send_content(2), send_removal(3), download(4), remove_here(5), give_up_binding(6), hash(7)];
 
-    let sending_held = decide_steps_to_start(planned.clone(), &[], &no_limit(), &BTreeSet::from([StepClass::Content, StepClass::Metadata]));
+    let sending_held = decide_steps_to_start(planned.clone(), &[], &no_limit(), &BTreeSet::from([StepClass::Content, StepClass::Metadata]), None);
     assert_eq!(items(&sending_held.steps), [4, 5, 6, 7]);
     assert_eq!(items(&sending_held.left), [2, 3]);
     assert_eq!(sending_held.downloads_waiting_for_slot, 0);
 
-    let all_held = decide_steps_to_start(planned, &[], &no_limit(), &BTreeSet::from([StepClass::Content, StepClass::Metadata, StepClass::Download]));
+    let all_held = decide_steps_to_start(planned, &[], &no_limit(), &BTreeSet::from([StepClass::Content, StepClass::Metadata, StepClass::Download]), None);
     assert_eq!(items(&all_held.steps), [5, 6, 7]);
     assert_eq!(items(&all_held.left), [2, 3, 4]);
     assert_eq!(all_held.downloads_waiting_for_slot, 0, "a held download waits for no slot");
+}
+
+/// The account's own drive is full: what is sent into another, a shared folder's, starts, and so
+/// does what sends no content.
+#[test]
+fn into_a_full_drive_no_content_is_sent_and_into_another_it_is() {
+    let in_drive = |step: SyncStep, drive: &str| {
+        let reference = CloudItemReference { drive_id: DriveId::new(drive).unwrap(), item_id: CloudItemId::new("I") };
+        match step {
+            SyncStep::Cloud(CloudStep::SendNewFile { item, name, .. }) => SyncStep::Cloud(CloudStep::SendNewFile { item, parent: reference, name }),
+            SyncStep::Cloud(CloudStep::SendContent { item }) => SyncStep::Cloud(CloudStep::SendContent { item: ItemVersions { cloud_item: Some(reference), ..item } }),
+            other => other,
+        }
+    };
+    let planned = vec![in_drive(send_content(2), "d1"), in_drive(send_new_file(3), "d1"), in_drive(send_content(4), "d2"), in_drive(send_new_file(5), "d2"), send_removal(6), download(7)];
+
+    let choice = decide_steps_to_start(planned, &[], &no_limit(), &BTreeSet::new(), Some(&DriveId::new("d1").unwrap()));
+
+    assert_eq!((items(&choice.steps), items(&choice.left)), (vec![4, 5, 6, 7], vec![2, 3]));
 }
 
 /// A row is in one step at a time: the item of a running step, a row below a directory whose
@@ -117,7 +136,7 @@ fn no_step_starts_for_a_row_that_a_running_step_or_a_step_started_before_it_carr
     let running = [describe_running_step(&send_content(2)), describe_running_step(&send_directory_removal(3, &[4])), describe_running_step(&merge(5, 6))];
     let planned = vec![remove_here(2), send_removal(4), give_up_binding(6), download(7), show(7), merge(8, 9), send_removal(9)];
 
-    let choice = decide_steps_to_start(planned, &running, &no_limit(), &BTreeSet::new());
+    let choice = decide_steps_to_start(planned, &running, &no_limit(), &BTreeSet::new(), None);
 
     assert_eq!(items(&choice.steps), [7, 8]);
     assert_eq!(items(&choice.left), [2, 4, 6, 7, 9]);
@@ -135,13 +154,13 @@ fn of_a_bounded_class_as_many_start_as_the_limits_leave_beside_what_runs() {
     let running = [describe_running_step(&send_content(1)), describe_running_step(&download(2)), describe_running_step(&hash(3))];
     let planned: Vec<SyncStep> = (10..17).map(send_content).chain((20..27).map(download)).chain([send_removal(30), send_removal(31)]).chain((40..43).map(remove_here)).chain((50..55).map(hash)).collect();
 
-    let choice = decide_steps_to_start(planned, &running, &limits, &BTreeSet::new());
+    let choice = decide_steps_to_start(planned, &running, &limits, &BTreeSet::new(), None);
 
     assert_eq!(items(&choice.steps), [10, 11, 12, 13, 14, 20, 21, 22, 23, 24, 30, 40, 41, 42, 50, 51, 52]);
     assert_eq!(items(&choice.left), [15, 16, 25, 26, 31, 53, 54]);
     assert_eq!(choice.downloads_waiting_for_slot, 2, "25 and 26");
 
-    let metadata_runs = decide_steps_to_start(vec![send_removal(30)], &[describe_running_step(&send_removal(3))], &limits, &BTreeSet::new());
+    let metadata_runs = decide_steps_to_start(vec![send_removal(30)], &[describe_running_step(&send_removal(3))], &limits, &BTreeSet::new(), None);
     assert_eq!(items(&metadata_runs.left), [30]);
 }
 
@@ -151,7 +170,7 @@ fn of_a_bounded_class_as_many_start_as_the_limits_leave_beside_what_runs() {
 fn the_show_steps_go_apart_and_the_others_keep_the_plans_order() {
     let planned = vec![show(2), send_content(3), show(4), remove_here(5), give_up_binding(6), show(7)];
 
-    let choice = decide_steps_to_start(planned, &[], &no_limit(), &BTreeSet::from([StepClass::Content]));
+    let choice = decide_steps_to_start(planned, &[], &no_limit(), &BTreeSet::from([StepClass::Content]), None);
 
     assert_eq!(items(&choice.show_steps), [2, 4, 7]);
     assert_eq!(items(&choice.steps), [5, 6]);

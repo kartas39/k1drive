@@ -64,6 +64,20 @@ fn what_is_made_in_a_shortcut_is_sent_into_the_folder_it_points_to() {
     assert_eq!(answer(&given, 4), cloud_step(CloudStep::SendMove { item: versions(&given, 4), parent: owners("T"), name: "f".into() }));
 }
 
+/// The account's own drive is full: what goes into the shared folder takes its owner's space, and
+/// is sent all the same.
+#[test]
+fn a_full_own_drive_holds_nothing_of_a_shared_folder() {
+    let changed = |number: i64, parent| with_content_here(synced_file(number, parent, "changed.txt"), written_here());
+    let mut given = shared_input(vec![shortcut(), of_owner(made_file(3, id(2), "new.txt")), of_owner(changed(4, id(2))), made_file(5, ROOT, "own.txt"), changed(6, ROOT)]);
+    given.is_cloud_full = true;
+    assert_eq!(answer(&given, 3), cloud_step(CloudStep::SendNewFile { item: versions(&given, 3), parent: owners("T"), name: "new.txt".into() }));
+    assert_eq!(answer(&given, 4), cloud_step(CloudStep::SendContent { item: versions(&given, 4) }));
+    for number in [5, 6] {
+        assert_eq!(answer(&given, number), Answer::Wait(WaitReason::User(Reason::WaitingForSpace)), "item {number}");
+    }
+}
+
 /// A directory made here, with a file in it, and not sent when a shortcut of its name comes: it
 /// stays the user's own, under a conflict copy's name, and is sent into the account's drive; the
 /// shortcut is shown at its name after it. A directory of the account's that comes is one with it.

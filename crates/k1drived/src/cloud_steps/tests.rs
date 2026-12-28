@@ -930,6 +930,36 @@ async fn a_full_drive_of_a_folder_shared_with_the_account_is_the_owners_and_not_
     assert_eq!((folder.count("GET", "me/drive"), folder.fixture.cloud_space.is_full(), folder.records()), (quota_reads, false, vec![]));
 }
 
+/// The account's own drive is full: a new file goes into a shared folder all the same, in parts,
+/// and what it took is not counted off the account's space.
+#[tokio::test]
+async fn an_upload_into_a_shared_folder_goes_on_while_the_own_drive_is_full() {
+    let fixture = ItemFixture::new();
+    let shortcut = fixture.show_cloud_directory("shared").local_item_id;
+    fixture.show_shared_folder(shortcut, "d2", "T");
+    let made = fixture.make_own_file("shared/trip.txt", &[7; 3 << 20]).local_item_id;
+    let item = fixture.versions_of(made);
+    let folder = StepsFolder::start(fixture).await;
+    folder.graph.with(|cloud| {
+        cloud.other_drive("d2").add(crate::fake_onedrive::FakeItem { id: "T".into(), parent: Some("R".into()), name: "Trips".into(), folder: true, content: Vec::new(), hash: None, size: 0, item_tag: "e-T".into(), content_tag: "c-T".into(), mtime: 0 });
+    });
+    let other = k1drive_tree::DriveId::new("d2").expect("a drive id");
+    folder.steps.cloud.drives.open_with(&crate::cloud_service::DriveConnection::new(folder.graph.client()), &other).expect("OneDrive opens a drive by its id");
+    let parent = CloudItemReference { drive_id: other, item_id: k1drive_tree::CloudItemId::new("T") };
+    let space = &folder.fixture.cloud_space;
+    space.apply_quota(&k1drive_cloud::Quota { total: 10, used: 10, remaining: Some(0), state: k1drive_cloud::QuotaState::Exceeded, ..Default::default() }, 0);
+
+    let outcome = folder.run(CloudStep::SendNewFile { item, parent, name: "trip.txt".into() }).await;
+    assert!(matches!(outcome, StepOutcome::Written { .. }), "{outcome:?}");
+
+    // With space again, what is left is what the quota said.
+    space.apply_quota(&k1drive_cloud::Quota { total: 100 << 20, used: 0, remaining: Some(100 << 20), ..Default::default() }, 0);
+    folder.fixture.change_file_here(made, &[8; 2 << 20]);
+    let outcome = folder.run(CloudStep::SendContent { item: folder.fixture.versions_of(made) }).await;
+    assert!(matches!(outcome, StepOutcome::Written { .. }), "{outcome:?}");
+    assert_eq!(space.find_free_space(), Some(100 << 20), "the owner's space was taken");
+}
+
 /// The directory removal's check before its request leaves: a request on record that
 /// sends an item into the directory, and a step that runs for an item into it, hold the
 /// removal back; nothing is sent, and no record is written.

@@ -193,6 +193,8 @@ pub(crate) struct SyncPlanTaskParts {
     pub(crate) running_steps: Arc<RunningSteps>,
     pub(crate) sending_holds: Arc<SendingHolds>,
     pub(crate) cloud_space: Arc<CloudSpace>,
+    /// The account's own drive, whose space `cloud_space` is.
+    pub(crate) drive_id: k1drive_tree::DriveId,
     /// The files sent whose content the cloud rewrote, which the sending notes: each is
     /// downloaded once the folder took the cloud's content.
     pub(crate) rewritten_files: Arc<RewrittenFiles>,
@@ -859,20 +861,19 @@ impl SyncPlanTask {
     /// Starts the steps of `planned` that can start at `now`
     /// (`step_choice::decide_steps_to_start`): the `ShowItem` steps as one task, every
     /// other as its own. Answers what
-    /// stays of them ([`StartedSteps`]). While the cloud is full no content is sent: the
-    /// steps of the last plan that send content stay, each would be refused in its turn. And
+    /// stays of them ([`StartedSteps`]). While the cloud is full no content is sent
+    /// into it: the steps of the last plan that send content there stay, each would be refused in
+    /// its turn; what goes into a shared folder's drive starts. And
     /// no download of a pinned file that would not leave the free space the account keeps
     /// ([`hold_downloads_for_space`](Self::hold_downloads_for_space)): it stays too.
     fn start_steps(self: &Arc<Self>, planned: Vec<SyncStep>, now: i64) -> StartedSteps {
         let parts = &self.parts;
-        let mut held_classes = parts.sending_holds.list_held_classes(now);
-        if parts.cloud_space.is_full() {
-            held_classes.insert(StepClass::Content);
-        }
+        let held_classes = parts.sending_holds.list_held_classes(now);
+        let full_drive = parts.cloud_space.is_full().then_some(&parts.drive_id);
         let running = parts.running_steps.list_steps();
         let held = self.hold_downloads_for_space(planned, &running);
         let (planned, held_for_space) = (held.steps, held.held);
-        let mut choice = step_choice::decide_steps_to_start(planned, &running, &self.read_step_limits(), &held_classes);
+        let mut choice = step_choice::decide_steps_to_start(planned, &running, &self.read_step_limits(), &held_classes, full_drive);
         if !choice.show_steps.is_empty() {
             self.start_show_steps(choice.show_steps);
         }

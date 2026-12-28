@@ -17,6 +17,7 @@
 //! **Tested without the rest:**
 // test: what_is_in_a_directory_is_of_the_file_system_shown_at_it_else_of_the_directorys_own
 // test: what_is_sent_into_a_shortcuts_directory_goes_into_the_shared_folder
+// test: what_is_in_the_own_drive_is_the_accounts_and_in_another_the_owners
 // test: a_folder_is_inside_another_through_any_between_them
 
 use crate::model::{CloudItemReference, Item, LocalItemId};
@@ -96,6 +97,13 @@ impl CloudFileSystems {
     /// folder shown at it, else the one it is bound to itself.
     pub fn find_contents_binding<'a>(&'a self, directory: &'a Item) -> Option<&'a CloudItemReference> {
         self.find_shown_at(directory.local_item_id).map(|shared| &shared.folder).or(directory.cloud_item.as_ref())
+    }
+
+    /// Whether what is of `id` is in the account's own drive, and so takes the account's space: in
+    /// another, a folder shared with the account, it takes its owner's.
+    pub fn is_in_own_drive(&self, id: CloudFileSystemId) -> bool {
+        let drive_of = |id| self.find(id).map(|file_system| &file_system.folder.drive_id);
+        id == CloudFileSystemId::OWN || drive_of(id).is_some_and(|drive| drive_of(CloudFileSystemId::OWN) == Some(drive))
     }
 
     /// Whether the folder of `inner` is in that of `outer`, at any depth: the listing of `outer`

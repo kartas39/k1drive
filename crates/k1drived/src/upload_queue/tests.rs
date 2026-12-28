@@ -62,7 +62,7 @@ fn removed_file() -> Item {
 }
 
 fn entry(item: Item, answer: Option<ItemAnswer>) -> UnsentEntry {
-    UnsentEntry { item, answer, running: None, memory: ItemMemory::default() }
+    UnsentEntry { item, answer, running: None, memory: ItemMemory::default(), is_in_own_drive: true }
 }
 
 fn waiting(reason: WaitReason) -> Option<ItemAnswer> {
@@ -280,6 +280,8 @@ fn a_change_that_sends_content_waits_for_space_while_cloud_is_full() {
     assert_eq!(state_and_reason(&entry(changed_file(), waiting(WaitReason::Listing)), &full), Some((QueueState::Waiting, Some(Reason::WaitingForSpace), 0)));
     assert_eq!(state_and_reason(&entry(removed_file(), None), &full), Some((QueueState::Ready, None, 0)), "a removal sends no content");
     assert_eq!(state_and_reason(&entry(changed_file(), for_user(Reason::OpenForWriting)), &full), Some((QueueState::Waiting, Some(Reason::OpenForWriting), 0)), "it says something else");
+    let owners = UnsentEntry { is_in_own_drive: false, ..entry(changed_file(), None) };
+    assert_eq!(state_and_reason(&owners, &full), Some((QueueState::Ready, None, 0)), "it takes its owner's space");
 }
 
 #[test]
