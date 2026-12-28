@@ -151,13 +151,19 @@ fn russian_letters_select_copy_cut_paste_and_undo_in_a_field() {
 }
 
 #[test]
-fn a_held_key_pastes_again_and_types_nothing_once_ctrl_is_up() {
+fn a_held_key_pastes_again_only_while_the_modifiers_make_a_shortcut() {
     let mut typist = Typist::new("ab");
     typist.ctrl(true);
     typist.strike("ф", KeyCode::KeyA);
     typist.strike("ч", KeyCode::KeyX);
     typist.key("м", KeyCode::KeyV, Stroke::Press);
     typist.key("м", KeyCode::KeyV, Stroke::Repeat);
+    for held in [with(CTRL | ModifiersState::ALT), with(CTRL | ModifiersState::SUPER), HeldModifiers { state: CTRL, alt_graph: true }] {
+        typist.letters.held = held;
+        typist.key("м", KeyCode::KeyV, Stroke::Repeat);
+    }
+    assert_eq!(typist.text(), "abab");
+    typist.letters.held = with(CTRL);
     typist.ctrl(false);
     typist.key("м", KeyCode::KeyV, Stroke::Repeat);
     typist.key("м", KeyCode::KeyV, Stroke::Release);

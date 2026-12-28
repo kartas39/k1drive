@@ -19,13 +19,19 @@ struct HeldModifiers {
     alt_graph: bool,
 }
 
-/// The letter to give Slint in place of `typed`, or none when `typed` stays. Ctrl alone or with
-/// Shift makes a shortcut; with Alt or AltGr the key may type a character of its own.
+impl HeldModifiers {
+    /// Whether they make a shortcut of a letter: Ctrl alone or with Shift. With Alt or AltGr the
+    /// key may type a character of its own.
+    fn make_shortcut(self) -> bool {
+        self.state.difference(ModifiersState::SHIFT) == ModifiersState::CONTROL && !self.alt_graph
+    }
+}
+
+/// The letter to give Slint in place of `typed`, or none when `typed` stays.
 fn latin_letter(typed: &str, key: KeyCode, held: HeldModifiers) -> Option<char> {
-    let shortcut = held.state.difference(ModifiersState::SHIFT) == ModifiersState::CONTROL && !held.alt_graph;
     // One key can type two letters: Arabic's B key types "لا".
     let foreign = !typed.is_empty() && typed.chars().all(|c| c.is_alphabetic() && c.script() != Script::Latin);
-    if shortcut && foreign {
+    if held.make_shortcut() && foreign {
         us_letter(key)
     } else {
         None
@@ -98,8 +104,8 @@ impl ShortcutLetters {
         let text = self.given[index].1.into();
         let event = match stroke {
             Stroke::Press => SlintEvent::KeyPressed { text },
-            // Without Ctrl the letter would be typed into the field.
-            Stroke::Repeat if !self.held.state.control_key() => return EventResult::PreventDefault,
+            // No shortcut any more: without Ctrl the letter would be typed into the field.
+            Stroke::Repeat if !self.held.make_shortcut() => return EventResult::PreventDefault,
             Stroke::Repeat => SlintEvent::KeyPressRepeated { text },
             Stroke::Release => {
                 self.given.remove(index);
