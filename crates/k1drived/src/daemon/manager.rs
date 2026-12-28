@@ -363,6 +363,7 @@ impl AccountManager {
             secrets,
             self.options.sign_in_timeout,
             &self.http,
+            self.siblings.find_connection_beside(&self.config.snapshot(), &entry.id).as_ref(),
         );
         self.siblings.add(&account);
         let account_section = AccountSection::new(Arc::clone(&self.config), entry.id.clone(), entry.service, paths.folder_record.clone());

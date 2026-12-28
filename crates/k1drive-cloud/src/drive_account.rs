@@ -12,6 +12,9 @@
 /// is read alone (`CloudDrive::read_drive_id`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloudIdentity {
+    /// The service's own id of the person, the same on every drive they reach; empty where the
+    /// service gives none, or no account of it shares a sign-in with another.
+    pub person: String,
     /// Empty where the service gives none.
     pub display_name: String,
     /// The account's address; empty where the service gives none.

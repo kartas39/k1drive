@@ -67,8 +67,8 @@ impl RefreshTokenMemoryStore {
         store
     }
 
-    /// Simulates a locked secret store whose unlock prompt the user refuses: nothing is read or
-    /// stored.
+    /// Simulates a locked secret store whose unlock prompt the user refuses: nothing is read,
+    /// stored or deleted.
     pub fn set_locked(&self, locked: bool) {
         *crate::lock(&self.locked) = locked;
     }
@@ -115,6 +115,9 @@ impl RefreshTokenStore for RefreshTokenMemoryStore {
     }
 
     async fn delete(&self) -> Result<(), SecretError> {
+        if *crate::lock(&self.locked) {
+            return Err(SecretError::Locked);
+        }
         *crate::lock(&self.token) = None;
         Ok(())
     }
@@ -135,6 +138,9 @@ impl RefreshTokenStore for RefreshTokenMemoryStore {
     }
 
     async fn delete_client_secret(&self) -> Result<(), SecretError> {
+        if *crate::lock(&self.locked) {
+            return Err(SecretError::Locked);
+        }
         *crate::lock(&self.client_secret) = None;
         Ok(())
     }

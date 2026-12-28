@@ -7,7 +7,8 @@
 //! `crate::sentences`'s.
 //!
 //! **State owned:** the account's one transfer pool and one reachability, in its connection,
-//! which every drive opened from it reports into. Made with the connection, never replaced.
+//! which every drive opened from it reports into. Made with the connection, or taken from that of
+//! another account of the same sign-in (`DriveConnection::sharing`), and never replaced.
 //!
 //! **Answers for:** the one place each service's crate is named. A drive is a trait, held as
 //! `Arc<dyn CloudDrive>`, as the daemon's other seams are (`ContentSource`, `TokenSource`,
@@ -159,6 +160,12 @@ impl DriveConnection {
     /// The connection of `client`, with a pool and a reachability of its own.
     pub fn new(client: impl Into<ServiceClient>) -> Self {
         Self { client: client.into(), pool: TransferPool::new(k1drive_cloud::transfer_pool::DEFAULT_CEILING), reachability: Reachability::new(), library: None }
+    }
+
+    /// This connection on the transfer pool and the reachability of `neighbour`, another account's
+    /// of the same sign-in: the service throttles a person, whichever of their drives is asked.
+    pub fn sharing(self, neighbour: &DriveConnection) -> Self {
+        Self { pool: Arc::clone(&neighbour.pool), reachability: Arc::clone(&neighbour.reachability), ..self }
     }
 
     /// The service's client.

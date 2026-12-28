@@ -290,7 +290,7 @@ impl CloudDrive for OneDrive {
     async fn read_identity(&self) -> Result<CloudIdentity, CloudError> {
         let me = self.client.me().await.map_err(read_error)?;
         let kind = self.client.own_drive_type().await.ok().and_then(|drive_type| account_kind_of(&drive_type));
-        Ok(CloudIdentity { display_name: me.display_name, address: me.email, kind })
+        Ok(CloudIdentity { person: me.id, display_name: me.display_name, address: me.email, kind })
     }
 
     async fn read_drive_id(&self) -> Result<DriveId, CloudError> {

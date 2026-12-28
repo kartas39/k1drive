@@ -153,6 +153,7 @@ impl ForService for AccountTrouble {
             AccountTrouble::Grant { request, failure } => say_grant_failure(f, *request, failure, service),
             AccountTrouble::AppRegistration(failure) => failure.say(f, service),
             AccountTrouble::ProfileNotRead { detail } => write!(f, "Could not load account info: {detail}"),
+            AccountTrouble::NotSignedOut { detail } => write!(f, "This drive is still signed in: its sign-in could not be deleted ({detail}). Sign out again."),
             AccountTrouble::StoredSignInLost => write!(f, "The stored sign-in was lost. Sign in again."),
             AccountTrouble::Token { detail } => write!(f, "{detail}"),
         }

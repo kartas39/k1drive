@@ -245,6 +245,7 @@ impl AccountService {
         }
         tracing::info!("the account {:?} signs in with another app registration now", self.id);
         self.refresh_account_info().await;
+        self.share_sign_in();
     }
 
     /// A change of registration that did not go through: `LastError` says why, and nothing

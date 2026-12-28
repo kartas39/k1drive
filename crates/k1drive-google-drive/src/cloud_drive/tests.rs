@@ -104,7 +104,7 @@ async fn the_drive_who_signed_in_and_how_full_it_is_are_read_from_google() {
         .mount(&server).await;
     let drive = drive(&server);
     assert_eq!(drive.read_drive_id().await.unwrap(), DriveId::new("ROOT").unwrap());
-    assert_eq!(drive.read_identity().await.unwrap(), CloudIdentity { display_name: "Ann".into(), address: "ann@example.com".into(), kind: None });
+    assert_eq!(drive.read_identity().await.unwrap(), CloudIdentity { person: String::new(), display_name: "Ann".into(), address: "ann@example.com".into(), kind: None });
     assert_eq!(drive.read_quota().await.unwrap(), Quota { total: 100, used: 30, remaining: Some(70), state: QuotaState::NotSaid, in_recycle_bin: Some(2), in_other_services: Some(18) },
         "what is not in Drive is Gmail's and Google Photos'");
 

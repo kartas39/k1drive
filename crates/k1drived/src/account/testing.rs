@@ -31,7 +31,7 @@ pub async fn single_account(
         None => config.add_account("Personal")?.id,
     };
     let account_paths = paths.account(&id).ok_or_else(|| anyhow::anyhow!("{id:?} is not an account id"))?;
-    Ok(AccountService::new(config, &id, account_paths, endpoints, secrets, sign_in_timeout, &HttpClient::direct()))
+    Ok(AccountService::new(config, &id, account_paths, endpoints, secrets, sign_in_timeout, &HttpClient::direct(), None))
 }
 
 /// A secret store in memory: each secret's label and value.

@@ -176,6 +176,12 @@ pub struct AccountConfig {
     /// first read of which drive the token reaches, and never changed. `None` until then.
     #[serde(default, deserialize_with = "drive", skip_serializing_if = "Option::is_none")]
     pub drive_id: Option<DriveId>,
+    /// Who the account signs in as, by the service's own id (`GET /me`'s `id`): the accounts with
+    /// the same one and the same app registration are one sign-in
+    /// ([`Config::find_neighbours`]). Empty until a sign-in or a read of the account's info says
+    /// it, and for a service that gives none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub person: String,
     /// The Microsoft account's email as its last sign-in found it: the `login_hint` of a
     /// sign-in that asks for `Files.ReadWrite`. Kept across a sign-out, which
     /// forgets the cached name and email, so a read-write account signing in again is still
@@ -236,6 +242,7 @@ impl AccountConfig {
             mode: Mode::ReadOnly,
             service: crate::cloud_service::CloudService::OneDrive,
             drive_id: None,
+            person: String::new(),
             login_hint: String::new(),
             client_id: String::new(),
             tenant: String::new(),
@@ -544,6 +551,15 @@ impl Config {
     /// `ConfigStore::record_drive`, a listing cycle.
     pub fn find_account_with_drive(&self, drive: &DriveId, except: Option<&AccountId>) -> Option<&AccountConfig> {
         self.accounts.iter().find(|a| Some(&a.id) != except && a.drive_id.as_ref() == Some(drive))
+    }
+
+    /// The other accounts of the sign-in account `id` is of, in file order: those that sign in as
+    /// the same person with the same app registration. None for an account whose person is not
+    /// known.
+    pub fn find_neighbours(&self, id: &AccountId) -> Vec<&AccountConfig> {
+        let Some(mine) = self.account(id).filter(|mine| !mine.person.is_empty()) else { return Vec::new() };
+        let is_same = |a: &&AccountConfig| a.id != mine.id && a.service == mine.service && a.person == mine.person && a.app_registration() == mine.app_registration();
+        self.accounts.iter().filter(is_same).collect()
     }
 
     /// Whether `TokenExport.ReadWrite` may hand out a token for `drive`: only for a drive listed in

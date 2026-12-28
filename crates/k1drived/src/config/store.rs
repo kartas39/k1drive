@@ -384,4 +384,16 @@ impl ConfigStore {
             Ok(drive.clone())
         })
     }
+
+    /// Records `person` as who the account signs in as, in place of whoever was recorded; one
+    /// that is not known (empty) changes nothing.
+    pub fn record_person(&self, id: &AccountId, person: &str) -> Result<(), ConfigError> {
+        if person.is_empty() || self.account(id).is_some_and(|mine| mine.person == person) {
+            return Ok(());
+        }
+        self.update_account(id, |mine| {
+            mine.person = person.to_owned();
+            Ok(())
+        })
+    }
 }

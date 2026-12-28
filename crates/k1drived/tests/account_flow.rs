@@ -692,6 +692,7 @@ async fn two_accounts() -> Two {
             secret_store.clone(),
             Duration::from_secs(10),
             &HttpClient::direct(),
+            None,
         );
         siblings.add(&service);
         (service, secret_store)

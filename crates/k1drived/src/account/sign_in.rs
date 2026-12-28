@@ -1,3 +1,4 @@
+use super::attempt::Identity;
 use super::*;
 
 /// What the identity guard refuses whichever account signs in: a drive that an
@@ -85,31 +86,30 @@ pub(crate) fn own_registration(service: &str, client_id: &str, client_secret: &s
     }
 }
 
-/// The identity guard for a sign-in that belongs to no account yet (`Accounts.SignIn`),
+/// The identity guard for a sign-in as `identity` that belongs to no account yet (`Accounts.SignIn`),
 /// and the account it allows, in one change of `config` — so one `ConfigStore` update, as
-/// [`AccountService::claim`] is: when no other account has `drive`, a new account after
-/// every other, under a fresh id, with the drive, the `email` as its `login_hint`, the service
+/// [`AccountService::claim`] is: when no other account has its drive, a new account after
+/// every other, under a fresh id, with the drive, the person, the email as its `login_hint`, the service
 /// and the app registration it signed in with (`new`), the `mode` chosen for it, and its label
 /// ([`crate::config::signed_in_label`]). `Err` says why the sign-in is refused, and nothing was added.
-pub fn claim_new(
+pub(crate) fn claim_new(
     config: &mut Config,
-    drive: &DriveId,
-    email: Option<&str>,
+    identity: &Identity,
     new: &NewAccountRegistration,
     mode: Mode,
     unsettled: &[AccountId],
 ) -> Result<AccountConfig, Refused> {
+    let Identity { drive, person, email } = identity;
     drive_is_free(config, None, drive, unsettled)?;
     let id = AccountId::fresh(config.accounts.iter().map(|a| &a.id));
-    let label = crate::config::signed_in_label(config, &id, email);
+    let label = crate::config::signed_in_label(config, &id, email.as_deref());
     let mut account = AccountConfig::new(id, label);
     account.drive_id = Some(drive.clone());
+    account.person = person.clone().unwrap_or_default();
     account.mode = mode;
     account.service = new.service;
     account.set_app_registration(&new.registration);
-    if let Some(email) = email.filter(|email| !email.is_empty()) {
-        account.login_hint = email.to_owned();
-    }
+    account.login_hint = email.clone().unwrap_or_default();
     config.accounts.push(account.clone());
     Ok(account)
 }
@@ -308,7 +308,8 @@ impl AccountService {
         self.retired.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    /// Signs the account out: a sign-in under way is given up, the refresh token deleted,
+    /// Signs this one account out, and leaves the others of its sign-in as they are
+    /// ([`sign_out_everywhere`](Self::sign_out_everywhere)): a sign-in under way is given up, the refresh token deleted,
     /// the cached name and quota forgotten.
     ///
     /// When the secret store refuses the delete, this fails and the token stays. An account that
@@ -414,7 +415,7 @@ impl AccountService {
                 return;
             }
         };
-        let (display_name, email) = (identity.display_name, identity.address);
+        let (person, display_name, email) = (identity.person, identity.display_name, identity.address);
         // A kind the service did not say now leaves the one it said before.
         let kind = identity.kind;
         // Same lock `sign_out` holds for its whole call: if a sign-out is in progress (or
@@ -426,7 +427,14 @@ impl AccountService {
             return;
         }
         // The drive comes with the quota: an account that has none recorded yet records it now.
-        if let Err(e) = self.record_drive(&drive) {
+        // So does the person, who is this account's only where the drive is.
+        let recorded = self.record_drive(&drive).and_then(|recorded| {
+            if recorded == drive {
+                self.config.record_person(&self.id, &person)?;
+            }
+            Ok(())
+        });
+        if let Err(e) = recorded {
             tracing::warn!("cannot record the drive of account {:?}: {e}", self.id);
         }
         self.secrets.describe(&email);
@@ -559,9 +567,11 @@ impl AccountService {
     /// `unsettled` are the other accounts that may be this drive without saying so
     /// ([`settle_siblings`](Self::settle_siblings)). `Err` says why the sign-in is refused;
     /// `Ok(true)` when the drive was recorded now, which [`unclaim`](Self::unclaim) undoes
-    /// if the sign-in fails after all. The email the sign-in found, when there is one, is kept
-    /// as the account's `login_hint` in the same write.
-    fn claim(&self, drive: &DriveId, email: Option<&str>, unsettled: &[AccountId]) -> Result<bool, Refused> {
+    /// if the sign-in fails after all. The person and the email the sign-in found, when there are,
+    /// are kept in the same write, the email as the account's `login_hint`.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub(super) fn claim(&self, identity: &Identity, unsettled: &[AccountId]) -> Result<bool, Refused> {
+        let Identity { drive, person, email } = identity;
         let who = self.who();
         self.config.update(|config| -> Result<bool, Refused> {
             let mine = config.account(&self.id).ok_or(Refused::Removed)?;
@@ -572,8 +582,11 @@ impl AccountService {
             let mine = config.account_mut(&self.id).expect("found above");
             let recorded = mine.drive_id.is_none();
             mine.drive_id = Some(drive.clone());
-            if let Some(email) = email.filter(|email| !email.is_empty()) {
-                mine.login_hint = email.to_owned();
+            if let Some(person) = person {
+                mine.person = person.clone();
+            }
+            if let Some(email) = email {
+                mine.login_hint = email.clone();
             }
             Ok(recorded)
         })
@@ -586,6 +599,7 @@ impl AccountService {
         let taken_back = self.config.update_account(&self.id, |account| {
             if account.drive_id.as_ref() == Some(drive) {
                 account.drive_id = None;
+                account.person.clear();
             }
             Ok::<_, ConfigError>(())
         });
@@ -632,7 +646,7 @@ impl AccountService {
             );
             return;
         }
-        let recorded = match self.claim(&identity.drive, identity.email.as_deref(), &unsettled) {
+        let recorded = match self.claim(identity, &unsettled) {
             Ok(recorded) => recorded,
             Err(refused) => {
                 drop(session);
@@ -654,12 +668,14 @@ impl AccountService {
             browser.say(&signed_in_sentence(identity.email.as_deref()));
         }
         self.refresh_account_info().await;
+        self.share_sign_in();
     }
 
     /// Stores the refresh token of `signed_in` and marks the session signed in with its
     /// tokens. Called with the session lock held, once the identity guard has let the drive
     /// into this slot. `Err`: the secret store did not take the token, and nothing changed.
-    async fn keep_sign_in(&self, signed_in: &SignedIn, asked: &'static str) -> Result<(), Refused> {
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub(super) async fn keep_sign_in(&self, signed_in: &SignedIn, asked: &'static str) -> Result<(), Refused> {
         let SignedIn { tokens, refresh_token, identity } = signed_in;
         if let Some(email) = &identity.email {
             self.secrets.describe(email);

@@ -23,8 +23,8 @@ fn a_new_account_chosen_read_write_asks_to_write_and_is_recorded_read_write() {
 #[test]
 fn a_new_account_is_written_with_the_mode_chosen() {
     let mut config = Config::default();
-    let drive = DriveId::new("D2").unwrap();
-    let new = claim_new(&mut config, &drive, None, &NewAccountRegistration::onedrive(AppRegistration::BuiltIn), Mode::ReadWrite, &[]).unwrap();
-    assert_eq!(new.mode, Mode::ReadWrite);
+    let identity = Identity { drive: DriveId::new("D2").unwrap(), person: Some("P1".into()), email: None };
+    let new = claim_new(&mut config, &identity, &NewAccountRegistration::onedrive(AppRegistration::BuiltIn), Mode::ReadWrite, &[]).unwrap();
+    assert_eq!((new.mode, new.person.as_str()), (Mode::ReadWrite, "P1"));
     assert_eq!(config.account(&new.id).map(|account| account.mode), Some(Mode::ReadWrite));
 }

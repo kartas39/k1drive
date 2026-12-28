@@ -142,6 +142,8 @@ pub enum AccountTrouble {
     AppRegistration(AppRegistrationFailure),
     /// The account's name or its drive could not be read: why.
     ProfileNotRead { detail: String },
+    /// A sign-out of the sign-in the account shares did not delete its own key: why.
+    NotSignedOut { detail: String },
     /// The stored sign-in is gone.
     StoredSignInLost,
     /// What the token's refresh or the secret store said, as it said it.

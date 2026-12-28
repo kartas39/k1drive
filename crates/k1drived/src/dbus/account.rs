@@ -46,7 +46,7 @@ impl Account {
     }
 
     async fn sign_out(&self) -> Result<()> {
-        Ok(self.service.sign_out().await?)
+        Ok(self.service.sign_out_everywhere().await?)
     }
 
     async fn refresh_info(&self) {

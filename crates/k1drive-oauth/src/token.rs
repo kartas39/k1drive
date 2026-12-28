@@ -104,6 +104,18 @@ enum RefreshFailure {
     Refused(OAuthError),
 }
 
+impl RefreshFailure {
+    /// The failure of a refresh with `oauth` that is not of the account's own token, for `what`:
+    /// it says nothing of the account's sign-in.
+    fn not_given(self, oauth: &OAuthClient, what: &str) -> AuthError {
+        match self {
+            RefreshFailure::Auth(error) => error,
+            RefreshFailure::Refused(OAuthError::Unreachable(message)) => AuthError::Unreachable(message),
+            RefreshFailure::Refused(error) => AuthError::Transient(format!("{} gave no {what}: {error}", oauth.endpoints().issuer)),
+        }
+    }
+}
+
 /// Why a refresh of the account's own token gave none, what follows for the account done.
 enum RefreshRefusal {
     Auth(AuthError),
@@ -439,13 +451,24 @@ impl TokenManager {
         if let Some(token) = fresh(asked) {
             return Ok(token);
         }
-        let response = self.request_refresh(&oauth, &format!("https://{host}/.default")).await.map_err(|failure| match failure {
-            RefreshFailure::Auth(error) => error,
-            RefreshFailure::Refused(OAuthError::Unreachable(message)) => AuthError::Unreachable(message),
-            RefreshFailure::Refused(error) => AuthError::Transient(format!("{} gave no token for {host}: {error}", oauth.endpoints().issuer)),
-        })?;
+        let response = self.request_refresh(&oauth, &format!("https://{host}/.default")).await.map_err(|failure| failure.not_given(&oauth, &format!("token for {host}")))?;
         crate::lock(&self.cached).sites.insert(host.to_owned(), Cached::from_response(&response, asked));
         Ok(response.access_token)
+    }
+
+    /// A sign-in for another account of the same person and app registration: the tokens of a
+    /// refresh with this account's refresh token, which asks for what this account's own do. The
+    /// refresh token that comes is the other's to keep, and this account keeps the one it has:
+    /// Microsoft leaves both good. `scope` says what the tokens are valid for. A refresh that gives
+    /// none signs nobody out, and what it says is granted is told to nobody.
+    pub async fn sign_in_for_another(&self) -> Result<TokenResponse, AuthError> {
+        let _refreshing = self.refreshing.lock().await;
+        let oauth = crate::lock(&self.oauth).clone().ok_or(AuthError::SignedOut)?;
+        let (_, response) = self.send_refresh(&oauth, oauth.scope()).await.map_err(|failure| failure.not_given(&oauth, "sign-in for another drive"))?;
+        if response.refresh_token.is_none() {
+            return Err(AuthError::Transient(format!("{} gave no refresh token for another drive", oauth.endpoints().issuer)));
+        }
+        Ok(TokenResponse { scope: Some(response.granted(oauth.scope())), ..response })
     }
 
     /// One refresh of a token of the account's own with `oauth`, under the refresh lock, which
@@ -482,16 +505,27 @@ impl TokenManager {
     /// The request of a refresh for `scope` with `oauth` and the stored refresh token, the
     /// rotated one stored. The caller holds the refresh lock.
     async fn request_refresh(&self, oauth: &OAuthClient, scope: &str) -> Result<TokenResponse, RefreshFailure> {
+        let (refresh_token, response) = self.send_refresh(oauth, scope).await?;
+        if let Some(rotated) = response.refresh_token.as_deref().filter(|rotated| *rotated != refresh_token) {
+            // A rotated refresh token keeps the grant of the one it replaces (RFC 6749 §6),
+            // whatever this refresh asked for.
+            self.secrets.store(rotated).await.map_err(secret_failure)?;
+        }
+        Ok(response)
+    }
+
+    /// The request of a refresh for `scope` with `oauth`: the stored refresh token it was sent
+    /// with, which stays the one stored, and the answer. The caller holds the refresh lock.
+    async fn send_refresh(&self, oauth: &OAuthClient, scope: &str) -> Result<(String, TokenResponse), RefreshFailure> {
         let locked = || {
             self.state.failed(STORE_LOCKED);
             RefreshFailure::Auth(AuthError::Locked)
         };
-        let failed = |error: SecretError| RefreshFailure::Auth(AuthError::Transient(error.to_string()));
         let refresh_token = match self.secrets.load().await {
             Ok(Some(token)) => token,
             Ok(None) => return Err(RefreshFailure::Auth(AuthError::SignedOut)),
             Err(SecretError::Locked) => return Err(locked()),
-            Err(e) => return Err(failed(e)),
+            Err(e) => return Err(secret_failure(e)),
         };
         // The app registration's secret, where its service has one: read with the token, kept
         // nowhere else.
@@ -503,16 +537,16 @@ impl TokenManager {
             }
             Ok(None) => oauth,
             Err(SecretError::Locked) => return Err(locked()),
-            Err(e) => return Err(failed(e)),
+            Err(e) => return Err(secret_failure(e)),
         };
         let response = oauth.refresh_for(&refresh_token, scope).await.map_err(RefreshFailure::Refused)?;
-        if let Some(rotated) = response.refresh_token.as_deref().filter(|rotated| *rotated != refresh_token) {
-            // A rotated refresh token keeps the grant of the one it replaces (RFC 6749 §6),
-            // whatever this refresh asked for.
-            self.secrets.store(rotated).await.map_err(failed)?;
-        }
-        Ok(response)
+        Ok((refresh_token, response))
     }
+}
+
+/// A secret store that did not read or keep a secret of a refresh.
+fn secret_failure(error: SecretError) -> RefreshFailure {
+    RefreshFailure::Auth(AuthError::Transient(error.to_string()))
 }
 
 /// What a caller of the service needs from the account: a current access token, and a

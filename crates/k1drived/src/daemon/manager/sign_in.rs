@@ -272,7 +272,7 @@ impl AccountManager {
     ///
     /// 1. The identity guard, as an account's own sign-in asks it, with `unsettled`, the
     ///    other accounts whose drive could not be learnt: in one write of `config.toml`,
-    ///    the check, and the entry it allows, with its label, drive, `login_hint`, service,
+    ///    the check, and the entry it allows, with its label, drive, person, `login_hint`, service,
     ///    app registration and the mode of `access`.
     ///    Refused, nothing was made.
     /// 2. The account built, its app registration's secret stored where its service has one,
@@ -292,8 +292,7 @@ impl AccountManager {
         new: &NewAccountRegistration,
         unsettled: &[AccountId],
     ) -> Result<Arc<Account>, Refused> {
-        let identity = &signed_in.identity;
-        let entry = self.config.update(|config| claim_new(config, &identity.drive, identity.email.as_deref(), new, access.mode, unsettled))?;
+        let entry = self.config.update(|config| claim_new(config, &signed_in.identity, new, access.mode, unsettled))?;
         let account = match self.build(&entry) {
             Ok(account) => account,
             Err(e) => {
@@ -326,9 +325,13 @@ impl AccountManager {
             self.unmake(&account, connection, Unfinished::NotOnBus).await;
             return Err(Refused::NotOnBus { detail: e.to_string() });
         }
-        // The name and the quota come after the account does.
+        // The name and the quota come after the account does, and so do its neighbours that were
+        // signed out.
         let service = Arc::clone(&account.account);
-        crate::task_start::task(async move { service.refresh_account_info().await });
+        crate::task_start::task(async move {
+            service.refresh_account_info().await;
+            service.share_sign_in();
+        });
         Ok(account)
     }
 

@@ -623,3 +623,45 @@ fn keys_this_version_no_longer_has_go_at_the_next_write() {
         assert!(!text.contains(key), "{text}");
     }
 }
+
+/// One sign-in is the same person with the same app registration: another person, another
+/// registration of the same person and an account whose person is not known are none of it, and an
+/// account whose person is not known has no neighbours, though another has none either.
+#[test]
+fn neighbours_are_the_same_person_with_the_same_app_registration() {
+    let with = |id: &str, person: &str, registration: AppRegistration| {
+        let mut account = AccountConfig { person: person.into(), ..account(id, id) };
+        account.set_app_registration(&registration);
+        account
+    };
+    let own = || AppRegistration::Own { client_id: CLIENT.into(), tenant: Tenant::Common };
+    let accounts = vec![
+        with("a", "P1", AppRegistration::BuiltIn),
+        with("b", "P1", own()),
+        with("c", "P1", AppRegistration::BuiltIn),
+        with("d", "P2", AppRegistration::BuiltIn),
+        with("e", "", AppRegistration::BuiltIn),
+        with("f", "", AppRegistration::BuiltIn),
+    ];
+    let config = Config { accounts, ..Config::default() };
+    let neighbours = |of: &str| config.find_neighbours(&id(of)).iter().map(|a| a.id.to_string()).collect::<Vec<_>>();
+    assert_eq!(neighbours("a"), ["c"]);
+    assert_eq!(neighbours("c"), ["a"]);
+    for alone in ["b", "d", "e", "f", "gone"] {
+        assert_eq!(neighbours(alone), Vec::<String>::new(), "{alone}");
+    }
+}
+
+/// The person is written once it is known, in place of another, and never emptied.
+#[test]
+fn the_person_is_recorded_and_not_forgotten() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::in_dir(dir.path());
+    let store = open(&paths);
+    let id = store.add_account("Work").unwrap().id;
+    assert!(!std::fs::read_to_string(&paths.config_file).unwrap().contains("person"));
+    for (said, kept) in [("P1", "P1"), ("", "P1"), ("P2", "P2")] {
+        store.record_person(&id, said).unwrap();
+        assert_eq!(open(&paths).account(&id).unwrap().person, kept, "{said:?}");
+    }
+}

@@ -73,11 +73,11 @@ async fn the_drive_and_who_signed_in_are_read_from_graph() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "driveType": "personal" })))
         .mount(&server).await;
     Mock::given(method("GET")).and(path("/me")).and(header("authorization", "Bearer T"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "displayName": "Ann", "mail": "", "userPrincipalName": "ann@example.com" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": "P1", "displayName": "Ann", "mail": "", "userPrincipalName": "ann@example.com" })))
         .mount(&server).await;
     let drive = drive(&server);
     assert_eq!(drive.read_drive_id().await.unwrap().as_str(), "abc1", "a personal drive's id in one letter case");
-    assert_eq!(drive.read_identity().await.unwrap(), CloudIdentity { display_name: "Ann".into(), address: "ann@example.com".into(), kind: Some(AccountKind::Personal) });
+    assert_eq!(drive.read_identity().await.unwrap(), CloudIdentity { person: "P1".into(), display_name: "Ann".into(), address: "ann@example.com".into(), kind: Some(AccountKind::Personal) });
     assert_eq!(drive.read_quota().await.unwrap(), Quota { total: 10, used: 4, remaining: Some(6), state: QuotaState::Nearing, in_recycle_bin: Some(1), in_other_services: None });
 }
 
@@ -483,7 +483,7 @@ async fn the_kind_of_account_is_its_own_drives_type() {
                 .mount(&server).await;
         }
         let identity = other_drive(&server).read_identity().await.unwrap();
-        assert_eq!(identity, CloudIdentity { display_name: "Ann".into(), address: "ann@contoso.com".into(), kind }, "{answer:?}");
+        assert_eq!(identity, CloudIdentity { person: String::new(), display_name: "Ann".into(), address: "ann@contoso.com".into(), kind }, "{answer:?}");
     }
 }
 

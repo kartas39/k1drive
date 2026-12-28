@@ -199,9 +199,10 @@ impl BrowserAttempt {
     }
 }
 
-/// Who a sign-in turned out to be: the drive, and the email when `/me` answered.
+/// Who a sign-in turned out to be: the drive, and the person's id and email when `/me` answered.
 pub(crate) struct Identity {
     pub(crate) drive: DriveId,
+    pub(crate) person: Option<String>,
     pub(crate) email: Option<String>,
 }
 
@@ -220,7 +221,9 @@ pub(crate) async fn confirm(tokens: TokenResponse, service: CloudService, endpoi
     let drive = connect(service, endpoints, Arc::new(StaticToken::new(tokens.access_token.clone())), http).open_alone();
     let (drive_id, identity) = tokio::join!(drive.read_drive_id(), drive.read_identity());
     let drive = drive_id.map_err(|e| SignInFailure::Unidentified { detail: e.to_string() })?;
-    let identity = Identity { drive, email: identity.ok().map(|identity| identity.address).filter(|e| !e.is_empty()) };
+    let (person, email) = identity.map(|identity| (identity.person, identity.address)).unwrap_or_default();
+    let said = |text: String| Some(text).filter(|text| !text.is_empty());
+    let identity = Identity { drive, person: said(person), email: said(email) };
     Ok(SignedIn { tokens, refresh_token, identity })
 }
 

@@ -1,14 +1,15 @@
-//! Who the account is (`GET /me`): the name and the address the account page and a sign-in
+//! Who the account is (`GET /me`): the person's id, and the name and the address the account page and a sign-in
 //! show, asked with the client's own token.
 
 use serde::Deserialize;
 
 use super::{DriveClient, DriveError};
 
-/// Who the token is of: the name Microsoft shows, and the address — the mail, else the
+/// Who the token is of: the person's id in Microsoft's directory, the name Microsoft shows, and the address — the mail, else the
 /// sign-in name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Profile {
+    pub(crate) id: String,
     pub(crate) display_name: String,
     pub(crate) email: String,
 }
@@ -16,6 +17,8 @@ pub(crate) struct Profile {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MeBody {
+    #[serde(default)]
+    id: Option<String>,
     #[serde(default)]
     display_name: Option<String>,
     #[serde(default)]
@@ -30,6 +33,7 @@ impl DriveClient {
     pub(crate) async fn me(&self) -> Result<Profile, DriveError> {
         let me: MeBody = self.get_json(self.route("me")?).await?;
         Ok(Profile {
+            id: me.id.unwrap_or_default(),
             display_name: me.display_name.unwrap_or_default(),
             email: me.mail.filter(|mail| !mail.is_empty()).or(me.user_principal_name).unwrap_or_default(),
         })

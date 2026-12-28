@@ -6,6 +6,9 @@
 //! An [`AccountService`] works under these locks, and takes them only in this order, outer
 //! first. Whoever holds a later one never asks for an earlier one.
 //!
+//! 0. **`Siblings`' `sharing`** (async): one sign-in given to its other drives, or one sign-out
+//!    of all of them, at a time (`neighbours`). Whoever holds it takes each account's `session`
+//!    in turn, and holds none as it asks for it.
 //! 1. **`session`** (async): one sign-in attempt, cancel, sign-out, commit or account-info
 //!    write at a time. Held across the secret store (`commit_sign_in`, `commit_read_write` and the
 //!    change of registration's commit store the refresh token under it, which can show the
@@ -49,6 +52,8 @@ pub mod grant_request;
 pub mod libraries_consent;
 pub mod secret_file_store;
 mod mode;
+mod neighbours;
+pub use neighbours::Siblings;
 pub mod quota;
 pub mod secret;
 mod sign_in;
@@ -327,8 +332,10 @@ struct SignInAttempt {
 
 impl AccountService {
     /// Account `id` of `config`, with its files at `paths` and its refresh token in
-    /// `secrets`, connecting through the service's `http`. Its label, mode and app
-    /// registration are what `config.toml` says now.
+    /// `secrets`, connecting through the service's `http`, on the transfer pool and the
+    /// reachability of `neighbour`, the connection of another account of its sign-in, where there
+    /// is one ([`Siblings::find_connection_beside`]). Its label, mode and app registration are what
+    /// `config.toml` says now.
     pub fn new(
         config: Arc<ConfigStore>,
         id: &AccountId,
@@ -337,6 +344,7 @@ impl AccountService {
         secrets: Arc<dyn RefreshTokenStore>,
         sign_in_timeout: Duration,
         http: &HttpClient,
+        neighbour: Option<&DriveConnection>,
     ) -> Arc<Self> {
         let label = config.account(id).map(|a| a.label).unwrap_or_default();
         // From its entry in `config.toml`, and given to its folder (`FolderDrive::span`).
@@ -352,6 +360,10 @@ impl AccountService {
         });
         let tokens = Arc::new(TokenManager::new(secrets.clone(), state.clone(), access_scopes(service)));
         let connection = connect(service, &endpoints, Arc::clone(&tokens) as Arc<dyn k1drive_oauth::token::TokenSource>, http);
+        let connection = match neighbour {
+            Some(neighbour) => connection.sharing(neighbour),
+            None => connection,
+        };
         let drive = connection.open_alone();
         let cache_lock = Arc::new(std::sync::Mutex::new(()));
         let quota = Quota::new(state.clone(), Some(keep_quota(paths.account_cache.clone(), Arc::clone(&cache_lock))));
@@ -545,6 +557,9 @@ impl AccountService {
         let is_read_only_wanted = self.config.account(&self.id).is_some_and(|a| a.read_only_wanted);
         let configured = standing.as_ref().map_or(Mode::ReadOnly, |standing| standing.mode);
         let scopes = self.scopes();
+        // A person's every token says all they ever allowed: while another drive of the sign-in
+        // is read-write, that this one's can write is as it should be, and nothing to say.
+        let writes_beside = self.config.snapshot().find_neighbours(&self.id).iter().any(|a| a.mode == Mode::ReadWrite);
         self.state.update(|s| {
             change(s);
             let refusal = mode::decide_writes_refusal(standing.as_ref(), &s.granted_scopes, &s.live_drive);
@@ -553,7 +568,7 @@ impl AccountService {
             let signed_in = s.state == SignInState::SignedIn;
             let why = match refusal {
                 _ if !signed_in || s.waiting_sign_in.is_some() => None,
-                _ if !s.wider_grant.is_empty() => Some(ModeNote::WiderGrant(s.wider_grant.clone())),
+                _ if !s.wider_grant.is_empty() && !writes_beside => Some(ModeNote::WiderGrant(s.wider_grant.clone())),
                 // Said only of an account the file said was read-write when it could last be read.
                 Some(WritesRefusal::ConfigUnreadable) if !was_read_write => None,
                 refusal => refusal.map(ModeNote::WritesRefused),
@@ -762,35 +777,6 @@ impl AccountService {
         } else {
             s.email
         }
-    }
-}
-
-/// The accounts of one daemon, as the identity guard sees them: a sign-in
-/// compares its drive with every other account's.
-#[derive(Default)]
-pub struct Siblings(std::sync::Mutex<Vec<Weak<AccountService>>>);
-
-impl Siblings {
-    /// Every one of them the guard cannot tell apart from a drive, by id
-    /// ([`sign_in::settle`]): for a sign-in that belongs to none of them (`Accounts.SignIn`).
-    pub async fn settle(&self) -> Vec<AccountId> {
-        let all = crate::panic::lock(&self.0).iter().filter_map(Weak::upgrade).collect();
-        sign_in::settle(all).await
-    }
-
-    /// `account` is one of them from now on.
-    pub fn add(self: &Arc<Self>, account: &Arc<AccountService>) {
-        crate::panic::lock(&self.0).push(Arc::downgrade(account));
-        *crate::panic::lock(&account.siblings) = Some(Arc::clone(self));
-    }
-
-    /// Account `id` is not one of them any more.
-    pub fn remove(&self, id: &AccountId) {
-        crate::panic::lock(&self.0).retain(|a| a.upgrade().is_some_and(|a| a.id != *id));
-    }
-
-    fn others(&self, id: &AccountId) -> Vec<Arc<AccountService>> {
-        crate::panic::lock(&self.0).iter().filter_map(Weak::upgrade).filter(|a| a.id != *id).collect()
     }
 }
 

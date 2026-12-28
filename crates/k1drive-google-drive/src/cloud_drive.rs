@@ -323,8 +323,9 @@ impl CloudDrive for GoogleDrive {
 
     async fn read_identity(&self) -> Result<CloudIdentity, CloudError> {
         let about = self.client.about().await.map_err(to_cloud_error)?;
-        // Google says no kind of account: no scope of it needs a consent of its own.
-        Ok(CloudIdentity { display_name: about.user.display_name, address: about.user.email_address, kind: None })
+        // Google says no kind of account: no scope of it needs a consent of its own. Nor is the
+        // person asked for: a Google account has one drive, so no two share a sign-in.
+        Ok(CloudIdentity { person: String::new(), display_name: about.user.display_name, address: about.user.email_address, kind: None })
     }
 
     async fn read_drive_id(&self) -> Result<DriveId, CloudError> {

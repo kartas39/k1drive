@@ -203,6 +203,10 @@ fn each_trouble_of_an_account_says_what_went_wrong() {
         (AccountTrouble::Grant { request: GrantRequest::Writes, failure: GrantFailure::Removed }, "This account was removed."),
         (AccountTrouble::ProfileNotRead { detail: "timed out".into() }, "Could not load account info: timed out"),
         (AccountTrouble::AppRegistration(AppRegistrationFailure::Removed), "This account was removed."),
+        (
+            AccountTrouble::NotSignedOut { detail: "secret storage is locked".into() },
+            "This drive is still signed in: its sign-in could not be deleted (secret storage is locked). Sign out again.",
+        ),
         (AccountTrouble::StoredSignInLost, "The stored sign-in was lost. Sign in again."),
         (AccountTrouble::Token { detail: "the session expired".into() }, "the session expired"),
     ];

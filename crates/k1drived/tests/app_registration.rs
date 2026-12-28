@@ -369,6 +369,7 @@ async fn each_account_refreshes_and_signs_in_with_its_own_registration() {
             std::sync::Arc::new(k1drive_oauth::secret::RefreshTokenMemoryStore::with_token(token)),
             Duration::from_secs(10),
             &k1drive_proxy::http_client::HttpClient::direct(),
+            None,
         )
     };
     let first = account("First", own_registration(), "RT0");

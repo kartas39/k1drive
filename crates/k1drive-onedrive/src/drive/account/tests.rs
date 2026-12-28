@@ -26,9 +26,9 @@ async fn mock_me(server: &MockServer, status: u16, body: serde_json::Value) {
 #[tokio::test]
 async fn profile_prefers_mail() {
     let server = MockServer::start().await;
-    mock_me(&server, 200, json!({"displayName": "Ann", "mail": "ann@example.com", "userPrincipalName": "upn@example.com"})).await;
+    mock_me(&server, 200, json!({"id": "P1", "displayName": "Ann", "mail": "ann@example.com", "userPrincipalName": "upn@example.com"})).await;
     let profile = graph(&server).me().await.unwrap();
-    assert_eq!(profile, Profile { display_name: "Ann".into(), email: "ann@example.com".into() });
+    assert_eq!(profile, Profile { id: "P1".into(), display_name: "Ann".into(), email: "ann@example.com".into() });
 }
 
 #[tokio::test]

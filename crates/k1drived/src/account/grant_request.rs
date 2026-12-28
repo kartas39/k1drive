@@ -293,6 +293,8 @@ impl AccountService {
             GrantRequest::AllFiles => tracing::info!("the account {:?} reaches all files now", self.id),
             GrantRequest::Libraries => tracing::info!("the account {:?} finds its organization's libraries now", self.id),
         }
+        drop(session);
+        self.share_sign_in();
     }
 
     /// `request`'s sign-in that did not go through: `LastError` says why, and nothing

@@ -707,3 +707,42 @@ async fn a_sites_token_is_dropped_alone_when_its_host_rejects_it_and_with_the_ac
     tokens.forget().await.unwrap();
     assert!(matches!(tokens.site_token("a.sharepoint.com", SiteAccess::Read).await, Err(AuthError::SignedOut)));
 }
+
+/// A sign-in for another drive asks for what the account's own refreshes do, and says all the
+/// answer grants; its refresh token is the other's, and the account keeps its own, its token and
+/// its grant.
+#[tokio::test]
+async fn a_sign_in_for_another_drive_leaves_the_accounts_own_refresh_token() {
+    let server = MockServer::start().await;
+    let answer = json!({"access_token": "AT-B", "expires_in": 3600, "refresh_token": "RT-B", "scope": "Files.ReadWrite Files.Read.All"});
+    mock_refresh(&server, 200, answer, 1).await;
+    let store = Arc::new(RefreshTokenMemoryStore::with_token("RT0"));
+    let (tokens, _) = read_write_manager(&server, Arc::clone(&store));
+    tokens.seed(&response("AT0", 3600)).await;
+    let told = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hook = Arc::clone(&told);
+    tokens.set_on_granted(Arc::new(move |_, _| hook.store(true, std::sync::atomic::Ordering::SeqCst)));
+
+    let given = tokens.sign_in_for_another().await.unwrap();
+    assert_eq!((given.access_token.as_str(), given.refresh_token.as_deref()), ("AT-B", Some("RT-B")));
+    assert_eq!(given.scope.as_deref(), Some("Files.ReadWrite Files.Read.All"));
+    assert_eq!(store.current().as_deref(), Some("RT0"));
+    assert_eq!(tokens.access_token().await.unwrap(), "AT0");
+    assert!(!told.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+/// A refresh that is refused, or gives no refresh token, gives no sign-in, and the account stays
+/// signed in with its own refresh token: its own next refresh says whether it still may.
+#[tokio::test]
+async fn a_sign_in_for_another_drive_that_is_not_given_signs_nobody_out() {
+    let refused = json!({"error": "invalid_grant", "error_description": "AADSTS50173"});
+    for (status, answer) in [(400, refused), (200, json!({"access_token": "AT-B", "expires_in": 3600}))] {
+        let server = MockServer::start().await;
+        mock_refresh(&server, status, answer, 1).await;
+        let store = Arc::new(RefreshTokenMemoryStore::with_token("RT0"));
+        let (tokens, state) = manager(&server, Arc::clone(&store));
+        assert!(matches!(tokens.sign_in_for_another().await, Err(AuthError::Transient(_))));
+        assert_eq!((state.get().state, state.get().last_error.as_str()), (SignInState::SignedIn, ""));
+        assert_eq!(store.current().as_deref(), Some("RT0"));
+    }
+}

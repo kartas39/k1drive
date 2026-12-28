@@ -92,7 +92,8 @@ pub struct AccountSnapshot {
     pub granted_scopes: String,
     /// What the last token was valid for when that was more than a read-only request asked
     /// for: consent Microsoft still holds (limitations log F66). Such a token is used to read
-    /// only, `TokenExport` hands it out to nobody, and `LastError` says so. Empty otherwise.
+    /// only, `TokenExport` hands it out to nobody, and `LastError` says so, unless another drive
+    /// of the same sign-in is read-write. Empty otherwise.
     pub wider_grant: String,
     /// The drive the account's token was last seen to reach (`GET /me/drive` at a sign-in,
     /// at `RefreshInfo`, or for `TokenExport.ReadWrite`). The account is
