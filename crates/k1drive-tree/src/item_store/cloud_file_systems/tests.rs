@@ -1,9 +1,9 @@
 use super::*;
-use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_gone, listed_root, listed_shortcut, other_reference, reference, store_with_listed_root, write_listing_of_changes};
+use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_gone, listed_root, listed_shortcut, listed_shortcut_to, other_reference, reference, store_with_listed_root, write_listing_of_changes};
 use crate::item_store::tests::shared_folder::{find_shared_folder, shared_folder_id, write_full_listing, SharedFolder};
 use crate::item_store::tests::shown_items::{assert_rules_hold, show};
 use crate::item_store::tests::{is_refused, is_refused_by_schema, make_directory, make_file, place};
-use crate::model::{ChangePageEnd, Item, ItemPlace, LocalVersionChange};
+use crate::model::{ChangePageEnd, CloudChange, Item, ItemPlace, LocalVersionChange};
 use crate::sync_plan::ItemVersions;
 use crate::{StepCommitOutcome, TreeStore};
 
@@ -24,7 +24,7 @@ fn the_accounts_own_file_system_is_there_from_the_stores_making() {
     assert_eq!(store.item_store().reader().find_own_drive().unwrap(), DriveId::new("d1"));
     write_full_listing(&mut store, CloudFileSystemId::OWN, &[listed_root()], "link");
     let own = store.item_store().reader().read_cloud_file_systems().unwrap().find(CloudFileSystemId::OWN).cloned();
-    assert_eq!(own, Some(CloudFileSystem { id: CloudFileSystemId::OWN, folder: reference("R"), shown_at: ROOT, inside: None }));
+    assert_eq!(own, Some(CloudFileSystem { id: CloudFileSystemId::OWN, folder: reference("R"), shown_at: ROOT, drive_kind: None, is_drive_root: true, inside: None }));
     assert!(is_refused_by_schema(store.conn.execute("DELETE FROM cloud_file_systems", []).map_err(TreeError::from)));
 }
 
@@ -264,7 +264,24 @@ fn a_folder_shown_by_a_mark_is_the_one_the_listing_finds() {
     assert_eq!(store.item_store().find_item(file).unwrap().unwrap().cloud_file_system, shared.id);
 
     write_full_listing(&mut store, CloudFileSystemId::OWN, &[listed_root(), listed_shortcut("S", "R", "shared", "T")], "link");
-    assert_eq!(find_shared_folder(&mut store, "T"), Some(shared));
+    assert_eq!(find_shared_folder(&mut store, "T"), Some(CloudFileSystem { drive_kind: Some(DriveKind::OneDrive), ..shared }), "the shortcut says what drive it is in, too");
+    assert_rules_hold(&mut store);
+}
+
+/// What a shortcut says of the drive behind it is the shared folder's, and is written again when a
+/// later page says otherwise; one that points elsewhere changes nothing.
+#[test]
+fn the_kind_of_a_shared_folders_drive_is_what_its_shortcut_says() {
+    let mut store = store_with_listed_root();
+    let to = |folder: &str, drive_kind, is_drive_root| listed_shortcut_to("S", "R", "shared", ShortcutTarget { folder: other_reference(folder), drive_kind, is_drive_root });
+    let mut drive_after = |page: CloudChange| {
+        write_listing_of_changes(&mut store, &[page]);
+        let shared = find_shared_folder(&mut store, "T").unwrap();
+        (shared.drive_kind, shared.is_drive_root)
+    };
+    assert_eq!(drive_after(to("T", DriveKind::OneDrive, false)), (Some(DriveKind::OneDrive), false));
+    assert_eq!(drive_after(to("T", DriveKind::SharePoint, true)), (Some(DriveKind::SharePoint), true));
+    assert_eq!(drive_after(to("Z", DriveKind::OneDrive, false)), (Some(DriveKind::SharePoint), true));
     assert_rules_hold(&mut store);
 }
 
@@ -293,7 +310,7 @@ fn a_folder_shown_by_a_mark_stays_while_its_shortcut_is_not_listed_yet() {
     assert_eq!((find_shared_folder(&mut store, "T"), store.item_store().find_item(file).unwrap()), (shared.clone(), before));
     assert!(store.item_store().reader().is_pinned(file).unwrap());
     store.item_store().write_listed_changes(listing.id, &[listed_shortcut("S", "R", "shared", "T")], listing.began_at_count, &ChangePageEnd::UpToDate("link".into())).unwrap();
-    assert_eq!(find_shared_folder(&mut store, "T"), shared);
+    assert_eq!(find_shared_folder(&mut store, "T").map(|found| (found.id, found.shown_at)), shared.map(|shared| (shared.id, shared.shown_at)));
     assert_rules_hold(&mut store);
 }
 

@@ -23,11 +23,13 @@
 // test: a_library_refuses_the_name_of_its_own_pages_in_its_root_alone
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
-use k1drive_cloud::{CloudDrive, NameRefusal};
-use k1drive_tree::{find_wait_end, CallerFacts, CloudFileSystemId, ContentVersion, Item, ItemFacts, ItemMemory, ItemPlace, ItemReader, ItemVersions, LocalItemId, CloudItemReference, PinnedFilesRead, Reason, SharedFolderHold, SyncPlan, SyncPlanInput, TreeError, WaitReason};
+use k1drive_cloud::NameRefusal;
+use k1drive_tree::{find_wait_end, CallerFacts, CloudFileSystemId, CloudFileSystems, ContentVersion, Item, ItemFacts, ItemMemory, ItemPlace, ItemReader, ItemVersions, LocalItemId, CloudItemReference, PinnedFilesRead, Reason, SharedFolderHold, SyncPlan, SyncPlanInput, TreeError, WaitReason};
 
 use super::local_step_tries::LocalStepTries;
+use crate::cloud_drives::CloudDrives;
 
 /// What a plan is given that does not change while the sync runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,12 +134,13 @@ pub(crate) struct PlannedRound {
 /// read, close and plan the rows (`k1drive_tree::plan_next_steps`), told what the daemon
 /// knows ([`gather_caller_facts`], [`describe_item`]), and counts, of the same reading, the
 /// folder's items and what is unsent ([`count_unsent_not_to_send`]). It must not await and
-/// reads nothing but the store; `drive` is asked only which names it refuses.
-pub(crate) fn plan_round(items: &ItemReader<'_>, facts: &DaemonFacts, drive: &dyn CloudDrive) -> Result<PlannedRound, TreeError> {
+/// reads nothing but the store; of `drives` it is asked only which names each refuses.
+pub(crate) fn plan_round(items: &ItemReader<'_>, facts: &DaemonFacts, drives: &CloudDrives) -> Result<PlannedRound, TreeError> {
     let local_step_tries = void_local_step_tries(items, &facts.local_step_tries)?;
     let caller_facts = gather_caller_facts(items, facts, &local_step_tries)?;
     let quiet_time = facts.settings.quiet_time;
-    let reading = k1drive_tree::plan_next_steps(items, &caller_facts, &|row| describe_item(row, quiet_time, facts.now, drive))?;
+    let file_systems = items.read_cloud_file_systems()?;
+    let reading = k1drive_tree::plan_next_steps(items, &caller_facts, &|row| describe_item(row, quiet_time, facts.now, drives, &file_systems))?;
     let not_shown_count = items.count_items_not_shown()?;
     let unsent_count = items.count_unsent()?.count;
     let unsent_not_to_send_count = count_unsent_not_to_send(&reading.input, &reading.plan, &reading.memories);
@@ -177,14 +180,14 @@ fn gather_caller_facts(items: &ItemReader<'_>, facts: &DaemonFacts, local_step_t
     })
 }
 
-/// What the daemon knows of `row`, a row the plan's reading gives: a name `drive` cannot
+/// What the daemon knows of `row`, a row the plan's reading gives: a name its drive cannot
 /// hold ([`find_name_refusal`]); for an unsent content, when its quiet time ends
 /// ([`decide_quiet_until`]); and whether a program holds it open for writing, which the
 /// row itself says: it keeps the content from before its first writer until the last
 /// writer closed (`content_before_write`). Pure.
-fn describe_item(row: &Item, quiet_time: i64, now: i64, drive: &dyn CloudDrive) -> ItemFacts {
+fn describe_item(row: &Item, quiet_time: i64, now: i64, drives: &CloudDrives, file_systems: &CloudFileSystems) -> ItemFacts {
     let local = row.local.as_ref();
-    let name_refusal = local.and_then(|local| local.place.as_ref()).and_then(|place| find_name_refusal(drive, place));
+    let name_refusal = local.and_then(|local| local.place.as_ref()).and_then(|place| find_name_refusal(drives, file_systems, place, row.cloud_file_system));
     let quiet_until = local.and_then(|local| local.content.as_ref()).filter(|_| row.unsent_since.is_some()).and_then(|content| decide_quiet_until(content, quiet_time, now));
     ItemFacts { name_refusal, quiet_until, is_open_for_writing: row.content_before_write.is_some() }
 }
@@ -268,10 +271,13 @@ pub(crate) fn decide_quiet_until(content: &ContentVersion, quiet_time: i64, now:
     (until > now).then_some(until)
 }
 
-/// Why `drive` cannot hold an item at `place`, when it cannot (`CloudDrive::refuse_name`): the
+/// Why the drive an item of `file_system` is in cannot hold it at `place`, when it cannot
+/// (`CloudDrive::refuse_name`; the drive of a shortcut's target for what is in it): the
 /// reason a row blocked for it holds, which the window and the CLI word.
-pub(crate) fn find_name_refusal(drive: &dyn CloudDrive, place: &ItemPlace) -> Option<Reason> {
-    drive.refuse_name(&place.name, place.parent_local_item_id == LocalItemId::ROOT).map(|refusal| match refusal {
+pub(crate) fn find_name_refusal(drives: &CloudDrives, file_systems: &CloudFileSystems, place: &ItemPlace, file_system: CloudFileSystemId) -> Option<Reason> {
+    let (file_system, is_in_root) = file_systems.find_drive_place(place.parent_local_item_id, file_system);
+    let drive = file_systems.find(file_system).map_or_else(|| Arc::clone(drives.own()), |found| drives.of(&found.folder.drive_id));
+    drive.refuse_name(&place.name, is_in_root).map(|refusal| match refusal {
         NameRefusal::Characters => Reason::NameCharacters,
         NameRefusal::Spaces => Reason::NameSpaces,
         NameRefusal::Reserved => Reason::NameReserved,

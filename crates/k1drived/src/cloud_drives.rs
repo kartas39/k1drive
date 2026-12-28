@@ -12,12 +12,13 @@
 //!
 //! **Tested without the rest**, over wiremock:
 // test: an_item_of_a_drive_not_opened_goes_to_the_own_drive_until_its_drive_is_opened
+// test: a_library_opened_before_its_kind_was_known_is_opened_anew
 // test: a_drive_is_opened_once_and_a_service_that_opens_none_answers_none
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use k1drive_cloud::{CloudDrive, DriveId};
+use k1drive_cloud::{CloudDrive, DriveId, DriveKind};
 
 use crate::cloud_service::DriveConnection;
 
@@ -27,7 +28,7 @@ pub(crate) struct CloudDrives {
     own: Arc<dyn CloudDrive>,
     /// What other drives are opened from; `None` opens none.
     connection: Option<DriveConnection>,
-    opened: Arc<Mutex<HashMap<DriveId, Arc<dyn CloudDrive>>>>,
+    opened: Arc<Mutex<HashMap<DriveId, (DriveKind, Arc<dyn CloudDrive>)>>>,
 }
 
 impl CloudDrives {
@@ -53,33 +54,34 @@ impl CloudDrives {
     /// drive, which every item of the folder is of until another drive is opened.
     pub(crate) fn of(&self, id: &DriveId) -> Arc<dyn CloudDrive> {
         match crate::panic::lock(&self.opened).get(id) {
-            Some(drive) => Arc::clone(drive),
+            Some((_, drive)) => Arc::clone(drive),
             None => Arc::clone(&self.own),
         }
     }
 
     /// Opens the drive `id` from the account's connection, once: the drive already opened for
-    /// it, else a new one; `None` where the service opens no drive but the account's own, or the
+    /// it, else a new one. One whose `kind` is not known yet is opened as a person's OneDrive, which
+    /// reads a library as well, and anew once it is known for a library. `None` where the service opens no drive but the account's own, or the
     /// folder has no connection.
-    pub(crate) fn open(&self, id: &DriveId) -> Option<Arc<dyn CloudDrive>> {
-        self.open_from(self.connection.as_ref()?, id)
+    pub(crate) fn open(&self, id: &DriveId, kind: Option<DriveKind>) -> Option<Arc<dyn CloudDrive>> {
+        self.open_from(self.connection.as_ref()?, id, kind)
     }
 
     /// [`open`](Self::open) from `connection`, for the tests of a folder made with a drive alone.
     #[cfg(test)]
-    pub(crate) fn open_with(&self, connection: &DriveConnection, id: &DriveId) -> Option<Arc<dyn CloudDrive>> {
-        self.open_from(connection, id)
+    pub(crate) fn open_with(&self, connection: &DriveConnection, id: &DriveId, kind: DriveKind) -> Option<Arc<dyn CloudDrive>> {
+        self.open_from(connection, id, Some(kind))
     }
 
     /// The drive opened for `id`, else one opened now from `connection`.
-    fn open_from(&self, connection: &DriveConnection, id: &DriveId) -> Option<Arc<dyn CloudDrive>> {
+    fn open_from(&self, connection: &DriveConnection, id: &DriveId, kind: Option<DriveKind>) -> Option<Arc<dyn CloudDrive>> {
         let mut opened = crate::panic::lock(&self.opened);
-        if let Some(drive) = opened.get(id) {
+        if let Some((_, drive)) = opened.get(id).filter(|(opened_as, _)| kind.is_none_or(|kind| kind == *opened_as)) {
             return Some(Arc::clone(drive));
         }
-        let id = id.clone();
-        let drive = connection.open_drive(id.clone())?;
-        opened.insert(id, Arc::clone(&drive));
+        let kind = kind.unwrap_or(DriveKind::OneDrive);
+        let drive = connection.open_drive(id.clone(), kind)?;
+        opened.insert(id.clone(), (kind, Arc::clone(&drive)));
         Some(drive)
     }
 

@@ -77,6 +77,10 @@ pub struct RemoteItem {
     pub id: Option<String>,
     #[serde(default)]
     pub folder: Option<serde_json::Value>,
+    /// It is the root of its drive: a shortcut to a whole library (measured on a test tenant,
+    /// 2026-12-28).
+    #[serde(default)]
+    pub root: Option<serde_json::Value>,
     #[serde(default)]
     pub package: Option<PackageFacet>,
     #[serde(default)]

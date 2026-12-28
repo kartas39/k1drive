@@ -83,7 +83,7 @@ fn a_cause_names_the_file_systems_it_is_asked_of() {
     let file = shared.show_file("F", "T", "f");
     let CloudChange::Present(elsewhere) = listed_shortcut("S4", "R", "elsewhere", "V") else { unreachable!() };
     let in_third_drive = crate::CloudItemReference { drive_id: crate::DriveId::new("d3").unwrap(), item_id: crate::CloudItemId::new("V") };
-    let elsewhere = CloudChange::Present(crate::CloudItemState { shortcut_target: Some(in_third_drive.clone()), ..elsewhere });
+    let elsewhere = CloudChange::Present(crate::CloudItemState { shortcut_target: elsewhere.shortcut_target.map(|target| crate::ShortcutTarget { folder: in_third_drive.clone(), ..target }), ..elsewhere });
     write_listing_of_changes(&mut shared.store, &[listed_shortcut("S2", "R", "inner", "B"), listed_shortcut("S3", "R", "beside", "U"), elsewhere]);
     let [inner, beside] = ["B", "U"].map(|folder| shared_folder_id(&mut shared.store, folder));
     let other_drive = shared.store.item_store().reader().read_cloud_file_systems().unwrap().find_of_folder(&in_third_drive).unwrap().id;

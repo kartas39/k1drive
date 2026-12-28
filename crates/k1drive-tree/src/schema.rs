@@ -30,7 +30,7 @@ pub use old_store::{decide_old_store, find_stored_version, OldStoreDecision, Sto
 /// A change of what a table holds, a column, an index, a trigger or a
 /// stored word is a new version and a new step: nothing is added to a store
 /// outside one.
-pub const SCHEMA_VERSION: &str = "38";
+pub const SCHEMA_VERSION: &str = "39";
 
 /// The columns version 35 added, each with its table, as the table is made with it and as
 /// a store of a version before is given it (`old_store`): of `items`, the duplicate number
@@ -68,6 +68,12 @@ pub(crate) const COLUMNS_OF_37: [(&str, &str); 2] = [
 /// and path now (its `thumbnail_marks`). Neither is in an `Item`: their triggers and their own
 /// writers keep them.
 pub(crate) const COLUMNS_OF_38: [(&str, &str); 2] = [("items", "is_pinned INTEGER NOT NULL DEFAULT 0"), ("items", "thumbnail_is_current INTEGER NOT NULL DEFAULT 0")];
+
+/// The columns version 39 added to `cloud_file_systems`, as the table is made with them and as a
+/// store of version 36 or later is given them (`old_store`), both of a shared folder: what drive it
+/// is in ([`CloudFileSystem::drive_kind`](crate::CloudFileSystem::drive_kind)), as
+/// `DriveKind::as_str` says it, and whether it is that drive's root.
+pub(crate) const COLUMNS_OF_39: [(&str, &str); 2] = [("cloud_file_systems", "drive_kind TEXT"), ("cloud_file_systems", "is_drive_root INTEGER NOT NULL DEFAULT 0")];
 
 /// The columns of `added` of `table`, as they stand in its `CREATE TABLE`: after its last
 /// column and on its line, where SQLite writes a column a store was given.

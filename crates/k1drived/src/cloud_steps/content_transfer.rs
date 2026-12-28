@@ -371,7 +371,7 @@ impl ContentTransfer {
             },
             UploadStart::Open => self.open_session(item, target, file).await?,
         };
-        match self.cloud.own_drive().capabilities().stored_content {
+        match self.drive_of_target(item, target).capabilities().stored_content {
             StoredContent::AsSent => self.check_sent_content(item, target, &sent).await?,
             StoredContent::MayBeRewritten => note_rewritten_content(id, &mut sent),
         }

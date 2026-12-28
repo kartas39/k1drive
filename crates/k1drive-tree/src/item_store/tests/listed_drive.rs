@@ -1,7 +1,9 @@
 //! A listing of the cloud as a test gives it to the store: the changes of a page, and a
 //! store whose drive, `d1`, and root, `R`, a full listing told of.
 
-use crate::model::{ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, DriveId, ItemTag, Placement};
+use k1drive_cloud::DriveKind;
+
+use crate::model::{ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, DriveId, ItemTag, Placement, ShortcutTarget};
 use crate::{CloudFileSystemId, TreeStore};
 
 /// The item `item_id` of the tests' drive.
@@ -95,10 +97,15 @@ pub(crate) fn in_other_drive(change: CloudChange) -> CloudChange {
 }
 
 /// The shortcut `id` as the drive's listing gives it: a directory in `parent` under `name`,
-/// which points to the folder `target` of the other drive.
+/// which points to the folder `target` of the other drive, a person's OneDrive.
 pub(crate) fn listed_shortcut(id: &str, parent: &str, name: &str, target: &str) -> CloudChange {
+    listed_shortcut_to(id, parent, name, ShortcutTarget { folder: other_reference(target), drive_kind: DriveKind::OneDrive, is_drive_root: false })
+}
+
+/// [`listed_shortcut`] to `target`.
+pub(crate) fn listed_shortcut_to(id: &str, parent: &str, name: &str, target: ShortcutTarget) -> CloudChange {
     let state = listed_state(id, Some(parent), name, None, &format!("e-{id}"));
-    CloudChange::Present(CloudItemState { shortcut_target: Some(other_reference(target)), ..state })
+    CloudChange::Present(CloudItemState { shortcut_target: Some(target), ..state })
 }
 
 /// A store that knows its drive, whose root a full listing told of and ended.

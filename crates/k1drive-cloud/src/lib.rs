@@ -53,7 +53,7 @@ pub use cloud_capabilities::{ByteRanges, CaseOnlyRename, CloudCapabilities, Hash
 pub use cloud_drive::CloudDrive;
 pub use cloud_error::{CloudError, MAX_RETRY_AFTER};
 pub use cloud_service::{CloudService, Registration, SignInRule, Use};
-pub use cloud_item::{CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentTag, DriveId, ItemTag, Placement, SkipReason};
+pub use cloud_item::{CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentTag, DriveId, ItemTag, Placement, ShortcutTarget, SkipReason};
 pub use content_read::{ByteRange, ContentHasher, ContentRead};
 pub use drive_kind::DriveKind;
 pub use drive_account::{AccountKind, CloudIdentity, Quota, QuotaState};

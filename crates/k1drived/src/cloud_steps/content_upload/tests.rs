@@ -802,8 +802,8 @@ async fn a_content_the_row_no_longer_has_is_not_sent() {
 
 /// The steps the plan has next for the rows of `folder`, whose drive is a library.
 fn next_steps(folder: &StepsFolder) -> Vec<SyncStep> {
-    let drive = folder.graph.library();
-    folder.fixture.read_rows(move |items| crate::sync_plan_task::plan_input::plan_round(items, &crate::sync_plan_task::plan_input::tests::facts(), drive.as_ref())).plan.steps
+    let drives = crate::cloud_drives::CloudDrives::new(folder.graph.library());
+    folder.fixture.read_rows(move |items| crate::sync_plan_task::plan_input::plan_round(items, &crate::sync_plan_task::plan_input::tests::facts(), &drives)).plan.steps
 }
 
 /// A library's folder with `a.docx`, new here or changed here to `content`, which the library
@@ -867,8 +867,8 @@ async fn a_library_whose_listing_comes_before_the_commit_of_an_upload_makes_no_c
             folder.fixture.write_listing(vec![k1drive_tree::CloudChange::Present(k1drive_tree::CloudItemState { item_tag: Some("e-before-its-time".into()), ..after })]);
             // The plan made now shows nothing of its own at the place, and sends nothing twice.
             let facts = crate::sync_plan_task::plan_input::DaemonFacts { items_with_running_step: [item].into(), ..crate::sync_plan_task::plan_input::tests::facts() };
-            let planned = Arc::clone(&drive);
-            let steps = folder.fixture.read_rows(move |items| crate::sync_plan_task::plan_input::plan_round(items, &facts, planned.as_ref())).plan.steps;
+            let planned = crate::cloud_drives::CloudDrives::new(Arc::clone(&drive));
+            let steps = folder.fixture.read_rows(move |items| crate::sync_plan_task::plan_input::plan_round(items, &facts, &planned)).plan.steps;
             assert_eq!(steps, Vec::new(), "new: {is_new}");
         };
         let (outcome, ()) = tokio::join!(folder.run(step), listing);

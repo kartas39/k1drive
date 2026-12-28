@@ -117,6 +117,7 @@
 // test: a_step_that_names_an_item_of_another_drive_sends_nothing
 // test: a_step_about_a_drive_the_folder_opened_goes_to_it_and_nothing_moves_across_drives
 // test: a_full_drive_of_a_folder_shared_with_the_account_is_the_owners_and_not_the_accounts
+// test: a_document_saved_in_a_library_behind_a_shortcut_goes_up_once
 // test: a_directorys_removal_is_not_sent_once_the_rows_say_cloud_has_more_in_it
 // test: a_write_refused_for_an_item_removed_meanwhile_ends_the_step_as_rows_changed
 // A `CloudError::ItemChanged` is answered `ItemChanged` and waits for a listing to write the

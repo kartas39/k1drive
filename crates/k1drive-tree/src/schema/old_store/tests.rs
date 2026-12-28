@@ -101,10 +101,18 @@ fn name_as_before_34(conn: &Connection) {
     conn.execute_batch(&batch).unwrap();
 }
 
-/// Gives the store behind `conn`, made at this build's version, the shape of version 37: no
+/// Gives the store behind `conn`, made at this build's version, the shape of version 38: no word of
+/// the drive a shared folder is in.
+fn shape_as_before_39(conn: &Connection) {
+    conn.execute_batch("ALTER TABLE cloud_file_systems DROP COLUMN drive_kind; ALTER TABLE cloud_file_systems DROP COLUMN is_drive_root;").unwrap();
+}
+
+/// Gives the store behind `conn`, made at this build's version, the shape of version 37 (after that
+/// of 38, [`shape_as_before_39`]): no
 /// column of whether a pin holds for a row, no queue, no totals, and the index of every file of
 /// the types a thumbnail is made for in place of the one of those that want one.
 fn shape_as_before_38(conn: &Connection) {
+    shape_as_before_39(conn);
     conn.execute_batch(&format!(
         "DROP TRIGGER items_pinned_mark_set; DROP TRIGGER items_pinned_mark_changed; DROP TRIGGER items_pinned_mark_gone; DROP TRIGGER items_pinned_inserted; DROP TRIGGER items_pinned_moved;
          DROP INDEX items_pinned_to_download;
@@ -214,7 +222,8 @@ fn a_column_of_a_store_before_34_is_named_as_the_clouds_and_any_other_keeps_its_
 
 #[test]
 fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
-    // Each is this build's without what version 38 added ([`shape_as_before_38`]); but for 37
+    // Each is this build's without what version 39 added ([`shape_as_before_39`]); but for 38
+    // without what version 38 added ([`shape_as_before_38`]); but for 37 and 38
     // without what version 37 added ([`shape_as_before_37`]), but for 36 without what version 36
     // added ([`shape_as_before_36`]), but for 35 and 36 without the columns of version 35 too, and
     // but for 34 to 36 under the names before version 34. Version 31: without the columns of what a
@@ -227,6 +236,7 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
         ("35", ""),
         ("36", ""),
         ("37", ""),
+        ("38", ""),
     ];
     for (version, shape) in older_shapes {
         assert_eq!(decide_old_store(&StoredVersion::Version(version.to_owned())), OldStoreDecision::Migrate, "version {version}");
@@ -246,8 +256,9 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
         assert_eq!(store.step_memory().remember_mismatched_item(file, &left).unwrap(), crate::step_memory::MismatchedItemStanding::LeftToRemove);
         drop(store);
         let conn = Connection::open(&path).unwrap();
-        let is_before_34 = !matches!(version, "34" | "35" | "36" | "37");
+        let is_before_34 = !matches!(version, "34" | "35" | "36" | "37" | "38");
         match version {
+            "38" => shape_as_before_39(&conn),
             "37" => shape_as_before_38(&conn),
             "36" => shape_as_before_37(&conn),
             _ => shape_as_before_36(&conn),
@@ -256,7 +267,7 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
             conn.execute_batch("DROP TRIGGER items_counts_below_insert; DROP TRIGGER items_counts_below_update; DROP TRIGGER items_counts_below_delete;").unwrap();
         }
         conn.execute_batch(shape).unwrap();
-        for (table, column) in COLUMNS_OF_35.iter().filter(|_| !matches!(version, "35" | "36" | "37")) {
+        for (table, column) in COLUMNS_OF_35.iter().filter(|_| !matches!(version, "35" | "36" | "37" | "38")) {
             let name = column.split_whitespace().next().unwrap();
             conn.execute_batch(&format!("ALTER TABLE {table} DROP COLUMN {name};")).unwrap();
         }
@@ -272,7 +283,7 @@ fn a_store_of_a_version_before_is_migrated_in_place_and_keeps_what_it_held() {
         assert_eq!(store.meta("schema_version").unwrap().as_deref(), Some(SCHEMA_VERSION));
         assert_eq!([directory, file, made].map(|item| store.item_store().find_item(item).unwrap()), rows, "the rows are as they were");
         assert_eq!(store.change_cursor(CloudFileSystemId::OWN).unwrap(), Some("link".into()), "the cursor is kept");
-        let is_listed_anew = !matches!(version, "36" | "37");
+        let is_listed_anew = !matches!(version, "36" | "37" | "38");
         assert_eq!(store.item_store().reader().is_full_listing_requested(CloudFileSystemId::OWN).unwrap(), is_listed_anew, "version {version}: the drive is listed anew before 36, its shortcuts with their targets and its notebooks as files");
         assert_eq!(store.pins().unwrap(), [crate::item_store::tests::listed_drive::reference("F")], "the pins are kept, each with the drive of its binding");
         assert_eq!(rows_of_tables(&store.conn), held, "version {version}: the activity, the conflicts and the step memory are as they were");
@@ -344,6 +355,36 @@ fn a_shortcut_an_older_build_skipped_as_shared_is_written_with_its_target_after_
     let shared = crate::item_store::tests::shared_folder::find_shared_folder(&mut store, "T").expect("the shortcut's folder");
     assert_eq!((shared.shown_at, shared.inside), (shortcut.local_item_id, None));
     crate::item_store::tests::shown_items::assert_rules_hold(&mut store);
+}
+
+/// Every shared folder a store before 39 has is in a person's OneDrive, as a shortcut to a library
+/// was skipped. Only a store that holds such a one lists its drive anew, which names it with its
+/// target; nothing else asks for it, as a listing of changes does not name it.
+#[test]
+fn a_store_before_39_lists_the_drive_anew_only_where_a_library_was_skipped() {
+    use crate::item_store::tests::listed_drive::{listed_file, listed_shortcut, write_listing_of_changes};
+    use crate::item_store::tests::shared_folder::find_shared_folder;
+    use crate::model::{CloudChange, Placement, SkipReason};
+    for (version, is_library_skipped) in [("38", true), ("38", false), ("36", true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_path(&dir);
+        let mut store = store_in_file_with_listed_root(&path);
+        let reason = if is_library_skipped { SkipReason::Library } else { SkipReason::Shared };
+        let CloudChange::Present(skipped) = listed_file("L", "R", "Documents", (0, "h-l"), "e-L") else { unreachable!() };
+        let skipped = CloudChange::Present(crate::CloudItemState { placement: Placement::Skipped(reason), ..skipped });
+        write_listing_of_changes(&mut store, &[listed_shortcut("S", "R", "Trips", "T"), skipped]);
+        let shared = find_shared_folder(&mut store, "T").unwrap();
+        drop(store);
+        let conn = Connection::open(&path).unwrap();
+        if version == "38" { shape_as_before_39(&conn) } else { shape_as_before_37(&conn) }
+        drop(conn);
+        set_stored_version(&path, version);
+
+        let mut store = TreeStore::open(&path).unwrap();
+        assert_eq!(find_shared_folder(&mut store, "T"), Some(shared), "{version}: a person's OneDrive");
+        assert_eq!(store.item_store().reader().is_full_listing_requested(CloudFileSystemId::OWN).unwrap(), is_library_skipped, "{version}");
+        assert!(store.change_cursor(CloudFileSystemId::OWN).unwrap().is_some(), "{version}: nothing is lost meanwhile");
+    }
 }
 
 /// What `meta` kept of the account's own drive — the drive and its root, the change cursor, the

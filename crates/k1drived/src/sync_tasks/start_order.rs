@@ -517,7 +517,7 @@ async fn open_shared_folder_drives(drives: &CloudDrives, store: &Store) {
     match store.read_items(|items| items.read_cloud_file_systems()).await {
         Ok(file_systems) => {
             for shared in file_systems.list_shared_folders() {
-                drives.open(&shared.folder.drive_id);
+                drives.open(&shared.folder.drive_id, shared.drive_kind);
             }
         }
         Err(error) => tracing::warn!("the folders shared with the account could not be read: {error}"),
@@ -692,7 +692,7 @@ fn start_sync_tasks(input: &FolderStartInput, parts: &KeptFolderParts, sending_h
         folder: input.root.path.clone(),
         clock: Arc::clone(&input.clock),
         quota_reader,
-        drive: Arc::clone(input.drives.own()),
+        drives: input.drives.clone(),
         activity: Arc::clone(&input.report.activity),
         transfer_ends: input.report.transfer_ends.clone(),
         emblem_announcer: Arc::clone(mount.emblem_announcer()),

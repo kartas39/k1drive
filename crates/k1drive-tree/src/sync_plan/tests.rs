@@ -207,7 +207,7 @@ pub(crate) fn input(items: Vec<Item>) -> SyncPlanInput {
         pinned_items: BTreeSet::new(),
         destinations_of_running_steps: BTreeSet::new(),
         listings_under_way: BTreeSet::new(),
-        cloud_file_systems: CloudFileSystems::new(vec![CloudFileSystem { id: CloudFileSystemId::OWN, folder: reference("root"), shown_at: ROOT, inside: None }]),
+        cloud_file_systems: CloudFileSystems::new(vec![CloudFileSystem { id: CloudFileSystemId::OWN, folder: reference("root"), shown_at: ROOT, drive_kind: None, is_drive_root: false, inside: None }]),
         full_listings_to_end: BTreeSet::new(),
         is_cloud_full: false,
         computer_name: "pc".to_owned(),

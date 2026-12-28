@@ -23,6 +23,12 @@
 //!
 //! **The migration steps**, in one transaction:
 //!
+//! - version 39, to a store of any version from 31 on but 32. For the shortcuts to SharePoint
+//!   libraries, which are shown from then on, it adds the columns [`COLUMNS_OF_39`] of
+//!   `cloud_file_systems`, what drive each shared folder is in and whether it is its root: a person's OneDrive for
+//!   every one the store has. A store that holds a shortcut skipped for its library asks for one full
+//!   listing, as a listing of changes does not name it while it does not change; any other asks the
+//!   cloud for nothing;
 //! - version 38, to a store of version 31, 33, 34, 35, 36 or 37. For the queue of the pinned files
 //!   to download, the totals the bus shows and the files that want a thumbnail, which no read
 //!   finds by a walk of the rows from then on, it adds the columns [`COLUMNS_OF_38`] of `items`:
@@ -90,6 +96,7 @@
 // test: a_shortcut_an_older_build_skipped_as_shared_is_written_with_its_target_after_the_step_to_36
 // test: a_personal_drive_id_stored_without_its_leading_zero_is_given_it_by_the_step_to_36
 // test: the_cursor_and_the_listing_under_way_meta_kept_are_the_own_file_systems_after_the_step_to_36
+// test: a_store_before_39_lists_the_drive_anew_only_where_a_library_was_skipped
 // test: a_store_of_an_unknown_version_is_rebuilt
 // test: a_file_that_is_no_database_is_rebuilt
 // test: a_store_that_cannot_be_read_for_another_reason_is_left_alone
@@ -104,10 +111,11 @@ use std::path::Path;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use k1drive_cloud::web_link::strip_extension;
-use k1drive_cloud::NameRule;
+use k1drive_cloud::{DriveKind, NameRule};
 use k1drive_fs::directory_entry_name::{NAME_MAX, RESERVED_PREFIX};
 
-use super::{at_version, cloud_indexes, parent_kept_trigger, parent_triggers, CLOUD_FILE_SYSTEM_INDEX, COLUMNS_OF_35, COLUMNS_OF_36, COLUMNS_OF_37, COLUMNS_OF_38, NOT_UNDER_OWN_NAME_INDEX, PARENT_TRIGGERS, PINS_TABLE, SCHEMA_VERSION};
+use super::{at_version, cloud_indexes, parent_kept_trigger, parent_triggers, CLOUD_FILE_SYSTEM_INDEX, COLUMNS_OF_35, COLUMNS_OF_36, COLUMNS_OF_37, COLUMNS_OF_38, COLUMNS_OF_39, NOT_UNDER_OWN_NAME_INDEX, PARENT_TRIGGERS, PINS_TABLE, SCHEMA_VERSION};
+use crate::cloud_file_system::CloudFileSystemId;
 use crate::item_store::{
     ask_full_listing, cloud_file_systems_schema, count_below_anew, count_totals_anew, counts_below_schema, item_totals_schema, pinned_queue_schema, set_pinned_anew, set_thumbnails_current_anew, thumbnail_wanted_schema, FullListingCause,
     COUNTS_BELOW_COLUMNS, COUNTS_BELOW_TRIGGERS, NOT_PLACED,
@@ -119,7 +127,7 @@ use crate::{meta, FoldedName, TreeError};
 
 /// The versions before this build's, the oldest first: those a store is brought from in place
 /// ([`migrate`]).
-const MIGRATED_VERSIONS: [&str; 6] = ["31", "33", "34", "35", "36", "37"];
+const MIGRATED_VERSIONS: [&str; 7] = ["31", "33", "34", "35", "36", "37", "38"];
 
 /// The indexes of `items` whose names said `onedrive` before version 34, dropped by
 /// [`migrate`] and made anew under today's names (`schema::cloud_indexes`).
@@ -208,7 +216,8 @@ pub fn decide_old_store(stored: &StoredVersion) -> OldStoreDecision {
 /// this build's version: before 34, version 34's renames ([`rename_for_34`]) and the counts
 /// below each directory ([`count_below_for_33`]); before 35, version 35's columns
 /// ([`COLUMNS_OF_35`]); before 36, version 36's step ([`bring_to_36`]); before 37, version 37's
-/// ([`bring_to_37`]); then version 38's ([`bring_to_38`]). One transaction with the version's
+/// ([`bring_to_37`]); before 38, version
+/// 38's ([`bring_to_38`]); then version 39's ([`bring_to_39`]). One transaction with the version's
 /// number: a crash or an error leaves the store at the version it had.
 fn migrate(conn: &Connection, stored: &StoredVersion) -> Result<(), TreeError> {
     let version = match stored {
@@ -232,7 +241,10 @@ fn migrate(conn: &Connection, stored: &StoredVersion) -> Result<(), TreeError> {
         if is_before("37") {
             bring_to_37(tx)?;
         }
-        bring_to_38(tx)
+        if is_before("38") {
+            bring_to_38(tx)?;
+        }
+        bring_to_39(tx, is_before("36"))
     })
 }
 
@@ -347,6 +359,23 @@ fn bring_to_38(tx: &Connection) -> Result<(), TreeError> {
     set_thumbnails_current_anew(tx)?;
     tx.execute_batch(&format!("DROP INDEX items_thumbnail_type; {} {} {}", pinned_queue_schema(), item_totals_schema(), thumbnail_wanted_schema()))?;
     count_totals_anew(tx)
+}
+
+/// Version 39's step in the store behind `tx`: the kind of each shared folder's drive, a person's
+/// OneDrive for every one a build before showed; and, where one skipped a shortcut to a SharePoint
+/// library, the full listing that names it with its target. A store before 36 has the columns with
+/// the table (`is_table_new`), and its full listing asked for.
+fn bring_to_39(tx: &Connection, is_table_new: bool) -> Result<(), TreeError> {
+    if !is_table_new {
+        add_columns(tx, &COLUMNS_OF_39)?;
+    }
+    tx.execute("UPDATE cloud_file_systems SET drive_kind = ?1 WHERE cloud_file_system_id != ?2", params![DriveKind::OneDrive.as_str(), CloudFileSystemId::OWN.as_i64()])?;
+    let library = encode_placement(Placement::Skipped(SkipReason::Library));
+    let is_library_skipped: bool = tx.query_row(&format!("SELECT EXISTS (SELECT 1 FROM items INDEXED BY items_not_placed WHERE {NOT_PLACED} AND placement = ?1)"), [library], |row| row.get(0))?;
+    if is_library_skipped {
+        ask_full_listing(tx, FullListingCause::MissingCloudFacts)?;
+    }
+    Ok(())
 }
 
 /// The rows of `items` the cloud has a place of, as `(local item id, shown name, web link

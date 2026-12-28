@@ -13,6 +13,7 @@ use super::cloud_access::DriveAccess;
 use super::content_transfer::Limits;
 use super::session_cancellations::SessionCancellations;
 use super::*;
+use k1drive_cloud::DriveKind;
 use crate::fake_onedrive::{qx, FakeGraph};
 use crate::mount::item_fixture::{cloud_id_of, ItemFixture, DRIVE_ID};
 use crate::sync_plan_task::step_choice::describe_running_step;
@@ -862,13 +863,13 @@ async fn a_step_about_a_drive_the_folder_opened_goes_to_it_and_nothing_moves_acr
 
     let (folder, step) = stage(StagedStep::MakeDirectory).await;
     let CloudStep::MakeDirectory { item, name, .. } = step else { unreachable!() };
-    folder.steps.cloud.drives.open_with(&crate::cloud_service::DriveConnection::new(folder.graph.client()), &other).expect("OneDrive opens a drive by its id");
+    folder.steps.cloud.drives.open_with(&crate::cloud_service::DriveConnection::new(folder.graph.client()), &other, DriveKind::OneDrive).expect("OneDrive opens a drive by its id");
     folder.run(CloudStep::MakeDirectory { item, parent: in_other.clone(), name }).await;
     assert_eq!((folder.count("POST", "drives/b!D1/items/R/children"), folder.count("POST", "me/drive")), (1, 0));
 
     let (folder, step) = stage(StagedStep::SendMove).await;
     let CloudStep::SendMove { item, name, .. } = step else { unreachable!() };
-    folder.steps.cloud.drives.open_with(&crate::cloud_service::DriveConnection::new(folder.graph.client()), &other).expect("OneDrive opens a drive by its id");
+    folder.steps.cloud.drives.open_with(&crate::cloud_service::DriveConnection::new(folder.graph.client()), &other, DriveKind::OneDrive).expect("OneDrive opens a drive by its id");
     let outcome = folder.run(CloudStep::SendMove { item, parent: in_other, name }).await;
     assert!(matches!(outcome, StepOutcome::Failed(StepFailure::AnswerUnreadable { .. })), "{outcome:?}");
     assert_eq!((folder.count("PATCH", ""), folder.records()), (0, vec![]));
@@ -896,7 +897,7 @@ async fn a_new_file_in_a_shared_folder_goes_up_in_one_session_and_its_answer_or_
             }
         });
         let other = k1drive_tree::DriveId::new("d2").expect("a drive id");
-        folder.steps.cloud.drives.open_with(&crate::cloud_service::DriveConnection::new(folder.graph.client()), &other).expect("OneDrive opens a drive by its id");
+        folder.steps.cloud.drives.open_with(&crate::cloud_service::DriveConnection::new(folder.graph.client()), &other, DriveKind::OneDrive).expect("OneDrive opens a drive by its id");
         let parent = CloudItemReference { drive_id: other.clone(), item_id: k1drive_tree::CloudItemId::new("T") };
 
         let step = CloudStep::SendNewFile { item, parent, name: "trip.txt".into() };
@@ -914,6 +915,33 @@ async fn a_new_file_in_a_shared_folder_goes_up_in_one_session_and_its_answer_or_
     }
 }
 
+/// SharePoint keeps another content of a `.docx` than it was sent. One saved in a library's folder that
+/// is shown in a person's OneDrive goes up once, as in a library by itself: the content that was sent
+/// is told by the library's own word, not by the account's drive's.
+#[tokio::test]
+async fn a_document_saved_in_a_library_behind_a_shortcut_goes_up_once() {
+    let fixture = ItemFixture::new();
+    let shortcut = fixture.show_cloud_directory("team").local_item_id;
+    fixture.show_shared_folder(shortcut, "d2", "T");
+    let made = fixture.make_own_file("team/plan.docx", b"a document").local_item_id;
+    let item = fixture.versions_of(made);
+    let folder = StepsFolder::start(fixture).await;
+    folder.graph.with(|cloud| {
+        let library = cloud.other_drive("d2");
+        library.is_library = true;
+        library.add(crate::fake_onedrive::FakeItem { id: "T".into(), parent: Some("R".into()), name: "Team".into(), folder: true, content: Vec::new(), hash: None, size: 0, item_tag: "e-T".into(), content_tag: "c-T".into(), mtime: 0 });
+    });
+    let other = k1drive_tree::DriveId::new("d2").expect("a drive id");
+    folder.steps.cloud.drives.open_with(&crate::cloud_service::DriveConnection::new(folder.graph.client()), &other, DriveKind::SharePoint).expect("OneDrive opens a library by its id");
+    let parent = CloudItemReference { drive_id: other, item_id: k1drive_tree::CloudItemId::new("T") };
+
+    let outcome = folder.run(CloudStep::SendNewFile { item, parent, name: "plan.docx".into() }).await;
+    assert!(matches!(outcome, StepOutcome::Written { .. }), "{outcome:?}");
+    let row = folder.fixture.read_rows(move |items| items.find_item(made)).expect("the row");
+    assert!(row.unsent_since.is_none(), "nothing is left to send: {row:?}");
+    assert_eq!(folder.count("PUT", "drives/d2/upload"), 1);
+}
+
 /// A `NoSpace` of a drive shared with the account is the owner's drive full: the account's quota
 /// is not read, and its cloud is not full.
 #[tokio::test]
@@ -922,7 +950,7 @@ async fn a_full_drive_of_a_folder_shared_with_the_account_is_the_owners_and_not_
     let in_other = CloudItemReference { drive_id: other.clone(), item_id: k1drive_tree::CloudItemId::new("R") };
     let (folder, step) = stage(StagedStep::MakeDirectory).await;
     let CloudStep::MakeDirectory { item, name, .. } = step else { unreachable!() };
-    folder.steps.cloud.drives.open_with(&crate::cloud_service::DriveConnection::new(folder.graph.client()), &other).expect("OneDrive opens a drive by its id");
+    folder.steps.cloud.drives.open_with(&crate::cloud_service::DriveConnection::new(folder.graph.client()), &other, DriveKind::OneDrive).expect("OneDrive opens a drive by its id");
     folder.refuse("POST", "drives/b!D1/items/R/children", 507, 1);
     let quota_reads = folder.count("GET", "me/drive");
 
@@ -944,7 +972,7 @@ async fn an_upload_into_a_shared_folder_goes_on_while_the_own_drive_is_full() {
         cloud.other_drive("d2").add(crate::fake_onedrive::FakeItem { id: "T".into(), parent: Some("R".into()), name: "Trips".into(), folder: true, content: Vec::new(), hash: None, size: 0, item_tag: "e-T".into(), content_tag: "c-T".into(), mtime: 0 });
     });
     let other = k1drive_tree::DriveId::new("d2").expect("a drive id");
-    folder.steps.cloud.drives.open_with(&crate::cloud_service::DriveConnection::new(folder.graph.client()), &other).expect("OneDrive opens a drive by its id");
+    folder.steps.cloud.drives.open_with(&crate::cloud_service::DriveConnection::new(folder.graph.client()), &other, DriveKind::OneDrive).expect("OneDrive opens a drive by its id");
     let parent = CloudItemReference { drive_id: other, item_id: k1drive_tree::CloudItemId::new("T") };
     let space = &folder.fixture.cloud_space;
     space.apply_quota(&k1drive_cloud::Quota { total: 10, used: 10, remaining: Some(0), state: k1drive_cloud::QuotaState::Exceeded, ..Default::default() }, 0);

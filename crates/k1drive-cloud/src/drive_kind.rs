@@ -6,6 +6,7 @@
 //!
 //! **Tested without the rest:**
 // test: a_library_is_sharepoint_whose_service_is_onedrive
+// test: every_kind_is_read_back_from_its_word
 
 use crate::CloudService;
 
@@ -44,13 +45,19 @@ impl DriveKind {
         }
     }
 
-    /// Its word on the bus, where a client is to name the drive (`Files.Menu`).
+    /// Its word on the bus, where a client is to name the drive (`Files.Menu`), and in the tree
+    /// store.
     pub fn as_str(self) -> &'static str {
         match self {
             DriveKind::OneDrive => "onedrive",
             DriveKind::SharePoint => "sharepoint",
             DriveKind::GoogleDrive => "google-drive",
         }
+    }
+
+    /// The drive of `word` ([`as_str`](Self::as_str)); `None` for one this build does not know.
+    pub fn from_word(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == word)
     }
 
     /// Its name, as a person reads it: "OneDrive", "SharePoint", "Google Drive".

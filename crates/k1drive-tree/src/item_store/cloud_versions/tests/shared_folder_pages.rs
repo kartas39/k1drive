@@ -351,7 +351,7 @@ fn a_shortcut_in_a_shared_folder_is_not_shown_and_takes_nothing() {
     let (own, file) = (bound(&mut store, "P"), bound(&mut store, "G"));
     let in_shared_folder = |id: &str, name: &str, target: CloudItemReference| {
         let CloudChange::Present(state) = in_other_drive(listed_shortcut(id, "T", name, "unused")) else { unreachable!() };
-        CloudChange::Present(CloudItemState { shortcut_target: Some(target), ..state })
+        CloudChange::Present(CloudItemState { shortcut_target: state.shortcut_target.map(|unused| crate::ShortcutTarget { folder: target, ..unused }), ..state })
     };
     let shortcuts = [in_shared_folder("S3", "back", own.cloud_item.clone().unwrap()), in_shared_folder("S4", "further", other_reference("Z"))];
     let all = [all_of_folder().as_slice(), &shortcuts].concat();

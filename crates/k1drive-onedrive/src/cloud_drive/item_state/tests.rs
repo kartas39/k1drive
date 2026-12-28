@@ -106,7 +106,8 @@ fn a_shortcut_to_a_folder_of_another_drive_is_a_directory_with_its_target() {
     assert_eq!((shortcut.kind, shortcut.placement, shortcut.content), (CloudItemKind::Directory, Placement::Placed, None));
     assert_eq!((shortcut.item.item_id.as_str(), shortcut.name.as_str()), ("d0!s1", "shared_test"));
     let target = shortcut.shortcut_target.expect("a target");
-    assert_eq!((target.drive_id.as_str(), target.item_id.as_str()), ("f3c0", "F3C0!s2"));
+    assert_eq!((target.folder.drive_id.as_str(), target.folder.item_id.as_str()), ("f3c0", "F3C0!s2"));
+    assert_eq!((target.drive_kind, target.is_drive_root), (DriveKind::OneDrive, false));
     let plain = present(json!({"id": "D", "name": "d", "folder": {}, "parentReference": {"id": "R"}}));
     assert_eq!(plain.shortcut_target, None, "an item that is itself has none");
 }
@@ -122,8 +123,8 @@ fn a_shared_folders_drive_named_without_its_leading_zero_is_the_drive_its_items_
     }));
     let inside = present(json!({"id": "X", "name": "x.txt", "file": {}, "parentReference": {"id": "T", "driveId": "024470056f5c3e43"}}));
     let target = shortcut.shortcut_target.expect("a target");
-    assert_eq!(target.drive_id, inside.item.drive_id);
-    assert_eq!(target.drive_id.as_str(), "024470056f5c3e43");
+    assert_eq!(target.folder.drive_id, inside.item.drive_id);
+    assert_eq!(target.folder.drive_id.as_str(), "024470056f5c3e43");
 }
 
 /// What a shortcut points to decides whether the folder shows it: a file or a OneNote notebook,

@@ -5,7 +5,7 @@ const SHARED: CloudFileSystemId = CloudFileSystemId::new(2);
 
 /// The folder `folder`, shown at the row `shown_at`, as the file system `number`.
 fn file_system(number: i64, folder: &str, shown_at: i64, inside: Option<i64>) -> CloudFileSystem {
-    CloudFileSystem { id: CloudFileSystemId::new(number), folder: reference(folder), shown_at: id(shown_at), inside: inside.map(CloudFileSystemId::new) }
+    CloudFileSystem { id: CloudFileSystemId::new(number), folder: reference(folder), shown_at: id(shown_at), drive_kind: None, is_drive_root: number == 1, inside: inside.map(CloudFileSystemId::new) }
 }
 
 /// The account's own file system, and the folder `T` shown at the row 3.
@@ -32,6 +32,18 @@ fn what_is_sent_into_a_shortcuts_directory_goes_into_the_shared_folder() {
     assert_eq!(file_systems.find_contents_binding(&synced_directory(3, ROOT, "s")), Some(&reference("T")));
     assert_eq!(file_systems.find_contents_binding(&synced_directory(2, ROOT, "d")), Some(&reference("I2")));
     assert_eq!(file_systems.find_contents_binding(&crate::sync_plan::tests::made_directory(5, ROOT, "new")), None, "the cloud does not have it");
+}
+
+#[test]
+fn the_root_of_a_drive_is_the_folders_own_or_the_directory_a_whole_drive_is_shown_at() {
+    let library = CloudFileSystem { is_drive_root: true, ..file_system(3, "L", 4, None) };
+    let file_systems = CloudFileSystems::new(vec![file_system(1, "root", 1, None), file_system(2, "T", 3, None), library]);
+    let place = |directory: i64, file_system: i64| file_systems.find_drive_place(id(directory), CloudFileSystemId::new(file_system));
+    assert_eq!(place(1, 1), (CloudFileSystemId::OWN, true));
+    assert_eq!(place(2, 1), (CloudFileSystemId::OWN, false));
+    assert_eq!(place(3, 1), (SHARED, false), "a folder in a drive is not its root");
+    assert_eq!(place(4, 3), (CloudFileSystemId::new(3), true));
+    assert_eq!(place(9, 3), (CloudFileSystemId::new(3), false), "a directory in the library");
 }
 
 #[test]

@@ -6,7 +6,7 @@ use std::ffi::OsString;
 
 use crate::cloud_file_system::CloudFileSystemId;
 
-pub use k1drive_cloud::{ChangeCursor, ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentTag, DriveId, ItemTag, Placement, SkipReason};
+pub use k1drive_cloud::{ChangeCursor, ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentTag, DriveId, ItemTag, Placement, ShortcutTarget, SkipReason};
 
 /// A row's `placement` while the item is in the folder, as stored.
 pub(crate) const PLACED: &str = "placed";

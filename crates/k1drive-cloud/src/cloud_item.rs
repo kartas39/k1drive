@@ -9,6 +9,8 @@
 // test: a_drive_id_is_the_same_in_either_letter_case
 // test: opaque_drive_ids_keep_their_case_in_storage_and_comparisons
 
+use crate::DriveKind;
+
 /// Why an item of the service is not in the folder: the service's own reasons, which its
 /// implementation gives, as only it knows them, and the folder's, which the
 /// listing and the store add. Its words are the bus's (`Folder.Skipped`).
@@ -312,7 +314,17 @@ pub struct CloudItemState {
     pub web_link_extension: Option<String>,
     /// The folder of another drive a shortcut of this drive points to, its content listed from
     /// there: a directory's alone. `None` for an item that is itself.
-    pub shortcut_target: Option<CloudItemReference>,
+    pub shortcut_target: Option<ShortcutTarget>,
+}
+
+/// The folder a shortcut points to, and what drive it is in: a SharePoint library is sent to in
+/// another way than a person's OneDrive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShortcutTarget {
+    pub folder: CloudItemReference,
+    pub drive_kind: DriveKind,
+    /// The folder is the drive's root: a whole library, whose root refuses a name of its own.
+    pub is_drive_root: bool,
 }
 
 #[cfg(test)]

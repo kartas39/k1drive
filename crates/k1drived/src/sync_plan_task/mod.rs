@@ -127,12 +127,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use k1drive_dbus::TransferOutcome;
-use k1drive_cloud::CloudDrive;
 use k1drive_cloud::Quota as CloudQuota;
 use k1drive_cloud::transfer_pool::TransferPool;
 use k1drive_tree::{CloudFileSystemId, FolderStep, FullListingCause, ItemVersions, LocalItemId, Reason, Store, SyncPlan, SyncStep, WaitReason};
 use tokio_util::sync::CancellationToken;
 
+use crate::cloud_drives::CloudDrives;
 use crate::sync_parts::published_plan::{list_shown_blocked, ItemAnswer, PublishedPlan};
 use crate::sync_parts::rewritten_files::RewrittenFiles;
 use crate::sync_parts::running_steps::{RunningStep, RunningSteps, StepClass, WithdrawalCause};
@@ -219,9 +219,9 @@ pub(crate) struct SyncPlanTaskParts {
     /// `CloudSpace::apply_own_read`. On `WakeCause::QuotaRead` it is NOT asked: another
     /// read the quota and applied it.
     pub(crate) quota_reader: Arc<dyn Fn() -> RunningFuture<Option<CloudQuota>> + Send + Sync>,
-    /// The folder's drive, asked by each plan which names it refuses
+    /// The folder's drives, each asked by the plan which names it refuses
     /// (`plan_input::find_name_refusal`).
-    pub(crate) drive: Arc<dyn CloudDrive>,
+    pub(crate) drives: CloudDrives,
     /// The folder's activity log: every event the settlement of a step wrote into the
     /// store is announced through it (`Activity::announce`: `ActivityLog.Added`), and
     /// `Conflicts.Count` read again after a conflict (`Activity::prune`). The task is the
@@ -827,8 +827,8 @@ impl SyncPlanTask {
     /// those the round answers (`PlannedRound::local_step_tries`): the ones the rows of
     /// that reading still say.
     async fn make_plan(&self, facts: DaemonFacts) -> Result<PlannedRound, k1drive_tree::TreeError> {
-        let drive = Arc::clone(&self.parts.drive);
-        let round = self.parts.store.read_items_for_plan(move |items| plan_input::plan_round(items, &facts, drive.as_ref())).await?;
+        let drives = self.parts.drives.clone();
+        let round = self.parts.store.read_items_for_plan(move |items| plan_input::plan_round(items, &facts, &drives)).await?;
         *crate::panic::lock(&self.local_step_tries) = round.local_step_tries.clone();
         Ok(round)
     }

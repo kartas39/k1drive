@@ -85,7 +85,7 @@ impl TaskFixture {
                     Box::pin(async { None })
                 })
             },
-            drive: Arc::clone(&drive),
+            drives: CloudDrives::new(Arc::clone(&drive)),
             activity: Arc::new(Activity::new(state.clone())),
             transfer_ends: transfer_ends.clone(),
             emblem_announcer: Arc::clone(&fixture.emblem_announcer),

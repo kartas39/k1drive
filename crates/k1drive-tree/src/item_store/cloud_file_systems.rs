@@ -2,7 +2,7 @@
 //! are, the directory each is shown at, and what becomes of the rows when one comes or goes.
 //!
 //! **State owned:** the table `cloud_file_systems`, a row per file system: its key (the drive and
-//! the folder), where it is shown, and its cursor. The cursor's columns are written by
+//! the folder), what drive that is, where it is shown, and its cursor. The cursor's columns are written by
 //! `cloud_versions::listing_under_way` and `full_listing_request`, the others here: by a page of
 //! the account's listing ([`show_shortcut`](crate::item_store::cloud_file_systems::show_shortcut)),
 //! by the end of that listing
@@ -37,7 +37,9 @@
 // test: a_pin_stays_with_the_directory_a_shared_folder_is_shown_at
 // test: a_shortcut_that_shows_a_folder_is_left_whatever_its_target_is_said_to_be
 // test: a_folder_shown_by_a_mark_is_the_one_the_listing_finds
+// test: the_kind_of_a_shared_folders_drive_is_what_its_shortcut_says
 // test: a_folder_shown_by_a_mark_stays_while_its_shortcut_is_not_listed_yet
+use k1drive_cloud::DriveKind;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use super::bindings::{exchange_binding, make_cloud_item};
@@ -46,7 +48,8 @@ use super::full_listing_request::{ask_full_listing, FullListingCause};
 use super::item_row::{clear_cloud_versions_of, find_bound_item, find_item, find_seen_in_full_listing, forget_synced_of_items_not_shown, set_placement, set_seen_in_full_listing, write_item};
 use super::{refuse, ItemReader, ItemStore};
 use crate::cloud_file_system::{CloudFileSystem, CloudFileSystemId, CloudFileSystems};
-use crate::model::{CloudItemId, CloudItemReference, DriveId, ItemKind, LocalItemId, Placement, SkipReason};
+use crate::model::{CloudItemId, CloudItemReference, DriveId, ItemKind, LocalItemId, Placement, ShortcutTarget, SkipReason};
+use crate::schema::{added_columns, COLUMNS_OF_39};
 use crate::TreeError;
 
 /// The table with the account's own file system in it, and the trigger that keeps a file system
@@ -59,7 +62,7 @@ pub(crate) fn schema() -> String {
              shown_at_id INTEGER NOT NULL UNIQUE,
              change_cursor TEXT,
              listing_id INTEGER UNIQUE, is_listing_full INTEGER, listing_began_at_count INTEGER, listing_next_page TEXT,
-             full_listing_requested TEXT,
+             full_listing_requested TEXT{added_columns},
              UNIQUE (drive_id, folder_id),
              CHECK (cloud_file_system_id = {own} OR (drive_id IS NOT NULL AND folder_id IS NOT NULL)),
              CHECK ((cloud_file_system_id = {own}) = (shown_at_id = {root})),
@@ -71,6 +74,7 @@ pub(crate) fn schema() -> String {
          CREATE TRIGGER cloud_file_systems_kept BEFORE DELETE ON cloud_file_systems
              WHEN OLD.cloud_file_system_id = {own} OR EXISTS (SELECT 1 FROM items WHERE cloud_file_system_id = OLD.cloud_file_system_id)
              BEGIN SELECT RAISE(ABORT, 'cloud_file_systems: the account''s own and one a row is of are not deleted'); END;",
+        added_columns = added_columns(&COLUMNS_OF_39, "cloud_file_systems"),
         own = CloudFileSystemId::OWN,
         root = LocalItemId::ROOT,
     )
@@ -115,7 +119,8 @@ impl ItemStore<'_> {
     /// The shared folder `folder` is shown at `directory`, as the mark on the directory says: for
     /// the check at start, in a store that was lost, before it binds what is in the directory.
     /// The account's first listing names the shortcut, and finds both. Nothing is written for a
-    /// folder that is shown already.
+    /// folder that is shown already. The mark does not say what drive the folder is in; the
+    /// shortcut does.
     pub fn show_shared_folder_by_mark(&mut self, directory: LocalItemId, folder: &CloudItemReference) -> Result<(), TreeError> {
         self.write(|tx| {
             let file_systems = read_cloud_file_systems(tx)?;
@@ -133,15 +138,18 @@ impl ItemStore<'_> {
 pub(super) fn read_cloud_file_systems(conn: &Connection) -> Result<CloudFileSystems, TreeError> {
     let mut statement = conn.prepare_cached(
         "SELECT cloud_file_system_id, drive_id, folder_id, shown_at_id,
-                (SELECT items.cloud_file_system_id FROM items WHERE items.cloud_drive_id = drive_id AND items.cloud_item_id = folder_id AND items.cloud_parent_id IS NOT NULL)
+                (SELECT items.cloud_file_system_id FROM items WHERE items.cloud_drive_id = drive_id AND items.cloud_item_id = folder_id AND items.cloud_parent_id IS NOT NULL),
+                drive_kind, is_drive_root
          FROM cloud_file_systems WHERE drive_id IS NOT NULL AND folder_id IS NOT NULL ORDER BY cloud_file_system_id",
     )?;
-    let rows = statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?, row.get::<_, Option<i64>>(4)?)))?.collect::<Result<Vec<_>, _>>()?;
-    let file_system = |(id, drive, folder, shown_at, inside): (i64, String, String, i64, Option<i64>)| {
+    let rows = statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?, row.get::<_, Option<i64>>(4)?, row.get::<_, Option<String>>(5)?, row.get::<_, bool>(6)?)))?.collect::<Result<Vec<_>, _>>()?;
+    let file_system = |(id, drive, folder, shown_at, inside, drive_kind, is_drive_root): (i64, String, String, i64, Option<i64>, Option<String>, bool)| {
         Some(CloudFileSystem {
             id: CloudFileSystemId::new(id),
             folder: CloudItemReference { drive_id: DriveId::new(drive)?, item_id: CloudItemId::new(folder) },
             shown_at: LocalItemId::new(shown_at),
+            drive_kind: drive_kind.as_deref().and_then(DriveKind::from_word),
+            is_drive_root: is_drive_root || CloudFileSystemId::new(id) == CloudFileSystemId::OWN,
             inside: inside.map(CloudFileSystemId::new),
         })
     };
@@ -195,6 +203,15 @@ pub(super) fn move_shown_at(conn: &Connection, from: LocalItemId, to: LocalItemI
     Ok(())
 }
 
+/// The file system of the folder `target` names, if there is one, is in a drive of the kind it says,
+/// and is that drive's root or not.
+fn write_drive_of(conn: &Connection, target: &ShortcutTarget) -> Result<(), TreeError> {
+    let sql = "UPDATE cloud_file_systems SET drive_kind = ?3, is_drive_root = ?4 WHERE drive_id = ?1 AND folder_id = ?2 AND cloud_file_system_id != ?5 AND (drive_kind IS NOT ?3 OR is_drive_root != ?4)";
+    let ShortcutTarget { folder, drive_kind, is_drive_root } = target;
+    conn.prepare_cached(sql)?.execute(params![folder.drive_id.as_str(), folder.item_id.as_str(), drive_kind.as_str(), is_drive_root, CloudFileSystemId::OWN.as_i64()])?;
+    Ok(())
+}
+
 /// A file system of the folder `folder`, shown at `directory`, which no listing has read yet.
 fn insert(conn: &Connection, folder: &CloudItemReference, directory: LocalItemId) -> Result<CloudFileSystemId, TreeError> {
     conn.prepare_cached("INSERT INTO cloud_file_systems (drive_id, folder_id, shown_at_id) VALUES (?1, ?2, ?3)")?.execute(params![folder.drive_id.as_str(), folder.item_id.as_str(), directory.as_i64()])?;
@@ -239,9 +256,9 @@ pub(super) fn take_below(conn: &Connection, directory: LocalItemId, file_system:
     Ok(conn.prepare_cached(&sql)?.execute([directory.as_i64(), file_system.as_i64()])?)
 }
 
-/// The account's listing says `shortcut` points to `folder`, its row being written: the folder is
+/// The account's listing says `shortcut` points to `target`, its row being written: the folder is
 /// shown at it. A shortcut's folder never changes, so one that shows a folder already is left as it
-/// is, whatever the page says of its target.
+/// is, whatever the page says of its target; of that very folder what the page says of its drive is written.
 ///
 /// - *The folder is shown at another shortcut*, which this one takes the place of: the directory
 ///   shows the folder still, and takes this one's binding and place.
@@ -252,7 +269,9 @@ pub(super) fn take_below(conn: &Connection, directory: LocalItemId, file_system:
 ///
 /// What is in the directory is of the new file system. Where the directory was removed here,
 /// nothing of it is on disk: what was agreed on in it is forgotten, and the folder comes as new.
-pub(super) fn show_shortcut(tx: &Transaction<'_>, shortcut: LocalItemId, folder: &CloudItemReference) -> Result<(), TreeError> {
+pub(super) fn show_shortcut(tx: &Transaction<'_>, shortcut: LocalItemId, target: &ShortcutTarget) -> Result<(), TreeError> {
+    let folder = &target.folder;
+    write_drive_of(tx, target)?;
     let file_systems = read_cloud_file_systems(tx)?;
     if file_systems.find_shown_at(shortcut).is_some() {
         return Ok(());
@@ -284,6 +303,7 @@ pub(super) fn show_shortcut(tx: &Transaction<'_>, shortcut: LocalItemId, folder:
                 None => shortcut,
             };
             let file_system = insert(tx, folder, directory)?;
+            write_drive_of(tx, target)?;
             take_below(tx, directory, file_system, Seen::AsItWas)?;
             (file_system, directory)
         }

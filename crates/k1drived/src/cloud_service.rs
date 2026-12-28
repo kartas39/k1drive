@@ -220,11 +220,15 @@ impl DriveConnection {
     }
 
     /// Another drive the account's token reaches, by its id, reporting into the same pool and
-    /// reachability as the account's own; `None` for a service that opens no drive but the
-    /// account's own (Google Drive).
-    pub fn open_drive(&self, id: DriveId) -> Option<Arc<dyn CloudDrive>> {
+    /// reachability as the account's own: a SharePoint library where `kind` says so, else a
+    /// person's OneDrive. `None` for a service that opens no drive but the account's own (Google
+    /// Drive).
+    pub fn open_drive(&self, id: DriveId, kind: DriveKind) -> Option<Arc<dyn CloudDrive>> {
         match &self.client {
-            ServiceClient::OneDrive(client) => Some(Arc::new(OneDrive::new(self.reporting(client.clone().with_drive(id))))),
+            ServiceClient::OneDrive(client) => {
+                let client = self.reporting(client.clone().with_drive(id));
+                Some(Arc::new(if kind == DriveKind::SharePoint { OneDrive::library(client) } else { OneDrive::new(client) }))
+            }
             ServiceClient::GoogleDrive(_) => None,
         }
     }

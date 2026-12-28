@@ -243,7 +243,7 @@ fn a_file_listed_with_no_valid_size_has_the_one_its_row_knows_of_the_same_conten
 #[test]
 fn a_listed_item_is_of_the_file_system_inside_its_directory_and_the_inner_folders_is_left_to_it() {
     let [outer, inner, beside] = [2, 3, 4].map(CloudFileSystemId::new);
-    let shared = |id: CloudFileSystemId, folder: &str, shown_at: i64, inside: Option<CloudFileSystemId>| CloudFileSystem { id, folder: reference(folder), shown_at: LocalItemId::new(shown_at), inside };
+    let shared = |id: CloudFileSystemId, folder: &str, shown_at: i64, inside: Option<CloudFileSystemId>| CloudFileSystem { id, folder: reference(folder), shown_at: LocalItemId::new(shown_at), drive_kind: None, is_drive_root: false, inside };
     let file_systems = CloudFileSystems::new(vec![shared(CloudFileSystemId::OWN, "R", 1, None), shared(outer, "T", 3, None), shared(inner, "B", 4, Some(outer)), shared(beside, "U", 5, None)]);
     let item_of = |file_system: CloudFileSystemId| Item { cloud_file_system: file_system, ..stamped(0, Some("e-1")) };
     // The directory a folder is shown at, which is of the account's own, and one in that folder.

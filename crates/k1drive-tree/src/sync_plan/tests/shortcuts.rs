@@ -30,7 +30,7 @@ fn of_owner(mut item: Item) -> Item {
 fn input_shown_at(shown_at: i64, items: Vec<Item>) -> SyncPlanInput {
     let mut given = input(items);
     let own = given.cloud_file_systems.find(CloudFileSystemId::OWN).unwrap().clone();
-    given.cloud_file_systems = CloudFileSystems::new(vec![own, CloudFileSystem { id: SHARED, folder: owners("T"), shown_at: id(shown_at), inside: None }]);
+    given.cloud_file_systems = CloudFileSystems::new(vec![own, CloudFileSystem { id: SHARED, folder: owners("T"), shown_at: id(shown_at), drive_kind: None, is_drive_root: false, inside: None }]);
     given
 }
 
@@ -244,7 +244,7 @@ fn with_a_second_folder(mut given: SyncPlanInput, drive: &str) -> SyncPlanInput 
     let folder = CloudItemReference { drive_id: DriveId::new(drive).unwrap(), item_id: CloudItemId::new("U") };
     let shared = given.cloud_file_systems.find(SHARED).unwrap().clone();
     let own = given.cloud_file_systems.find(CloudFileSystemId::OWN).unwrap().clone();
-    given.cloud_file_systems = CloudFileSystems::new(vec![own, shared, CloudFileSystem { id: second, folder, shown_at: id(20), inside: None }]);
+    given.cloud_file_systems = CloudFileSystems::new(vec![own, shared, CloudFileSystem { id: second, folder, shown_at: id(20), drive_kind: None, is_drive_root: false, inside: None }]);
     given.full_listings_to_end.insert(second);
     given
 }

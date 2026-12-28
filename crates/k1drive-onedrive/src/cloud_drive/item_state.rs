@@ -17,7 +17,7 @@
 // test: a_notebook_is_one_change_a_file_that_opens_it
 // test: a_size_below_0_or_left_out_is_no_size_of_a_file_and_nothing_to_a_directory_or_a_notebook
 
-use k1drive_cloud::{CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentTag, DriveId, ItemTag, Placement, SkipReason};
+use k1drive_cloud::{CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentTag, DriveId, DriveKind, ItemTag, Placement, ShortcutTarget, SkipReason};
 
 use super::web_link;
 use crate::drive::item::valid_size;
@@ -99,7 +99,7 @@ pub(crate) fn to_item_state(item: &DriveItem, own: Option<&DriveId>) -> Result<C
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Shortcut {
     /// A folder of another drive, listed from there.
-    Folder(CloudItemReference),
+    Folder(ShortcutTarget),
     /// Not shown, and why: a file or a notebook, a SharePoint library, or no folder of another
     /// drive.
     Skipped(SkipReason),
@@ -125,7 +125,7 @@ fn decide_shortcut(item: &DriveItem, drive_id: &DriveId) -> Option<Shortcut> {
         return Some(Shortcut::Skipped(SkipReason::Library));
     }
     let target = match (remote.id.as_deref(), target_drive.and_then(|parent| parent.drive_id.clone()).and_then(DriveId::new)) {
-        (Some(id), Some(target_drive)) if !id.is_empty() && target_drive != *drive_id => CloudItemReference { drive_id: target_drive, item_id: CloudItemId::new(id) },
+        (Some(id), Some(target_drive)) if !id.is_empty() && target_drive != *drive_id => ShortcutTarget { folder: CloudItemReference { drive_id: target_drive, item_id: CloudItemId::new(id) }, drive_kind: DriveKind::OneDrive, is_drive_root: remote.root.is_some() },
         _ => return Some(Shortcut::Skipped(SkipReason::Shared)),
     };
     Some(match remote.folder.is_some() && remote.package.is_none() {

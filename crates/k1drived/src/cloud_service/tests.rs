@@ -55,7 +55,7 @@ async fn two_drives_of_one_connection_share_its_pool_and_its_reachability() {
     let base = Url::parse(&format!("{}/", server.uri())).unwrap();
     let connection = connect(CloudService::OneDrive, &ServiceEndpoints::at(&base), Arc::new(StaticToken::new("T")), &HttpClient::direct());
     let _own = connection.open();
-    let other = connection.open_drive(DriveId::new("b!D1").unwrap()).expect("OneDrive opens a drive by its id");
+    let other = connection.open_drive(DriveId::new("b!D1").unwrap(), DriveKind::OneDrive).expect("OneDrive opens a drive by its id");
     let width = connection.pool().size();
     let clone = connection.clone();
 
@@ -71,7 +71,7 @@ async fn two_drives_of_one_connection_share_its_pool_and_its_reachability() {
     assert!(Arc::ptr_eq(connection.reachability(), clone.reachability()), "one reachability for the account");
 
     let google = crate::fake_google_drive::FakeGoogleDrive::start().await;
-    assert!(DriveConnection::new(google.client()).open_drive(DriveId::new("x").unwrap()).is_none());
+    assert!(DriveConnection::new(google.client()).open_drive(DriveId::new("x").unwrap(), DriveKind::OneDrive).is_none());
 }
 
 /// Each service's sign-in goes to its own addresses, with its tenant where it has one, and asks

@@ -193,7 +193,7 @@ fn list_shortcut_targets(file_system: CloudFileSystemId, changes: &[CloudChange]
         return Vec::new();
     }
     let target = |change: &CloudChange| match change {
-        CloudChange::Present(state) => state.shortcut_target.clone(),
+        CloudChange::Present(state) => state.shortcut_target.as_ref().map(|target| target.folder.clone()),
         CloudChange::Root(_) | CloudChange::Removed(_) => None,
     };
     changes.iter().enumerate().filter_map(|(index, change)| Some((index, target(change)?))).collect()
@@ -377,7 +377,7 @@ impl ListingCycle {
     /// failure.
     pub(crate) async fn run_shared_folder(&self, shared: &CloudFileSystem, cancel: &CancellationToken) -> Result<ListingCycleReport, CycleError> {
         let _turn = cancellable(cancel, self.turn.lock()).await?;
-        let Some(drive) = self.drives.open(&shared.folder.drive_id) else {
+        let Some(drive) = self.drives.open(&shared.folder.drive_id, shared.drive_kind) else {
             return Err(CycleError::Apply("the service reaches no drive of a folder shared with the account".into()));
         };
         self.read_access_when_due(shared, drive.as_ref(), cancel).await?;

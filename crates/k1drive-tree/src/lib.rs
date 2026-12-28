@@ -47,7 +47,7 @@ pub use item_store::{SpaceBreakdown, SpaceEntry, SpaceEntryKind, SpaceQuestion, 
 pub use item_store::{CountsBelow, EmblemChanges, EmblemChangesWatcher, FullListingCause, ItemNotShown, ItemReader, ItemTotals, ItemTotalsWatcher, ItemsNeverShown, ThumbnailCandidate, ThumbnailMark, TotalsTold, UnsentTotal};
 pub use model::{
     usable_id, ChangeCursor, ChangePageEnd, CloudChange, CloudContent, CloudItemId, CloudItemKind, CloudItemReference, CloudItemState, ContentHash, ContentPresence, ContentTag, ContentVersion, DriveId,
-    FileSyncState, FolderVisibility, Item, ItemKind, ItemPlace, ItemTag, ItemVersion, LocalItemId, LocalVersionChange, PlaceByOwnName, Placement, SkipReason,
+    FileSyncState, FolderVisibility, Item, ItemKind, ItemPlace, ItemTag, ItemVersion, LocalItemId, LocalVersionChange, PlaceByOwnName, Placement, ShortcutTarget, SkipReason,
 };
 pub use k1drive_reason::WaitsFor;
 /// The reasons a change waits or is refused for: `k1drive-reason`'s, named here so that

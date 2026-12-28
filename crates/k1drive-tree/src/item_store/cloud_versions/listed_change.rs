@@ -17,7 +17,7 @@
 
 use super::listing_under_way::LeftToReadAgain;
 use crate::cloud_file_system::{CloudFileSystemId, CloudFileSystems};
-use crate::model::{CloudItemReference, ContentVersion, Item, ItemKind, ItemTag, LocalItemId, Placement, SkipReason};
+use crate::model::{ContentVersion, Item, ItemKind, ItemTag, LocalItemId, Placement, ShortcutTarget, SkipReason};
 
 /// What became of one change of a listing given to the store
 /// ([`ItemStore::write_listed_changes`](crate::ItemStore::write_listed_changes)).
@@ -86,7 +86,7 @@ pub(super) struct ListedItem {
     pub(super) web_link_extension: Option<String>,
     /// The folder a shortcut of the account's points to, of a directory
     /// (`CloudItemState::shortcut_target`).
-    pub(super) shortcut_target: Option<CloudItemReference>,
+    pub(super) shortcut_target: Option<ShortcutTarget>,
 }
 
 /// The cloud file system the item of `row` is of from a page on that says it is in the directory of
