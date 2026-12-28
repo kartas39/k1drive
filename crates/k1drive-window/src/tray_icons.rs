@@ -4,7 +4,7 @@
 //! so they look the same on every desktop.
 
 use k1drive_dbus::overall::State;
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 use zbus::OwnedObjectPath;
 
 use crate::account_list::AccountList;
@@ -98,7 +98,7 @@ pub fn layout(list: &AccountList, per_account: bool, now: i64) -> Vec<TrayItemDa
                 continue;
             }
             folders.push((records[index].title(), folder.path.clone()));
-            let cloud = CloudService::from_word(&folder.source).is_some();
+            let cloud = k1drive_text::CloudService::from_word(&folder.source).is_some();
             refreshable |= cloud;
             pausable |= cloud && !folder.paused;
         }
@@ -125,7 +125,7 @@ pub fn layout(list: &AccountList, per_account: bool, now: i64) -> Vec<TrayItemDa
                     tooltip,
                     several: false,
                     folders,
-                    open_folder: open_folder_text(record.account.service),
+                    open_folder: open_folder_text(record.drive_kind()),
                     refreshable,
                     pausable,
                     paused,
@@ -148,7 +148,7 @@ pub fn layout(list: &AccountList, per_account: bool, now: i64) -> Vec<TrayItemDa
         tooltip: all.tooltip,
         several: records.len() > 1,
         folders,
-        open_folder: open_folder_text(records.first().map(|record| record.account.service).unwrap_or_default()),
+        open_folder: open_folder_text(records.first().map(|record| record.drive_kind()).unwrap_or_default()),
         refreshable,
         pausable,
         paused,
@@ -157,8 +157,8 @@ pub fn layout(list: &AccountList, per_account: bool, now: i64) -> Vec<TrayItemDa
 }
 
 /// What the item that opens the folder of one account of `service` says.
-fn open_folder_text(service: CloudService) -> String {
-    format!("Open {} Folder", service.name())
+fn open_folder_text(drive: DriveKind) -> String {
+    format!("Open {} Folder", drive.name())
 }
 
 /// One item as ksni serves it.

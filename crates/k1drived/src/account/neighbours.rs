@@ -100,7 +100,7 @@ impl AccountService {
     /// is no longer what it was by then: this one signed in, that one signed out and its neighbour.
     /// The sign-in is taken as one of its own is: only for the drive it is of, or a library's person.
     async fn give_sign_in(&self, neighbour: &AccountService) -> Result<bool, String> {
-        let said = |refused: Refused| refused.said(self.service).to_string();
+        let said = |refused: Refused| refused.said(self.drive_kind()).to_string();
         let tokens = self.tokens.sign_in_for_another().await.map_err(|e| e.to_string())?;
         // What the person allowed may be of no use to that drive: a library needs more than their own does.
         let read_write = neighbour.configured_mode() == Mode::ReadWrite;
@@ -148,10 +148,10 @@ impl AccountService {
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) async fn sign_in_for_library(&self) -> Result<attempt::SignedIn, String> {
         if self.service != CloudService::OneDrive {
-            return Err(SignInFailure::NoLibraries.said(CloudService::OneDrive).to_string());
+            return Err(SignInFailure::NoLibraries.said(self.drive_kind()).to_string());
         }
         let tokens = self.tokens_for_another().await?;
-        let signed_in = attempt::confirm(tokens, self.service, true, &self.endpoints, &self.http).await.map_err(|failure| failure.said(self.service).to_string())?;
+        let signed_in = attempt::confirm(tokens, self.service, true, &self.endpoints, &self.http).await.map_err(|failure| failure.said(self.drive_kind()).to_string())?;
         if let Some(person) = signed_in.identity.person.as_ref().filter(|_| self.config.account(&self.id).is_some_and(|mine| mine.person.is_empty())) {
             self.config.record_person(&self.id, person).map_err(|e| e.to_string())?;
             self.tell_person();

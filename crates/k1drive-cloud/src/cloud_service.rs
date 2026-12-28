@@ -12,7 +12,7 @@
 use serde::{Deserialize, Serialize};
 
 /// A cloud service the program can sync with: what `config.toml`'s `service` and
-/// `Account.Service` name. A closed set: every place a new service must answer is a `match`
+/// `Account.Service` name. What a person calls an account's drive is [`DriveKind`](crate::DriveKind)'s. A closed set: every place a new service must answer is a `match`
 /// the compiler names.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CloudService {
@@ -35,14 +35,6 @@ impl CloudService {
         match self {
             CloudService::OneDrive => "onedrive",
             CloudService::GoogleDrive => "google-drive",
-        }
-    }
-
-    /// Its name, as a person reads it: "OneDrive", "Google Drive".
-    pub fn name(self) -> &'static str {
-        match self {
-            CloudService::OneDrive => "OneDrive",
-            CloudService::GoogleDrive => "Google Drive",
         }
     }
 

@@ -1,4 +1,4 @@
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 use k1drive_dbus::rows::{Change, KeptBack, KeptBackFiles, KeptBackReason};
 use k1drive_reason::{Group, Reason};
 
@@ -17,12 +17,12 @@ fn upload_queue_lines_say_what_waits_and_why() {
         next_try: 0,
     };
     let rows = vec![change(1, "/f/a.txt", "running", 512, 2048, ""), change(2, "/f/a:b", "blocked", 0, 1, "name-characters")];
-    let text = upload_queue_text(&rows, true, "k1drivectl", CloudService::OneDrive);
+    let text = upload_queue_text(&rows, true, "k1drivectl", DriveKind::OneDrive);
     assert!(text.contains("running  create   /f/a.txt  25% of 2.0 KiB"), "{text}");
     assert!(text.contains("blocked  create   /f/a:b  (A name OneDrive refuses (it holds one of \" * : < > ? \\ |): rename it to upload it)\n"), "{text}");
     assert!(text.ends_with("`k1drivectl sync upload-queue --all` shows them all\n"), "{text}");
-    assert_eq!(upload_queue_text(&[], false, "k", CloudService::OneDrive), "Nothing is waiting to upload.\n");
-    assert_eq!(upload_reason_text("refused: bad name", CloudService::OneDrive), "OneDrive refused it: bad name");
+    assert_eq!(upload_queue_text(&[], false, "k", DriveKind::OneDrive), "Nothing is waiting to upload.\n");
+    assert_eq!(upload_reason_text("refused: bad name", DriveKind::OneDrive), "OneDrive refused it: bad name");
 }
 
 /// `sync not-uploaded`: a full OneDrive is one line with its count; the
@@ -32,12 +32,12 @@ fn not_uploaded_lists_reasons_then_the_files_of_per_file_ones() {
     let row = |group: &str, reason: &str, count, bytes| KeptBackReason { group: group.to_owned(), reason: reason.to_owned(), count, bytes };
     let summary = vec![row("one-action", "quota-exceeded", 5000, 3 << 30), row("per-file", "refused", 25, 0)];
     let items: Vec<KeptBack> = (0..20).map(|i| KeptBack { path: format!("/f/{i}"), reason: "refused: bad name".to_owned() }).collect();
-    let text = not_uploaded_text(&summary, &[("refused".to_owned(), KeptBackFiles { items, total: 25 })], "k1drivectl", CloudService::OneDrive);
+    let text = not_uploaded_text(&summary, &[("refused".to_owned(), KeptBackFiles { items, total: 25 })], "k1drivectl", DriveKind::OneDrive);
     assert!(text.starts_with("Needs you: one action fixes them all:\n  5000, 3.0 GiB: OneDrive is full: free some space in OneDrive.\n"), "{text}");
     assert!(text.contains("\nRefused by OneDrive.\n  /f/0  (OneDrive refused it: bad name)\n"), "{text}");
     assert!(!text.contains("/f/20"), "{text}");
     assert!(text.ends_with("… and 5 more: `k1drivectl sync not-uploaded --all` lists them all\n"), "{text}");
-    assert_eq!(not_uploaded_text(&[], &[], "k", CloudService::OneDrive), "Everything here is uploaded or waits to be.\n");
+    assert_eq!(not_uploaded_text(&[], &[], "k", DriveKind::OneDrive), "Everything here is uploaded or waits to be.\n");
 }
 
 /// `sync not-uploaded`: what OneDrive did not allow (`403`) is said as OneDrive's refusal,
@@ -45,7 +45,7 @@ fn not_uploaded_lists_reasons_then_the_files_of_per_file_ones() {
 #[test]
 fn not_uploaded_says_a_refresh_tries_again_what_onedrive_did_not_allow() {
     let summary = vec![KeptBackReason { group: "one-action".to_owned(), reason: "forbidden".to_owned(), count: 2, bytes: 0 }];
-    let text = not_uploaded_text(&summary, &[], "k1drivectl", CloudService::OneDrive);
+    let text = not_uploaded_text(&summary, &[], "k1drivectl", DriveKind::OneDrive);
     assert_eq!(
         text,
         "Needs you: one action fixes them all:\n  2: OneDrive does not allow this change, for example in a folder shared with you to view only: `sync refresh` tries it again.\n"
@@ -63,7 +63,7 @@ fn a_reason_in_brackets_has_no_full_stop_and_one_without_a_sentence_keeps_its_co
         ("download-failed".to_owned(), KeptBackFiles { items: vec![item("/f/a", "download-failed: errno 5."), item("/f/b", "download-failed")], total: 2 }),
         ("network".to_owned(), KeptBackFiles { items: vec![item("/f/c", "not allowed now: errno 5")], total: 1 }),
     ];
-    let text = not_uploaded_text(&[row("download-failed"), row("network")], &files, "k1drivectl", CloudService::OneDrive);
+    let text = not_uploaded_text(&[row("download-failed"), row("network")], &files, "k1drivectl", DriveKind::OneDrive);
     assert!(text.contains("\ndownload-failed:\n  /f/a  (download-failed: errno 5.)\n  /f/b\n"), "{text}");
     assert!(
         text.contains(
@@ -77,17 +77,17 @@ fn a_reason_in_brackets_has_no_full_stop_and_one_without_a_sentence_keeps_its_co
 
 #[test]
 fn waiting_for_space_is_one_line_and_too_big_says_what_it_needs() {
-    assert_eq!(space_waiting_text(2029, 42 << 30, CloudService::OneDrive), "2029 files (42.0 GiB) — OneDrive is full");
-    assert_eq!(upload_reason_text("too-big:3221225472:1073741824", CloudService::OneDrive), "Too big: needs 3.0 GiB, 1.0 GiB free.");
-    assert_eq!(upload_reason_text("waiting-for-space", CloudService::OneDrive), "Waiting for space: OneDrive is full.");
-    assert_eq!(upload_reason_text("too-big", CloudService::OneDrive), "Too big for the space left in OneDrive: free up space there, then `sync refresh`.");
-    assert_eq!(upload_reason_text("network", CloudService::OneDrive), "OneDrive could not be reached: tried again later.");
-    assert_eq!(upload_reason_text("local-error", CloudService::OneDrive), "The local file could not be read: tried again later.");
-    assert_eq!(upload_reason_text("index-error", CloudService::OneDrive), "K1Drive's local index failed: tried again later.");
-    assert_eq!(upload_reason_text("upload-error", CloudService::OneDrive), "The upload failed: tried again later.");
-    assert_eq!(quota_text("nearing", 5 << 30, false, CloudService::OneDrive), "OneDrive: 5.0 GiB free (quota nearing).\n");
-    assert_eq!(quota_text("", 0, false, CloudService::OneDrive), "");
-    assert_eq!(quota_text("unlimited", 0, false, CloudService::OneDrive), "The drive has no storage limit.\n");
+    assert_eq!(space_waiting_text(2029, 42 << 30, DriveKind::OneDrive), "2029 files (42.0 GiB) — OneDrive is full");
+    assert_eq!(upload_reason_text("too-big:3221225472:1073741824", DriveKind::OneDrive), "Too big: needs 3.0 GiB, 1.0 GiB free.");
+    assert_eq!(upload_reason_text("waiting-for-space", DriveKind::OneDrive), "Waiting for space: OneDrive is full.");
+    assert_eq!(upload_reason_text("too-big", DriveKind::OneDrive), "Too big for the space left in OneDrive: free up space there, then `sync refresh`.");
+    assert_eq!(upload_reason_text("network", DriveKind::OneDrive), "OneDrive could not be reached: tried again later.");
+    assert_eq!(upload_reason_text("local-error", DriveKind::OneDrive), "The local file could not be read: tried again later.");
+    assert_eq!(upload_reason_text("index-error", DriveKind::OneDrive), "K1Drive's local index failed: tried again later.");
+    assert_eq!(upload_reason_text("upload-error", DriveKind::OneDrive), "The upload failed: tried again later.");
+    assert_eq!(quota_text("nearing", 5 << 30, false, DriveKind::OneDrive), "OneDrive: 5.0 GiB free (quota nearing).\n");
+    assert_eq!(quota_text("", 0, false, DriveKind::OneDrive), "");
+    assert_eq!(quota_text("unlimited", 0, false, DriveKind::OneDrive), "The drive has no storage limit.\n");
 }
 
 /// Every reason of the settlement's table has its sentence, and one
@@ -104,14 +104,14 @@ fn the_reasons_the_worker_writes_have_sentences() {
         "blocked",
     ];
     for key in keys {
-        assert_ne!(upload_reason_text(key, CloudService::OneDrive), key, "{key}");
+        assert_ne!(upload_reason_text(key, DriveKind::OneDrive), key, "{key}");
     }
     assert_eq!(
-        upload_reason_text("not allowed now: the folder is read-only", CloudService::OneDrive),
+        upload_reason_text("not allowed now: the folder is read-only", DriveKind::OneDrive),
         "Uploads are not allowed now: it goes on when they are (the folder is read-only)."
     );
-    assert!(upload_reason_text("blocked", CloudService::OneDrive).contains("(blocked)"));
-    assert_eq!(upload_reason_text("not-found: errno 5", CloudService::OneDrive), "not-found: errno 5", "a key with no sentence for a detail stays as stored");
+    assert!(upload_reason_text("blocked", DriveKind::OneDrive).contains("(blocked)"));
+    assert_eq!(upload_reason_text("not-found: errno 5", DriveKind::OneDrive), "not-found: errno 5", "a key with no sentence for a detail stays as stored");
 }
 
 /// How a row's reason is stored and sent, written out, and whether
@@ -171,7 +171,7 @@ fn every_reason_is_stored_under_its_spelling_and_is_worded() {
         let (spelling, worded) = spelled(&reason);
         assert_eq!((reason.key(), reason.to_string().as_str()), (spelling, spelling));
         assert_eq!(Reason::parse(spelling), reason, "{spelling}");
-        assert_eq!(upload_reason_text(spelling, CloudService::OneDrive) != spelling, worded, "{spelling}");
+        assert_eq!(upload_reason_text(spelling, DriveKind::OneDrive) != spelling, worded, "{spelling}");
         assert!(seen.insert(spelling), "{spelling} is spelled twice");
     }
     // The forms with something behind the key, as the daemon writes them.
@@ -187,13 +187,13 @@ fn every_reason_is_stored_under_its_spelling_and_is_worded() {
     for (stored, reason, text) in detailed {
         assert_eq!(Reason::parse(stored), reason, "{stored}");
         assert_eq!(reason.to_string(), stored);
-        assert_eq!(upload_reason_text(stored, CloudService::OneDrive), text);
+        assert_eq!(upload_reason_text(stored, DriveKind::OneDrive), text);
     }
     // What neither table knows is shown as it came.
     for stored in ["something-new", "network: connection reset", "error sending request for url (<url>)", "unreadable state \"frobnicate\""] {
-        assert_eq!(upload_reason_text(stored, CloudService::OneDrive), stored);
+        assert_eq!(upload_reason_text(stored, DriveKind::OneDrive), stored);
     }
-    assert_eq!(upload_reason_text("too-big:03:1", CloudService::OneDrive), "Too big: needs 3 B, 1 B free.");
+    assert_eq!(upload_reason_text("too-big:03:1", DriveKind::OneDrive), "Too big: needs 3 B, 1 B free.");
     let groups: Vec<&str> = Group::ALL.iter().map(|g| g.as_str()).collect();
     assert_eq!(groups, ["one-action", "per-file", "waiting"]);
 }
@@ -202,10 +202,10 @@ fn every_reason_is_stored_under_its_spelling_and_is_worded() {
 /// nothing waited.
 #[test]
 fn an_answer_for_what_was_removed_says_how_many_items_it_was_for() {
-    let (path, service) = ("/f/Trips", CloudService::OneDrive);
-    assert_eq!(removals_deleted_text(12, path, service), "12 items of /f/Trips removed here will be deleted in the owner's OneDrive too.");
-    assert_eq!(removals_restored_text(1, path, service), "1 item of /f/Trips will be shown here again, files as online-only: their content is in OneDrive alone.");
-    for said in [removals_deleted_text(0, path, service), removals_restored_text(0, path, service)] {
+    let (path, drive) = ("/f/Trips", DriveKind::OneDrive);
+    assert_eq!(removals_deleted_text(12, path, drive), "12 items of /f/Trips removed here will be deleted in the owner's OneDrive too.");
+    assert_eq!(removals_restored_text(1, path, drive), "1 item of /f/Trips will be shown here again, files as online-only: their content is in OneDrive alone.");
+    for said in [removals_deleted_text(0, path, drive), removals_restored_text(0, path, drive)] {
         assert_eq!(said, "Nothing removed in /f/Trips waits for an answer.");
     }
 }

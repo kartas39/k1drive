@@ -221,8 +221,8 @@ export component TypedFolderDialog inherits PromptDialog {
 export component ModeChoiceDialog inherits PromptDialog {
     // read-only or read-write; empty until one is chosen.
     property <string> mode;
-    title: "Add " + Store.window.adding-service;
-    text: "How should this " + Store.window.adding-service + " sync?";
+    title: "Add " + Store.window.adding-drive;
+    text: "How should this " + Store.window.adding-drive + " sync?";
     accept-text: "Sign In…";
     accept-enabled: root.mode != "";
     child-first: true;
@@ -238,7 +238,7 @@ export component ModeChoiceDialog inherits PromptDialog {
         spacing: 8px;
         read-only := RadioRow {
             text: "Read-only";
-            description: "Files from " + Store.window.adding-service + " arrive and open as usual, but can't be changed here, and nothing is uploaded.";
+            description: "Files from " + Store.window.adding-drive + " arrive and open as usual, but can't be changed here, and nothing is uploaded.";
             checked: root.mode == "read-only";
             clicked => {
                 root.mode = "read-only";
@@ -246,7 +246,7 @@ export component ModeChoiceDialog inherits PromptDialog {
         }
         two-way := RadioRow {
             text: "Two-way sync";
-            description: "What you add, change, rename, move or delete in the folder is uploaded to " + Store.window.adding-service + " and shows on your other devices.";
+            description: "What you add, change, rename, move or delete in the folder is uploaded to " + Store.window.adding-drive + " and shows on your other devices.";
             checked: root.mode == "read-write";
             clicked => {
                 root.mode = "read-write";
@@ -360,7 +360,8 @@ export component AccountChoiceDialog inherits PromptDialog {
             }
         }
     }
-    DimLabel {
+    // Someone signed in already is chosen: whoever is not signs in in the browser.
+    if root.account != "" && root.account != "another" && root.account != "anotherWithOwnApplication": DimLabel {
         text: "Your browser opens only if Microsoft has to ask you something.";
         wrap: word-wrap;
     }
@@ -381,7 +382,7 @@ export component AppRegistrationDialog inherits PromptDialog {
     property <RegistrationCheck> check: Store.registration-check(root.client-id, root.tenant);
     title: root.change ? "Change App Registration" : root.library ? "Add a SharePoint Library with Own Application" : "Add OneDrive with Own Application";
     text: root.change
-        ? "Sign in again with another app registration, to this same OneDrive: its folder, its files and its changes not yet uploaded stay as they are. Leave the Application (client) ID empty to go back to K1Drive's own."
+        ? "Sign in again with another app registration, to this same drive: its folder, its files and its changes not yet uploaded stay as they are. Leave the Application (client) ID empty to go back to K1Drive's own."
         : "Sign in with an app registration of your own in Microsoft Entra, for example one your organization made. This account keeps it until you change it in its Drive Settings; your other accounts are not affected.";
     accept-text: root.change || root.library ? "Sign In…" : "Next";
     accept-enabled: root.check.ready;
@@ -730,6 +731,11 @@ component LibraryChoice inherits Rectangle {
 export component AddLibraryDialog inherits PromptDialog {
     property <string> chosen: Store.add-library.chosen;
     property <string> folder: Store.add-library.folder;
+    // What was chosen before the dialog opened; `changed` says only what comes after.
+    init => {
+        address.text = root.chosen;
+        folder-field.text = root.folder;
+    }
     changed chosen => {
         address.text = root.chosen;
     }

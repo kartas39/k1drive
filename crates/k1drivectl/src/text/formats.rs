@@ -1,9 +1,3 @@
-/// The service of an account as the person knows it: SharePoint for a library, which is reached
-/// as a OneDrive is.
-pub fn drive_name(service: k1drive_text::CloudService, is_library: bool) -> &'static str {
-    if is_library { "SharePoint" } else { service.name() }
-}
-
 /// `label` as one word of a shell command: as it is when it needs no quoting, in single
 /// quotes otherwise.
 pub fn shell_word(label: &str) -> String {

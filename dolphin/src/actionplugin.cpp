@@ -221,7 +221,7 @@ private:
         QString openOnlinePath;
         /// What Revisions() is called with; empty until then, too.
         QString revisionHistoryPath;
-        /// The name of the service the entries and the refusals name: the
+        /// The name of the drive the entries and the refusals name: the
         /// answer's, once it has named one.
         QString service;
 
@@ -306,10 +306,10 @@ private:
     /// Every dialog of versions this window opened that still lives, hidden
     /// ones whose restore runs among them.
     QList<QPointer<k1drive::RevisionDialog>> m_revisions;
-    /// The name of the service the last answer of Menu named: a menu waiting
+    /// The name of the drive the last answer of Menu named: a menu waiting
     /// for its answer names it, so that the entries of a person whose
     /// accounts are of one service never change their words as it comes.
-    QString m_service = k1drive::serviceName(QStringLiteral("onedrive"));
+    QString m_service = k1drive::driveName(QStringLiteral("onedrive"));
 };
 
 K_PLUGIN_CLASS_WITH_JSON(K1DriveActionPlugin, "k1driveactions.json")

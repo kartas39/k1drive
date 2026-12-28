@@ -4,14 +4,14 @@
 
 use std::fmt;
 
-use crate::cloud_service::{CloudService, ForService};
+use crate::cloud_service::{DriveKind, ForDrive};
 use crate::status::activity::human_size;
 use crate::status::folder_trouble::{FolderTrouble, TakeDownCause};
 use crate::status::snapshot::{DiskSpaceShortage, UploadQueueNote};
 use crate::status::sync_trouble::{CycleError, SyncTrouble};
 
-impl ForService for FolderTrouble {
-    fn say(&self, f: &mut fmt::Formatter<'_>, service: CloudService) -> fmt::Result {
+impl ForDrive for FolderTrouble {
+    fn say(&self, f: &mut fmt::Formatter<'_>, drive: DriveKind) -> fmt::Result {
         match self {
             FolderTrouble::HeldBack { hold } => {
                 write!(f, "this account is held back: {hold}; correct config.toml and start k1drived again")
@@ -28,7 +28,7 @@ impl ForService for FolderTrouble {
                 "cannot bring up the sync folder {}: config.toml has source = {written:?} for it, which is not {:?}; \
                  correct it and start K1Drive again, or forget the folder and add it again",
                 path.display(),
-                service.as_str()
+                drive.service().as_str()
             ),
             FolderTrouble::BringUpPanicked { path, detail } => write!(
                 f,
@@ -59,9 +59,9 @@ impl fmt::Display for TakeDownCause {
     }
 }
 
-impl ForService for CycleError {
-    fn say(&self, f: &mut fmt::Formatter<'_>, service: CloudService) -> fmt::Result {
-        let (company, name) = (service.company(), service.name());
+impl ForDrive for CycleError {
+    fn say(&self, f: &mut fmt::Formatter<'_>, drive: DriveKind) -> fmt::Result {
+        let name = drive.name();
         match self {
             CycleError::SignedOut => write!(f, "signed out: sign in again to keep this folder in step with {name}"),
             CycleError::OtherAccount(drive) => write!(
@@ -71,8 +71,9 @@ impl ForService for CycleError {
             ),
             CycleError::DriveTaken(label) => write!(
                 f,
-                "this account is signed in to the {company} account already connected as '{label}'; sign it out, or remove one \
-                 of the two"
+                "this account is signed in to the {} already connected as '{label}'; sign it out, or remove one \
+                 of the two",
+                drive.told_apart_by()
             ),
             CycleError::Offline(detail) => write!(f, "cannot reach {name} ({detail}); trying again"),
             CycleError::Store(detail) => write!(f, "{detail}"),
@@ -82,26 +83,26 @@ impl ForService for CycleError {
     }
 }
 
-impl ForService for SyncTrouble {
-    fn say(&self, f: &mut fmt::Formatter<'_>, service: CloudService) -> fmt::Result {
+impl ForDrive for SyncTrouble {
+    fn say(&self, f: &mut fmt::Formatter<'_>, drive: DriveKind) -> fmt::Result {
         match self {
-            SyncTrouble::Cycle(error) => error.say(f, service),
-            SyncTrouble::NotStarted(trouble) => trouble.say(f, service),
+            SyncTrouble::Cycle(error) => error.say(f, drive),
+            SyncTrouble::NotStarted(trouble) => trouble.say(f, drive),
         }
     }
 }
 
-impl ForService for UploadQueueNote {
-    fn say(&self, f: &mut fmt::Formatter<'_>, service: CloudService) -> fmt::Result {
+impl ForDrive for UploadQueueNote {
+    fn say(&self, f: &mut fmt::Formatter<'_>, drive: DriveKind) -> fmt::Result {
         match self {
             // The minute the wait is over in, never one already past when it ends.
             UploadQueueNote::Throttled(until) => write!(
                 f,
                 "{} asked to slow down; uploads continue at {}",
-                service.name(),
+                drive.name(),
                 clock(until.div_euclid(60) * 60 + if until.rem_euclid(60) > 0 { 60 } else { 0 })
             ),
-            UploadQueueNote::WritesNotAllowed(why) => write!(f, "nothing is uploaded: {}", super::account_sentences::say_writes_refusal(why, service)),
+            UploadQueueNote::WritesNotAllowed(why) => write!(f, "nothing is uploaded: {}", super::account_sentences::say_writes_refusal(why, drive)),
         }
     }
 }

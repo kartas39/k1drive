@@ -90,8 +90,8 @@ struct MenuAnswer {
     QString openOnlinePath;
     /// "Version History…": for one file, the one path of `paths`.
     Offer revisionHistory = Offer::Hidden;
-    /// The name of the service of the paths' account (serviceName() of
-    /// `service`), which "Open in …" and the sentences of a refusal name;
+    /// The name of the drive of the paths' account (driveName() of
+    /// `drive`), which "Open in …" and the sentences of a refusal name;
     /// empty when the daemon named none this plugin knows.
     QString service;
 };

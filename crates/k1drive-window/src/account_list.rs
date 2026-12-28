@@ -8,7 +8,6 @@ use zbus::OwnedObjectPath;
 
 use crate::account_connection::AccountEvent;
 use crate::account_record::{AccountRecord, Effects, SIGNED_IN};
-use crate::app_registration::AppRegistration;
 use crate::daemon_connection::{Call, DaemonCall, DaemonEvent, ManualProxy};
 use crate::library_finder::LibraryFinder;
 use crate::properties::{take, Properties};

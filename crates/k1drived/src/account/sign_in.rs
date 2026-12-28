@@ -84,6 +84,11 @@ pub(crate) struct NewLibrary {
 }
 
 impl NewAccountRegistration {
+    /// The drive the new account is to be of, as texts name it.
+    pub(crate) fn drive_kind(&self) -> DriveKind {
+        DriveKind::of(self.service, self.library.is_some())
+    }
+
     /// A OneDrive account's: `Accounts.SignIn`'s.
     pub(crate) fn onedrive(registration: AppRegistration) -> Self {
         Self { service: CloudService::OneDrive, registration, client_secret: None, library: None }
@@ -234,7 +239,7 @@ impl AccountService {
             Ok(started) => started,
             Err(failure) => {
                 let trouble = AccountTrouble::SignIn(Refused::Failed(failure));
-                let message = trouble.said(self.service).to_string();
+                let message = trouble.said(self.drive_kind()).to_string();
                 self.state.update(|s| {
                     s.state = SignInState::SignedOut;
                     s.set_error(trouble);
@@ -786,7 +791,7 @@ impl AccountService {
             return;
         }
         let trouble = AccountTrouble::SignIn(refused);
-        let message = trouble.said(self.service).to_string();
+        let message = trouble.said(self.drive_kind()).to_string();
         self.state.update(|s| {
             s.state = SignInState::SignedOut;
             s.set_error(trouble);

@@ -15,7 +15,7 @@
 
 use k1drive_dbus::{Refusal, RefusalValues};
 use k1drive_text::files::{self, Operation};
-use k1drive_text::{Client, CloudService};
+use k1drive_text::{Client, DriveKind};
 
 use super::SyncAction;
 
@@ -36,8 +36,8 @@ pub(super) struct Told<'a> {
     pub prefix: &'a str,
     /// The action's path is several paths, and the refusal names none of them.
     pub several: bool,
-    /// The service of the account the refusal is about.
-    pub service: CloudService,
+    /// The drive of the account the refusal is about.
+    pub drive: DriveKind,
 }
 
 impl Told<'_> {
@@ -75,7 +75,7 @@ impl Told<'_> {
     /// The catalogue's sentence for `refusal` of `operation` as the command line says
     /// it, about `file`; `None` where it has none.
     fn catalogue_about(&self, file: &str, operation: Operation, refusal: &Refusal) -> Option<String> {
-        let told = files::Told { file, detail: self.message, prefix: self.prefix, folder: &self.folder(), service: self.service.name() };
+        let told = files::Told { file, detail: self.message, prefix: self.prefix, folder: &self.folder(), service: self.drive.name() };
         files::text(operation, refusal, Client::CommandLine, &told)
     }
 
@@ -89,7 +89,7 @@ impl Told<'_> {
 
     /// What a sentence with nothing but the path and the daemon's message is filled with.
     fn as_any_failure(&self) -> files::Told<'_> {
-        files::Told { file: self.path(), detail: self.detail, service: self.service.name(), ..files::Told::default() }
+        files::Told { file: self.path(), detail: self.detail, service: self.drive.name(), ..files::Told::default() }
     }
 }
 
@@ -167,14 +167,14 @@ fn failed(told: &Told<'_>) -> String {
             let listed = if told.several { files::failed_of_several(operation, &filled) } else { None };
             listed.unwrap_or_else(|| files::failed(operation, &filled))
         }
-        None => format!("{} failed: {}", told.action.doing(told.service), told.detail),
+        None => format!("{} failed: {}", told.action.doing(told.drive), told.detail),
     }
 }
 
 /// The sentence a refusal has for every action without one of its own.
 fn shared(told: &Told<'_>, refusal: &Refusal) -> String {
     let Told { detail, root, prefix, .. } = *told;
-    let name = told.service.name();
+    let name = told.drive.name();
     let path = told.path();
     let folder = told.folder();
     // The catalogue's sentence, written for a file operation and said of any command.
@@ -239,7 +239,7 @@ fn shared(told: &Told<'_>, refusal: &Refusal) -> String {
                 "{file} is kept on this device, so its space is not freed up. `k1drivectl sync \
                  free {file}` stops keeping it and frees it up"
             ),
-            None => format!("{} was refused: {detail}", told.action.doing(told.service)),
+            None => format!("{} was refused: {detail}", told.action.doing(told.drive)),
         },
         Refusal::NotManaged => format!(
             "{path} is not a {name} file: it is a file of your own in the sync folder, so \
@@ -361,7 +361,7 @@ fn remove(told: &Told<'_>, refusal: &Refusal) -> String {
 /// `sync refresh`.
 fn refresh(told: &Told<'_>, refusal: &Refusal) -> String {
     match refusal {
-        Refusal::Unsupported => format!("this folder is not connected to {}, so there is nothing to ask for", told.service.name()),
+        Refusal::Unsupported => format!("this folder is not connected to {}, so there is nothing to ask for", told.drive.name()),
         Refusal::NotEmpty
         | Refusal::ForeignFolder
         | Refusal::InUse
@@ -524,7 +524,7 @@ fn file_operation(told: &Told<'_>, operation: Operation, refusal: &Refusal) -> S
 /// `restore-removed`.
 fn uploads(told: &Told<'_>, refusal: &Refusal) -> String {
     match refusal {
-        Refusal::Unsupported => format!("this folder is not connected to {}, so nothing is uploaded from it", told.service.name()),
+        Refusal::Unsupported => format!("this folder is not connected to {}, so nothing is uploaded from it", told.drive.name()),
         Refusal::InvalidArgs | Refusal::OutsideRoot | Refusal::NotManaged if matches!(told.action, SyncAction::AnswerRemovals(_)) => format!(
             "{} is not a folder shared with you{}. `{} sync status` names those in which something removed waits for your answer",
             told.path(),
@@ -571,7 +571,7 @@ fn uploads(told: &Told<'_>, refusal: &Refusal) -> String {
 /// `sync thumbnails`, `sync free-space` and `sync anyway`.
 fn settings(told: &Told<'_>, refusal: &Refusal) -> String {
     match refusal {
-        Refusal::Unsupported => format!("this folder is not connected to {}, so it has no sync settings", told.service.name()),
+        Refusal::Unsupported => format!("this folder is not connected to {}, so it has no sync settings", told.drive.name()),
         Refusal::NotEmpty
         | Refusal::ForeignFolder
         | Refusal::InUse

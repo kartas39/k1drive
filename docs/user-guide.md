@@ -501,7 +501,7 @@ whether the library is read-only or synced both ways. The first time K1Drive ask
 browser, for permission to see your organization's sites and the files shared with you; then it lists
 the sites you follow; search for another site, or paste the library's address from your browser, and
 choose an empty folder. The library shows in the sidebar as an account of its own, with its own
-Status, Issues and **Drive Settings**. You need no OneDrive in K1Drive for it. Your OneDrive
+Status, Issues and **Drive Settings**; messages about it say SharePoint. You need no OneDrive in K1Drive for it. Your OneDrive
 and your libraries sign in and out together; removing a library leaves the others signed in, and its
 files as local files. From a terminal: `k1drivectl library find` and `k1drivectl library add
 '<address>' <empty folder> --mode read-only`; more in [command-line.md](command-line.md#accounts).

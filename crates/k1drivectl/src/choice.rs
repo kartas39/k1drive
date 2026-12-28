@@ -1,4 +1,4 @@
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 use zbus::OwnedObjectPath;
 
 use crate::text::formats::shell_word;
@@ -12,10 +12,14 @@ pub struct AccountInfo {
     pub label: String,
     /// Empty until the account has signed in once.
     pub email: String,
-    /// The account's service (`Account.Service`).
-    pub service: CloudService,
-    /// Its drive is a SharePoint library, which has the email of whoever added it.
-    pub is_library: bool,
+    /// The account's drive. A SharePoint library has the email of whoever added it.
+    pub drive: DriveKind,
+}
+
+impl AccountInfo {
+    fn is_library(&self) -> bool {
+        self.drive == DriveKind::SharePoint
+    }
 }
 
 /// The account `wanted` names: the one whose id is exactly `wanted`, or whose label or email
@@ -31,9 +35,9 @@ pub fn resolve<'a>(accounts: &'a [AccountInfo], wanted: &str) -> Result<&'a Acco
     let lower = wanted.to_lowercase();
     let by_itself = |a: &AccountInfo| a.id == wanted || a.label.to_lowercase() == lower;
     let by_email = |a: &AccountInfo| !a.email.is_empty() && a.email.to_lowercase() == lower;
-    let own_drive = accounts.iter().any(|a| !a.is_library && by_email(a));
+    let own_drive = accounts.iter().any(|a| !a.is_library() && by_email(a));
     let named: Vec<&AccountInfo> =
-        accounts.iter().filter(|a| by_itself(a) || (by_email(a) && !(a.is_library && own_drive))).collect();
+        accounts.iter().filter(|a| by_itself(a) || (by_email(a) && !(a.is_library() && own_drive))).collect();
     match named.as_slice() {
         [one] => Ok(one),
         _ => Err(named),
@@ -133,7 +137,7 @@ pub fn choose<'a>(accounts: &'a [AccountInfo], wanted: Option<(&str, Source)>) -
             },
         }),
         None => {
-            let own: Vec<&AccountInfo> = accounts.iter().filter(|a| !a.is_library).collect();
+            let own: Vec<&AccountInfo> = accounts.iter().filter(|a| !a.is_library()).collect();
             match (accounts, own.as_slice()) {
                 ([], _) => Err(NoChoice::NoAccountYet),
                 ([one], _) => Ok(one),

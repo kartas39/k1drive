@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use k1drive_dbus::overall::{Reason, State};
 use k1drive_dbus::rows::{Conflict, Event, Freed, KeptBackFiles, KeptBackReason, RemovalsToConfirm, SharedFolder, Transfer};
 use k1drive_reason::{Group, Reason as UploadReason};
-use k1drive_text::CloudService;
+use k1drive_text::{CloudService, DriveKind};
 use zbus::OwnedObjectPath;
 
 use crate::account_connection::{AccountCall, AccountEvent, CallError, RemovalsAnswer, UnsentPurpose, ACTIVITY_ROWS, SYNC_INTERFACES};
@@ -416,20 +416,20 @@ impl AccountRecord {
         }
     }
 
+    /// The account's drive, as texts name it.
+    pub fn drive_kind(&self) -> DriveKind {
+        DriveKind::of(self.account.service, !self.account.library.0.is_empty())
+    }
+
     /// Whether the account's drive is a SharePoint library.
     pub fn is_library(&self) -> bool {
-        !self.account.library.0.is_empty()
+        self.drive_kind() == DriveKind::SharePoint
     }
 
-    /// What the account's drive is of, as the person knows it: its service, or SharePoint.
-    pub fn drive_name(&self) -> &'static str {
-        if self.is_library() { "SharePoint" } else { self.account.service.name() }
-    }
-
-    /// The account's name with its service's: "Google Drive — label", as the sidebar, the
+    /// The account's name with its drive's: "Google Drive — label", as the sidebar, the
     /// pages, the tray and the places name it.
     pub fn title(&self) -> String {
-        format!("{} — {}", self.drive_name(), self.label())
+        format!("{} — {}", self.drive_kind().name(), self.label())
     }
 
     /// Whether this account and `other` are one sign-in, as the service has it: the same person, with
@@ -447,7 +447,7 @@ impl AccountRecord {
     /// owner's OneDrive" until the owner's name is read.
     pub fn owners_drive(&self, path: &str) -> String {
         let owner = self.folder.shared_folders.iter().find(|shared| shared.path == path).map_or("", |shared| shared.owner.as_str());
-        format!("{}'s {}", if owner.is_empty() { "the owner" } else { owner }, self.account.service.name())
+        format!("{}'s {}", if owner.is_empty() { "the owner" } else { owner }, self.drive_kind().name())
     }
 
     /// Both the account and its folder answered.
@@ -710,7 +710,7 @@ impl AccountRecord {
                 match answer {
                     Err(error) => {
                         self.end_mode_switch();
-                        self.account_error = mode_refusal_text(&mode, &error, self.account.service);
+                        self.account_error = mode_refusal_text(&mode, &error, self.drive_kind());
                         Effects::none()
                     }
                     Ok(url) => {
@@ -788,10 +788,11 @@ impl AccountRecord {
                 Ok(()) => self.register(register),
             },
             AccountEvent::Skipped(answer) => {
+                let drive = self.drive_kind();
                 match answer {
                     Ok(items) => {
                         self.skipped =
-                            items.iter().map(|item| SkippedRow { path: item.path.clone(), why: skip_reason::why(item) }).collect();
+                            items.iter().map(|item| SkippedRow { path: item.path.clone(), why: skip_reason::why(item, drive) }).collect();
                     }
                     Err(error) => self.sync_error = error,
                 }
@@ -878,7 +879,7 @@ impl AccountRecord {
                 Effects::none()
             }
             AccountEvent::SpaceRead { read, answer } => {
-                let next = self.space.answered(read, answer, &self.folder.path, &self.folder.shared_folders, self.account.quota_reading(), self.account.service);
+                let next = self.space.answered(read, answer, &self.folder.path, &self.folder.shared_folders, self.account.quota_reading(), self.drive_kind());
                 next.map_or_else(Effects::none, Effects::call)
             }
             AccountEvent::ItemMenuRead { number, answer } => {
@@ -1462,14 +1463,14 @@ pub fn in_seen_order(shown: &mut Vec<Transfer>, rows: Vec<Transfer>) {
     }
 }
 
-/// Why a switch of mode of an account of `service` was refused, in words.
-pub fn mode_refusal_text(mode: &str, error: &CallError, service: CloudService) -> String {
+/// Why a switch of mode of an account of `drive` was refused, in words.
+pub fn mode_refusal_text(mode: &str, error: &CallError, drive: DriveKind) -> String {
     match error.name.strip_prefix("io.github.kartas39.K1Drive.Error.") {
         Some("NotSignedIn") => "This account is not signed in. Sign in first, then turn on two-way sync.".to_owned(),
         Some("ModeNotGranted") => format!(
             "This account's sign-in does not allow K1Drive to change your files. Sign in again: turn on two-way sync once more, \
              and allow it when {} asks.",
-            service.company()
+            drive.company()
         ),
         _ => {
             let detail = if error.message.is_empty() { &error.name } else { &error.message };

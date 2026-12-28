@@ -4,7 +4,7 @@
 use k1drive_dbus::overall::Reason;
 use k1drive_dbus::rows::Event;
 use k1drive_reason::Group;
-use k1drive_text::{shared_folders, Client, CloudService};
+use k1drive_text::{shared_folders, Client, DriveKind};
 use slint::SharedString;
 
 use crate::account_connection::UnsentPurpose;
@@ -69,9 +69,9 @@ pub fn time_left_text(seconds: u32) -> String {
     }
 }
 
-/// Why a change is not uploaded, in the window's words and those of the account's `service`.
-pub fn upload_reason_text(reason: &str, service: CloudService) -> String {
-    k1drive_text::reasons::text(reason, Client::Desktop, service, &data_size::text)
+/// Why a change is not uploaded, in the window's words and those of the account's `drive`.
+pub fn upload_reason_text(reason: &str, drive: DriveKind) -> String {
+    k1drive_text::reasons::text(reason, Client::Desktop, drive, &data_size::text)
 }
 
 /// What one way's card says.
@@ -158,13 +158,14 @@ pub fn data(input: &StatusInput<'_>) -> StatusData {
     let folder_text = folder_text::text(&folder.path, input.home);
     data.stopped_trouble = folder.trouble.as_str().into();
     data.stopped_folder_line = format!(
-        "K1Drive forgets {folder_text} and leaves whatever is there as it is. Your OneDrive shows up in the empty folder you choose, \
-         and files download again when you open them."
+        "K1Drive forgets {folder_text} and leaves whatever is there as it is. {} shows up in the empty folder you choose, \
+         and files download again when you open them.",
+        record.drive_kind().itself_first()
     )
     .into();
     let unsent = record.unsent.get(&UnsentPurpose::StoppedFolder).copied().unwrap_or(0);
-    let service = record.account.service.name();
-    if let Some(line) = crate::window_view::waiting_to_be_sent(unsent, service, "If you choose another folder") {
+    let name = record.drive_kind().name();
+    if let Some(line) = crate::window_view::waiting_to_be_sent(unsent, name, "If you choose another folder") {
         data.stopped_unsent_line = line.into();
     }
     data.folder_tooltip = format!("Open {folder_text}").into();
@@ -188,7 +189,7 @@ pub fn data(input: &StatusInput<'_>) -> StatusData {
     .into();
     let used = data_size::text(record.account.quota_used);
     data.quota_line = if total > 0 {
-        format!("{used} used in {} of {}", record.account.service.name(), data_size::text(total))
+        format!("{used} used in {} of {}", record.drive_kind().name(), data_size::text(total))
     } else if record.account.quota_state == crate::account_summary::UNLIMITED {
         format!("{used} used, with no storage limit")
     } else {
@@ -237,7 +238,7 @@ pub fn data(input: &StatusInput<'_>) -> StatusData {
         transfers.pool_in_use, transfers.pool_size, transfers.large_files, transfers.large_streams, transfers.large_stream_limit
     );
     data.pool_line = if transfers.retry_after > 0 {
-        format!("{pool} — {} asked to wait {} s", record.account.service.name(), transfers.retry_after)
+        format!("{pool} — {} asked to wait {} s", record.drive_kind().name(), transfers.retry_after)
     } else {
         pool
     }
@@ -264,7 +265,7 @@ pub fn data(input: &StatusInput<'_>) -> StatusData {
 /// the access ("Can edit", "Can view"), and the line of what keeps it from syncing.
 pub fn list_shared_folder_rows(record: Option<&AccountRecord>) -> Vec<SharedFolderRow> {
     let Some(record) = record else { return Vec::new() };
-    let service = record.account.service;
+    let drive = record.drive_kind();
     record
         .folder
         .shared_folders
@@ -279,7 +280,7 @@ pub fn list_shared_folder_rows(record: Option<&AccountRecord>) -> Vec<SharedFold
                 Some(access) => format!("{whose} · {access}"),
                 None => whose,
             };
-            let line = shared_folders::state_text(&folder.state, Client::Desktop, service).unwrap_or_default();
+            let line = shared_folders::state_text(&folder.state, Client::Desktop, drive).unwrap_or_default();
             SharedFolderRow { name: name.into(), description: description.into(), line: line.into() }
         })
         .collect()
@@ -294,7 +295,7 @@ pub fn waiting_lines(record: Option<&AccountRecord>) -> Vec<SharedString> {
         .iter()
         .filter(|row| Group::parse(&row.group) == Some(Group::Waiting))
         .map(|row| {
-            let why = upload_reason_text(&row.reason, record.account.service);
+            let why = upload_reason_text(&row.reason, record.drive_kind());
             if row.count == 1 { format!("1 waits: {why}") } else { format!("{} wait: {why}", row.count) }.into()
         })
         .collect()
@@ -305,9 +306,9 @@ fn matches(event: &Event, search: &str) -> bool {
     search.is_empty() || event.path.to_lowercase().contains(&search.to_lowercase())
 }
 
-/// What happened, in words; `service` is the account's.
-pub fn what(kind: &str, service: CloudService) -> String {
-    let name = service.name();
+/// What happened, in words; `drive` is the account's.
+pub fn what(kind: &str, drive: DriveKind) -> String {
+    let name = drive.name();
     match kind {
         "downloaded" => "Downloaded".to_owned(),
         "freed" => "Freed up".to_owned(),
@@ -322,7 +323,7 @@ pub fn what(kind: &str, service: CloudService) -> String {
         "conflict" => "Changed on both sides: both versions kept".to_owned(),
         "uploaded" => "Uploaded".to_owned(),
         "cloud-moved" => format!("Moved in {name} too"),
-        "cloud-deleted" => bin_text(service).to_owned(),
+        "cloud-deleted" => bin_text(drive).to_owned(),
         "upload-failed" => "Could not be uploaded".to_owned(),
         "restored" => "Restored".to_owned(),
         "not-uploaded" => "Not uploaded".to_owned(),
@@ -331,22 +332,23 @@ pub fn what(kind: &str, service: CloudService) -> String {
     }
 }
 
-/// Where a file deleted here went in the cloud of `service`.
-fn bin_text(service: CloudService) -> &'static str {
-    match service {
-        CloudService::OneDrive => "Moved to OneDrive's recycle bin",
-        CloudService::GoogleDrive => "Moved to Google Drive's trash",
+/// Where a file deleted here went in the cloud of `drive`.
+fn bin_text(drive: DriveKind) -> &'static str {
+    match drive {
+        DriveKind::OneDrive => "Moved to OneDrive's recycle bin",
+        DriveKind::SharePoint => "Moved to the SharePoint site's recycle bin",
+        DriveKind::GoogleDrive => "Moved to Google Drive's trash",
     }
 }
 
-/// What more there is to say of an event, in the words of the account's `service`.
-pub fn detail_text(event: &Event, service: CloudService) -> String {
+/// What more there is to say of an event, in the words of the account's `drive`.
+pub fn detail_text(event: &Event, drive: DriveKind) -> String {
     match event.kind.as_str() {
         "moved" | "cloud-moved" if !event.detail.is_empty() => format!("was {}", event.detail),
-        "not-removed-here" => k1drive_text::removal_obstacle::text(&event.detail, service),
-        "name-taken-in-onedrive" => k1drive_text::name_obstacle::text(&event.detail, service),
-        "upload-failed" => upload_reason_text(&event.detail, service),
-        "failed" => k1drive_text::download_failures::text(&event.detail, service),
+        "not-removed-here" => k1drive_text::removal_obstacle::text(&event.detail, drive),
+        "name-taken-in-onedrive" => k1drive_text::name_obstacle::text(&event.detail, drive),
+        "upload-failed" => upload_reason_text(&event.detail, drive),
+        "failed" => k1drive_text::download_failures::text(&event.detail, drive),
         _ => event.detail.clone(),
     }
 }
@@ -374,9 +376,9 @@ pub fn history_rows(record: Option<&AccountRecord>, shown: bool, search: &str, n
         .iter()
         .filter(|event| matches(event, search))
         .map(|event| {
-            let detail = detail_text(event, record.account.service);
+            let detail = detail_text(event, record.drive_kind());
             let when = time_text::text(event.at, now);
-            let what = what(&event.kind, record.account.service);
+            let what = what(&event.kind, record.drive_kind());
             HistoryRow {
                 name: folder_text::name(&event.path).into(),
                 path: event.path.as_str().into(),

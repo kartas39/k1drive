@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use k1drive_dbus::rows::Transfer;
 use k1drive_dbus::TransferOutcome;
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 
 pub const PROMOTE_AFTER: Duration = Duration::from_secs(2);
 pub const MAX_VISIBLE: usize = 5;
@@ -128,7 +128,7 @@ impl RestEnd {
 pub struct TransferJobs {
     direction: Direction,
     /// The service of the account the jobs are of, which their title names.
-    cloud: CloudService,
+    cloud: DriveKind,
     entries: HashMap<u64, Entry>,
     /// Transfers that ended, the last [`ENDS_REMEMBERED`]: not taken from a list again.
     ended: VecDeque<u64>,
@@ -163,7 +163,7 @@ impl TransferJobs {
     pub fn new(direction: Direction) -> Self {
         Self {
             direction,
-            cloud: CloudService::default(),
+            cloud: DriveKind::default(),
             entries: HashMap::new(),
             ended: VecDeque::new(),
             service_departures: 0,
@@ -291,7 +291,7 @@ impl TransferJobs {
     }
 
     /// The jobs are of an account of `cloud`: the title of each started from now names it.
-    pub fn follow_account(&mut self, cloud: CloudService) {
+    pub fn follow_account(&mut self, cloud: DriveKind) {
         self.cloud = cloud;
     }
 

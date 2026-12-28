@@ -7,13 +7,12 @@ fn account(id: &str, label: &str, email: &str) -> AccountInfo {
         id: id.into(),
         label: label.into(),
         email: email.into(),
-        service: k1drive_text::CloudService::OneDrive,
-        is_library: false,
+        drive: k1drive_text::DriveKind::OneDrive,
     }
 }
 
 fn library(id: &str, label: &str, email: &str) -> AccountInfo {
-    AccountInfo { is_library: true, ..account(id, label, email) }
+    AccountInfo { drive: k1drive_text::DriveKind::SharePoint, ..account(id, label, email) }
 }
 
 /// A person's libraries share the email of their OneDrive: the email, and no name at all, mean the

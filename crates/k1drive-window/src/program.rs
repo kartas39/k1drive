@@ -429,7 +429,7 @@ impl Program {
                 Command::ChooseFolder => {
                     let (start, title) = {
                         let app = self.app.borrow();
-                        (app.home.clone(), folder_dialog::title(app.folder_dialog_service()))
+                        (app.home.clone(), folder_dialog::title(app.folder_dialog_drive()))
                     };
                     let parent = folder_dialog::parent(self.window.window(), &self.runtime);
                     // After the program's own turn, as the picked folder later.

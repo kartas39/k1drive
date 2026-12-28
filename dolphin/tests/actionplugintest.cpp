@@ -262,7 +262,7 @@ private Q_SLOTS:
         const QString doc = tree.path(QStringLiteral("Google Drive/doc.bin"));
         QVERIFY(startFake());
         QVariantMap answer = FakeSync::menuOf({doc}, QStringLiteral("off"), QStringLiteral("hidden"), QStringLiteral("disabled"), doc);
-        answer.insert(QStringLiteral("service"), QStringLiteral("google-drive"));
+        answer.insert(QStringLiteral("drive"), QStringLiteral("google-drive"));
         m_fake->menuAnswer = answer;
 
         KAbstractFileItemActionPlugin *plugin = createPlugin();
@@ -279,6 +279,27 @@ private Q_SLOTS:
         QCOMPARE(next.first()->text(), QStringLiteral("Google Drive"));
         QCOMPARE(find(next, OpenOnline)->text(), QStringLiteral("Open in Google Drive"));
         answered(next);
+    }
+
+    /// A file of a SharePoint library: its menu names SharePoint, not the
+    /// OneDrive of the person who signed in.
+    void theEntriesOfALibraryNameSharePoint()
+    {
+        Tree tree;
+        QVERIFY(tree.root(QStringLiteral("Marketing")));
+        QVERIFY(tree.file(QStringLiteral("Marketing/doc.bin"), "online-only"));
+        const QString doc = tree.path(QStringLiteral("Marketing/doc.bin"));
+        QVERIFY(startFake());
+        QVariantMap answer = FakeSync::menuOf({doc}, QStringLiteral("off"), QStringLiteral("hidden"), QStringLiteral("enabled"), doc);
+        answer.insert(QStringLiteral("drive"), QStringLiteral("sharepoint"));
+        m_fake->menuAnswer = answer;
+
+        KAbstractFileItemActionPlugin *plugin = createPlugin();
+        const QList<QAction *> actions = answered(plugin->actions(selection({doc}), nullptr));
+        QCOMPARE(actions.first()->text(), QStringLiteral("SharePoint"));
+        QAction *online = find(actions, OpenOnline);
+        QVERIFY(online);
+        QCOMPARE(online->text(), QStringLiteral("Open in SharePoint"));
     }
 
     /// The entries of a menu can be gone before its answer comes -- the
@@ -758,7 +779,7 @@ private Q_SLOTS:
         QVERIFY(startFake());
         QVariantMap offered = FakeSync::menuOf({notes}, QStringLiteral("off"), QStringLiteral("hidden"));
         offered.insert(QStringLiteral("revision-history"), QStringLiteral("enabled"));
-        offered.insert(QStringLiteral("service"), QStringLiteral("google-drive"));
+        offered.insert(QStringLiteral("drive"), QStringLiteral("google-drive"));
         m_fake->menuAnswer = offered;
         const QString id = QStringLiteral("0B4pZsYUUmN7zSnRJTWVrVm90MkZhVFRMRkU5RUFSNWhYYXBvPQ");
         m_fake->revisions = {QStringLiteral("tag"),

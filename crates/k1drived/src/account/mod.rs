@@ -71,7 +71,7 @@ use std::time::Duration;
 use tokio::sync::{oneshot, Mutex};
 
 use crate::account::cache::AccountInfo;
-use crate::cloud_service::{access_scopes, connect, CloudService, DriveConnection, ServiceEndpoints};
+use crate::cloud_service::{access_scopes, connect, CloudService, DriveConnection, DriveKind, ServiceEndpoints};
 use k1drive_cloud::CloudDrive;
 use crate::account::quota::Quota;
 use crate::account::account_trouble::{AccountTrouble, AppRegistrationFailure, GrantFailure, SignInFailure};
@@ -84,7 +84,7 @@ use k1drive_oauth::loopback::Answer;
 use k1drive_oauth::oauth_client::{OAuthClient, TokenResponse};
 use crate::account::secret::RefreshTokenStore;
 use crate::account::state::{AccountSnapshot, ModeNote, SignInState, StateHandle, WritesRefusal};
-use crate::cloud_service::ForService;
+use crate::cloud_service::ForDrive;
 use k1drive_oauth::token::{AuthError, TokenManager};
 use k1drive_proxy::http_client::HttpClient;
 
@@ -142,24 +142,25 @@ pub(crate) const EXPORT_NOT_ALLOWED: &str = "a read-write access token is handed
 pub(crate) const WAITING_FOR_SECRET_SERVICE: &str = "waiting for the system's wallet, where the sign-ins are kept: open the \
      wallet, or keep the secrets in files (k1drivectl settings secret-store files)";
 
-/// The drive an account of `service` has, as a sentence names it: "OneDrive drive" (a person's
-/// OneDrive, or an organization's), "Google Drive" (My Drive).
-pub(crate) fn drive_of(service: CloudService) -> &'static str {
-    match service {
-        CloudService::OneDrive => "OneDrive drive",
-        CloudService::GoogleDrive => "Google Drive",
+/// An account's drive as a sentence calls it: "OneDrive drive" (a person's OneDrive, or an
+/// organization's), "SharePoint library", "Google Drive" (My Drive).
+pub(crate) fn drive_of(drive: DriveKind) -> &'static str {
+    match drive {
+        DriveKind::OneDrive => "OneDrive drive",
+        DriveKind::SharePoint => "SharePoint library",
+        DriveKind::GoogleDrive => "Google Drive",
     }
 }
 
-/// What a switch to read-write says of an account of `service` with no drive recorded, when the
+/// What a switch to read-write says of an account with no `drive` recorded, when the
 /// service does not say which one it is either (`Account.SetMode`, refused before any sign-in), or
 /// when the record was lost by the time the sign-in ended (`LastError`): the sign-in is taken only
 /// for the account's own drive, and there is none to compare with.
-pub fn drive_not_known(service: CloudService) -> String {
+pub fn drive_not_known(drive: DriveKind) -> String {
     format!(
         "This account's {} is not known yet, so it cannot be switched to read-write now; try again once K1Drive has reached {}",
-        drive_of(service),
-        service.name()
+        drive_of(drive),
+        drive.name()
     )
 }
 
@@ -317,7 +318,7 @@ impl AccountService {
         let state = StateHandle::new(AccountSnapshot {
             registration: registration.clone(),
             label,
-            service,
+            drive: DriveKind::of(service, library.is_some()),
             person,
             ..AccountSnapshot::default()
         });
@@ -421,6 +422,12 @@ impl AccountService {
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub fn service(&self) -> CloudService {
         self.service
+    }
+
+    /// The account's drive, as texts name it. It never changes.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub fn drive_kind(&self) -> DriveKind {
+        DriveKind::of(self.service, self.library.is_some())
     }
 
     /// The SharePoint document library that is the account's drive, if one is.

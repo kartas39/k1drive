@@ -23,7 +23,7 @@ use super::{AccountManager, ManagerError};
 use crate::account::account_trouble::SignInFailure;
 use crate::account::attempt::{Attempt, BrowserAttempt, DeviceCodeAttempt, SignedIn, UserCode};
 use crate::account::{NewAccountAccess, NewAccountRegistration, NewLibrary, Refused};
-use crate::cloud_service::{access_scopes, connect, library_search_scopes, CloudService, ForService};
+use crate::cloud_service::{access_scopes, connect, library_search_scopes, CloudService, DriveKind, ForDrive};
 use crate::config::{AppRegistration, LibraryConfig, Mode};
 
 /// What a call with the number of no sign-in kept is refused with: it was cancelled, another
@@ -217,7 +217,7 @@ impl AccountManager {
         let granted = signed_in.tokens.scope.as_deref().unwrap_or_default();
         let scope = access_scopes(service, true)
             .for_sign_in(search.mode == Mode::ReadWrite, granted)
-            .ok_or_else(|| ManagerError::Failed(SignInFailure::LibrariesNotAllowed.said(service).to_string()))?;
+            .ok_or_else(|| ManagerError::Failed(SignInFailure::LibrariesNotAllowed.said(DriveKind::SharePoint).to_string()))?;
         let new = NewAccountRegistration {
             library: Some(NewLibrary { drive: library.drive, config: LibraryConfig { name: library.name, site: site.name, web_url: library.web_url } }),
             ..NewAccountRegistration::onedrive(search.registration.clone())
@@ -225,7 +225,7 @@ impl AccountManager {
         let account = self.make_signed_in(connection, &signed_in, NewAccountAccess { scope, mode: search.mode }, &new, &[]).await.map_err(|refused| {
             ManagerError::Failed(match refused {
                 Refused::AlreadyConnected { label, .. } => format!("this library is already added as '{label}'"),
-                refused => refused.said(service).to_string(),
+                refused => refused.said(DriveKind::SharePoint).to_string(),
             })
         })?;
         if let Err(refused) = account.sync.folder_lifecycle().register_root(folder).await {

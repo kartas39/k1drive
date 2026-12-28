@@ -1,4 +1,4 @@
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 use super::{activity_text, decide_go_on_answer, decide_go_on_question, forget_question_text, is_forget_asked, needs_attention_text, paused_now_text, remove_question_text, unsent_warning_text, GoOnAnswer, GoOnQuestion, NO_TERMINAL_TO_ASK, QUESTION_NOT_ANSWERED};
 use crate::text::files::{folders_unread_text, pin_text, PLAIN_PREFIX};
 use crate::text::formats::{local_time, warning_text};
@@ -41,27 +41,27 @@ fn a_pause_says_when_it_ends() {
 #[test]
 fn the_unsent_changes_are_said_with_their_count_and_none_is_not_said() {
     let kinds = "new or changed files and folders, renames, deletions";
-    assert_eq!(unsent_warning_text(Ok(0), CloudService::OneDrive), None);
-    assert_eq!(unsent_warning_text(Ok(1), CloudService::OneDrive), Some(format!("1 item is waiting to be sent to OneDrive: {kinds}. If you go on, it is not sent.")));
-    assert_eq!(unsent_warning_text(Ok(12), CloudService::OneDrive), Some(format!("12 items are waiting to be sent to OneDrive: {kinds}. If you go on, they are not sent.")));
+    assert_eq!(unsent_warning_text(Ok(0), DriveKind::OneDrive), None);
+    assert_eq!(unsent_warning_text(Ok(1), DriveKind::OneDrive), Some(format!("1 item is waiting to be sent to OneDrive: {kinds}. If you go on, it is not sent.")));
+    assert_eq!(unsent_warning_text(Ok(12), DriveKind::OneDrive), Some(format!("12 items are waiting to be sent to OneDrive: {kinds}. If you go on, they are not sent.")));
     assert_eq!(
-        unsent_warning_text(Err("the daemon does not answer"), CloudService::OneDrive).as_deref(),
+        unsent_warning_text(Err("the daemon does not answer"), DriveKind::OneDrive).as_deref(),
         Some("Could not read how many items are waiting to be sent to OneDrive (the daemon does not answer); if you go on, any that are waiting are not sent.")
     );
-    assert_eq!(unsent_warning_text(Ok(1), CloudService::GoogleDrive), Some(format!("1 item is waiting to be sent to Google Drive: {kinds}. If you go on, it is not sent.")));
+    assert_eq!(unsent_warning_text(Ok(1), DriveKind::GoogleDrive), Some(format!("1 item is waiting to be sent to Google Drive: {kinds}. If you go on, it is not sent.")));
 }
 
 /// Before its question a Forget says what the folder is left as, and that it is registered
 /// again only empty; a removal says the account is signed out, with its folder or without one.
 #[test]
 fn the_question_says_what_the_forget_or_the_removal_leaves() {
-    let forget = forget_question_text("/home/u/OneDrive", CloudService::OneDrive);
+    let forget = forget_question_text("/home/u/OneDrive", DriveKind::OneDrive);
     assert!(forget.starts_with("K1Drive stops syncing /home/u/OneDrive. The files downloaded so far, and your own, stay there as local files"), "{forget}");
     assert!(forget.contains("the rest are only in OneDrive") && forget.ends_with("To sync again, register an empty folder."), "{forget}");
-    let remove = remove_question_text("Home", "/home/u/OneDrive", CloudService::GoogleDrive);
+    let remove = remove_question_text("Home", "/home/u/OneDrive", DriveKind::GoogleDrive);
     assert!(remove.starts_with("K1Drive stops syncing /home/u/OneDrive and signs out of Home."), "{remove}");
     assert!(remove.ends_with("Nothing in Google Drive is deleted."), "{remove}");
-    assert_eq!(remove_question_text("Home", "", CloudService::OneDrive), "K1Drive signs out of Home and forgets it on this computer. Nothing in OneDrive is deleted.");
+    assert_eq!(remove_question_text("Home", "", DriveKind::OneDrive), "K1Drive signs out of Home and forgets it on this computer. Nothing in OneDrive is deleted.");
 }
 
 /// `sync forget` asks only where something of the folder may be on this computer: not with no
@@ -104,7 +104,7 @@ fn only_y_and_yes_go_on_and_an_input_that_ended_is_no_answer() {
 fn the_activity_says_where_a_moved_item_was_and_which_copy_was_kept() {
     let event = |kind: &str, path: &str, detail: &str| k1drive_dbus::rows::Event { at: 0, kind: kind.to_owned(), path: path.to_owned(), detail: detail.to_owned() };
     let events = [event("moved", "/r/b.txt", "/r/a.txt"), event("cloud-moved", "/r/d.txt", "/r/c.txt"), event("moved", "/r/e.txt", ""), event("conflict", "/r/f.txt", "/r/f-pc.txt")];
-    let out = activity_text(&events, CloudService::OneDrive);
+    let out = activity_text(&events, DriveKind::OneDrive);
     let ends = ["/r/b.txt  (was /r/a.txt)", "/r/d.txt  (was /r/c.txt)", "/r/e.txt", "/r/f.txt  (/r/f-pc.txt)"];
     for (line, end) in out.lines().zip(ends) {
         assert!(line.ends_with(end), "{out}");
@@ -118,14 +118,14 @@ fn the_activity_says_where_a_moved_item_was_and_which_copy_was_kept() {
 #[test]
 fn the_activity_says_why_a_directory_was_not_removed_or_a_name_cannot_be_used_here() {
     let event = |kind: &str, path: &str, detail: &str| k1drive_dbus::rows::Event { at: 0, kind: kind.to_owned(), path: path.to_owned(), detail: detail.to_owned() };
-    let out = activity_text(&[event("not-removed-here", "/r/Notebooks", ""), event("uploaded", "/r/a.txt", "3 KB"), event("removed", "/r/b.txt", "")], CloudService::OneDrive);
+    let out = activity_text(&[event("not-removed-here", "/r/Notebooks", ""), event("uploaded", "/r/a.txt", "3 KB"), event("removed", "/r/b.txt", "")], DriveKind::OneDrive);
     let lines: Vec<&str> = out.lines().collect();
     assert!(
         lines[0].ends_with("not-removed-here  /r/Notebooks  (cannot be removed here. It holds items that can't be shown in the folder. Remove it in OneDrive.)"),
         "{out}"
     );
     // In a folder shared with the account, nobody is sent to delete the owner's items.
-    let shared = activity_text(&[event("not-removed-here", "/r/Trips/plans", "shared"), event("not-removed-here", "/r/Trips/old", "shown-at-shortcut: /r/Inner")], CloudService::OneDrive);
+    let shared = activity_text(&[event("not-removed-here", "/r/Trips/plans", "shared"), event("not-removed-here", "/r/Trips/old", "shown-at-shortcut: /r/Inner")], DriveKind::OneDrive);
     let shared: Vec<&str> = shared.lines().collect();
     assert!(
         shared[0].ends_with("/r/Trips/plans  (cannot be removed here. It holds the owner's items that can't be shown in the folder. Deleting it in OneDrive deletes them for everyone.)"),
@@ -137,7 +137,7 @@ fn the_activity_says_why_a_directory_was_not_removed_or_a_name_cannot_be_used_he
     );
     assert!(lines[1].ends_with("/r/a.txt  (3 KB)"), "{out}");
     // A name OneDrive holds with an item not shown under it: why, with the item's reason, and what to do.
-    let taken = activity_text(&[event("name-taken-in-onedrive", "/r/Documents/IT", "onenote")], CloudService::OneDrive);
+    let taken = activity_text(&[event("name-taken-in-onedrive", "/r/Documents/IT", "onenote")], DriveKind::OneDrive);
     assert!(
         taken.trim_end().ends_with(
             "name-taken-in-onedrive  /r/Documents/IT  (cannot be used here. OneDrive has an item of this name, not shown under it in the folder. A OneNote notebook, shown here as a file: its name and .onenote.html. Rename it in OneDrive to use the name.)"
@@ -145,7 +145,7 @@ fn the_activity_says_why_a_directory_was_not_removed_or_a_name_cannot_be_used_he
         "{taken}"
     );
     // In a folder shared with the account, nobody is sent to rename the owner's item.
-    let taken = activity_text(&[event("name-taken-in-onedrive", "/r/Trips/IT", "in-shared-folder: unsupported")], CloudService::OneDrive);
+    let taken = activity_text(&[event("name-taken-in-onedrive", "/r/Trips/IT", "in-shared-folder: unsupported")], DriveKind::OneDrive);
     assert!(
         taken.trim_end().ends_with(
             "/r/Trips/IT  (cannot be used here. The owner has an item of this name, not shown under it in the folder. It is neither a file nor a folder K1Drive can show. Renaming it in OneDrive renames it for everyone.)"
@@ -154,7 +154,7 @@ fn the_activity_says_why_a_directory_was_not_removed_or_a_name_cannot_be_used_he
     );
     assert!(lines[2].ends_with("/r/b.txt"), "{out}");
     // A download that failed: why, the code's sentence; one stored before codes, as it was.
-    let failed = activity_text(&[event("failed", "/r/big.iso", "no-disk-space"), event("failed", "/r/old.iso", "not enough disk space")], CloudService::OneDrive);
+    let failed = activity_text(&[event("failed", "/r/big.iso", "no-disk-space"), event("failed", "/r/old.iso", "not enough disk space")], DriveKind::OneDrive);
     let lines: Vec<&str> = failed.lines().collect();
     assert!(lines[0].ends_with("failed      /r/big.iso  (This computer's disk is full.)"), "{failed}");
     assert!(lines[1].ends_with("failed      /r/old.iso  (not enough disk space)"), "{failed}");

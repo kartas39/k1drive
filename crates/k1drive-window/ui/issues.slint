@@ -59,7 +59,7 @@ export component IssuesPage inherits Rectangle {
                 title: "Removed From Shared Folders";
             }
             if Store.removals-to-confirm.length > 0: FormSectionText {
-                text: "These belong to the folder's owner, and stay in the owner's " + Store.window.service + " until you answer. Removing the shared folder itself here leaves them there too.";
+                text: "These belong to the folder's owner, and stay in the owner's " + Store.window.drive + " until you answer. Removing the shared folder itself here leaves them there too.";
             }
             if Store.removals-to-confirm.length > 0: FormCard {
                 for removed[index] in Store.removals-to-confirm: VerticalLayout {
@@ -124,7 +124,7 @@ export component IssuesPage inherits Rectangle {
                     }
                     // The cloud has no room: its website is where space is made.
                     if reason.space: FormButtonRow {
-                        text: "Open " + Store.window.service + " on the Web";
+                        text: "Open " + Store.window.drive + " on the Web";
                         description: "Delete or move files there to make room.";
                         icon: "globe";
                         clicked => {
@@ -133,7 +133,7 @@ export component IssuesPage inherits Rectangle {
                     }
                     if reason.space || reason.forbidden: FormButtonRow {
                         text: "Check Again";
-                        description: reason.forbidden ? "If " + Store.window.service + " allows these changes now, they go up." : "Once there is room in " + Store.window.service + ", these go up.";
+                        description: reason.forbidden ? "If " + Store.window.drive + " allows these changes now, they go up." : "Once there is room in " + Store.window.drive-storage + ", these go up.";
                         icon: "arrow_clockwise";
                         clicked => {
                             Store.sync-now();
@@ -177,7 +177,7 @@ export component IssuesPage inherits Rectangle {
                 title: "Kept Both Versions";
             }
             if Store.conflicts.length > 0: FormSectionText {
-                text: "These files changed in " + Store.window.service + " while you had changed them here. " + Store.window.service + "'s version keeps the name; yours is the copy beside it. Dismiss takes it off this list; the files stay.";
+                text: "These files changed in " + Store.window.drive + " while you had changed them here. " + Store.window.drive + "'s version keeps the name; yours is the copy beside it. Dismiss takes it off this list; the files stay.";
             }
             if Store.conflicts.length > 0: FormCard {
                 for conflict[index] in Store.conflicts: VerticalLayout {

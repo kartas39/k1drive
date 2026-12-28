@@ -1,5 +1,5 @@
 use k1drive_dbus::{Refusal, RefusalValues};
-use k1drive_text::CloudService;
+use k1drive_text::{CloudService, DriveKind};
 
 mod account;
 mod folder;
@@ -53,14 +53,14 @@ pub enum SyncAction<'a> {
 
 impl SyncAction<'_> {
     /// "downloading /path", for the one sentence every refusal without a
-    /// name of its own is built from; `service` is the account's.
-    fn doing(&self, service: CloudService) -> String {
+    /// name of its own is built from; `drive` is the account's.
+    fn doing(&self, drive: DriveKind) -> String {
         match self {
             Self::Register(path) => format!("registering {path}"),
             Self::Forget => "forgetting the sync folder".to_owned(),
             Self::Hydrate(path) => format!("downloading {path}"),
             Self::Dehydrate(path) => format!("freeing up {path}"),
-            Self::Refresh => format!("asking {} for changes", service.name()),
+            Self::Refresh => format!("asking {} for changes", drive.name()),
             Self::Skipped => "listing what is skipped".to_owned(),
             Self::Activity => "reading what happened".to_owned(),
             Self::Conflicts => "listing the conflicts".to_owned(),
@@ -70,7 +70,7 @@ impl SyncAction<'_> {
             Self::Pin(paths) => format!("keeping {paths} on this device"),
             Self::Unpin(paths) => format!("no longer keeping {paths} on this device"),
             Self::Free(paths) => format!("freeing up {paths}"),
-            Self::Open(path) => format!("opening {path} in {}", service.name()),
+            Self::Open(path) => format!("opening {path} in {}", drive.name()),
             Self::Revisions(path) => format!("reading the versions of {path}"),
             Self::RestoreRevision(path) => format!("restoring a version of {path}"),
             Self::Remove(label) => format!("removing the account {label}"),
@@ -150,7 +150,7 @@ fn message_of(error: &zbus::Error) -> &str {
 /// folder of the account the refusal is about (`Folder.Path`: the chosen
 /// account's, or for a path, the folder that holds it), what it shows
 /// (`RootSource`), and for a path, every account's folder. Any of them may be
-/// empty. The service is the account's, OneDrive when no account is known.
+/// empty. The drive is the account's, OneDrive when no account is known.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Context<'a> {
     pub root: &'a str,
@@ -164,8 +164,8 @@ pub struct Context<'a> {
     /// The action's path is several paths joined with ", ", and the refusal
     /// names none of them: a sentence about one file is not said of the list.
     pub several: bool,
-    /// The service of the account the refusal is about.
-    pub service: CloudService,
+    /// The drive of the account the refusal is about.
+    pub drive: DriveKind,
 }
 
 impl Context<'_> {
@@ -206,7 +206,7 @@ pub fn explain_sync_error(action: SyncAction<'_>, error: &zbus::Error, context: 
         root: context.root,
         prefix: context.prefix(),
         several: context.several,
-        service: context.service,
+        drive: context.drive,
     };
     text_in(told, refusal.as_ref(), context)
 }
@@ -247,7 +247,7 @@ fn text_in(told: folder::Told<'_>, refusal: Option<&Refusal>, context: Context<'
     let action = told.action;
     let path = action.path();
     let path_command = matches!(action, Hydrate(_) | Dehydrate(_) | Pin(_) | Unpin(_) | Free(_) | Open(_) | Revisions(_) | RestoreRevision(_));
-    let name = context.service.name();
+    let name = context.drive.name();
     // An account removed while this command ran: its object is gone.
     if refusal.is_some_and(Refusal::is_gone) && !path_command {
         return folder::text(&told, Some(&Refusal::NoAccount));
@@ -308,7 +308,7 @@ pub fn refusal_text(action: SyncAction<'_>, name: Option<&str>, message: &str, r
         root,
         prefix: "k1drivectl",
         several: false,
-        service: CloudService::OneDrive,
+        drive: DriveKind::OneDrive,
     };
     folder::text(&told, refusal.as_ref())
 }

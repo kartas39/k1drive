@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use k1drive_dbus::overall::Reason;
-use k1drive_text::CloudService;
+use k1drive_text::{CloudService, DriveKind};
 use zbus::OwnedObjectPath;
 
 use crate::account_connection::{AccountEvent, CallError, RemovalsAnswer, UnsentPurpose};
@@ -253,7 +253,7 @@ enum RefusalPlace {
 pub struct BrowserWait {
     pub kind: BrowserSignIn,
     pub account: Option<OwnedObjectPath>,
-    pub service: CloudService,
+    pub drive: DriveKind,
     pub own_registration: bool,
     pub url: String,
 }
@@ -544,7 +544,7 @@ impl App {
                 let jobs = self.jobs.entry((record.path.clone(), direction)).or_insert_with(|| TransferJobs::new(direction));
                 let end = ended.filter(|(path, end)| **path == record.path && end.direction == direction).map(|(_, end)| end);
                 jobs.follow_service(record.service_departures);
-                jobs.follow_account(record.account.service);
+                jobs.follow_account(record.drive_kind());
                 if !record.sync_available || !self.desktop.show_progress {
                     // The service not read, or gone: every job shown fails, rather than freeze. The setting off: they go without a word.
                     out.extend(if record.sync_available { jobs.kill_all() } else { jobs.fail_all("the K1Drive service stopped") });
@@ -562,8 +562,8 @@ impl App {
                 if let Some(end) = end {
                     // The reason is a code: the job says it in words.
                     let why = match direction {
-                        Direction::Upload => status_view::upload_reason_text(&end.reason, record.account.service),
-                        Direction::Download => k1drive_text::download_failures::text(&end.reason, record.account.service),
+                        Direction::Upload => status_view::upload_reason_text(&end.reason, record.drive_kind()),
+                        Direction::Download => k1drive_text::download_failures::text(&end.reason, record.drive_kind()),
                     };
                     out.extend(jobs.end(end.id, end.outcome, &why, account, &mut self.job_ids, now));
                 }
@@ -625,12 +625,12 @@ impl App {
         }
     }
 
-    /// The service of the account the dialog that picks a folder picks for: OneDrive for a
-    /// SharePoint library.
-    pub fn folder_dialog_service(&self) -> CloudService {
+    /// The drive the dialog that picks a folder picks for.
+    pub fn folder_dialog_drive(&self) -> DriveKind {
         match self.folder_dialog.as_ref().map(|dialog| &dialog.target) {
-            Some(FolderTarget::Account { account, .. }) => self.list.record(account.as_str()).map(|record| record.account.service).unwrap_or_default(),
-            Some(FolderTarget::Library) | None => CloudService::OneDrive,
+            Some(FolderTarget::Account { account, .. }) => self.list.record(account.as_str()).map(AccountRecord::drive_kind).unwrap_or_default(),
+            Some(FolderTarget::Library) => DriveKind::SharePoint,
+            None => DriveKind::OneDrive,
         }
     }
 
@@ -715,7 +715,7 @@ impl App {
                     SignInPurpose::Library(_) => BrowserSignIn::Library,
                 },
                 account: None,
-                service: wait.request.service,
+                drive: DriveKind::of(wait.request.service, matches!(wait.request.purpose, SignInPurpose::Library(_))),
                 own_registration: wait.own_application(),
                 url: wait.url.clone(),
             });
@@ -725,7 +725,7 @@ impl App {
             Some(BrowserWait {
                 kind,
                 account: Some(record.path.clone()),
-                service: record.account.service,
+                drive: record.drive_kind(),
                 own_registration: kind == BrowserSignIn::Registration && record.changing_to_own_registration(),
                 url: record.sign_in_url.clone(),
             })

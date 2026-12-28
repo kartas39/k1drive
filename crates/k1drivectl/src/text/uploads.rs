@@ -1,6 +1,6 @@
 use k1drive_dbus::rows::{Change, KeptBack, KeptBackFiles, KeptBackReason, RemovalsToConfirm};
 use k1drive_reason::Group;
-use k1drive_text::{Client, CloudService};
+use k1drive_text::{Client, DriveKind};
 
 use super::formats::{human_bytes, local_time};
 
@@ -13,11 +13,11 @@ pub fn waiting_text(count: u32, bytes: u64) -> String {
     }
 }
 
-/// `sync status`'s `Waiting for space:` line, while the account's `service` is full:
+/// `sync status`'s `Waiting for space:` line, while the account's `drive` is full:
 /// `2029 files (42.0 GiB) — OneDrive is full`.
-pub fn space_waiting_text(count: u32, bytes: u64, service: CloudService) -> String {
+pub fn space_waiting_text(count: u32, bytes: u64, drive: DriveKind) -> String {
     let files = if count == 1 { "1 file".to_owned() } else { format!("{count} files") };
-    format!("{files} ({}) — {} is full", human_bytes(bytes), service.name())
+    format!("{files} ({}) — {} is full", human_bytes(bytes), drive.storage())
 }
 
 /// `1 item`, `12 items`.
@@ -30,26 +30,26 @@ fn items_text(count: u32) -> String {
 
 /// `sync status`'s `Removed here:` line of one shared folder: how many of its items wait for
 /// the person's answer, and the two commands that give it. `prefix` is how a command starts.
-pub fn removals_to_confirm_text(waiting: &RemovalsToConfirm, prefix: &str, service: CloudService) -> String {
-    let (RemovalsToConfirm { path, count }, name) = (waiting, service.name());
+pub fn removals_to_confirm_text(waiting: &RemovalsToConfirm, prefix: &str, drive: DriveKind) -> String {
+    let (RemovalsToConfirm { path, count }, name) = (waiting, drive.name());
     let are = if *count == 1 { "is" } else { "are" };
     format!("{} of {path} {are} still in the owner's {name} (`{prefix} sync delete-removed <path>` deletes there too, `{prefix} sync restore-removed <path>` brings back)", items_text(*count))
 }
 
 /// `sync delete-removed`, answered: `count` items of the shared folder at `path`, which the
 /// sync deletes now.
-pub fn removals_deleted_text(count: u32, path: &str, service: CloudService) -> String {
+pub fn removals_deleted_text(count: u32, path: &str, drive: DriveKind) -> String {
     match count {
         0 => nothing_waits_text(path),
-        count => format!("{} of {path} removed here will be deleted in the owner's {} too.", items_text(count), service.name()),
+        count => format!("{} of {path} removed here will be deleted in the owner's {} too.", items_text(count), drive.name()),
     }
 }
 
 /// `sync restore-removed`, done: `count` items of the shared folder at `path`.
-pub fn removals_restored_text(count: u32, path: &str, service: CloudService) -> String {
+pub fn removals_restored_text(count: u32, path: &str, drive: DriveKind) -> String {
     match count {
         0 => nothing_waits_text(path),
-        count => format!("{} of {path} will be shown here again, files as online-only: their content is in {} alone.", items_text(count), service.name()),
+        count => format!("{} of {path} will be shown here again, files as online-only: their content is in {} alone.", items_text(count), drive.name()),
     }
 }
 
@@ -59,12 +59,13 @@ fn nothing_waits_text(path: &str) -> String {
 }
 
 /// What `sync refresh` says of the quota it read: the free space and
-/// the cloud's state, or that the account's `service` is still full, or that the drive has no
+/// the cloud's state, or that the account's `drive` is still full, or that the drive has no
 /// limit. Empty when none was read.
-pub fn quota_text(state: &str, free: u64, full: bool, service: CloudService) -> String {
-    let name = service.name();
+pub fn quota_text(state: &str, free: u64, full: bool, drive: DriveKind) -> String {
+    let name = drive.name();
     if full {
-        return format!("{name} is full ({} free): free up space in {name}, then refresh again.\n", human_bytes(free));
+        let todo = upload_reason_text("quota-exceeded", drive);
+        return format!("{}, then refresh again ({} free).\n", todo.trim_end_matches('.'), human_bytes(free));
     }
     match state {
         "" => return String::new(),
@@ -77,14 +78,14 @@ pub fn quota_text(state: &str, free: u64, full: bool, service: CloudService) -> 
 /// What a row's reason, or a `NotUploaded()` reason, means to a person: a
 /// reason as stored, or the key a summary lists it under. The sentence is
 /// the catalogue's (`k1drive-text`), as it is written there; a reason with
-/// no sentence is shown as it is. `service` is the account's.
-pub fn upload_reason_text(reason: &str, service: CloudService) -> String {
-    k1drive_text::reasons::text(reason, Client::CommandLine, service, &human_bytes)
+/// no sentence is shown as it is. `drive` is the account's.
+pub fn upload_reason_text(reason: &str, drive: DriveKind) -> String {
+    k1drive_text::reasons::text(reason, Client::CommandLine, drive, &human_bytes)
 }
 
 /// A reason inside brackets, behind a path: a sentence has no full stop there.
-fn bracketed_reason_text(reason: &str, service: CloudService) -> String {
-    let text = upload_reason_text(reason, service);
+fn bracketed_reason_text(reason: &str, drive: DriveKind) -> String {
+    let text = upload_reason_text(reason, drive);
     match text.strip_suffix('.') {
         Some(sentence) if text != reason => sentence.to_owned(),
         _ => text,
@@ -93,8 +94,8 @@ fn bracketed_reason_text(reason: &str, service: CloudService) -> String {
 
 /// A reason as the heading of its files: a sentence stands alone, and a reason with no
 /// sentence, shown as stored, keeps the colon of a heading.
-fn reason_heading_text(reason: &str, service: CloudService) -> String {
-    let text = upload_reason_text(reason, service);
+fn reason_heading_text(reason: &str, drive: DriveKind) -> String {
+    let text = upload_reason_text(reason, drive);
     if text == reason {
         format!("{text}:")
     } else {
@@ -103,8 +104,8 @@ fn reason_heading_text(reason: &str, service: CloudService) -> String {
 }
 
 /// `sync upload-queue`: one line per change waiting to go up — its state, kind and
-/// path, how far an upload has got, and why it waits, in the words of the account's `service`.
-pub fn upload_queue_text(rows: &[Change], more: bool, prefix: &str, service: CloudService) -> String {
+/// path, how far an upload has got, and why it waits, in the words of the account's `drive`.
+pub fn upload_queue_text(rows: &[Change], more: bool, prefix: &str, drive: DriveKind) -> String {
     if rows.is_empty() {
         return "Nothing is waiting to upload.\n".to_owned();
     }
@@ -116,7 +117,7 @@ pub fn upload_queue_text(rows: &[Change], more: bool, prefix: &str, service: Clo
             out.push_str(&format!("  {percent}% of {}", human_bytes(*total)));
         }
         if !reason.is_empty() {
-            out.push_str(&format!("  ({})", bracketed_reason_text(reason, service)));
+            out.push_str(&format!("  ({})", bracketed_reason_text(reason, drive)));
         }
         if state == "retry" && *next_try > 0 {
             out.push_str(&format!("  next try {}", local_time(*next_try)));
@@ -149,8 +150,8 @@ pub type ReasonFiles = (String, KeptBackFiles);
 
 /// `sync not-uploaded`: what stays on this computer, and why — each group,
 /// its reasons with their counts, then `files` for the reasons whose files
-/// were asked for, in the words of the account's `service`.
-pub fn not_uploaded_text(summary: &[KeptBackReason], files: &[ReasonFiles], prefix: &str, service: CloudService) -> String {
+/// were asked for, in the words of the account's `drive`.
+pub fn not_uploaded_text(summary: &[KeptBackReason], files: &[ReasonFiles], prefix: &str, drive: DriveKind) -> String {
     if summary.is_empty() {
         return "Everything here is uploaded or waits to be.\n".to_owned();
     }
@@ -162,14 +163,14 @@ pub fn not_uploaded_text(summary: &[KeptBackReason], files: &[ReasonFiles], pref
             group_shown = Some(group);
         }
         let size = if *bytes > 0 { format!(", {}", human_bytes(*bytes)) } else { String::new() };
-        out.push_str(&format!("  {count}{size}: {}\n", upload_reason_text(reason, service)));
+        out.push_str(&format!("  {count}{size}: {}\n", upload_reason_text(reason, drive)));
     }
     for (reason, KeptBackFiles { items, total }) in files {
-        out.push_str(&format!("\n{}\n", reason_heading_text(reason, service)));
+        out.push_str(&format!("\n{}\n", reason_heading_text(reason, drive)));
         for KeptBack { path, reason: why } in items {
             out.push_str(&format!("  {path}"));
             if why != reason {
-                out.push_str(&format!("  ({})", bracketed_reason_text(why, service)));
+                out.push_str(&format!("  ({})", bracketed_reason_text(why, drive)));
             }
             out.push('\n');
         }

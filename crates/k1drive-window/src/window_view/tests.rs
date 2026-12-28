@@ -3,7 +3,7 @@ use zbus::{OwnedObjectPath, Variant};
 use super::*;
 use crate::daemon_connection::DaemonEvent;
 use crate::properties::testing::of;
-use k1drive_text::CloudService;
+use k1drive_text::{CloudService, DriveKind};
 
 const FIRST: &str = "/io/github/kartas39/K1Drive/Accounts/aaaaaaaaaaaa";
 const SECOND: &str = "/io/github/kartas39/K1Drive/Accounts/bbbbbbbbbbbb";
@@ -81,6 +81,10 @@ fn a_question_that_leaves_the_folder_says_first_what_waits_to_be_sent() {
     let text = dialog_text("anotherFolder", &list, list.record(FIRST), "");
     assert!(text.starts_with("You choose an empty folder, and your Google Drive moves there"), "{text}");
     list.record_mut(FIRST).unwrap().account.service = CloudService::OneDrive;
+    list.record_mut(FIRST).unwrap().account.library.0 = "Documents".into();
+    let text = dialog_text("anotherFolder", &list, list.record(FIRST), "");
+    assert!(text.starts_with("You choose an empty folder, and the library moves there"), "{text}");
+    list.record_mut(FIRST).unwrap().account.library.0.clear();
     let record = list.record_mut(FIRST).unwrap();
     record.folder.path.clear();
     record.unsent.clear();
@@ -103,38 +107,38 @@ fn unpin_all_says_how_much_stays_downloaded() {
 }
 
 /// The card of a sign-in in the browser says what it is for, by the company in what the sign-in
-/// asks and the service in the rest, what Cancel leaves, and, for an app registration of the
+/// asks and the drive in the rest, what Cancel leaves, and, for an app registration of the
 /// user's own, what to do when the company refuses it.
 #[test]
 fn the_card_of_a_sign_in_says_what_it_waits_for_and_what_cancel_leaves() {
-    let wait = |kind, service, own_registration| BrowserWait { kind, account: None, service, own_registration, url: String::new() };
+    let wait = |kind, drive, own_registration| BrowserWait { kind, account: None, drive, own_registration, url: String::new() };
     assert_eq!(
-        browser_wait_text(&wait(BrowserSignIn::Adding, CloudService::OneDrive, false)),
+        browser_wait_text(&wait(BrowserSignIn::Adding, DriveKind::OneDrive, false)),
         (
             "Sign In in Your Browser".to_owned(),
             "K1Drive waits until you sign in to Microsoft in your browser. Cancel adds no account.".to_owned()
         )
     );
-    let (title, text) = browser_wait_text(&wait(BrowserSignIn::Again, CloudService::GoogleDrive, false));
+    let (title, text) = browser_wait_text(&wait(BrowserSignIn::Again, DriveKind::GoogleDrive, false));
     assert_eq!(title, "Sign In in Your Browser");
     assert_eq!(text, "K1Drive waits until you sign in to Google again in your browser. Cancel leaves the account signed out.");
-    let (title, text) = browser_wait_text(&wait(BrowserSignIn::TwoWay, CloudService::GoogleDrive, false));
+    let (title, text) = browser_wait_text(&wait(BrowserSignIn::TwoWay, DriveKind::GoogleDrive, false));
     assert_eq!(title, "Allow Two-Way Sync in Your Browser");
     assert_eq!(text, "K1Drive waits until you allow it, in your browser, to change your files in Google Drive. Cancel keeps the folder read-only.");
-    let (title, text) = browser_wait_text(&wait(BrowserSignIn::Registration, CloudService::OneDrive, true));
+    let (title, text) = browser_wait_text(&wait(BrowserSignIn::Registration, DriveKind::OneDrive, true));
     assert_eq!(title, "Sign In with the New App Registration");
     assert!(text.starts_with("K1Drive waits until you sign in to Microsoft with the new app registration in your browser. Cancel keeps"));
     assert!(text.ends_with("see “Your own app registration” in the user guide, then Cancel."));
-    let (_, text) = browser_wait_text(&wait(BrowserSignIn::Adding, CloudService::OneDrive, true));
+    let (_, text) = browser_wait_text(&wait(BrowserSignIn::Adding, DriveKind::OneDrive, true));
     assert!(text.ends_with("then Cancel."), "an adding with the user's own registration");
-    let (title, text) = browser_wait_text(&wait(BrowserSignIn::AllFiles, CloudService::OneDrive, false));
+    let (title, text) = browser_wait_text(&wait(BrowserSignIn::AllFiles, DriveKind::OneDrive, false));
     assert_eq!(title, "Allow Access in Your Browser");
     assert_eq!(
         text,
         "K1Drive waits until you allow it, in your browser, to reach the files shared with you and your organization's libraries. \
          Cancel keeps this account to its own files."
     );
-    let (title, text) = browser_wait_text(&wait(BrowserSignIn::Library, CloudService::OneDrive, false));
+    let (title, text) = browser_wait_text(&wait(BrowserSignIn::Library, DriveKind::SharePoint, false));
     assert_eq!(title, "Sign In in Your Browser");
     assert!(text.ends_with("allow it to open your organization's SharePoint libraries. Cancel adds no library."), "{text}");
 }

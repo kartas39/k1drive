@@ -39,9 +39,9 @@ QString tooManyWaitingSentence(Operation operation, const QString &file, int cou
 /// reason is said.
 QString freeUpWhyToolTip(MenuAnswer::FreeUpWhy why);
 
-/// The name of the cloud service `word` names (Files.Menu's `service`):
-/// "OneDrive", "Google Drive"; empty for a word this plugin does not know.
-QString serviceName(const QString &word);
+/// The name of the drive `word` names (Files.Menu's `drive`):
+/// "OneDrive", "SharePoint", "Google Drive"; empty for a word this plugin does not know.
+QString driveName(const QString &word);
 
 /// "Open in <service>".
 QString openOnlineText(const QString &service);

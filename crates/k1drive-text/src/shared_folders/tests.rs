@@ -1,4 +1,4 @@
-use k1drive_cloud::CloudService;
+use k1drive_cloud::DriveKind;
 
 use super::{access_text, item_text, state_text};
 use crate::Client;
@@ -7,17 +7,17 @@ use crate::Client;
 /// service; `syncing` has none, and neither has a state this build does not know.
 #[test]
 fn every_state_but_syncing_has_a_sentence_for_each_client() {
-    for service in CloudService::ALL {
+    for drive in DriveKind::ALL {
         for client in [Client::Desktop, Client::CommandLine] {
             for state in ["unreachable", "not-granted", "changes-not-listed"] {
-                let sentence = state_text(state, client, service).unwrap_or_else(|| panic!("{state}"));
+                let sentence = state_text(state, client, drive).unwrap_or_else(|| panic!("{state}"));
                 assert!(sentence.starts_with(char::is_uppercase) && sentence.ends_with('.') && !sentence.contains(['{', '}']), "{sentence}");
             }
-            assert_eq!((state_text("syncing", client, service), state_text("later", client, service)), (None, None));
+            assert_eq!((state_text("syncing", client, drive), state_text("later", client, drive)), (None, None));
         }
     }
-    assert!(state_text("not-granted", Client::CommandLine, CloudService::OneDrive).unwrap().contains("`account consent`"));
-    assert!(state_text("changes-not-listed", Client::Desktop, CloudService::OneDrive).unwrap().starts_with("The owner's OneDrive"));
+    assert!(state_text("not-granted", Client::CommandLine, DriveKind::OneDrive).unwrap().contains("`account consent`"));
+    assert!(state_text("changes-not-listed", Client::Desktop, DriveKind::OneDrive).unwrap().starts_with("The owner's OneDrive"));
 }
 
 #[test]

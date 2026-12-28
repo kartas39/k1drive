@@ -4,7 +4,7 @@
 
 use k1drive_dbus::rows::KeptBackReason;
 use k1drive_reason::{Group, Reason};
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 use slint::{ModelRc, VecModel};
 
 use crate::account_record::AccountRecord;
@@ -23,16 +23,20 @@ fn more(total: usize, shown: usize) -> String {
     }
 }
 
-/// What Can't Be Shown in the Folder says first, of what an account of `service` has that the
+/// What Can't Be Shown in the Folder says first, of what an account of `drive` has that the
 /// folder cannot show.
-fn skipped_intro(service: CloudService) -> &'static str {
-    match service {
-        CloudService::OneDrive => {
+fn skipped_intro(drive: DriveKind) -> &'static str {
+    match drive {
+        DriveKind::OneDrive => {
             "These are in your OneDrive but can't be shown in the folder: the Personal Vault, shortcuts to shared files and \
              to SharePoint libraries, files OneDrive gives no valid size for… What is inside such a folder is covered by the \
              folder's own entry."
         }
-        CloudService::GoogleDrive => {
+        DriveKind::SharePoint => {
+            "These are in the library but can't be shown in the folder: shortcuts, files SharePoint gives no valid size for… What is \
+             inside such a folder is covered by the folder's own entry."
+        }
+        DriveKind::GoogleDrive => {
             "These are in your Google Drive but can't be shown in the folder: names with a / in them, Google items with no page \
              to open… What is inside such a folder is covered by the folder's own entry."
         }
@@ -43,7 +47,7 @@ fn skipped_intro(service: CloudService) -> &'static str {
 pub fn data(record: Option<&AccountRecord>) -> IssuesData {
     let Some(record) = record else { return IssuesData { nothing: true, ..IssuesData::default() } };
     IssuesData {
-        skipped_intro: skipped_intro(record.account.service).into(),
+        skipped_intro: skipped_intro(record.drive_kind()).into(),
         sync_error: record.sync_error.as_str().into(),
         nothing: record.queue.removals_to_confirm.is_empty() && !cant_upload(Some(record)) && record.conflict_count == 0 && record.folder.skipped_count == 0 && list_unreadable_shared_folders(Some(record)).is_empty(),
         conflicts_more: more(record.conflicts_total, record.conflicts.len()).into(),
@@ -55,13 +59,13 @@ pub fn data(record: Option<&AccountRecord>) -> IssuesData {
 /// it from it and what to do.
 pub fn list_unreadable_shared_folders(record: Option<&AccountRecord>) -> Vec<FileRow> {
     let Some(record) = record else { return Vec::new() };
-    let service = record.account.service;
+    let drive = record.drive_kind();
     record
         .folder
         .shared_folders
         .iter()
         .filter_map(|folder| {
-            let why = k1drive_text::shared_folders::state_text(&folder.state, k1drive_text::Client::Desktop, service)?;
+            let why = k1drive_text::shared_folders::state_text(&folder.state, k1drive_text::Client::Desktop, drive)?;
             Some(FileRow { path: folder.path.as_str().into(), why: why.into() })
         })
         .collect()
@@ -115,7 +119,7 @@ pub fn one_action(record: Option<&AccountRecord>) -> Vec<ReasonRow> {
         .iter()
         .filter(|row| Group::parse(&row.group) == Some(Group::OneAction) && is_under_cant_upload(row))
         .map(|row| {
-            let why = upload_reason_text(&row.reason, record.account.service);
+            let why = upload_reason_text(&row.reason, record.drive_kind());
             let reason = Reason::parse(&row.reason);
             ReasonRow {
                 text: if row.count == 1 { format!("1 change: {why}") } else { format!("{} changes: {why}", row.count) }.into(),
@@ -147,7 +151,7 @@ pub fn per_file(record: Option<&AccountRecord>) -> Vec<PerFileRow> {
                             path: item.path.as_str().into(),
                             // The service's own words for a refused one.
                             why: if item.reason != row.reason {
-                                upload_reason_text(&item.reason, record.account.service)
+                                upload_reason_text(&item.reason, record.drive_kind())
                             } else {
                                 "Show in folder".to_owned()
                             }
@@ -157,7 +161,7 @@ pub fn per_file(record: Option<&AccountRecord>) -> Vec<PerFileRow> {
                 })
                 .unwrap_or_default();
             let total = files.map_or(0, |files| files.total as usize);
-            let why = upload_reason_text(&row.reason, record.account.service);
+            let why = upload_reason_text(&row.reason, record.drive_kind());
             PerFileRow {
                 reason: row.reason.as_str().into(),
                 text: if row.count == 1 { format!("1 file: {why}") } else { format!("{} files: {why}", row.count) }.into(),
@@ -181,7 +185,7 @@ pub fn conflicts(record: Option<&AccountRecord>, now: i64) -> Vec<ConflictRow> {
             copy: format!(
                 "Changed here and in {name}: {name}'s version keeps the name, yours is {}",
                 folder_text::name(&row.kept),
-                name = record.account.service.name()
+                name = record.drive_kind().name()
             )
             .into(),
             kept: format!("Kept {}", time_text::text(row.at, now)).into(),

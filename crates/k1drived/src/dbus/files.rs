@@ -123,7 +123,7 @@ impl Files {
             ("open-online", Variant::from(menu.open_online.as_str())),
             ("open-online-path", Variant::from(menu.open_online_path)),
             ("revision-history", Variant::from(menu.revision_history.as_str())),
-            ("service", Variant::from(menu.service.map_or("", |service| service.as_str()))),
+            ("drive", Variant::from(menu.drive.map_or("", |drive| drive.as_str()))),
         ])
     }
 

@@ -325,10 +325,10 @@ fn the_service_gone_ends_a_sign_in_and_says_so() {
 #[test]
 fn modes_refused_otherwise_name_the_mode_and_the_message() {
     let error = CallError { name: "io.github.kartas39.K1Drive.Error.Failed".into(), message: "no drive".into(), values: Default::default() };
-    assert_eq!(mode_refusal_text(READ_WRITE, &error, CloudService::OneDrive), "Two-way sync was not turned on: no drive");
-    assert_eq!(mode_refusal_text(READ_ONLY, &error, CloudService::OneDrive), "Read-only was not turned on: no drive");
+    assert_eq!(mode_refusal_text(READ_WRITE, &error, DriveKind::OneDrive), "Two-way sync was not turned on: no drive");
+    assert_eq!(mode_refusal_text(READ_ONLY, &error, DriveKind::OneDrive), "Read-only was not turned on: no drive");
     let error = CallError { name: "io.github.kartas39.K1Drive.Error.ModeNotGranted".into(), message: String::new(), values: Default::default() };
-    assert!(mode_refusal_text(READ_WRITE, &error, CloudService::OneDrive).starts_with("This account's sign-in does not allow"));
+    assert!(mode_refusal_text(READ_WRITE, &error, DriveKind::OneDrive).starts_with("This account's sign-in does not allow"));
 }
 
 #[test]

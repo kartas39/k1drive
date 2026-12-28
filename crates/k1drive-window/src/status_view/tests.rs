@@ -1,6 +1,5 @@
 use k1drive_dbus::overall::Reason;
 use k1drive_dbus::rows::{Event, KeptBackReason};
-use k1drive_text::CloudService;
 use zbus::{OwnedObjectPath, Variant};
 
 use super::*;
@@ -192,7 +191,7 @@ fn history_is_searched_by_path_and_says_what_happened() {
 /// A moved item says in History where it was, whichever side moved it.
 #[test]
 fn a_moved_item_says_where_it_was() {
-    let said = |kind: &str, detail: &str| detail_text(&Event { at: NOW, kind: kind.into(), path: "/home/u/OneDrive/new.txt".into(), detail: detail.into() }, CloudService::OneDrive);
+    let said = |kind: &str, detail: &str| detail_text(&Event { at: NOW, kind: kind.into(), path: "/home/u/OneDrive/new.txt".into(), detail: detail.into() }, DriveKind::OneDrive);
     for kind in ["moved", "cloud-moved"] {
         assert_eq!(said(kind, "/home/u/OneDrive/old.txt"), "was /home/u/OneDrive/old.txt", "{kind}");
         assert_eq!(said(kind, ""), "", "{kind}");
@@ -204,15 +203,15 @@ fn a_moved_item_says_where_it_was() {
 #[test]
 fn a_failed_download_says_why_in_words() {
     let failed = |detail: &str| Event { at: NOW, kind: "failed".into(), path: "/home/u/OneDrive/big.iso".into(), detail: detail.into() };
-    assert_eq!(detail_text(&failed("no-disk-space"), CloudService::OneDrive), "This computer's disk is full.");
-    assert_eq!(detail_text(&failed("not enough disk space"), CloudService::OneDrive), "not enough disk space");
+    assert_eq!(detail_text(&failed("no-disk-space"), DriveKind::OneDrive), "This computer's disk is full.");
+    assert_eq!(detail_text(&failed("not enough disk space"), DriveKind::OneDrive), "not enough disk space");
 }
 
 /// A directory that could not be removed here says in History what keeps it, by the daemon's code,
 /// and in a folder shared with the account sends nobody to delete the owner's items.
 #[test]
 fn a_directory_that_was_not_removed_says_what_keeps_it() {
-    let said = |detail: &str| detail_text(&Event { at: NOW, kind: "not-removed-here".into(), path: "/home/u/OneDrive/Trips/plans".into(), detail: detail.into() }, CloudService::OneDrive);
+    let said = |detail: &str| detail_text(&Event { at: NOW, kind: "not-removed-here".into(), path: "/home/u/OneDrive/Trips/plans".into(), detail: detail.into() }, DriveKind::OneDrive);
     assert_eq!(said(""), "It holds items that can't be shown in the folder. Remove it in OneDrive.");
     assert_eq!(said("shared"), "It holds the owner's items that can't be shown in the folder. Deleting it in OneDrive deletes them for everyone.");
     assert_eq!(
@@ -224,7 +223,7 @@ fn a_directory_that_was_not_removed_says_what_keeps_it() {
 /// So does a name that could not be given here, whose holder in a shared folder is the owner's.
 #[test]
 fn a_name_that_is_taken_says_what_holds_it() {
-    let said = |detail: &str| detail_text(&Event { at: NOW, kind: "name-taken-in-onedrive".into(), path: "/home/u/OneDrive/Trips/IT".into(), detail: detail.into() }, CloudService::OneDrive);
+    let said = |detail: &str| detail_text(&Event { at: NOW, kind: "name-taken-in-onedrive".into(), path: "/home/u/OneDrive/Trips/IT".into(), detail: detail.into() }, DriveKind::OneDrive);
     let cannot_be_shown = "not shown under it in the folder. It is neither a file nor a folder K1Drive can show.";
     assert_eq!(said("unsupported"), format!("OneDrive has an item of this name, {cannot_be_shown} Rename it in OneDrive to use the name."));
     assert_eq!(said("in-shared-folder: unsupported"), format!("The owner has an item of this name, {cannot_be_shown} Renaming it in OneDrive renames it for everyone."));
@@ -235,7 +234,7 @@ fn a_name_that_is_taken_says_what_holds_it() {
 #[test]
 fn every_kind_of_event_the_daemon_sends_has_its_words() {
     for kind in k1drive_tree::ActivityKind::ALL {
-        assert_ne!(what(kind.as_str(), CloudService::OneDrive), kind.as_str(), "History has no words for {kind:?}");
+        assert_ne!(what(kind.as_str(), DriveKind::OneDrive), kind.as_str(), "History has no words for {kind:?}");
     }
 }
 
@@ -254,4 +253,18 @@ fn a_shared_folder_says_whose_it_is_the_access_and_what_keeps_it_from_syncing() 
     assert_eq!((rows[1].name.as_str(), rows[1].description.as_str()), ("Plans", "Shared with you"));
     assert!(rows[1].line.contains("Allow Access…"), "{}", rows[1].line);
     assert!(list_shared_folder_rows(None).is_empty());
+}
+
+/// What Status says of a SharePoint library names SharePoint and the site, never a OneDrive.
+#[test]
+fn a_librarys_status_names_sharepoint() {
+    let mut list = list(Reason::Stopped);
+    let record = list.record_mut(PATH).unwrap();
+    record.account.library.0 = "Documents".into();
+    (record.account.quota_total, record.account.quota_used) = (2048, 1024);
+    let data = data(&input(&list));
+    assert!(data.stopped_folder_line.contains("The library shows up in the empty folder you choose"), "{}", data.stopped_folder_line);
+    assert_eq!(data.quota_line, "1.00 KiB used in SharePoint of 2.00 KiB");
+    assert_eq!(what("cloud-deleted", DriveKind::SharePoint), "Moved to the SharePoint site's recycle bin");
+    assert_eq!(what("updated", DriveKind::SharePoint), "Updated from SharePoint");
 }

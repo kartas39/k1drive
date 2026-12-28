@@ -36,27 +36,24 @@ pub fn for_onedrive(list: &AccountList) -> Vec<PersonRow> {
     rows(list, |record| record.is_library() && record.account.state == SIGNED_IN && !has_onedrive(list, record))
 }
 
-/// One row for each person with one app registration among the accounts `offers` takes: their drives
-/// share the sign-in.
+/// One row for each sign-in among the accounts `offers` takes, whichever of its drives comes first.
 fn rows(list: &AccountList, offers: impl Fn(&AccountRecord) -> bool) -> Vec<PersonRow> {
-    let mut people = Vec::new();
-    let mut rows = Vec::new();
+    let mut people: Vec<&AccountRecord> = Vec::new();
     for record in list.records().iter().filter(|record| offers(record)) {
-        let account = &record.account;
-        let name = if account.email.is_empty() { record.label() } else { account.email.as_str() };
-        let person = (name.to_lowercase(), account.registration.client_id.to_lowercase());
-        if people.contains(&person) {
-            continue;
+        if !people.iter().any(|person| person.shares_sign_in(record)) {
+            people.push(record);
         }
-        let own = !account.registration.client_id.is_empty();
-        people.push(person);
-        rows.push(PersonRow {
-            path: record.path.as_str().into(),
-            name: name.into(),
-            description: if own { "Signed in with your own app registration." } else { "" }.into(),
-        });
     }
-    rows
+    let row = |record: &AccountRecord| {
+        let account = &record.account;
+        let own = !account.registration.client_id.is_empty();
+        PersonRow {
+            path: record.path.as_str().into(),
+            name: if account.email.is_empty() { record.label() } else { account.email.as_str() }.into(),
+            description: if own { "Signed in with your own app registration." } else { "" }.into(),
+        }
+    };
+    people.into_iter().map(row).collect()
 }
 
 #[cfg(test)]

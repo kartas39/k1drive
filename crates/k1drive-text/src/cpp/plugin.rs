@@ -1,9 +1,9 @@
 //! The Dolphin plugin's file: the table behind `refusalText`
 //! (`dolphin/src/refusaltext.cpp`), from [`crate::files`]; the menu's entries and tooltips, from
 //! [`crate::menu`]; the words about the service, from [`crate::service`]; and the name of each
-//! cloud service, from `k1drive_cloud::CloudService`.
+//! cloud service, from `k1drive_cloud::DriveKind`.
 
-use k1drive_cloud::CloudService;
+use k1drive_cloud::DriveKind;
 
 use super::{banner, i18nc, literal};
 use crate::files::{ByOperation, Operation, ALREADY_WAITING, FAILED, NOT_RUNNING, REFUSALS, STOPPED, TOO_MANY_WAITING, WAS_NOT};
@@ -145,9 +145,9 @@ QString tooManyWaitingSentence(Operation operation, const QString &file, int cou
 /// reason is said.
 QString freeUpWhyToolTip(MenuAnswer::FreeUpWhy why);
 
-/// The name of the cloud service `word` names (Files.Menu's `service`):
-/// "OneDrive", "Google Drive"; empty for a word this plugin does not know.
-QString serviceName(const QString &word);
+/// The name of the drive `word` names (Files.Menu's `drive`):
+/// "OneDrive", "SharePoint", "Google Drive"; empty for a word this plugin does not know.
+QString driveName(const QString &word);
 
 /// "Open in <service>".
 QString openOnlineText(const QString &service);
@@ -230,10 +230,10 @@ QString failedSentence(Operation operation, const QString &file, const QString &
         out.push_str(&format!("    case {}:\n        return {};\n", why_enumerator(text.why), tooltip(text.tooltip)));
     }
     out.push_str("    case MenuAnswer::FreeUpWhy::NotSaid:\n        break;\n    }\n    return QString();\n");
-    out.push_str("}\n\nQString serviceName(const QString &word)\n{\n");
-    // A name is the service's own, as a product's is: not given to translators.
-    for service in CloudService::ALL {
-        out.push_str(&format!("    if (word == QLatin1String({})) {{\n        return QStringLiteral({});\n    }}\n", literal(service.as_str()), literal(service.name())));
+    out.push_str("}\n\nQString driveName(const QString &word)\n{\n");
+    // A name is the drive's own, as a product's is: not given to translators.
+    for drive in DriveKind::ALL {
+        out.push_str(&format!("    if (word == QLatin1String({})) {{\n        return QStringLiteral({});\n    }}\n", literal(drive.as_str()), literal(drive.name())));
     }
     out.push_str("    return QString();\n");
     out.push_str("}\n\nQString openOnlineText(const QString &service)\n{\n");

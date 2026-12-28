@@ -3,7 +3,7 @@
 //! its files, what else of the quota is used ([`QuotaParts`]).
 
 use k1drive_dbus::rows::{self, SpaceUsage, SPACE_DIRECTORY, SPACE_SMALLER_ITEMS};
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 
 use crate::quota_parts::QuotaParts;
 
@@ -60,7 +60,7 @@ pub struct SpaceTree {
 impl SpaceTree {
     /// The tree of `breakdown`, the answer for `directory`, whose own name is `name`. The
     /// folder itself has `parts` beside its files, named as `service` calls them.
-    pub fn of(directory: Vec<String>, name: String, breakdown: rows::SpaceBreakdown, parts: QuotaParts, service: CloudService) -> Self {
+    pub fn of(directory: Vec<String>, name: String, breakdown: rows::SpaceBreakdown, parts: QuotaParts, drive: DriveKind) -> Self {
         let shown = SpaceItem { name, kind: SpaceItemKind::Directory, parent: None, children: Vec::new(), usage: breakdown.usage, is_in_owners_storage: false };
         let mut items = vec![shown];
         for entry in breakdown.entries {
@@ -78,7 +78,7 @@ impl SpaceTree {
         }
         let mut tree = Self { directory, items, shared_folder_depth: None };
         if tree.directory.is_empty() {
-            tree.add_quota_parts(parts, service);
+            tree.add_quota_parts(parts, drive);
         }
         tree
     }
@@ -97,10 +97,10 @@ impl SpaceTree {
         }
     }
 
-    fn add_quota_parts(&mut self, parts: QuotaParts, service: CloudService) {
-        let recycle_bin = match service {
-            CloudService::OneDrive => "Recycle bin",
-            CloudService::GoogleDrive => "Trash",
+    fn add_quota_parts(&mut self, parts: QuotaParts, drive: DriveKind) {
+        let recycle_bin = match drive {
+            DriveKind::OneDrive | DriveKind::SharePoint => "Recycle bin",
+            DriveKind::GoogleDrive => "Trash",
         };
         let named = [
             (recycle_bin, SpaceItemKind::RecycleBin, parts.recycle_bin),

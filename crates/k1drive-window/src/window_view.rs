@@ -107,7 +107,7 @@ pub fn unpin_question(record: &AccountRecord) -> String {
 /// goes once nothing waits.
 fn unsent_first(record: &AccountRecord, question: String) -> String {
     let unsent = record.unsent.get(&UnsentPurpose::Prompt).copied().unwrap_or(0);
-    match waiting_to_be_sent(unsent, record.account.service.name(), "If you go on") {
+    match waiting_to_be_sent(unsent, record.drive_kind().name(), "If you go on") {
         Some(first) => format!("{first}\n\n{question}"),
         None => question,
     }
@@ -127,10 +127,10 @@ pub fn waiting_to_be_sent(unsent: u64, cloud: &str, going_on: &str) -> Option<St
 
 /// The card over the window while a sign-in the window asked for waits in the browser: its
 /// title, and what it waits for, with what Cancel leaves. The company in what the sign-in asks,
-/// the service in the rest.
+/// the drive in the rest.
 pub fn browser_wait_text(wait: &BrowserWait) -> (String, String) {
-    let company = wait.service.company();
-    let cloud = wait.service.name();
+    let company = wait.drive.company();
+    let cloud = wait.drive.name();
     let (title, text) = match wait.kind {
         BrowserSignIn::Adding => {
             ("Sign In in Your Browser", format!("K1Drive waits until you sign in to {company} in your browser. Cancel adds no account."))
@@ -164,7 +164,7 @@ pub fn browser_wait_text(wait: &BrowserWait) -> (String, String) {
                 .to_owned(),
         ),
     };
-    let text = if wait.own_registration { format!("{text} {}", own_registration_hint(wait.service)) } else { text };
+    let text = if wait.own_registration { format!("{text} {}", own_registration_hint(wait.drive.service())) } else { text };
     (title.to_owned(), text)
 }
 
@@ -190,17 +190,17 @@ pub fn dialog_text(kind: &str, list: &AccountList, record: Option<&AccountRecord
                 String::new()
             } else {
                 format!(
-                    "You choose an empty folder, and your {} moves there: files download again when you open them. K1Drive \
+                    "You choose an empty folder, and {} moves there: files download again when you open them. K1Drive \
                      stops syncing {} and leaves the files downloaded so far, and your own, there as local files. Until you choose \
                      a folder, nothing changes.",
-                    record.account.service.name(),
+                    record.drive_kind().itself(),
                     record.folder.path
                 )
             };
             unsent_first(record, question)
         }
         ("disconnect", Some(record)) => {
-            let cloud = record.drive_name();
+            let cloud = record.drive_kind().name();
             let mut question = if record.folder.path.is_empty() {
                 format!("K1Drive forgets this drive on this device. Nothing in {cloud} is deleted.")
             } else {

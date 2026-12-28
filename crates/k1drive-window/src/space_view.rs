@@ -2,7 +2,7 @@
 //! its lists ([`SpaceLists`]: the chart's sectors and names, the path above it, the table's
 //! rows), made from a [`SpaceLayout`] once for each layout.
 
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 use slint::Color;
 
 use crate::account_record::AccountRecord;
@@ -54,15 +54,15 @@ fn icon_of(kind: SpaceItemKind) -> &'static str {
     }
 }
 
-fn kind_text(item: &SpaceItem, service: CloudService) -> &'static str {
-    match (item.kind, service) {
+fn kind_text(item: &SpaceItem, drive: DriveKind) -> &'static str {
+    match (item.kind, drive) {
         (SpaceItemKind::File, _) if item.is_in_owners_storage => "File in its owner's storage",
         (SpaceItemKind::Directory, _) if item.is_in_owners_storage => "Folder in its owner's storage",
         (SpaceItemKind::File, _) => "File",
         (SpaceItemKind::Directory, _) => "Folder",
         (SpaceItemKind::SmallerItems { .. }, _) => "Items too small to show one by one",
-        (SpaceItemKind::RecycleBin, CloudService::OneDrive) => "Deleted files: they take quota until the recycle bin is emptied",
-        (SpaceItemKind::RecycleBin, CloudService::GoogleDrive) => "Deleted files: they take quota until the trash is emptied",
+        (SpaceItemKind::RecycleBin, DriveKind::OneDrive | DriveKind::SharePoint) => "Deleted files: they take quota until the recycle bin is emptied",
+        (SpaceItemKind::RecycleBin, DriveKind::GoogleDrive) => "Deleted files: they take quota until the trash is emptied",
         (SpaceItemKind::OtherServices, _) => "Mail and photos of the account: they take the same quota",
         (SpaceItemKind::VersionsAndOther, _) => "Earlier versions of files, and what else the quota counts that the folder does not show",
     }
@@ -202,7 +202,7 @@ fn figures_line(item: &SpaceItem) -> String {
 }
 
 fn facts(record: &AccountRecord, folder_name: &str) -> SpaceFacts {
-    let (page, service) = (&record.space, record.account.service);
+    let (page, drive) = (&record.space, record.drive_kind());
     let Some((item, tree)) = page.acted_on() else { return SpaceFacts::default() };
     let it = &tree.items[item];
     let quota_part = it.kind.is_quota_part();
@@ -213,7 +213,7 @@ fn facts(record: &AccountRecord, folder_name: &str) -> SpaceFacts {
         icon: icon_of(it.kind).into(),
         title: it.name.clone().into(),
         path: [folder_name.to_owned()].into_iter().chain(tree.names_of(item)).collect::<Vec<_>>().join(" / ").into(),
-        kind: kind_text(it, service).into(),
+        kind: kind_text(it, drive).into(),
         cloud: if it.is_in_owners_storage { dash() } else { data_size::text(it.usage.cloud_bytes).into() },
         device: if quota_part { dash() } else { data_size::text(it.usage.device_bytes).into() },
         cloud_files: if quota_part || it.is_in_owners_storage { dash() } else { count_text(it.usage.cloud_files).into() },
@@ -306,9 +306,9 @@ fn quota_bar(record: &AccountRecord, data: &mut SpaceData) {
     data.versions_part = share(parts.versions_and_other);
     data.files_text = data_size::text(files).into();
     data.recycle_bin_text = if parts.recycle_bin > 0 { data_size::text(parts.recycle_bin).into() } else { Default::default() };
-    data.recycle_bin_name = match record.account.service {
-        CloudService::OneDrive => "Recycle bin".into(),
-        CloudService::GoogleDrive => "Trash".into(),
+    data.recycle_bin_name = match record.drive_kind() {
+        DriveKind::OneDrive | DriveKind::SharePoint => "Recycle bin".into(),
+        DriveKind::GoogleDrive => "Trash".into(),
     };
     data.other_services_text = if parts.other_services > 0 { data_size::text(parts.other_services).into() } else { Default::default() };
     data.versions_text = if parts.versions_and_other > 0 { data_size::text(parts.versions_and_other).into() } else { Default::default() };

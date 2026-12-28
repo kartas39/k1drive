@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use k1drive_dbus::rows::{self, Freed, SharedFolder};
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 
 use crate::account_connection::AccountCall;
 use crate::data_size;
@@ -221,7 +221,7 @@ impl SpacePage {
     /// again. The call is the next reading: of another directory when the view shows nothing of
     /// this one ([`Self::leave_shared_folder`]), or of the same one when something changed during
     /// this reading.
-    pub fn answered(&mut self, read: u64, answer: Result<rows::SpaceBreakdown, String>, folder: &str, shared_folders: &[SharedFolder], quota: QuotaReading, service: CloudService) -> Option<AccountCall> {
+    pub fn answered(&mut self, read: u64, answer: Result<rows::SpaceBreakdown, String>, folder: &str, shared_folders: &[SharedFolder], quota: QuotaReading, drive: DriveKind) -> Option<AccountCall> {
         if read != self.reads {
             return None;
         }
@@ -244,7 +244,7 @@ impl SpacePage {
                     self.folder_reading = Some(FolderReading { files: breakdown.usage.cloud_bytes, quota });
                 }
                 let parts = parts_of(quota, breakdown.usage.cloud_bytes);
-                let mut tree = SpaceTree::of(self.wanted.clone(), name, breakdown, parts, service);
+                let mut tree = SpaceTree::of(self.wanted.clone(), name, breakdown, parts, drive);
                 tree.mark_shared_folders(&list_shared_folder_places(folder, shared_folders));
                 // The item picked stays picked when it is still there.
                 let picked = self.picked.and_then(|item| {

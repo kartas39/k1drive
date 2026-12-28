@@ -1,7 +1,7 @@
 //! An account's folder's sync started ([`FolderLifecycle::start_sync`]) and asked for a cycle
 //! (`Refresh()`, the network back). How it starts and stops is `crate::sync_tasks`'.
 
-use crate::cloud_service::ForService;
+use crate::cloud_service::ForDrive;
 use std::sync::Arc;
 
 use crate::account_folder::folder_lifecycle::folder::{Down, Is, Standing, Stopped, Sync, SyncChange, TakeDownTry, Why};
@@ -37,7 +37,7 @@ impl FolderLifecycle {
         let (root, source, tree_lock) = (up.record.root.clone(), up.record.kept.source.clone(), Arc::clone(&up.record.kept.tree_lock));
         let wanted = stopped.folder().wanted;
         let (Some(me), Some(crate::account_folder::Cloud { connection, paths }), Some(drives), Some(source)) = (self.me.upgrade(), self.wiring.cloud.clone(), self.drives().cloned(), source) else {
-            let why = format!("{} shows {}, but no drive is configured; it is not synced", root.path.display(), self.service().name());
+            let why = format!("{} shows {}, but no drive is configured; it is not synced", root.path.display(), self.drive_kind().name());
             return self.refuse_start(stopped, StartRefusal::Mount(why), &root);
         };
         // Whether the drive may be read and changed now, asked inside the change: what the watcher of the account
@@ -136,7 +136,7 @@ impl FolderLifecycle {
         if let Some(up) = stopped.folder_mut().up_mut() {
             let why = decide_refused_sync(&up.sync, up.take_down_try.take(), &refusal, &root.path, now);
             if let Why::CannotStart(said) | Why::DriveNotKnown(said) = &why {
-                tracing::error!("{}", said.said(self.service()));
+                tracing::error!("{}", said.said(self.drive_kind()));
             }
             up.sync = Sync::Stopped(why);
         }
@@ -207,7 +207,7 @@ impl FolderLifecycle {
         if published.running().is_some() {
             return Ok(());
         }
-        Err(published.refuse_without_sync(self.service()))
+        Err(published.refuse_without_sync(self.drive_kind()))
     }
 
     /// [`refresh`](Self::refresh), inside its change: the folder looked at again (a Forget
@@ -227,7 +227,7 @@ impl FolderLifecycle {
         match &stopped.folder().is {
             Is::Absent => return Err(SyncError::NoRoot),
             Is::Down(record, down) => {
-                let why = down.waits_for().map(str::to_owned).or_else(|| down.trouble(&record.root).map(|t| t.said(self.service()).to_string())).unwrap_or_default();
+                let why = down.waits_for().map(str::to_owned).or_else(|| down.trouble(&record.root).map(|t| t.said(self.drive_kind()).to_string())).unwrap_or_default();
                 return Err(if retry {
                     SyncError::FolderDown(format!("bringing it up was tried just now and failed: {why}"))
                 } else {

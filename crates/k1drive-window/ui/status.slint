@@ -225,7 +225,7 @@ component ServiceCard inherits FormCard {
     top-margin: K.large * 2;
     FormTextRow {
         text: Store.service.failed ? "The K1Drive service couldn't start" : "The K1Drive service isn't running";
-        description: Store.service.failed ? Store.service.error : "Until it runs, your " + Store.window.service + " folder shows only the files already downloaded, and nothing syncs.";
+        description: Store.service.failed ? Store.service.error : "Until it runs, your " + Store.window.drive + " folder shows only the files already downloaded, and nothing syncs.";
         icon: Store.service.failed ? "error_circle" : "cloud_off";
     }
     FormSeparator { }
@@ -599,7 +599,7 @@ export component StatusPage inherits Rectangle {
                 }
                 if Store.status.history-shown && !Store.status.history-any: FormPlaceholder {
                     text: "Nothing yet";
-                    explanation: "Downloads, uploads, freed-up files and changes from " + Store.window.service + " appear here.";
+                    explanation: "Downloads, uploads, freed-up files and changes from " + Store.window.drive + " appear here.";
                     icon: "history";
                 }
                 if Store.status.history-shown && Store.status.nothing-found != "": FormPlaceholder {

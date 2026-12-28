@@ -298,10 +298,13 @@ QString freeUpWhyToolTip(MenuAnswer::FreeUpWhy why)
     return QString();
 }
 
-QString serviceName(const QString &word)
+QString driveName(const QString &word)
 {
     if (word == QLatin1String("onedrive")) {
         return QStringLiteral("OneDrive");
+    }
+    if (word == QLatin1String("sharepoint")) {
+        return QStringLiteral("SharePoint");
     }
     if (word == QLatin1String("google-drive")) {
         return QStringLiteral("Google Drive");

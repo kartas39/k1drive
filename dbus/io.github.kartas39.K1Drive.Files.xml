@@ -173,10 +173,11 @@
              or one that is no file in paths, or a link to a page of the
              cloud); "enabled" (Revisions is then called with that path);
              "disabled" (the file is not in its cloud yet).
-           service (s): the service of the account of the first path in
-             paths, or of the account's folder itself: "onedrive" or
-             "google-drive", what "Open in …" and the sentences of a refusal
-             name; empty when no path is an account's.
+           drive (s): the drive of the account of the first path in paths, or
+             of the account's folder itself: "onedrive", "sharepoint" (the
+             account is a SharePoint library) or "google-drive", what "Open in
+             …" and the sentences of a refusal name; empty when no path is an
+             account's.
          Never refused for a path it does not take. The answer is about the
          moment it was asked: a call made after it can still be refused. -->
     <method name="Menu">

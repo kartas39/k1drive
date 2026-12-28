@@ -3,17 +3,17 @@
 //! every client. Each sentence stands alone, after the client's own "could not be downloaded".
 //!
 //! The places of a sentence: `{detail}`, the system's message of a `local-error`; `{service}`,
-//! the name of the account's service.
+//! the name of the account's drive.
 
-use k1drive_cloud::CloudService;
+use k1drive_cloud::DriveKind;
 use k1drive_dbus::DownloadFailure;
 
 use crate::fill;
 
-/// The sentence of a failure of a file of an account of `service`, as the daemon sends it: the
+/// The sentence of a failure of a file of an account whose drive is `drive`, as the daemon sends it: the
 /// words of its key, its message filled in; a string no failure spells — what an older version
 /// stored — as it came.
-pub fn text(code: &str, service: CloudService) -> String {
+pub fn text(code: &str, drive: DriveKind) -> String {
     let failure = DownloadFailure::parse(code);
     let sentence = match &failure {
         DownloadFailure::NoDiskSpace => "This computer's disk is full.",
@@ -28,7 +28,7 @@ pub fn text(code: &str, service: CloudService) -> String {
         DownloadFailure::LocalError(Some(_)) => "It could not be written on this computer: {detail}.",
         DownloadFailure::Other(stored) => return stored.clone(),
     };
-    fill(sentence, &[("detail", failure.detail().unwrap_or_default()), ("service", service.name())])
+    fill(sentence, &[("detail", failure.detail().unwrap_or_default()), ("service", drive.name())])
 }
 
 #[cfg(test)]

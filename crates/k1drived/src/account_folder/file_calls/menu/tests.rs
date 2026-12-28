@@ -10,7 +10,7 @@ fn taken(is_dir: bool, pinned: bool, hydrated: bool) -> Taken {
     Taken { is_dir, pinned, hydrated, is_web_link: false }
 }
 
-fn menu_of(paths: &[&str], parts: Vec<(Vec<usize>, Part)>, account_folder: Option<CloudService>) -> Menu {
+fn menu_of(paths: &[&str], parts: Vec<(Vec<usize>, Part)>, account_folder: Option<DriveKind>) -> Menu {
     decide(&paths.iter().map(|path| (*path).to_owned()).collect::<Vec<_>>(), &parts, account_folder)
 }
 
@@ -63,7 +63,7 @@ fn open_online_is_for_one_path_that_cloud_has_or_an_accounts_folder() {
     assert_eq!((one.open_online, one.open_online_path.as_str()), (Offer::Enabled, "/f/a"));
     let two = menu_of(&["/f/a", "/f/b"], vec![(vec![0, 1], part(vec![Some(item), Some(item)]))], None);
     assert_eq!((two.open_online, two.open_online_path.as_str()), (Offer::Hidden, ""));
-    let account_folder = menu_of(&["/f"], vec![], Some(CloudService::OneDrive));
+    let account_folder = menu_of(&["/f"], vec![], Some(DriveKind::OneDrive));
     assert_eq!((account_folder.open_online, account_folder.open_online_path.as_str(), account_folder.always_keep), (Offer::Enabled, "/f", AlwaysKeep::Hidden));
     let nobody = menu_of(&["/elsewhere"], vec![], None);
     assert_eq!((nobody.open_online, nobody.free_up, nobody.always_keep), (Offer::Hidden, Offer::Hidden, AlwaysKeep::Hidden));
@@ -76,13 +76,13 @@ fn revision_history_is_for_one_file() {
     let file = taken(false, false, false);
     let one = menu_of(&["/f/a"], vec![(vec![0], part(vec![Some(file)]))], None);
     assert_eq!(one.revision_history, Offer::Enabled);
-    let google = menu_of(&["/f/a"], vec![(vec![0], Part { service: CloudService::GoogleDrive, ..part(vec![Some(file)]) })], None);
+    let google = menu_of(&["/f/a"], vec![(vec![0], Part { drive: DriveKind::GoogleDrive, ..part(vec![Some(file)]) })], None);
     assert_eq!(google.revision_history, Offer::Enabled);
     let folder = menu_of(&["/f/d"], vec![(vec![0], part(vec![Some(Taken { is_dir: true, ..file })]))], None);
     let two = menu_of(&["/f/a", "/f/b"], vec![(vec![0, 1], part(vec![Some(file), Some(file)]))], None);
-    let account_folder = menu_of(&["/f"], vec![], Some(CloudService::OneDrive));
+    let account_folder = menu_of(&["/f"], vec![], Some(DriveKind::OneDrive));
     let nobody = menu_of(&["/elsewhere"], vec![], None);
-    let sheet = menu_of(&["/f/Budget.gsheet.html"], vec![(vec![0], Part { service: CloudService::GoogleDrive, ..part(vec![Some(Taken { is_web_link: true, ..file })]) })], None);
+    let sheet = menu_of(&["/f/Budget.gsheet.html"], vec![(vec![0], Part { drive: DriveKind::GoogleDrive, ..part(vec![Some(Taken { is_web_link: true, ..file })]) })], None);
     let notebook = menu_of(&["/f/Notes.onenote.html"], vec![(vec![0], part(vec![Some(Taken { is_web_link: true, ..file })]))], None);
     assert_eq!(notebook.open_online, Offer::Enabled, "its page is the notebook's");
     for menu in [folder, two, account_folder, nobody, sheet, notebook] {
@@ -90,19 +90,19 @@ fn revision_history_is_for_one_file() {
     }
 }
 
-/// The menu names the service of the account of the first path taken, or of the account's
+/// The menu names the drive of the account of the first path taken, or of the account's
 /// folder itself, for "Open in …"; nothing when no path is an account's.
 #[test]
-fn the_menu_names_the_service_of_the_first_path_taken() {
+fn the_menu_names_the_drive_of_the_first_path_taken() {
     let item = taken(false, false, true);
-    let of = |service| Part { service, ..part(vec![Some(item)]) };
-    let not_taken = Part { service: CloudService::OneDrive, ..part(vec![None]) };
-    let parts = vec![(vec![1], of(CloudService::OneDrive)), (vec![0], not_taken), (vec![2], of(CloudService::GoogleDrive))];
-    assert_eq!(menu_of(&["/a/0", "/b/1", "/c/2"], parts, None).service, Some(CloudService::OneDrive));
-    let google = menu_of(&["/g/a"], vec![(vec![0], of(CloudService::GoogleDrive))], None);
-    assert_eq!((google.service, google.open_online), (Some(CloudService::GoogleDrive), Offer::Enabled));
-    assert_eq!(menu_of(&["/g"], vec![], Some(CloudService::GoogleDrive)).service, Some(CloudService::GoogleDrive));
-    assert_eq!(menu_of(&["/elsewhere"], vec![], None).service, None);
+    let of = |drive| Part { drive, ..part(vec![Some(item)]) };
+    let not_taken = Part { drive: DriveKind::OneDrive, ..part(vec![None]) };
+    let parts = vec![(vec![1], of(DriveKind::OneDrive)), (vec![0], not_taken), (vec![2], of(DriveKind::GoogleDrive))];
+    assert_eq!(menu_of(&["/a/0", "/b/1", "/c/2"], parts, None).drive, Some(DriveKind::OneDrive));
+    let google = menu_of(&["/g/a"], vec![(vec![0], of(DriveKind::GoogleDrive))], None);
+    assert_eq!((google.drive, google.open_online), (Some(DriveKind::GoogleDrive), Offer::Enabled));
+    assert_eq!(menu_of(&["/g"], vec![], Some(DriveKind::GoogleDrive)).drive, Some(DriveKind::GoogleDrive));
+    assert_eq!(menu_of(&["/elsewhere"], vec![], None).drive, None);
 }
 
 /// The paths the menu answers are those `Pin` takes, in the order they were given, whichever

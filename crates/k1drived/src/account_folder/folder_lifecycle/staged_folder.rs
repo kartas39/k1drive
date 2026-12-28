@@ -61,7 +61,7 @@ pub(in crate::account_folder) fn make_kept_parts(fixture: &ItemFixture) -> KeptF
 pub(in crate::account_folder) fn publish_folder(published_folder: &tokio::sync::watch::Sender<PublishedFolder>, path: &Path, sync: Sync, parts: Option<KeptFolderParts>) {
     let mut folder = Folder::new();
     folder.is = Is::Up(Up { record: make_record(path, parts), sync, take_down_try: None });
-    published_folder.send_replace(super::publish::publish(&folder, crate::cloud_service::CloudService::OneDrive).published_folder);
+    published_folder.send_replace(super::publish::publish(&folder, crate::cloud_service::DriveKind::OneDrive).published_folder);
 }
 
 /// Lets go of what `published_folder` published, with `also`, where a thread may be joined:

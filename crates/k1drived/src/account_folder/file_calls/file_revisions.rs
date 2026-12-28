@@ -237,7 +237,7 @@ impl FileCalls {
 
     /// The name of the account's service, as a refusal says it.
     fn service_name(&self) -> &'static str {
-        self.account_section.service().name()
+        self.account_section.drive_kind().name()
     }
 
     /// The file at `path`, as the folder's mount shows it, and its sync state: refused for
@@ -284,7 +284,7 @@ impl FileCalls {
     async fn check_restore(&self, first: Option<&SyncRoot>, file: &ItemPathStatus, sync_state: FileSyncState, shown: &str) -> Result<SyncRoot, SyncError> {
         let published = self.read_published_folder();
         let (Some(record), Some(parts), Some(holds), Some(_)) = (published.record.as_ref(), published.parts.as_ref(), published.sending_holds.as_ref(), published.running()) else {
-            return Err(published.refuse_without_sync(self.account_section.service()));
+            return Err(published.refuse_without_sync(self.account_section.drive_kind()));
         };
         if first.is_some_and(|first| !is_same_folder(first, &record.root)) {
             return Err(SyncError::ItemChanged(format!("{shown} is in another folder now, registered after its versions were read")));

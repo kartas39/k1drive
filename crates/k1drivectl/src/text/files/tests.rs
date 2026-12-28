@@ -1,4 +1,4 @@
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 use crate::text::accounts::removed_text;
 use k1drive_dbus::rows::{Conflict, Freed};
 
@@ -7,11 +7,11 @@ use k1drive_dbus::rows::{Conflict, Freed};
 #[test]
 fn a_conflict_is_listed_with_the_copy_kept_beside_the_file() {
     let conflicts = [Conflict { at: 0, original: "/home/u/OneDrive/d.txt".to_owned(), kept: "/home/u/OneDrive/d-fedora.txt".to_owned(), how: "copy".to_owned() }];
-    let listed = super::conflicts_text(&conflicts, CloudService::OneDrive);
+    let listed = super::conflicts_text(&conflicts, DriveKind::OneDrive);
     assert!(listed.starts_with("/home/u/OneDrive/d.txt\n    changed here and in OneDrive: yours is kept beside it as /home/u/OneDrive/d-fedora.txt, "), "{listed}");
-    assert_eq!(super::conflicts_text(&[], CloudService::OneDrive), "No conflicts.\n");
-    assert!(removed_text("Home", "", CloudService::OneDrive).contains("It had no folder."));
-    assert!(removed_text("Home", "/home/u/OneDrive", CloudService::OneDrive).contains("Kept: the folder /home/u/OneDrive"));
+    assert_eq!(super::conflicts_text(&[], DriveKind::OneDrive), "No conflicts.\n");
+    assert!(removed_text("Home", "", DriveKind::OneDrive).contains("It had no folder."));
+    assert!(removed_text("Home", "/home/u/OneDrive", DriveKind::OneDrive).contains("Kept: the folder /home/u/OneDrive"));
 }
 
 /// `sync skipped` says of an item that is still on this computer that it
@@ -26,7 +26,7 @@ fn an_item_that_is_still_here_says_what_keeps_it() {
         waits: waits.to_owned(),
         here: if waits.is_empty() { String::new() } else { "/home/u/OneDrive/docs-fedora".to_owned() },
     };
-    let listed = crate::text::folder::skipped_text(&[line("/home/u/OneDrive/gone", ""), line("/home/u/OneDrive/vault", "uploads:2")], false, CloudService::OneDrive);
+    let listed = crate::text::folder::skipped_text(&[line("/home/u/OneDrive/gone", ""), line("/home/u/OneDrive/vault", "uploads:2")], false, DriveKind::OneDrive);
     assert_eq!(
         listed,
         "/home/u/OneDrive/gone\n    The Personal Vault is locked separately and is not synced.\n\
@@ -66,8 +66,8 @@ fn revisions_are_listed_newest_first_with_the_current_one_marked() {
     let header = format!("{:<7}  {:<w$}  {:<11}  Bytes", "Version", "Modified", "Modified by", w = at.chars().count());
     let first = format!("{:<7}  {at}  {:<11}   2048  current", "12.0", "Ann Lee");
     let second = format!("{:<7}  {dash:<w$}  {dash:<11}  {dash:>5}", "3.0", w = at.chars().count());
-    assert_eq!(super::revisions_text(&revisions, CloudService::OneDrive), format!("{header}\n{first}\n{second}\n"));
-    assert_eq!(super::revisions_text(&[], CloudService::GoogleDrive), "Google Drive keeps no versions of this file.\n");
+    assert_eq!(super::revisions_text(&revisions, DriveKind::OneDrive), format!("{header}\n{first}\n{second}\n"));
+    assert_eq!(super::revisions_text(&[], DriveKind::GoogleDrive), "Google Drive keeps no versions of this file.\n");
 }
 
 /// `sync restore-version` restores an earlier revision alone: the current one and an id the
@@ -83,12 +83,12 @@ fn a_restore_names_an_earlier_revision() {
     assert_eq!(decide_revision_choice(&revisions, "3.0"), RevisionChoice::Current);
     assert_eq!(decide_revision_choice(&revisions, "9.0"), RevisionChoice::NotListed);
     assert_eq!(decide_revision_choice(&[], "1.0"), RevisionChoice::NotListed);
-    assert_eq!(revision_choice_text(RevisionChoice::Earlier, "/r/a.odt", "2.0", CloudService::OneDrive), None);
+    assert_eq!(revision_choice_text(RevisionChoice::Earlier, "/r/a.odt", "2.0", DriveKind::OneDrive), None);
     assert_eq!(
-        revision_choice_text(RevisionChoice::Current, "/r/a.odt", "3.0", CloudService::OneDrive).unwrap(),
+        revision_choice_text(RevisionChoice::Current, "/r/a.odt", "3.0", DriveKind::OneDrive).unwrap(),
         "version 3.0 is the current content of /r/a.odt already, so there is nothing to restore"
     );
-    assert!(revision_choice_text(RevisionChoice::NotListed, "/r/a.odt", "9.0", CloudService::GoogleDrive).unwrap().starts_with("/r/a.odt has no version 9.0 in Google Drive."));
-    assert!(super::restore_question("/r/a.odt", "2.0", CloudService::GoogleDrive).starts_with("Make version 2.0 the current content of /r/a.odt in Google Drive?"));
-    assert!(super::restored_text("/r/a.odt", "2.0", CloudService::GoogleDrive).contains("of /r/a.odt in Google Drive."));
+    assert!(revision_choice_text(RevisionChoice::NotListed, "/r/a.odt", "9.0", DriveKind::GoogleDrive).unwrap().starts_with("/r/a.odt has no version 9.0 in Google Drive."));
+    assert!(super::restore_question("/r/a.odt", "2.0", DriveKind::GoogleDrive).starts_with("Make version 2.0 the current content of /r/a.odt in Google Drive?"));
+    assert!(super::restored_text("/r/a.odt", "2.0", DriveKind::GoogleDrive).contains("of /r/a.odt in Google Drive."));
 }

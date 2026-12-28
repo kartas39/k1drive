@@ -21,7 +21,7 @@ use std::sync::Arc;
 use tokio::sync::oneshot;
 
 use crate::account::account_trouble::SignInFailure;
-use crate::cloud_service::ForService;
+use crate::cloud_service::ForDrive;
 use crate::cloud_service::{connect, oauth_endpoints, redirect_host, CloudService, ServiceEndpoints};
 use crate::config::{AppRegistration, DriveId};
 
@@ -201,7 +201,7 @@ impl BrowserAttempt {
         match tokens {
             Ok(tokens) => Ok((tokens, browser)),
             Err(why) => {
-                browser.say(&why.said(service).to_string());
+                browser.say(&why.said(service.into()).to_string());
                 Err(why)
             }
         }

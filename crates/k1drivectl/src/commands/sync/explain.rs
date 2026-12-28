@@ -32,7 +32,7 @@ pub(super) async fn explained<T>(
         (proxy.folder.path().await.unwrap_or_default(), proxy.folder.source().await.unwrap_or_default())
     };
     let prefix = chosen.prefix();
-    let context = Context { root: &root, source: &source, folders: &[], prefix: &prefix, several: false, service: chosen.account.service };
+    let context = Context { root: &root, source: &source, folders: &[], prefix: &prefix, several: false, drive: chosen.account.drive };
     Err(anyhow!("{}", explain_sync_error(action, &error, context)))
 }
 
@@ -65,9 +65,9 @@ pub(super) async fn explained_paths<T>(
     };
     let roots = folders.roots();
     let prefix = folders.prefix(held_by);
-    // The service of the account that holds the path; with none, the first account's.
-    let service = held_by.or(folders.folders.first()).map(|folder| folder.service).unwrap_or_default();
-    let context = Context { root: &root, source: &source, folders: &roots, prefix: &prefix, several, service };
+    // The drive of the account that holds the path; with none, the first account's.
+    let drive = held_by.or(folders.folders.first()).map(|folder| folder.drive).unwrap_or_default();
+    let context = Context { root: &root, source: &source, folders: &roots, prefix: &prefix, several, drive };
     Err(anyhow!("{}", explain_sync_error(action.about(&named), &error, context)))
 }
 

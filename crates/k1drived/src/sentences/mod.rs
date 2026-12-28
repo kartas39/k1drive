@@ -11,9 +11,9 @@
 //! - `config_sentences` — `config.toml` and the accounts in it;
 //! - `status_sentences` — a folder's trouble, and what holds its uploads and downloads.
 //!
-//! A case whose sentence names the account's service — Microsoft or Google, OneDrive or Google
-//! Drive — is said for that service, by
-//! [`ForService`](crate::cloud_service::ForService), whose `said` is the `Display`: a trait
+//! A case whose sentence names the account's drive or its company — OneDrive, SharePoint or
+//! Google Drive, Microsoft or Google — is said for that drive, by
+//! [`ForDrive`](crate::cloud_service::ForDrive), whose `said` is the `Display`: a trait
 //! below every layer, as `Display` is, so that a lower layer says such a case as it says any.
 
 mod account_sentences;

@@ -14,7 +14,7 @@ const PATHS: [&str; 6] = [
 ];
 
 /// Of the accounts listed, each person of an organization who is signed in comes once for each
-/// app registration.
+/// sign-in.
 #[test]
 fn a_library_is_added_with_the_people_of_organizations_signed_in() {
     let mut list = AccountList::new(String::new(), "1", "c");
@@ -24,6 +24,7 @@ fn a_library_is_added_with_the_people_of_organizations_signed_in() {
         let record = list.record_mut(PATHS[index]).unwrap();
         record.account.state = SIGNED_IN.into();
         record.account.email = email.into();
+        record.account.person = email.to_lowercase();
         record.account.all_files_consent = consent.into();
         change(record);
     };

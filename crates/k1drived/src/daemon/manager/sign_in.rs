@@ -24,7 +24,7 @@ use super::{follow_mode, remove_account_dir, Account, AccountManager, ManagerErr
 use crate::account::account_trouble::SignInFailure;
 use crate::account::attempt::{self, Attempt, BrowserAttempt, DeviceCodeAttempt, SignedIn, UserCode};
 use crate::account::state::AccountSnapshot;
-use crate::cloud_service::{access_scopes, CloudService, ForService};
+use crate::cloud_service::{access_scopes, CloudService, ForDrive};
 use crate::account::{claim_new, new_account_access, own_registration, signed_in_sentence, NewAccountAccess, NewAccountRegistration, Refused};
 use crate::account::secret::{Missing, SecretId};
 use crate::config::{AccountId, AppRegistration, Mode};
@@ -204,7 +204,7 @@ impl AccountManager {
         if let Some(secret) = &new.client_secret {
             oauth = oauth.with_client_secret(secret.clone());
         }
-        let (attempt, told) = start(oauth).await.map_err(|failure| ManagerError::Failed(failure.said(new.service).to_string()))?;
+        let (attempt, told) = start(oauth).await.map_err(|failure| ManagerError::Failed(failure.said(new.drive_kind()).to_string()))?;
         let _changing = self.changing.lock().await;
         // Nothing refuses this one from here on: the one under way gives way to it.
         self.end_sign_in(None).await;
@@ -315,7 +315,7 @@ impl AccountManager {
             // Not reached: a wait that was cancelled is under way no longer.
             Err(SignInFailure::Cancelled) => (End { outcome: CANCELLED, message: String::new(), account: None }, String::new()),
             Err(why) => {
-                let sentence = why.said(new.service).to_string();
+                let sentence = why.said(new.drive_kind()).to_string();
                 (End::failed(sentence.clone()), sentence)
             }
             Ok(mut signed_in) if purpose == SignInPurpose::Library => {
@@ -332,7 +332,7 @@ impl AccountManager {
                     (End { outcome: SIGNED_IN, message: label, account: Some(account.path.clone()) }, sentence)
                 }
                 Err(refused) => {
-                    let sentence = refused.said(new.service).to_string();
+                    let sentence = refused.said(new.drive_kind()).to_string();
                     let end = match refused {
                         Refused::AlreadyConnected { id, label } => End { outcome: ALREADY_ADDED, message: label, account: account_path(&id) },
                         _ => End::failed(sentence.clone()),

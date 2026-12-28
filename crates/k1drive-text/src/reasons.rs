@@ -1,14 +1,14 @@
 //! Why a change is not uploaded: the sentence of every key of `Reason`.
 //!
 //! The places of a sentence: `{key}` (the key itself), `{detail}` (what
-//! stands behind `<key>: `), `{service}` (the name of the account's service),
+//! stands behind `<key>: `), `{service}` (the name of the account's drive),
 //! and `{needs}` and `{free}` (the sizes of `too-big:<needs>:<free>`, as the
 //! client writes sizes).
 //!
-//! The sentences are every service's, naming it by `{service}`; a service
+//! The sentences are every drive's, naming it by `{service}`; a drive
 //! whose meaning differs has its own entry of the key ([`own`]).
 
-use k1drive_cloud::CloudService;
+use k1drive_cloud::DriveKind;
 use k1drive_reason::key_of;
 
 use crate::Sentence::{Each, Same};
@@ -95,7 +95,7 @@ pub const REASONS: &[ReasonText] = &[
     ReasonText {
         key: "not-granted",
         bare: Some(Each {
-            desktop: "In a folder shared with you, which K1Drive may not reach yet: Allow Access… on the Account card.",
+            desktop: "In a folder shared with you, which K1Drive may not reach yet: Allow Access… on Drive Settings.",
             command_line: "In a folder shared with you, which K1Drive may not reach yet: allow it with `account consent`.",
         }),
         detailed: None,
@@ -133,17 +133,48 @@ const GOOGLE_DRIVE: &[ReasonText] = &[
     },
 ];
 
-/// The entries of `service` that differ from [`REASONS`].
-pub fn own(service: CloudService) -> &'static [ReasonText] {
-    match service {
-        CloudService::OneDrive => &[],
-        CloudService::GoogleDrive => GOOGLE_DRIVE,
+/// A library's own words: what is full is the storage of its site, which its members share and its
+/// owner keeps; the person's own OneDrive has no part in it. Nor is a library a folder shared with them.
+const SHAREPOINT: &[ReasonText] = &[
+    ReasonText {
+        key: "forbidden",
+        bare: Some(Each {
+            desktop: "SharePoint does not allow this change: you may have access only to view it. Sync Now tries it again.",
+            command_line: "SharePoint does not allow this change: you may have access only to view it. `sync refresh` tries it again.",
+        }),
+        detailed: None,
+    },
+    bare("quota-exceeded", "The SharePoint site's storage is full: delete files the site no longer needs, or ask its owner for more space."),
+    ReasonText {
+        key: "waiting-for-space",
+        bare: Some(Each {
+            desktop: "The SharePoint site's storage is full: delete files the site no longer needs, or ask its owner for more space, then choose Sync Now.",
+            command_line: "Waiting for space: the SharePoint site's storage is full.",
+        }),
+        detailed: None,
+    },
+    ReasonText {
+        key: "too-big",
+        bare: Some(Each {
+            desktop: "Too big for the space left in the SharePoint site's storage: delete files the site no longer needs, or ask its owner for more space, then choose Sync Now.",
+            command_line: "Too big for the space left in the SharePoint site's storage: free up space there, or ask its owner for more, then `sync refresh`.",
+        }),
+        detailed: Some(Same("Too big: needs {needs}, {free} free.")),
+    },
+];
+
+/// The entries of `drive` that differ from [`REASONS`].
+pub fn own(drive: DriveKind) -> &'static [ReasonText] {
+    match drive {
+        DriveKind::OneDrive => &[],
+        DriveKind::SharePoint => SHAREPOINT,
+        DriveKind::GoogleDrive => GOOGLE_DRIVE,
     }
 }
 
-/// The entry of a key for an account of `service`: its own, or the one of every service.
-pub fn entry(key: &str, service: CloudService) -> Option<&'static ReasonText> {
-    own(service).iter().chain(REASONS).find(|entry| entry.key == key)
+/// The entry of a key for an account whose drive is `drive`: its own, or the one of every drive.
+pub fn entry(key: &str, drive: DriveKind) -> Option<&'static ReasonText> {
+    own(drive).iter().chain(REASONS).find(|entry| entry.key == key)
 }
 
 /// The key a stored reason is listed under (`k1drive-reason`'s [`key_of`])
@@ -167,12 +198,12 @@ pub fn takes_sizes(sentence: &str) -> bool {
 
 /// What a reason as the daemon sent it — a row's, an `upload-failed`
 /// event's, a `NotUploaded()` one, or the key a summary lists it under —
-/// means to a person, as `client` says it of an account of `service`; `size`
+/// means to a person, as `client` says it of an account whose drive is `drive`; `size`
 /// writes a number of bytes as the client does. A reason with no sentence is
 /// given back as it came.
-pub fn text(stored: &str, client: Client, service: CloudService, size: &dyn Fn(u64) -> String) -> String {
+pub fn text(stored: &str, client: Client, drive: DriveKind, size: &dyn Fn(u64) -> String) -> String {
     let (key, detail) = split(stored);
-    let Some(entry) = entry(key, service) else { return stored.to_owned() };
+    let Some(entry) = entry(key, drive) else { return stored.to_owned() };
     let sentence = match detail {
         None => entry.bare,
         Some(_) => entry.detailed,
@@ -185,5 +216,5 @@ pub fn text(stored: &str, client: Client, service: CloudService, size: &dyn Fn(u
             None => stored.to_owned(),
         };
     }
-    fill(sentence, &[("key", key), ("detail", detail), ("service", service.name())])
+    fill(sentence, &[("key", key), ("detail", detail), ("service", drive.name())])
 }

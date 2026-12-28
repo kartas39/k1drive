@@ -28,7 +28,7 @@ pub(crate) async fn login(daemon: &Daemon, option: Option<&str>, device_code: bo
         device_code_wait(expires_in)
     } else {
         let url = proxy.begin_sign_in().await.map_err(explain)?;
-        let company = chosen.service.company();
+        let company = chosen.drive.company();
         if open_browser() {
             println!(
                 "Opening the {company} sign-in page for {} in your browser. If it does not open, visit:\n\n  {url}\n",

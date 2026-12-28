@@ -98,8 +98,8 @@ impl RootState {
 /// `Account`. Grouped by who writes it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SyncSnapshot {
-    /// The account's service, which never changes: whose words `LastError` says.
-    pub service: crate::cloud_service::CloudService,
+    /// The account's drive, which never changes: what `LastError` names.
+    pub drive: crate::cloud_service::DriveKind,
     pub folder: FolderStatus,
     pub cycle: CycleStatus,
     pub local: LocalStatus,
@@ -341,11 +341,11 @@ pub fn published_state(s: &SyncSnapshot) -> &'static str {
 /// said here, it stayed until a Forget, and a folder that
 /// ever had a conflict read as trouble for good.
 pub fn published_error(s: &SyncSnapshot) -> String {
-    use crate::cloud_service::ForService;
+    use crate::cloud_service::ForDrive;
     let (folder, sync, note) = (
-        s.folder.trouble.as_ref().map(|t| t.said(s.service)),
-        s.cycle.sync_trouble.as_ref().map(|t| t.said(s.service)),
-        s.upload_queue.note.as_ref().map(|t| t.said(s.service)),
+        s.folder.trouble.as_ref().map(|t| t.said(s.drive)),
+        s.cycle.sync_trouble.as_ref().map(|t| t.said(s.drive)),
+        s.upload_queue.note.as_ref().map(|t| t.said(s.drive)),
     );
     joined([
         folder.as_ref().map(|t| t as &dyn std::fmt::Display),

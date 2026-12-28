@@ -18,7 +18,7 @@ use k1drive_fs::placeholder::State;
 use k1drive_tree::ItemKind;
 
 use super::FileCalls;
-use crate::cloud_service::CloudService;
+use crate::cloud_service::DriveKind;
 use crate::mount::FreeUpDecision;
 
 /// "Always keep on this device" in the menu.
@@ -91,10 +91,10 @@ pub struct Menu {
     /// "Version History…", for one selected file the cloud has, and no web link: `Revisions`
     /// is then called with that path.
     pub(crate) revision_history: Offer,
-    /// The service of the account of the first path taken, or of the account's folder
+    /// The drive of the account of the first path taken, or of the account's folder
     /// itself: what "Open in …" and the sentences of a refusal name. `None` when no path is
     /// an account's.
-    pub(crate) service: Option<CloudService>,
+    pub(crate) drive: Option<DriveKind>,
 }
 
 /// One selected path `Pin` takes, as the menu's rules need it: an item the cloud has, since
@@ -114,8 +114,8 @@ pub struct Taken {
 /// One account's share of a selection.
 #[derive(Debug, Default)]
 pub struct Part {
-    /// The account's service.
-    pub service: CloudService,
+    /// The account's drive.
+    pub drive: DriveKind,
     /// Each path given, in order: what `Pin` takes, and `None` for what it refuses.
     pub taken: Vec<Option<Taken>>,
     /// What `FreeUp` would refuse the taken paths for, if it would: a change waiting to
@@ -130,9 +130,9 @@ impl FileCalls {
     /// the folder under it.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub async fn menu_part(&self, paths: &[PathBuf]) -> Part {
-        let service = self.account_section.service();
-        let mut part = Part { service, taken: Vec::with_capacity(paths.len()), ..Part::default() };
-        let Some(mount) = self.read_published_folder().mount() else { return Part { service, taken: vec![None; paths.len()], ..Part::default() } };
+        let drive = self.account_section.drive_kind();
+        let mut part = Part { drive, taken: Vec::with_capacity(paths.len()), ..Part::default() };
+        let Some(mount) = self.read_published_folder().mount() else { return Part { drive, taken: vec![None; paths.len()], ..Part::default() } };
         let files = mount.files_interface();
         let mut changed = false;
         for path in paths {
@@ -158,10 +158,10 @@ impl FileCalls {
 ///
 /// `parts` is each account's share: which of `paths` (by index) were routed to its
 /// folder, and what it says of them. A path in no account's folder, and an account's
-/// folder itself, is in no part. `account_folder` is the service of the account whose
+/// folder itself, is in no part. `account_folder` is the drive of the account whose
 /// folder itself is the one path selected, which `WebUrl` answers with the drive's root and
 /// nothing else is offered for; `None` for any other selection.
-pub fn decide(paths: &[String], parts: &[(Vec<usize>, Part)], account_folder: Option<CloudService>) -> Menu {
+pub fn decide(paths: &[String], parts: &[(Vec<usize>, Part)], account_folder: Option<DriveKind>) -> Menu {
     let mut taken: Vec<(usize, Taken)> = parts
         .iter()
         .flat_map(|(indices, part)| indices.iter().zip(&part.taken).filter_map(|(index, taken)| Some((*index, (*taken)?))))
@@ -176,11 +176,11 @@ pub fn decide(paths: &[String], parts: &[(Vec<usize>, Part)], account_folder: Op
         open_online: Offer::Hidden,
         open_online_path: String::new(),
         revision_history: Offer::Hidden,
-        service: parts
+        drive: parts
             .iter()
-            .filter_map(|(indices, part)| indices.iter().zip(&part.taken).find(|(_, taken)| taken.is_some()).map(|(index, _)| (*index, part.service)))
+            .filter_map(|(indices, part)| indices.iter().zip(&part.taken).find(|(_, taken)| taken.is_some()).map(|(index, _)| (*index, part.drive)))
             .min_by_key(|(index, _)| *index)
-            .map(|(_, service)| service)
+            .map(|(_, drive)| drive)
             .or(account_folder),
     };
     // "Open in …" is for one selected path: an item `Pin` takes, which the cloud has and so

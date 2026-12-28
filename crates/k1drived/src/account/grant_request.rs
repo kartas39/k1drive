@@ -108,14 +108,14 @@ impl AccountService {
         start: impl AsyncFnOnce(OAuthClient) -> Result<(Attempt, A), SignInFailure>,
     ) -> Result<A, ModeError> {
         let Some(scope) = request.scope(self.scopes(), snapshot.mode == Mode::ReadWrite) else {
-            return Err(ModeError::Failed(format!("{} asks for no consent of its own to reach all files", self.service.name())));
+            return Err(ModeError::Failed(format!("{} asks for no consent of its own to reach all files", self.drive_kind().name())));
         };
         // The sign-in is taken only for the account's recorded drive: with none recorded it
         // could only fail, after the trip through the browser. So the drive is asked for now,
         // and the request refused before any URL when it cannot be recorded.
         if self.config.account(&self.id).is_some_and(|mine| mine.drive_id.is_none()) {
             if let Err(e) = self.learn_drive().await {
-                return Err(ModeError::Failed(format!("{} ({e})", super::drive_not_known(self.service))));
+                return Err(ModeError::Failed(format!("{} ({e})", super::drive_not_known(self.drive_kind()))));
             }
         }
         // Read before the lock: the secret store may prompt the user to unlock it.
@@ -142,7 +142,7 @@ impl AccountService {
             // ends what it started.
             let (attempt, told) = start(self.oauth_client(&snapshot.registration, scope, client_secret))
                 .await
-                .map_err(|failure| ModeError::Failed(failure.said(self.service).to_string()))?;
+                .map_err(|failure| ModeError::Failed(failure.said(self.drive_kind()).to_string()))?;
             // A sign-in still waiting for its tokens gives way to this one.
             session.generation += 1;
             if let Some(previous) = session.cancel.replace(cancel_tx) {
@@ -251,7 +251,7 @@ impl AccountService {
             return self.abort_grant_request(request, generation, why, browser).await;
         }
         if let Some(browser) = browser {
-            browser.say(&granted_sentence(request, &who, self.service));
+            browser.say(&granted_sentence(request, &who, self.drive_kind()));
         }
         match request {
             GrantRequest::Writes => tracing::info!("the account {:?} is read-write now", self.id),
@@ -272,7 +272,7 @@ impl AccountService {
         }
         let trouble = AccountTrouble::Grant { request, failure };
         if let Some(browser) = browser {
-            browser.say(&trouble.said(self.service).to_string());
+            browser.say(&trouble.said(self.drive_kind()).to_string());
         }
         self.state.update(|s| s.set_error(trouble));
     }
@@ -292,10 +292,10 @@ fn registration_changed_sentence(request: GrantRequest) -> &'static str {
     }
 }
 
-/// What the browser says once a request of the account `who` of `service` went through.
-fn granted_sentence(request: GrantRequest, who: &str, service: CloudService) -> String {
+/// What the browser says once a request of the account `who`, whose drive is `drive`, went through.
+fn granted_sentence(request: GrantRequest, who: &str, drive: DriveKind) -> String {
     match request {
-        GrantRequest::Writes => format!("{who} can change files in {} now.", service.name()),
+        GrantRequest::Writes => format!("{who} can change files in {} now.", drive.name()),
         GrantRequest::AllFiles => format!("K1Drive can reach files shared with {who} and the organization's libraries now."),
     }
 }

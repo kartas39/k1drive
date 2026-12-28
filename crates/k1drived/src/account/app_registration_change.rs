@@ -99,7 +99,7 @@ impl AccountService {
             if let Err(e) = self.learn_drive().await {
                 // The sign-in is taken only for the account's own drive, and there would be none
                 // to compare with.
-                let (drive, name) = (super::drive_of(self.service), self.service.name());
+                let (drive, name) = (super::drive_of(self.drive_kind()), self.drive_kind().name());
                 return Err(AccountError::Failed(format!(
                     "This account's {drive} is not known yet, so its app registration cannot be changed now; try again \
                      once K1Drive has reached {name} ({e})"
@@ -117,7 +117,7 @@ impl AccountService {
             // for the start, and then ends what it started.
             let (attempt, told) = start(self.oauth_client(&registration, self.sign_in_scope(), client_secret))
                 .await
-                .map_err(|failure| AccountError::Failed(failure.said(self.service).to_string()))?;
+                .map_err(|failure| AccountError::Failed(failure.said(self.drive_kind()).to_string()))?;
             // One sign-in at a time: the one waiting for its tokens gives way to this one,
             // and a sign-in of a signed-out account leaves it signed out, as a cancel does.
             session.generation += 1;
@@ -258,7 +258,7 @@ impl AccountService {
         }
         let trouble = AccountTrouble::AppRegistration(failure);
         if let Some(browser) = browser {
-            browser.say(&trouble.said(self.service).to_string());
+            browser.say(&trouble.said(self.drive_kind()).to_string());
         }
         self.state.update(|s| s.set_error(trouble));
     }

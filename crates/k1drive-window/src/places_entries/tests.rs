@@ -76,8 +76,9 @@ fn gtk_lines_of_ours_are_matched_by_folder_and_the_users_stay() {
 /// A Google Drive's line is ours as a OneDrive's is; a name that only starts as a service's is
 /// the user's.
 #[test]
-fn gtk_lines_of_a_google_drive_are_ours_too() {
+fn gtk_lines_of_a_google_drive_and_of_a_library_are_ours_too() {
     let text = "file:///home/u/G Google Drive — Old
+file:///home/u/M SharePoint — Gone
 file:///home/u/H Google Drive notes
 ";
     let accounts = [Wanted { id: "g".into(), text: "Google Drive — me@gmail.com".into(), path: "/home/u/G".into() }];

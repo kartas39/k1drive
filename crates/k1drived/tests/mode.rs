@@ -19,8 +19,7 @@ use k1drive_dbus::testing::TestBus;
 use k1drived::account::state::{ReadOnlyWish, SignInState, WritesRefusal};
 use k1drived::account::{drive_not_known, AccountFolder, AccountService, HeldUnsentChanges};
 use k1drived::account::folder_drive::FolderDrive;
-use k1drived::cloud_service::CloudService;
-use k1drived::cloud_service::ForService;
+use k1drived::cloud_service::{DriveKind, ForDrive};
 use k1drived::account::cache::AccountInfo;
 use k1drived::config::{AccountId, ConfigError, ConfigStore, DriveId, Mode, Paths};
 use k1drive_oauth::secret::RefreshTokenMemoryStore;
@@ -416,7 +415,7 @@ async fn a_switch_of_an_account_with_no_recorded_drive_learns_it_or_is_refused_b
     let config_before = std::fs::read_to_string(s.config().file()).unwrap();
     let refused = s.account.set_mode("read-write", false).await.unwrap_err();
     assert_eq!(error_name(&refused).as_deref(), Some("io.github.kartas39.K1Drive.Error.Failed"), "{refused:?}");
-    assert!(refused.to_string().contains(&drive_not_known(CloudService::OneDrive)), "{refused:?}");
+    assert!(refused.to_string().contains(&drive_not_known(DriveKind::OneDrive)), "{refused:?}");
     assert!(!refused.to_string().contains("different Microsoft account"), "{refused:?}");
     assert_eq!(std::fs::read_to_string(s.config().file()).unwrap(), config_before);
     assert_eq!((s.configured(), s.account.mode().await.unwrap().as_str()), (Mode::ReadOnly, "read-only"));
@@ -676,7 +675,7 @@ async fn the_switch_to_read_only_asks_the_folder_again_while_a_request_is_in_fli
 #[tokio::test]
 async fn a_read_write_account_runs_read_write_only_with_the_grant_for_its_own_drive() {
     const READ: &str = "Files.Read User.Read offline_access";
-    let (sign_in_to_write, drive_not_seen) = (WritesRefusal::SignInToWrite.said(CloudService::OneDrive).to_string(), WritesRefusal::DriveNotSeen.said(CloudService::OneDrive).to_string());
+    let (sign_in_to_write, drive_not_seen) = (WritesRefusal::SignInToWrite.said(DriveKind::OneDrive).to_string(), WritesRefusal::DriveNotSeen.said(DriveKind::OneDrive).to_string());
     let (sign_in_to_write, drive_not_seen) = (sign_in_to_write.as_str(), drive_not_seen.as_str());
     // (granted, drive the token was seen to reach, listed, mode, LastError, next refresh asks)
     let cases = [
@@ -881,7 +880,7 @@ async fn the_mode_and_the_drive_are_read_together_and_fail_closed() {
 
     std::fs::write(s.config().file(), "this is not [toml\n").unwrap();
     s.account.refresh_info().await.unwrap();
-    assert_eq!(wait_for_error(&s.account, "cannot be read").await, WritesRefusal::ConfigUnreadable.said(CloudService::OneDrive).to_string());
+    assert_eq!(wait_for_error(&s.account, "cannot be read").await, WritesRefusal::ConfigUnreadable.said(DriveKind::OneDrive).to_string());
     assert_eq!(s.account.mode().await.unwrap(), "read-only", "fails closed");
     assert_eq!(s.service.state().get().writes_refusal, Some(WritesRefusal::ConfigUnreadable), "and the folder is told why");
 

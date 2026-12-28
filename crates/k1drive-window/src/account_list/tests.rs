@@ -5,6 +5,7 @@ use k1drive_text::CloudService;
 use super::*;
 use crate::account_connection::AccountCall;
 use crate::account_record::{READ_ONLY, READ_WRITE};
+use crate::app_registration::AppRegistration;
 use crate::properties::testing::of;
 
 const FIRST: &str = "/io/github/kartas39/K1Drive/Accounts/aaaaaaaaaaaa";

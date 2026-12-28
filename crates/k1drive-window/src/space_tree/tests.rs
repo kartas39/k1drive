@@ -1,5 +1,4 @@
 use k1drive_dbus::rows::{SpaceBreakdown, SpaceEntry, SpaceUsage, SPACE_DIRECTORY, SPACE_FILE, SPACE_SMALLER_ITEMS};
-use k1drive_text::CloudService;
 
 use super::*;
 
@@ -27,7 +26,7 @@ fn breakdown() -> SpaceBreakdown {
 
 #[test]
 fn each_entry_is_an_item_of_the_one_it_is_in_and_has_its_names_below_the_folder() {
-    let tree = SpaceTree::of(vec!["Archive".to_owned()], "Archive".to_owned(), breakdown(), QuotaParts::default(), CloudService::OneDrive);
+    let tree = SpaceTree::of(vec!["Archive".to_owned()], "Archive".to_owned(), breakdown(), QuotaParts::default(), DriveKind::OneDrive);
     let names: Vec<&str> = tree.items[SHOWN].children.iter().map(|&child| tree.items[child].name.as_str()).collect();
     assert_eq!(names, ["Photos", "notes.txt"]);
     let photo = tree.items.iter().position(|item| item.name == "a.jpg").unwrap();
@@ -43,7 +42,7 @@ fn a_shared_folder_and_everything_in_it_is_told_apart_also_when_the_directory_is
     let shared = |directory: &[&str]| {
         let directory: Vec<String> = directory.iter().map(|name| (*name).to_owned()).collect();
         let name = directory.last().cloned().unwrap_or_default();
-        let mut tree = SpaceTree::of(directory, name, breakdown(), QuotaParts::default(), CloudService::OneDrive);
+        let mut tree = SpaceTree::of(directory, name, breakdown(), QuotaParts::default(), DriveKind::OneDrive);
         tree.mark_shared_folders(&places);
         let names: Vec<String> = tree.items.iter().filter(|item| item.is_in_owners_storage).map(|item| item.name.clone()).collect();
         (tree.shared_folder_depth, names.join(" "))
@@ -58,7 +57,7 @@ fn a_shared_folder_and_everything_in_it_is_told_apart_also_when_the_directory_is
 fn smaller_items_keep_how_many_they_are() {
     let mut answer = breakdown();
     answer.entries.push(SpaceEntry { parent: 1, name: String::new(), kind: SPACE_SMALLER_ITEMS.to_owned(), items: 40, usage: cloud(5) });
-    let tree = SpaceTree::of(Vec::new(), "OneDrive".to_owned(), answer, QuotaParts::default(), CloudService::OneDrive);
+    let tree = SpaceTree::of(Vec::new(), "OneDrive".to_owned(), answer, QuotaParts::default(), DriveKind::OneDrive);
     let photos = tree.items[SHOWN].children[0];
     let smaller = *tree.items[photos].children.last().unwrap();
     assert_eq!(tree.items[smaller].kind, SpaceItemKind::SmallerItems { items: 40 });
@@ -67,16 +66,16 @@ fn smaller_items_keep_how_many_they_are() {
 #[test]
 fn the_folder_itself_has_the_parts_of_the_quota_that_are_not_nothing_and_counts_them_in_the_cloud() {
     let parts = QuotaParts { recycle_bin: 30, other_services: 0, versions_and_other: 70 };
-    let tree = SpaceTree::of(Vec::new(), "OneDrive".to_owned(), breakdown(), parts, CloudService::OneDrive);
+    let tree = SpaceTree::of(Vec::new(), "OneDrive".to_owned(), breakdown(), parts, DriveKind::OneDrive);
     let added: Vec<(&str, SpaceItemKind)> =
         tree.items[SHOWN].children[2..].iter().map(|&child| (tree.items[child].name.as_str(), tree.items[child].kind)).collect();
     assert_eq!(added, [("Recycle bin", SpaceItemKind::RecycleBin), ("Versions and other", SpaceItemKind::VersionsAndOther)]);
     assert_eq!(tree.items[SHOWN].usage.cloud_bytes, 1100);
     assert_eq!(tree.items[SHOWN].usage.cloud_files, 1, "the parts are no files of the folder");
 
-    let google = SpaceTree::of(Vec::new(), "Google Drive".to_owned(), breakdown(), parts, CloudService::GoogleDrive);
+    let google = SpaceTree::of(Vec::new(), "Google Drive".to_owned(), breakdown(), parts, DriveKind::GoogleDrive);
     assert!(google.items.iter().any(|item| item.name == "Trash"));
 
-    let below = SpaceTree::of(vec!["Photos".to_owned()], "Photos".to_owned(), breakdown(), parts, CloudService::OneDrive);
+    let below = SpaceTree::of(vec!["Photos".to_owned()], "Photos".to_owned(), breakdown(), parts, DriveKind::OneDrive);
     assert!(!below.items.iter().any(|item| item.kind.is_quota_part()), "only the folder itself has them");
 }

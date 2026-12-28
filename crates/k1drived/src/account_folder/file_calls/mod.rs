@@ -20,7 +20,7 @@ use super::account_section::AccountSection;
 use super::folder_lifecycle::folder::{PublishedFolder, Record};
 use super::SyncError;
 use crate::cloud_drives::CloudDrives;
-use crate::cloud_service::CloudService;
+use crate::cloud_service::DriveKind;
 use crate::conditions::running::Clock;
 use crate::mount::{FilesRefusal, ItemMount};
 use crate::status::report::Report;
@@ -94,7 +94,7 @@ impl FileCalls {
 
     /// The folder's mount, for a call that needs it (`PublishedFolder::require_mount`).
     fn require_mount(&self) -> Result<Arc<ItemMount>, SyncError> {
-        self.published_folder.borrow().require_mount(self.account_section.service())
+        self.published_folder.borrow().require_mount(self.account_section.drive_kind())
     }
 
     /// Downloads the file at `path` now, and waits for it: the download any read of the file
@@ -129,7 +129,7 @@ impl FileCalls {
             Err(refused) => return Err(refused.into()),
         };
         let drive = self.drive_of(&status.cloud_item)?;
-        page_of(drive.read_web_page(&status.cloud_item.item_id).await, &path.display().to_string(), self.account_section.service())
+        page_of(drive.read_web_page(&status.cloud_item.item_id).await, &path.display().to_string(), self.account_section.drive_kind())
     }
 
     /// `Files.WebUrl` of the account's folder itself: the address of the page of the drive's
@@ -138,7 +138,7 @@ impl FileCalls {
     pub(crate) async fn root_web_url(&self) -> Result<String, SyncError> {
         let record = self.require_record()?;
         let drive = self.drives.as_ref().ok_or(SyncError::NotSignedIn)?.own();
-        page_of(drive.read_root_web_page().await, &record.root.path.display().to_string(), self.account_section.service())
+        page_of(drive.read_root_web_page().await, &record.root.path.display().to_string(), self.account_section.drive_kind())
     }
 
     /// The drive a request about the file `reference` names goes to; `NotSignedIn` with no
@@ -185,18 +185,18 @@ impl FileCalls {
 }
 
 /// The page's address out of the answer of `service` about the item shown as `shown`.
-fn page_of(answer: Result<Option<url::Url>, k1drive_cloud::CloudError>, shown: &str, service: CloudService) -> Result<String, SyncError> {
+fn page_of(answer: Result<Option<url::Url>, k1drive_cloud::CloudError>, shown: &str, drive: DriveKind) -> Result<String, SyncError> {
     match answer {
-        Ok(page) => page.map(String::from).ok_or_else(|| SyncError::Io(format!("{} gave no address for the page of {shown}", service.name()))),
-        Err(error) => Err(refuse_page(error, shown, service)),
+        Ok(page) => page.map(String::from).ok_or_else(|| SyncError::Io(format!("{} gave no address for the page of {shown}", drive.name()))),
+        Err(error) => Err(refuse_page(error, shown, drive)),
     }
 }
 
 /// What the question of the page of the item shown as `shown` is refused with, when
 /// `service` answered `error`.
-fn refuse_page(error: k1drive_cloud::CloudError, shown: &str, service: CloudService) -> SyncError {
+fn refuse_page(error: k1drive_cloud::CloudError, shown: &str, drive: DriveKind) -> SyncError {
     use k1drive_cloud::CloudError;
-    let name = service.name();
+    let name = drive.name();
     match error {
         CloudError::SignedOut => SyncError::NotSignedIn,
         CloudError::Transient(why) => SyncError::Unreachable(why),

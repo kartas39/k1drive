@@ -67,7 +67,7 @@ pub(crate) async fn add(
         (sign_in, SIGN_IN_WAIT)
     };
     let (outcome, message) = watch.wait(daemon, sign_in, wait).await?;
-    match added_text(&outcome, &message, service) {
+    match added_text(&outcome, &message, service.into()) {
         Ok(said) => print!("{said}"),
         Err(why) => bail!("{why}"),
     }

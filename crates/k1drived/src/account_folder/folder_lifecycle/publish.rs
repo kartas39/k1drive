@@ -11,7 +11,7 @@
 //! serve its mount. A sync that a change of the folder interrupted leaves it `ready`: the folder is
 //! served, and its sync starts again in a moment.
 
-use crate::cloud_service::ForService;
+use crate::cloud_service::ForDrive;
 use std::sync::Arc;
 
 use super::folder::{Folder, Is, Record, Standing, Sync, SyncView, PublishedFolder, Why};
@@ -41,7 +41,7 @@ pub(in crate::account_folder) struct Published {
 
 /// What `folder`, of an account of `service`, comes to. It reads the folder's state, and of
 /// its mount whether it takes changes now.
-pub(in crate::account_folder) fn publish(folder: &Folder, service: crate::cloud_service::CloudService) -> Published {
+pub(in crate::account_folder) fn publish(folder: &Folder, drive: crate::cloud_service::DriveKind) -> Published {
     let path = folder.record().map(|record| record.root.path.display().to_string()).unwrap_or_default();
     // An account held back says so over whatever its folder is: nothing acts on the
     // folder but a Forget.
@@ -96,7 +96,7 @@ pub(in crate::account_folder) fn publish(folder: &Folder, service: crate::cloud_
             // Nothing is known to be wrong with a folder that only waits: it is brought up
             // in a moment.
             let state = if down.waits_for().is_some() { RootState::Waiting } else { RootState::Error };
-            let why = down.waits_for().map(str::to_owned).or_else(|| error.as_ref().map(|t| t.said(service).to_string())).unwrap_or_default();
+            let why = down.waits_for().map(str::to_owned).or_else(|| error.as_ref().map(|t| t.said(drive).to_string())).unwrap_or_default();
             (state, error, Some(why))
         }
         Is::Up(up) => {
@@ -109,7 +109,7 @@ pub(in crate::account_folder) fn publish(folder: &Folder, service: crate::cloud_
         _ => None,
     };
     let writable = folder.up().is_some() && folder.mount().is_some_and(|mount| mount.access_mode_switch().is_read_write());
-    let source = folder.acted_on().map(|_| service.as_str().to_owned()).unwrap_or_default();
+    let source = folder.acted_on().map(|_| drive.service().as_str().to_owned()).unwrap_or_default();
     Published { path, source, state, error, writable, cannot_start, published_folder: published_folder(down) }
 }
 
@@ -118,7 +118,7 @@ impl FolderLifecycle {
     /// `also` applied in the same update. Called by a [`Stopped`](super::folder::Stopped).
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(in crate::account_folder) fn publish(&self, folder: &Folder, also: impl FnOnce(&mut SyncSnapshot)) {
-        let published = publish(folder, self.wiring.account_section.service());
+        let published = publish(folder, self.wiring.account_section.drive_kind());
         self.published_folder.send_replace(published.published_folder);
         self.state.update_if_changed(|s| {
             s.folder.root_path = published.path;

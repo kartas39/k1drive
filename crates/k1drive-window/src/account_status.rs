@@ -140,7 +140,7 @@ impl SyncWords {
     fn of(sync: Option<Reason>, record: &AccountRecord, now: i64) -> Self {
         let both = |text: String| Self { head: text.clone(), counted: text, checked: true };
         let folder = &record.folder;
-        let cloud = record.account.service.name();
+        let (cloud, itself) = (record.drive_kind().name(), record.drive_kind().itself());
         match sync {
             Some(Reason::Paused) if folder.paused_until > 0 => both(format!("Paused until {}", time_text::text(folder.paused_until, now))),
             Some(Reason::Paused) => both("Paused until you resume".to_owned()),
@@ -155,8 +155,8 @@ impl SyncWords {
                 Self { head: format!("{cloud} asked to wait"), counted, checked: false }
             }
             Some(Reason::Listing) => Self {
-                head: format!("Getting your {cloud} ready"),
-                counted: format!("Getting your {cloud} ready: {} items so far", folder.items_listed),
+                head: format!("Getting {itself} ready"),
+                counted: format!("Getting {itself} ready: {} items so far", folder.items_listed),
                 checked: false,
             },
             Some(Reason::Transferring) => {
@@ -186,7 +186,7 @@ impl AccountStatus {
     pub fn of(record: &AccountRecord, now: i64) -> Self {
         let folder = &record.folder;
         let queue = &record.queue;
-        let cloud = record.account.service.name();
+        let cloud = record.drive_kind().name();
         let mut status = Self {
             state: folder.overall_state.unwrap_or(State::Offline),
             text: String::new(),

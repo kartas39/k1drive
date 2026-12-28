@@ -1,6 +1,6 @@
 //! The observable account state; the D-Bus layer turns changes into PropertiesChanged.
 
-use crate::cloud_service::ForService;
+use crate::cloud_service::ForDrive;
 use std::sync::Arc;
 
 use tokio::sync::watch;
@@ -69,8 +69,8 @@ pub struct AccountSnapshot {
     pub registration_changes: u64,
     /// `Account.Label`: what the account is called here, as `config.toml` keeps it.
     pub label: String,
-    /// The account's service, which never changes: whose words `LastError` says.
-    pub service: crate::cloud_service::CloudService,
+    /// The account's drive, which never changes: what `LastError` names.
+    pub drive: crate::cloud_service::DriveKind,
     /// `Account.Person`: who the account signs in as, by the id the service gives them, as
     /// `config.toml` keeps it; empty until known. A sign-out leaves it.
     pub person: String,
@@ -121,7 +121,7 @@ impl Default for AccountSnapshot {
             registration: AppRegistration::BuiltIn,
             registration_changes: 0,
             label: String::new(),
-            service: crate::cloud_service::CloudService::OneDrive,
+            drive: crate::cloud_service::DriveKind::OneDrive,
             person: String::new(),
             display_name: String::new(),
             email: String::new(),
@@ -141,8 +141,8 @@ impl AccountSnapshot {
     /// `LastError` as published: what went wrong, or with nothing wrong the mode's note.
     pub fn published_error(&self) -> String {
         match (&self.trouble, &self.mode_note) {
-            (Some(trouble), _) => trouble.said(self.service).to_string(),
-            (None, Some(note)) => note.said(self.service).to_string(),
+            (Some(trouble), _) => trouble.said(self.drive).to_string(),
+            (None, Some(note)) => note.said(self.drive).to_string(),
             (None, None) => String::new(),
         }
     }

@@ -4,7 +4,7 @@ use k1drive_dbus::rows::Event;
 
 use k1drive_dbus::rows::NotInFolder;
 
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 
 use super::files::{skip_reason_text, still_here_text, where_here_text};
 use super::formats::local_time;
@@ -33,11 +33,11 @@ pub fn needs_attention_text(root: &str, detail: &str) -> String {
 }
 
 /// What `sync forget` and `account remove` say first, before what they leave, of the items of
-/// this computer that wait to be sent to the account's `service` (`UploadQueue.UnsentCount`):
+/// this computer that wait to be sent to the account's `drive` (`UploadQueue.UnsentCount`):
 /// `count` of them, or why the count cannot be read. `None` for none. Not "uploaded": a
 /// deletion or a rename is sent, not uploaded.
-pub fn unsent_warning_text(count: Result<u64, &str>, service: CloudService) -> Option<String> {
-    let name = service.name();
+pub fn unsent_warning_text(count: Result<u64, &str>, drive: DriveKind) -> Option<String> {
+    let name = drive.name();
     let kinds = "new or changed files and folders, renames, deletions";
     match count {
         Ok(0) => None,
@@ -62,8 +62,8 @@ pub fn is_forget_asked(folder: Option<&str>, is_gone: bool) -> bool {
 /// What `sync forget` says before its question, as the window's question before Use Another
 /// Folder: what the folder at `folder` is left as. A forgotten folder is taken again only
 /// empty.
-pub fn forget_question_text(folder: &str, service: CloudService) -> String {
-    let name = service.name();
+pub fn forget_question_text(folder: &str, drive: DriveKind) -> String {
+    let name = drive.name();
     format!(
         "K1Drive stops syncing {folder}. The files downloaded so far, and your own, stay there as local files; the rest \
          are only in {name}. To sync again, register an empty folder."
@@ -73,8 +73,8 @@ pub fn forget_question_text(folder: &str, service: CloudService) -> String {
 /// What `account remove` says before its question, as the window's question before
 /// Disconnect: the account `label` signed out, and what its folder at `folder` is left as;
 /// `folder` is empty for an account with none.
-pub fn remove_question_text(label: &str, folder: &str, service: CloudService) -> String {
-    let name = service.name();
+pub fn remove_question_text(label: &str, folder: &str, drive: DriveKind) -> String {
+    let name = drive.name();
     match folder {
         "" => format!("K1Drive signs out of {label} and forgets it on this computer. Nothing in {name} is deleted."),
         folder => format!(
@@ -145,23 +145,23 @@ pub const FORGOTTEN: &str = "Folder forgotten. Local files were left untouched."
 /// `sync skipped` with no folder.
 pub const NO_FOLDER: &str = "No folder is registered.";
 
-/// `sync skipped` of a folder that does not show the account's `service`.
-pub fn not_connected_text(service: CloudService) -> String {
-    format!("This folder is not connected to {}.", service.name())
+/// `sync skipped` of a folder that does not show the account's `drive`.
+pub fn not_connected_text(drive: DriveKind) -> String {
+    format!("This folder is not connected to {}.", drive.name())
 }
 
-/// `sync skipped`: each item the account's `service` has and the folder does not, with why;
+/// `sync skipped`: each item the account's `drive` has and the folder does not, with why;
 /// `listing` says that the folder was still being filled when the list was asked for.
-pub fn skipped_text(skipped: &[NotInFolder], listing: bool, service: CloudService) -> String {
+pub fn skipped_text(skipped: &[NotInFolder], listing: bool, drive: DriveKind) -> String {
     let mut out = String::new();
     if listing {
-        out.push_str(&format!("The folder is still being filled from {}; this list may be partial.\n", service.name()));
+        out.push_str(&format!("The folder is still being filled from {}; this list may be partial.\n", drive.name()));
     }
     if skipped.is_empty() {
         out.push_str("Nothing is skipped.\n");
     }
     for NotInFolder { path, reason, waits, here } in skipped {
-        out.push_str(&format!("{path}\n    {}\n", skip_reason_text(reason)));
+        out.push_str(&format!("{path}\n    {}\n", skip_reason_text(reason, drive)));
         if let Some(still_here) = still_here_text(waits) {
             out.push_str(&format!("    {still_here}\n"));
         }
@@ -172,9 +172,9 @@ pub fn skipped_text(skipped: &[NotInFolder], listing: bool, service: CloudServic
     out
 }
 
-/// `sync refresh`, done: the account's `service` was asked.
-pub fn refreshed_text(service: CloudService) -> String {
-    format!("Asked {} for changes.", service.name())
+/// `sync refresh`, done: the account's `drive` was asked.
+pub fn refreshed_text(drive: DriveKind) -> String {
+    format!("Asked {} for changes.", drive.name())
 }
 
 /// What is wrong with `text` given to `sync pause --for`.
@@ -208,10 +208,10 @@ pub fn anyway_text(held: &str) -> String {
 /// `sync anyway --all` when no account held back by itself.
 pub const NOTHING_TO_LIFT: &str = "No account is paused by itself: nothing to lift.";
 
-/// `sync thumbnails`' answer, for an account of `service`.
-pub fn thumbnails_text(on: bool, service: CloudService) -> String {
+/// `sync thumbnails`' answer, for an account of `drive`.
+pub fn thumbnails_text(on: bool, drive: DriveKind) -> String {
     if on {
-        format!("Thumbnails: on — {}'s previews of images, videos, PDFs and office documents are downloaded.", service.name())
+        format!("Thumbnails: on — {}'s previews of images, videos, PDFs and office documents are downloaded.", drive.name())
     } else {
         "Thumbnails: off — Dolphin downloads a cloud-only file in full to show its preview while its previews are on.".to_owned()
     }
@@ -254,12 +254,12 @@ pub const PINS_LEFT: &str = "Files kept on this device (`k1drivectl sync pin`) w
 /// What `sync activity` says in the place of the detail for a kind whose events need a
 /// sentence, from the event's detail; `None` for every other kind. A name taken in the cloud, a
 /// directory not removed and a download that failed carry the code of why, whose sentence is the
-/// window's too (`k1drive-text`); a move, where the item was. `service` is the account's.
-fn activity_kind_sentence(kind: &str, detail: &str, service: CloudService) -> Option<String> {
+/// window's too (`k1drive-text`); a move, where the item was. `drive` is the account's.
+fn activity_kind_sentence(kind: &str, detail: &str, drive: DriveKind) -> Option<String> {
     match kind {
-        "not-removed-here" => Some(format!("cannot be removed here. {}", k1drive_text::removal_obstacle::text(detail, service))),
-        "name-taken-in-onedrive" => Some(format!("cannot be used here. {}", k1drive_text::name_obstacle::text(detail, service))),
-        "failed" => Some(k1drive_text::download_failures::text(detail, service)),
+        "not-removed-here" => Some(format!("cannot be removed here. {}", k1drive_text::removal_obstacle::text(detail, drive))),
+        "name-taken-in-onedrive" => Some(format!("cannot be used here. {}", k1drive_text::name_obstacle::text(detail, drive))),
+        "failed" => Some(k1drive_text::download_failures::text(detail, drive)),
         "moved" | "cloud-moved" if !detail.is_empty() => Some(format!("was {detail}")),
         _ => None,
     }
@@ -269,14 +269,14 @@ fn activity_kind_sentence(kind: &str, detail: &str, service: CloudService) -> Op
 /// path, and the detail in parentheses when there is one; for a name the cloud holds with an
 /// item not shown under it, for a directory that could not be removed here and for a download
 /// that failed, why, in the catalogue's sentence of its code (`k1drive-text`), as the window says
-/// it: each in the words of the account's `service`; for a move, where the item was.
-pub fn activity_text(events: &[Event], service: CloudService) -> String {
+/// it: each in the words of the account's `drive`; for a move, where the item was.
+pub fn activity_text(events: &[Event], drive: DriveKind) -> String {
     if events.is_empty() {
         return "Nothing has happened yet.\n".to_owned();
     }
     let mut out = String::new();
     for Event { at, kind, path, detail } in events {
-        let detail = match activity_kind_sentence(kind, detail, service) {
+        let detail = match activity_kind_sentence(kind, detail, drive) {
             Some(sentence) => format!("  ({sentence})"),
             None if detail.is_empty() => String::new(),
             None => format!("  ({detail})"),

@@ -7,7 +7,7 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 
 use crate::account_list::AccountList;
 use crate::window_settings;
@@ -16,9 +16,9 @@ use crate::window_settings;
 pub const ACCOUNT_KEY: &str = "k1drive-account";
 const KDE_OWNER: &str = "http://www.kde.org";
 const FREEDESKTOP_OWNER: &str = "http://freedesktop.org";
-/// Whether `name` is the name of an entry of ours: "OneDrive — …", "Google Drive — …".
+/// Whether `name` is the name of an entry of ours: "OneDrive — …", "SharePoint — …", "Google Drive — …".
 fn is_ours(name: &str) -> bool {
-    CloudService::ALL.iter().any(|service| name.strip_prefix(service.name()).is_some_and(|rest| rest.starts_with(" — ")))
+    DriveKind::ALL.iter().any(|drive| name.strip_prefix(drive.name()).is_some_and(|rest| rest.starts_with(" — ")))
 }
 
 /// An entry an account wants.
@@ -183,7 +183,7 @@ pub fn xbel(text: &str, enabled: bool, wanted: Option<&[Wanted]>, icon: &str) ->
 }
 
 /// GTK's bookmarks with our lines as `wanted` says; `None` when nothing changes. Ours are the
-/// lines named "OneDrive — …" or "Google Drive — …", matched to their account by the folder.
+/// lines named for a drive, "OneDrive — …", "SharePoint — …" or "Google Drive — …", matched to their account by the folder.
 pub fn gtk(text: &str, enabled: bool, wanted: Option<&[Wanted]>) -> Option<String> {
     let wanted: &[Wanted] = if enabled { wanted? } else { &[] };
     let mut used = vec![false; wanted.len()];

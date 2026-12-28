@@ -284,13 +284,13 @@ export component AccountSettingsPage inherits Rectangle {
             if Store.account-settings.has-folder: FormCard {
                 FormTextRow {
                     text: Store.account-settings.folder-text;
-                    description: "Your " + Store.window.service + " on this device";
+                    description: Store.window.drive-itself-first + " on this device";
                     icon: "cloud";
                 }
                 // A folder that stopped is given another on Status, by its own Use Another Folder….
                 if Store.account-settings.another-folder: FormButtonRow {
                     text: "Use Another Folder…";
-                    description: "Your " + Store.window.service + " moves to another empty folder; this one keeps its files as plain files.";
+                    description: Store.window.drive-itself-first + " moves to another empty folder; this one keeps its files as plain files.";
                     icon: "folder_open";
                     clicked => {
                         Store.open-dialog("anotherFolder");
@@ -305,14 +305,14 @@ export component AccountSettingsPage inherits Rectangle {
             if Store.account-settings.has-folder: FormCard {
                 FormSwitchRow {
                     text: "Previews without downloading";
-                    description: "Dolphin shows previews of images, videos, PDFs and office documents from the small thumbnails " + Store.window.service + " makes.";
+                    description: "Dolphin shows previews of images, videos, PDFs and office documents from the small thumbnails " + Store.window.drive + " makes.";
                     checked: Store.account-settings.thumbnails;
                     toggled(on) => {
                         Store.set-thumbnails(on);
                     }
                 }
                 if !Store.account-settings.thumbnails: FormTextRow {
-                    text: "While Dolphin shows previews, it downloads a file that is only in " + Store.window.service + " in full to make its preview.";
+                    text: "While Dolphin shows previews, it downloads a file that is only in " + Store.window.drive + " in full to make its preview.";
                     icon: "warning";
                 }
                 FormSeparator { }
@@ -328,7 +328,7 @@ export component AccountSettingsPage inherits Rectangle {
             if Store.account-settings.has-folder: FormCard {
                 FormTextRow {
                     text: "Never uploaded";
-                    description: "Files of your own whose names match one of these stay on this device and are never uploaded. A pattern matches a name, not a path: * stands for anything, ? for one character. Files that came from " + Store.window.service + " are not affected.";
+                    description: "Files of your own whose names match one of these stay on this device and are never uploaded. A pattern matches a name, not a path: * stands for anything, ? for one character. Files that came from " + Store.window.drive + " are not affected.";
                 }
                 for pattern in Store.patterns: FormTextRow {
                     text: pattern;
@@ -469,7 +469,7 @@ export component AccountSettingsPage inherits Rectangle {
                 // One Remove at a time: it forgets the folder first, which can take a while.
                 FormButtonRow {
                     text: "Disconnect This Drive…";
-                    description: "K1Drive stops syncing this folder and forgets the drive. Nothing in " + Store.account-settings.drive + " is deleted.";
+                    description: "K1Drive stops syncing this folder and forgets the drive. Nothing in " + Store.window.drive + " is deleted.";
                     icon: "person_delete";
                     enabled: Store.account-settings.remove-enabled;
                     clicked => {

@@ -5,7 +5,7 @@
 use anyhow::{anyhow, bail};
 use k1drive_dbus::rows::SharePointSite;
 use k1drive_dbus::Refusal;
-use k1drive_text::CloudService;
+use k1drive_text::{CloudService, DriveKind};
 use k1drivectl::choice::command_prefix;
 use k1drivectl::text::accounts::device_code_text;
 use k1drivectl::text::formats::shell_word;
@@ -112,7 +112,7 @@ async fn add(daemon: &Daemon, number: u32, person: &Person, address: &str, folde
     let path = added.map_err(|error| match Refusal::from_error(&error) {
         // The folder's own refusals, said as `sync register` says them.
         Some(refusal) if !matches!(refusal, Refusal::InvalidArgs | Refusal::BusFailed) => {
-            let context = Context { prefix: &person.prefix, service: CloudService::OneDrive, ..Default::default() };
+            let context = Context { prefix: &person.prefix, drive: DriveKind::SharePoint, ..Default::default() };
             anyhow!("the library was not added: {}", explain_sync_error(SyncAction::Register(folder), &error, context))
         }
         _ => anyhow!(explain_library_error("the library was not added", &error)),

@@ -8,25 +8,25 @@ use crate::account::account_trouble::{AccountTrouble, AppRegistrationFailure, Gr
 use crate::account::grant_request::GrantRequest;
 use crate::account::state::{ModeNote, WritesRefusal};
 use crate::account::{drive_not_known, drive_of};
-use crate::cloud_service::{CloudService, ForService};
+use crate::cloud_service::{DriveKind, ForDrive};
 
 /// What the browser's sign-in said that is not the user's own: the tail of a sentence that
 /// says the account stays read-only.
 const STAYS_READ_ONLY: &str = "the account stays read-only.";
 
-impl ForService for SignInFailure {
-    fn say(&self, f: &mut fmt::Formatter<'_>, service: CloudService) -> fmt::Result {
-        let company = service.company();
+impl ForDrive for SignInFailure {
+    fn say(&self, f: &mut fmt::Formatter<'_>, drive: DriveKind) -> fmt::Result {
+        let company = drive.company();
         match self {
             SignInFailure::Cancelled => Ok(()),
             SignInFailure::CannotListen { detail } => write!(f, "cannot listen on localhost: {detail}"),
-            SignInFailure::BrowserTimedOut => match service {
-                CloudService::OneDrive => write!(
+            SignInFailure::BrowserTimedOut => match drive {
+                DriveKind::OneDrive | DriveKind::SharePoint => write!(
                     f,
                     "Timed out waiting for the browser. If Microsoft showed an error page, check the app registration: \
                      its client ID, its tenant and the redirect URI http://localhost."
                 ),
-                CloudService::GoogleDrive => write!(
+                DriveKind::GoogleDrive => write!(
                     f,
                     "Timed out waiting for the browser. If Google showed an error page, check the app registration: \
                      its client ID and secret, an OAuth client of type Desktop app made under this Google account."
@@ -38,7 +38,7 @@ impl ForService for SignInFailure {
             SignInFailure::CodeNotExchanged { detail } => write!(f, "Sign-in failed: {detail}"),
             SignInFailure::NoRefreshToken => write!(f, "{company} did not return a refresh token."),
             SignInFailure::Unidentified { detail } => write!(f, "Could not check which account this is ({detail}); try again."),
-            SignInFailure::NoOwnDrive => write!(f, "This {company} account has no {} of its own.", service.name()),
+            SignInFailure::NoOwnDrive => write!(f, "This {company} account has no {} of its own.", DriveKind::from(drive.service()).name()),
             SignInFailure::NoLibraries => write!(f, "Only a work or school account has SharePoint libraries."),
             SignInFailure::LibrariesNotAllowed => write!(f, "{company} {LIBRARIES_NOT_GIVEN} {ADMIN_APPROVAL}"),
             SignInFailure::LibrariesTimedOut => write!(f, "Timed out waiting for the sign-in. {ADMIN_APPROVAL}"),
@@ -49,12 +49,12 @@ impl ForService for SignInFailure {
     }
 }
 
-impl ForService for Refused {
-    fn say(&self, f: &mut fmt::Formatter<'_>, service: CloudService) -> fmt::Result {
-        let company = service.company();
+impl ForDrive for Refused {
+    fn say(&self, f: &mut fmt::Formatter<'_>, drive: DriveKind) -> fmt::Result {
+        let company = drive.company();
         match self {
-            Refused::Failed(failure) => failure.say(f, service),
-            Refused::AlreadyConnected { label, .. } => write!(f, "This {company} account is already connected as '{label}'."),
+            Refused::Failed(failure) => failure.say(f, drive),
+            Refused::AlreadyConnected { label, .. } => write!(f, "This {} is already connected as '{label}'.", drive.told_apart_by()),
             Refused::NotToldApart => write!(f, "Could not check which account this is; try again."),
             Refused::Removed => write!(f, "This account was removed."),
             Refused::OtherAccount { who } => write!(
@@ -82,8 +82,8 @@ const SYNCS_AS_BEFORE: &str = "Nothing changed: the account syncs as before.";
 /// Why a sign-in that asked a wider grant did not go through, for `request`: a switch to
 /// read-write says that the account stays read-only, a consent to reach all files that the
 /// account syncs as before, and what Microsoft's "Need admin approval" means.
-fn say_grant_failure(f: &mut fmt::Formatter<'_>, request: GrantRequest, failure: &GrantFailure, service: CloudService) -> fmt::Result {
-    let (company, name) = (service.company(), service.name());
+fn say_grant_failure(f: &mut fmt::Formatter<'_>, request: GrantRequest, failure: &GrantFailure, drive: DriveKind) -> fmt::Result {
+    let (company, name) = (drive.company(), drive.name());
     let (tail, what) = match request {
         GrantRequest::Writes => (STAYS_READ_ONLY, "the switch to read-write"),
         GrantRequest::AllFiles => ("nothing changed: the account syncs as before.", "the access to all files"),
@@ -95,7 +95,7 @@ fn say_grant_failure(f: &mut fmt::Formatter<'_>, request: GrantRequest, failure:
         (GrantRequest::AllFiles, GrantFailure::Failed(SignInFailure::BrowserTimedOut | SignInFailure::DeviceCodeExpired)) => {
             write!(f, "Timed out waiting for the sign-in. {ADMIN_APPROVAL} {SYNCS_AS_BEFORE}")
         }
-        (_, GrantFailure::Failed(failure)) => failure.say(f, service),
+        (_, GrantFailure::Failed(failure)) => failure.say(f, drive),
         (_, GrantFailure::NotGranted { granted }) => write!(
             f,
             "{company} did not allow K1Drive to change files in {name} (the sign-in granted {granted:?}); {tail}"
@@ -103,7 +103,7 @@ fn say_grant_failure(f: &mut fmt::Formatter<'_>, request: GrantRequest, failure:
         (_, GrantFailure::NoRefreshToken) => write!(f, "{company} did not return a refresh token; {tail}"),
         (_, GrantFailure::Unidentified { detail }) => write!(f, "Could not check which account this is ({detail}); {tail}"),
         (_, GrantFailure::Removed) => write!(f, "This account was removed."),
-        (_, GrantFailure::DriveNotKnown) => write!(f, "{}; {tail}", drive_not_known(service)),
+        (_, GrantFailure::DriveNotKnown) => write!(f, "{}; {tail}", drive_not_known(drive)),
         (_, GrantFailure::OtherAccount { who }) => {
             write!(f, "This account is {who}, and the browser signed in as a different {company} account; {tail}")
         }
@@ -124,20 +124,31 @@ fn not_changed(f: &mut fmt::Formatter<'_>, said: &dyn fmt::Display) -> fmt::Resu
     write!(f, "{said}{stop} {NOT_CHANGED}")
 }
 
-impl ForService for AppRegistrationFailure {
-    fn say(&self, f: &mut fmt::Formatter<'_>, service: CloudService) -> fmt::Result {
-        let name = service.name();
+impl ForDrive for AppRegistrationFailure {
+    fn say(&self, f: &mut fmt::Formatter<'_>, drive: DriveKind) -> fmt::Result {
+        let name = drive.name();
         match self {
-            AppRegistrationFailure::Failed(failure) => not_changed(f, &failure.said(service)),
+            AppRegistrationFailure::Failed(failure) => not_changed(f, &failure.said(drive)),
             AppRegistrationFailure::Removed => write!(f, "This account was removed."),
-            AppRegistrationFailure::DriveNotKnown => not_changed(f, &format!("config.toml records no {} for this account", drive_of(service))),
+            AppRegistrationFailure::DriveNotKnown => not_changed(f, &format!("config.toml records no {} for this account", drive_of(drive))),
             AppRegistrationFailure::OtherCloud { who } => {
-                write!(f, "The browser signed in to a different {name} than {who}, so the app registration was not changed. ")?;
-                match service {
-                    CloudService::OneDrive => write!(f, "Another organization or another Microsoft account is a different OneDrive")?,
-                    CloudService::GoogleDrive => write!(f, "Another Google account is a different Google Drive")?,
-                }
-                write!(f, ": add it as one more, or remove this one and add that one.")
+                let other = match drive {
+                    DriveKind::OneDrive => "Another organization or another Microsoft account is a different OneDrive",
+                    DriveKind::GoogleDrive => "Another Google account is a different Google Drive",
+                    // The drive would be the same one: it is the person who is not.
+                    DriveKind::SharePoint => {
+                        return write!(
+                            f,
+                            "The browser signed in as a different Microsoft account than {who}, so the app registration was not changed. \
+                             Sign in as {who}, or remove this library and add it again with the other account."
+                        )
+                    }
+                };
+                write!(
+                    f,
+                    "The browser signed in to a different {name} than {who}, so the app registration was not changed. {other}: \
+                     add it as one more, or remove this one and add that one."
+                )
             }
             AppRegistrationFailure::ConfigUnreadable => not_changed(f, &"config.toml cannot be read now"),
             AppRegistrationFailure::NotStored { detail } | AppRegistrationFailure::NotSaved { detail } => not_changed(f, detail),
@@ -145,12 +156,12 @@ impl ForService for AppRegistrationFailure {
     }
 }
 
-impl ForService for AccountTrouble {
-    fn say(&self, f: &mut fmt::Formatter<'_>, service: CloudService) -> fmt::Result {
+impl ForDrive for AccountTrouble {
+    fn say(&self, f: &mut fmt::Formatter<'_>, drive: DriveKind) -> fmt::Result {
         match self {
-            AccountTrouble::SignIn(refused) => refused.say(f, service),
-            AccountTrouble::Grant { request, failure } => say_grant_failure(f, *request, failure, service),
-            AccountTrouble::AppRegistration(failure) => failure.say(f, service),
+            AccountTrouble::SignIn(refused) => refused.say(f, drive),
+            AccountTrouble::Grant { request, failure } => say_grant_failure(f, *request, failure, drive),
+            AccountTrouble::AppRegistration(failure) => failure.say(f, drive),
             AccountTrouble::ProfileNotRead { detail } => write!(f, "Could not load account info: {detail}"),
             AccountTrouble::NotSignedOut { detail } => write!(f, "This drive is still signed in: its sign-in could not be deleted ({detail}). Sign out again."),
             AccountTrouble::StoredSignInLost => write!(f, "The stored sign-in was lost. Sign in again."),
@@ -160,33 +171,40 @@ impl ForService for AccountTrouble {
 }
 
 /// `LastError` of an account that runs read-only against what `config.toml` says.
-impl ForService for ModeNote {
-    fn say(&self, f: &mut fmt::Formatter<'_>, service: CloudService) -> fmt::Result {
+impl ForDrive for ModeNote {
+    fn say(&self, f: &mut fmt::Formatter<'_>, drive: DriveKind) -> fmt::Result {
         match self {
-            ModeNote::WiderGrant(granted) => match service {
-                CloudService::OneDrive => write!(
+            ModeNote::WiderGrant(granted) => match drive {
+                DriveKind::OneDrive => write!(
                     f,
                     "Microsoft answered a request for read-only access with a token that can also change files ({granted}); \
                      K1Drive uses it to read only. The consent stays with Microsoft until it is revoked at \
                      https://account.live.com/consent/Manage"
                 ),
+                // A library is an organization's, whose administrator may have given the consent.
+                DriveKind::SharePoint => write!(
+                    f,
+                    "Microsoft answered a request for read-only access with a token that can also change files ({granted}); \
+                     K1Drive uses it to read only. The consent stays with Microsoft until you or your organization's \
+                     administrator revokes it"
+                ),
                 // Google keeps a grant whole at a refresh (limitations log F311).
-                CloudService::GoogleDrive => write!(
+                DriveKind::GoogleDrive => write!(
                     f,
                     "Google keeps this account's permission to change files ({granted}) after the switch to read-only; \
                      K1Drive uses it to read only. The access stays with Google until it is removed at \
                      https://myaccount.google.com/connections"
                 ),
             },
-            ModeNote::WritesRefused(refusal) => refusal.say(f, service),
+            ModeNote::WritesRefused(refusal) => refusal.say(f, drive),
         }
     }
 }
 
 /// Why the account may not write, as `LastError` says it ([`ModeNote::WritesRefused`]).
-impl ForService for WritesRefusal {
-    fn say(&self, f: &mut fmt::Formatter<'_>, service: CloudService) -> fmt::Result {
-        let (name, drive) = (service.name(), drive_of(service));
+impl ForDrive for WritesRefusal {
+    fn say(&self, f: &mut fmt::Formatter<'_>, drive: DriveKind) -> fmt::Result {
+        let (name, drive) = (drive.name(), drive_of(drive));
         match self {
             WritesRefusal::ConfigUnreadable => write!(f, "config.toml cannot be read now, so this account runs read-only until it can"),
             WritesRefusal::NoDriveRecorded => write!(
@@ -213,13 +231,13 @@ impl ForService for WritesRefusal {
     }
 }
 
-/// Why the account of `service` may not write, as the upload queue's note says it after
+/// Why the account whose drive is `drive` may not write, as the upload queue's note says it after
 /// "nothing is uploaded: ".
-pub(crate) fn say_writes_refusal(refusal: &WritesRefusal, service: CloudService) -> String {
+pub(crate) fn say_writes_refusal(refusal: &WritesRefusal, drive: DriveKind) -> String {
     match refusal {
         WritesRefusal::ConfigUnreadable => "config.toml cannot be read".to_owned(),
         WritesRefusal::NoDriveRecorded => "config.toml records no drive for the account".to_owned(),
-        WritesRefusal::DriveNotSeen => format!("which {} the account's sign-in reaches has not been seen yet", drive_of(service)),
+        WritesRefusal::DriveNotSeen => format!("which {} the account's sign-in reaches has not been seen yet", drive_of(drive)),
         WritesRefusal::DriveMismatch { live, recorded } => {
             format!("the account's token was last seen to reach drive {live:?}, not drive {recorded:?}, which config.toml records")
         }

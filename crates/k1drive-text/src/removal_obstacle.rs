@@ -7,21 +7,21 @@
 //! first.
 //!
 //! The places of a sentence: `{shortcut}`, the full path of the shortcut a folder in the directory
-//! is shown at; `{service}`, the name of the account's service.
+//! is shown at; `{service}`, the name of the account's drive.
 
-use k1drive_cloud::CloudService;
+use k1drive_cloud::DriveKind;
 use k1drive_dbus::RemovalObstacle;
 
 use crate::fill;
 
-/// The sentence of what keeps a directory in an account of `service`, as the daemon sends it.
-pub fn text(code: &str, service: CloudService) -> String {
+/// The sentence of what keeps a directory in an account whose drive is `drive`, as the daemon sends it.
+pub fn text(code: &str, drive: DriveKind) -> String {
     let (sentence, shortcut) = match RemovalObstacle::parse(code) {
         RemovalObstacle::ItemsNotShown => ("It holds items that can't be shown in the folder. Remove it in {service}.", String::new()),
         RemovalObstacle::OwnersItemsNotShown => ("It holds the owner's items that can't be shown in the folder. Deleting it in {service} deletes them for everyone.", String::new()),
         RemovalObstacle::ShownAtShortcut { shortcut } => ("It holds a folder that is shown at its own shortcut, {shortcut}. Deleting it in {service} deletes that folder for everyone.", shortcut),
     };
-    fill(sentence, &[("shortcut", &shortcut), ("service", service.name())])
+    fill(sentence, &[("shortcut", &shortcut), ("service", drive.name())])
 }
 
 #[cfg(test)]

@@ -14,17 +14,17 @@ use crate::config::{AccountHold, DriveId, RootConfig};
 use crate::status::folder_trouble::FolderTrouble;
 use super::FolderLifecycle;
 use crate::account_folder::SyncError;
-use crate::cloud_service::CloudService;
-use crate::cloud_service::ForService;
+use crate::cloud_service::DriveKind;
+use crate::cloud_service::ForDrive;
 use crate::folder::root::{self, SyncRoot};
 use crate::content_source::cloud_source::CloudSource;
 use crate::content_source::source::ContentSource;
 
 /// Refuses for an account of `service` that takes no folder now.
-fn check_standing(folder: &Folder, service: CloudService) -> Result<(), SyncError> {
+fn check_standing(folder: &Folder, drive: DriveKind) -> Result<(), SyncError> {
     match &folder.standing {
         Standing::Active => Ok(()),
-        Standing::HeldBack(hold) => Err(SyncError::HeldBack(FolderTrouble::HeldBack { hold: hold.clone() }.said(service).to_string())),
+        Standing::HeldBack(hold) => Err(SyncError::HeldBack(FolderTrouble::HeldBack { hold: hold.clone() }.said(drive).to_string())),
         Standing::Retiring { .. } => Err(SyncError::Removing),
     }
 }
@@ -69,7 +69,7 @@ impl FolderLifecycle {
     /// A registration inside its change: refused before anything is touched, or made.
     async fn register_in(&self, stopped: &mut Stopped<'_>, path: &Path) -> Result<(), SyncError> {
         self.restore_in(stopped).await;
-        check_standing(stopped.folder(), self.service())?;
+        check_standing(stopped.folder(), self.drive_kind())?;
         self.require_sign_in()?;
         check_absent(stopped.folder())?;
         if self.wiring.cloud.is_none() {
@@ -86,7 +86,7 @@ impl FolderLifecycle {
     /// the same way. The folder it records is held as recorded, for a Forget.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) async fn hold_back(&self, hold: &AccountHold) {
-        tracing::warn!("{}", FolderTrouble::HeldBack { hold: hold.clone() }.said(self.service()));
+        tracing::warn!("{}", FolderTrouble::HeldBack { hold: hold.clone() }.said(self.drive_kind()));
         let mut stopped = self.change().await;
         stopped.folder_mut().standing = Standing::HeldBack(hold.clone());
         self.restore_in(&mut stopped).await;
@@ -268,7 +268,7 @@ impl FolderLifecycle {
         let Some(record) = stopped.folder().record().cloned() else { return };
         if let Err(down) = self.source_brought_back(&stopped.folder().is) {
             if let Some(trouble) = down.trouble(&record.root) {
-                tracing::error!("{}", trouble.said(self.service()));
+                tracing::error!("{}", trouble.said(self.drive_kind()));
             }
             stopped.folder_mut().is = Is::Down(record, down);
             return;
@@ -288,7 +288,7 @@ impl FolderLifecycle {
         // when it carries the id recorded.
         if root::recorded_root_id(&path).await.as_deref() != Some(record.root.root_id.as_str()) {
             let why = FolderTrouble::Moved { path: path.clone() };
-            tracing::error!("{}", why.said(self.service()));
+            tracing::error!("{}", why.said(self.drive_kind()));
             stopped.folder_mut().is = Is::Down(record, Down::Failed { why });
             return;
         }
@@ -296,7 +296,7 @@ impl FolderLifecycle {
             Ok(root) => self.come_up(stopped, root, false).await,
             Err(e) => {
                 let why = FolderTrouble::RootNotRegistered { path: path.clone(), detail: SyncError::from(e).to_string() };
-                tracing::error!("{}", why.said(self.service()));
+                tracing::error!("{}", why.said(self.drive_kind()));
                 stopped.folder_mut().is = Is::Down(record, Down::Failed { why });
             }
         }

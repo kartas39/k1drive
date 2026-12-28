@@ -61,10 +61,13 @@ export struct WindowData {
     newer-release: string,
     release-url: string,
     service-version-line: string,
-    // The service of the account shown, by name: OneDrive with none.
-    service: string,
-    // The service of the account being added, by name, and its company: Google Drive and Google.
-    adding-service: string,
+    // The drive of the account shown, by name: OneDrive with none; the drive itself where it begins
+    // a sentence, Your OneDrive or The library; and the storage that is full when it is.
+    drive: string,
+    drive-itself-first: string,
+    drive-storage: string,
+    // The drive being added, by name, and the company of its service: Google Drive and Google.
+    adding-drive: string,
     adding-company: string,
     // The page that says how to make the app registration a Google Drive signs in with.
     google-app-page: string,
@@ -278,8 +281,6 @@ export struct AccountSettingsData {
     also-used-by: string,
     // Sign Out signs out other drives too, and asks first.
     sign-out-asks: bool,
-    // The drive as the person knows it: OneDrive, SharePoint or Google Drive.
-    drive: string,
     // The SharePoint library that is the drive, its site, and its page; empty for a person's own.
     library: string,
     site: string,

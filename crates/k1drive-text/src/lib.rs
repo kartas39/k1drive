@@ -32,7 +32,7 @@
 //! in git are what the generator writes now.
 
 /// The cloud services the sentences name, for the clients that read the catalogue.
-pub use k1drive_cloud::CloudService;
+pub use k1drive_cloud::{CloudService, DriveKind};
 
 pub mod cpp;
 pub mod download_failures;

@@ -46,7 +46,7 @@ namespace
 {
 struct Request {
     Operation operation;
-    /// The name of the service the refusals name.
+    /// The name of the drive the refusals name.
     QString service;
     qsizetype unanswered = 0;
     QList<Failure> unreported;
@@ -109,7 +109,7 @@ MenuAnswer menuAnswerFrom(const QVariantMap &answer)
     if (result.paths.size() == 1) {
         result.revisionHistory = offerFrom(answer.value(QStringLiteral("revision-history")).toString());
     }
-    result.service = serviceName(answer.value(QStringLiteral("service")).toString());
+    result.service = driveName(answer.value(QStringLiteral("drive")).toString());
     return result;
 }
 

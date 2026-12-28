@@ -3,7 +3,7 @@
 
 use anyhow::{bail, Context as _};
 use k1drive_dbus::accounts::FolderProxies;
-use k1drive_text::CloudService;
+use k1drive_text::{CloudService, DriveKind};
 use k1drivectl::text::files::{conflicts_text, free_up_text};
 use k1drivectl::text::folder as said;
 use k1drivectl::text::formats::{parse_duration, NOT_ABSOLUTE, NOT_UTF8_PATH};
@@ -27,7 +27,7 @@ pub(super) async fn folder_command(
 ) -> anyhow::Result<()> {
     let tag = chosen.tag();
     let prefix = chosen.prefix();
-    let service = chosen.account.service;
+    let drive = chosen.account.drive;
     // For the calls answered only once the work is done: no answer limit.
     let unlimited_folder = async || daemon.unlimited_folder(&chosen.account.path).await;
     match command {
@@ -49,7 +49,7 @@ pub(super) async fn folder_command(
             });
             if said::is_forget_asked(folder.as_deref(), is_gone) {
                 let named = folder.as_deref().filter(|folder| !folder.is_empty()).unwrap_or("the account's folder");
-                ask_to_go_on(proxy, yes, service, &said::forget_question_text(named, service)).await?;
+                ask_to_go_on(proxy, yes, drive, &said::forget_question_text(named, drive)).await?;
             }
             explained(chosen, proxy, SyncAction::Forget, unlimited_folder().await?.unregister().await).await?;
             println!("{tag}{}", said::FORGOTTEN);
@@ -59,31 +59,31 @@ pub(super) async fn folder_command(
             if proxy.folder.path().await?.is_empty() {
                 println!("{}", said::NO_FOLDER);
             } else if CloudService::from_word(&proxy.folder.source().await?).is_none() {
-                println!("{}", said::not_connected_text(service));
+                println!("{}", said::not_connected_text(drive));
             } else {
                 // Read before `Skipped()` itself: a listing that finishes in between means
                 // only that the list is a little more complete than the note says.
                 let listing = proxy.folder.state().await? == "listing";
                 let skipped = explained(chosen, proxy, SyncAction::Skipped, proxy.folder.skipped().await).await?;
-                print!("{}", said::skipped_text(&skipped, listing, service));
+                print!("{}", said::skipped_text(&skipped, listing, drive));
             }
         }
         FolderCmd::Refresh => {
             explained(chosen, proxy, SyncAction::Refresh, unlimited_folder().await?.refresh().await).await?;
-            println!("{tag}{}", said::refreshed_text(service));
+            println!("{tag}{}", said::refreshed_text(drive));
             // `Refresh` read the quota again, the account's one: what it read.
             let account = daemon.account(&chosen.account.path).await?;
             let (state, free) = (account.quota_state().await?, account.quota_remaining().await?);
-            print!("{}", quota_text(&state, free, proxy.queue.quota_full().await?, service));
+            print!("{}", quota_text(&state, free, proxy.queue.quota_full().await?, drive));
         }
         FolderCmd::Activity { limit } => {
             let events = explained(chosen, proxy, SyncAction::Activity, proxy.activity.recent(limit).await).await?;
-            print!("{}", said::activity_text(&events, service));
+            print!("{}", said::activity_text(&events, drive));
         }
         FolderCmd::Transfers => {
             let summary = read::transfer_summary(proxy).await?;
             let (downloads, uploads) = (proxy.transfers.downloads().await?, proxy.transfers.uploads().await?);
-            print!("{}", transfers_text(&summary, &downloads, &uploads, service));
+            print!("{}", transfers_text(&summary, &downloads, &uploads, drive));
         }
         FolderCmd::UploadQueue { all } => {
             let limit = if all { 0 } else { UPLOAD_QUEUE_SHOWN + 1 };
@@ -93,7 +93,7 @@ pub(super) async fn folder_command(
                 rows.truncate(UPLOAD_QUEUE_SHOWN as usize);
             }
             println!("{}", uploading_line(&read::transfer_summary(proxy).await?));
-            print!("{}", upload_queue_text(&rows, more, &prefix, service));
+            print!("{}", upload_queue_text(&rows, more, &prefix, drive));
         }
         FolderCmd::Pause { duration } => {
             let seconds = match duration.as_deref() {
@@ -122,7 +122,7 @@ pub(super) async fn folder_command(
                     on
                 }
             };
-            println!("{tag}{}", said::thumbnails_text(on, service));
+            println!("{tag}{}", said::thumbnails_text(on, drive));
         }
         FolderCmd::FreeSpace { gigabytes } => {
             let kept_free = match gigabytes {
@@ -144,21 +144,21 @@ pub(super) async fn folder_command(
                 let result = proxy.queue.not_uploaded_files(&row.reason, limit).await;
                 files.push((row.reason.clone(), explained(chosen, proxy, action, result).await?));
             }
-            print!("{}", not_uploaded_text(&summary, &files, &prefix, service));
+            print!("{}", not_uploaded_text(&summary, &files, &prefix, drive));
         }
         FolderCmd::DeleteRemoved { path } => {
             let path = absolute_str(&path)?;
             let count = explained(chosen, proxy, SyncAction::AnswerRemovals(&path), proxy.queue.delete_removed(&path).await).await?;
-            println!("{tag}{}", removals_deleted_text(count, &path, service));
+            println!("{tag}{}", removals_deleted_text(count, &path, drive));
         }
         FolderCmd::RestoreRemoved { path } => {
             let path = absolute_str(&path)?;
             let count = explained(chosen, proxy, SyncAction::AnswerRemovals(&path), proxy.queue.restore_removed(&path).await).await?;
-            println!("{tag}{}", removals_restored_text(count, &path, service));
+            println!("{tag}{}", removals_restored_text(count, &path, drive));
         }
         FolderCmd::Conflicts => {
             let conflicts = explained(chosen, proxy, SyncAction::Conflicts, proxy.conflicts.list().await).await?;
-            print!("{}", conflicts_text(&conflicts, service));
+            print!("{}", conflicts_text(&conflicts, drive));
         }
         FolderCmd::Dismiss { path } => {
             // As the daemon recorded it: made absolute, never resolved. The file may be gone,
@@ -238,10 +238,10 @@ async fn ignore(daemon: &Daemon, chosen: &Chosen, proxy: &FolderProxies<'_>, act
 /// a loop that reads a list) nothing is read from it and the command fails, naming `--yes`;
 /// so does an input that ends with no answer. The texts and the two decisions are
 /// `text::folder`'s.
-pub(crate) async fn ask_to_go_on(proxy: &FolderProxies<'_>, is_asking_skipped: bool, service: CloudService, leaving: &str) -> anyhow::Result<()> {
+pub(crate) async fn ask_to_go_on(proxy: &FolderProxies<'_>, is_asking_skipped: bool, drive: DriveKind, leaving: &str) -> anyhow::Result<()> {
     use std::io::{IsTerminal as _, Write as _};
     let count = proxy.queue.unsent_count().await.map_err(|error| error.to_string());
-    if let Some(warning) = said::unsent_warning_text(count.as_ref().map(|count| *count).map_err(String::as_str), service) {
+    if let Some(warning) = said::unsent_warning_text(count.as_ref().map(|count| *count).map_err(String::as_str), drive) {
         eprintln!("{warning}");
     }
     match said::decide_go_on_question(is_asking_skipped, std::io::stdin().is_terminal()) {

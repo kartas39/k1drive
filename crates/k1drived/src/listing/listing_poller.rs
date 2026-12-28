@@ -43,7 +43,7 @@
 // test: a_directory_moved_between_two_shared_folders_is_listed_in_the_other_at_once
 // test: shared_folders_whose_rows_cannot_be_read_wait_for_the_retry_schedule
 
-use crate::cloud_service::ForService;
+use crate::cloud_service::ForDrive;
 use std::time::Duration;
 use std::sync::Arc;
 
@@ -237,7 +237,7 @@ async fn run_cycles(cycle: Arc<ListingCycle>, schedule: Schedule, running: Arc<R
                 }
                 Err(CycleError::Cancelled) => return,
                 Err(error) => {
-                    tracing::warn!("the listing of the cloud failed: {}", error.said(cycle.state().get().service));
+                    tracing::warn!("the listing of the cloud failed: {}", error.said(cycle.state().get().drive));
                     failure_count += 1;
                     LastCycle::Failed { failures_before: failure_count - 1 }
                 }
@@ -304,7 +304,7 @@ async fn run_shared_folder_cycles(cycle: &ListingCycle, schedule: &Schedule, tim
         Ok(()) => timers.note_rows_read(),
         Err(CycleError::Cancelled) => return Err(()),
         Err(error) => {
-            tracing::warn!("the folders shared with the account could not be read: {}", error.said(cycle.state().get().service));
+            tracing::warn!("the folders shared with the account could not be read: {}", error.said(cycle.state().get().drive));
             timers.note_rows_unread(schedule, tokio::time::Instant::now());
         }
     }
@@ -350,7 +350,7 @@ async fn follow_shared_folders(cycle: &ListingCycle, timers: &mut SharedFolderTi
 /// How a cycle of `shared` that failed with `error` ended, after `failures_before` failures in
 /// a row: a drive that lists no folder's changes, as its trouble says, or a failure.
 fn describe_shared_folder_failure(cycle: &ListingCycle, shared: &CloudFileSystem, error: &CycleError, failures_before: usize) -> SharedFolderCycleEnd {
-    tracing::info!("the listing of the shared folder {} failed: {}", shared.id, error.said(cycle.state().get().service));
+    tracing::info!("the listing of the shared folder {} failed: {}", shared.id, error.said(cycle.state().get().drive));
     match cycle.shared_folder_states().find(shared.id).trouble {
         Some(SharedFolderTrouble::ChangesNotListed) => SharedFolderCycleEnd::ChangesNotListed,
         Some(SharedFolderTrouble::FolderRefused) | None => SharedFolderCycleEnd::Failed { failures_before },

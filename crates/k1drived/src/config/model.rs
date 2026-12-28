@@ -309,6 +309,11 @@ impl AccountConfig {
         };
     }
 
+    /// The account's drive, as texts name it.
+    pub(crate) fn drive_kind(&self) -> crate::cloud_service::DriveKind {
+        crate::cloud_service::DriveKind::of(self.service, self.library.is_some())
+    }
+
     /// What the account asks for in each mode, and how a granted scope reads: by its service, and
     /// by whether its drive is a library.
     pub fn access_scopes(&self) -> &'static AccessScopes {
@@ -664,7 +669,7 @@ fn conflict(earlier: &AccountConfig, later: &AccountConfig) -> Option<AccountHol
     if later.drive_id.is_some() && earlier.service == later.service && earlier.drive_id == later.drive_id {
         return Some(match later.library {
             Some(_) => AccountHold::SameLibrary { other },
-            None => AccountHold::SameDrive { other, service: later.service },
+            None => AccountHold::SameDrive { other, drive: later.drive_kind() },
         });
     }
     let (Some(a), Some(b)) = (&earlier.root, &later.root) else {

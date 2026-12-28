@@ -1,6 +1,6 @@
 use k1drive_dbus::rows::Transfer;
 
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 
 use super::formats::{grouped, human_bytes};
 
@@ -46,16 +46,16 @@ pub struct TransferSummary {
 /// The pool's line, as the window shows it too: the slots in use of the pool's
 /// size, then the large files and their streams — "Pool: 7 of 32 · large files: 1 (4 of 4
 /// streams)" — with "— OneDrive asked to wait 30 s" during a `Retry-After` of the account's
-/// `service`. In use may be
+/// `drive`. In use may be
 /// above the size (an open's reserve; slots still held after a throttle halved the pool), and
 /// is shown as it is.
-pub fn pool_text(summary: &TransferSummary, service: CloudService) -> String {
+pub fn pool_text(summary: &TransferSummary, drive: DriveKind) -> String {
     let mut line = format!(
         "Pool: {} of {} · large files: {} ({} of {} streams)",
         summary.pool_in_use, summary.pool_size, summary.large_files, summary.large_streams, summary.large_stream_limit
     );
     if summary.retry_after > 0 {
-        line.push_str(&format!(" — {} asked to wait {} s", service.name(), summary.retry_after));
+        line.push_str(&format!(" — {} asked to wait {} s", drive.name(), summary.retry_after));
     }
     line
 }
@@ -128,10 +128,10 @@ pub fn waiting_download_text(count: u32, bytes: u64) -> String {
 
 /// `sync transfers`: how many files go each way now, what is left and done, how fast, the
 /// thumbnails being downloaded, and the pool; then one line per download and upload under way — its direction, path, how
-/// far, and the whole size. `service` is the account's.
-pub fn transfers_text(summary: &TransferSummary, downloads: &[Transfer], uploads: &[Transfer], service: CloudService) -> String {
+/// far, and the whole size. `drive` is the account's.
+pub fn transfers_text(summary: &TransferSummary, downloads: &[Transfer], uploads: &[Transfer], drive: DriveKind) -> String {
     let mut out =
-        format!("{}\n{}\n{}\n{}\n", downloading_line(summary), uploading_line(summary), thumbnails_line(summary), pool_text(summary, service));
+        format!("{}\n{}\n{}\n{}\n", downloading_line(summary), uploading_line(summary), thumbnails_line(summary), pool_text(summary, drive));
     if downloads.is_empty() && uploads.is_empty() {
         out.push_str("Nothing is downloading or uploading.\n");
         return out;

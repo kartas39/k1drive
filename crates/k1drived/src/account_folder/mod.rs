@@ -187,7 +187,7 @@ impl SyncService {
         let _span = span.enter();
         let account_section = wiring.account_section.clone();
         let folder_drive = Arc::clone(&wiring.folder_drive);
-        let state = SyncStateHandle::new(SyncSnapshot { service: account_section.service(), ..SyncSnapshot::default() });
+        let state = SyncStateHandle::new(SyncSnapshot { drive: account_section.drive_kind(), ..SyncSnapshot::default() });
         // The account's one pool and reachability, which every drive of the account reports into;
         // a folder with no cloud has its own, which nothing reports into.
         let (pool, reachability) = match &wiring.cloud {
@@ -248,10 +248,10 @@ impl SyncService {
         self.account_section.account_id()
     }
 
-    /// The account's service, which never changes.
+    /// The account's drive, as texts name it. It never changes.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(crate) fn service(&self) -> crate::cloud_service::CloudService {
-        self.account_section.service()
+    pub(crate) fn drive_kind(&self) -> crate::cloud_service::DriveKind {
+        self.account_section.drive_kind()
     }
 
     /// The account's section of `config.toml`, and its own record of its folder.

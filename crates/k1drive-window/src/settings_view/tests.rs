@@ -52,9 +52,9 @@ fn the_sign_in_names_the_other_drives_it_is_of() {
     list.record_mut(LIBRARY).unwrap().account.library = ("Documents".into(), "Marketing".into(), "https://contoso.sharepoint.com/m".into());
     let data = account_settings(&list, list.record(PATH), "/home/u");
     assert_eq!((data.signed_in_as.as_str(), data.also_used_by.as_str()), ("Signed in as anna@contoso.com", "SharePoint — Marketing - Documents"));
-    assert!(data.sign_out_asks && data.library.is_empty() && data.drive == "OneDrive");
+    assert!(data.sign_out_asks && data.library.is_empty());
     let data = account_settings(&list, list.record(LIBRARY), "/home/u");
-    assert_eq!((data.also_used_by.as_str(), data.drive.as_str(), data.site.as_str()), ("OneDrive — Work", "SharePoint", "Marketing"));
+    assert_eq!((data.also_used_by.as_str(), data.site.as_str()), ("OneDrive — Work", "Marketing"));
     assert_eq!((data.library.as_str(), data.library_address.as_str()), ("Documents", "https://contoso.sharepoint.com/m"));
 
     list.record_mut(LIBRARY).unwrap().account.state = "signed-out".into();

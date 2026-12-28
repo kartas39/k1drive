@@ -1,7 +1,7 @@
 //! Taking a folder down: a Forget, `Accounts.Remove`'s first step, and a folder that was
 //! moved or deleted under its sync.
 
-use crate::cloud_service::ForService;
+use crate::cloud_service::ForDrive;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -261,7 +261,7 @@ impl FolderLifecycle {
             let root = up.record.root.clone();
             let tried = decide_take_down_attempt(up.take_down_try.take(), now).saturating_sub(1);
             let said = FolderTrouble::TakenDown { path: root.path.clone(), cause };
-            tracing::error!("{}", said.said(me.service()));
+            tracing::error!("{}", said.said(me.drive_kind()));
             up.sync = Sync::Stopped(Why::TakenDown { cause: said.clone(), attempt: tried, next_try_at: None });
             // Before the store is closed: the published folder and the bus let go of the parts (the
             // record keeps none now), and the activity log of the store.

@@ -2,6 +2,7 @@
 //! [`account_settings`], [`app_settings`] and [`sign_in`].
 
 use k1drive_dbus::overall::Reason;
+use k1drive_text::DriveKind;
 
 use crate::account_list::AccountList;
 use crate::account_record::{
@@ -36,7 +37,7 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
     let Some(record) = record else { return AccountSettingsData { remove_enabled: true, ..AccountSettingsData::default() } };
     let account = &record.account;
     let folder = &record.folder;
-    let cloud = account.service.name();
+    let cloud = record.drive_kind().name();
     let available = record.available();
     let signed_in = available && account.state == SIGNED_IN;
     let on = account.mode == READ_WRITE;
@@ -54,7 +55,12 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
         "Two-way sync is on, but the folder can't be watched right now, so nothing is uploaded. If it stays so, Status says why."
             .to_owned()
     } else {
-        format!("What you add, change, rename, move or delete in the folder is uploaded to {cloud} and shows on your other devices.")
+        match record.drive_kind() {
+            DriveKind::SharePoint => "What you add, change, rename, move or delete in the folder is uploaded to the library, for everyone who uses it.".to_owned(),
+            DriveKind::OneDrive | DriveKind::GoogleDrive => {
+                format!("What you add, change, rename, move or delete in the folder is uploaded to {cloud} and shows on your other devices.")
+            }
+        }
     };
     // While a switch to two-way waits in the browser, the card over the window says so.
     let mode_line = if !(toward_two_way || toward_read_only) || record.mode_sign_in_pending() {
@@ -102,7 +108,6 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
         library: library_name.as_str().into(),
         site: site.as_str().into(),
         library_address: address.as_str().into(),
-        drive: record.drive_name().into(),
         registration: app_registration::line(&account.registration, account.service).into(),
         change_registration_enabled: !changing_registration && !toward_two_way && account.state != SIGNING_IN && !waiting,
         all_files_shown,

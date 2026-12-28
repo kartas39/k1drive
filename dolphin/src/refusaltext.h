@@ -42,7 +42,7 @@ struct Failure {
     QString path;
     QString errorName;
     QString message;
-    /// The name of the service of the file's account (serviceName()), which
+    /// The name of the drive of the file's account (driveName()), which
     /// the sentence names.
     QString service;
 };

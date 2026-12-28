@@ -1,4 +1,3 @@
-use k1drive_text::CloudService;
 use zbus::Variant;
 
 use super::*;
@@ -179,7 +178,7 @@ fn the_notified_kinds_are_the_daemons_own_words() {
     assert_eq!(classify(ActivityKind::Failed.as_str(), "busy"), Failure::Download);
     assert_eq!(classify(ActivityKind::UploadFailed.as_str(), ""), Failure::Upload);
     for kind in [ActivityKind::Conflict, ActivityKind::NotRemovedHere, ActivityKind::NameTakenInCloud] {
-        assert!(of_event(&event(kind.as_str(), "a.txt", "b.txt"), CloudService::OneDrive).is_some(), "no notice of {kind:?}");
+        assert!(of_event(&event(kind.as_str(), "a.txt", "b.txt"), DriveKind::OneDrive).is_some(), "no notice of {kind:?}");
     }
 }
 
@@ -204,34 +203,34 @@ fn everyday_activity_is_quiet() {
         "first-sync-ended",
     ];
     for kind in kinds {
-        assert_eq!(of_event(&event(kind, "a.txt", ""), CloudService::OneDrive), None, "{kind}");
+        assert_eq!(of_event(&event(kind, "a.txt", ""), DriveKind::OneDrive), None, "{kind}");
     }
 }
 
 #[test]
 fn each_failure_says_what_and_where() {
-    let notice = of_event(&event("failed", "big.iso", "no-disk-space"), CloudService::OneDrive).unwrap();
+    let notice = of_event(&event("failed", "big.iso", "no-disk-space"), DriveKind::OneDrive).unwrap();
     assert_eq!((notice.event, notice.section), ("diskFull", "status"));
     assert!(notice.text.contains("big.iso"), "{}", notice.text);
 
-    let notice = of_event(&event("failed", "a.txt", "network"), CloudService::OneDrive).unwrap();
+    let notice = of_event(&event("failed", "a.txt", "network"), DriveKind::OneDrive).unwrap();
     assert_eq!((notice.event, notice.section), ("downloadFailed", "history"));
     assert_eq!(notice.text, "a.txt could not be downloaded. OneDrive could not be reached.");
 
-    let notice = of_event(&event("not-removed-here", "Notebooks", ""), CloudService::OneDrive).unwrap();
+    let notice = of_event(&event("not-removed-here", "Notebooks", ""), DriveKind::OneDrive).unwrap();
     assert_eq!((notice.event, notice.section), ("notRemovedHere", "notInFolder"));
     assert_eq!(notice.text, "Notebooks cannot be removed here. It holds items that can't be shown in the folder. Remove it in OneDrive.");
     assert_eq!(notice.show_path, "");
     // In a folder shared with the account, the notice sends nobody to delete the owner's items.
-    let notice = of_event(&event("not-removed-here", "Trips/plans", "shared"), CloudService::OneDrive).unwrap();
+    let notice = of_event(&event("not-removed-here", "Trips/plans", "shared"), DriveKind::OneDrive).unwrap();
     assert_eq!(notice.text, "plans cannot be removed here. It holds the owner's items that can't be shown in the folder. Deleting it in OneDrive deletes them for everyone.");
-    let notice = of_event(&event("not-removed-here", "Trips/plans", "shown-at-shortcut: /home/u/OneDrive/Inner"), CloudService::OneDrive).unwrap();
+    let notice = of_event(&event("not-removed-here", "Trips/plans", "shown-at-shortcut: /home/u/OneDrive/Inner"), DriveKind::OneDrive).unwrap();
     assert_eq!(
         notice.text,
         "plans cannot be removed here. It holds a folder that is shown at its own shortcut, /home/u/OneDrive/Inner. Deleting it in OneDrive deletes that folder for everyone."
     );
 
-    let notice = of_event(&event("name-taken-in-onedrive", "IT", "onenote"), CloudService::OneDrive).unwrap();
+    let notice = of_event(&event("name-taken-in-onedrive", "IT", "onenote"), DriveKind::OneDrive).unwrap();
     assert_eq!((notice.event, notice.section, notice.title.as_str()), ("nameTaken", "notInFolder", "Name taken in OneDrive"));
     assert_eq!(
         notice.text,
@@ -240,7 +239,7 @@ fn each_failure_says_what_and_where() {
     );
     assert_eq!(notice.show_path, "");
     // In a folder shared with the account, the notice sends nobody to rename the owner's item.
-    let notice = of_event(&event("name-taken-in-onedrive", "Trips/IT", "in-shared-folder: unsupported"), CloudService::OneDrive).unwrap();
+    let notice = of_event(&event("name-taken-in-onedrive", "Trips/IT", "in-shared-folder: unsupported"), DriveKind::OneDrive).unwrap();
     assert_eq!(
         notice.text,
         "IT can't be used here. The owner has an item of this name, not shown under it in the folder. It is neither a file nor a folder K1Drive can show. \
@@ -250,14 +249,19 @@ fn each_failure_says_what_and_where() {
 
 #[test]
 fn a_change_that_cannot_go_up_says_why_and_a_full_onedrive_says_so() {
-    let notice = of_event(&event("upload-failed", "a:b.txt", "name-characters"), CloudService::OneDrive).unwrap();
+    let notice = of_event(&event("upload-failed", "a:b.txt", "name-characters"), DriveKind::OneDrive).unwrap();
     assert_eq!((notice.event, notice.section, notice.title.as_str()), ("uploadFailed", "cantUpload", "Can't upload"));
     assert!(notice.text.starts_with("a:b.txt can't upload. A name OneDrive refuses"), "{}", notice.text);
     assert_eq!(notice.show_path, "/home/u/OneDrive/a:b.txt");
 
-    let notice = of_event(&event("upload-failed", "big.iso", "quota-exceeded"), CloudService::OneDrive).unwrap();
+    let notice = of_event(&event("upload-failed", "big.iso", "quota-exceeded"), DriveKind::OneDrive).unwrap();
     assert_eq!((notice.title.as_str(), notice.section), ("OneDrive is full", "cantUpload"));
     assert_eq!(notice.text, "big.iso can't upload until there is space in OneDrive.");
+
+    // A library's space is its site's: nobody is sent to their OneDrive.
+    let notice = of_event(&event("upload-failed", "big.iso", "quota-exceeded"), DriveKind::SharePoint).unwrap();
+    assert_eq!(notice.title, "SharePoint is full");
+    assert_eq!(notice.text, "big.iso can't upload until there is space in the SharePoint site's storage.");
 }
 
 #[test]

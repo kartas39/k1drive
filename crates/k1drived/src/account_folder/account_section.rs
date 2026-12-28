@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::SyncError;
-use crate::cloud_service::CloudService;
+use crate::cloud_service::DriveKind;
 use crate::conditions::running::Settings;
 use crate::config::{AccountId, ConfigError, ConfigStore, DriveId, RootConfig};
 use crate::folder::root::SyncRoot;
@@ -30,17 +30,17 @@ pub struct AccountSection {
     store: Arc<ConfigStore>,
     /// The account's id.
     account: AccountId,
-    /// The account's service, whose word `config.toml` keeps as the folder's `source`.
-    service: CloudService,
+    /// The account's drive, whose service's word `config.toml` keeps as the folder's `source`.
+    drive: DriveKind,
     /// The account's own record of its folder (`crate::config::folder_record`).
     record: PathBuf,
 }
 
 impl AccountSection {
-    /// The section of `account`, an account of `service`, in `store`; `record` is where the
+    /// The section of `account`, an account whose drive is `drive`, in `store`; `record` is where the
     /// account's own record of its folder is kept.
-    pub(crate) fn new(store: Arc<ConfigStore>, account: AccountId, service: CloudService, record: PathBuf) -> Self {
-        Self { store, account, service, record }
+    pub(crate) fn new(store: Arc<ConfigStore>, account: AccountId, drive: DriveKind, record: PathBuf) -> Self {
+        Self { store, account, drive, record }
     }
 
     /// The account's id.
@@ -48,9 +48,9 @@ impl AccountSection {
         &self.account
     }
 
-    /// The account's service, which never changes.
-    pub(crate) fn service(&self) -> CloudService {
-        self.service
+    /// The account's drive, as texts name it. It never changes.
+    pub(crate) fn drive_kind(&self) -> DriveKind {
+        self.drive
     }
 
     /// The account's label, as `config.toml` has it, for a refusal that names it.
@@ -99,7 +99,7 @@ impl AccountSection {
 
     /// What records a folder at `root`: `source` is the service's word.
     pub(crate) fn make_root_config(&self, root: &SyncRoot, baloo_excluded: bool) -> RootConfig {
-        RootConfig { path: root.path.clone(), id: root.root_id.clone(), source: self.service.as_str().into(), baloo_excluded }
+        RootConfig { path: root.path.clone(), id: root.root_id.clone(), source: self.drive.service().as_str().into(), baloo_excluded }
     }
 
     /// What `root` has for `source` when it is not the word of the account's service,
@@ -107,7 +107,7 @@ impl AccountSection {
     /// service). Such a folder is never brought up (`Down::UnreadSource`), and is held for a
     /// Forget alone.
     pub(crate) fn find_unread_source(&self, root: &RootConfig) -> Option<String> {
-        (root.source != self.service.as_str()).then(|| root.source.clone())
+        (root.source != self.drive.service().as_str()).then(|| root.source.clone())
     }
 
     /// The account's `[accounts.root]` made to say `root`. `Err` when the file could not be

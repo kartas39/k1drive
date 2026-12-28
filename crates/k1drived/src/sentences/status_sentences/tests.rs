@@ -1,5 +1,5 @@
-use crate::cloud_service::ForService;
-use crate::cloud_service::CloudService;
+use crate::cloud_service::ForDrive;
+use crate::cloud_service::DriveKind;
 use std::path::PathBuf;
 
 use crate::config::AccountHold;
@@ -43,7 +43,7 @@ fn each_trouble_of_a_folder_names_the_folder_and_what_to_do() {
         (FolderTrouble::MountFailed { path: path(), detail: detail() }, "/home/u/OneDrive is not synced: disk I/O error"),
     ];
     for (trouble, sentence) in said {
-        assert_eq!(trouble.said(CloudService::OneDrive).to_string(), sentence);
+        assert_eq!(trouble.said(DriveKind::OneDrive).to_string(), sentence);
     }
 }
 
@@ -64,7 +64,7 @@ fn a_take_down_names_the_folder_the_cause_and_that_it_starts_again_by_itself() {
         ),
     ];
     for (cause, sentence) in said {
-        assert_eq!(FolderTrouble::TakenDown { path: folder(), cause }.said(CloudService::OneDrive).to_string(), sentence);
+        assert_eq!(FolderTrouble::TakenDown { path: folder(), cause }.said(DriveKind::OneDrive).to_string(), sentence);
     }
 }
 
@@ -89,11 +89,11 @@ fn each_failure_of_a_cycle_says_what_happened() {
         (CycleError::Cancelled, "cancelled"),
     ];
     for (error, sentence) in said {
-        assert_eq!(error.said(CloudService::OneDrive).to_string(), sentence);
-        assert_eq!(SyncTrouble::Cycle(error).said(CloudService::OneDrive).to_string(), sentence);
+        assert_eq!(error.said(DriveKind::OneDrive).to_string(), sentence);
+        assert_eq!(SyncTrouble::Cycle(error).said(DriveKind::OneDrive).to_string(), sentence);
     }
     let not_started = FolderTrouble::DriveNotKnown { path: folder() };
-    assert_eq!(SyncTrouble::NotStarted(not_started.clone()).said(CloudService::OneDrive).to_string(), not_started.said(CloudService::OneDrive).to_string());
+    assert_eq!(SyncTrouble::NotStarted(not_started.clone()).said(DriveKind::OneDrive).to_string(), not_started.said(DriveKind::OneDrive).to_string());
 }
 
 /// The throttle's note names the minute the wait is over in: a time within a minute is
@@ -102,13 +102,13 @@ fn each_failure_of_a_cycle_says_what_happened() {
 fn the_throttles_time_is_rounded_up_to_the_minute() {
     let minute = 1_700_000_040; // a multiple of 60
     assert_eq!(minute % 60, 0);
-    let said = |at| UploadQueueNote::Throttled(at).said(CloudService::OneDrive).to_string();
+    let said = |at| UploadQueueNote::Throttled(at).said(DriveKind::OneDrive).to_string();
     assert_eq!(said(minute + 1), said(minute + 60), "a second into the minute reads as the next minute");
     assert_eq!(said(minute + 59), said(minute + 60));
     assert_ne!(said(minute), said(minute + 1), "the full minute reads as itself");
     assert!(said(minute).starts_with("OneDrive asked to slow down; uploads continue at "), "{}", said(minute));
     assert_eq!(
-        UploadQueueNote::WritesNotAllowed(crate::account::state::WritesRefusal::SignInToWrite).said(CloudService::OneDrive).to_string(),
+        UploadQueueNote::WritesNotAllowed(crate::account::state::WritesRefusal::SignInToWrite).said(DriveKind::OneDrive).to_string(),
         "nothing is uploaded: the account's sign-in does not allow changes"
     );
 }

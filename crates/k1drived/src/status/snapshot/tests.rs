@@ -1,5 +1,5 @@
-use crate::cloud_service::ForService;
-use crate::cloud_service::CloudService;
+use crate::cloud_service::ForDrive;
+use crate::cloud_service::DriveKind;
 use super::*;
 use crate::status::sync_trouble::CycleError;
 
@@ -22,7 +22,7 @@ fn the_published_state_is_computed_from_the_registration_and_the_sync() {
     let path = std::path::PathBuf::from("/home/u/OneDrive");
     s.folder.trouble = Some(FolderTrouble::Moved { path });
     s.local.conflict_count = 1;
-    let expected = format!("{}. {}", s.folder.trouble.as_ref().unwrap().said(CloudService::OneDrive), CycleError::SignedOut.said(CloudService::OneDrive));
+    let expected = format!("{}. {}", s.folder.trouble.as_ref().unwrap().said(DriveKind::OneDrive), CycleError::SignedOut.said(DriveKind::OneDrive));
     assert_eq!(published_error(&s), expected, "a conflict is not a problem; it is not in LastError");
     assert_eq!(published_state(&SyncSnapshot::default()), "none");
 }

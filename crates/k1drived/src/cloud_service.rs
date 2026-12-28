@@ -2,8 +2,8 @@
 //! (`ServiceEndpoints`), what an account's drives are opened with (`connect`,
 //! `DriveConnection`), and each service's own values of a sign-in (`access_scopes`,
 //! `oauth_endpoints`, `redirect_host`). Which services there are is `k1drive-cloud`'s
-//! `CloudService`. A sentence in the words of an account's service is said through
-//! `ForService`, here, below every layer, as `Display` is; the sentences are
+//! `CloudService`. A sentence that names an account's drive is said through
+//! `ForDrive`, here, below every layer, as `Display` is; the sentences are
 //! `crate::sentences`'s.
 //!
 //! **State owned:** the account's one transfer pool and one reachability, in its connection,
@@ -41,25 +41,25 @@ use k1drive_proxy::proxy_setting::ProxySetting;
 use tokio::sync::watch;
 use url::Url;
 
-pub use k1drive_cloud::CloudService;
+pub use k1drive_cloud::{CloudService, DriveKind};
 
-/// A case of trouble whose sentence names the account's service. Its sentences are
-/// `crate::sentences`'s; a layer below it says one through [`said`](ForService::said), as it
+/// A case of trouble whose sentence names the account's drive. Its sentences are
+/// `crate::sentences`'s; a layer below it says one through [`said`](ForDrive::said), as it
 /// says any other through `Display`.
-pub trait ForService {
-    /// Writes the sentence for an account of `service`.
-    fn say(&self, f: &mut fmt::Formatter<'_>, service: CloudService) -> fmt::Result;
+pub trait ForDrive {
+    /// Writes the sentence for an account whose drive is `drive`.
+    fn say(&self, f: &mut fmt::Formatter<'_>, drive: DriveKind) -> fmt::Result;
 
-    /// The sentence for an account of `service`, as a `Display`.
-    fn said(&self, service: CloudService) -> Said<'_, Self> {
-        Said(self, service)
+    /// The sentence for an account whose drive is `drive`, as a `Display`.
+    fn said(&self, drive: DriveKind) -> Said<'_, Self> {
+        Said(self, drive)
     }
 }
 
-/// A case's sentence for an account of a service ([`ForService::said`]).
-pub struct Said<'a, T: ?Sized>(&'a T, CloudService);
+/// A case's sentence for an account of a drive ([`ForDrive::said`]).
+pub struct Said<'a, T: ?Sized>(&'a T, DriveKind);
 
-impl<T: ForService + ?Sized> fmt::Display for Said<'_, T> {
+impl<T: ForDrive + ?Sized> fmt::Display for Said<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.say(f, self.1)
     }

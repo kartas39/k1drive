@@ -322,10 +322,10 @@ fn a_sync_told_to_stop_is_published_with_none_of_its_handles() {
         stage_running_sync(&lifecycle.part, &fixture, graph.client()).await;
         {
             let folder = lifecycle.part.folder.read().await;
-            let running = crate::account_folder::folder_lifecycle::publish::publish(&folder, crate::cloud_service::CloudService::OneDrive).published_folder;
+            let running = crate::account_folder::folder_lifecycle::publish::publish(&folder, crate::cloud_service::DriveKind::OneDrive).published_folder;
             assert!(matches!(running.sync, SyncView::Running(_)) && running.poll.is_some() && running.sending_holds.is_some() && running.cloud_space.is_some());
             folder.running().expect("the sync runs").tasks.stop_handle().cancel();
-            let told_to_stop = crate::account_folder::folder_lifecycle::publish::publish(&folder, crate::cloud_service::CloudService::OneDrive).published_folder;
+            let told_to_stop = crate::account_folder::folder_lifecycle::publish::publish(&folder, crate::cloud_service::DriveKind::OneDrive).published_folder;
             assert!(matches!(told_to_stop.sync, SyncView::Stopped(None)));
             assert!(told_to_stop.poll.is_none() && told_to_stop.sending_holds.is_none() && told_to_stop.cloud_space.is_none(), "the handles of a sync that is not shown as running");
             assert!(told_to_stop.parts.is_some(), "the parts stay: the store and the mount are the folder's");

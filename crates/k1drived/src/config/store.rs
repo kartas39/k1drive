@@ -28,8 +28,8 @@ pub enum ConfigError {
     #[error("{0}")]
     InvalidLabel(String),
     /// [`ConfigStore::record_drive`] of a drive another account of the service has; its label.
-    #[error("this {} account is already connected as '{label}'", service.company())]
-    DriveTaken { label: String, service: crate::cloud_service::CloudService },
+    #[error("this {} is already connected as '{label}'", drive.told_apart_by())]
+    DriveTaken { label: String, drive: crate::cloud_service::DriveKind },
 }
 
 /// What `config.toml` says about one account's writes, from one reading of the file: the
@@ -345,7 +345,7 @@ impl ConfigStore {
                 return Ok(recorded.clone());
             }
             if let Some(other) = config.find_account_with_drive(drive, Some(id)) {
-                return Err(ConfigError::DriveTaken { label: other.label.clone(), service: mine.service });
+                return Err(ConfigError::DriveTaken { label: other.label.clone(), drive: mine.drive_kind() });
             }
             config.account_mut(id).expect("found above").drive_id = Some(drive.clone());
             Ok(drive.clone())

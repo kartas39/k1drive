@@ -101,7 +101,7 @@ impl UnsyncedItems {
     fn read_queue_sources(&self) -> Result<QueueSources, SyncError> {
         let published = self.read_published_folder();
         let folder = published.require_record()?.root.path;
-        let Some(parts) = published.parts.clone() else { return Err(published.refuse_without_sync(self.account_section.service())) };
+        let Some(parts) = published.parts.clone() else { return Err(published.refuse_without_sync(self.account_section.drive_kind())) };
         let sources = match (&published.sending_holds, &published.cloud_space) {
             (Some(sending_holds), Some(cloud_space)) => {
                 QueueSources {

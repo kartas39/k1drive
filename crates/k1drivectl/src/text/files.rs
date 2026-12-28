@@ -1,12 +1,12 @@
 use k1drive_dbus::rows::{Conflict, FileRevision, Freed, FreedSpace};
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 
 use super::formats::{human_bytes, local_time};
 
 /// What each `Skipped()` reason means to the person whose file it is: the
 /// catalogue's sentence (`k1drive-text`), which the window shows too.
-pub fn skip_reason_text(reason: &str) -> &'static str {
-    k1drive_text::skipped::text(reason)
+pub fn skip_reason_text(reason: &str, drive: DriveKind) -> String {
+    k1drive_text::skipped::text(reason, drive)
 }
 
 /// What `Skipped()` says keeps an item on this computer that the folder
@@ -23,15 +23,15 @@ pub fn where_here_text(here: &str) -> String {
     format!("It is at {here}.")
 }
 
-/// `sync conflicts`: each file changed here and in the account's `service`, the copy kept of
+/// `sync conflicts`: each file changed here and in the account's `drive`, the copy kept of
 /// the local version beside it, and when.
-pub fn conflicts_text(conflicts: &[Conflict], service: CloudService) -> String {
+pub fn conflicts_text(conflicts: &[Conflict], drive: DriveKind) -> String {
     if conflicts.is_empty() {
         return "No conflicts.\n".to_owned();
     }
     let mut out = String::new();
     for Conflict { at, original, kept, .. } in conflicts {
-        out.push_str(&format!("{original}\n    changed here and in {}: yours is kept beside it as {kept}, {}\n", service.name(), local_time(*at)));
+        out.push_str(&format!("{original}\n    changed here and in {}: yours is kept beside it as {kept}, {}\n", drive.name(), local_time(*at)));
     }
     out
 }
@@ -45,13 +45,13 @@ pub fn free_up_text(freed: &FreedSpace) -> String {
     format!("Freed {files} {} ({}).", if files == 1 { "file" } else { "files" }, human_bytes(bytes))
 }
 
-/// `sync versions`: a file's revisions in `service`, newest first, one a line in aligned
+/// `sync versions`: a file's revisions in `drive`, newest first, one a line in aligned
 /// columns; the first is its current content, and is marked so. What the cloud did not say is
 /// "—"; a name is printed on its line whatever it holds. A revision is what the clouds, and
 /// every text here, call a version: `version` names a version of an item in the store.
-pub fn revisions_text(revisions: &[FileRevision], service: CloudService) -> String {
+pub fn revisions_text(revisions: &[FileRevision], drive: DriveKind) -> String {
     if revisions.is_empty() {
-        return format!("{} keeps no versions of this file.\n", service.name());
+        return format!("{} keeps no versions of this file.\n", drive.name());
     }
     const MISSING: &str = "—";
     let one_line = |name: &str| name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
@@ -100,26 +100,26 @@ pub fn decide_revision_choice(revisions: &[FileRevision], id: &str) -> RevisionC
     }
 }
 
-/// `sync restore-version` of an id that is no revision of the file in `service`, or of its
+/// `sync restore-version` of an id that is no revision of the file in `drive`, or of its
 /// current one.
-pub fn revision_choice_text(choice: RevisionChoice, path: &str, id: &str, service: CloudService) -> Option<String> {
+pub fn revision_choice_text(choice: RevisionChoice, path: &str, id: &str, drive: DriveKind) -> Option<String> {
     match choice {
         RevisionChoice::Earlier => None,
         RevisionChoice::Current => Some(format!("version {id} is the current content of {path} already, so there is nothing to restore")),
         RevisionChoice::NotListed => {
-            Some(format!("{path} has no version {id} in {}. `k1drivectl sync versions` with the file lists those it has", service.name()))
+            Some(format!("{path} has no version {id} in {}. `k1drivectl sync versions` with the file lists those it has", drive.name()))
         }
     }
 }
 
 /// The question `sync restore-version` asks before it restores.
-pub fn restore_question(path: &str, id: &str, service: CloudService) -> String {
-    format!("Make version {id} the current content of {path} in {}? The current content stays among its versions. [y/N] ", service.name())
+pub fn restore_question(path: &str, id: &str, drive: DriveKind) -> String {
+    format!("Make version {id} the current content of {path} in {}? The current content stays among its versions. [y/N] ", drive.name())
 }
 
 /// `sync restore-version`, done.
-pub fn restored_text(path: &str, id: &str, service: CloudService) -> String {
-    format!("Version {id} is now the current content of {path} in {}. The file here follows at the next sync.", service.name())
+pub fn restored_text(path: &str, id: &str, drive: DriveKind) -> String {
+    format!("Version {id} is now the current content of {path} in {}. The file here follows at the next sync.", drive.name())
 }
 
 /// `sync hydrate`, done.
@@ -160,7 +160,7 @@ pub fn unpin_text(unpinned: u32) -> String {
 }
 
 /// The keys of `Files.Menu`'s answer, in the order `sync menu` prints them.
-const MENU_KEYS: [&str; 8] = ["paths", "always-keep", "free-up", "free-up-why", "open-online", "open-online-path", "revision-history", "service"];
+const MENU_KEYS: [&str; 8] = ["paths", "always-keep", "free-up", "free-up-why", "open-online", "open-online-path", "revision-history", "drive"];
 
 /// `sync menu`: the answer of `Files.Menu`, one line per key, `key: value`. A list is
 /// its entries, each quoted, with a space between; an empty value leaves the line at

@@ -23,7 +23,7 @@ use tokio::sync::watch;
 use super::sync_settings::SyncSettings;
 use super::wiring::{SyncPaths, Wiring};
 use crate::cloud_drives::CloudDrives;
-use crate::cloud_service::CloudService;
+use crate::cloud_service::DriveKind;
 use crate::config::AccountId;
 use crate::content_source::source;
 use crate::folder::root::SyncRoot;
@@ -143,9 +143,9 @@ impl FolderLifecycle {
         })
     }
 
-    /// The account's service, which never changes.
-    fn service(&self) -> CloudService {
-        self.wiring.account_section.service()
+    /// The account's drive, as texts name it. It never changes.
+    fn drive_kind(&self) -> DriveKind {
+        self.wiring.account_section.drive_kind()
     }
 
     /// The account this is the folder of.

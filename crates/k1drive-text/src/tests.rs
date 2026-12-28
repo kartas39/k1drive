@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use k1drive_cloud::CloudService;
+use k1drive_cloud::DriveKind;
 use k1drive_reason::{Reason, WaitsFor};
 
 use super::reasons::{self, REASONS};
@@ -13,11 +13,11 @@ fn bytes(n: u64) -> String {
 }
 
 fn said(stored: &str, client: Client) -> String {
-    reasons::text(stored, client, CloudService::OneDrive, &bytes)
+    reasons::text(stored, client, DriveKind::OneDrive, &bytes)
 }
 
 fn said_of_google(stored: &str, client: Client) -> String {
-    reasons::text(stored, client, CloudService::GoogleDrive, &bytes)
+    reasons::text(stored, client, DriveKind::GoogleDrive, &bytes)
 }
 
 /// Every key of `k1drive-reason` has an entry, and every entry is a key:
@@ -30,10 +30,10 @@ fn every_key_of_a_reason_has_an_entry() {
     assert_eq!(unique.len(), entries.len(), "a key has two entries");
     assert_eq!(unique, keys);
     // A service's own entry is a key, once.
-    for service in CloudService::ALL {
-        let own: Vec<&str> = reasons::own(service).iter().map(|entry| entry.key).collect();
-        assert_eq!(own.iter().collect::<BTreeSet<_>>().len(), own.len(), "{service:?}: a key has two entries");
-        assert!(own.iter().all(|key| keys.contains(key)), "{service:?}: {own:?}");
+    for drive in DriveKind::ALL {
+        let own: Vec<&str> = reasons::own(drive).iter().map(|entry| entry.key).collect();
+        assert_eq!(own.iter().collect::<BTreeSet<_>>().len(), own.len(), "{drive:?}: a key has two entries");
+        assert!(own.iter().all(|key| keys.contains(key)), "{drive:?}: {own:?}");
     }
 }
 
@@ -85,7 +85,7 @@ fn every_key_of_what_is_waited_for_has_an_entry() {
 /// filled, and the clients differ only where an entry says so.
 #[test]
 fn the_sentences_are_whole_and_their_places_are_filled() {
-    for entry in CloudService::ALL.iter().flat_map(|&service| reasons::own(service)).chain(REASONS) {
+    for entry in DriveKind::ALL.iter().flat_map(|&drive| reasons::own(drive)).chain(REASONS) {
         for (sentence, places) in [(entry.bare, &["key", "service"][..]), (entry.detailed, &["detail", "needs", "free", "service"][..])] {
             let Some(sentence) = sentence else { continue };
             for client in [Client::Desktop, Client::CommandLine] {
@@ -182,14 +182,31 @@ fn a_google_drive_accounts_reasons_are_googles() {
     }
 }
 
+/// A library's reasons name SharePoint, and what is full is the storage of its site: nobody is told
+/// to free up space in their OneDrive.
+#[test]
+fn a_librarys_reasons_are_sharepoints() {
+    let said_of_library = |stored: &str, client| reasons::text(stored, client, DriveKind::SharePoint, &bytes);
+    assert_eq!(said_of_library("network", Client::Desktop), "SharePoint could not be reached: tried again later.");
+    assert_eq!(said_of_library("waiting-for-space", Client::CommandLine), "Waiting for space: the SharePoint site's storage is full.");
+    assert_eq!(said_of_library("too-big:300:20", Client::Desktop), "Too big: needs 300 B, 20 B free.");
+    for key in ["quota-exceeded", "waiting-for-space", "too-big"] {
+        assert!(said_of_library(key, Client::Desktop).contains("ask its owner for more space"), "{key}");
+    }
+    for entry in REASONS {
+        assert!(!said_of_library(entry.key, Client::Desktop).contains("OneDrive"), "{}", entry.key);
+    }
+}
+
 /// Each reason an item is not shown has a sentence of its own, and a reason this build does
 /// not know the one for anything else (`unsupported`).
 #[test]
 fn each_reason_an_item_is_not_shown_has_its_sentence() {
+    let text = |reason: &str| skipped::text(reason, DriveKind::OneDrive);
     let known = ["personal-vault", "shared", "library", "onenote", "shown-at-shortcut", "no-valid-size", "reserved-name"];
-    let sentences: BTreeSet<&str> = known.iter().map(|reason| skipped::text(reason)).collect();
+    let sentences: BTreeSet<String> = known.iter().map(|reason| text(reason)).collect();
     assert_eq!(sentences.len(), known.len(), "two reasons share a sentence");
-    assert!(!sentences.contains(skipped::text("unsupported")));
-    assert_eq!(skipped::text("something-new"), skipped::text("unsupported"));
-    assert!(skipped::text("onenote").starts_with("A OneNote notebook"));
+    assert!(!sentences.contains(&text("unsupported")));
+    assert_eq!(text("something-new"), text("unsupported"));
+    assert!(text("onenote").starts_with("A OneNote notebook"));
 }

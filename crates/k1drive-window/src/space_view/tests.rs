@@ -1,5 +1,4 @@
 use k1drive_dbus::rows::{SharedFolder, SpaceBreakdown, SpaceEntry, SpaceUsage, SPACE_DIRECTORY, SPACE_FILE};
-use k1drive_text::CloudService;
 use zbus::OwnedObjectPath;
 
 use super::*;
@@ -36,7 +35,7 @@ fn record(wanted: &[&str]) -> AccountRecord {
     let quota = QuotaReading { used: 2000, total: 10_000, in_recycle_bin: 300, in_other_services: 0 };
     record.space.wanted = wanted.iter().map(|name| (*name).to_owned()).collect();
     let read = read_number(record.space.read(FOLDER));
-    record.space.answered(read, Ok(breakdown), FOLDER, &record.folder.shared_folders, quota, CloudService::OneDrive);
+    record.space.answered(read, Ok(breakdown), FOLDER, &record.folder.shared_folders, quota, DriveKind::OneDrive);
     record
 }
 
@@ -96,7 +95,7 @@ fn the_quota_bar_has_the_folder_s_files_the_recycle_bin_the_rest_and_what_is_fre
 fn a_reading_that_failed_is_said() {
     let mut record = record(&[]);
     let read = read_number(record.space.read(FOLDER));
-    record.space.answered(read, Err("Unknown method SpaceBreakdown".to_owned()), FOLDER, &record.folder.shared_folders, QuotaReading::default(), CloudService::OneDrive);
+    record.space.answered(read, Err("Unknown method SpaceBreakdown".to_owned()), FOLDER, &record.folder.shared_folders, QuotaReading::default(), DriveKind::OneDrive);
     assert_eq!(data(&record).failure, "Could not read the space: Unknown method SpaceBreakdown");
 }
 
@@ -112,7 +111,7 @@ fn a_shared_folder_has_figures_on_this_device_alone_and_the_rings_by_the_cloud_s
     let breakdown = SpaceBreakdown { usage: usage(900, 300), entries: vec![entry("Photos", usage(900, 0)), entry("Trips", trips)] };
     let read = read_number(record.space.read(FOLDER));
     let quota = record.account.quota_reading();
-    record.space.answered(read, Ok(breakdown), FOLDER, &record.folder.shared_folders, quota, CloudService::OneDrive);
+    record.space.answered(read, Ok(breakdown), FOLDER, &record.folder.shared_folders, quota, DriveKind::OneDrive);
 
     let by_cloud = lists(record.space.layout.as_ref().unwrap(), "OneDrive");
     assert!(by_cloud.sectors.iter().all(|sector| !sector.line.starts_with("Trips")), "{:?}", by_cloud.sectors);
@@ -174,7 +173,7 @@ fn freeing_up_the_whole_folder_waits_for_the_one_under_way() {
 fn a_directory_whose_name_is_not_known_exactly_does_not_look_as_if_it_opened() {
     let directory = |name: &str| SpaceEntry { parent: 0, name: name.to_owned(), kind: SPACE_DIRECTORY.to_owned(), items: 0, usage: usage(10, 10) };
     let entries = vec![directory("Caf\u{FFFD}"), directory("Photos")];
-    let tree = SpaceTree::of(Vec::new(), "OneDrive".into(), SpaceBreakdown { usage: usage(20, 20), entries }, Default::default(), CloudService::OneDrive);
+    let tree = SpaceTree::of(Vec::new(), "OneDrive".into(), SpaceBreakdown { usage: usage(20, 20), entries }, Default::default(), DriveKind::OneDrive);
     for (directory, opens_it) in [(1, false), (2, true)] {
         assert_eq!(opens(&tree, SectorItem::Item(directory)), opens_it);
         assert_eq!(opens(&tree, SectorItem::SmallerItems { directory, items: 1, bytes: 10 }), opens_it);

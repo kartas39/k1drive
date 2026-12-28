@@ -185,7 +185,7 @@ export component MainWindow inherits Window {
 
     if Store.window.dialog == "freeUp": PromptDialog {
         title: "Free Up Space?";
-        text: "Every downloaded file in the folder that is not open right now becomes online-only again, except what is always kept on this device and what waits to upload. Nothing is deleted from " + Store.window.service + "; a file downloads again when you open it.";
+        text: "Every downloaded file in the folder that is not open right now becomes online-only again, except what is always kept on this device and what waits to upload. Nothing is deleted from " + Store.window.drive + "; a file downloads again when you open it.";
         accept-text: "Free Up Space";
         accepted => {
             Store.accept-dialog();

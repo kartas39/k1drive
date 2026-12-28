@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::cloud_service::CloudService;
+use crate::cloud_service::DriveKind;
 use crate::config::{AccountHold, AccountId, ConfigTrouble, SecretStoreKind, SecretStoreSetting};
 use crate::daemon::manager::SecretStoreSwitch;
 
@@ -13,8 +13,9 @@ fn each_hold_says_what_the_earlier_account_has() {
         (AccountHold::BadId { id }, "its id \"my-account\" is not 12 lowercase hexadecimal characters"),
         (AccountHold::SameId { other: other() }, "its id is also the id of \"Home\""),
         (AccountHold::SameLabel { other: other() }, "its label is also the label of \"Home\""),
-        (AccountHold::SameDrive { other: other(), service: CloudService::OneDrive }, "it is the same Microsoft account as \"Home\""),
-        (AccountHold::SameDrive { other: other(), service: CloudService::GoogleDrive }, "it is the same Google account as \"Home\""),
+        (AccountHold::SameDrive { other: other(), drive: DriveKind::OneDrive }, "it is the same Microsoft account as \"Home\""),
+        (AccountHold::SameDrive { other: other(), drive: DriveKind::GoogleDrive }, "it is the same Google account as \"Home\""),
+        (AccountHold::SameDrive { other: other(), drive: DriveKind::SharePoint }, "it is the same SharePoint library as \"Home\""),
         (
             AccountHold::NotGoogleRegistration,
             "a Google Drive account signs in with the client ID of an OAuth client of Google's, ending in .apps.googleusercontent.com, and no tenant",

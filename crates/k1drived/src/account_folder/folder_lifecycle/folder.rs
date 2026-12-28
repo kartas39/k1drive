@@ -25,7 +25,7 @@ use crate::sync_tasks::start_order::{KeptFolderParts, RefusedStart, StartedFolde
 
 use super::FolderLifecycle;
 use crate::account_folder::SyncError;
-use crate::cloud_service::{CloudService, ForService};
+use crate::cloud_service::{DriveKind, ForDrive};
 use crate::config::{AccountHold, Mode, RootConfig};
 use crate::status::folder_trouble::FolderTrouble;
 use crate::folder::root::SyncRoot;
@@ -396,20 +396,20 @@ impl PublishedFolder {
     /// The folder's mount, for a call that needs it; refused for an account with no folder,
     /// and with why for a folder that is not mounted: it is not up, or its sync never
     /// started. `service` is the account's, which the sentence names.
-    pub(crate) fn require_mount(&self, service: CloudService) -> Result<Arc<ItemMount>, SyncError> {
+    pub(crate) fn require_mount(&self, drive: DriveKind) -> Result<Arc<ItemMount>, SyncError> {
         self.require_record()?;
-        self.mount().ok_or_else(|| self.refuse_without_sync(service))
+        self.mount().ok_or_else(|| self.refuse_without_sync(drive))
     }
 
     /// The refusal of a call that needs the folder's sync when none runs: the folder is not
     /// up, or its sync could not start, or has not started. `service` is the account's,
     /// which the sentence names.
-    pub(crate) fn refuse_without_sync(&self, service: CloudService) -> SyncError {
+    pub(crate) fn refuse_without_sync(&self, drive: DriveKind) -> SyncError {
         if let Some(why) = &self.down {
             return SyncError::FolderDown(why.clone());
         }
         match &self.sync {
-            SyncView::Stopped(Some(why)) => SyncError::NotUp(format!("the folder's sync is not running: {}", why.said(service))),
+            SyncView::Stopped(Some(why)) => SyncError::NotUp(format!("the folder's sync is not running: {}", why.said(drive))),
             _ => SyncError::NotUp("the folder's sync has not started yet".into()),
         }
     }

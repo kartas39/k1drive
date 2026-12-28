@@ -2,7 +2,7 @@
 //! portal, over the window as its parent when the window is shown.
 
 use ashpd::WindowIdentifier;
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 
 /// The window as the portal names a parent: its X11 window, or its Wayland surface exported for
 /// the dialog; `None` while the window is hidden, or on a compositor that exports nothing. The
@@ -25,9 +25,9 @@ pub fn parent(window: &slint::Window, runtime: &tokio::runtime::Handle) -> Optio
 /// not come back, and is taken for none. The dialog itself takes as long as the user does.
 const ANSWER_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// The title of the dialog that picks the folder of an account of `service`.
-pub fn title(service: CloudService) -> String {
-    format!("Choose an Empty Folder for {}", service.name())
+/// The title of the dialog that picks the folder of an account of `drive`.
+pub fn title(drive: DriveKind) -> String {
+    format!("Choose an Empty Folder for {}", drive.name())
 }
 
 /// Asks for a folder with the dialog titled `title`, starting in `start`, over `parent` when there

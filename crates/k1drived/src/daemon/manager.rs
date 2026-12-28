@@ -352,7 +352,7 @@ impl AccountManager {
             self.siblings.find_connection_beside(&self.config.snapshot(), &entry.id).as_ref(),
         );
         self.siblings.add(&account);
-        let account_section = AccountSection::new(Arc::clone(&self.config), entry.id.clone(), entry.service, paths.folder_record.clone());
+        let account_section = AccountSection::new(Arc::clone(&self.config), entry.id.clone(), entry.drive_kind(), paths.folder_record.clone());
         let config = self.config.snapshot();
         // The folder asks its account for the sign-in, the one quota, the mode
         // worked out again when the folder finds that the account may not write, and tells it
@@ -628,7 +628,7 @@ impl AccountManager {
             for (index, path) in given.iter().enumerate() {
                 let resolved = resolve_parent(path);
                 if let Some(account) = resolved.as_deref().and_then(|resolved| itself(&folders, &real, resolved)) {
-                    account_folder = (given.len() == 1).then(|| account.sync.service());
+                    account_folder = (given.len() == 1).then(|| account.sync.drive_kind());
                     continue;
                 }
                 let Some(account) = holder(&folders, path, resolved.as_deref()) else { continue };

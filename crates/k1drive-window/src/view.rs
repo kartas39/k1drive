@@ -3,8 +3,10 @@
 
 use std::rc::Rc;
 
+use k1drive_text::DriveKind;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
+use crate::account_record::AccountRecord;
 use crate::app::{App, Dialog};
 use crate::settings_view::{account_settings, app_settings, sign_in};
 use crate::space_page::SpaceLayout;
@@ -74,6 +76,7 @@ impl View {
         let current_index = record.and_then(|record| index_of(&record.path));
         let dialog_index = app.dialog.as_ref().and_then(|dialog| dialog.account.as_ref()).and_then(index_of);
         // The service of the account the dialog that asks how it syncs adds.
+        let drive = record.map(AccountRecord::drive_kind).unwrap_or_default();
         let adding = app.dialog.as_ref().map(|dialog| dialog.service).unwrap_or_default();
         let window = WindowData {
             page: app.page.into(),
@@ -89,8 +92,10 @@ impl View {
             newer_release: list.newer_release.0.as_str().into(),
             release_url: RELEASES_PAGE.into(),
             service_version_line: list.daemon_build_mismatch().into(),
-            service: record.map(|record| record.account.service).unwrap_or_default().name().into(),
-            adding_service: adding.name().into(),
+            drive: drive.name().into(),
+            drive_itself_first: drive.itself_first().into(),
+            drive_storage: drive.storage().into(),
+            adding_drive: DriveKind::from(adding).name().into(),
             adding_company: adding.company().into(),
             google_app_page: app_registration::GOOGLE_APP_PAGE.into(),
             dialog: match &app.dialog {
