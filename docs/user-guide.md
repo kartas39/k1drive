@@ -504,15 +504,16 @@ downloaded past the free space to keep, set on Drive Settings: 10 GiB at first.
 
 **Open a SharePoint library?** Press **Add Drive** in the sidebar and choose **SharePoint
 Library…**. Choose the work or school account to use, one that is signed in already or another, and
-whether the library is read-only or synced both ways. The first time K1Drive asks, in your
-browser, for permission to see your organization's sites and the files shared with you; then it lists
-the sites you follow; search for another site, or paste the library's address from your browser, and
+whether the library is read-only or synced both ways. The first time K1Drive asks, in your browser,
+for permission to see your organization's sites and the files shared with you; then it lists the
+sites you follow; search for another site, or paste the library's address from your browser, and
 choose an empty folder. The library shows in the sidebar as an account of its own, with its own
-Status, Issues and **Drive Settings**; messages about it say SharePoint. You need no OneDrive in K1Drive for it. Your OneDrive
-and your libraries sign in and out together; removing a library leaves the others signed in, and its
-files as local files. A library synced both ways is read-only while you can only view it, or its owner requires
-check-out or approval of changes, or hides drafts from readers: Status says so, and two-way sync goes on by itself
-once that ends. From a terminal: `k1drivectl library find` and `k1drivectl library add
+Status, Issues and **Drive Settings**; messages about it say SharePoint. You need no OneDrive in
+K1Drive for it. Your OneDrive and your libraries sign in and out together; removing a library leaves
+the others signed in, and its files as local files. A library synced both ways is read-only while
+you can only view it, or its owner requires check-out or approval of changes, or hides drafts from
+readers: Status says so, the switch on Drive Settings is off until that ends, and two-way sync goes
+on by itself once that ends. From a terminal: `k1drivectl library find` and `k1drivectl library add
 '<address>' <empty folder> --mode read-only`; more in [command-line.md](command-line.md#accounts).
 
 **See why something is downloading?** Run `k1drivectl sync transfers` to see the files; with

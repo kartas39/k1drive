@@ -75,6 +75,8 @@ pub struct AccountProperties {
     /// `LibraryReadOnly`: why a SharePoint library that is to be synced both ways is read-only;
     /// empty when it is not.
     pub library_read_only: String,
+    /// `TwoWaySyncRuledOutBy`: why two-way sync cannot be turned on, whichever mode was chosen; empty when it can.
+    pub two_way_sync_ruled_out_by: String,
     pub unsent_before_read_only: u64,
     /// `AllFilesConsent`: `not-needed`, `not-given`, `given`, or empty while not known.
     pub all_files_consent: String,
@@ -114,6 +116,7 @@ impl Default for AccountProperties {
             last_error: String::new(),
             read_only_wanted: false,
             library_read_only: String::new(),
+            two_way_sync_ruled_out_by: String::new(),
             unsent_before_read_only: 0,
             all_files_consent: String::new(),
             library: Default::default(),
@@ -932,6 +935,7 @@ impl AccountRecord {
         take(properties, "QuotaInOtherServices", &mut account.quota_in_other_services);
         take(properties, "ReadOnlyWanted", &mut account.read_only_wanted);
         take(properties, "LibraryReadOnly", &mut account.library_read_only);
+        take(properties, "TwoWaySyncRuledOutBy", &mut account.two_way_sync_ruled_out_by);
         take(properties, "UnsentBeforeReadOnly", &mut account.unsent_before_read_only);
         take(properties, "AllFilesConsent", &mut account.all_files_consent);
         take(properties, "Library", &mut account.library);

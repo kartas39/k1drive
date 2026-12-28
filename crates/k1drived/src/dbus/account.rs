@@ -168,6 +168,12 @@ impl Account {
         LIBRARY_READ_ONLY.read_from(&self.service.state().get())
     }
 
+    /// Why two-way sync cannot be turned on for a SharePoint library; empty when it can.
+    #[zbus(property)]
+    async fn two_way_sync_ruled_out_by(&self) -> String {
+        TWO_WAY_SYNC_RULED_OUT_BY.read_from(&self.service.state().get())
+    }
+
     #[zbus(property)]
     async fn last_error(&self) -> String {
         LAST_ERROR.read_from(&self.service.state().get())
@@ -305,6 +311,8 @@ crate::dbus::properties::properties! {
     LIBRARY_READ_ONLY: String = ACCOUNT, "LibraryReadOnly", |s| {
         s.writes_refusal.as_ref().and_then(WritesRefusal::of_library).map_or("", k1drive_cloud::LibraryReadOnly::as_str).to_owned()
     };
+    /// `view-only`, `check-out`, `approval` or `drafts`, whichever mode was chosen (`AccountSnapshot::find_what_rules_out_two_way_sync`).
+    TWO_WAY_SYNC_RULED_OUT_BY: String = ACCOUNT, "TwoWaySyncRuledOutBy", |s| s.find_what_rules_out_two_way_sync().map_or("", k1drive_cloud::LibraryReadOnly::as_str).to_owned();
     LAST_ERROR: String = ACCOUNT, "LastError", |s| s.published_error();
     /// A wish for read-only waits for what is unsent (`SetMode`).
     READ_ONLY_WANTED: bool = ACCOUNT, "ReadOnlyWanted", |s| s.read_only_wish.is_some();

@@ -7,7 +7,8 @@ impl AccountService {
     ///
     /// - **To read-write**: any account may be, whatever its drive: it is the user's choice.
     ///   Refused `NotSignedIn` unless the account is signed
-    ///   in, and `Failed` when it has no drive recorded and the service does not say now which one
+    ///   in; `Failed` for a library SharePoint gave a reason of to stay read-only
+    ///   (`AccountSnapshot::find_what_rules_out_two_way_sync`), also where it was read-write by choice; and `Failed` when it has no drive recorded and the service does not say now which one
     ///   it is. Microsoft is asked first whether the person allowed it before
     ///   ([`sign_in_with_no_page`](Self::sign_in_with_no_page)): then there is no page, and the switch
     ///   is made before the answer. Else nothing is written yet, and a sign-in asking for
@@ -78,16 +79,19 @@ impl AccountService {
         self: &Arc<Self>,
         start: impl AsyncFnOnce(OAuthClient) -> Result<(Attempt, A), SignInFailure>,
     ) -> Result<Option<A>, ModeError> {
+        let snapshot = self.state.get();
+        if let Some(reason) = snapshot.find_what_rules_out_two_way_sync().filter(|_| snapshot.state == SignInState::SignedIn) {
+            return Err(ModeError::Failed(WritesRefusal::Library(reason).said(snapshot.drive).to_string()));
+        }
         // An account that waits to switch to read-only is read-write still: the wish is taken back, and no sign-in is needed.
         if self.keeps_read_only_wish() {
             self.take_read_only_wish_back().await?;
             return Ok(None);
         }
-        let snapshot = self.state.get();
         if snapshot.state != SignInState::SignedIn {
             return Err(GrantRequest::Writes.not_signed_in());
         }
-        // A library that takes no changes by its owner's rule was chosen to be read-write already, and allowed it.
+        // A library whose rules are not known was chosen to be read-write already, and allowed it.
         if snapshot.mode == Mode::ReadWrite || snapshot.writes_refusal.as_ref().is_some_and(|refusal| refusal.of_library().is_some()) {
             return Ok(None);
         }
@@ -382,7 +386,7 @@ impl AccountService {
 /// its id: neither of the two about it is asked of one.
 ///
 /// The account runs read-write exactly when `config.toml` says so and this is `None`.
-pub(crate) fn decide_writes_refusal(standing: Option<&WriteStanding>, granted_scopes: &str, live_drive: &str, library_rule: Option<LibraryReadOnly>) -> Option<WritesRefusal> {
+pub(crate) fn decide_writes_refusal(standing: Option<&WriteStanding>, granted_scopes: &str, live_drive: &str, library_rule: Option<k1drive_cloud::LibraryReadOnly>) -> Option<WritesRefusal> {
     let Some(standing) = standing else { return Some(WritesRefusal::ConfigUnreadable) };
     if standing.mode == Mode::ReadOnly {
         return None;

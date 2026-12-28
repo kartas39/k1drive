@@ -217,6 +217,10 @@
          says nothing of it, and it ends by itself once the library takes
          changes. -->
     <property name="LibraryReadOnly" type="s" access="read"/>
+    <!-- Why two-way sync cannot be turned on for a SharePoint library,
+         whichever mode was chosen: "view-only", "check-out", "approval"
+         or "drafts". Empty when it can. -->
+    <property name="TwoWaySyncRuledOutBy" type="s" access="read"/>
     <property name="LastError" type="s" access="read"/>
     <!-- A switch to read-only that waits: the user asked for read-only
          while changes made here were unsent (SetMode). The account is

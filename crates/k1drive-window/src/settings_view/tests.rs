@@ -100,16 +100,36 @@ fn a_switch_under_way_shows_the_mode_asked_for_and_what_it_waits_for() {
     assert!(data.mode_line.starts_with("Switching to read-only: 2 changes still to send."));
 }
 
-/// Two-way sync was chosen, and allowed: the switch stays on, with why nothing is uploaded, and can be turned off.
+/// SharePoint gave a reason: the switch is off and cannot be used, with the reason under it, whether
+/// two-way sync had been chosen or not.
 #[test]
-fn a_library_that_takes_no_changes_stays_on_two_way_sync_and_says_why() {
+fn a_library_sharepoint_keeps_read_only_has_its_switch_off_and_says_why() {
+    let mut list = list();
+    for library_read_only in ["check-out", ""] {
+        let account = &mut list.record_mut(PATH).unwrap().account;
+        account.mode = READ_ONLY.into();
+        account.library_read_only = library_read_only.into();
+        account.two_way_sync_ruled_out_by = "check-out".into();
+        let data = account_settings(&list, list.record(PATH), "/home/u");
+        assert!(!data.two_way && !data.two_way_enabled);
+        assert!(data.two_way_description.starts_with("Not available: the library's owner requires files to be checked out"));
+    }
+    list.record_mut(PATH).unwrap().account.two_way_sync_ruled_out_by.clear();
+    let data = account_settings(&list, list.record(PATH), "/home/u");
+    assert!(!data.two_way && data.two_way_enabled, "it ended, and read-only was chosen");
+}
+
+/// Two-way sync was chosen, and allowed, and the library's rules are not known: the switch stays on, with why nothing
+/// is uploaded, and can be turned off.
+#[test]
+fn a_library_whose_rules_are_not_known_stays_on_two_way_sync_and_says_why() {
     let mut list = list();
     let account = &mut list.record_mut(PATH).unwrap().account;
     account.mode = READ_ONLY.into();
-    account.library_read_only = "check-out".into();
+    account.library_read_only = "not-said".into();
     let data = account_settings(&list, list.record(PATH), "/home/u");
     assert!(data.two_way && data.two_way_enabled);
-    assert!(data.two_way_description.starts_with("This library is read-only here: its owner requires files to be checked out"));
+    assert!(data.two_way_description.starts_with("SharePoint does not say whether this library takes changes"));
 
     list.record_mut(PATH).unwrap().switching_to = READ_ONLY.into();
     assert!(!account_settings(&list, list.record(PATH), "/home/u").two_way, "turned off");

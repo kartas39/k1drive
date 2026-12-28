@@ -62,8 +62,9 @@ k1drivectl library add '<address>' ~/Marketing --mode read-only   # show a libra
 - `library add` needs `--mode`: `read-only`, or `read-write` for two-way sync. `account mode` changes
   it later, for the library alone.
 - A library you can only view, or whose owner requires check-out or approval or hides drafts from
-  readers, is read-only whatever its mode: `status` and `account mode` say why. What was changed
-  before waits, and is uploaded once that ends.
+  readers, is read-only whatever its mode: `status` and `account mode` say why, and
+  `account mode read-write` is refused with the reason. What was changed before waits, and is
+  uploaded once that ends.
 - A library that you added to your OneDrive with **Add shortcut to OneDrive** needs none of this: it
   is a folder of your OneDrive's folder, as one shared with you.
 - The drives of one person sign in and out together: `login` of one signs the others in, and

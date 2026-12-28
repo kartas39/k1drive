@@ -28,6 +28,20 @@ pub fn text(word: &str) -> Option<&'static str> {
     })
 }
 
+/// What stands under the switch of two-way sync that `word` keeps off: why, and what comes once it ends,
+/// whether two-way sync had been chosen or not. `None` for a word that rules nothing out.
+pub fn switch_text(word: &str) -> Option<String> {
+    let reason = LibraryReadOnly::from_word(word).filter(|reason| reason.rules_out_two_way_sync())?;
+    let (why, end) = match reason {
+        LibraryReadOnly::ViewOnly => ("you can only view this library", "Once you are allowed to edit it"),
+        LibraryReadOnly::CheckOut => ("the library's owner requires files to be checked out before they are changed", "Once the owner turns this off"),
+        LibraryReadOnly::Approval => ("the library's owner has every change approved before others see it", "Once the owner turns this off"),
+        LibraryReadOnly::Drafts => ("the library's owner hides drafts from readers, so others would not see your changes", "Once the owner turns this off"),
+        LibraryReadOnly::NotChecked | LibraryReadOnly::NotSaid => return None,
+    };
+    Some(format!("Not available: {why}. Files open and download as usual, and nothing is uploaded. {end}, two-way sync comes back if you had it on, or can be turned on here."))
+}
+
 /// The same in a few words, behind the account's mode.
 pub fn short_text(word: &str) -> Option<&'static str> {
     Some(match LibraryReadOnly::from_word(word)? {

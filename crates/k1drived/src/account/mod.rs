@@ -73,7 +73,7 @@ use tokio::sync::{oneshot, Mutex};
 
 use crate::account::cache::AccountInfo;
 use crate::cloud_service::{access_scopes, connect, CloudService, DriveConnection, DriveKind, ServiceEndpoints};
-use k1drive_cloud::{CloudDrive, LibraryReadOnly};
+use k1drive_cloud::CloudDrive;
 use crate::account::quota::Quota;
 use crate::account::account_trouble::{AccountTrouble, AppRegistrationFailure, GrantFailure, SignInFailure};
 use crate::account::grant_request::GrantRequest;
@@ -556,7 +556,7 @@ impl AccountService {
         self.state.update(|s| {
             change(s);
             if standing.as_ref().is_some_and(|standing| standing.mode == Mode::ReadOnly) {
-                s.library_rule = Some(LibraryReadOnly::NotChecked);
+                s.library_rule = k1drive_cloud::library_rule_while_read_only(s.library_rule);
             }
             let refusal = mode::decide_writes_refusal(standing.as_ref(), &s.granted_scopes, &s.live_drive, s.library_rule);
             s.mode = if configured == Mode::ReadWrite && refusal.is_none() { Mode::ReadWrite } else { Mode::ReadOnly };

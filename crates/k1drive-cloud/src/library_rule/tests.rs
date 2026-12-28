@@ -30,6 +30,31 @@ fn what_a_reading_says_of_the_library_stands_until_another_answer() {
     }
 }
 
+/// The four reasons SharePoint gives are kept, and stand while no answer comes. That it takes
+/// changes, or did not say, is not: the switch to two-way sync is free then, and asks anew.
+#[test]
+fn a_library_set_to_read_only_keeps_a_reason_sharepoint_gave_and_nothing_else() {
+    use LibraryReadOnly::{Approval, CheckOut, Drafts, NotChecked, NotSaid, ViewOnly};
+    for reason in [ViewOnly, CheckOut, Approval, Drafts] {
+        assert!(reason.rules_out_two_way_sync());
+        assert_eq!(library_rule_while_read_only(Some(reason)), Some(reason));
+        assert_eq!(decide_library_rule_after_while_read_only(Some(NotChecked), &Ok(Some(reason))), Some(reason));
+    }
+    for rule in [None, Some(NotChecked), Some(NotSaid)] {
+        assert_eq!(library_rule_while_read_only(rule), Some(NotChecked));
+    }
+    let (unanswered, not_said) = (Err(LibraryRuleUnread::Unanswered("503".into())), Err(LibraryRuleUnread::NotSaid("403".into())));
+    for (before, read, after) in [
+        (CheckOut, Ok(None), NotChecked),
+        (CheckOut, unanswered.clone(), CheckOut),
+        (CheckOut, not_said.clone(), NotChecked),
+        (NotChecked, unanswered, NotChecked),
+        (NotChecked, not_said, NotChecked),
+    ] {
+        assert_eq!(decide_library_rule_after_while_read_only(Some(before), &read), Some(after), "{before:?}, then {read:?}");
+    }
+}
+
 #[test]
 fn the_last_answer_is_read_back_as_it_was_kept() {
     for rule in LibraryReadOnly::ALL.map(Some).into_iter().chain([None]) {

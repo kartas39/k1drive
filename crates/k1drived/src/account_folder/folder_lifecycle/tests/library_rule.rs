@@ -155,13 +155,14 @@ fn a_library_switched_to_read_write_is_asked_for_its_rules_at_once() {
         let holds = lifecycle.published_folder().sending_holds.unwrap();
         wait_until("the first listing ended", || !matches!(holds.find(fixture.clock()()), Some(SendingHold::FirstListingNotEnded))).await;
         let count = || async { graph.server.received_requests().await.unwrap().iter().filter(|request| request.url.path().contains("/_api/")).count() };
-        assert_eq!(count().await, 0, "a read-only library is asked nothing");
+        assert_eq!(count().await, 1, "a read-only library is asked once a cycle");
+        assert_eq!(account.state().get().find_what_rules_out_two_way_sync(), None);
         let watcher = tokio::spawn(watch_account(account.changes(), Arc::downgrade(&lifecycle)));
         wait_until("the folder follows", || lifecycle.mode() == Mode::ReadOnly).await;
 
         switch_to(Mode::ReadWrite);
         wait_until("the library takes changes", || lifecycle.mode() == Mode::ReadWrite).await;
-        assert_eq!(count().await, 1);
+        assert_eq!(count().await, 2, "and again before anything is sent");
         watcher.abort();
         end_running_sync(&lifecycle).await;
     });

@@ -40,13 +40,18 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
     let cloud = record.drive_kind().name();
     let available = record.available();
     let signed_in = available && account.state == SIGNED_IN;
-    // A library whose owner's rules keep it read-only is on two-way sync all the same: chosen, and allowed.
+    // Why SharePoint keeps a library read-only: the switch is off then, and cannot be used.
+    let obstacle = k1drive_text::library_rules::switch_text(&account.two_way_sync_ruled_out_by);
+    // A library whose rules are not known is on two-way sync all the same: chosen, and allowed.
     let library_read_only = k1drive_text::library_rules::text(&account.library_read_only);
     let on = account.mode == READ_WRITE || library_read_only.is_some();
     let toward_two_way = record.switching_to == READ_WRITE;
     let toward_read_only = record.switching_to == READ_ONLY || account.read_only_wanted;
-    let shown = toward_two_way || (on && !toward_read_only);
-    let two_way_description = if !shown {
+    let shown = obstacle.is_none() && (toward_two_way || (on && !toward_read_only));
+    let is_ruled_out = obstacle.is_some();
+    let two_way_description = if let Some(why) = obstacle {
+        why
+    } else if !shown {
         let read_only = format!("Files from {cloud} arrive and open as usual, but can't be changed here, and nothing is uploaded.");
         if on {
             read_only
@@ -125,7 +130,7 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
         allow_all_files_enabled: !changing_registration && !toward_two_way && !toward_read_only,
         two_way: shown,
         two_way_description: two_way_description.into(),
-        two_way_enabled: signed_in && !toward_two_way && !toward_read_only && !changing_registration,
+        two_way_enabled: signed_in && !is_ruled_out && !toward_two_way && !toward_read_only && !changing_registration,
         mode_line: mode_line.into(),
         read_only_pending: account.read_only_wanted,
         read_only_buttons_enabled: record.switching_to.is_empty() && !changing_registration,

@@ -302,6 +302,10 @@ pub trait Account {
     /// `drafts`, `not-checked`, `not-said` (`k1drive_cloud::LibraryReadOnly`); empty when it is not.
     #[zbus(property)]
     fn library_read_only(&self) -> zbus::Result<String>;
+    /// Why two-way sync cannot be turned on for a SharePoint library, whichever mode it is in:
+    /// `view-only`, `check-out`, `approval` or `drafts`; empty when it can.
+    #[zbus(property)]
+    fn two_way_sync_ruled_out_by(&self) -> zbus::Result<String>;
     /// The user asked for read-only while changes were unsent: the account is read-write
     /// still, sends them, and switches by itself when none is left
     /// ([`set_mode`](Self::set_mode) forced switches at once; to read-write takes the wish back).

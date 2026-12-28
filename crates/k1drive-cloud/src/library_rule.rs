@@ -8,6 +8,7 @@
 //! **Tested without the rest:**
 // test: each_reason_is_read_back_from_its_word
 // test: what_a_reading_says_of_the_library_stands_until_another_answer
+// test: a_library_set_to_read_only_keeps_a_reason_sharepoint_gave_and_nothing_else
 // test: the_last_answer_is_read_back_as_it_was_kept
 
 /// Why the library is read-only: the person's rights, a rule its owner set, or that neither is known.
@@ -46,6 +47,15 @@ impl LibraryReadOnly {
     /// changes among them.
     pub fn from_word(word: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|reason| reason.as_str() == word)
+    }
+
+    /// Whether SharePoint gave it as a reason: two-way sync cannot be turned on then. Of a library it
+    /// said nothing of, nobody knows that it could not be.
+    pub fn rules_out_two_way_sync(self) -> bool {
+        match self {
+            Self::ViewOnly | Self::CheckOut | Self::Approval | Self::Drafts => true,
+            Self::NotChecked | Self::NotSaid => false,
+        }
     }
 }
 
@@ -88,6 +98,23 @@ pub fn decide_library_rule_after(before: Option<LibraryReadOnly>, read: &Library
         (Err(LibraryRuleUnread::NotSaid(_)), Some(LibraryReadOnly::NotChecked)) => Some(LibraryReadOnly::NotSaid),
         (Err(_), before) => before,
     }
+}
+
+/// What is kept of `rule` while the person has the library read-only: a reason SharePoint gave. Any
+/// other is as good as none, so that two-way sync, once turned on, asks before it sends.
+pub fn library_rule_while_read_only(rule: Option<LibraryReadOnly>) -> Option<LibraryReadOnly> {
+    rule.filter(|reason| reason.rules_out_two_way_sync()).or(Some(LibraryReadOnly::NotChecked))
+}
+
+/// [`decide_library_rule_after`] of a library the person has read-only. A refusal takes the reason
+/// before it away: a sign-in that may only read may be refused the question always, and an old
+/// reason would keep two-way sync from being turned on for good.
+pub fn decide_library_rule_after_while_read_only(before: Option<LibraryReadOnly>, read: &LibraryRuleRead) -> Option<LibraryReadOnly> {
+    library_rule_while_read_only(match read {
+        Ok(rule) => *rule,
+        Err(LibraryRuleUnread::Unanswered(_)) => before,
+        Err(LibraryRuleUnread::NotSaid(_)) => None,
+    })
 }
 
 #[cfg(test)]

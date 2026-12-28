@@ -17,7 +17,7 @@
 //! **One cycle:**
 //!
 //! 1. the account is checked against the folder's drive (`check_account`, which
-//!    [`decide_drive_check`] decides for), and a SharePoint library that is to be written to is asked
+//!    [`decide_drive_check`] decides for), and a SharePoint library is asked
 //!    whether it takes changes (`read_library_rule`);
 //! 2. how to begin is decided ([`decide_listing_start`]) and said to the store
 //!    (`begin_full_listing`, `begin_delta_listing`, or the full listing found under way
@@ -538,7 +538,7 @@ impl ListingCycle {
 
     /// What the owner of a SharePoint library makes of a change, asked before the listing and told to the account:
     /// nothing is sent before the first listing of a run ends, so not before it was asked. One request a
-    /// cycle, of a library that is to be written to alone. An answer that does not come fails no cycle.
+    /// cycle, of a library alone, a read-only one too: whether two-way sync could be turned on. An answer that does not come fails no cycle.
     async fn read_library_rule(&self, cancel: &CancellationToken) -> Result<(), CycleError> {
         let Some(neighbours) = self.neighbours.as_ref().filter(|neighbours| neighbours.folder_drive.wants_library_rule()) else { return Ok(()) };
         let read = cancellable(cancel, self.drives.own().read_library_rule(None)).await?;

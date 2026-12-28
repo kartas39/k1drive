@@ -107,7 +107,7 @@ fn a_library_writes_with_the_permission_for_all_files_whatever_drive_the_token_r
 fn a_library_that_takes_no_changes_is_refused_its_writes_after_any_other_reason() {
     let library = |mode| Some(WriteStanding { is_library: true, ..standing(mode, Some("b!L1")).unwrap() });
     const ALL: &str = "Files.ReadWrite.All User.Read offline_access";
-    for reason in LibraryReadOnly::ALL {
+    for reason in k1drive_cloud::LibraryReadOnly::ALL {
         let rule = Some(reason);
         assert_eq!(decide_writes_refusal(library(Mode::ReadWrite).as_ref(), ALL, "", rule), Some(WritesRefusal::Library(reason)));
         assert_eq!(decide_writes_refusal(library(Mode::ReadWrite).as_ref(), READ_WRITE, "", rule), Some(WritesRefusal::SignInToWrite));

@@ -104,8 +104,9 @@ pub struct AccountSnapshot {
     /// read-write only while it is the drive `config.toml` records.
     pub live_drive: String,
     /// Why the account's drive, a SharePoint library, takes no changes by a rule of its owner, as
-    /// it was last read; `None` when it takes them. `NotChecked` until it was asked, and while
-    /// `config.toml` says read-only: nothing asks then, and an answer from before would be old.
+    /// it was last read; `None` when it takes them. `NotChecked` until it was asked. While
+    /// `config.toml` says read-only, a reason SharePoint gave or `NotChecked`
+    /// (`k1drive_cloud::library_rule_while_read_only`).
     pub library_rule: Option<LibraryReadOnly>,
     /// The kind of account, as its service last said it at a start or a sign-in; `None` until
     /// it did. Kept when the account signs out: the account is the same one.
@@ -144,6 +145,12 @@ impl Default for AccountSnapshot {
 }
 
 impl AccountSnapshot {
+    /// Why two-way sync cannot be turned on, whichever mode was chosen: a reason SharePoint gave for
+    /// the library. The one decision of it: `SetMode` refuses by it, and `Account.TwoWaySyncRuledOutBy` sends it.
+    pub fn find_what_rules_out_two_way_sync(&self) -> Option<LibraryReadOnly> {
+        self.library_rule.filter(|reason| reason.rules_out_two_way_sync())
+    }
+
     /// `LastError` as published: what went wrong, or with nothing wrong the mode's note.
     pub fn published_error(&self) -> String {
         match (&self.trouble, &self.mode_note) {

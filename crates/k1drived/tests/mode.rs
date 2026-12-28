@@ -18,7 +18,7 @@ use k1drive_dbus::error_name;
 use k1drive_cloud::LibraryReadOnly;
 use k1drive_dbus::testing::TestBus;
 use k1drived::account::state::{ReadOnlyWish, SignInState, WritesRefusal};
-use k1drived::account::{drive_not_known, AccountFolder, AccountService, HeldUnsentChanges};
+use k1drived::account::{drive_not_known, AccountFolder, AccountService, HeldUnsentChanges, ModeError};
 use k1drived::account::folder_drive::FolderDrive;
 use k1drived::cloud_service::{DriveKind, ForDrive};
 use k1drived::account::cache::AccountInfo;
@@ -1077,9 +1077,9 @@ async fn an_account_that_allowed_only_two_way_sync_reads_on_after_a_switch_to_re
     assert!(s.refresh_token().is_some());
 }
 
-/// A library whose rules are not known, or that takes no changes, is read-write by its mode all the same: the mode asked
-/// again opens no sign-in, the refresh keeps asking to change files, so that no sign-in is needed later either, and
-/// read-only is switched to at once, for nothing is being sent.
+/// A library whose rules are not known, or that takes no changes, is read-write by its mode all the same: the refresh
+/// keeps asking to change files, so that no sign-in is needed later. While SharePoint gives a reason, two-way sync asked
+/// for is refused with it, and read-only is switched to at once, for nothing is being sent; the reason is asked for on.
 #[tokio::test]
 async fn a_library_that_takes_no_changes_keeps_its_grant_and_leaves_two_way_sync_at_once() {
     let folder = UnsentFolder::with_unsent(2);
@@ -1097,16 +1097,25 @@ async fn a_library_that_takes_no_changes_keeps_its_grant_and_leaves_two_way_sync
     assert_eq!(now.writes_refusal, Some(WritesRefusal::Library(LibraryReadOnly::NotChecked)));
     assert_eq!((now.mode, now.mode_note), (Mode::ReadOnly, None), "a state, not an error");
     assert!(FolderDrive::wants_library_rule(&*f.svc));
+    assert_eq!(f.svc.set_mode("read-write", false).await.unwrap(), "", "no sign-in");
 
     FolderDrive::library_rule_read(&*f.svc, &Ok(Some(LibraryReadOnly::CheckOut)));
     assert_eq!(f.svc.state().get().writes_refusal, Some(WritesRefusal::Library(LibraryReadOnly::CheckOut)));
     assert_eq!(k1drived::account::cache::load(&f.cache()).map(|info| info.library_rule), Some("check-out".into()), "kept over a restart");
-    assert_eq!(f.svc.set_mode("read-write", false).await.unwrap(), "", "no sign-in");
+    let refused = Err(ModeError::Failed("the library requires check-out".into()));
+    assert_eq!(f.svc.set_mode("read-write", false).await, refused, "chosen already, and of no use");
+    assert_eq!(f.svc.config().account(f.svc.id()).unwrap().mode, Mode::ReadWrite, "the choice is kept");
 
     f.svc.set_mode("read-only", false).await.unwrap();
     assert!(!keeps_wish(&f), "two changes are unsent, and none is waited for");
     assert_eq!(f.svc.config().account(f.svc.id()).unwrap().mode, Mode::ReadOnly);
     let now = f.svc.state().get();
-    assert_eq!((now.writes_refusal, now.library_rule), (None, Some(LibraryReadOnly::NotChecked)), "the next switch to two-way asks anew");
-    assert!(!FolderDrive::wants_library_rule(&*f.svc));
+    assert_eq!((now.writes_refusal.clone(), now.find_what_rules_out_two_way_sync()), (None, Some(LibraryReadOnly::CheckOut)));
+    assert_eq!(f.svc.set_mode("read-write", false).await, refused);
+    assert!(FolderDrive::wants_library_rule(&*f.svc), "asked on, for when it ends");
+
+    FolderDrive::library_rule_read(&*f.svc, &Ok(None));
+    let now = f.svc.state().get();
+    assert_eq!((now.mode, now.find_what_rules_out_two_way_sync()), (Mode::ReadOnly, None), "read-only by choice");
+    assert_eq!(now.library_rule, Some(LibraryReadOnly::NotChecked), "the next switch to two-way asks anew");
 }

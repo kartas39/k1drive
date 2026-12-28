@@ -216,6 +216,7 @@ fn every_reason_of_a_read_only_library_has_its_words() {
     for reason in k1drive_cloud::LibraryReadOnly::ALL {
         assert!(crate::library_rules::text(reason.as_str()).is_some_and(|text| text.contains("read-only") && text.ends_with('.')), "{reason:?}");
         assert!(crate::library_rules::short_text(reason.as_str()).is_some());
+        assert_eq!(crate::library_rules::switch_text(reason.as_str()).is_some(), reason.rules_out_two_way_sync(), "{reason:?}");
     }
     assert_eq!((crate::library_rules::text(""), crate::library_rules::short_text("of-a-later-build")), (None, None));
 }

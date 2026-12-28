@@ -28,7 +28,7 @@ pub trait FolderDrive: Send + Sync {
     /// the folder was listed from.
     fn drive_seen(&self, drive: &str);
     /// Whether the folder's cycle is to ask what a library's owner makes of a change
-    /// (`CloudDrive::read_library_rule`): for a SharePoint library `config.toml` says is read-write.
+    /// (`CloudDrive::read_library_rule`): for a SharePoint library.
     fn wants_library_rule(&self) -> bool;
     /// The folder's cycle asked, and `read` came.
     fn library_rule_read(&self, read: &LibraryRuleRead);
