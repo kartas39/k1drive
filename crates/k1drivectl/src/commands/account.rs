@@ -7,7 +7,7 @@ use k1drivectl::text::accounts::{account_list_text, device_code_text, removed_te
 use k1drivectl::text::formats::warning_text;
 use k1drivectl::text::refusals::{explain_account_error, explain_sync_error, AccountAction, Context, SyncAction};
 use k1drivectl::text::status::{
-    consent_not_asked_text, decide_read_only_asked, mode_shown_text, read_only_asked_text, registration_shown_text,
+    consent_not_asked_text, decide_read_only_asked, mode_shown_text, read_only_asked_text, read_write_done_text, registration_shown_text,
     ALREADY_ON_REGISTRATION, CONSENT_GIVEN, REGISTRATION_CHANGED, SWITCH_CANCELLED,
 };
 
@@ -148,7 +148,7 @@ async fn account_mode(daemon: &Daemon, option: Option<&str>, mode: Option<&str>,
             bail!("cancelled; {label} stays read-only");
         }
     };
-    println!("{tag}{}", k1drive_text::library_rules::text(&library_read_only).unwrap_or("Read-write: the folder's files can be changed."));
+    println!("{tag}{}", read_write_done_text(&library_read_only));
     Ok(())
 }
 

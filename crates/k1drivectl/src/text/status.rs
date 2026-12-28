@@ -3,7 +3,7 @@
 
 use k1drive_dbus::overall::{Overall, Reason};
 use k1drive_dbus::rows::RemovalsToConfirm;
-use k1drive_text::{library_rules, CloudService, DriveKind};
+use k1drive_text::{library_rules, CloudService, DriveKind, LibraryReadOnly};
 
 use super::formats::{checked_text, human_bytes, local_time, seconds_text};
 use super::transfers::waiting_download_text;
@@ -264,6 +264,16 @@ pub fn mode_shown_text(tag: &str, prefix: &str, mode: &str, read_only_wish: Opti
 
 /// `account mode read-write` of an account that waited to switch to read-only, done.
 pub const SWITCH_CANCELLED: &str = "Read-write: the switch to read-only is cancelled, and changes go on being uploaded.";
+
+/// `account mode read-write`, done: the permission is given. `library_read_only` is
+/// `Account.LibraryReadOnly` as sent: a library that was just switched has not been asked for its
+/// owner's rules yet, which is no failure of the switch.
+pub fn read_write_done_text(library_read_only: &str) -> &'static str {
+    if LibraryReadOnly::from_word(library_read_only) == Some(LibraryReadOnly::NotChecked) {
+        return "Two-way sync is on. It starts once SharePoint says that this library takes changes.";
+    }
+    library_rules::text(library_read_only).unwrap_or("Read-write: the folder's files can be changed.")
+}
 
 /// What came of `account mode read-only`, as the account says it afterwards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

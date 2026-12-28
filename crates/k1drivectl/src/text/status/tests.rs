@@ -1,6 +1,6 @@
 use k1drive_text::DriveKind;
 use k1drive_dbus::overall::{Overall, Reason};
-use super::{decide_read_only_asked, mode_shown_text, read_only_asked_text, status_text, AccountStatus, ReadOnlyAsked};
+use super::{decide_read_only_asked, mode_shown_text, read_only_asked_text, read_write_done_text, status_text, AccountStatus, ReadOnlyAsked};
 
 /// `status` says a newer release with its page, and nothing when there is none.
 #[test]
@@ -339,6 +339,14 @@ fn a_library_that_takes_no_changes_says_why() {
     assert!(status.starts_with(&format!("Service:    OneDrive\nMode:       read-only (the library requires check-out)\n            {why}")), "{status}");
     let shown = mode_shown_text("Test: ", "k1drivectl", "read-only", None, "check-out", "");
     assert!(shown.starts_with(&format!("Test: read-only (the library requires check-out)\n{why}")), "{shown}");
+}
+
+/// A switch that is done never ends with words of a library that was not checked: they read as a failure.
+#[test]
+fn a_switch_to_read_write_that_is_done_says_so() {
+    assert_eq!(read_write_done_text(""), "Read-write: the folder's files can be changed.");
+    assert_eq!(read_write_done_text("not-checked"), "Two-way sync is on. It starts once SharePoint says that this library takes changes.");
+    assert!(read_write_done_text("check-out").starts_with("This library is read-only here"));
 }
 
 /// `account mode read-only` says what came of it: switched, or waiting with the count and

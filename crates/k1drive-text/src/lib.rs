@@ -31,8 +31,9 @@
 //! `DownloadFailure` without words does not compile), and the generated files
 //! in git are what the generator writes now.
 
-/// The cloud services the sentences name, for the clients that read the catalogue.
-pub use k1drive_cloud::{CloudService, DriveKind};
+/// The cloud services the sentences name, and why a library takes no changes, for the clients that
+/// read the catalogue.
+pub use k1drive_cloud::{CloudService, DriveKind, LibraryReadOnly};
 
 pub mod cpp;
 pub mod download_failures;
