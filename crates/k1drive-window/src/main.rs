@@ -32,6 +32,7 @@ mod ring_chart;
 mod self_restart;
 mod service_unit;
 mod settings_view;
+mod shortcut_letters;
 mod sign_in_wait;
 mod single_instance;
 mod skip_reason;

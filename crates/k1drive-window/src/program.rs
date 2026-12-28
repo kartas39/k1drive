@@ -25,6 +25,7 @@ use crate::notifier::Notice;
 use crate::places_entries::PlacesEntries;
 use crate::plasma_job_view::PlasmaJobView;
 use crate::self_restart::SelfRestart;
+use crate::shortcut_letters::ShortcutLetters;
 use crate::single_instance::{self, Claim};
 use crate::settings_view::DesktopSettings;
 use crate::tray_icons::{self, TrayDeed, TrayEvent, TrayIcons};
@@ -571,7 +572,8 @@ pub fn run(background: bool) -> Result<(), Box<dyn std::error::Error>> {
     slint::set_xdg_app_id("io.github.kartas39.K1Drive")?;
     let icons = Rc::new(IconCache::default());
     window.global::<Icons>().on_get(move |name, _size, _dark| icons.get(&name));
-    slint::winit_030::WinitWindowAccessor::on_winit_window_event(window.window(), |window, event| {
+    let mut shortcut_letters = ShortcutLetters::default();
+    slint::winit_030::WinitWindowAccessor::on_winit_window_event(window.window(), move |window, event| {
         use slint::winit_030::{winit::event::WindowEvent, WinitWindowAccessor};
         match event {
             // The compositor's answer to an activation token asked for an opening (`Program::open`).
@@ -586,7 +588,7 @@ pub fn run(background: bool) -> Result<(), Box<dyn std::error::Error>> {
             }
             _ => {}
         }
-        slint::winit_030::EventResult::Propagate
+        shortcut_letters.window_event(window, event)
     });
     callbacks::connect(&window, Rc::new(ToProgram));
     let shown = Shown::new(&window);

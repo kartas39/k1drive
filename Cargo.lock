@@ -3048,6 +3048,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "unicode-script",
  "url",
  "zbus 6.8.0",
 ]

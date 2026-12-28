@@ -39,6 +39,8 @@ slint = { version = "=1.19.1", default-features = false, features = [
 ] }
 tokio = { workspace = true, features = ["fs", "process"] }
 tracing.workspace = true
+# Whether a typed letter is a Latin one (ShortcutLetters); Slint's text layout has it already.
+unicode-script = "0.5"
 url.workspace = true
 zbus.workspace = true
 
