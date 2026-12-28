@@ -4,6 +4,7 @@ use k1drive_dbus::overall::{Reason, State};
 
 use super::*;
 use crate::daemon_connection::DaemonEvent;
+use crate::icons::IconCache;
 use crate::properties::testing::of;
 
 const FIRST: &str = "/io/github/kartas39/K1Drive/Accounts/aaaaaaaaaaaa";
@@ -31,11 +32,15 @@ fn a_onedrive_is_nearly_full_from_nine_tenths_and_full_at_its_total() {
 }
 
 #[test]
-fn an_avatar_has_the_first_letters_and_a_colour_of_its_own() {
-    assert_eq!(avatar("work").0, "W");
-    assert_eq!(avatar("Anna Maria Berg").0, "AB");
-    assert_eq!(avatar("").0, "");
-    assert_eq!(avatar("Work").1, avatar("Work").1);
+fn every_service_has_an_icon_of_its_own_in_the_program() {
+    let icons = IconCache::default();
+    let mut names: Vec<&str> = CloudService::ALL.into_iter().map(service_icon).collect();
+    for name in &names {
+        assert!(icons.get(name).size().width > 0, "{name} is drawn");
+    }
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), CloudService::ALL.len());
 }
 
 #[test]
@@ -58,7 +63,7 @@ fn every_account_says_its_state_what_needs_the_user_and_its_space() {
     assert_eq!(summaries.len(), 2, "every account, in the list's order");
     let first = &summaries[0];
     assert_eq!((first.id.as_str(), first.label.as_str(), first.email.as_str()), ("aaaaaaaaaaaa", "Family Photos", "ann@outlook.com"));
-    assert_eq!(first.initial, "FP");
+    assert_eq!((first.service.as_str(), first.service_icon.as_str()), ("OneDrive", "service_onedrive"));
     assert_eq!((first.state.as_str(), first.icon.as_str(), first.headline.as_str()), ("warning", "cloud_error", "Needs your attention"));
     assert_eq!(first.issues, 3, "the conflicts and the changes OneDrive refuses");
     assert_eq!(first.quota_level, QuotaLevel::Normal);

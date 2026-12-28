@@ -1,11 +1,11 @@
-// The sidebar: every account, named with its service, with the state of its sync, what needs the
+// The sidebar: every account, with its service's icon, with the state of its sync, what needs the
 // user and the space of its drive, the one shown marked; Add Account under them; at its foot
 // Settings, the whole app's, and the version.
 
 import { ScrollView } from "std-widgets.slint";
 import { K, Icons } from "theme.slint";
 import { Store, AccountSummary, QuotaLevel } from "store.slint";
-import { KIcon, Label, SmallLabel, HSeparator, Badge, Avatar, LinkLabel, KeyActivation } from "controls.slint";
+import { KIcon, Label, SmallLabel, HSeparator, Badge, ServiceIcon, LinkLabel, KeyActivation } from "controls.slint";
 
 // An entry of the sidebar, as a Fluent navigation item: a fill while it is chosen, and the
 // accent's mark at its start.
@@ -62,8 +62,9 @@ component SidebarEntry inherits Rectangle {
     }
 }
 
-// An account in the sidebar: its avatar; its name and the count of what needs the user; the
-// state of its sync; and how full its drive is, as a bar with the space used and the space
+// An account in the sidebar: its service's icon, whose name a screen reader says before the
+// account's; its name and the count of what needs the user; the state of its sync; and how full
+// its drive is, as a bar with the space used and the space
 // left under it, in the caution colour from 90 % and in the critical colour when full. While the
 // space is not known the bar and its line stay empty, so that every account takes the same
 // height; a drive with no limit has no bar, and the space used alone under it. A click shows the
@@ -99,9 +100,8 @@ component AccountRow inherits Rectangle {
         spacing: K.large + 2px;
         VerticalLayout {
             alignment: start;
-            Avatar {
-                initial: root.account.initial;
-                tint: root.account.color;
+            ServiceIcon {
+                name: root.account.service-icon;
             }
         }
         VerticalLayout {
@@ -110,7 +110,7 @@ component AccountRow inherits Rectangle {
                 spacing: K.small;
                 Text {
                     horizontal-stretch: 1;
-                    text: root.account.service + " — " + root.account.label;
+                    text: root.account.label;
                     color: K.text;
                     font-size: K.font;
                     font-weight: 600;

@@ -1,5 +1,6 @@
-//! The window's icons: Fluent UI System Icons (MIT, from the npm package @fluentui/svg-icons
-//! 1.1.347), built into the program and found by their Fluent names.
+//! The window's icons, built into the program and found by their names: Fluent UI System Icons
+//! (MIT, from the npm package @fluentui/svg-icons 1.1.347) by their Fluent names, and the icons
+//! of the services ([`SERVICE_ICONS`]).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -67,8 +68,29 @@ icons! {
     "tray_cloud" => "cloud_20_filled",
 }
 
+/// The icons of the cloud drive services, in their own colours, by name: the file and its format.
+///
+/// - OneDrive's is our own, not Microsoft's, whose icons need a licence nobody can pass on: the
+///   cloud of Fluent (`cloud_20_filled`, MIT) in blue.
+/// - Google Drive's is Google's own logo, a trademark of Google LLC and not under this program's
+///   licence. Google lets an application show it, at any size and with no other change:
+///   <https://developers.google.com/workspace/drive/api/guides/branding>, where the file is from
+///   (`logo_drive_2026_color_2x_web_64dp.png`).
+const SERVICE_ICONS: &[(&str, &[u8], &str)] = &[
+    ("service_onedrive", include_bytes!("../ui/icons/service_onedrive.svg"), "svg"),
+    ("service_google_drive", include_bytes!("../ui/icons/service_google_drive.png"), "png"),
+];
+
 fn svg(name: &str) -> Option<&'static [u8]> {
     ICONS.iter().find(|(icon, _)| *icon == name).map(|(_, data)| *data)
+}
+
+/// The icon `name`, of a service or of Fluent.
+fn load(name: &str) -> Option<Image> {
+    if let Some((_, data, format)) = SERVICE_ICONS.iter().find(|(icon, ..)| *icon == name) {
+        return Image::load_from_data(data, Some(format)).ok();
+    }
+    Image::load_from_svg_data(svg(name)?).ok()
 }
 
 /// The icons the window has asked for, each loaded once.
@@ -81,7 +103,7 @@ impl IconCache {
         self.0
             .borrow_mut()
             .entry(name.to_owned())
-            .or_insert_with(|| svg(name).and_then(|data| Image::load_from_svg_data(data).ok()).unwrap_or_default())
+            .or_insert_with(|| load(name).unwrap_or_default())
             .clone()
     }
 }

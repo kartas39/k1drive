@@ -2,7 +2,7 @@
 //! user and how full its drive is ([`summary`]). The sidebar lists them; the head of the page
 //! shows the one chosen.
 
-use slint::Color;
+use k1drive_text::CloudService;
 
 use crate::account_list::AccountList;
 use crate::account_record::AccountRecord;
@@ -32,38 +32,17 @@ pub fn quota_level(used: u64, total: u64, unlimited: bool, full: bool) -> QuotaL
     }
 }
 
-/// The colours an avatar may have.
-const AVATAR_COLORS: [(u8, u8, u8); 8] = [
-    (0xe9, 0x3a, 0x9a),
-    (0x9b, 0x59, 0xb6),
-    (0x3d, 0xae, 0xe9),
-    (0x16, 0xa0, 0x85),
-    (0x27, 0xae, 0x60),
-    (0xf6, 0x74, 0x00),
-    (0xda, 0x44, 0x53),
-    (0x1d, 0x99, 0xf3),
-];
-
-/// The letters of an avatar and its colour: the first letters of the first and the last word,
-/// on a colour of the name's own.
-pub fn avatar(name: &str) -> (String, Color) {
-    let words: Vec<&str> = name.split_whitespace().collect();
-    let first = |word: &&str| word.chars().next().into_iter().flat_map(char::to_uppercase);
-    let initials: String = match words.as_slice() {
-        [] => String::new(),
-        [only] => first(only).collect(),
-        [one, .., last] => first(one).chain(first(last)).collect(),
-    };
-    // FNV-1a: the same name has the same colour every time.
-    let hash = name.bytes().fold(0x811c_9dc5_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193));
-    let (red, green, blue) = AVATAR_COLORS[hash as usize % AVATAR_COLORS.len()];
-    (initials, Color::from_rgb_u8(red, green, blue))
+/// The icon of `service`, by its name in the program.
+fn service_icon(service: CloudService) -> &'static str {
+    match service {
+        CloudService::OneDrive => "service_onedrive",
+        CloudService::GoogleDrive => "service_google_drive",
+    }
 }
 
 /// `record` at `now` (unix seconds).
 pub fn summary(record: &AccountRecord, now: i64) -> AccountSummary {
     let status = AccountStatus::of(record, now);
-    let (initial, color) = avatar(record.label());
     let used = record.account.quota_used;
     let total = record.account.quota_total;
     let unlimited = record.account.quota_state == UNLIMITED;
@@ -76,9 +55,8 @@ pub fn summary(record: &AccountRecord, now: i64) -> AccountSummary {
         id: record.id.as_str().into(),
         label: record.label().into(),
         service: record.account.service.name().into(),
+        service_icon: service_icon(record.account.service).into(),
         email: record.account.email.as_str().into(),
-        initial: initial.into(),
-        color,
         state: status.state.as_str().into(),
         icon: icon(status.state).into(),
         headline: status.headline.into(),

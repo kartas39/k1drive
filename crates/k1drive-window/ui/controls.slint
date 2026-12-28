@@ -61,21 +61,14 @@ export component Badge inherits Rectangle {
     }
 }
 
-// A person picture: the name's initials on a colour of its own.
-export component Avatar inherits Rectangle {
-    in property <string> initial;
-    in property <color> tint;
+// The icon of an account's service, by its name in the program, in its own colours.
+export component ServiceIcon inherits Image {
+    in property <string> name;
     in property <length> size: K.icon-medium;
-    width: root.size;
-    height: root.size;
-    border-radius: self.width / 2;
-    background: tint;
-    Text {
-        text: initial;
-        color: #ffffff;
-        font-size: root.size * 15 / 32;
-        font-weight: 600;
-    }
+    width: size;
+    height: size;
+    source: Icons.get(name, Math.round(size / 1px), K.dark);
+    image-fit: contain;
 }
 
 // What a click on the element it is in does, from the keyboard: Tab reaches it, Return or Space

@@ -243,8 +243,8 @@ space. Closing the window does not stop syncing: the service syncs without it.
 
 ![The Status page](screenshots/status.png)
 
-The sidebar lists your accounts, each named by its service and its name, such as "OneDrive —
-Personal". Each shows its state, the number of issues, and how full its drive is: the bar turns
+The sidebar lists your accounts, each with the icon of its service, OneDrive or Google Drive, and
+its name, such as "Personal". Each shows its state, the number of issues, and how full its drive is: the bar turns
 amber at 90% and red when it is full. Click an account to show it. **Add Account** under the list
 adds one more: **Add OneDrive…**, **Add OneDrive with Own Application…**, or **Add Google
 Drive…**.
