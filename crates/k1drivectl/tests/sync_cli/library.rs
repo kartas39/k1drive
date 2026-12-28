@@ -234,7 +234,9 @@ async fn a_library_of_a_read_write_account_is_synced_both_ways() {
         let account = run_signing_in(&address, &["account", "add", "--mode", "read-write"], "code=good-code");
         assert!(account.status.success(), "{account:?}");
         let added = run(&address, &["library", "add", ADDRESS, folder.to_str().unwrap(), "--mode", "read-write"]);
-        assert!(added.status.success() && out_text(&added).contains("What you change there is uploaded"), "{added:?}");
+        // SharePoint may have said already that the library takes changes, or not yet.
+        let told = out_text(&added);
+        assert!(added.status.success() && (told.contains("Two-way sync is on.") || told.contains("What you change there is uploaded")), "{added:?}");
         let wait_for = |what: &str, is_so: &dyn Fn() -> bool| {
             for _ in 0..1500 {
                 if is_so() {

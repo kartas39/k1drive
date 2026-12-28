@@ -119,8 +119,9 @@ async fn add(daemon: &Daemon, number: u32, person: &Person, address: &str, folde
     })?;
     let account = daemon.account(&path).await?;
     let (label, is_read_write) = (account.label().await?, account.mode().await? == "read-write");
+    let library_read_only = crate::read::library_read_only(&account).await?;
     let several = daemon.accounts().await?.len() > 1;
-    print!("{}", library_added_text(&label, folder, is_read_write, &command_prefix(Some(&label), several, variable_set())));
+    print!("{}", library_added_text(&label, folder, is_read_write, &library_read_only, &command_prefix(Some(&label), several, variable_set())));
     Ok(())
 }
 
