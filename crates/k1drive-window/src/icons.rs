@@ -68,16 +68,18 @@ icons! {
     "tray_cloud" => "cloud_20_filled",
 }
 
-/// The icons of the cloud drive services, in their own colours, by name: the file and its format.
+/// The icons of the drives an account may be of, in their own colours, by name: the file and its format.
 ///
 /// - OneDrive's is our own, not Microsoft's, whose icons need a licence nobody can pass on: the
 ///   cloud of Fluent (`cloud_20_filled`, MIT) in blue.
+/// - SharePoint's is our own drawing too, for the same reason.
 /// - Google Drive's is Google's own logo, a trademark of Google LLC and not under this program's
 ///   licence. Google lets an application show it, at any size and with no other change:
 ///   <https://developers.google.com/workspace/drive/api/guides/branding>, where the file is from
 ///   (`logo_drive_2026_color_2x_web_64dp.png`).
 const SERVICE_ICONS: &[(&str, &[u8], &str)] = &[
     ("service_onedrive", include_bytes!("../ui/icons/service_onedrive.svg"), "svg"),
+    ("service_sharepoint", include_bytes!("../ui/icons/service_sharepoint.svg"), "svg"),
     ("service_google_drive", include_bytes!("../ui/icons/service_google_drive.png"), "png"),
 ];
 

@@ -32,15 +32,15 @@ fn a_onedrive_is_nearly_full_from_nine_tenths_and_full_at_its_total() {
 }
 
 #[test]
-fn every_service_has_an_icon_of_its_own_in_the_program() {
+fn every_kind_of_drive_has_an_icon_of_its_own_in_the_program() {
     let icons = IconCache::default();
-    let mut names: Vec<&str> = CloudService::ALL.into_iter().map(service_icon).collect();
+    let mut names: Vec<&str> = DriveKind::ALL.into_iter().map(service_icon).collect();
     for name in &names {
         assert!(icons.get(name).size().width > 0, "{name} is drawn");
     }
     names.sort_unstable();
     names.dedup();
-    assert_eq!(names.len(), CloudService::ALL.len());
+    assert_eq!(names.len(), DriveKind::ALL.len());
 }
 
 #[test]

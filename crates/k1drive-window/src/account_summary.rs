@@ -2,7 +2,7 @@
 //! user and how full its drive is ([`summary`]). The sidebar lists them; the head of the page
 //! shows the one chosen.
 
-use k1drive_text::CloudService;
+use k1drive_text::DriveKind;
 
 use crate::account_list::AccountList;
 use crate::account_record::AccountRecord;
@@ -32,11 +32,12 @@ pub fn quota_level(used: u64, total: u64, unlimited: bool, full: bool) -> QuotaL
     }
 }
 
-/// The icon of `service`, by its name in the program.
-fn service_icon(service: CloudService) -> &'static str {
-    match service {
-        CloudService::OneDrive => "service_onedrive",
-        CloudService::GoogleDrive => "service_google_drive",
+/// The icon of `drive`, by its name in the program.
+fn service_icon(drive: DriveKind) -> &'static str {
+    match drive {
+        DriveKind::OneDrive => "service_onedrive",
+        DriveKind::SharePoint => "service_sharepoint",
+        DriveKind::GoogleDrive => "service_google_drive",
     }
 }
 
@@ -55,7 +56,7 @@ pub fn summary(record: &AccountRecord, now: i64) -> AccountSummary {
         id: record.id.as_str().into(),
         label: record.label().into(),
         service: record.drive_kind().name().into(),
-        service_icon: service_icon(record.account.service).into(),
+        service_icon: service_icon(record.drive_kind()).into(),
         email: record.account.email.as_str().into(),
         state: status.state.as_str().into(),
         icon: icon(status.state).into(),

@@ -243,7 +243,7 @@ space. Closing the window does not stop syncing: the service syncs without it.
 
 ![The Status page](screenshots/status.png)
 
-The sidebar lists your drives, each with the icon of its service, OneDrive or Google Drive, and
+The sidebar lists your drives, each with the icon of its service, OneDrive, SharePoint or Google Drive, and
 its name, such as "Personal" or "Marketing - Documents". Each is an account of its own here, and shows its state, the number of issues, and how full its drive is: the bar turns
 amber at 90% and red when it is full. Click one to show it. **Add Drive** under the list
 adds one more: **OneDrive…**, **OneDrive with Own Application…**, **SharePoint
