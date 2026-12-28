@@ -19,9 +19,9 @@
 //! ([`DriveClient::cancel_upload`]), which frees the name: `k1drive-write-test` checks both on a
 //! test account.
 //!
-//! The upload URL never gets the account's token (Microsoft: that can cause a `401`). One that
-//! carries its own authorisation goes with none, and one without it with a token of its
-//! SharePoint host (`send`'s `TokenOf`). Being, with it, a credential for that one file until it
+//! The upload URL gets a token only where its address needs one (`send`'s `TokenOf`): with an
+//! authorisation of its own it goes with none (Microsoft: a token can cause a `401`), on a
+//! SharePoint host without one it gets that host's, and on Graph itself the account's. Being, with it, a credential for that one file until it
 //! expires, it is never logged (`UploadSession`'s `Debug` leaves it out, and so do the errors).
 
 use std::sync::Arc;

@@ -102,8 +102,9 @@ pub(super) enum Bound {
 impl DriveClient {
     /// Whose token a request to `url` carries. An address Graph gave gets one in two cases alone:
     /// on a SharePoint host, without an authorisation of its own (`site_address`), that host's;
-    /// and Graph's own `/content`, where Graph serves the file itself
-    /// ([`content_url`](Self::content_url)), the account's. No redirect is followed with it.
+    /// and on Graph itself, by its origin, the account's: where Graph serves the file
+    /// ([`content_url`](Self::content_url)), and in an organization that has Graph give its own
+    /// addresses instead of SharePoint's (`UseGraphUrl`). No redirect is followed with it.
     fn token_of(&self, url: &Url, auth: Auth) -> TokenOf {
         let access = match auth {
             Auth::Account => return TokenOf::Account,
@@ -113,10 +114,10 @@ impl DriveClient {
         if let Some(host) = (self.find_site)(url) {
             return TokenOf::Site(host, access);
         }
-        match auth {
-            Auth::Link if url.origin() == self.base.origin() && url.path().ends_with("/content") => TokenOf::Account,
-            _ => TokenOf::Nobody,
+        if url.origin() == self.base.origin() {
+            return TokenOf::Account;
         }
+        TokenOf::Nobody
     }
 
     /// Sends a request to `url`, built anew by `request` for each try on the client its host
@@ -133,7 +134,8 @@ impl DriveClient {
         let token_of = self.token_of(url, auth);
         let service = match &token_of {
             TokenOf::Site(..) => "SharePoint",
-            _ => auth.service(),
+            TokenOf::Account => Auth::Account.service(),
+            TokenOf::Nobody => auth.service(),
         };
         let mut renewed = false;
         let mut throttled = 0;
@@ -184,7 +186,7 @@ impl DriveClient {
                 }
                 // Not of the session, which stays: the next try asks it where it stands.
                 (Kind::Unauthorized, Auth::Session, _) if sent_token.is_some() => {
-                    return Err(DriveError::Transient("SharePoint rejected the access token".into()))
+                    return Err(DriveError::Transient(format!("{service} rejected the access token").into()))
                 }
                 (Kind::Unauthorized, Auth::Account, _) => {
                     return Err(DriveError::Failed(Detail::answered("Microsoft Graph rejected the access token", status, "")))

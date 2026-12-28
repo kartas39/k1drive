@@ -174,11 +174,11 @@ async fn a_missing_item_is_not_found() {
 
 #[tokio::test]
 async fn a_partial_answer_starts_where_its_content_range_says() {
-    let server = MockServer::start().await;
+    let (graph, server) = (MockServer::start().await, MockServer::start().await);
     Mock::given(method("GET")).and(path("/dl")).and(header("range", "bytes=4-"))
         .respond_with(ResponseTemplate::new(206).insert_header("content-range", "bytes 4-9/10").set_body_bytes(b"456789".to_vec()))
         .mount(&server).await;
-    let download = client(&server).download(&format!("{}/dl", server.uri()), 4, None).await.unwrap();
+    let download = client(&graph).download(&format!("{}/dl", server.uri()), 4, None).await.unwrap();
     assert_eq!(download.served_from, 4);
     assert_eq!(read_all(download).await, b"456789");
     let sent = &server.received_requests().await.unwrap()[0];
@@ -580,4 +580,31 @@ async fn a_file_graph_serves_itself_is_read_from_graph_with_the_accounts_token()
     let address = drive.content_url("X").await.unwrap();
     assert_eq!(address, format!("{}/me/drive/items/X/content", graph.uri()));
     assert_eq!(read_all(drive.download(&address, 2, None).await.unwrap()).await, b"llo");
+}
+
+/// An organization may have Graph give its own addresses instead of SharePoint's (`UseGraphUrl`).
+/// Graph is known by its origin: the other servers here are of its host, on other ports.
+#[tokio::test]
+async fn an_address_of_graph_gets_the_accounts_token_and_no_redirect_takes_it_on() {
+    let (graph, elsewhere) = (MockServer::start().await, MockServer::start().await);
+    Mock::given(method("GET")).and(path("/drives/D/items/X/contentStream")).and(header("authorization", "Bearer T"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"hello".to_vec()))
+        .mount(&graph).await;
+    Mock::given(method("PUT")).and(path("/uploads/1")).and(header("authorization", "Bearer T"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({"id": "N", "name": "a", "eTag": "e"})))
+        .mount(&graph).await;
+    Mock::given(method("GET")).and(path("/moved"))
+        .respond_with(ResponseTemplate::new(302).insert_header("location", format!("{}/contentStream", elsewhere.uri())))
+        .mount(&graph).await;
+    Mock::given(path("/contentStream")).respond_with(ResponseTemplate::new(200)).mount(&elsewhere).await;
+    let drive = client(&graph);
+    assert_eq!(read_all(drive.download(&format!("{}/drives/D/items/X/contentStream", graph.uri()), 0, None).await.unwrap()).await, b"hello");
+    let session = UploadSession { address: format!("{}/uploads/1", graph.uri()), expires_at: None, size: 5, mtime: 0 };
+    let part = UploadPart::new(Arc::new(bytes::Bytes::from_static(b"hello")), 0, 5).unwrap();
+    assert!(matches!(drive.send_fragment(&session, &part).await, Ok(FragmentOutcome::Done(_))));
+
+    assert!(drive.download(&format!("{}/moved", graph.uri()), 0, None).await.is_err());
+    assert!(authorisations(&elsewhere).await.is_empty(), "the redirect is not followed");
+    drive.download(&format!("{}/contentStream", elsewhere.uri()), 0, None).await.unwrap();
+    assert_eq!(authorisations(&elsewhere).await, [None]);
 }
