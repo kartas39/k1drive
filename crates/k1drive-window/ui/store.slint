@@ -17,12 +17,11 @@ export enum QuotaLevel {
 export struct AccountSummary {
     id: string,
     label: string,
-    // Its service, by name: it goes before the label, "Google Drive — label".
+    // Its service: by name, which goes before the label, "Google Drive — label"; and its icon,
+    // where the label stands alone.
     service: string,
+    service-icon: string,
     email: string,
-    // Its avatar: its initials on a colour of its own.
-    initial: string,
-    color: color,
     // ok, syncing, warning, paused or offline; the state's icon; what is said of it in a few
     // words, as the head of Status says it.
     state: string,

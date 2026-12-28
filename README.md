@@ -96,3 +96,9 @@ empty folder. Upgrading and removing: see the [user guide](docs/user-guide.md#up
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+The Google Drive logo in the window
+(`crates/k1drive-window/ui/icons/service_google_drive.png`) is not under this license. Google Drive
+is a trademark of Google LLC, and its use is subject to
+[Google's guidelines](https://developers.google.com/workspace/drive/api/guides/branding). K1Drive is
+not made or endorsed by Google or Microsoft.

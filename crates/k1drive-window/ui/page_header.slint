@@ -1,10 +1,10 @@
-// What is above the page. Over a page of an account: the account's avatar, name and email, what
+// What is above the page. Over a page of an account: its service's icon, its name and email, what
 // can be done with its folder now, and the tabs of its pages. Over another page: its title. In
 // a narrow window the button that shows the sidebar comes first.
 
 import { K, Icons } from "theme.slint";
 import { Store, AccountSummary } from "store.slint";
-import { KIcon, Avatar, Badge, SmallLabel, ToolButton, KeyActivation } from "controls.slint";
+import { KIcon, ServiceIcon, Badge, SmallLabel, ToolButton, KeyActivation } from "controls.slint";
 
 // A tab of an account's pages, as one part of a segmented control: the one shown lifted onto
 // the card's colour, the others in the secondary text's. Every tab is as wide as the others,
@@ -149,10 +149,9 @@ export component PageHeader inherits VerticalLayout {
             }
             if root.account-page: VerticalLayout {
                 alignment: center;
-                Avatar {
+                ServiceIcon {
                     size: 40px;
-                    initial: root.account.initial;
-                    tint: root.account.color;
+                    name: root.account.service-icon;
                 }
             }
             if root.account-page: VerticalLayout {
