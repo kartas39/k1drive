@@ -22,6 +22,7 @@ use k1drived::account::secret::SecretId;
 use k1drived::account::state::{SignInState, WritesRefusal};
 use k1drived::account::testing::SecretMemoryStore;
 use k1drived::account::AccountService;
+use k1drived::account::folder_drive::FolderDrive;
 use k1drived::config::{AccountId, Mode, Paths};
 use k1drived::daemon::startup::Daemon;
 use serde_json::json;
@@ -469,6 +470,31 @@ async fn a_librarys_sign_in_is_known_by_its_person() {
     assert_eq!((library.configured_mode(), account.library_read_only().await.unwrap().as_str()), (Mode::ReadOnly, ""));
     assert_eq!(account.set_mode("read-write", false).await.unwrap(), "", "allowed before");
     assert_eq!((library.configured_mode(), account.library_read_only().await.unwrap().as_str()), (Mode::ReadWrite, "not-checked"));
+}
+
+/// A library signed in to read alone: SharePoint counts the person's rights within what K1Drive was
+/// allowed, so "view-only", kept by a build that took it for the person's, gives way to that K1Drive
+/// may not write. Nothing is said while the library is read-only by choice, and two-way sync asks
+/// Microsoft's page for the permission.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_library_added_to_read_alone_can_be_turned_two_way() {
+    let s = Setup::with(&[library_entry(MARKETING, "Marketing", "b!L1")], OwnDrive::D1).await;
+    s.sign_in(MARKETING, "lib-code").await;
+    s.signed_in(MARKETING).await;
+    let (library, account) = (s.service(MARKETING), s.account(MARKETING).await);
+    FolderDrive::library_rule_read(&*library, &Ok(Some(LibraryReadOnly::ViewOnly)));
+    assert_eq!(account.two_way_sync_ruled_out_by().await.unwrap(), "view-only");
+    let refused = account.set_mode("read-write", false).await.unwrap_err();
+    assert!(refused.to_string().contains("you can only view the library"), "{refused}");
+
+    FolderDrive::library_rule_read(&*library, &Ok(Some(LibraryReadOnly::WritesNotGranted)));
+    assert_eq!((account.two_way_sync_ruled_out_by().await.unwrap(), account.library_read_only().await.unwrap()), Default::default());
+    let url = account.set_mode("read-write", false).await.unwrap();
+    assert!(url.contains("Files.ReadWrite.All"), "{url}");
+    simulate_browser(&url, "code=write-code").await;
+    wait_for(library.state(), |s| s.writes_refusal == Some(WritesRefusal::Library(LibraryReadOnly::NotChecked))).await;
+    FolderDrive::library_rule_read(&*library, &Ok(None));
+    assert_eq!((library.mode(), account.library_read_only().await.unwrap().as_str()), (Mode::ReadWrite, ""));
 }
 
 /// An account that repeats another's library is held back, saying why. The others go on.

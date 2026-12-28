@@ -23,6 +23,10 @@ pub fn text(word: &str) -> Option<&'static str> {
             "This library is read-only here: its owner hides drafts from readers, so others would not see your changes. Files \
              open and download as usual, and nothing is uploaded. If the owner turns this off, two-way sync goes on by itself."
         }
+        LibraryReadOnly::WritesNotGranted => {
+            "K1Drive is not allowed to change this library yet, so it is read-only here. Files open and download as usual, and \
+             nothing is uploaded. If this stays so, sign in again and allow it."
+        }
         LibraryReadOnly::NotChecked => "Whether this library takes changes has not been checked yet. It is read-only until SharePoint answers.",
         LibraryReadOnly::NotSaid => "SharePoint does not say whether this library takes changes, so it is read-only here.",
     })
@@ -37,7 +41,7 @@ pub fn switch_text(word: &str) -> Option<String> {
         LibraryReadOnly::CheckOut => ("the library's owner requires files to be checked out before they are changed", "Once the owner turns this off"),
         LibraryReadOnly::Approval => ("the library's owner has every change approved before others see it", "Once the owner turns this off"),
         LibraryReadOnly::Drafts => ("the library's owner hides drafts from readers, so others would not see your changes", "Once the owner turns this off"),
-        LibraryReadOnly::NotChecked | LibraryReadOnly::NotSaid => return None,
+        LibraryReadOnly::WritesNotGranted | LibraryReadOnly::NotChecked | LibraryReadOnly::NotSaid => return None,
     };
     Some(format!("Not available: {why}. Files open and download as usual, and nothing is uploaded. {end}, two-way sync comes back if you had it on, or can be turned on here."))
 }
@@ -49,6 +53,7 @@ pub fn short_text(word: &str) -> Option<&'static str> {
         LibraryReadOnly::CheckOut => "the library requires check-out",
         LibraryReadOnly::Approval => "the library requires approval",
         LibraryReadOnly::Drafts => "the library hides drafts",
+        LibraryReadOnly::WritesNotGranted => "K1Drive is not allowed to change the library yet",
         LibraryReadOnly::NotChecked => "the library has not been checked yet",
         LibraryReadOnly::NotSaid => "SharePoint does not say whether the library takes changes",
     })

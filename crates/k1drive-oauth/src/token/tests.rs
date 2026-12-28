@@ -686,6 +686,8 @@ async fn a_sites_token_is_its_hosts_own_and_says_nothing_of_the_accounts_grant()
     let (one, two) = tokio::join!(tokens.site_token("a.sharepoint.com", SiteAccess::Write), tokens.site_token("a.sharepoint.com", SiteAccess::Read));
     assert_eq!((one.unwrap().as_str(), two.unwrap().as_str()), ("SITE-A", "SITE-A"), "one refresh for both");
     assert_eq!(tokens.site_token("b.sharepoint.com", SiteAccess::Read).await.unwrap(), "SITE-B");
+    let scope = tokens.site_token_scope("a.sharepoint.com").await.unwrap();
+    assert!(scope.ends_with("a.sharepoint.com/Files.ReadWrite.All"), "of the token there is, with no refresh: {scope}");
     assert_eq!(store.current().as_deref(), Some("RT1"), "the rotated refresh token is stored");
     assert!(!told.load(std::sync::atomic::Ordering::SeqCst), "the grant is Graph's to say");
     assert_eq!(tokens.access_token().await.unwrap(), "GRAPH");

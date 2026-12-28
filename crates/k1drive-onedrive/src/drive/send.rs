@@ -222,7 +222,20 @@ impl DriveClient {
             TokenOf::Account => self.tokens.access_token().await,
             TokenOf::Site(host, access) => self.tokens.site_token(host, *access).await,
         };
-        token.map(Some).map_err(|e| match e {
+        token.map(Some).map_err(|error| self.token_not_given(error, began))
+    }
+
+    /// What the token is valid for that a reading at `url`, an address of a SharePoint host,
+    /// carries; `None` for an address that gets no host's token.
+    pub(super) async fn site_token_scope(&self, url: &Url) -> Result<Option<String>, DriveError> {
+        let TokenOf::Site(host, _) = self.token_of(url, Auth::Link) else { return Ok(None) };
+        let began = Instant::now();
+        self.tokens.site_token_scope(&host).await.map(Some).map_err(|error| self.token_not_given(error, began))
+    }
+
+    /// The error of a request for which no token was given, asked for at `began`.
+    fn token_not_given(&self, error: AuthError, began: Instant) -> DriveError {
+        match error {
             AuthError::SignedOut => DriveError::SignedOut,
             AuthError::Locked => DriveError::Transient("the secret storage is locked".into()),
             AuthError::Unreachable(message) => {
@@ -230,7 +243,7 @@ impl DriveClient {
                 DriveError::Transient(message.into())
             }
             AuthError::Transient(message) => DriveError::Transient(message.into()),
-        })
+        }
     }
 
     /// `Retry-After` in seconds or as an HTTP date, else the default; capped.

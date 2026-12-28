@@ -16,7 +16,10 @@ fn every_state_but_syncing_has_a_sentence_for_each_client() {
             assert_eq!((state_text("syncing", client, drive), state_text("later", client, drive)), (None, None));
         }
     }
-    assert!(state_text("not-granted", Client::CommandLine, DriveKind::OneDrive).unwrap().contains("`account consent`"));
+    for state in ["not-granted", LibraryReadOnly::WritesNotGranted.as_str()] {
+        assert!(state_text(state, Client::CommandLine, DriveKind::OneDrive).unwrap().contains("`account consent`"), "{state}");
+        assert!(state_text(state, Client::Desktop, DriveKind::OneDrive).unwrap().contains("Allow Access…"), "{state}");
+    }
     assert!(state_text("changes-not-listed", Client::Desktop, DriveKind::OneDrive).unwrap().starts_with("The owner's OneDrive"));
 }
 

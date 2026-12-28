@@ -5,7 +5,9 @@
 //! list the library is, and which row of the list a folder is.
 //!
 //! The rights are the effective ones, whoever they were given to, the person or a group
-//! (`EffectiveBasePermissions`). A folder may have others than its library.
+//! (`EffectiveBasePermissions`). A folder may have others than its library. They are counted within
+//! what K1Drive itself was allowed: asked with a token that may not write to libraries, the person's
+//! own rights to write are not in the answer, and it does not say that they have none.
 //!
 //! **State owned:** none.
 //!
@@ -15,6 +17,8 @@
 //! **Tested without the rest** (wiremock):
 // test: each_setting_that_hides_what_is_sent_is_a_rule
 // test: who_may_not_add_or_not_change_files_may_only_view
+// test: rights_that_lack_writing_say_nothing_of_the_person_while_the_token_may_not_write
+// test: the_scope_of_the_sites_token_says_whether_its_rights_count
 // test: a_folders_rights_are_its_own_and_the_settings_its_librarys
 // test: a_librarys_settings_are_asked_of_its_site_with_the_sites_token
 // test: a_drive_that_names_no_site_is_no_failure_that_passes
@@ -28,6 +32,7 @@ use url::Url;
 
 use super::error::{classify, Kind};
 use super::send::{Auth, Bound, Throttle};
+use crate::sign_in::LIBRARY_ACCESS_SCOPES;
 use super::{DriveClient, DriveError, Status, API_TIMEOUT};
 
 /// `DraftVersionVisibility` of a library whose drafts every reader sees; `1` is for who may edit, `2` for who may
@@ -76,6 +81,23 @@ struct Rights {
     low: String,
 }
 
+/// What a reading of a library, or of a folder in one, came to: its rule, and what the rule was
+/// decided from beside the settings, for the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LibraryAnswer {
+    pub rule: Option<LibraryReadOnly>,
+    pub writing: WritingRights,
+}
+
+/// Whether the rights SharePoint gave have those to write, and whether the token that asked may
+/// write to libraries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WritingRights {
+    pub can_add: bool,
+    pub can_edit: bool,
+    pub may_token_write: bool,
+}
+
 /// The answer about a library: its settings and the rights in it.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -115,17 +137,22 @@ fn decide_library_rule(settings: ListSettings) -> Option<LibraryReadOnly> {
     }
 }
 
-/// Whether who has `rights` may not add files, or not change them; `None` for rights that are no
-/// number.
-fn may_only_view(rights: &Rights) -> Option<bool> {
+/// The rights to write in `rights`, asked with a token that may write to libraries or not
+/// (`may_token_write`); `None` for rights that are no number.
+fn read_writing_rights(rights: &Rights, may_token_write: bool) -> Option<WritingRights> {
     let mask: u64 = rights.low.parse().ok()?;
-    Some(mask & ADD_ITEMS == 0 || mask & EDIT_ITEMS == 0)
+    Some(WritingRights { can_add: mask & ADD_ITEMS != 0, can_edit: mask & EDIT_ITEMS != 0, may_token_write })
 }
 
-/// The rule of a place with `rights` in a library of `settings`: to who may only view it nothing
-/// else matters. `None` for rights that cannot be read.
-fn decide_rule_of_place(rights: &Rights, settings: ListSettings) -> Option<Option<LibraryReadOnly>> {
-    Some(if may_only_view(rights)? { Some(LibraryReadOnly::ViewOnly) } else { decide_library_rule(settings) })
+/// The rule of a place with the rights `writing` in a library of `settings`. To who may only view it
+/// nothing else matters; where the token may be what lacks the right, the settings say what they do,
+/// and else that K1Drive was not allowed.
+fn decide_rule_of_place(writing: WritingRights, settings: ListSettings) -> Option<LibraryReadOnly> {
+    match (writing.can_add && writing.can_edit, writing.may_token_write) {
+        (false, true) => Some(LibraryReadOnly::ViewOnly),
+        (false, false) => decide_library_rule(settings).or(Some(LibraryReadOnly::WritesNotGranted)),
+        (true, _) => decide_library_rule(settings),
+    }
 }
 
 /// The address of the settings of the list `ids` names and of the rights in it, or in the folder of
@@ -159,17 +186,18 @@ impl DriveClient {
 
     /// Why the library `ids` names, or the folder in it, is not to be written to; `None` when it
     /// takes changes.
-    pub async fn library_rule(&self, ids: &SharePointIds) -> Result<Option<LibraryReadOnly>, LibraryRuleUnread> {
+    pub async fn library_rule(&self, ids: &SharePointIds) -> Result<LibraryAnswer, LibraryRuleUnread> {
         // The site's name is for nobody's log.
         let (Some(url), Some(site)) = (rule_url(ids), ids.site_url.host_str()) else {
             return Err(LibraryRuleUnread::NotSaid("the site's address is no web address".into()));
         };
+        let unanswered = |error: DriveError| LibraryRuleUnread::Unanswered(error.to_string().replace(site, "the site's host"));
         let answer = self
             .send(&url, Auth::Link, Throttle::Return, Bound::Whole(API_TIMEOUT), |client| {
                 client.get(url.clone()).header(header::ACCEPT, "application/json;odata=nometadata")
             })
             .await
-            .map_err(|error| LibraryRuleUnread::Unanswered(error.to_string().replace(site, "the site's host")))?;
+            .map_err(unanswered)?;
         let status = Status::of(&answer);
         if !status.is_success() {
             let said = format!("SharePoint answered {status}");
@@ -182,7 +210,10 @@ impl DriveClient {
             Some(_) => read_json(answer).await.map(|body: ListItemBody| (body.effective_base_permissions, body.parent_list)),
         }
         .map_err(|_| not_said())?;
-        decide_rule_of_place(&rights, settings).ok_or_else(not_said)
+        // After the answer: a token the site refused was changed for the one it answered.
+        let may_token_write = self.site_token_scope(&url).await.map_err(unanswered)?.is_none_or(|scope| (LIBRARY_ACCESS_SCOPES.grants_writes)(&scope));
+        let writing = read_writing_rights(&rights, may_token_write).ok_or_else(not_said)?;
+        Ok(LibraryAnswer { rule: decide_rule_of_place(writing, settings), writing })
     }
 }
 

@@ -147,11 +147,13 @@ fn a_library_takes_changes_only_while_its_rule_says_so() {
     let given = AllFilesConsent::Given;
     for rule in LibraryReadOnly::ALL {
         let state = library(Some(rule));
-        assert_eq!(decide_shared_folder_hold(&state, given), Some(SharedFolderHold::ReadOnly), "{rule:?}");
+        let is_not_granted = rule == LibraryReadOnly::WritesNotGranted;
+        let hold = if is_not_granted { SharedFolderHold::NotGranted } else { SharedFolderHold::ReadOnly };
+        assert_eq!(decide_shared_folder_hold(&state, given), Some(hold), "{rule:?}");
         assert!(!is_shared_folder_writable(&state), "{rule:?}");
         assert_eq!(decide_shared_folder_state(&state, given, true), SharedFolderState::Library(rule));
         assert_eq!(decide_shared_folder_state(&state, given, false), SharedFolderState::Syncing);
-        assert_eq!(decide_shown_access(&state), (rule != LibraryReadOnly::NotChecked).then_some(ItemAccess::Read));
+        assert_eq!(decide_shown_access(&state), (rule != LibraryReadOnly::NotChecked && !is_not_granted).then_some(ItemAccess::Read));
         assert_eq!(decide_shared_folder_hold(&KnownSharedFolder { trouble: Some(SharedFolderTrouble::FolderRefused), ..state }, given), Some(SharedFolderHold::Unreachable));
     }
     let open = library(None);
@@ -183,6 +185,11 @@ fn a_library_is_followed_with_the_rule_the_rows_keep_and_then_by_its_own_reading
     states.follow(&kept);
     assert_eq!(states.list_holds(), BTreeMap::from([(known, SharedFolderHold::ReadOnly)]));
     assert_eq!(states.describe(known), (None, Some(ItemAccess::Read), SharedFolderState::Library(LibraryReadOnly::CheckOut)));
+
+    states.take_library_rule(known, &Ok(Some(LibraryReadOnly::ViewOnly)));
+    states.take_library_rule(known, &Ok(Some(LibraryReadOnly::WritesNotGranted)));
+    assert_eq!(states.describe(known), (None, None, SharedFolderState::Library(LibraryReadOnly::WritesNotGranted)), "it is another answer");
+    assert_eq!(states.list_holds(), BTreeMap::from([(known, SharedFolderHold::NotGranted)]), "the consent ends it");
 
     assert!(states.set_account(AllFilesConsent::Given, false), "the reason is said no more");
     assert!(!states.wants_library_rule(known) && !states.set_account(AllFilesConsent::Given, false));

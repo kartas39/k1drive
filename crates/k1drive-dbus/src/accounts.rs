@@ -299,7 +299,7 @@ pub trait Account {
     #[zbus(property)]
     fn last_error(&self) -> zbus::Result<String>;
     /// Why a SharePoint library that is to be read-write is read-only: `view-only`, `check-out`, `approval`,
-    /// `drafts`, `not-checked`, `not-said` (`k1drive_cloud::LibraryReadOnly`); empty when it is not.
+    /// `drafts`, `writes-not-granted`, `not-checked`, `not-said` (`k1drive_cloud::LibraryReadOnly`); empty when it is not.
     #[zbus(property)]
     fn library_read_only(&self) -> zbus::Result<String>;
     /// Why two-way sync cannot be turned on for a SharePoint library, whichever mode it is in:

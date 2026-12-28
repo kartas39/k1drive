@@ -431,6 +431,11 @@ async fn a_refresh_asks_for_what_the_grant_kept_has_and_no_more() {
         svc.tokens().access_token().await.unwrap();
         let state = svc.state().get();
         assert_eq!((state.mode, state.state.as_str(), state.all_files_consent), (mode, "signed-in", standing), "{kept}");
+        if standing == none {
+            let url = svc.begin_all_files_consent().await.unwrap();
+            let wanted = if mode == Mode::ReadWrite { ALL_FILES_READ_WRITE } else { ALL_FILES };
+            assert!(url.contains(&format!("scope={}", wanted.replace(' ', "+"))), "{kept}: the page asks for what the mode lacks: {url}");
+        }
         let refreshes = refreshes(&server).await;
         assert!(refreshes.len() > 1 && refreshes.iter().all(|scope| scope == asked), "{kept}: {refreshes:?}");
     }

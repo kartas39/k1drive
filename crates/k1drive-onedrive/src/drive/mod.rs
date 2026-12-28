@@ -40,7 +40,7 @@ use url::Url;
 pub use drive_address::DriveAddress;
 pub use error::{Detail, DriveError, Status};
 pub use item::{DriveItem, PackageFacet};
-pub use library_rule::SharePointIds;
+pub use library_rule::{SharePointIds, WritingRights};
 pub use permissions::Permission;
 pub use revisions::FileRevision;
 pub use send::RetryPolicy;

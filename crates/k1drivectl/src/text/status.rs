@@ -277,9 +277,9 @@ pub fn read_write_unchanged_text(was_switching: bool, mode: &str, library_read_o
 
 /// `account mode read-write`, done: the permission is given. `library_read_only` is
 /// `Account.LibraryReadOnly` as sent: a library that was just switched has not been asked for its
-/// owner's rules yet, which is no failure of the switch.
+/// owner's rules yet, or not since K1Drive was allowed to change it, which is no failure of the switch.
 pub fn read_write_done_text(library_read_only: &str) -> &'static str {
-    if LibraryReadOnly::from_word(library_read_only) == Some(LibraryReadOnly::NotChecked) {
+    if matches!(LibraryReadOnly::from_word(library_read_only), Some(LibraryReadOnly::NotChecked | LibraryReadOnly::WritesNotGranted)) {
         return "Two-way sync is on. It starts once SharePoint says that this library takes changes.";
     }
     library_rules::text(library_read_only).unwrap_or("Read-write: the folder's files can be changed.")

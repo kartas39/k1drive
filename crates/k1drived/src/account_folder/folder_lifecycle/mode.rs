@@ -141,8 +141,9 @@ impl FolderLifecycle {
                 let sending_holds = started.tasks.sending_holds();
                 let says_signed_out = sending_holds.find(now) == Some(SendingHold::SignedOut);
                 let is_new = sending_holds.set_writes_refusal(availability.writes_refusal.clone());
-                // A library switched to read-write waits for its owner's rules: asked now, not at the next cycle's time.
-                if is_new && availability.writes_refusal == Some(WritesRefusal::Library(LibraryReadOnly::NotChecked)) {
+                // A library switched to read-write waits for its owner's rules, and one K1Drive was just
+                // allowed to change has an answer of before: asked now, not at the next cycle's time.
+                if is_new && matches!(availability.writes_refusal, Some(WritesRefusal::Library(LibraryReadOnly::NotChecked | LibraryReadOnly::WritesNotGranted))) {
                     started.tasks.poll().refresh();
                 }
                 if availability.read_refusal.is_some() {

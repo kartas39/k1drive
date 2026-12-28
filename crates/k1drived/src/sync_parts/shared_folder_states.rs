@@ -138,11 +138,12 @@ pub(crate) fn decide_shared_folder_state(state: &KnownSharedFolder, consent: All
 }
 
 /// The access to a shared folder in `state` that is shown; `None` until read. A library's follows
-/// from its rule: whatever keeps changes out of it, nothing in it can be changed here. Pure.
+/// from its rule: whatever keeps changes out of it, nothing in it can be changed here; unknown while
+/// it was not checked, or K1Drive was not allowed to write, which hides what the person may do. Pure.
 pub(crate) fn decide_shown_access(state: &KnownSharedFolder) -> Option<ItemAccess> {
     match state.library_rule {
         _ if !state.is_library => state.access.as_ref().map(|reading| reading.access),
-        Some(LibraryReadOnly::NotChecked) => None,
+        Some(LibraryReadOnly::NotChecked | LibraryReadOnly::WritesNotGranted) => None,
         Some(_) => Some(ItemAccess::Read),
         None => Some(ItemAccess::Write),
     }
@@ -150,13 +151,15 @@ pub(crate) fn decide_shown_access(state: &KnownSharedFolder) -> Option<ItemAcces
 
 /// What holds what is sent into a shared folder in `state`, the account's consent being `consent`;
 /// `None` when nothing does. A trouble first: a refused folder is `NotGranted` while the account
-/// has not given its consent to reach all files, and `Unreachable` otherwise; then a folder to
+/// has not given its consent to reach all files, and `Unreachable` otherwise; then a library
+/// K1Drive was not allowed to change, which the same consent ends; then a folder to
 /// view only, and a library that takes no changes. Pure.
 pub(crate) fn decide_shared_folder_hold(state: &KnownSharedFolder, consent: AllFilesConsent) -> Option<SharedFolderHold> {
     match state.trouble {
         Some(SharedFolderTrouble::FolderRefused) if consent == AllFilesConsent::NotGiven => Some(SharedFolderHold::NotGranted),
         Some(SharedFolderTrouble::FolderRefused) => Some(SharedFolderHold::Unreachable),
         Some(SharedFolderTrouble::ChangesNotListed) => Some(SharedFolderHold::ChangesNotListed),
+        None if state.library_rule == Some(LibraryReadOnly::WritesNotGranted) => Some(SharedFolderHold::NotGranted),
         None if state.library_rule.is_some() || decide_shown_access(state) == Some(ItemAccess::Read) => Some(SharedFolderHold::ReadOnly),
         None => None,
     }

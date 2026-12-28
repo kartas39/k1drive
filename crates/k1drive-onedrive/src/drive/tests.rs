@@ -504,6 +504,8 @@ async fn a_quota_with_figures_below_0_or_none_is_read() {
 #[derive(Default)]
 pub(super) struct SiteTokens {
     is_rejected: AtomicBool,
+    /// The tokens may not write to libraries.
+    pub(super) is_reading_alone: AtomicBool,
     asked: std::sync::Mutex<Vec<(String, SiteAccess)>>,
 }
 
@@ -519,6 +521,11 @@ impl TokenSource for SiteTokens {
     async fn site_token(&self, host: &str, access: SiteAccess) -> Result<String, AuthError> {
         self.asked.lock().unwrap().push((host.to_owned(), access));
         Ok(if self.is_rejected.load(Ordering::SeqCst) { "SITE2".into() } else { "SITE1".into() })
+    }
+    async fn site_token_scope(&self, host: &str) -> Result<String, AuthError> {
+        let files = if self.is_reading_alone.load(Ordering::SeqCst) { "Files.Read.All" } else { "Files.ReadWrite.All" };
+        // Files.ReadWrite is of the person's own files alone.
+        Ok(format!("https://{host}/Files.ReadWrite https://{host}/{files} https://{host}/Sites.Read.All"))
     }
 }
 

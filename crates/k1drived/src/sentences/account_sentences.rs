@@ -256,6 +256,7 @@ fn library_text(reason: LibraryReadOnly) -> &'static str {
         LibraryReadOnly::CheckOut => "the library requires check-out",
         LibraryReadOnly::Approval => "the library requires approval of every change",
         LibraryReadOnly::Drafts => "the library hides drafts from its readers",
+        LibraryReadOnly::WritesNotGranted => "K1Drive is not allowed to change the library yet",
         LibraryReadOnly::NotChecked => "whether the library takes changes has not been checked yet",
         LibraryReadOnly::NotSaid => "SharePoint does not say whether the library takes changes",
     }

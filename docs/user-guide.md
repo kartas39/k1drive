@@ -334,6 +334,8 @@ shortcut to OneDrive**. What you change then goes to the site. A work or school 
   only view.
 - **A folder you can only view** takes no change: the files say "Read-only file system". Ask the
   owner for Edit; what you could not save comes as it is once they give it.
+- **A library K1Drive may not change yet** is read-only here too: Status asks for **Allow Access…**
+  on Drive Settings, and two-way sync goes on by itself after it.
 - **A library whose owner requires check-out or approval**, or hides drafts from readers, is
   read-only here, that folder alone, and Status says why. Two-way sync goes on by itself once that
   ends.

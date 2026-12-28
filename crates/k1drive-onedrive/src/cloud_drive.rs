@@ -59,7 +59,7 @@ use k1drive_cloud::{
 use url::Url;
 
 use crate::drive::item::valid_size;
-use crate::drive::{self, if_match, ContentTime, DeltaFrom, DeltaNext, DeltaPage, DriveAddress, DriveClient, DriveError, DriveItem, FragmentOutcome, ItemChange, Permission, SharePointIds, Status, FRAGMENT_SIZE};
+use crate::drive::{self, if_match, ContentTime, DeltaFrom, DeltaNext, DeltaPage, DriveAddress, DriveClient, DriveError, DriveItem, FragmentOutcome, ItemChange, Permission, SharePointIds, Status, WritingRights, FRAGMENT_SIZE};
 use crate::quickxor::QuickXor;
 use answer_error::{drive_read_error, folder_read_error, read_error, write_error};
 use item_state::{to_change, to_item_state};
@@ -102,6 +102,8 @@ pub struct OneDrive {
     /// whole), once read; forgotten when the site no longer says its rules, for its address may be
     /// another by now.
     share_point_ids: Mutex<HashMap<Option<CloudItemId>, SharePointIds>>,
+    /// The rights to write last read there, by the same: logged when they are others.
+    writing_rights: Mutex<HashMap<Option<CloudItemId>, WritingRights>>,
 }
 
 /// What the drive is, where the two differ: in the names they refuse and in what they make of
@@ -120,7 +122,7 @@ impl OneDrive {
         if let DriveAddress::ById(id) = client.address() {
             let _ = drive_id.set(id.clone());
         }
-        Self { client, kind: DriveKind::OneDrive, drive_id, addresses: Mutex::default(), signed_in_address: OnceLock::new(), share_point_ids: Mutex::default() }
+        Self { client, kind: DriveKind::OneDrive, drive_id, addresses: Mutex::default(), signed_in_address: OnceLock::new(), share_point_ids: Mutex::default(), writing_rights: Mutex::default() }
     }
 
     /// The document library whose drive `client` names.
@@ -296,7 +298,17 @@ impl CloudDrive for OneDrive {
                 error => LibraryRuleUnread::Unanswered(error.to_string()),
             })?,
         };
-        let rule = self.client.library_rule(&ids).await;
+        let rule = self.client.library_rule(&ids).await.map(|answer| {
+            let writing = answer.writing;
+            if crate::lock(&self.writing_rights).insert(asked.clone(), writing) != Some(writing) {
+                let what = if asked.is_some() { "a folder in a library" } else { "a library" };
+                tracing::info!(
+                    "SharePoint's rights in {what}: to add files: {}, to change files: {}; K1Drive's token may write to libraries: {}",
+                    writing.can_add, writing.can_edit, writing.may_token_write
+                );
+            }
+            answer.rule
+        });
         let mut kept = crate::lock(&self.share_point_ids);
         match rule {
             Err(LibraryRuleUnread::NotSaid(_)) => kept.remove(&asked),

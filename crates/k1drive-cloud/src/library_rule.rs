@@ -1,7 +1,7 @@
 //! Why a SharePoint library, or a folder in one, that is to be synced both ways is read-only all the
 //! same ([`LibraryReadOnly`]): the person may only view it; or a setting of the library keeps a file
 //! sent to it from the others until someone checks it in, approves or publishes it, which K1Drive
-//! does for nobody (#70). And how the reading of these may fail ([`LibraryRuleUnread`]).
+//! does for nobody (#70); or K1Drive was not allowed to change its files. And how the reading of these may fail ([`LibraryRuleUnread`]).
 //!
 //! **State owned:** none.
 //!
@@ -11,7 +11,8 @@
 // test: a_library_set_to_read_only_keeps_a_reason_sharepoint_gave_and_nothing_else
 // test: the_last_answer_is_read_back_as_it_was_kept
 
-/// Why the library is read-only: the person's rights, a rule its owner set, or that neither is known.
+/// Why the library is read-only: the person's rights, a rule its owner set, what K1Drive was allowed,
+/// or that none of these is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LibraryReadOnly {
     /// The person may not add files or may not change them.
@@ -22,6 +23,9 @@ pub enum LibraryReadOnly {
     Approval,
     /// A new version is a draft, which is hidden from the library's readers.
     Drafts,
+    /// K1Drive was not allowed to change files in libraries. What the person may do is not known then:
+    /// SharePoint counts their rights within what the app was allowed.
+    WritesNotGranted,
     /// SharePoint gave no answer yet.
     NotChecked,
     /// SharePoint answered, and did not say what the rules are.
@@ -29,7 +33,8 @@ pub enum LibraryReadOnly {
 }
 
 impl LibraryReadOnly {
-    pub const ALL: [LibraryReadOnly; 6] = [Self::ViewOnly, Self::CheckOut, Self::Approval, Self::Drafts, Self::NotChecked, Self::NotSaid];
+    pub const ALL: [LibraryReadOnly; 7] =
+        [Self::ViewOnly, Self::CheckOut, Self::Approval, Self::Drafts, Self::WritesNotGranted, Self::NotChecked, Self::NotSaid];
 
     /// Its word on D-Bus (`Account.LibraryReadOnly`) and in `account.json`.
     pub fn as_str(self) -> &'static str {
@@ -38,6 +43,7 @@ impl LibraryReadOnly {
             Self::CheckOut => "check-out",
             Self::Approval => "approval",
             Self::Drafts => "drafts",
+            Self::WritesNotGranted => "writes-not-granted",
             Self::NotChecked => "not-checked",
             Self::NotSaid => "not-said",
         }
@@ -49,12 +55,13 @@ impl LibraryReadOnly {
         Self::ALL.into_iter().find(|reason| reason.as_str() == word)
     }
 
-    /// Whether SharePoint gave it as a reason: two-way sync cannot be turned on then. Of a library it
-    /// said nothing of, nobody knows that it could not be.
+    /// Whether two-way sync cannot be turned on: SharePoint gave the reason. Of a library it said
+    /// nothing of, nobody knows that it could not be, and what K1Drive was not allowed is asked for by
+    /// turning it on.
     pub fn rules_out_two_way_sync(self) -> bool {
         match self {
             Self::ViewOnly | Self::CheckOut | Self::Approval | Self::Drafts => true,
-            Self::NotChecked | Self::NotSaid => false,
+            Self::WritesNotGranted | Self::NotChecked | Self::NotSaid => false,
         }
     }
 }

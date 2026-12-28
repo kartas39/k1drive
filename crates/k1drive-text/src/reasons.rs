@@ -95,8 +95,8 @@ pub const REASONS: &[ReasonText] = &[
     ReasonText {
         key: "not-granted",
         bare: Some(Each {
-            desktop: "In a folder shared with you, which K1Drive may not reach yet: Allow Access… on Drive Settings.",
-            command_line: "In a folder shared with you, which K1Drive may not reach yet: allow it with `account consent`.",
+            desktop: "In a folder shared with you, which K1Drive may not change yet: Allow Access… on Drive Settings.",
+            command_line: "In a folder shared with you, which K1Drive may not change yet: allow it with `account consent`.",
         }),
         detailed: None,
     },

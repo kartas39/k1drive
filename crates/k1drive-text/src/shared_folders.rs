@@ -29,6 +29,10 @@ pub fn state_text(state: &str, client: Client, drive: DriveKind) -> Option<Strin
         },
         "changes-not-listed" => Sentence::Same("The owner's {service} does not list its changes, so it is not synced: open it on the web."),
         word if LibraryReadOnly::from_word(word) == Some(LibraryReadOnly::ViewOnly) => Sentence::Same("You can only view it. If you are allowed to edit it, two-way sync goes on by itself."),
+        word if LibraryReadOnly::from_word(word) == Some(LibraryReadOnly::WritesNotGranted) => Sentence::Each {
+            desktop: "K1Drive is not allowed to change this library yet, so it is read-only here: Allow Access… on Drive Settings.",
+            command_line: "K1Drive is not allowed to change this library yet, so it is read-only here: allow it with `account consent`.",
+        },
         word => return library_rules::text(word).map(str::to_owned),
     };
     sentence.of(client).map(|sentence| fill(sentence, &[("service", drive.name())]))

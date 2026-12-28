@@ -44,6 +44,7 @@ pub enum AuthError {
     Transient(String),
 }
 
+#[derive(Clone)]
 struct Cached {
     token: String,
     expires_at: Instant,
@@ -456,9 +457,19 @@ impl TokenManager {
     /// another organization's may, is a request that failed: it signs nobody out, and what the
     /// answer says is granted is told to nobody.
     pub async fn site_token(&self, host: &str, access: SiteAccess) -> Result<String, AuthError> {
+        self.cached_site_token(host, access).await.map(|cached| cached.token)
+    }
+
+    /// What the token [`site_token`](Self::site_token) gives to read at `host` is valid for, as the
+    /// answer it came with says: all the account was ever granted there.
+    pub async fn site_token_scope(&self, host: &str) -> Result<String, AuthError> {
+        self.cached_site_token(host, SiteAccess::Read).await.map(|cached| cached.scope)
+    }
+
+    async fn cached_site_token(&self, host: &str, access: SiteAccess) -> Result<Cached, AuthError> {
         let fresh = |asked: &'static str| {
             let slots = crate::lock(&self.cached);
-            slots.sites.get(host).filter(|c| c.fresh() && c.asked == asked).map(|c| c.token.clone())
+            slots.sites.get(host).filter(|c| c.fresh() && c.asked == asked).cloned()
         };
         let check = || match access {
             SiteAccess::Write if !self.is_read_write.load(std::sync::atomic::Ordering::SeqCst) => Err(AuthError::Transient(format!("the account is read-only: nothing is sent to {host}"))),
@@ -477,8 +488,9 @@ impl TokenManager {
             return Ok(token);
         }
         let response = self.request_refresh(&oauth, &format!("https://{host}/.default")).await.map_err(|failure| failure.not_given(&oauth, &format!("token for {host}")))?;
-        crate::lock(&self.cached).sites.insert(host.to_owned(), Cached::from_response(&response, asked));
-        Ok(response.access_token)
+        let cached = Cached::from_response(&response, asked);
+        crate::lock(&self.cached).sites.insert(host.to_owned(), cached.clone());
+        Ok(cached)
     }
 
     /// A sign-in for another account of the same person and app registration: the tokens of a
@@ -609,6 +621,10 @@ pub trait TokenSource: Send + Sync {
     async fn site_token(&self, host: &str, _access: SiteAccess) -> Result<String, AuthError> {
         Err(AuthError::Transient(format!("there is no token for {host}")))
     }
+    /// What the token `site_token` gives to read at `host` is valid for.
+    async fn site_token_scope(&self, host: &str) -> Result<String, AuthError> {
+        Err(AuthError::Transient(format!("there is no token for {host}")))
+    }
 }
 
 #[async_trait::async_trait]
@@ -623,6 +639,10 @@ impl TokenSource for TokenManager {
 
     async fn site_token(&self, host: &str, access: SiteAccess) -> Result<String, AuthError> {
         TokenManager::site_token(self, host, access).await
+    }
+
+    async fn site_token_scope(&self, host: &str) -> Result<String, AuthError> {
+        TokenManager::site_token_scope(self, host).await
     }
 }
 

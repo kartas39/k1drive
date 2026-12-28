@@ -55,7 +55,7 @@ fn with_rights(mut body: Value, low: &str) -> Value {
 
 #[test]
 fn who_may_not_add_or_not_change_files_may_only_view() {
-    let rule = |low: &str, settings: ListSettings| decide_rule_of_place(&Rights { low: low.into() }, settings);
+    let rule = |low: &str, settings: ListSettings| read_writing_rights(&Rights { low: low.into() }, true).map(|writing| decide_rule_of_place(writing, settings));
     let plain = settings(false, false, false, 0);
     assert_eq!(rule(EVERY_RIGHT, plain), Some(None));
     // View, add, edit and delete are the bits 1, 2, 4 and 8.
@@ -66,6 +66,33 @@ fn who_may_not_add_or_not_change_files_may_only_view() {
     assert_eq!(rule("1", settings(true, true, true, 2)), Some(Some(LibraryReadOnly::ViewOnly)), "the owner's rules are for who may edit");
     assert_eq!(rule("15", settings(true, false, false, 0)), Some(Some(LibraryReadOnly::CheckOut)));
     assert_eq!(rule("many", plain), None);
+}
+
+#[test]
+fn rights_that_lack_writing_say_nothing_of_the_person_while_the_token_may_not_write() {
+    let rule = |low: &str, settings: ListSettings| read_writing_rights(&Rights { low: low.into() }, false).map(|writing| decide_rule_of_place(writing, settings));
+    let plain = settings(false, false, false, 0);
+    for low in ["0", "1", "3", "5"] {
+        assert_eq!(rule(low, plain), Some(Some(LibraryReadOnly::WritesNotGranted)), "{low}");
+    }
+    assert_eq!(rule("1", settings(false, true, false, 0)), Some(Some(LibraryReadOnly::Approval)), "the owner's rules do not hang on the token");
+    assert_eq!(rule(EVERY_RIGHT, plain), Some(None), "SharePoint names the rights all the same");
+    assert_eq!(rule("many", plain), None);
+}
+
+#[tokio::test]
+async fn the_scope_of_the_sites_token_says_whether_its_rights_count() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/site/Marketing/_api/web/lists(guid'4F')"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(with_rights(plain_settings(), "1")))
+        .mount(&server).await;
+    let tokens = Arc::new(SiteTokens::default());
+    let drive = client_with_sites(&server, &tokens);
+    for (is_reading_alone, rule) in [(true, LibraryReadOnly::WritesNotGranted), (false, LibraryReadOnly::ViewOnly)] {
+        tokens.is_reading_alone.store(is_reading_alone, std::sync::atomic::Ordering::SeqCst);
+        let writing = WritingRights { can_add: false, can_edit: false, may_token_write: !is_reading_alone };
+        assert_eq!(drive.library_rule(&ids(&server)).await, Ok(LibraryAnswer { rule: Some(rule), writing }));
+    }
 }
 
 /// A folder in a library, as a shortcut to it names it: Graph says which row of the list it is, and
@@ -89,9 +116,9 @@ async fn a_folders_rights_are_its_own_and_the_settings_its_librarys() {
         .mount(&server).await;
     let drive = client(&server);
     let folder = drive.share_point_ids(Some("F")).await.unwrap();
-    assert_eq!(drive.library_rule(&folder).await, Ok(Some(LibraryReadOnly::CheckOut)));
+    assert_eq!(drive.library_rule(&folder).await.map(|answer| answer.rule), Ok(Some(LibraryReadOnly::CheckOut)));
     let root = drive.share_point_ids(Some("R")).await.unwrap();
-    assert_eq!(drive.library_rule(&root).await, Ok(Some(LibraryReadOnly::ViewOnly)));
+    assert_eq!(drive.library_rule(&root).await.map(|answer| answer.rule), Ok(Some(LibraryReadOnly::ViewOnly)));
 }
 
 #[tokio::test]
@@ -107,7 +134,7 @@ async fn a_librarys_settings_are_asked_of_its_site_with_the_sites_token() {
     let drive = client(&server);
     let found = drive.share_point_ids(None).await.unwrap();
     assert_eq!(found, ids(&server));
-    assert_eq!(drive.library_rule(&found).await, Ok(Some(LibraryReadOnly::CheckOut)));
+    assert_eq!(drive.library_rule(&found).await.map(|answer| answer.rule), Ok(Some(LibraryReadOnly::CheckOut)));
 }
 
 /// An answer without the site is one that says nothing, as one of no settings, and not one that never came.
