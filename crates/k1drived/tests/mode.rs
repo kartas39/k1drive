@@ -2,7 +2,7 @@
 //! account may be switched to read-write, whatever `write_test_drive_ids` lists: that list limits
 //! `TokenExport.ReadWrite` alone. Read-only → read-write is written only once the grant arrives; a
 //! cancelled, refused, narrower or foreign sign-in changes nothing; read-write → read-only is a
-//! subset refresh; `TokenExport`'s token stays read-only; a read-write account whose token cannot
+//! refresh, whatever was allowed; `TokenExport`'s token stays read-only; a read-write account whose token cannot
 //! write runs read-only.
 
 mod common;
@@ -80,7 +80,7 @@ async fn mock_read_write(server: &MockServer, wide: bool) {
             .and(body_string_contains("grant_type=refresh_token"))
             .and(body_string_contains(format!("scope={scope}+User.Read")))
             .respond_with(ResponseTemplate::new(200).set_body_json(body))
-            .with_priority(1)
+            .with_priority(2)
     };
     refresh("Files.ReadWrite", json!({"access_token": "AT-RW", "expires_in": 3600, "refresh_token": "RT2", "scope": READ_WRITE}))
         .mount(server)
@@ -304,11 +304,11 @@ async fn a_switch_to_read_only_asked_while_a_device_code_is_asked_for_ends_that_
 /// Read-only → read-write: the sign-in asks for `Files.ReadWrite`, and nothing is written
 /// until its token response grants it; then the refresh token is the new one, the mode is
 /// written and published, and every refresh asks for `Files.ReadWrite`. `TokenExport.ReadOnly`
-/// still hands out a `Files.Read` token, from a subset refresh; the harness's token can
+/// still hands out a `Files.Read` token, from a refresh of its own; the harness's token can
 /// write. Read-write → read-only needs no sign-in: the next refresh asks for `Files.Read`.
 #[cfg(feature = "dev-tools")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn read_write_is_written_only_once_the_grant_arrives_and_read_only_is_a_subset_refresh() {
+async fn read_write_is_written_only_once_the_grant_arrives_and_read_only_is_a_refresh() {
     let s = signed_in(&["D1"]).await;
     let url = s.account.set_mode("read-write", false).await.unwrap();
     let query: HashMap<String, String> = url::Url::parse(&url).unwrap().query_pairs().into_owned().collect();
@@ -915,4 +915,32 @@ async fn a_read_write_account_signing_in_as_someone_else_stores_nothing() {
     assert_eq!(s.refresh_token(), None, "nothing stored");
     assert_eq!(s.config().account(&s.id).unwrap().drive_id, DriveId::new("D1"));
     assert_eq!(s.account.mode().await.unwrap(), "read-only");
+}
+
+/// An account added for two-way sync allowed `Files.ReadWrite` alone, and Microsoft refuses it
+/// `Files.Read` (AADSTS65001). Switched to read-only it stays signed in and reads, with nothing said
+/// of it; no read-only token is handed out, and that changes nothing of the account.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_that_allowed_only_two_way_sync_reads_on_after_a_switch_to_read_only() {
+    let s = signed_in(&[]).await;
+    let url = s.account.set_mode("read-write", false).await.unwrap();
+    simulate_browser(&url, "code=rw-code").await;
+    let account = &s.account;
+    eventually("read-write", || async move { account.mode().await.unwrap() == "read-write" }).await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .and(body_string_contains("scope=Files.Read+User.Read"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({"error": "invalid_grant", "suberror": "consent_required", "error_codes": [65001]})))
+        .with_priority(1)
+        .mount(&s.server)
+        .await;
+    s.account.set_mode("read-only", false).await.unwrap();
+    assert_eq!(s.service.tokens().access_token().await.unwrap(), "AT-RW");
+    assert_eq!(refreshes(&s.server).await.last().unwrap(), READ_WRITE);
+    #[cfg(feature = "dev-tools")]
+    assert!(s.export.read_only().await.is_err(), "its token can write");
+    s.account.refresh_info().await.unwrap();
+    assert_eq!((s.account.state().await.unwrap().as_str(), s.account.mode().await.unwrap().as_str()), ("signed-in", "read-only"));
+    assert_eq!(s.account.last_error().await.unwrap(), "");
+    assert!(s.refresh_token().is_some());
 }

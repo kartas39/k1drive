@@ -22,7 +22,7 @@ impl AccountService {
     ///     to hold what is unsent and to take no change, and awaited
     ///     (`AccountFolder::hold_unsent_changes`); THEN the token that could write
     ///     dropped, and the next refresh
-    ///     asks for `Files.Read`, a subset of the grant: no sign-in. What was unsent
+    ///     asks for `Files.Read`, or, where that was never allowed, for what was: no sign-in. What was unsent
     ///     stays here, not sent and not lost, and is sent when the account is read-write
     ///     again. Nothing is dropped;
     ///   - something unsent, not forced: NOT refused, and not to be asked a second time.

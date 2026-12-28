@@ -498,7 +498,7 @@ impl AccountService {
     /// an account runs read-only against `config.toml` — or holds more than it asked for — and
     /// makes every refresh ask for that mode's scope, with the wider permission where the grant
     /// has the consent. A read-write account whose token lost `Files.ReadWrite` asks for
-    /// `Files.Read`: a subset of what it was granted, where more than the grant would be refused.
+    /// `Files.Read`: more than the grant would be refused.
     /// A permission withdrawn since is given up in the same way: the token manager says what is
     /// granted instead (`TokenManager`'s `narrow_scope`). Read-write needs all of:
     ///

@@ -344,7 +344,8 @@ impl TokenManager {
 
     /// The account's access token, and what it is valid for. A cached token is used only if
     /// it was asked for under the scope installed now: after a switch, or a
-    /// downgrade, to read-only, the next call refreshes down to `Files.Read`.
+    /// downgrade, to read-only, the next call refreshes down to `Files.Read`, or to what was
+    /// allowed in its place ([`instead_of_reading`](Self::instead_of_reading)).
     pub async fn access_token_and_scope(&self) -> Result<(String, String), AuthError> {
         if let Some(own) = self.fresh_own(self.asked()) {
             return Ok(own);
@@ -356,16 +357,32 @@ impl TokenManager {
         }
         loop {
             let oauth = crate::lock(&self.oauth).clone().ok_or(AuthError::SignedOut)?;
-            match self.refresh_with(&oauth).await {
+            let installed = oauth.scope();
+            let (asked, answer) = match (self.refresh_with(&oauth).await, self.instead_of_reading(installed)) {
+                (Err(RefreshRefusal::ConsentRequired(_)), Some(wider)) => (wider, self.refresh_with(&oauth.with_scope(wider)).await),
+                (answer, _) => (installed, answer),
+            };
+            match answer {
                 Ok((response, granted)) => {
-                    crate::lock(&self.cached).own = Some(Cached::from_response(&response, oauth.scope()));
-                    self.tell_granted(oauth.scope(), &granted);
+                    // Kept as the account's for the scope installed, whichever was asked.
+                    crate::lock(&self.cached).own = Some(Cached { asked: installed, ..Cached::from_response(&response, asked) });
+                    self.tell_granted(asked, &granted);
                     return Ok((response.access_token, granted));
                 }
-                Err(RefreshRefusal::ConsentRequired(why)) => self.narrow_scope(oauth.scope(), &why)?,
+                Err(RefreshRefusal::ConsentRequired(why)) => self.narrow_scope(installed, &why)?,
                 Err(RefreshRefusal::Auth(error)) => return Err(error),
             }
         }
+    }
+
+    /// What is asked where `asked`, the scope that only reads, is not allowed: the one that also
+    /// changes files. Microsoft takes no permission for another it is wider than: an account added
+    /// for two-way sync allowed `Files.ReadWrite` alone, and `Files.Read` may then be refused, as
+    /// `Files.Read.All` is beside `Files.ReadWrite.All` (measured on a test tenant, 2026-12-27). Asked
+    /// second, so that an account that did allow reading keeps a token that cannot write. With this
+    /// one the account's mode alone keeps it from writing. `None` for any other scope.
+    fn instead_of_reading(&self, asked: &str) -> Option<&'static str> {
+        (asked == self.scopes.read_only).then_some(self.scopes.read_write)
     }
 
     /// The scope a refresh `asked` for is not allowed any more, as `why` says, and the refresh
@@ -396,9 +413,9 @@ impl TokenManager {
     /// An access token that can change nothing (`docs/developing.md`, "Exporting an access
     /// token"): `TokenExport.ReadOnly`'s, whatever the account's mode. The account's own token when
     /// it is read-only already; otherwise one obtained by a refresh that asks for the read-only
-    /// scope only — a subset of what was granted, which Microsoft allows — kept apart from the
+    /// scope only, kept apart from the
     /// account's own, which stays what it was and is handed out meanwhile, and kept while it is
-    /// fresh. Refused if the service answers with more than that.
+    /// fresh. Refused if the service answers with more than that, or was never allowed that scope.
     pub async fn read_only_token(&self) -> Result<String, AuthError> {
         let read_only = self.scopes.read_only;
         if self.asked() == read_only {
@@ -472,11 +489,15 @@ impl TokenManager {
     pub async fn sign_in_for_another(&self) -> Result<TokenResponse, AuthError> {
         let _refreshing = self.refreshing.lock().await;
         let oauth = crate::lock(&self.oauth).clone().ok_or(AuthError::SignedOut)?;
-        let (_, response) = self.send_refresh(&oauth, oauth.scope()).await.map_err(|failure| failure.not_given(&oauth, "sign-in for another drive"))?;
+        let (asked, answer) = match (self.send_refresh(&oauth, oauth.scope()).await, self.instead_of_reading(oauth.scope())) {
+            (Err(RefreshFailure::Refused(OAuthError::ConsentRequired(_))), Some(wider)) => (wider, self.send_refresh(&oauth, wider).await),
+            (answer, _) => (oauth.scope(), answer),
+        };
+        let (_, response) = answer.map_err(|failure| failure.not_given(&oauth, "sign-in for another drive"))?;
         if response.refresh_token.is_none() {
             return Err(AuthError::Transient(format!("{} gave no refresh token for another drive", oauth.endpoints().issuer)));
         }
-        Ok(TokenResponse { scope: Some(response.granted(oauth.scope())), ..response })
+        Ok(TokenResponse { scope: Some(response.granted(asked)), ..response })
     }
 
     /// One refresh of a token of the account's own with `oauth`, under the refresh lock, which

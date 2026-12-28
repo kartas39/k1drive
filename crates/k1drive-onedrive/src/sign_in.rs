@@ -23,11 +23,12 @@ pub const REDIRECT_HOST: &str = "http://localhost";
 /// Microsoft's scopes and its reading of a granted one, as the token manager and the sign-in
 /// take them.
 ///
-/// A read-only account keeps asking for `Files.Read` at every refresh, so its access tokens
-/// cannot write even when its grant is wider: Microsoft allows a refresh to ask for "equivalent
-/// to or a subset of" what was granted, and so keeps enforcing that nothing is written. So a
-/// read-only client cannot damage what is in the cloud: the token holds that, not only the code.
-/// `k1drive-write-test` checks that a token refreshed after the switch back cannot write.
+/// A read-only account asks for `Files.Read` at every refresh, so that where the person allowed
+/// that permission its access tokens cannot write, even when they allowed more: the token holds
+/// it, not only the code. `k1drive-write-test` checks that a token refreshed after the switch back
+/// cannot write. `Files.Read` is no part of `Files.ReadWrite` to Microsoft: an account that allowed
+/// the second alone, as one added for two-way sync did, may be refused the first, and reads with
+/// the second (`TokenManager`'s `instead_of_reading`), its mode keeping it from writing.
 pub static ACCESS_SCOPES: AccessScopes = AccessScopes {
     read_only: SCOPES,
     read_write: READ_WRITE_SCOPES,

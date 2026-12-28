@@ -198,7 +198,7 @@ async fn a_token_asked_for_under_another_scope_is_refreshed_down() {
 /// that asks for `Files.Read` only, and the account's own token stays cached as it
 /// was; a read-only token is handed out as is.
 #[tokio::test]
-async fn the_read_only_token_is_a_subset_refresh_when_the_account_can_write() {
+async fn the_read_only_token_is_a_refresh_of_its_own_when_the_account_can_write() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/common/oauth2/v2.0/token"))
@@ -220,7 +220,7 @@ async fn the_read_only_token_is_a_subset_refresh_when_the_account_can_write() {
     assert_eq!(tokens.read_only_token().await.unwrap(), "AT-READ", "no refresh for a read-only token");
 }
 
-/// Microsoft answering the subset refresh with a token that can write: refused.
+/// Microsoft answering that refresh with a token that can write: refused.
 #[tokio::test]
 async fn a_read_only_token_that_can_write_is_refused() {
     let server = MockServer::start().await;
@@ -362,12 +362,37 @@ async fn a_scope_no_longer_allowed_is_given_up_and_the_narrower_one_asked() {
 async fn an_account_whose_access_was_withdrawn_is_signed_out_and_keeps_its_refresh_token() {
     let server = MockServer::start().await;
     mock_not_allowed(&server, "Files.Read", 1).await;
+    mock_not_allowed(&server, "Files.ReadWrite", 1).await;
     let store = Arc::new(RefreshTokenMemoryStore::with_token("RT0"));
     let (tokens, state) = manager(&server, store.clone());
     assert_eq!(tokens.access_token().await, Err(AuthError::SignedOut));
     let s = state.get();
     assert_eq!((s.state, s.last_error.as_str()), (SignInState::SignedOut, ACCESS_WITHDRAWN));
     assert_eq!(store.current().as_deref(), Some("RT0"));
+}
+
+/// A read-only account that allowed changing files alone reads with that, and gives another drive a
+/// sign-in with it. Its token can write, so it is no read-only one to hand out.
+#[tokio::test]
+async fn an_account_that_allowed_only_changing_files_reads_with_that() {
+    let server = MockServer::start().await;
+    mock_not_allowed(&server, "Files.Read", 3).await;
+    Mock::given(method("POST"))
+        .and(body_string_contains("scope=Files.ReadWrite+"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "AT-RW", "expires_in": 3600, "refresh_token": "RT1", "scope": SCOPES.read_write
+        })))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let store = Arc::new(RefreshTokenMemoryStore::with_token("RT0"));
+    let (tokens, state) = manager(&server, store.clone());
+    assert_eq!(tokens.access_token().await.unwrap(), "AT-RW");
+    assert_eq!(tokens.access_token().await.unwrap(), "AT-RW", "kept while it is fresh");
+    let given = tokens.sign_in_for_another().await.unwrap();
+    assert_eq!((given.refresh_token.as_deref(), given.scope.as_deref()), (Some("RT1"), Some(SCOPES.read_write)));
+    assert!(matches!(tokens.read_only_token().await, Err(AuthError::Transient(_))));
+    assert_eq!((state.get().state, state.get().last_error.as_str()), (SignInState::SignedIn, ""));
 }
 
 /// The read-only token of an account that writes, refused, takes nothing from the account.
