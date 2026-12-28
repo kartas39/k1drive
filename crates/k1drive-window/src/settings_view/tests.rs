@@ -34,6 +34,43 @@ fn a_signed_in_two_way_account() {
     assert!(data.another_folder && data.remove_enabled && !data.removing);
 }
 
+/// The section of the sign-in: whose it is, and the other drives it is of, which a sign-out takes
+/// along; signed out it still names them. A library says its site and its page.
+#[test]
+fn the_sign_in_names_the_other_drives_it_is_of() {
+    const LIBRARY: &str = "/io/github/kartas39/K1Drive/Accounts/aaaaaaaaaaaa";
+    let mut list = list();
+    let paths: Vec<OwnedObjectPath> = [PATH, LIBRARY].iter().map(|path| OwnedObjectPath::try_from(*path).unwrap()).collect();
+    list.apply_daemon(DaemonEvent::Fetched(Ok(of([("List", Variant::from(paths))]))));
+    for (path, label) in [(PATH, "Work"), (LIBRARY, "Marketing - Documents")] {
+        let record = list.record_mut(path).unwrap();
+        (record.account_available, record.sync_available) = (true, true);
+        let account = &mut record.account;
+        (account.state, account.label, account.email) = (SIGNED_IN.into(), label.into(), "anna@contoso.com".into());
+        account.person = "P1".into();
+    }
+    list.record_mut(LIBRARY).unwrap().account.library = ("Documents".into(), "Marketing".into(), "https://contoso.sharepoint.com/m".into());
+    let data = account_settings(&list, list.record(PATH), "/home/u");
+    assert_eq!((data.signed_in_as.as_str(), data.also_used_by.as_str()), ("Signed in as anna@contoso.com", "SharePoint — Marketing - Documents"));
+    assert!(data.sign_out_asks && data.library.is_empty() && data.drive == "OneDrive");
+    let data = account_settings(&list, list.record(LIBRARY), "/home/u");
+    assert_eq!((data.also_used_by.as_str(), data.drive.as_str(), data.site.as_str()), ("OneDrive — Work", "SharePoint", "Marketing"));
+    assert_eq!((data.library.as_str(), data.library_address.as_str()), ("Documents", "https://contoso.sharepoint.com/m"));
+
+    list.record_mut(LIBRARY).unwrap().account.state = "signed-out".into();
+    let data = account_settings(&list, list.record(PATH), "/home/u");
+    assert!(!data.sign_out_asks && !data.also_used_by.is_empty(), "nothing else stops, and it is still theirs");
+    // Another app registration, or a person not known: a sign-in of its own.
+    list.record_mut(LIBRARY).unwrap().account.registration.client_id = "1234".into();
+    assert_eq!(account_settings(&list, list.record(PATH), "/home/u").also_used_by, "");
+    for path in [PATH, LIBRARY] {
+        let account = &mut list.record_mut(path).unwrap().account;
+        account.registration.client_id.clear();
+        account.person.clear();
+    }
+    assert_eq!(account_settings(&list, list.record(PATH), "/home/u").also_used_by, "");
+}
+
 #[test]
 fn a_switch_under_way_shows_the_mode_asked_for_and_what_it_waits_for() {
     let mut list = list();
@@ -91,7 +128,7 @@ fn a_refused_disconnect_is_said_on_its_account() {
     assert!(account_settings(&list, list.record(PATH), "/").removing);
     assert!(!account_settings(&list, list.record(PATH), "/").remove_enabled);
     list.apply_daemon(DaemonEvent::Removed { path, answer: Err("busy".into()) });
-    assert_eq!(account_settings(&list, list.record(PATH), "/").remove_error, "This account was not disconnected: busy");
+    assert_eq!(account_settings(&list, list.record(PATH), "/").remove_error, "This drive was not disconnected: busy");
 }
 
 #[test]

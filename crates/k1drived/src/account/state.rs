@@ -71,6 +71,9 @@ pub struct AccountSnapshot {
     pub label: String,
     /// The account's service, which never changes: whose words `LastError` says.
     pub service: crate::cloud_service::CloudService,
+    /// `Account.Person`: who the account signs in as, by the id the service gives them, as
+    /// `config.toml` keeps it; empty until known. A sign-out leaves it.
+    pub person: String,
     pub display_name: String,
     pub email: String,
     /// The account's one quota (`crate::account::quota`); 0 and empty until read.
@@ -119,6 +122,7 @@ impl Default for AccountSnapshot {
             registration_changes: 0,
             label: String::new(),
             service: crate::cloud_service::CloudService::OneDrive,
+            person: String::new(),
             display_name: String::new(),
             email: String::new(),
             quota: QuotaFigures::default(),

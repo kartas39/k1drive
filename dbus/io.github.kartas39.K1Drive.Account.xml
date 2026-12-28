@@ -229,6 +229,11 @@
     <property name="AllFilesConsent" type="s" access="read"/>
     <property name="DisplayName" type="s" access="read"/>
     <property name="Email" type="s" access="read"/>
+    <!-- Who the account signs in as, as an id that says nothing by itself: the
+         accounts of one Service, ClientId, Tenant and Person share a sign-in,
+         and sign out together. It stays when the account signs out; empty
+         until it is known. -->
+    <property name="Person" type="s" access="read"/>
     <!-- The account's one quota, whoever reads it: the account's info (a
          sign-in, RefreshInfo) or the uploads' space check (Folder.Refresh,
          an upload OneDrive refused for lack of space, the check every 30

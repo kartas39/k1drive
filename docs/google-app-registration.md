@@ -46,9 +46,9 @@ charts, means it is on.
 
 In K1Drive:
 
-- for a new account, choose **Add Google Drive…** in the menu of **Add Account**, or on the first
+- for a new account, choose **Google Drive…** in the menu of **Add Drive**, or **Add Google Drive…** on the first
   page when there is no account yet;
-- for an account you have, choose **Change…** beside **App registration** on its **Account
+- for an account you have, choose **Change…** beside **App registration** on its **Drive
   Settings**, and sign in again. Its folder and its files stay as they are.
 
 Fill in **Client ID** and **Client secret**, and choose whether the folder syncs both ways. The

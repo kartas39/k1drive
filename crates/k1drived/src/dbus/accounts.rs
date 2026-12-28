@@ -164,6 +164,15 @@ impl Accounts {
         Ok((number, code.code, code.verification_uri, code.expires_in))
     }
 
+    /// A sign-in for the OneDrive of the person of `account`, which is a SharePoint library here,
+    /// to be synced in `mode`: its number, and the URL to open, empty where none is needed. It ends
+    /// as `sign_in`'s does either way.
+    #[zbus(out_args("sign_in", "url"))]
+    async fn sign_in_beside(&self, account: ObjectPath<'_>, mode: &str, #[zbus(connection)] connection: &Connection) -> Result<(u32, String), Fault> {
+        let (number, url) = self.manager.sign_in_beside(connection, &account, read_mode(mode)?).await?;
+        Ok((number, url.unwrap_or_default()))
+    }
+
     /// A sign-in for a SharePoint library that is to be added, to be synced in `mode`: of the
     /// person of `account`, or, for `/`, of whoever signs in, with the app registration
     /// `client_id` at `tenant`. Its number, and the URL to open; empty where the account may

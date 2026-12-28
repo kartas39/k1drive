@@ -4,7 +4,9 @@
 //! no id, no entry in `config.toml`, no directory, no stored token, no object on the bus.
 //! Then the account is made, already signed in. One at a time, whichever way; each has a
 //! number, and ends once. A sign-in for a SharePoint library makes no account by itself: it is
-//! kept for the library to be found and added with (`libraries`).
+//! kept for the library to be found and added with (`libraries`). One for the OneDrive of a person
+//! whose library is here needs no browser where they allowed enough already
+//! (`Accounts.SignInBeside`).
 
 use std::sync::Arc;
 
@@ -21,7 +23,8 @@ use super::unowned_tokens::STORE_ANSWER;
 use super::{follow_mode, remove_account_dir, Account, AccountManager, ManagerError};
 use crate::account::account_trouble::SignInFailure;
 use crate::account::attempt::{self, Attempt, BrowserAttempt, DeviceCodeAttempt, SignedIn, UserCode};
-use crate::cloud_service::{library_search_scopes, ForService};
+use crate::account::state::AccountSnapshot;
+use crate::cloud_service::{access_scopes, CloudService, ForService};
 use crate::account::{claim_new, new_account_access, own_registration, signed_in_sentence, NewAccountAccess, NewAccountRegistration, Refused};
 use crate::account::secret::{Missing, SecretId};
 use crate::config::{AccountId, AppRegistration, Mode};
@@ -127,7 +130,36 @@ impl AccountManager {
             let url = browser.picker_url();
             Ok((Attempt::from(browser), url))
         };
-        self.start_sign_in(connection, new, SignInPurpose::OwnDrive, mode, start).await
+        let access = new_account_access(service, mode);
+        self.start_sign_in(connection, new, SignInPurpose::OwnDrive, access, start).await
+    }
+
+    /// `Accounts.SignInBeside`: a sign-in for the OneDrive of the person of `account`, which is
+    /// their SharePoint library, with its app registration. Where what they allowed is enough to
+    /// sync it in `mode`, the account's refresh token gives one, and there is no URL; else it is in
+    /// the browser, as the person of `account`. Either way it ends as
+    /// [`sign_in`](Self::sign_in)'s does.
+    pub(crate) async fn sign_in_beside(self: &Arc<Self>, connection: &Connection, account: &ObjectPath<'_>, mode: Mode) -> Result<(u32, Option<String>), ManagerError> {
+        self.check_account_can_be_added()?;
+        let service = CloudService::OneDrive;
+        let beside = self.account(account).ok_or_else(|| ManagerError::NoAccount(account.to_string()))?.account.clone();
+        // Asked before anything is ended: Microsoft may take its time, or refuse.
+        let tokens = beside.tokens_for_another().await.map_err(ManagerError::Failed)?;
+        let AccountSnapshot { registration, email, .. } = beside.state().get();
+        let new = NewAccountRegistration::onedrive(registration);
+        let (scopes, writes) = (access_scopes(service, false), mode == Mode::ReadWrite);
+        let granted = tokens.scope.as_deref().unwrap_or_default();
+        let enough = scopes.for_sign_in(writes, granted).filter(|_| !writes || (scopes.grants_writes)(granted));
+        let Some(scope) = enough else {
+            let start = async move |oauth| {
+                let browser = BrowserAttempt::bind(oauth, service).await?;
+                let url = if email.is_empty() { browser.picker_url() } else { browser.pinned_url(&email) };
+                Ok((Attempt::from(browser), Some(url)))
+            };
+            return self.start_sign_in(connection, new, SignInPurpose::OwnDrive, new_account_access(service, mode), start).await;
+        };
+        let start = async move |oauth| Ok((Attempt::Given { oauth, tokens }, None));
+        self.start_sign_in(connection, new, SignInPurpose::OwnDrive, NewAccountAccess { scope, mode }, start).await
     }
 
     /// `Accounts.SignInWithDeviceCode`: [`sign_in`](Self::sign_in) with a device code. Its
@@ -143,10 +175,11 @@ impl AccountManager {
             let code = attempt.user_code();
             Ok((Attempt::from(attempt), code))
         };
-        self.start_sign_in(connection, NewAccountRegistration::onedrive(registration), SignInPurpose::OwnDrive, mode, start).await
+        let access = new_account_access(CloudService::OneDrive, mode);
+        self.start_sign_in(connection, NewAccountRegistration::onedrive(registration), SignInPurpose::OwnDrive, access, start).await
     }
 
-    /// A sign-in for a new account with `new`, asking for the scope of `mode` and `purpose`, which
+    /// A sign-in for a new account with `new`, for `purpose`, asking for the scope of `access`, which
     /// `start` starts: its number, and what `start` gave to tell the user. Refused, with
     /// nothing started, while the start waits for the Secret Service, when `config.toml`
     /// cannot be read or `start` cannot start it (the listener cannot be bound, Microsoft
@@ -162,15 +195,11 @@ impl AccountManager {
         connection: &Connection,
         new: NewAccountRegistration,
         purpose: SignInPurpose,
-        mode: Mode,
+        access: NewAccountAccess,
         start: impl AsyncFnOnce(OAuthClient) -> Result<(Attempt, A), SignInFailure>,
     ) -> Result<(u32, A), ManagerError> {
         self.check_account_can_be_added()?;
         let (endpoints, http) = (self.options.endpoints.clone(), self.http.clone());
-        let access = match purpose {
-            SignInPurpose::OwnDrive => new_account_access(new.service, mode),
-            SignInPurpose::Library => NewAccountAccess { scope: library_search_scopes().for_mode(mode == Mode::ReadWrite), mode },
-        };
         let mut oauth = attempt::oauth_client(self.http.clone(), new.service, &self.options.endpoints, &new.registration, access.scope);
         if let Some(secret) = &new.client_secret {
             oauth = oauth.with_client_secret(secret.clone());
@@ -198,7 +227,7 @@ impl AccountManager {
             let Some(manager) = manager.upgrade() else { return };
             manager.finish_sign_in(number, purpose, access, &new, signed_in, browser).await;
         });
-        tracing::info!("signing a new {} account in, {} (sign-in {number})", service.as_str(), mode.as_str());
+        tracing::info!("signing a new {} account in, {} (sign-in {number})", service.as_str(), access.mode.as_str());
         Ok((number, told))
     }
 

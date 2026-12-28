@@ -122,6 +122,25 @@ impl AccountService {
         Ok(true)
     }
 
+    /// The tokens of a sign-in for another drive of this account's person that is to be added, with a
+    /// refresh token of its own that Microsoft gives for this account's: `scope` is what they
+    /// allowed. `Err` says why there are none, a signed-out account among it.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub(crate) async fn tokens_for_another(&self) -> Result<TokenResponse, String> {
+        if self.state.get().state != SignInState::SignedIn || self.is_retired() {
+            return Err("this account is signed out: sign in to it first".into());
+        }
+        self.tokens.sign_in_for_another().await.map_err(|e| e.to_string())
+    }
+
+    /// `Account.Person` as `config.toml` has it now: after each write that may record who the
+    /// account signs in as.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub(super) fn tell_person(&self) {
+        let person = self.config.account(&self.id).map(|mine| mine.person).unwrap_or_default();
+        self.state.update(|s| s.person = person);
+    }
+
     /// A sign-in for a SharePoint library of this account's person that is to be added, with no
     /// browser: a refresh token of its own that Microsoft gives for this account's. Whether it was
     /// allowed to find libraries its `scope` says. The person it is of is this account's, and is
@@ -131,13 +150,11 @@ impl AccountService {
         if self.service != CloudService::OneDrive {
             return Err(SignInFailure::NoLibraries.said(CloudService::OneDrive).to_string());
         }
-        if self.state.get().state != SignInState::SignedIn || self.is_retired() {
-            return Err("this account is signed out: sign in to it first".into());
-        }
-        let tokens = self.tokens.sign_in_for_another().await.map_err(|e| e.to_string())?;
+        let tokens = self.tokens_for_another().await?;
         let signed_in = attempt::confirm(tokens, self.service, true, &self.endpoints, &self.http).await.map_err(|failure| failure.said(self.service).to_string())?;
         if let Some(person) = signed_in.identity.person.as_ref().filter(|_| self.config.account(&self.id).is_some_and(|mine| mine.person.is_empty())) {
             self.config.record_person(&self.id, person).map_err(|e| e.to_string())?;
+            self.tell_person();
         }
         Ok(signed_in)
     }

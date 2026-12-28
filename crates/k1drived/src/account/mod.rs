@@ -311,12 +311,14 @@ impl AccountService {
         let registration = config.app_registration(id);
         let entry = config.account(id);
         let service = entry.as_ref().map(|a| a.service).unwrap_or_default();
+        let person = entry.as_ref().map(|a| a.person.clone()).unwrap_or_default();
         let (library, library_drive) = entry.and_then(|a| Some((a.library?, a.drive_id))).unzip();
         // Read-only until startup has read what the last token was valid for.
         let state = StateHandle::new(AccountSnapshot {
             registration: registration.clone(),
             label,
             service,
+            person,
             ..AccountSnapshot::default()
         });
         let tokens = Arc::new(TokenManager::new(secrets.clone(), state.clone(), access_scopes(service, library.is_some())));

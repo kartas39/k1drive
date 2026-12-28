@@ -6,6 +6,7 @@ use crate::properties::testing::of;
 use k1drive_text::CloudService;
 
 const FIRST: &str = "/io/github/kartas39/K1Drive/Accounts/aaaaaaaaaaaa";
+const SECOND: &str = "/io/github/kartas39/K1Drive/Accounts/bbbbbbbbbbbb";
 
 fn list(paths: &[&str]) -> AccountList {
     let mut list = AccountList::new(String::new(), "1", "c");
@@ -30,12 +31,31 @@ fn a_page_with_nothing_to_show_gives_way() {
     let empty = presence(true, false, false);
     assert_eq!(resolve(STATUS, empty), Some(SIGN_IN));
     assert_eq!(resolve(ACCOUNT_SETTINGS, empty), Some(SIGN_IN));
-    // No folder: Status and Account Settings, not Issues.
+    // No folder: Status and Drive Settings, not Issues.
     let no_folder = presence(true, true, false);
     assert_eq!(resolve(ISSUES, no_folder), Some(STATUS));
     assert_eq!(resolve(ACCOUNT_SETTINGS, no_folder), Some(ACCOUNT_SETTINGS));
     assert_eq!(resolve(ISSUES, presence(true, true, true)), Some(ISSUES));
     assert_eq!(resolve("elsewhere", no_folder), None);
+}
+
+/// Sign Out names every drive that stops, by its title; Disconnect of one says that the others stay.
+#[test]
+fn a_sign_out_names_the_drives_that_stop_and_a_disconnect_stops_one() {
+    let mut list = list(&[FIRST, SECOND]);
+    for (path, label) in [(FIRST, "anna@contoso.com"), (SECOND, "Marketing - Documents")] {
+        let account = &mut list.record_mut(path).unwrap().account;
+        (account.state, account.person, account.label) = ("signed-in".into(), "P1".into(), label.into());
+        account.email = "anna@contoso.com".into();
+    }
+    list.record_mut(SECOND).unwrap().account.library.0 = "Documents".into();
+    assert_eq!(
+        dialog_text(SIGN_OUT, &list, list.record(FIRST), ""),
+        "K1Drive signs out of anna@contoso.com, and these drives stop syncing until you sign in again:\n\n\
+         OneDrive — anna@contoso.com\nSharePoint — Marketing - Documents\n\nTheir folders stay with the files already downloaded."
+    );
+    let text = dialog_text("disconnect", &list, list.record(SECOND), "");
+    assert_eq!(text, "K1Drive forgets this drive on this device. Nothing in SharePoint is deleted. Your other drives with the same sign-in stay connected.");
 }
 
 /// A question that leaves the folder says first how many items wait to be sent, whatever they
@@ -47,27 +67,27 @@ fn a_question_that_leaves_the_folder_says_first_what_waits_to_be_sent() {
     let record = list.record_mut(FIRST).unwrap();
     record.folder.path = "/home/u/OneDrive".into();
     record.unsent.insert(UnsentPurpose::Prompt, 1);
-    let text = dialog_text("disconnect", list.record(FIRST), "");
+    let text = dialog_text("disconnect", &list, list.record(FIRST), "");
     let first = "1 item is waiting to be sent to OneDrive: new or changed files and folders, renames, deletions. If you go on, it is not sent.";
-    assert!(text.starts_with(&format!("{first}\n\nK1Drive stops syncing /home/u/OneDrive and signs out")), "{text}");
+    assert!(text.starts_with(&format!("{first}\n\nK1Drive stops syncing /home/u/OneDrive and forgets the drive")), "{text}");
     assert!(text.contains("stay there as local files"), "{text}");
     list.record_mut(FIRST).unwrap().unsent.insert(UnsentPurpose::Prompt, 3);
-    let text = dialog_text("anotherFolder", list.record(FIRST), "");
+    let text = dialog_text("anotherFolder", &list, list.record(FIRST), "");
     let first = "3 items are waiting to be sent to OneDrive: new or changed files and folders, renames, deletions. If you go on, they are not sent.";
     assert!(text.starts_with(&format!("{first}\n\nYou choose an empty folder")), "{text}");
     let record = list.record_mut(FIRST).unwrap();
     record.unsent.insert(UnsentPurpose::Prompt, 0);
     record.account.service = CloudService::GoogleDrive;
-    let text = dialog_text("anotherFolder", list.record(FIRST), "");
+    let text = dialog_text("anotherFolder", &list, list.record(FIRST), "");
     assert!(text.starts_with("You choose an empty folder, and your Google Drive moves there"), "{text}");
     list.record_mut(FIRST).unwrap().account.service = CloudService::OneDrive;
     let record = list.record_mut(FIRST).unwrap();
     record.folder.path.clear();
     record.unsent.clear();
-    let text = dialog_text("disconnect", list.record(FIRST), "");
-    assert_eq!(text, "K1Drive signs out of this account and forgets it on this device. Nothing in OneDrive is deleted.");
-    assert_eq!(dialog_text("serviceLog", None, "the log"), "the log");
-    assert_eq!(dialog_text("freeUp", list.record(FIRST), ""), "", "a dialog whose words are all its own");
+    let text = dialog_text("disconnect", &list, list.record(FIRST), "");
+    assert_eq!(text, "K1Drive forgets this drive on this device. Nothing in OneDrive is deleted.");
+    assert_eq!(dialog_text("serviceLog", &list, None, "the log"), "the log");
+    assert_eq!(dialog_text("freeUp", &list, list.record(FIRST), ""), "", "a dialog whose words are all its own");
 }
 
 #[test]

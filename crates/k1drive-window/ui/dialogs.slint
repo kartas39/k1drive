@@ -254,16 +254,19 @@ export component ModeChoiceDialog inherits PromptDialog {
         }
     }
     DimLabel {
-        text: "You can change this later with Two-way sync in Account Settings. Sign In… opens " + Store.window.adding-company + "'s sign-in in your browser.";
+        text: "You can change this later with Two-way sync in Drive Settings. Sign In… opens " + Store.window.adding-company + "'s sign-in in your browser.";
         wrap: word-wrap;
     }
 }
 
-// Who a SharePoint library is added with: someone signed in already, one row each, or whoever
-// signs in in the browser, with K1Drive's app registration or the user's own; and how the
-// library syncs, which decides what the sign-in asks for. Nothing is chosen until the user
+// Who a SharePoint library, or a OneDrive where someone signed in has none here, is added with: someone signed in already, one row each, or whoever
+// signs in in the browser, with K1Drive's app registration or the user's own for a library; and how
+// the drive syncs, which decides what the sign-in asks for. Nothing is chosen until the user
 // chooses.
-export component LibraryAccountDialog inherits PromptDialog {
+export component AccountChoiceDialog inherits PromptDialog {
+    // For a SharePoint library; else for a OneDrive.
+    in property <bool> library;
+    property <string> drive: root.library ? "the library" : "OneDrive";
     // The object of an account, another or anotherWithOwnApplication; empty until one is chosen.
     property <string> account;
     // read-only or read-write; empty until one is chosen.
@@ -272,27 +275,28 @@ export component LibraryAccountDialog inherits PromptDialog {
     // first of them was asked to take it.
     property <int> focused-row: -1;
     property <int> first-row-asked;
-    title: "Add a SharePoint Library";
+    property <bool> own-application-focused;
+    title: root.library ? "Add a SharePoint Library" : "Add OneDrive";
     text: "Which account?";
     accept-text: "Next";
     accept-enabled: root.account != "" && root.mode != "";
     child-first: true;
     child-takes-focus: false;
-    later-child-focused: root.focused-row > 0 || (another.has-focus && Store.library-accounts.length > 0) || own-application.has-focus
+    later-child-focused: root.focused-row > 0 || (another.has-focus && Store.people.length > 0) || root.own-application-focused
         || read-only.has-focus || two-way.has-focus;
     focus-child => {
-        if Store.library-accounts.length > 0 {
+        if Store.people.length > 0 {
             root.first-row-asked += 1;
         } else {
             another.focus();
         }
     }
     accepted => {
-        Store.library-account-chosen(root.account, root.mode);
+        Store.account-chosen(root.account, root.mode);
     }
     VerticalLayout {
         spacing: 8px;
-        for row[index] in Store.library-accounts: RadioRow {
+        for row[index] in Store.people: RadioRow {
             property <int> asked: root.first-row-asked;
             changed asked => {
                 if index == 0 {
@@ -315,13 +319,16 @@ export component LibraryAccountDialog inherits PromptDialog {
         }
         another := RadioRow {
             text: "Another account…";
-            description: "Sign in with a work or school account in your browser.";
+            description: root.library ? "Sign in with a work or school account in your browser." : "Sign in with any Microsoft account in your browser.";
             checked: root.account == "another";
             clicked => {
                 root.account = "another";
             }
         }
-        own-application := RadioRow {
+        if root.library: RadioRow {
+            changed has-focus => {
+                root.own-application-focused = self.has-focus;
+            }
             text: "Another account with Own Application…";
             description: "With an app registration of your own in Microsoft Entra.";
             checked: root.account == "anotherWithOwnApplication";
@@ -331,14 +338,14 @@ export component LibraryAccountDialog inherits PromptDialog {
         }
     }
     Label {
-        text: "How should the library sync?";
+        text: root.library ? "How should the library sync?" : "How should this OneDrive sync?";
         wrap: word-wrap;
     }
     VerticalLayout {
         spacing: 8px;
         read-only := RadioRow {
             text: "Read-only";
-            description: "Files from the library arrive and open as usual, but can't be changed here, and nothing is uploaded.";
+            description: "Files from " + root.drive + " arrive and open as usual, but can't be changed here, and nothing is uploaded.";
             checked: root.mode == "read-only";
             clicked => {
                 root.mode = "read-only";
@@ -346,7 +353,7 @@ export component LibraryAccountDialog inherits PromptDialog {
         }
         two-way := RadioRow {
             text: "Two-way sync";
-            description: "What you add, change, rename, move or delete in the folder is uploaded to the library, for everyone who uses it.";
+            description: root.library ? "What you add, change, rename, move or delete in the folder is uploaded to the library, for everyone who uses it." : "What you add, change, rename, move or delete in the folder is uploaded to OneDrive and shows on your other devices.";
             checked: root.mode == "read-write";
             clicked => {
                 root.mode = "read-write";
@@ -375,7 +382,7 @@ export component AppRegistrationDialog inherits PromptDialog {
     title: root.change ? "Change App Registration" : root.library ? "Add a SharePoint Library with Own Application" : "Add OneDrive with Own Application";
     text: root.change
         ? "Sign in again with another app registration, to this same OneDrive: its folder, its files and its changes not yet uploaded stay as they are. Leave the Application (client) ID empty to go back to K1Drive's own."
-        : "Sign in with an app registration of your own in Microsoft Entra, for example one your organization made. This account keeps it until you change it in its Account Settings; your other accounts are not affected.";
+        : "Sign in with an app registration of your own in Microsoft Entra, for example one your organization made. This account keeps it until you change it in its Drive Settings; your other accounts are not affected.";
     accept-text: root.change || root.library ? "Sign In…" : "Next";
     accept-enabled: root.check.ready;
     child-first: true;
@@ -445,7 +452,7 @@ export component GoogleRegistrationDialog inherits PromptDialog {
     title: root.change ? "Change App Registration" : "Add Google Drive";
     text: root.change
         ? "Sign in again with another app registration, or the same one with a new client secret, to this same Google Drive: its folder, its files and its changes not yet uploaded stay as they are."
-        : "A Google Drive signs in with an app registration of your own: what Google's console calls an OAuth client, of type Desktop app. This account keeps it until you change it in its Account Settings.";
+        : "A Google Drive signs in with an app registration of your own: what Google's console calls an OAuth client, of type Desktop app. This account keeps it until you change it in its Drive Settings.";
     accept-text: root.change ? "Sign In…" : "Next";
     accept-enabled: root.check.ready;
     child-first: true;

@@ -83,6 +83,11 @@ fn finds_libraries(signed_in: &SignedIn, asked: &str, mode: Mode) -> bool {
     (library_search_scopes().is_granted)(&signed_in.tokens.granted(asked), mode == Mode::ReadWrite)
 }
 
+/// What a sign-in for a library to be synced in `mode` asks for.
+fn library_search_access(mode: Mode) -> NewAccountAccess {
+    NewAccountAccess { scope: library_search_scopes().for_mode(mode == Mode::ReadWrite), mode }
+}
+
 /// Why sites or libraries could not be listed.
 fn not_listed(error: DriveError) -> ManagerError {
     ManagerError::Failed(format!("cannot list the SharePoint libraries: {error}"))
@@ -104,7 +109,7 @@ impl AccountManager {
             };
             Ok((Attempt::from(browser), url))
         };
-        let (number, url) = self.start_sign_in(connection, NewAccountRegistration::onedrive(registration), SignInPurpose::Library, mode, start).await?;
+        let (number, url) = self.start_sign_in(connection, NewAccountRegistration::onedrive(registration), SignInPurpose::Library, library_search_access(mode), start).await?;
         Ok((number, Some(url)))
     }
 
@@ -125,7 +130,7 @@ impl AccountManager {
             let code = attempt.user_code();
             Ok((Attempt::from(attempt), code))
         };
-        let (number, code) = self.start_sign_in(connection, NewAccountRegistration::onedrive(registration), SignInPurpose::Library, mode, start).await?;
+        let (number, code) = self.start_sign_in(connection, NewAccountRegistration::onedrive(registration), SignInPurpose::Library, library_search_access(mode), start).await?;
         Ok((number, Some(code)))
     }
 

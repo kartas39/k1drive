@@ -157,7 +157,7 @@ fn a_onedrive_is_added_in_the_mode_chosen() {
     assert_eq!((app.dialog.as_ref(), app.page), (None, SIGN_IN));
 }
 
-/// Add Account with Own Application asks for the registration, and its Next asks how the
+/// Add Drive with Own Application asks for the registration, and its Next asks how the
 /// account syncs, whose Sign In… adds it with that registration in that mode; while an adding
 /// waits for its browser, it shows that adding's page.
 #[test]
@@ -1133,7 +1133,7 @@ fn daemon_calls(commands: &[Command]) -> Vec<DaemonCall> {
 }
 
 fn chosen(account: &str, mode: &str) -> Action {
-    Action::LibraryAccountChosen { account: account.into(), mode: mode.into() }
+    Action::AccountChosen { account: account.into(), mode: mode.into() }
 }
 
 fn library_sign_in(attempt: u64, account: Option<&str>, registration: AppRegistration, mode: &str) -> Vec<DaemonCall> {
@@ -1229,4 +1229,54 @@ fn a_folder_picked_for_add_library_goes_in_its_field() {
     app.message(Message::FolderPicked(Some("/home/u/Team".to_owned())), now);
     assert_eq!(app.list.library_finder.as_ref().unwrap().folder, "~/Team");
     assert_eq!(dialog(&app).map(|(kind, _)| kind), Some(ADD_LIBRARY));
+}
+
+/// Add OneDrive offers the people of the libraries here first, whose OneDrive needs no new sign-in,
+/// and whoever signs in in the browser; with nobody to offer it asks how it syncs alone.
+#[test]
+fn a_onedrive_is_added_with_the_person_of_a_library() {
+    let now = Instant::now();
+    let mut app = app(&[FIRST]);
+    app.action(Action::AddAccount, now);
+    assert_eq!(dialog(&app).map(|(kind, _)| kind), Some(MODE_CHOICE));
+    app.action(Action::CloseDialog, now);
+
+    let account = &mut app.list.record_mut(FIRST).unwrap().account;
+    (account.state, account.person, account.library.0) = ("signed-in".into(), "P1".into(), "Documents".into());
+    app.action(Action::AddAccount, now);
+    assert_eq!(dialog(&app).map(|(kind, _)| kind), Some(ONEDRIVE_ACCOUNT));
+    assert!(app.action(chosen(SECOND, READ_ONLY), now).is_empty(), "no account here");
+    let calls = daemon_calls(&app.action(chosen(FIRST, READ_ONLY), now));
+    assert_eq!(calls, [DaemonCall::SignInBeside { attempt: 1, account: path(FIRST), mode: READ_ONLY.into() }]);
+    // No page to open: the end comes by itself.
+    assert!(app.message(daemon(DaemonEvent::SignInStarted { attempt: 1, answer: Ok((7, String::new())) }), now).is_empty());
+    let ended = DaemonEvent::SignInFinished { number: 7, outcome: "signed-in".into(), message: String::new(), account: SECOND.into() };
+    app.message(daemon(ended), now);
+    app.message(daemon(DaemonEvent::Fetched(Ok(of([("List", Variant::from(vec![path(FIRST), path(SECOND)]))])))), now);
+    assert_eq!((app.current_path(), app.page), (Some(path(SECOND)), STATUS));
+
+    let mut app = self::app(&[FIRST]);
+    let account = &mut app.list.record_mut(FIRST).unwrap().account;
+    (account.state, account.library.0) = ("signed-in".into(), "Documents".into());
+    app.action(Action::AddAccount, now);
+    let calls = daemon_calls(&app.action(chosen(ANOTHER_ACCOUNT, READ_WRITE), now));
+    assert!(matches!(calls.as_slice(), [DaemonCall::SignIn { attempt: 1, .. }]), "{calls:?}");
+}
+
+/// Sign Out asks where another drive stops too, and signs out at once where none does.
+#[test]
+fn a_sign_out_asks_only_where_other_drives_stop() {
+    let now = Instant::now();
+    let mut app = app(&[FIRST, SECOND]);
+    for path in [FIRST, SECOND] {
+        let account = &mut app.list.record_mut(path).unwrap().account;
+        (account.state, account.person) = ("signed-in".into(), "P1".into());
+    }
+    let signed_out = |commands: Vec<Command>| commands.iter().any(|command| matches!(command, Command::Call(Call::Account(_, AccountCall::SignOut))));
+    app.action(Action::Search(String::new()), now);
+    assert!(!signed_out(app.action(Action::SignOut, now)));
+    assert_eq!(dialog(&app).map(|(kind, _)| kind), Some(SIGN_OUT));
+    assert!(signed_out(app.action(Action::AcceptDialog, now)));
+    app.list.record_mut(SECOND).unwrap().account.state = "signed-out".into();
+    assert!(signed_out(app.action(Action::SignOut, now)));
 }

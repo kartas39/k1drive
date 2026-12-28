@@ -359,7 +359,7 @@ export component RadioRow inherits Rectangle {
                 text: root.text;
                 wrap: word-wrap;
             }
-            DimLabel {
+            if root.description != "": DimLabel {
                 text: root.description;
                 wrap: word-wrap;
             }

@@ -469,3 +469,41 @@ async fn a_library_that_repeats_another_is_held_back() {
     let (_, message) = refusal(copy.register(home.path().to_str().unwrap()).await);
     assert!(message.contains("it is the same library as \"Marketing - Documents\""), "{message}");
 }
+
+/// The OneDrive of a library's person is added from the library's sign-in: with no browser where they
+/// allowed enough, and as that person in the browser for two-way sync they never allowed. It is
+/// added once, and `Person` says the two are one sign-in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_onedrive_of_a_librarys_person_is_added_from_its_sign_in() {
+    let s = Setup::with(&[library_entry(MARKETING, "Marketing", "b!L1")], OwnDrive::D1).await;
+    let library = account_path(MARKETING).unwrap();
+    let (name, message) = refusal(s.manager.sign_in_beside(&library, "read-only").await);
+    assert!(name == FAILED && message.contains("signed out"), "{name}: {message}");
+    s.sign_in(MARKETING, "lib-code").await;
+    s.signed_in(MARKETING).await;
+
+    let mut ended = s.manager.receive_sign_in_finished().await.unwrap();
+    let (number, url) = s.manager.sign_in_beside(&library, "read-write").await.unwrap();
+    assert!(url.contains("login_hint=P1%40contoso.com") && url.contains("Files.ReadWrite"), "{url}");
+    assert_eq!(s.manager.list().await.unwrap().len(), 1);
+    assert!(s.manager.cancel_sign_in(number).await.unwrap());
+    assert_eq!(next_end(&mut ended).await.1, "cancelled");
+
+    let (number, url) = s.manager.sign_in_beside(&library, "read-only").await.unwrap();
+    assert_eq!(url, "", "no browser is needed");
+    assert_eq!(next_end(&mut ended).await, (number, "signed-in".to_owned(), "P1@contoso.com".to_owned()));
+    let own = s.manager.list().await.unwrap().pop().unwrap();
+    let id = own.as_str().rsplit('/').next().unwrap().to_owned();
+    s.signed_in(&id).await;
+    assert_eq!((s.key(&id).as_deref(), s.key(MARKETING).as_deref()), (Some("RT-2"), Some("RT-1")));
+    let own = s.account(&id).await;
+    assert_eq!((own.person().await.unwrap(), own.library().await.unwrap().0), ("P1".to_owned(), String::new()));
+    assert_eq!(s.account(MARKETING).await.person().await.unwrap(), "P1");
+
+    let (_, url) = s.manager.sign_in_beside(&library, "read-only").await.unwrap();
+    assert_eq!((url.as_str(), next_end(&mut ended).await.1.as_str()), ("", "already-added"));
+
+    // A sign-out forgets the name and the email, not whose sign-in it is.
+    own.sign_out().await.unwrap();
+    assert_eq!((own.email().await.unwrap(), own.person().await.unwrap()), (String::new(), "P1".to_owned()));
+}

@@ -19,12 +19,14 @@ pub enum SignInPurpose {
     /// The drive of the person who signs in: the account is made once they have.
     #[default]
     OwnDrive,
+    /// The OneDrive of the person of this account, which is a SharePoint library of theirs.
+    OwnDriveOf(OwnedObjectPath),
     /// A SharePoint library, found and added with it: the person of this account signs in, or
     /// whoever does in the browser.
     Library(Option<OwnedObjectPath>),
 }
 
-/// What an adding asks `Accounts.SignIn` or `SignInForLibrary` for: what it is for, the service,
+/// What an adding asks `Accounts.SignIn`, `SignInBeside` or `SignInForLibrary` for: what it is for, the service,
 /// the app registration, K1Drive's own when its client ID is empty, and the mode, read-only or
 /// read-write.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -161,6 +163,10 @@ impl SignInWait {
         }
         if self.cancel_requested {
             return SignInStep::Cancel(number);
+        }
+        // Nor does one for the drive of someone who allowed enough already: its SignInFinished comes.
+        if url.is_empty() {
+            return SignInStep::Wait;
         }
         self.url = url.clone();
         SignInStep::Open(url)

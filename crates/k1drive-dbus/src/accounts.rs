@@ -57,6 +57,12 @@ pub trait Accounts {
     /// keeps: the secret in the secret store. Refused `InvalidArgs` for a service that is not
     /// one, `onedrive`, a client ID that is not Google's, an empty secret and any other mode.
     fn sign_in_to_service(&self, service: &str, client_id: &str, client_secret: &str, mode: &str) -> zbus::Result<(u32, String)>;
+    /// Starts a sign-in for the OneDrive of the person of `account`, whose drive is a SharePoint
+    /// library, with its app registration, to be synced in `mode`: its number and the URL to open;
+    /// empty where what the person allowed already is enough. Either way it ends as
+    /// [`sign_in`](Self::sign_in)'s does. Refused as `sign_in` is, `NoAccount`, and `Failed` for an
+    /// account that is signed out.
+    fn sign_in_beside(&self, account: &ObjectPath<'_>, mode: &str) -> zbus::Result<(u32, String)>;
     /// Starts a sign-in for a SharePoint library that is to be added, to be synced in `mode`: of
     /// the person of `account`, with that account's app registration, or, for `/`, of whoever
     /// signs in, with `client_id` at `tenant`. Its number and the URL to open; empty where the
@@ -268,6 +274,10 @@ pub trait Account {
     /// all empty for a drive of the person's own. It never changes.
     #[zbus(property)]
     fn library(&self) -> zbus::Result<(String, String, String)>;
+    /// Who the account signs in as, by the id its service gives them; empty while not known. The
+    /// accounts with the same one, service and app registration are one sign-in.
+    #[zbus(property)]
+    fn person(&self) -> zbus::Result<String>;
     /// The client ID of the account's own app registration; empty for K1Drive's.
     #[zbus(property)]
     fn client_id(&self) -> zbus::Result<String>;

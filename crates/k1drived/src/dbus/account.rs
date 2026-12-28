@@ -187,6 +187,14 @@ impl Account {
         ALL_FILES_CONSENT.read_from(&self.service.state().get())
     }
 
+    /// Who the account signs in as, by the id its service gives them; empty while not known, and
+    /// kept over a sign-out. The accounts with the same one, service and app registration are one
+    /// sign-in: `SignOut` of one signs them all out.
+    #[zbus(property)]
+    async fn person(&self) -> String {
+        PERSON.read_from(&self.service.state().get())
+    }
+
     #[zbus(property)]
     async fn display_name(&self) -> String {
         DISPLAY_NAME.read_from(&self.service.state().get())
@@ -294,6 +302,7 @@ crate::dbus::properties::properties! {
     UNSENT_BEFORE_READ_ONLY: u64 = ACCOUNT, "UnsentBeforeReadOnly", |s| s.read_only_wish.map_or(0, |wish| wish.unsent);
     /// Where the consent to reach all files stands (`AccountService::update_with_mode`).
     ALL_FILES_CONSENT: String = ACCOUNT, "AllFilesConsent", |s| s.all_files_consent.as_str().to_owned();
+    PERSON: String = ACCOUNT, "Person", |s| s.person.clone();
     DISPLAY_NAME: String = ACCOUNT, "DisplayName", |s| s.display_name.clone();
     EMAIL: String = ACCOUNT, "Email", |s| s.email.clone();
     QUOTA_USED: u64 = ACCOUNT, "QuotaUsed", |s| s.quota.used;

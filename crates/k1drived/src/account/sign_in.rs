@@ -488,6 +488,7 @@ impl AccountService {
         if let Err(e) = recorded {
             tracing::warn!("cannot record the drive of account {:?}: {e}", self.id);
         }
+        self.tell_person();
         self.secrets.describe(&email);
         // The granted scopes as the last refresh left them, and the drive the token was just
         // seen to reach, kept beside the name; the quota is kept by its own read, below.
@@ -629,7 +630,7 @@ impl AccountService {
     pub(super) fn claim(&self, identity: &Identity, unsettled: &[AccountId]) -> Result<bool, Refused> {
         let Identity { drive, person, email } = identity;
         let who = self.who();
-        self.config.update(|config| -> Result<bool, Refused> {
+        let recorded = self.config.update(|config| -> Result<bool, Refused> {
             let mine = config.account(&self.id).ok_or(Refused::Removed)?;
             if decide_sign_in_of(mine, identity) == SignInOf::AnotherOne {
                 return Err(Refused::OtherAccount { who: who.clone() });
@@ -649,7 +650,9 @@ impl AccountService {
                 mine.login_hint = email.clone();
             }
             Ok(recorded)
-        })
+        })?;
+        self.tell_person();
+        Ok(recorded)
     }
 
     /// Takes back a drive [`claim`](Self::claim) recorded for a sign-in that then failed:
@@ -666,6 +669,7 @@ impl AccountService {
         if let Err(e) = taken_back {
             tracing::warn!("cannot take the drive of a failed sign-in back out of config.toml: {e}");
         }
+        self.tell_person();
     }
 
     /// Stores the refresh token and marks the session signed in, but only if `generation`

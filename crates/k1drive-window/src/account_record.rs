@@ -78,6 +78,8 @@ pub struct AccountProperties {
     /// `Library`: the name, the site and the address of the SharePoint library that is the account's
     /// drive; all empty for a drive of the person's own.
     pub library: (String, String, String),
+    /// `Person`: who the account signs in as, kept over a sign-out; empty while not known.
+    pub person: String,
     pub display_name: String,
     pub email: String,
     pub quota_used: u64,
@@ -111,6 +113,7 @@ impl Default for AccountProperties {
             unsent_before_read_only: 0,
             all_files_consent: String::new(),
             library: Default::default(),
+            person: String::new(),
             display_name: String::new(),
             email: String::new(),
             quota_used: 0,
@@ -429,6 +432,17 @@ impl AccountRecord {
         format!("{} — {}", self.drive_name(), self.label())
     }
 
+    /// Whether this account and `other` are one sign-in, as the service has it: the same person, with
+    /// the same app registration. A sign-out of either signs both out.
+    pub fn shares_sign_in(&self, other: &AccountRecord) -> bool {
+        let (mine, others) = (&self.account, &other.account);
+        self.path != other.path
+            && !mine.person.is_empty()
+            && (mine.person == others.person && mine.service == others.service)
+            && mine.registration.client_id.eq_ignore_ascii_case(&others.registration.client_id)
+            && mine.registration.tenant.eq_ignore_ascii_case(&others.registration.tenant)
+    }
+
     /// The drive a shared folder's items are in, at its `path` here: "Ann's OneDrive", or "the
     /// owner's OneDrive" until the owner's name is read.
     pub fn owners_drive(&self, path: &str) -> String {
@@ -471,7 +485,7 @@ impl AccountRecord {
     }
 
     /// A change of app registration was asked for and has not ended: its answer is on its way,
-    /// or its sign-in waits. Account Settings starts no other sign-in of the account meanwhile.
+    /// or its sign-in waits. Drive Settings starts no other sign-in of the account meanwhile.
     pub fn changing_registration(&self) -> bool {
         self.changing_registration
     }
@@ -488,7 +502,7 @@ impl AccountRecord {
     }
 
     /// The consent to reach all files was asked for and has not ended: its answer is on its way,
-    /// or its sign-in waits. Account Settings starts no other sign-in of the account meanwhile.
+    /// or its sign-in waits. Drive Settings starts no other sign-in of the account meanwhile.
     pub fn asking_all_files(&self) -> bool {
         self.asking_all_files
     }
@@ -912,6 +926,7 @@ impl AccountRecord {
         take(properties, "UnsentBeforeReadOnly", &mut account.unsent_before_read_only);
         take(properties, "AllFilesConsent", &mut account.all_files_consent);
         take(properties, "Library", &mut account.library);
+        take(properties, "Person", &mut account.person);
         if previous_state == SIGNING_IN && self.account.state != SIGNING_IN && !self.sign_in_url.is_empty() {
             self.sign_in_url.clear();
         }
@@ -1134,7 +1149,7 @@ impl AccountRecord {
     pub fn set_mode(&mut self, mode: &str, force: bool) -> Effects {
         self.mode_call += 1;
         self.end_mode_switch();
-        // Account Settings offers no switch while a change of app registration or the consent to
+        // Drive Settings offers no switch while a change of app registration or the consent to
         // reach all files is under way: one sign-in at a time. One asked for anyway ends them
         // here, as they share the link.
         self.registration_call += 1;

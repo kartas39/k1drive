@@ -130,7 +130,7 @@ fn with_no_service_the_sidebar_leads_back_to_status() {
     let (window, live) = live(App::new(AccountList::new(String::new(), "1", "c"), DesktopSettings::default(), "/home/u".into()));
     click(&window, "Settings");
     assert_eq!(live.app.borrow().page, "settings");
-    assert!(labelled(&window, "Add Account").is_empty(), "adding needs the service");
+    assert!(labelled(&window, "Add Drive").is_empty(), "adding needs the service");
     click(&window, "Status");
     assert_eq!(live.app.borrow().page, "status");
     assert!(!labelled(&window, "Start Service").is_empty());
@@ -142,7 +142,7 @@ fn the_tabs_keep_their_width_with_a_count() {
     let (window, live) = live(one_account());
     window.window().set_size(slint::LogicalSize::new(1000.0, 700.0));
     let widths = || {
-        ["Status", "Issues", "Account Settings"].map(|label| {
+        ["Status", "Issues", "Drive Settings"].map(|label| {
             labelled(&window, label)
                 .into_iter()
                 .find(|element| element.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Tab))
@@ -245,9 +245,9 @@ fn with_no_account_the_page_that_adds_one_signs_in() {
     click(&window, "Add OneDrive…");
     click(&window, "Add Google Drive…");
     assert_eq!(*recorder.actions.borrow(), [Action::AddAccount, Action::AddGoogleDrive]);
-    // The sidebar's Add Account offers every way also here, for a page that offers only Try Again.
-    click(&window, "Add Account");
-    click(&window, "Add OneDrive with Own Application…");
+    // The sidebar's Add Drive offers every way also here, for a page that offers only Try Again.
+    click(&window, "Add Drive");
+    click(&window, "OneDrive with Own Application…");
     assert_eq!(*recorder.actions.borrow(), [Action::AddAccount, Action::AddGoogleDrive, Action::AddWithOwnApplication]);
 }
 
@@ -335,7 +335,7 @@ fn a_narrow_window_folds_the_sidebar_into_a_drawer_that_leads_to_a_page() {
     click(&window, "Settings");
     assert_eq!(live.app.borrow().page, "settings");
     // The drawer closed behind the choice.
-    assert!(labelled(&window, "Add Account").is_empty());
+    assert!(labelled(&window, "Add Drive").is_empty());
 }
 
 #[test]
@@ -361,7 +361,7 @@ fn disconnecting_reads_what_is_not_uploaded_and_removes_once_accepted() {
     let mut app = one_account();
     app.show_page("accountSettings");
     let (window, live) = live(app);
-    click(&window, "Disconnect This Account…");
+    click(&window, "Disconnect This Drive…");
     assert_eq!(
         live.calls(),
         [account_call(crate::account_connection::AccountCall::UnsentCount(crate::account_connection::UnsentPurpose::Prompt))]
@@ -433,14 +433,14 @@ fn sign_in(mode: &str) -> crate::daemon_connection::Call {
     })
 }
 
-/// Add Account… asks how the account syncs, with neither chosen: Sign In… starts nothing until
+/// Add Drive… asks how the account syncs, with neither chosen: Sign In… starts nothing until
 /// one is, then signs in for the one chosen last; Cancel closes it with nothing started.
 #[test]
 fn adding_an_account_asks_how_it_syncs() {
     let (window, live) = live(one_account());
     let open = || {
-        click(&window, "Add Account");
-        click(&window, "Add OneDrive…");
+        click(&window, "Add Drive");
+        click(&window, "OneDrive…");
         assert!(!labelled(&window, "How should this OneDrive sync?").is_empty(), "the question is asked");
         for choice in ["Read-only", "Two-way sync"] {
             assert_eq!(radio(&window, choice).accessible_checked(), Some(false), "{choice} is not chosen for the user");
@@ -501,13 +501,13 @@ fn how_a_onedrive_syncs_is_chosen_with_the_keys() {
     assert_eq!(live.calls(), [sign_in(READ_ONLY)]);
 }
 
-/// Add Account with Own Application: the dialog checks what is typed, then Next asks how the
+/// Add Drive with Own Application: the dialog checks what is typed, then Next asks how the
 /// account syncs, and Sign In… signs in with what was typed; it is kept for the next try.
 #[test]
 fn an_account_is_added_with_an_app_registration_typed_in_its_dialog() {
     let (window, live) = live(one_account());
-    click(&window, "Add Account");
-    click(&window, "Add OneDrive with Own Application…");
+    click(&window, "Add Drive");
+    click(&window, "OneDrive with Own Application…");
     field(&window, "Application (client) ID").set_accessible_value("0f8fad5b");
     assert!(!labelled(&window, "An Application (client) ID looks like 00000000-0000-0000-0000-000000000000.").is_empty());
     click(&window, "Next");
@@ -543,7 +543,7 @@ fn an_account_is_added_with_an_app_registration_typed_in_its_dialog() {
     assert_eq!(field(&window, "Directory (tenant) ID").accessible_value().unwrap_or_default(), "consumers");
 }
 
-/// Account Settings: the app registration in words, Change… to another, and the card over the
+/// Drive Settings: the app registration in words, Change… to another, and the card over the
 /// window while its sign-in waits in the browser: Open Browser Again and Copy Sign-In Link take
 /// its page, nothing under the card is pressed, and Cancel ends the wait.
 #[test]
@@ -585,8 +585,8 @@ const GOOGLE_CLIENT: &str = "1234-abc.apps.googleusercontent.com";
 #[test]
 fn a_google_drive_is_added_with_its_client_id_and_secret() {
     let (window, live) = live(one_account());
-    click(&window, "Add Account");
-    click(&window, "Add Google Drive…");
+    click(&window, "Add Drive");
+    click(&window, "Google Drive…");
     assert!(!labelled(&window, "How?").is_empty(), "the page that says how to make the app is offered");
     field(&window, "Client ID").set_accessible_value("0f8fad5b-d9cb-469f-a165-70867728950e");
     assert!(!labelled(&window, "A client ID of Google's ends in .apps.googleusercontent.com.").is_empty());
@@ -596,7 +596,7 @@ fn a_google_drive_is_added_with_its_client_id_and_secret() {
     field(&window, "Client secret").set_accessible_value("GOCSPX-secret");
     click(&window, "Next");
     assert!(!labelled(&window, "How should this Google Drive sync?").is_empty());
-    assert!(!labelled(&window, "You can change this later with Two-way sync in Account Settings. Sign In… opens Google's sign-in in your browser.").is_empty());
+    assert!(!labelled(&window, "You can change this later with Two-way sync in Drive Settings. Sign In… opens Google's sign-in in your browser.").is_empty());
     radio(&window, "Read-only").invoke_accessible_default_action();
     click(&window, "Sign In…");
     let registration = AppRegistration { client_id: GOOGLE_CLIENT.into(), tenant: String::new(), secret: "GOCSPX-secret".into() };
@@ -621,7 +621,7 @@ fn a_google_drive_is_added_with_its_client_id_and_secret() {
     assert_eq!(field(&window, "Client secret").accessible_value().unwrap_or_default(), "");
 }
 
-/// A Google Drive account: the sidebar and the head name its service, Account Settings says its
+/// A Google Drive account: the sidebar and the head name its service, Drive Settings says its
 /// client ID, and Change… asks for the client ID and the secret, which go by
 /// `SetAppRegistrationWithSecret`.
 #[test]
@@ -771,14 +771,14 @@ fn the_drawer_does_not_open_again_by_itself() {
     let (window, _live) = live(one_account());
     window.window().set_size(slint::LogicalSize::new(360.0, 600.0));
     click(&window, "Show the sidebar");
-    assert!(!labelled(&window, "Add Account").is_empty(), "the drawer opens");
+    assert!(!labelled(&window, "Add Drive").is_empty(), "the drawer opens");
     window.window().set_size(slint::LogicalSize::new(900.0, 600.0));
     // The event loop's turn after the resize.
     slint::platform::update_timers_and_animations();
-    assert!(!labelled(&window, "Add Account").is_empty(), "the sidebar shows");
+    assert!(!labelled(&window, "Add Drive").is_empty(), "the sidebar shows");
     window.window().set_size(slint::LogicalSize::new(360.0, 600.0));
     slint::platform::update_timers_and_animations();
-    assert!(labelled(&window, "Add Account").is_empty(), "the drawer opened again by itself");
+    assert!(labelled(&window, "Add Drive").is_empty(), "the drawer opened again by itself");
 }
 
 /// The desktop's dialog that picks a folder stands on its own, with the window shown: the window
@@ -845,7 +845,7 @@ fn a_taller_window_leaves_room_under_the_page() {
 }
 
 /// The sidebar lists every account with the state of its sync and its space, the one shown
-/// chosen; a click shows another. Add Account's menu, as KDE's: a click or the arrows, which go round, and Return choose one
+/// chosen; a click shows another. Add Drive's menu, as KDE's: a click or the arrows, which go round, and Return choose one
 /// of its four lines.
 #[test]
 fn the_sidebar_lists_the_accounts_and_adds_one_from_its_menu() {
@@ -863,11 +863,11 @@ fn the_sidebar_lists_the_accounts_and_adds_one_from_its_menu() {
     assert!(!labelled(&window, "412.00 GiB used").is_empty() && !labelled(&window, "612.00 GiB left").is_empty());
     tab("OneDrive — Work").invoke_accessible_default_action();
 
-    let open = || click(&window, "Add Account");
+    let open = || click(&window, "Add Drive");
     open();
     press(&window, Key::DownArrow);
     press(&window, Key::Return);
-    assert!(labelled(&window, "Add OneDrive…").is_empty(), "the menu closed");
+    assert!(labelled(&window, "OneDrive…").is_empty(), "the menu closed");
     open();
     press(&window, Key::DownArrow);
     press(&window, Key::DownArrow);
@@ -886,7 +886,7 @@ fn the_sidebar_lists_the_accounts_and_adds_one_from_its_menu() {
     }
     press(&window, Key::Return);
     open();
-    click(&window, "Add OneDrive with Own Application…");
+    click(&window, "OneDrive with Own Application…");
     assert_eq!(
         *recorder.actions.borrow(),
         [
@@ -916,20 +916,20 @@ fn an_account_chosen_over_settings_shows_its_status() {
     assert_eq!(*recorder.actions.borrow(), [Action::SelectAccount(0), Action::ShowPage("status".into())]);
 }
 
-/// Tab reaches the accounts first, then Add Account, Settings and the lines of the foot, then
-/// the buttons of the head and the tabs, Status, Issues, Space and Account Settings; Return or
-/// Space does what a click does: Add Account's menu opens, a page is shown.
+/// Tab reaches the accounts first, then Add Drive, Settings and the lines of the foot, then
+/// the buttons of the head and the tabs, Status, Issues, Space and Drive Settings; Return or
+/// Space does what a click does: Add Drive's menu opens, a page is shown.
 #[test]
 fn the_keyboard_reaches_the_sidebar_the_head_and_the_tabs() {
     use slint::platform::Key;
     let (window, live) = live(one_account());
-    // The account, then Add Account.
+    // The account, then Add Drive.
     press(&window, Key::Tab);
     press(&window, Key::Tab);
     press(&window, Key::Return);
-    assert!(!labelled(&window, "Add OneDrive…").is_empty(), "Add Account's menu is open");
+    assert!(!labelled(&window, "OneDrive…").is_empty(), "Add Drive's menu is open");
     press(&window, Key::Escape);
-    assert!(labelled(&window, "Add OneDrive…").is_empty(), "the menu closed");
+    assert!(labelled(&window, "OneDrive…").is_empty(), "the menu closed");
     // Settings; the foot's version, its link and the service's other build; Sync Now, Pause
     // and Open Folder; Status, then Issues.
     for _ in 0..9 {
@@ -937,7 +937,7 @@ fn the_keyboard_reaches_the_sidebar_the_head_and_the_tabs() {
     }
     press(&window, Key::Return);
     assert_eq!(live.app.borrow().page, "issues");
-    // Space, then Account Settings.
+    // Space, then Drive Settings.
     for page in ["space", "accountSettings"] {
         press(&window, Key::Tab);
         window.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text: " ".into() });
@@ -1142,7 +1142,7 @@ fn a_library_is_added_with_someone_signed_in_from_the_keyboard() {
     press(&window, Key::Return);
     assert!(chosen("Read-only"));
     click(&window, "Next");
-    assert_eq!(*recorder.actions.borrow(), [Action::LibraryAccountChosen { account: SECOND.into(), mode: READ_ONLY.into() }]);
+    assert_eq!(*recorder.actions.borrow(), [Action::AccountChosen { account: SECOND.into(), mode: READ_ONLY.into() }]);
 }
 
 /// At the window's least size, a dialog's buttons stay in the window, and what does not fit
@@ -1205,8 +1205,8 @@ fn the_window_opens_with_history_in_sight() {
 #[test]
 fn a_failed_sign_in_offers_to_try_again() {
     let (window, live) = live(one_account());
-    click(&window, "Add Account");
-    click(&window, "Add OneDrive…");
+    click(&window, "Add Drive");
+    click(&window, "OneDrive…");
     radio(&window, "Read-only").invoke_accessible_default_action();
     click(&window, "Sign In…");
     assert_eq!(live.calls(), [sign_in(READ_ONLY)]);

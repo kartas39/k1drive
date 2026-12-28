@@ -1,7 +1,7 @@
 //! An app registration of the user's own, as the window asks for one and shows it
 //! ([`AppRegistration`]): in Microsoft Entra its Application (client) ID and its Directory
 //! (tenant) ID, in Google's console (an OAuth client) its client ID and its client secret;
-//! checked by the daemon's rule as they are typed ([`check`]), and the line Account Settings
+//! checked by the daemon's rule as they are typed ([`check`]), and the line Drive Settings
 //! shows ([`line()`]). Pure.
 
 use k1drive_dbus::app_registration::{check_app_registration, check_google_registration, AppRegistrationProblem, GoogleRegistrationProblem};
@@ -98,7 +98,7 @@ fn check_google(typed: &AppRegistration) -> Check {
     Check { client_id_problem, tenant_problem: "", ready: problems.is_empty() }
 }
 
-/// What Account Settings says under App registration, for the registration an account of
+/// What Drive Settings says under App registration, for the registration an account of
 /// `service` `has`.
 pub fn line(has: &AppRegistration, service: CloudService) -> String {
     if has_secret(service) {

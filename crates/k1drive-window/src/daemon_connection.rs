@@ -56,6 +56,8 @@ pub enum DaemonCall {
     /// `SignIn` with `registration` in `mode`, for the adding numbered `attempt`; for a
     /// `service` whose app registration has a secret, `SignInToService`.
     SignIn { attempt: u64, service: CloudService, registration: AppRegistration, mode: String },
+    /// `SignInBeside` of `account` in `mode`, for the adding numbered `attempt`.
+    SignInBeside { attempt: u64, account: OwnedObjectPath, mode: String },
     /// `SignInForLibrary` with `registration` in `mode`, for the adding numbered `attempt`: of the
     /// person of `account`, or of whoever signs in.
     SignInForLibrary { attempt: u64, account: Option<OwnedObjectPath>, registration: AppRegistration, mode: String },
@@ -159,6 +161,10 @@ impl DaemonCall {
             Self::CancelSignIn { number } => DaemonEvent::SignInCancelled {
                 number,
                 answer: text(async { manager(limited).await?.cancel_sign_in(number).await }.await),
+            },
+            Self::SignInBeside { attempt, account, mode } => DaemonEvent::SignInStarted {
+                attempt,
+                answer: text(async { manager(limited).await?.sign_in_beside(&account.as_ref(), &mode).await }.await),
             },
             Self::SignInForLibrary { attempt, account, registration, mode } => DaemonEvent::SignInStarted {
                 attempt,

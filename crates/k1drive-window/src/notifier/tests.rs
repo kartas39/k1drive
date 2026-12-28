@@ -121,6 +121,45 @@ fn a_sign_out_is_news_after_a_moment_unless_asked_for_or_the_account_went() {
     assert!(notifier.due(&empty, start + SIGN_OUT_DELAY).is_empty());
 }
 
+/// The drives of one sign-in, which each find out in their own time that it is over, are told of
+/// once, by the first; after a sign-in, again. Another person's is told by itself. A sign-out asked
+/// of one is no news of any.
+#[test]
+fn a_sign_out_of_several_drives_is_told_once() {
+    const THIRD: &str = "/io/github/kartas39/K1Drive/Accounts/cccccccccccc";
+    let mut list = list(&[FIRST, SECOND, THIRD]);
+    for (path, person) in [(FIRST, "P1"), (SECOND, "P1"), (THIRD, "P2")] {
+        list.record_mut(path).unwrap().account.person = person.into();
+    }
+    list.record_mut(SECOND).unwrap().account.library.0 = "Documents".into();
+    let mut notifier = Notifier::default();
+    let mut now = Instant::now();
+    // What is sent once `path` is in `state`, two seconds later.
+    let mut tell = |list: &mut AccountList, asked: bool, changes: &[(&str, &str)]| {
+        if asked {
+            notifier.sign_out_asked(list, &path(changes[0].0));
+        }
+        for (path, state) in changes {
+            list.record_mut(path).unwrap().account.state = (*state).into();
+        }
+        notifier.observe(list, now);
+        now += WINDOW * 2;
+        notifier.due(list, now).into_iter().map(|notice| (notice.title, notice.text)).collect::<Vec<_>>()
+    };
+    assert!(tell(&mut list, false, &[]).is_empty());
+    let first = ("Signed out of OneDrive — aaaa".to_owned(), "Sign in again to keep it up to date, and with it: SharePoint — bbbb.".to_owned());
+    assert_eq!(tell(&mut list, false, &[(FIRST, SIGNED_OUT)]), [first.clone()]);
+    assert!(tell(&mut list, false, &[]).is_empty());
+    assert!(tell(&mut list, false, &[(SECOND, SIGNED_OUT)]).is_empty(), "told with the first");
+    assert_eq!(tell(&mut list, false, &[(THIRD, SIGNED_OUT)]).len(), 1);
+
+    assert!(tell(&mut list, false, &[(FIRST, SIGNED_IN), (SECOND, SIGNED_IN)]).is_empty());
+    assert_eq!(tell(&mut list, false, &[(FIRST, SIGNED_OUT), (SECOND, SIGNED_OUT)]), [first]);
+
+    assert!(tell(&mut list, false, &[(FIRST, SIGNED_IN), (SECOND, SIGNED_IN)]).is_empty());
+    assert!(tell(&mut list, true, &[(FIRST, SIGNED_OUT), (SECOND, SIGNED_OUT)]).is_empty());
+}
+
 /// A full disk is told by the daemon's code, and by no sentence: the one an older daemon
 /// stored is a failure like any other.
 #[test]

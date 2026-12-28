@@ -20,6 +20,7 @@ mod icons;
 mod issues_view;
 mod item_menu;
 mod library_view;
+mod people_view;
 mod library_finder;
 mod window_settings;
 mod notifier;

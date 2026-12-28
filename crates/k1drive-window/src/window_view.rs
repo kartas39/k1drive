@@ -36,6 +36,11 @@ pub const REFUSED_FOLDER: &str = "refusedFolder";
 pub const REFUSED_ANOTHER_FOLDER: &str = "refusedAnotherFolder";
 /// The dialog that asks who a SharePoint library is added with, and how it syncs.
 pub const LIBRARY_ACCOUNT: &str = "libraryAccount";
+/// The dialog that asks which account a OneDrive is added with, and how it syncs: where someone signed
+/// in has none here.
+pub const ONEDRIVE_ACCOUNT: &str = "onedriveAccount";
+/// The question before Sign Out where other drives sign out too.
+pub const SIGN_OUT: &str = "signOut";
 /// The dialog that asks for the app registration of the user's own a library is added with.
 pub const LIBRARY_APPLICATION: &str = "libraryApplication";
 /// Add Library: the SharePoint library to add, and its folder.
@@ -61,7 +66,7 @@ impl Presence {
 }
 
 /// Whether the page `name` has something to show: with no account, adding one; with no
-/// service, Status; with no folder, Status and Account Settings.
+/// service, Status; with no folder, Status and Drive Settings.
 pub fn shows(name: &str, presence: Presence) -> bool {
     match name {
         SIGN_IN => presence.has_service,
@@ -163,9 +168,20 @@ pub fn browser_wait_text(wait: &BrowserWait) -> (String, String) {
     (title.to_owned(), text)
 }
 
+/// Sign Out's question where the other drives of the sign-in, `others`, stop with `record`'s.
+fn sign_out_question(record: &AccountRecord, others: &[&AccountRecord]) -> String {
+    let drives: Vec<String> = std::iter::once(&record).chain(others).map(|drive| drive.title()).collect();
+    let who = if record.account.email.is_empty() { String::new() } else { format!(" of {}", record.account.email) };
+    format!(
+        "K1Drive signs out{who}, and these drives stop syncing until you sign in again:\n\n{}\n\nTheir folders stay with the files already \
+         downloaded.",
+        drives.join("\n")
+    )
+}
+
 /// What the dialog `kind`, asked about `record`, says of it; empty for a dialog whose words are
 /// all its own. The service's log is `journal`, empty until it is read.
-pub fn dialog_text(kind: &str, record: Option<&AccountRecord>, journal: &str) -> String {
+pub fn dialog_text(kind: &str, list: &AccountList, record: Option<&AccountRecord>, journal: &str) -> String {
     match (kind, record) {
         ("serviceLog", _) => journal.to_owned(),
         ("unpinAll", Some(record)) => unpin_question(record),
@@ -184,18 +200,22 @@ pub fn dialog_text(kind: &str, record: Option<&AccountRecord>, journal: &str) ->
             unsent_first(record, question)
         }
         ("disconnect", Some(record)) => {
-            let cloud = record.account.service.name();
-            let question = if record.folder.path.is_empty() {
-                format!("K1Drive signs out of this account and forgets it on this device. Nothing in {cloud} is deleted.")
+            let cloud = record.drive_name();
+            let mut question = if record.folder.path.is_empty() {
+                format!("K1Drive forgets this drive on this device. Nothing in {cloud} is deleted.")
             } else {
                 format!(
-                    "K1Drive stops syncing {} and signs out of the account. The files downloaded so far, and your own, stay there as \
+                    "K1Drive stops syncing {} and forgets the drive. The files downloaded so far, and your own, stay there as \
                      local files; the rest are only in {cloud}. Nothing in {cloud} is deleted.",
                     record.folder.path
                 )
             };
+            if list.neighbours(record).next().is_some() {
+                question.push_str(" Your other drives with the same sign-in stay connected.");
+            }
             unsent_first(record, question)
         }
+        (SIGN_OUT, Some(record)) => sign_out_question(record, &list.signed_out_with(record).collect::<Vec<_>>()),
         _ => String::new(),
     }
 }

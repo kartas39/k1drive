@@ -68,6 +68,9 @@ struct AccountWatch {
     state: String,
     sign_out_asked: bool,
     sign_out_due: Option<Instant>,
+    /// Its sign-out was told, by its own notice or by one of another drive of the sign-in, and it is
+    /// neither is signed in since.
+    sign_out_told: bool,
     windows: HashMap<&'static str, Window>,
 }
 
@@ -271,10 +274,13 @@ impl Notifier {
         out
     }
 
-    /// The user asked to sign `path` out: its sign-out is no news.
+    /// The user asked to sign `path` out: its sign-out is no news, nor that of the other drives of
+    /// its sign-in.
     pub fn sign_out_asked(&mut self, list: &AccountList, path: &OwnedObjectPath) {
         if let Some(record) = list.record(path.as_str()) {
-            self.watch(record).sign_out_asked = true;
+            for record in std::iter::once(record).chain(list.signed_out_with(record)) {
+                self.watch(record).sign_out_asked = true;
+            }
         }
     }
 
@@ -284,9 +290,14 @@ impl Notifier {
         let mut out = Vec::new();
         self.accounts.retain(|path, _| list.record(path.as_str()).is_some());
         for record in list.records() {
-            let watch = self.watch(record);
             // The account's state: a sign-out that is news is said after a moment.
-            let previous = std::mem::replace(&mut watch.state, record.account.state.clone());
+            let previous = std::mem::replace(&mut self.watch(record).state, record.account.state.clone());
+            if record.account.state == SIGNED_IN && previous != SIGNED_IN {
+                for drive in std::iter::once(record).chain(list.neighbours(record)) {
+                    self.watch(drive).sign_out_told = false;
+                }
+            }
+            let watch = self.watch(record);
             if record.account.state == SIGNED_OUT && previous == SIGNED_IN {
                 if std::mem::take(&mut watch.sign_out_asked) {
                     watch.sign_out_due = None;
@@ -340,24 +351,34 @@ impl Notifier {
         out
     }
 
+    /// The notice that `record` was signed out: one for all the drives of its sign-in, which each
+    /// find out in their own time.
+    fn tell_sign_out(&mut self, list: &AccountList, record: &AccountRecord, now: Instant, out: &mut Vec<Notice>) {
+        let others: Vec<&AccountRecord> = list.neighbours(record).collect();
+        for other in &others {
+            self.watch(other).sign_out_told = true;
+        }
+        let cloud = record.drive_name();
+        let text = match others.as_slice() {
+            [] => format!("Sign in again to keep your {cloud} folder up to date."),
+            others => {
+                let titles: Vec<String> = others.iter().map(|other| other.title()).collect();
+                format!("Sign in again to keep it up to date, and with it: {}.", titles.join(", "))
+            }
+        };
+        self.post(list, record, Notice::new("signedOut", "status", &format!("Signed out of {cloud}"), text, ""), now, out);
+    }
+
     /// The summaries and sign-outs due at `now`.
     pub fn due(&mut self, list: &AccountList, now: Instant) -> Vec<Notice> {
         let mut out = Vec::new();
         for record in list.records() {
             let watch = self.watch(record);
-            let cloud = record.account.service.name();
             flush(watch, record.account.service, now, &mut out);
             if watch.sign_out_due.is_some_and(|due| now >= due) {
                 watch.sign_out_due = None;
-                if record.account.state == SIGNED_OUT {
-                    let notice = Notice::new(
-                        "signedOut",
-                        "status",
-                        &format!("Signed out of {cloud}"),
-                        format!("Sign in again to keep your {cloud} folder up to date."),
-                        "",
-                    );
-                    self.post(list, record, notice, now, &mut out);
+                if record.account.state == SIGNED_OUT && !std::mem::replace(&mut watch.sign_out_told, true) {
+                    self.tell_sign_out(list, record, now, &mut out);
                 }
             }
         }

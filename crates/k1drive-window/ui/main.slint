@@ -13,7 +13,7 @@ import { StatusPage } from "status.slint";
 import { IssuesPage } from "issues.slint";
 import { SpacePage } from "space.slint";
 import { AccountSettingsPage, SettingsPage, SignInPage } from "settings.slint";
-import { AddLibraryDialog, AppRegistrationDialog, FolderDialogSmoke, GoogleRegistrationDialog, LibraryAccountDialog, ModeChoiceDialog, PromptDialog, RenameDialog, ServiceLogDialog, SignInWaitDialog, TypedFolderDialog } from "dialogs.slint";
+import { AddLibraryDialog, AppRegistrationDialog, FolderDialogSmoke, AccountChoiceDialog, GoogleRegistrationDialog, ModeChoiceDialog, PromptDialog, RenameDialog, ServiceLogDialog, SignInWaitDialog, TypedFolderDialog } from "dialogs.slint";
 
 export { K, Icons, Store, AccountSummary, QuotaLevel, WindowData, CardData, HistoryRow, ServiceData, StatusData, ReasonRow, FileRow, PerFileRow, ConflictRow, IssuesData, AccountSettingsData, AppSettingsData, SignInData, RegistrationCheck }
 
@@ -216,6 +216,17 @@ export component MainWindow inherits Window {
             Store.close-dialog();
         }
     }
+    if Store.window.dialog == "signOut": PromptDialog {
+        title: "Sign Out?";
+        text: Store.window.dialog-text;
+        accept-text: "Sign Out";
+        accepted => {
+            Store.accept-dialog();
+        }
+        rejected => {
+            Store.close-dialog();
+        }
+    }
     if Store.window.dialog == "disconnect": PromptDialog {
         title: "Disconnect " + Store.accounts[Store.window.dialog-account].label + "?";
         text: Store.window.dialog-text;
@@ -227,7 +238,8 @@ export component MainWindow inherits Window {
             Store.close-dialog();
         }
     }
-    if Store.window.dialog == "libraryAccount": LibraryAccountDialog {
+    if Store.window.dialog == "libraryAccount" || Store.window.dialog == "onedriveAccount": AccountChoiceDialog {
+        library: Store.window.dialog == "libraryAccount";
         rejected => {
             Store.close-dialog();
         }

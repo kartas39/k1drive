@@ -1,43 +1,7 @@
-//! What adding a SharePoint library shows: the people it can be added with ([`accounts`]), then
-//! Add Library ([`add_library`]) and the rows of its list ([`choices`]).
+//! What adding a SharePoint library shows: Add Library ([`add_library`]), and the rows of its list ([`choices`]).
 
-use k1drive_text::CloudService;
-
-use crate::account_list::AccountList;
-use crate::account_record::{AccountRecord, ALL_FILES_GIVEN, ALL_FILES_NOT_GIVEN, SIGNED_IN};
 use crate::library_finder::LibraryFinder;
-use crate::{AddLibraryData, LibraryAccountRow, LibraryChoiceRow};
-
-/// Whether the person of the account `record` may add a library with its sign-in: signed in to
-/// Microsoft, with an account of an organization.
-fn finds_libraries(record: &AccountRecord) -> bool {
-    let account = &record.account;
-    let organization = record.is_library() || [ALL_FILES_GIVEN, ALL_FILES_NOT_GIVEN].contains(&account.all_files_consent.as_str());
-    account.service == CloudService::OneDrive && account.state == SIGNED_IN && organization
-}
-
-/// The people a library can be added with who are signed in already, one row each: the drives of
-/// one person with one app registration share their sign-in.
-pub fn accounts(list: &AccountList) -> Vec<LibraryAccountRow> {
-    let mut people = Vec::new();
-    let mut rows = Vec::new();
-    for record in list.records().iter().filter(|record| finds_libraries(record)) {
-        let account = &record.account;
-        let name = if account.email.is_empty() { record.label() } else { account.email.as_str() };
-        let person = (name.to_lowercase(), account.registration.client_id.to_lowercase());
-        if people.contains(&person) {
-            continue;
-        }
-        let own = !account.registration.client_id.is_empty();
-        people.push(person);
-        rows.push(LibraryAccountRow {
-            path: record.path.as_str().into(),
-            name: name.into(),
-            description: if own { "Signed in with your own app registration." } else { "" }.into(),
-        });
-    }
-    rows
-}
+use crate::{AddLibraryData, LibraryChoiceRow};
 
 /// What Add Library shows of `finder`.
 pub fn add_library(finder: Option<&LibraryFinder>) -> AddLibraryData {

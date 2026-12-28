@@ -226,7 +226,7 @@ uninstall() {
             "No accounts yet."*) ;;
             *)
                 tell "K1Drive is not removed" \
-                    "An account is still connected: in K1Drive, choose Disconnect This Account… on Account Settings, for each account."
+                    "An account is still connected: in K1Drive, choose Disconnect This Drive… on Drive Settings, for each drive."
                 return 1
                 ;;
         esac

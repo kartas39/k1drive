@@ -37,6 +37,8 @@ pub fn oauth_client(http: HttpClient, service: CloudService, endpoints: &Service
 pub(crate) enum Attempt {
     Browser(BrowserAttempt),
     DeviceCode(DeviceCodeAttempt),
+    /// The tokens are here: another account of the same person gave them.
+    Given { oauth: OAuthClient, tokens: TokenResponse },
 }
 
 impl From<BrowserAttempt> for Attempt {
@@ -57,6 +59,7 @@ impl Attempt {
         match self {
             Attempt::Browser(attempt) => &attempt.oauth,
             Attempt::DeviceCode(attempt) => &attempt.oauth,
+            Attempt::Given { oauth, .. } => oauth,
         }
     }
 
@@ -72,6 +75,7 @@ impl Attempt {
         match self {
             Attempt::Browser(attempt) => attempt.tokens(timeout, cancel).await.map(|(tokens, browser)| (tokens, Some(browser))),
             Attempt::DeviceCode(attempt) => attempt.tokens(cancel).await.map(|tokens| (tokens, None)),
+            Attempt::Given { tokens, .. } => Ok((tokens, None)),
         }
     }
 }

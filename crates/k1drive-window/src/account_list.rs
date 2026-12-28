@@ -7,7 +7,7 @@ use k1drive_dbus::version::short;
 use zbus::OwnedObjectPath;
 
 use crate::account_connection::AccountEvent;
-use crate::account_record::{AccountRecord, Effects};
+use crate::account_record::{AccountRecord, Effects, SIGNED_IN};
 use crate::app_registration::AppRegistration;
 use crate::daemon_connection::{Call, DaemonCall, DaemonEvent, ManualProxy};
 use crate::library_finder::LibraryFinder;
@@ -343,6 +343,16 @@ impl AccountList {
         }
     }
 
+    /// The other accounts of the sign-in `record` is of.
+    pub fn neighbours<'a>(&'a self, record: &'a AccountRecord) -> impl Iterator<Item = &'a AccountRecord> {
+        self.records.iter().filter(|other| record.shares_sign_in(other))
+    }
+
+    /// Those that sign out with `record`: its neighbours that are signed in.
+    pub fn signed_out_with<'a>(&'a self, record: &'a AccountRecord) -> impl Iterator<Item = &'a AccountRecord> {
+        self.neighbours(record).filter(|other| other.account.state == SIGNED_IN)
+    }
+
     /// The finding with the sign-in `sign_in`: an answer to one given up has none.
     fn finder_of(&mut self, sign_in: u32) -> Option<&mut LibraryFinder> {
         self.library_finder.as_mut().filter(|finder| finder.sign_in == sign_in)
@@ -483,6 +493,7 @@ impl AccountList {
         self.adding = Some(SignInWait::new(attempt, request));
         ListEffects::call(match purpose {
             SignInPurpose::OwnDrive => DaemonCall::SignIn { attempt, service, registration, mode },
+            SignInPurpose::OwnDriveOf(account) => DaemonCall::SignInBeside { attempt, account, mode },
             SignInPurpose::Library(account) => DaemonCall::SignInForLibrary { attempt, account, registration, mode },
         })
     }

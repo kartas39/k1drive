@@ -1,4 +1,4 @@
-// Account Settings (the account chosen in the sidebar), Settings (the whole app's) and the
+// Drive Settings (the account chosen in the sidebar), Settings (the whole app's) and the
 // page that adds an account.
 
 import { Button, ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
@@ -181,8 +181,8 @@ component ManualProxyFields inherits VerticalLayout {
 
 // The settings of the account chosen in the sidebar — its folder and how it
 // syncs, as one: its name and the account of its service, two-way sync, its folder (or another one), its
-// previews and the free space its downloads leave, what is never uploaded, signing out, and
-// disconnecting it. Signing in again and opening the folder are on Status.
+// previews and the free space its downloads leave, what is never uploaded, the sign-in it shares with
+// the person's other drives, and disconnecting it. Signing in again and opening the folder are on Status.
 export component AccountSettingsPage inherits Rectangle {
     property <string> new-pattern;
     background: K.page;
@@ -200,9 +200,9 @@ export component AccountSettingsPage inherits Rectangle {
             if Store.account-settings.available && Store.account-settings.remove-error != "": InlineMessage {
                 text: Store.account-settings.remove-error;
             }
-            // The account: its name here, and the account of its service behind it.
+            // The drive: its name here, and the library it is, where it is one.
             if Store.account-settings.available: FormHeader {
-                title: "Account";
+                title: "Drive";
             }
             if Store.account-settings.available: FormCard {
                 FormTextRow {
@@ -220,58 +220,20 @@ export component AccountSettingsPage inherits Rectangle {
                         }
                     }
                 }
-                if Store.account-settings.signed-in: FormSeparator { }
-                if Store.account-settings.signed-in: FormTextRow {
-                    text: Store.account-settings.person;
-                    description: Store.account-settings.email;
+                // The library, and its page.
+                if Store.account-settings.library != "": FormSeparator { }
+                if Store.account-settings.library != "": FormTextRow {
+                    text: "Site";
+                    description: Store.account-settings.site != "" ? Store.account-settings.site + " — " + Store.account-settings.library : Store.account-settings.library;
                     VerticalLayout {
                         alignment: center;
                         Button {
-                            icon: Icons.get("arrow_clockwise", 16, K.dark);
+                            text: "Open in Browser";
+                            icon: Icons.get("globe", 16, K.dark);
                             colorize-icon: true;
-                            accessible-label: "Read the name and the storage again";
+                            enabled: Store.account-settings.library-address != "";
                             clicked => {
-                                Store.refresh-account-info();
-                            }
-                        }
-                    }
-                }
-                // The app registration it signs in with, and its change.
-                FormSeparator { }
-                FormTextRow {
-                    text: "App registration";
-                    description: Store.account-settings.registration;
-                    VerticalLayout {
-                        alignment: center;
-                        Button {
-                            text: "Change…";
-                            icon: Icons.get("edit", 16, K.dark);
-                            colorize-icon: true;
-                            // Not while another sign-in of this account is asked for or waits.
-                            enabled: Store.account-settings.change-registration-enabled;
-                            clicked => {
-                                Store.open-dialog("appRegistration");
-                            }
-                        }
-                    }
-                }
-                // The files shared with the account and its organization's libraries: Microsoft's
-                // consent to reach them, of an organization's account alone. Its sign-in waits
-                // under the window's card.
-                if Store.account-settings.all-files-shown: FormSeparator { }
-                if Store.account-settings.all-files-shown: FormTextRow {
-                    text: "Files shared with you";
-                    description: Store.account-settings.all-files-description;
-                    if !Store.account-settings.all-files-given: VerticalLayout {
-                        alignment: center;
-                        Button {
-                            text: "Allow Access…";
-                            icon: Icons.get("checkmark", 16, K.dark);
-                            colorize-icon: true;
-                            // Not while another sign-in of this account is asked for or waits.
-                            enabled: Store.account-settings.allow-all-files-enabled;
-                            clicked => {
-                                Store.allow-all-files();
+                                Store.open-url(Store.account-settings.library-address);
                             }
                         }
                     }
@@ -360,11 +322,11 @@ export component AccountSettingsPage inherits Rectangle {
                 }
             }
             // What is seldom changed.
-            if Store.account-settings.available: FormHeader {
+            if Store.account-settings.has-folder: FormHeader {
                 title: "Advanced";
             }
-            if Store.account-settings.available: FormCard {
-                if Store.account-settings.has-folder: FormTextRow {
+            if Store.account-settings.has-folder: FormCard {
+                FormTextRow {
                     text: "Never uploaded";
                     description: "Files of your own whose names match one of these stay on this device and are never uploaded. A pattern matches a name, not a path: * stands for anything, ? for one character. Files that came from " + Store.window.service + " are not affected.";
                 }
@@ -426,9 +388,75 @@ export component AccountSettingsPage inherits Rectangle {
                         }
                     }
                 }
-                if Store.account-settings.has-folder && Store.account-settings.signed-in: FormSeparator { }
+            }
+            // The sign-in: whose it is, the person's other drives it is of too, the app registration
+            // it is made with, and its end.
+            if Store.account-settings.available: FormHeader {
+                title: Store.account-settings.signed-in-as;
+            }
+            if Store.account-settings.available: FormCard {
+                if Store.account-settings.signed-in: FormTextRow {
+                    text: Store.account-settings.person;
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            icon: Icons.get("arrow_clockwise", 16, K.dark);
+                            colorize-icon: true;
+                            accessible-label: "Read the name and the storage again";
+                            clicked => {
+                                Store.refresh-account-info();
+                            }
+                        }
+                    }
+                }
+                if Store.account-settings.signed-in && Store.account-settings.also-used-by != "": FormSeparator { }
+                if Store.account-settings.also-used-by != "": FormTextRow {
+                    text: "Also used by";
+                    description: Store.account-settings.also-used-by;
+                }
+                if Store.account-settings.signed-in || Store.account-settings.also-used-by != "": FormSeparator { }
+                // The app registration it signs in with, and its change.
+                FormTextRow {
+                    text: "App registration";
+                    description: Store.account-settings.registration;
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: "Change…";
+                            icon: Icons.get("edit", 16, K.dark);
+                            colorize-icon: true;
+                            // Not while another sign-in of this account is asked for or waits.
+                            enabled: Store.account-settings.change-registration-enabled;
+                            clicked => {
+                                Store.open-dialog("appRegistration");
+                            }
+                        }
+                    }
+                }
+                // The files shared with the account and its organization's libraries: Microsoft's
+                // consent to reach them, of an organization's account alone. Its sign-in waits
+                // under the window's card.
+                if Store.account-settings.all-files-shown: FormSeparator { }
+                if Store.account-settings.all-files-shown: FormTextRow {
+                    text: "Files shared with you";
+                    description: Store.account-settings.all-files-description;
+                    if !Store.account-settings.all-files-given: VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: "Allow Access…";
+                            icon: Icons.get("checkmark", 16, K.dark);
+                            colorize-icon: true;
+                            // Not while another sign-in of this account is asked for or waits.
+                            enabled: Store.account-settings.allow-all-files-enabled;
+                            clicked => {
+                                Store.allow-all-files();
+                            }
+                        }
+                    }
+                }
+                if Store.account-settings.signed-in: FormSeparator { }
                 if Store.account-settings.signed-in: FormButtonRow {
-                    text: "Sign Out";
+                    text: Store.account-settings.sign-out-asks ? "Sign Out…" : "Sign Out";
                     description: "The folder stays with the files already downloaded, but nothing syncs until you sign in again.";
                     icon: "sign_out";
                     clicked => {
@@ -440,8 +468,8 @@ export component AccountSettingsPage inherits Rectangle {
                 top-margin: K.large * 3;
                 // One Remove at a time: it forgets the folder first, which can take a while.
                 FormButtonRow {
-                    text: "Disconnect This Account…";
-                    description: "K1Drive stops syncing this folder and signs out of the account. Nothing in OneDrive is deleted.";
+                    text: "Disconnect This Drive…";
+                    description: "K1Drive stops syncing this folder and forgets the drive. Nothing in " + Store.account-settings.drive + " is deleted.";
                     icon: "person_delete";
                     enabled: Store.account-settings.remove-enabled;
                     clicked => {
@@ -458,7 +486,7 @@ export component AccountSettingsPage inherits Rectangle {
 
 // The whole app's settings: start at login, download progress, Places, the tray icons, when
 // every account pauses by itself (metered connections, battery), the proxy, and Quit. Each
-// account's own things are in its Account Settings.
+// account's own things are in its Drive Settings.
 export component SettingsPage inherits Rectangle {
     property <int> battery: Store.app-settings.on-battery;
     changed battery => {
@@ -504,7 +532,7 @@ export component SettingsPage inherits Rectangle {
                 FormSeparator { }
                 FormSwitchRow {
                     text: "Show in Places";
-                    description: "Each account's folder gets an entry named after the account and its service in the file manager's Places and in file dialogs.";
+                    description: "Each drive's folder gets an entry named after the drive in the file manager's Places and in file dialogs.";
                     checked: Store.app-settings.show-in-places;
                     toggled(on) => {
                         Store.set-show-in-places(on);
@@ -512,8 +540,8 @@ export component SettingsPage inherits Rectangle {
                 }
                 FormSeparator { }
                 FormSwitchRow {
-                    text: "Show a tray icon for each account";
-                    description: "With several accounts, each has its own icon with its own state and menu. When off, one icon shows the most serious state of them all.";
+                    text: "Show a tray icon for each drive";
+                    description: "With several drives, each has its own icon with its own state and menu. When off, one icon shows the most serious state of them all.";
                     checked: Store.app-settings.tray-per-account;
                     toggled(on) => {
                         Store.set-tray-per-account(on);
@@ -612,7 +640,7 @@ export component SettingsPage inherits Rectangle {
 // Application…, which asks for the user's own app registration first, Add SharePoint Library…,
 // which asks who it is added with, or Add Google Drive…,
 // which asks for the user's own Google app registration first; one more is added from the
-// sidebar's Add Account, whose menu asks the same. While it waits, its link can be copied and the
+// sidebar's Add Drive, whose menu asks the same. While it waits, its link can be copied and the
 // sign-in given up; a sign-in that adds nothing says why, and Try Again asks it again as it was
 // asked. Once the account is added, the window shows its Status and the dialog that picks its
 // folder.
@@ -625,7 +653,7 @@ export component SignInPage inherits Rectangle {
             FormCard {
                 top-margin: K.large * 2;
                 if Store.sign-in.intro: FormPlaceholder {
-                    text: "Add your account";
+                    text: "Add your first drive";
                     explanation: "Sign in with your Microsoft or Google account in the browser, then choose an empty folder: your OneDrive or Google Drive shows up in it, and files download when you open them.";
                     icon: "cloud";
                 }

@@ -16,6 +16,7 @@ use crate::app_registration::{self, AppRegistration};
 use crate::daemon_connection::{Call, DaemonCall, Event, ManualProxy};
 use crate::folder_choice::{FolderAnswer, FolderRefusal};
 use crate::library_finder::LibraryFinder;
+use crate::people_view;
 use crate::settings_view::{DesktopSettings, ON_BATTERY, PROXY};
 use crate::sign_in_wait::{BrowserSignIn, SignInPurpose, SignInRequest};
 use crate::notifier::{Notice, Notifier};
@@ -23,7 +24,7 @@ use crate::removals_notice::{NoticeChange, RemovalsNotices};
 use crate::transfer_jobs::{Direction, JobCommand, JobIds, TransferEnd, TransferJobs};
 use crate::tray_icons::TrayDeed;
 use crate::window_view::{
-    self, Presence, ADD_LIBRARY, APP_REGISTRATION, GOOGLE_DRIVE, GOOGLE_REGISTRATION, ISSUES, LIBRARY_ACCOUNT, LIBRARY_APPLICATION, MODE_CHOICE, OWN_APPLICATION, REFUSED_ANOTHER_FOLDER,
+    self, Presence, ADD_LIBRARY, APP_REGISTRATION, GOOGLE_DRIVE, GOOGLE_REGISTRATION, ISSUES, LIBRARY_ACCOUNT, LIBRARY_APPLICATION, MODE_CHOICE, ONEDRIVE_ACCOUNT, SIGN_OUT, OWN_APPLICATION, REFUSED_ANOTHER_FOLDER,
     REFUSED_FOLDER, SIGN_IN, SPACE, STATUS, TYPED_ANOTHER_FOLDER, TYPED_FOLDER,
 };
 use crate::item_menu::ItemMenuEntry;
@@ -74,7 +75,7 @@ pub enum Action {
     AddSharePointLibrary,
     /// Next of that dialog: the object of the account whose person it is, or
     /// [`ANOTHER_ACCOUNT`] or [`ANOTHER_WITH_OWN_APPLICATION`], and the mode.
-    LibraryAccountChosen { account: String, mode: String },
+    AccountChosen { account: String, mode: String },
     /// Sign In… of the dialog that asks how an account being added syncs, with the mode chosen.
     AddInMode(String),
     /// Try Again on the page of an adding that failed: the same sign-in, asked again.
@@ -710,7 +711,7 @@ impl App {
         if let Some(wait) = &self.list.adding {
             return Some(BrowserWait {
                 kind: match wait.request.purpose {
-                    SignInPurpose::OwnDrive => BrowserSignIn::Adding,
+                    SignInPurpose::OwnDrive | SignInPurpose::OwnDriveOf(_) => BrowserSignIn::Adding,
                     SignInPurpose::Library(_) => BrowserSignIn::Library,
                 },
                 account: None,
@@ -862,11 +863,15 @@ impl App {
                     self.list_effects(effects, &mut commands);
                 }
             }
+            // Someone signed in whose OneDrive is not here is offered first.
+            Action::AddAccount if !people_view::for_onedrive(&self.list).is_empty() => {
+                self.dialog = Some(Dialog { kind: ONEDRIVE_ACCOUNT.to_owned(), ..Dialog::default() });
+            }
             Action::AddAccount => self.choose_mode(CloudService::OneDrive, AppRegistration::default()),
             Action::AddWithOwnApplication => self.ask_registration(OWN_APPLICATION),
             Action::AddGoogleDrive => self.ask_registration(GOOGLE_DRIVE),
             Action::AddSharePointLibrary => self.dialog = Some(Dialog { kind: LIBRARY_ACCOUNT.to_owned(), ..Dialog::default() }),
-            Action::LibraryAccountChosen { account, mode } => self.library_account_chosen(&account, mode, &mut commands),
+            Action::AccountChosen { account, mode } => self.account_chosen(&account, mode, &mut commands),
             Action::AddInMode(mode) => {
                 if mode == READ_ONLY || mode == READ_WRITE {
                     match self.dialog.take() {
@@ -1021,11 +1026,14 @@ impl App {
                 }
             }
             Action::RemoveIgnorePattern(pattern) => self.on_current(&mut commands, |record| record.remove_ignore_pattern(&pattern)),
+            // The drives that stop with it are named first.
+            Action::SignOut if self.current().is_some_and(|record| self.list.signed_out_with(record).next().is_some()) => {
+                self.open_dialog(SIGN_OUT.to_owned(), &mut commands);
+            }
             Action::SignOut => {
                 if let Some(path) = self.current_path() {
-                    self.notifier.sign_out_asked(&self.list, &path);
+                    self.sign_out(&path, &mut commands);
                 }
-                self.on_current(&mut commands, AccountRecord::sign_out);
             }
 
             Action::LibrarySearch(text) => self.on_finder(&mut commands, |finder| Some(finder.search(&text))),
@@ -1101,11 +1109,16 @@ impl App {
         self.dialog = Some(Dialog { kind: kind.to_owned(), ..Dialog::default() });
     }
 
-    /// The dialog that asks who a SharePoint library is added with, answered: the sign-in, or
-    /// first the app registration it is made with.
-    fn library_account_chosen(&mut self, account: &str, mode: String, commands: &mut Vec<Command>) {
-        if !self.dialog.as_ref().is_some_and(|dialog| dialog.kind == LIBRARY_ACCOUNT) || (mode != READ_ONLY && mode != READ_WRITE) {
+    /// The dialog that asks who a SharePoint library or a OneDrive is added with, answered: the
+    /// sign-in, or first the app registration it is made with.
+    fn account_chosen(&mut self, account: &str, mode: String, commands: &mut Vec<Command>) {
+        if mode != READ_ONLY && mode != READ_WRITE {
             return;
+        }
+        match self.dialog.as_ref().map(|dialog| dialog.kind.as_str()) {
+            Some(LIBRARY_ACCOUNT) => {}
+            Some(ONEDRIVE_ACCOUNT) => return self.onedrive_account_chosen(account, mode, commands),
+            _ => return,
         }
         match account {
             ANOTHER_WITH_OWN_APPLICATION => self.dialog = Some(Dialog { kind: LIBRARY_APPLICATION.to_owned(), mode, ..Dialog::default() }),
@@ -1117,6 +1130,20 @@ impl App {
                 }
             }
         }
+    }
+
+    /// The OneDrive of the person of `account`, or of whoever signs in, is added.
+    fn onedrive_account_chosen(&mut self, account: &str, mode: String, commands: &mut Vec<Command>) {
+        let purpose = match account {
+            ANOTHER_ACCOUNT => SignInPurpose::OwnDrive,
+            // One gone since the dialog opened is chosen no more: it asks again.
+            path => match self.list.record(path) {
+                Some(record) => SignInPurpose::OwnDriveOf(record.path.clone()),
+                None => return,
+            },
+        };
+        self.dialog = None;
+        self.sign_in(SignInRequest { purpose, service: CloudService::OneDrive, registration: AppRegistration::default(), mode }, commands);
     }
 
     /// The sign-in a SharePoint library is found and added with, of the person of `account` or
@@ -1178,6 +1205,12 @@ impl App {
         self.dialog = Some(Dialog { kind, account, ..Dialog::default() });
     }
 
+    /// Signs the account at `path` out, and with it the other drives of its sign-in.
+    fn sign_out(&mut self, path: &OwnedObjectPath, commands: &mut Vec<Command>) {
+        self.notifier.sign_out_asked(&self.list, path);
+        self.on_account(path, commands, AccountRecord::sign_out);
+    }
+
     fn accept_dialog(&mut self, commands: &mut Vec<Command>) {
         let Some(dialog) = self.dialog.take() else { return };
         let Some(path) = dialog.account else { return };
@@ -1192,6 +1225,7 @@ impl App {
             // Choose Another Folder… of a folder refused: the same choice asked again.
             REFUSED_FOLDER => self.choose_folder(path, false, commands),
             REFUSED_ANOTHER_FOLDER => self.choose_folder(path, true, commands),
+            SIGN_OUT => self.sign_out(&path, commands),
             "disconnect" => {
                 let effects = self.list.remove(&path);
                 self.list_effects(effects, commands);

@@ -64,7 +64,7 @@ component PageTab inherits Rectangle {
 }
 
 // The tabs of the account's pages that have something to show: Status, Issues with the count of
-// what needs the user, Space, and Account Settings.
+// what needs the user, Space, and Drive Settings.
 component PageTabs inherits Rectangle {
     in property <string> page;
     in property <int> issues;
@@ -98,7 +98,7 @@ component PageTabs inherits Rectangle {
             }
         }
         if Store.window.show-account-settings: PageTab {
-            text: "Account Settings";
+            text: "Drive Settings";
             selected: root.page == "accountSettings";
             clicked => {
                 root.show-page("accountSettings");
@@ -174,7 +174,7 @@ export component PageHeader inherits VerticalLayout {
             if !root.account-page: Text {
                 horizontal-stretch: 1;
                 vertical-alignment: center;
-                text: root.page == "settings" ? "Settings" : root.page == "signIn" ? "Add Account" : "Status";
+                text: root.page == "settings" ? "Settings" : root.page == "signIn" ? "Add Drive" : "Status";
                 color: K.text;
                 font-size: K.subtitle-font;
                 font-weight: 600;

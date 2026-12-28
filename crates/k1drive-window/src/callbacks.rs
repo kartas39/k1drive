@@ -50,9 +50,9 @@ pub fn connect(window: &MainWindow, handler: Rc<dyn Handler>) {
     store.on_retry_sign_in({ let h = handler.clone(); move || h.act(Action::RetrySignIn) });
     store.on_add_google_drive({ let h = handler.clone(); move || h.act(Action::AddGoogleDrive) });
     store.on_add_sharepoint_library({ let h = handler.clone(); move || h.act(Action::AddSharePointLibrary) });
-    store.on_library_account_chosen({
+    store.on_account_chosen({
         let h = handler.clone();
-        move |account, mode| h.act(Action::LibraryAccountChosen { account: account.into(), mode: mode.into() })
+        move |account, mode| h.act(Action::AccountChosen { account: account.into(), mode: mode.into() })
     });
     store.on_registration_accepted({
         let h = handler.clone();

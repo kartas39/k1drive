@@ -91,6 +91,19 @@
       <arg name="verification_uri" type="s" direction="out"/>
       <arg name="expires_in" type="u" direction="out"/>
     </method>
+    <!-- A sign-in for the OneDrive of the person of account, a SharePoint
+         library that is signed in, to be added and synced in mode, "read-only"
+         or "read-write". It is SignIn in everything else, one at a time with
+         it, with account's app registration. Where what the person allowed is
+         enough, url is empty: no browser is needed, and SignInFinished
+         follows as for any other. Refused as SignIn; NoAccount; Failed for an
+         account that is signed out. -->
+    <method name="SignInBeside">
+      <arg name="account" type="o" direction="in"/>
+      <arg name="mode" type="s" direction="in"/>
+      <arg name="sign_in" type="u" direction="out"/>
+      <arg name="url" type="s" direction="out"/>
+    </method>
     <!-- A sign-in for a SharePoint document library that is to be added as an
          account, to be synced in mode, "read-only" or "read-write". account is
          the account of the person who reaches it, which signs in with its own
