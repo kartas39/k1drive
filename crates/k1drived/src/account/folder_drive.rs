@@ -8,6 +8,7 @@
 use tokio::sync::watch;
 
 use super::all_files_consent::AllFilesConsent;
+use super::library_rule::LibraryRuleRead;
 use super::quota::Quota;
 use super::state::{AccountSnapshot, SignInState, WritesRefusal};
 use super::AccountService;
@@ -26,6 +27,11 @@ pub trait FolderDrive: Send + Sync {
     /// The folder's cycle saw the account's token reach `drive`, which is not the drive
     /// the folder was listed from.
     fn drive_seen(&self, drive: &str);
+    /// Whether the folder's cycle is to ask what a library's owner makes of a change
+    /// (`CloudDrive::read_library_rule`): for a SharePoint library `config.toml` says is read-write.
+    fn wants_library_rule(&self) -> bool;
+    /// The folder's cycle asked, and `read` came.
+    fn library_rule_read(&self, read: &LibraryRuleRead);
     /// The folder's plan counted `unsent` unsent changes. For an account whose user asked
     /// for read-only while changes were unsent: the count shown is this one
     /// (`AccountSnapshot::read_only_wish`, written here when it changed), and at
@@ -120,6 +126,14 @@ impl FolderDrive for AccountService {
 
     fn drive_seen(&self, drive: &str) {
         AccountService::drive_seen(self, drive);
+    }
+
+    fn wants_library_rule(&self) -> bool {
+        AccountService::wants_library_rule(self)
+    }
+
+    fn library_rule_read(&self, read: &LibraryRuleRead) {
+        self.take_library_rule(read);
     }
 
     fn span(&self) -> tracing::Span {

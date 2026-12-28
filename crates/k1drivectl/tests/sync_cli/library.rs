@@ -143,7 +143,7 @@ impl Respond for SharePoint {
         let mut files = self.files.lock().unwrap();
         let is_told_time = body["item"].get("fileSystemInfo").is_some();
         match (request.method.as_str(), parts.as_slice()) {
-            ("GET", ["drives", "b!L1"]) => answer(200, json!({"id": "b!L1"})),
+            ("GET", ["drives", "b!L1"]) => answer(200, json!({"id": "b!L1", "sharePointIds": {"listId": "4F", "siteUrl": format!("{}/sites/Marketing", self.base)}})),
             ("GET", ["root", "delta"]) => {
                 let mut value = vec![json!({"id": "LR", "root": {}, "folder": {}})];
                 value.extend(files.kept.iter().map(|(id, file)| self.item(id, file)));
@@ -221,6 +221,8 @@ async fn a_library_of_a_read_write_account_is_synced_both_ways() {
     ] {
         Mock::given(method("GET")).and(path(route)).respond_with(ResponseTemplate::new(200).set_body_json(answer)).mount(&server).await;
     }
+    let settings = json!({"ForceCheckout": false, "EnableModeration": false, "EnableMinorVersions": false, "DraftVersionVisibility": 0});
+    Mock::given(method("GET")).and(path("/sites/Marketing/_api/web/lists(guid'4F')")).respond_with(ResponseTemplate::new(200).set_body_json(settings)).mount(&server).await;
     let sharepoint = SharePoint { base: server.uri(), files: Arc::default() };
     Mock::given(path_regex(r"^/(drives/b(!|%21)L1|upload|dl)(/|$)")).respond_with(sharepoint.clone()).mount(&server).await;
     let (bus, config, home) = (TestBus::start(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

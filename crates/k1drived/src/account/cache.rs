@@ -31,6 +31,10 @@ pub struct AccountInfo {
     /// Empty for not read yet, and in a file of before.
     #[serde(default)]
     pub account_kind: String,
+    /// What a SharePoint library was last known to take (`crate::account::library_rule`): `none` for
+    /// one that takes changes, else the word of its rule. Empty for not read.
+    #[serde(default)]
+    pub library_rule: String,
 }
 
 /// Any problem reading the file means "no cache".

@@ -3,7 +3,7 @@
 
 use k1drive_dbus::overall::{Overall, Reason};
 use k1drive_dbus::rows::RemovalsToConfirm;
-use k1drive_text::{CloudService, DriveKind};
+use k1drive_text::{library_rules, CloudService, DriveKind};
 
 use super::formats::{checked_text, human_bytes, local_time, seconds_text};
 use super::transfers::waiting_download_text;
@@ -68,6 +68,9 @@ pub struct AccountStatus {
     /// `Account.ReadOnlyWanted` with `Account.UnsentBeforeReadOnly`: how many changes an
     /// account that waits to switch to read-only has still to send; `None` with no such wish.
     pub read_only_wish: Option<u64>,
+    /// `Account.LibraryReadOnly`: why a SharePoint library that is to be read-write is read-only,
+    /// or empty.
+    pub library_read_only: String,
     /// `Folder.Overall` of the account's folder: the state the account is in as a whole,
     /// and the reason.
     pub overall: Option<Overall>,
@@ -192,7 +195,10 @@ pub fn status_text(status: &AccountStatus, alone: bool) -> String {
     if let Some(mode) = &status.mode {
         match status.read_only_wish {
             Some(unsent) => line("Mode:", &format!("{mode}, {}", switching_text(unsent))),
-            None => line("Mode:", mode),
+            None => line("Mode:", &mode_with_rule_text(mode, &status.library_read_only)),
+        }
+        if let Some(why) = library_rules::text(&status.library_read_only) {
+            line("", why);
         }
     }
     if status.state.as_deref() == Some("signed-in") {
@@ -207,6 +213,14 @@ pub fn status_text(status: &AccountStatus, alone: bool) -> String {
         line("Last error:", &status.last_error);
     }
     out
+}
+
+/// The mode, with why a library that is to be read-write is not.
+fn mode_with_rule_text(mode: &str, library_read_only: &str) -> String {
+    match library_rules::short_text(library_read_only) {
+        Some(why) => format!("{mode} ({why})"),
+        None => mode.to_owned(),
+    }
 }
 
 /// An account that keeps a wish for read-only, in words.
@@ -229,10 +243,14 @@ fn switching_ways_out_text(prefix: &str) -> String {
 
 /// `account mode` with no mode given: the mode; of an account that waits to switch to
 /// read-only (`read_only_wish`: how many changes it has still to send), that and the two
-/// ways out; and `Account.LastError` when it says something. `tag` is what a success line
+/// ways out; why a library that is to be read-write is not (`library_read_only`, as sent); and
+/// `Account.LastError` when it says something. `tag` is what a success line
 /// starts with, `prefix` the command with the account chosen.
-pub fn mode_shown_text(tag: &str, prefix: &str, mode: &str, read_only_wish: Option<u64>, last_error: &str) -> String {
-    let mut out = format!("{tag}{mode}\n");
+pub fn mode_shown_text(tag: &str, prefix: &str, mode: &str, read_only_wish: Option<u64>, library_read_only: &str, last_error: &str) -> String {
+    let mut out = format!("{tag}{}\n", mode_with_rule_text(mode, library_read_only));
+    if let Some(why) = library_rules::text(library_read_only) {
+        out.push_str(&format!("{why}\n"));
+    }
     if let Some(unsent) = read_only_wish {
         let mut said = switching_text(unsent);
         said[..1].make_ascii_uppercase();

@@ -47,6 +47,7 @@ pub(crate) mod attempt;
 pub mod cache;
 pub mod folder_drive;
 pub mod grant_request;
+pub(crate) mod library_rule;
 pub mod secret_file_store;
 mod mode;
 mod neighbours;
@@ -72,7 +73,7 @@ use tokio::sync::{oneshot, Mutex};
 
 use crate::account::cache::AccountInfo;
 use crate::cloud_service::{access_scopes, connect, CloudService, DriveConnection, DriveKind, ServiceEndpoints};
-use k1drive_cloud::CloudDrive;
+use k1drive_cloud::{CloudDrive, LibraryReadOnly};
 use crate::account::quota::Quota;
 use crate::account::account_trouble::{AccountTrouble, AppRegistrationFailure, GrantFailure, SignInFailure};
 use crate::account::grant_request::GrantRequest;
@@ -256,6 +257,8 @@ pub struct AccountService {
     /// The account's folder, as the mode switch asks it about waiting uploads. Empty until
     /// the accounts manager wires the folder up, and in tests without one.
     uploads: std::sync::Mutex<Option<Weak<dyn AccountFolder>>>,
+    /// Why the rules of the account's library could not be read when last asked, as logged; `None` when they were.
+    library_rule_failure: std::sync::Mutex<Option<String>>,
     /// The cloud service the account is of (`config.toml`'s `service`), at its addresses.
     service: CloudService,
     /// The SharePoint document library that is the account's drive; `None` for a drive of the
@@ -345,6 +348,7 @@ impl AccountService {
             cache_lock,
             quota,
             uploads: std::sync::Mutex::new(None),
+            library_rule_failure: std::sync::Mutex::new(None),
             service,
             library,
             endpoints,
@@ -504,7 +508,9 @@ impl AccountService {
     /// an account runs read-only against `config.toml` — or holds more than it asked for — and
     /// makes every refresh ask for that mode's scope, with the wider permission where the grant
     /// has the consent. A read-write account whose token lost `Files.ReadWrite` asks for
-    /// `Files.Read`: more than the grant would be refused.
+    /// `Files.Read`: more than the grant would be refused. A library that takes no changes keeps asking to
+    /// change files, though nothing is sent: so that it is read-write again, with no new sign-in,
+    /// once its owner lifts the rule.
     /// A permission withdrawn since is given up in the same way: the token manager says what is
     /// granted instead (`TokenManager`'s `narrow_scope`). Read-write needs all of:
     ///
@@ -513,7 +519,8 @@ impl AccountService {
     /// - the drive the account's token was last seen to reach being that very drive (a
     ///   recorded drive is never trusted on its own), but for a SharePoint library, which every
     ///   request names by its id;
-    /// - its last token carrying `Files.ReadWrite`.
+    /// - its last token carrying `Files.ReadWrite`;
+    /// - a SharePoint library taking changes (`crate::account::library_rule`).
     ///
     /// Which of them fails is [`decide_writes_refusal`](mode::decide_writes_refusal)'s to say, the one rule of it: said in
     /// `LastError` while the account is signed in, and published as
@@ -548,7 +555,10 @@ impl AccountService {
         let writes_beside = self.config.snapshot().find_neighbours(&self.id).iter().any(|a| a.mode == Mode::ReadWrite);
         self.state.update(|s| {
             change(s);
-            let refusal = mode::decide_writes_refusal(standing.as_ref(), &s.granted_scopes, &s.live_drive);
+            if standing.as_ref().is_some_and(|standing| standing.mode == Mode::ReadOnly) {
+                s.library_rule = Some(LibraryReadOnly::NotChecked);
+            }
+            let refusal = mode::decide_writes_refusal(standing.as_ref(), &s.granted_scopes, &s.live_drive, s.library_rule);
             s.mode = if configured == Mode::ReadWrite && refusal.is_none() { Mode::ReadWrite } else { Mode::ReadOnly };
             s.writes_refusal = refusal.clone();
             let signed_in = s.state == SignInState::SignedIn;
@@ -557,6 +567,8 @@ impl AccountService {
                 _ if !s.wider_grant.is_empty() && !writes_beside => Some(ModeNote::WiderGrant(s.wider_grant.clone())),
                 // Said only of an account the file said was read-write when it could last be read.
                 Some(WritesRefusal::ConfigUnreadable) if !was_read_write => None,
+                // A state of the library, no error: `Account.LibraryReadOnly` says it.
+                Some(WritesRefusal::Library(_)) => None,
                 refusal => refusal.map(ModeNote::WritesRefused),
             };
             // The wish for read-only is said while it stands and the account is read-write: its count is left as it is
@@ -569,15 +581,14 @@ impl AccountService {
             // (`read_grant`) keeps the consent that answer names, though its token is used to
             // read only.
             let held = if s.wider_grant.is_empty() { &s.granted_scopes } else { &s.wider_grant };
-            s.all_files_consent = all_files_consent::decide_all_files_consent(scopes, s.account_kind, s.mode, held);
+            s.all_files_consent = all_files_consent::decide_all_files_consent(scopes, s.account_kind, asked_mode(s), held);
         });
         // The consent to reach all files is asked only where the grant has it: never more than
         // was granted.
         let now = self.state.get();
         let given = now.all_files_consent == all_files_consent::AllFilesConsent::Given;
         let held = if now.wider_grant.is_empty() { &now.granted_scopes } else { &now.wider_grant };
-        let is_read_write = now.mode == Mode::ReadWrite;
-        self.tokens.set_scope(scopes.for_grant(is_read_write, given, held), is_read_write);
+        self.tokens.set_scope(scopes.for_grant(asked_mode(&now) == Mode::ReadWrite, given, held), now.mode == Mode::ReadWrite);
     }
 
     /// The sign-in `generation` (`AccountSnapshot::waiting_sign_in`) has ended, whichever way: the mode's
@@ -722,6 +733,9 @@ impl AccountService {
                         // And the drive the token reached, which must be the one
                         // config.toml records.
                         s.live_drive = info.drive_id.clone();
+                        // And what its library was last known to take: it stands until the first
+                        // cycle of the folder asks again, before anything is sent.
+                        s.library_rule = library_rule::from_cache(&info.library_rule);
                         // And its kind, which decides whether the consent to reach all files
                         // is asked at the first refresh.
                         s.account_kind = k1drive_cloud::AccountKind::parse(&info.account_kind);
@@ -759,6 +773,15 @@ impl AccountService {
         } else {
             s.email
         }
+    }
+}
+
+/// The mode whose tokens the account of `s` asks for: its own, but read-write for a library whose
+/// rules alone keep it read-only.
+fn asked_mode(s: &AccountSnapshot) -> Mode {
+    match &s.writes_refusal {
+        Some(WritesRefusal::Library(_)) => Mode::ReadWrite,
+        _ => s.mode,
     }
 }
 

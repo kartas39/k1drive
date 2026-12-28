@@ -299,48 +299,6 @@ async fn a_library_is_told_the_time_of_a_content_after_its_last_part() {
     assert_eq!(bodies("PATCH").await[0], json!({ "fileSystemInfo": { "lastModifiedDateTime": "2024-05-01T10:00:00Z" } }));
 }
 
-/// A library that requires check-out, where the file `A` is sent whole.
-async fn library_that_requires_check_out(server: &MockServer) -> OneDrive {
-    let session = format!("{}/up/s1", server.uri());
-    Mock::given(method("POST")).and(path("/drives/L1/items/A/createUploadSession")).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "uploadUrl": session }))).mount(server).await;
-    Mock::given(method("PUT")).respond_with(ResponseTemplate::new(200).set_body_json(file("A", "e1", "c1"))).mount(server).await;
-    Mock::given(method("PATCH")).and(path("/drives/L1/items/A")).and(header("if-match", "e1")).respond_with(ResponseTemplate::new(200).set_body_json(file("A", "e2", "c1"))).mount(server).await;
-    Mock::given(method("GET")).and(path("/drives/L1/items/A")).and(query_param("$select", "id,publication"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": "A", "publication": { "level": "checkout" } }))).with_priority(1).mount(server).await;
-    Mock::given(method("GET")).and(path("/drives/L1/items/A")).respond_with(ResponseTemplate::new(200).set_body_json(file("A", "e3", "c2"))).mount(server).await;
-    OneDrive::library(client(server).with_drive(DriveId::new("L1").unwrap()))
-}
-
-async fn send_abc(drive: &OneDrive, target: &UploadTarget) -> CloudItemState {
-    let opened = drive.open_upload(target, 3, 1_714_557_600).await.unwrap();
-    let content: Arc<dyn k1drive_cloud::UploadContent> = Arc::new(bytes::Bytes::from_static(b"abc"));
-    let UploadPartAnswer::Done(state) = drive.send_upload_part(target, &opened, &UploadPart::new(content, 0, 3).unwrap()).await.unwrap() else { panic!("not done") };
-    *state
-}
-
-/// Until it is checked in, no one else sees the new content (#70).
-#[tokio::test]
-async fn a_file_a_library_leaves_checked_out_is_checked_in() {
-    let server = MockServer::start().await;
-    let drive = library_that_requires_check_out(&server).await;
-    Mock::given(method("POST")).and(path("/drives/L1/items/A/checkin")).respond_with(ResponseTemplate::new(204)).mount(&server).await;
-    let target = UploadTarget::Existing { item: id("A"), precondition: precondition("e0", "c0", "c0") };
-    let state = send_abc(&drive, &target).await;
-    assert_eq!(state.item_tag, Some(ItemTag::new("e3")), "as it is after the check-in");
-    let state = drive.send_empty_file(&target, 1_714_557_600).await.unwrap();
-    assert_eq!(state.item_tag, Some(ItemTag::new("e3")), "an empty file too");
-    assert_eq!(count(&server, "POST", "/drives/L1/items/A/checkin").await, 2);
-}
-
-#[tokio::test]
-async fn a_file_that_cannot_be_checked_in_is_still_sent() {
-    let server = MockServer::start().await;
-    let drive = library_that_requires_check_out(&server).await;
-    Mock::given(method("POST")).and(path("/drives/L1/items/A/checkin")).respond_with(ResponseTemplate::new(403)).mount(&server).await;
-    let target = UploadTarget::Existing { item: id("A"), precondition: precondition("e0", "c0", "c0") };
-    assert_eq!(send_abc(&drive, &target).await.item_tag, Some(ItemTag::new("e2")), "as it went up and was told its time");
-}
-
 #[tokio::test]
 async fn a_refused_write_is_its_cloud_error() {
     let server = MockServer::start().await;
@@ -604,4 +562,26 @@ async fn a_librarys_person_is_read_without_a_drive_of_their_own() {
     let identity = OneDrive::library(client(&server).with_drive(DriveId::new("L1").unwrap())).read_identity().await.unwrap();
     assert_eq!((identity.person.as_str(), identity.kind), ("P1", Some(AccountKind::Organization)));
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}
+
+/// The site and list are asked for once; an answer that says nothing of the settings has them asked for again, for the
+/// site's address may be another by now. A person's own drive is asked nothing.
+#[tokio::test]
+async fn a_librarys_list_is_asked_for_once_and_again_after_a_refusal() {
+    let server = MockServer::start().await;
+    let ids = json!({"sharePointIds": {"listId": "4F", "siteUrl": format!("{}/sites/Marketing", server.uri())}});
+    Mock::given(method("GET")).and(path("/drives/L1")).respond_with(ResponseTemplate::new(200).set_body_json(ids)).mount(&server).await;
+    let settings = json!({"ForceCheckout": false, "EnableModeration": true, "EnableMinorVersions": false, "DraftVersionVisibility": 0});
+    for (answer, times) in [(ResponseTemplate::new(200).set_body_json(&settings), 2), (ResponseTemplate::new(403), 1), (ResponseTemplate::new(200).set_body_json(&settings), 1)] {
+        Mock::given(method("GET")).and(path("/sites/Marketing/_api/web/lists(guid'4F')")).respond_with(answer).up_to_n_times(times).mount(&server).await;
+    }
+    let drive = OneDrive::library(client(&server).with_drive(DriveId::new("L1").unwrap()));
+    let approval = Ok(Some(LibraryReadOnly::Approval));
+    assert_eq!([drive.read_library_rule().await, drive.read_library_rule().await], [approval.clone(), approval.clone()]);
+    assert!(matches!(drive.read_library_rule().await, Err(LibraryRuleUnread::NotSaid(_))));
+    assert_eq!(drive.read_library_rule().await, approval);
+    let asked: Vec<bool> = server.received_requests().await.unwrap().iter().map(|request| request.url.path() == "/drives/L1").collect();
+    assert_eq!(asked, [true, false, false, false, true, false], "the list alone, where it is known");
+    assert_eq!(OneDrive::new(client(&server)).read_library_rule().await, Ok(None));
+    assert_eq!(server.received_requests().await.unwrap().len(), 6);
 }

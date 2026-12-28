@@ -5,16 +5,16 @@
 //! Writes live in [`mod@write`] (folders, rename, move, delete) and [`upload`]
 //! (upload sessions); the daemon's steps towards OneDrive call them, and the scope stays `Files.Read` until an account is switched
 //! to read-write. A file's revisions, and the restore of one, are in [`revisions`]; what a write is
-//! guarded with (`If-Match`), in [`write_guard`]; a file checked out of a SharePoint library, and its
-//! check-in, in [`check_out`]. Which drive the requests name, the account's
+//! guarded with (`If-Match`), in [`write_guard`]; the settings of a SharePoint library that keep it from being
+//! written to, in [`library_rule`]. Which drive the requests name, the account's
 //! own or one named by its id, is the client's [`DriveAddress`]; the SharePoint sites and the
 //! libraries such a drive is found in are [`sharepoint`]'s.
 
 mod account;
-mod check_out;
 mod drive_address;
 mod error;
 pub mod item;
+mod library_rule;
 mod permissions;
 mod revisions;
 mod send;
@@ -40,6 +40,7 @@ use url::Url;
 pub use drive_address::DriveAddress;
 pub use error::{Detail, DriveError, Status};
 pub use item::{DriveItem, PackageFacet};
+pub use library_rule::SharePointIds;
 pub use permissions::Permission;
 pub use revisions::FileRevision;
 pub use send::RetryPolicy;

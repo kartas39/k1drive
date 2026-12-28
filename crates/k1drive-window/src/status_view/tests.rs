@@ -268,3 +268,12 @@ fn a_librarys_status_names_sharepoint() {
     assert_eq!(what("cloud-deleted", DriveKind::SharePoint), "Moved to the SharePoint site's recycle bin");
     assert_eq!(what("updated", DriveKind::SharePoint), "Updated from SharePoint");
 }
+
+#[test]
+fn a_library_that_takes_no_changes_says_why() {
+    let mut list = list(Reason::UpToDate);
+    assert_eq!(data(&input(&list)).library_line, "");
+    list.record_mut(PATH).unwrap().account.library_read_only = "approval".into();
+    let data = data(&input(&list));
+    assert!(data.library_line.starts_with("This library is read-only here: its owner has every change approved"), "{}", data.library_line);
+}

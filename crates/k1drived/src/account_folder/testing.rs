@@ -134,6 +134,12 @@ impl FolderDrive for Account {
 
     fn drive_seen(&self, _drive: &str) {}
 
+    fn wants_library_rule(&self) -> bool {
+        false
+    }
+
+    fn library_rule_read(&self, _read: &crate::account::library_rule::LibraryRuleRead) {}
+
     fn span(&self) -> tracing::Span {
         self.span.clone()
     }
@@ -329,6 +335,7 @@ static MADE: Mutex<Vec<(Weak<SyncService>, Option<tempfile::TempDir>)>> = Mutex:
 #[derive(Default)]
 pub struct Builder {
     account: Option<StateHandle>,
+    folder_drive: Option<Arc<dyn FolderDrive>>,
     account_section: Option<AccountSection>,
     cloud: Option<Cloud>,
     clock: Option<Arc<ManualClock>>,
@@ -344,6 +351,13 @@ impl Builder {
     /// The account's state is `state`, which the test keeps and changes.
     pub fn account(mut self, state: StateHandle) -> Self {
         self.account = Some(state);
+        self
+    }
+
+    /// The folder is of this account, a real one, in place of the fake [`Account`].
+    #[cfg(test)]
+    pub(crate) fn folder_drive(mut self, account: Arc<dyn FolderDrive>) -> Self {
+        self.folder_drive = Some(account);
         self
     }
 
@@ -380,11 +394,12 @@ impl Builder {
         };
         // The account's span, from its section of `config.toml`, as the daemon's.
         let label = account_section.store().account(account_section.account_id()).map(|account| account.label).unwrap_or_default();
-        let account = match self.account {
-            Some(state) => Account::over(state, &label),
-            None => Account::signed_in(&label),
+        let account: Arc<dyn FolderDrive> = match (self.folder_drive, self.account) {
+            (Some(account), _) => account,
+            (None, Some(state)) => Account::over(state, &label),
+            (None, None) => Account::signed_in(&label),
         };
-        let mut wiring = Wiring { cloud: self.cloud, ..Wiring::new(Arc::clone(&registry), account as Arc<dyn FolderDrive>, account_section) };
+        let mut wiring = Wiring { cloud: self.cloud, ..Wiring::new(Arc::clone(&registry), account, account_section) };
         if let Some(clock) = &self.clock {
             wiring.clock = Arc::clone(clock) as Arc<dyn Clock>;
         }

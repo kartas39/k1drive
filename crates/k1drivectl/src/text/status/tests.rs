@@ -321,13 +321,24 @@ fn a_switch_to_read_only_that_waits_is_shown_with_its_count() {
     let plain = AccountStatus { read_only_wish: None, ..failed.clone() };
     assert_eq!(status_text(&plain, false), "Service:    OneDrive\nMode:       read-write\nLast error: no network\n");
 
-    let shown = mode_shown_text("Test: ", "k1drivectl --account Test", "read-write", Some(3), "");
+    let shown = mode_shown_text("Test: ", "k1drivectl --account Test", "read-write", Some(3), "", "");
     assert!(shown.starts_with("Test: read-write\nSwitching to read-only: 3 changes still to send. "), "{shown}");
     assert!(shown.contains("`k1drivectl --account Test account mode read-only --force` switches now"), "{shown}");
     assert!(shown.contains("`k1drivectl --account Test account mode read-write` cancels"), "{shown}");
     assert!(!shown.contains("Last error"), "{shown}");
-    assert_eq!(mode_shown_text("", "k1drivectl", "read-only", None, ""), "read-only\n");
-    assert_eq!(mode_shown_text("", "k1drivectl", "read-only", None, "config.toml cannot be written"), "read-only\nLast error: config.toml cannot be written\n");
+    assert_eq!(mode_shown_text("", "k1drivectl", "read-only", None, "", ""), "read-only\n");
+    assert_eq!(mode_shown_text("", "k1drivectl", "read-only", None, "", "config.toml cannot be written"), "read-only\nLast error: config.toml cannot be written\n");
+}
+
+/// A library its owner's rule keeps read-only says so with its mode, and why.
+#[test]
+fn a_library_that_takes_no_changes_says_why() {
+    let library = AccountStatus { mode: Some("read-only".to_owned()), library_read_only: "check-out".to_owned(), ..AccountStatus::default() };
+    let why = "This library is read-only here: its owner requires files to be checked out before they are changed.";
+    let status = status_text(&library, false);
+    assert!(status.starts_with(&format!("Service:    OneDrive\nMode:       read-only (the library requires check-out)\n            {why}")), "{status}");
+    let shown = mode_shown_text("Test: ", "k1drivectl", "read-only", None, "check-out", "");
+    assert!(shown.starts_with(&format!("Test: read-only (the library requires check-out)\n{why}")), "{shown}");
 }
 
 /// `account mode read-only` says what came of it: switched, or waiting with the count and

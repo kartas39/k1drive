@@ -22,6 +22,7 @@ use crate::drive_account::{CloudIdentity, Quota};
 use crate::item_access::ItemShare;
 use crate::item_extras::{FileRevision, PushChannel, RestoreGate, RevisionId, RevisionRestore, Thumbnail, ThumbnailSize};
 use crate::item_write::{ItemMove, UploadPartAnswer, UploadSession, UploadTarget, WriteKind, WritePrecondition};
+use crate::library_rule::{LibraryReadOnly, LibraryRuleUnread};
 use crate::name_refusal::NameRefusal;
 use crate::upload_part::UploadPart;
 
@@ -48,6 +49,11 @@ pub trait CloudDrive: Send + Sync {
     /// The drive the token reaches, alone: one request, which each listing cycle asks.
     async fn read_drive_id(&self) -> Result<DriveId, CloudError>;
     async fn read_quota(&self) -> Result<Quota, CloudError>;
+    /// Why the drive, a SharePoint library, is not to be written to by a rule of its owner; `None`
+    /// when it takes changes, as a drive that is no library always does.
+    async fn read_library_rule(&self) -> Result<Option<LibraryReadOnly>, LibraryRuleUnread> {
+        Ok(None)
+    }
 
     // The change feed, and single items.
     async fn read_changes(&self, from: &ChangeFeedFrom) -> Result<ChangePage, CloudError>;

@@ -2,4 +2,5 @@
 //! (`sync_tasks::tests`), with the mount built and not served, held by the service as
 //! `Sync::Running`.
 
+mod library_rule;
 mod running_sync;

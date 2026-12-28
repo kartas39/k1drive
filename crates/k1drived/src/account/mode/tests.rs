@@ -33,8 +33,8 @@ fn mismatch(live: &str) -> Option<WritesRefusal> {
 
 #[test]
 fn a_read_write_account_with_its_grant_for_its_own_drive_may_write() {
-    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ_WRITE, "D1"), None);
-    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ_WRITE, "d1"), None, "one drive however it is spelled");
+    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ_WRITE, "D1", None), None);
+    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ_WRITE, "d1", None), None, "one drive however it is spelled");
 }
 
 /// Each service's own scopes say whether a grant writes: for Google, its whole drive's scope,
@@ -42,51 +42,51 @@ fn a_read_write_account_with_its_grant_for_its_own_drive_may_write() {
 #[test]
 fn a_grant_writes_by_the_scopes_of_the_accounts_service() {
     let google = Some(WriteStanding { mode: Mode::ReadWrite, recorded_drive: DriveId::new("R"), service: CloudService::GoogleDrive, is_library: false });
-    assert_eq!(decide_writes_refusal(google.as_ref(), "https://www.googleapis.com/auth/drive", "R"), None);
-    assert_eq!(decide_writes_refusal(google.as_ref(), "https://www.googleapis.com/auth/drive.readonly", "R"), Some(WritesRefusal::SignInToWrite));
-    assert_eq!(decide_writes_refusal(google.as_ref(), READ_WRITE, "R"), Some(WritesRefusal::SignInToWrite));
+    assert_eq!(decide_writes_refusal(google.as_ref(), "https://www.googleapis.com/auth/drive", "R", None), None);
+    assert_eq!(decide_writes_refusal(google.as_ref(), "https://www.googleapis.com/auth/drive.readonly", "R", None), Some(WritesRefusal::SignInToWrite));
+    assert_eq!(decide_writes_refusal(google.as_ref(), READ_WRITE, "R", None), Some(WritesRefusal::SignInToWrite));
 }
 
 /// Read-only is the user's choice, not a refusal, whatever else is amiss.
 #[test]
 fn a_read_only_account_is_refused_nothing() {
-    assert_eq!(decide_writes_refusal(standing(Mode::ReadOnly, None).as_ref(), "", ""), None);
-    assert_eq!(decide_writes_refusal(standing(Mode::ReadOnly, Some("D1")).as_ref(), READ, "D9"), None);
+    assert_eq!(decide_writes_refusal(standing(Mode::ReadOnly, None).as_ref(), "", "", None), None);
+    assert_eq!(decide_writes_refusal(standing(Mode::ReadOnly, Some("D1")).as_ref(), READ, "D9", None), None);
 }
 
 /// Fail closed: a file that cannot be read refuses whatever it last said and the token holds.
 #[test]
 fn a_config_toml_that_cannot_be_read_refuses_any_account() {
-    assert_eq!(decide_writes_refusal(None, READ_WRITE, "D1"), Some(WritesRefusal::ConfigUnreadable));
-    assert_eq!(decide_writes_refusal(None, "", ""), Some(WritesRefusal::ConfigUnreadable));
+    assert_eq!(decide_writes_refusal(None, READ_WRITE, "D1", None), Some(WritesRefusal::ConfigUnreadable));
+    assert_eq!(decide_writes_refusal(None, "", "", None), Some(WritesRefusal::ConfigUnreadable));
 }
 
 #[test]
 fn a_read_write_account_with_no_drive_recorded_is_refused_first() {
-    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, None).as_ref(), READ_WRITE, "D1"), Some(WritesRefusal::NoDriveRecorded));
-    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, None).as_ref(), READ, ""), Some(WritesRefusal::NoDriveRecorded));
+    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, None).as_ref(), READ_WRITE, "D1", None), Some(WritesRefusal::NoDriveRecorded));
+    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, None).as_ref(), READ, "", None), Some(WritesRefusal::NoDriveRecorded));
 }
 
 /// Another drive comes before a grant that cannot write: signing in again cannot cure it.
 #[test]
 fn a_token_for_another_drive_is_refused_before_a_grant_that_cannot_write() {
-    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ_WRITE, "D9"), mismatch("D9"));
-    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ, "D9"), mismatch("D9"));
+    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ_WRITE, "D9", None), mismatch("D9"));
+    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ, "D9", None), mismatch("D9"));
 }
 
 /// A grant that cannot write comes before a drive not seen yet: a sign-in that grants writes
 /// also sees the drive.
 #[test]
 fn a_grant_that_cannot_write_is_refused_before_a_drive_not_seen() {
-    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ, "D1"), Some(WritesRefusal::SignInToWrite));
-    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ, ""), Some(WritesRefusal::SignInToWrite));
-    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), "", ""), Some(WritesRefusal::SignInToWrite), "nothing granted yet");
+    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ, "D1", None), Some(WritesRefusal::SignInToWrite));
+    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ, "", None), Some(WritesRefusal::SignInToWrite));
+    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), "", "", None), Some(WritesRefusal::SignInToWrite), "nothing granted yet");
 }
 
 /// The drive not seen yet is said as that, not as a drive "" that differs.
 #[test]
 fn a_drive_not_seen_yet_is_refused_last() {
-    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ_WRITE, ""), Some(WritesRefusal::DriveNotSeen));
+    assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ_WRITE, "", None), Some(WritesRefusal::DriveNotSeen));
 }
 
 /// A library is asked by its id whatever drive the token reaches, and is written to only with the
@@ -96,8 +96,22 @@ fn a_library_writes_with_the_permission_for_all_files_whatever_drive_the_token_r
     let library = |mode| Some(WriteStanding { is_library: true, ..standing(mode, Some("b!L1")).unwrap() });
     const ALL: &str = "Files.ReadWrite.All User.Read offline_access";
     for live in ["", "d1"] {
-        assert_eq!(decide_writes_refusal(library(Mode::ReadWrite).as_ref(), ALL, live), None);
-        assert_eq!(decide_writes_refusal(library(Mode::ReadWrite).as_ref(), READ_WRITE, live), Some(WritesRefusal::SignInToWrite));
+        assert_eq!(decide_writes_refusal(library(Mode::ReadWrite).as_ref(), ALL, live, None), None);
+        assert_eq!(decide_writes_refusal(library(Mode::ReadWrite).as_ref(), READ_WRITE, live, None), Some(WritesRefusal::SignInToWrite));
     }
-    assert_eq!(decide_writes_refusal(library(Mode::ReadOnly).as_ref(), "", ""), None);
+    assert_eq!(decide_writes_refusal(library(Mode::ReadOnly).as_ref(), "", "", None), None);
+}
+
+/// A library's rule is the last reason of all, and of a library that is to be written to alone.
+#[test]
+fn a_library_that_takes_no_changes_is_refused_its_writes_after_any_other_reason() {
+    let library = |mode| Some(WriteStanding { is_library: true, ..standing(mode, Some("b!L1")).unwrap() });
+    const ALL: &str = "Files.ReadWrite.All User.Read offline_access";
+    for reason in LibraryReadOnly::ALL {
+        let rule = Some(reason);
+        assert_eq!(decide_writes_refusal(library(Mode::ReadWrite).as_ref(), ALL, "", rule), Some(WritesRefusal::Library(reason)));
+        assert_eq!(decide_writes_refusal(library(Mode::ReadWrite).as_ref(), READ_WRITE, "", rule), Some(WritesRefusal::SignInToWrite));
+        assert_eq!(decide_writes_refusal(library(Mode::ReadOnly).as_ref(), ALL, "", rule), None);
+        assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ_WRITE, "D1", rule), None, "no library");
+    }
 }

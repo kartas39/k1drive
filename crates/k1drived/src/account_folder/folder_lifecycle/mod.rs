@@ -163,8 +163,7 @@ impl FolderLifecycle {
     /// not the folder's is told to the account, which records it and works its mode out
     /// again.
     fn neighbours(&self) -> listing_cycle::Neighbours {
-        let folder_drive = Arc::clone(&self.wiring.folder_drive);
-        listing_cycle::Neighbours { drive_seen: Arc::new(move |drive| folder_drive.drive_seen(drive)) }
+        listing_cycle::Neighbours { folder_drive: Arc::clone(&self.wiring.folder_drive) }
     }
 
     /// The drives a folder shows; without them, none can be registered.

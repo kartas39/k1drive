@@ -4,6 +4,8 @@
 
 use std::fmt;
 
+use k1drive_cloud::LibraryReadOnly;
+
 use crate::account::account_trouble::{AccountTrouble, AppRegistrationFailure, GrantFailure, Refused, SignInFailure};
 use crate::account::grant_request::GrantRequest;
 use crate::account::state::{ModeNote, WritesRefusal};
@@ -227,6 +229,7 @@ impl ForDrive for WritesRefusal {
                 "config.toml sets this account to read-write, but which {name} its sign-in reaches has not been checked \
                  yet; it runs read-only until it is"
             ),
+            WritesRefusal::Library(reason) => f.write_str(library_text(*reason)),
         }
     }
 }
@@ -242,6 +245,18 @@ pub(crate) fn say_writes_refusal(refusal: &WritesRefusal, drive: DriveKind) -> S
             format!("the account's token was last seen to reach drive {live:?}, not drive {recorded:?}, which config.toml records")
         }
         WritesRefusal::SignInToWrite => "the account's sign-in does not allow changes".to_owned(),
+        WritesRefusal::Library(reason) => library_text(*reason).to_owned(),
+    }
+}
+
+/// Why a SharePoint library takes no changes.
+fn library_text(reason: LibraryReadOnly) -> &'static str {
+    match reason {
+        LibraryReadOnly::CheckOut => "the library requires check-out",
+        LibraryReadOnly::Approval => "the library requires approval of every change",
+        LibraryReadOnly::Drafts => "the library hides drafts from its readers",
+        LibraryReadOnly::NotChecked => "whether the library takes changes has not been checked yet",
+        LibraryReadOnly::NotSaid => "SharePoint does not say whether the library takes changes",
     }
 }
 

@@ -72,6 +72,9 @@ pub struct AccountProperties {
     pub state: String,
     pub last_error: String,
     pub read_only_wanted: bool,
+    /// `LibraryReadOnly`: why a SharePoint library that is to be synced both ways is read-only;
+    /// empty when it is not.
+    pub library_read_only: String,
     pub unsent_before_read_only: u64,
     /// `AllFilesConsent`: `not-needed`, `not-given`, `given`, or empty while not known.
     pub all_files_consent: String,
@@ -110,6 +113,7 @@ impl Default for AccountProperties {
             state: "signed-out".to_owned(),
             last_error: String::new(),
             read_only_wanted: false,
+            library_read_only: String::new(),
             unsent_before_read_only: 0,
             all_files_consent: String::new(),
             library: Default::default(),
@@ -924,6 +928,7 @@ impl AccountRecord {
         take(properties, "QuotaInRecycleBin", &mut account.quota_in_recycle_bin);
         take(properties, "QuotaInOtherServices", &mut account.quota_in_other_services);
         take(properties, "ReadOnlyWanted", &mut account.read_only_wanted);
+        take(properties, "LibraryReadOnly", &mut account.library_read_only);
         take(properties, "UnsentBeforeReadOnly", &mut account.unsent_before_read_only);
         take(properties, "AllFilesConsent", &mut account.all_files_consent);
         take(properties, "Library", &mut account.library);
@@ -931,11 +936,11 @@ impl AccountRecord {
         if previous_state == SIGNING_IN && self.account.state != SIGNING_IN && !self.sign_in_url.is_empty() {
             self.sign_in_url.clear();
         }
-        // A switch to two-way ends as the command line's does: granted, or LastError saying
-        // why not, or no longer signed in.
+        // A switch to two-way ends as the command line's does: granted, also for a library that
+        // takes no changes, or LastError saying why not, or no longer signed in.
         if self.mode_sign_in_pending() {
             let refused = has(properties, "LastError") && !self.account.last_error.is_empty();
-            if self.account.mode == READ_WRITE || refused || self.account.state != SIGNED_IN {
+            if self.account.mode == READ_WRITE || !self.account.library_read_only.is_empty() || refused || self.account.state != SIGNED_IN {
                 self.mode_call += 1;
                 self.end_mode_switch();
             }

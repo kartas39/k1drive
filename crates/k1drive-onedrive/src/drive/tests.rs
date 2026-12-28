@@ -502,7 +502,7 @@ async fn a_quota_with_figures_below_0_or_none_is_read() {
 
 /// Hands out the token `SITE1` for any host until it is rejected, then `SITE2`; Graph's is `T`.
 #[derive(Default)]
-struct SiteTokens {
+pub(super) struct SiteTokens {
     is_rejected: AtomicBool,
     asked: std::sync::Mutex<Vec<(String, SiteAccess)>>,
 }
@@ -524,7 +524,7 @@ impl TokenSource for SiteTokens {
 
 /// A client of `graph` for whom every address under `/site/` is a SharePoint host's with no
 /// authorisation of its own.
-fn client_with_sites(graph: &MockServer, tokens: &Arc<SiteTokens>) -> DriveClient {
+pub(super) fn client_with_sites(graph: &MockServer, tokens: &Arc<SiteTokens>) -> DriveClient {
     let base = Url::parse(&format!("{}/", graph.uri())).unwrap();
     let tokens: Arc<dyn TokenSource> = Arc::<SiteTokens>::clone(tokens);
     let find_site = |url: &Url| url.path().starts_with("/site/").then(|| "contoso.sharepoint.com".to_owned());

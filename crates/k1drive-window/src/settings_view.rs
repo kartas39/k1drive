@@ -40,7 +40,9 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
     let cloud = record.drive_kind().name();
     let available = record.available();
     let signed_in = available && account.state == SIGNED_IN;
-    let on = account.mode == READ_WRITE;
+    // A library whose owner's rules keep it read-only is on two-way sync all the same: chosen, and allowed.
+    let library_read_only = k1drive_text::library_rules::text(&account.library_read_only);
+    let on = account.mode == READ_WRITE || library_read_only.is_some();
     let toward_two_way = record.switching_to == READ_WRITE;
     let toward_read_only = record.switching_to == READ_ONLY || account.read_only_wanted;
     let shown = toward_two_way || (on && !toward_read_only);
@@ -51,6 +53,8 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
         } else {
             format!("{read_only} Turning it on opens your browser once more to allow K1Drive to change your files.")
         }
+    } else if let Some(why) = library_read_only {
+        why.to_owned()
     } else if on && !folder.writable {
         "Two-way sync is on, but the folder can't be watched right now, so nothing is uploaded. If it stays so, Status says why."
             .to_owned()

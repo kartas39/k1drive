@@ -61,6 +61,9 @@ k1drivectl library add '<address>' ~/Marketing --mode read-only   # show a libra
   keeps the files downloaded; the other accounts of the same person stay signed in.
 - `library add` needs `--mode`: `read-only`, or `read-write` for two-way sync. `account mode` changes
   it later, for the library alone.
+- A library whose owner requires check-out or approval, or hides drafts from readers, is read-only
+  whatever its mode: `status` and `account mode` say why. What was changed before waits, and is
+  uploaded once the owner turns that off.
 - The drives of one person sign in and out together: `login` of one signs the others in, and
   `logout` of one signs them all out, and says which. `account remove` ends one alone.
 - SharePoint changes Word and Excel files as they are uploaded, and the folder takes SharePoint's

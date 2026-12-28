@@ -297,6 +297,10 @@ pub trait Account {
     fn state(&self) -> zbus::Result<String>;
     #[zbus(property)]
     fn last_error(&self) -> zbus::Result<String>;
+    /// Why a SharePoint library that is to be read-write is read-only: `check-out`, `approval`,
+    /// `drafts`, `not-checked`, `not-said` (`k1drive_cloud::LibraryReadOnly`); empty when it is not.
+    #[zbus(property)]
+    fn library_read_only(&self) -> zbus::Result<String>;
     /// The user asked for read-only while changes were unsent: the account is read-write
     /// still, sends them, and switches by itself when none is left
     /// ([`set_mode`](Self::set_mode) forced switches at once; to read-write takes the wish back).

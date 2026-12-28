@@ -68,6 +68,12 @@ pub(crate) async fn read_only_wish(account: &AccountProxy<'_>) -> zbus::Result<O
     Ok(Some(said(account.unsent_before_read_only()).await?))
 }
 
+/// Why a SharePoint library that is to be read-write is read-only (`Account.LibraryReadOnly`);
+/// empty when it is not.
+pub(crate) async fn library_read_only(account: &AccountProxy<'_>) -> zbus::Result<String> {
+    said(account.library_read_only()).await
+}
+
 /// The account at `path`, as `status` shows it.
 pub(crate) async fn account_status(daemon: &Daemon, path: &OwnedObjectPath) -> zbus::Result<AccountStatus> {
     let account = daemon.account(path).await?;
@@ -83,6 +89,7 @@ pub(crate) async fn account_status(daemon: &Daemon, path: &OwnedObjectPath) -> z
         quota: both(account.quota_used(), account.quota_total()).await?,
         last_error: said(account.last_error()).await?,
         read_only_wish: read_only_wish(&account).await?,
+        library_read_only: library_read_only(&account).await?,
         overall: decided(folder.overall()).await?,
         trouble: decided(folder.trouble()).await?.unwrap_or_default(),
         retry_after: decided(transfers.retry_after()).await?.unwrap_or_default(),

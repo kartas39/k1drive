@@ -220,8 +220,9 @@ impl SendingHolds {
     /// (`StandingSendingHolds::writes_refusal`). That the folder is read-only is NOT
     /// given here: that is a hold of its own
     /// ([`set_folder_read_only`](Self::set_folder_read_only)), with another setter.
-    pub(crate) fn set_writes_refusal(&self, refusal: Option<WritesRefusal>) {
-        self.change(|holds| holds.writes_refusal = refusal);
+    /// Says whether it is another than before.
+    pub(crate) fn set_writes_refusal(&self, refusal: Option<WritesRefusal>) -> bool {
+        self.change(|holds| holds.writes_refusal = refusal)
     }
 
     /// The folder was switched to read-only, or back to read-write: the hold

@@ -7,6 +7,7 @@ use tokio::sync::watch;
 
 use crate::account::account_trouble::AccountTrouble;
 use crate::account::quota::QuotaFigures;
+use k1drive_cloud::LibraryReadOnly;
 use crate::config::{AppRegistration, Mode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +103,10 @@ pub struct AccountSnapshot {
     /// at `RefreshInfo`, or for `TokenExport.ReadWrite`). The account is
     /// read-write only while it is the drive `config.toml` records.
     pub live_drive: String,
+    /// Why the account's drive, a SharePoint library, takes no changes by a rule of its owner, as
+    /// it was last read; `None` when it takes them. `NotChecked` until it was asked, and while
+    /// `config.toml` says read-only: nothing asks then, and an answer from before would be old.
+    pub library_rule: Option<LibraryReadOnly>,
     /// The kind of account, as its service last said it at a start or a sign-in; `None` until
     /// it did. Kept when the account signs out: the account is the same one.
     pub account_kind: Option<k1drive_cloud::AccountKind>,
@@ -131,6 +136,7 @@ impl Default for AccountSnapshot {
             granted_scopes: String::new(),
             wider_grant: String::new(),
             live_drive: String::new(),
+            library_rule: Some(LibraryReadOnly::NotChecked),
             account_kind: None,
             all_files_consent: Default::default(),
         }
@@ -219,6 +225,20 @@ pub enum WritesRefusal {
     SignInToWrite,
     /// Which drive the sign-in reaches has not been seen yet.
     DriveNotSeen,
+    /// The drive is a SharePoint library that is not to be written to, or not known to be one that is. No error,
+    /// and nothing the sign-in could change: `Account.LibraryReadOnly` says it, and `LastError`
+    /// does not.
+    Library(LibraryReadOnly),
+}
+
+impl WritesRefusal {
+    /// Why the library takes no changes, where that is the refusal.
+    pub fn of_library(&self) -> Option<LibraryReadOnly> {
+        match self {
+            Self::Library(reason) => Some(*reason),
+            _ => None,
+        }
+    }
 }
 
 /// Shared, observable account state.

@@ -138,7 +138,12 @@ pub(in crate::account_folder) fn make_service_with_drive(fixture: &ItemFixture, 
 /// published as a start of the lifecycle's leaves it. The test ends it with
 /// [`end_running_sync`] before the fixture goes.
 pub(in crate::account_folder) async fn stage_running_sync(lifecycle: &Arc<FolderLifecycle>, fixture: &ItemFixture, drive: k1drive_onedrive::drive::DriveClient) {
-    let mut input = crate::sync_tasks::tests::make_start_input(fixture, drive);
+    stage_running_sync_from(lifecycle, fixture, crate::sync_tasks::tests::make_start_input(fixture, drive)).await;
+}
+
+/// [`stage_running_sync`], started from `input` with the lifecycle's own lease, state and
+/// take-down report: for a drive, or what the cycles tell, of the test's own.
+pub(in crate::account_folder) async fn stage_running_sync_from(lifecycle: &Arc<FolderLifecycle>, fixture: &ItemFixture, mut input: crate::sync_tasks::start_order::FolderStartInput) {
     input.lease = crate::sync_parts::lease::Lease::on(&lifecycle.folder);
     input.state = lifecycle.state.clone();
     input.take_down_report = lifecycle.take_down_report();

@@ -100,6 +100,21 @@ fn a_switch_under_way_shows_the_mode_asked_for_and_what_it_waits_for() {
     assert!(data.mode_line.starts_with("Switching to read-only: 2 changes still to send."));
 }
 
+/// Two-way sync was chosen, and allowed: the switch stays on, with why nothing is uploaded, and can be turned off.
+#[test]
+fn a_library_that_takes_no_changes_stays_on_two_way_sync_and_says_why() {
+    let mut list = list();
+    let account = &mut list.record_mut(PATH).unwrap().account;
+    account.mode = READ_ONLY.into();
+    account.library_read_only = "check-out".into();
+    let data = account_settings(&list, list.record(PATH), "/home/u");
+    assert!(data.two_way && data.two_way_enabled);
+    assert!(data.two_way_description.starts_with("This library is read-only here: its owner requires files to be checked out"));
+
+    list.record_mut(PATH).unwrap().switching_to = READ_ONLY.into();
+    assert!(!account_settings(&list, list.record(PATH), "/home/u").two_way, "turned off");
+}
+
 #[test]
 fn a_two_way_folder_that_cannot_be_watched_says_so() {
     let mut list = list();

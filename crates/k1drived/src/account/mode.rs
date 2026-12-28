@@ -84,7 +84,8 @@ impl AccountService {
         if snapshot.state != SignInState::SignedIn {
             return Err(GrantRequest::Writes.not_signed_in());
         }
-        if snapshot.mode == Mode::ReadWrite {
+        // A library that takes no changes by its owner's rule was chosen to be read-write already, and allowed it.
+        if snapshot.mode == Mode::ReadWrite || snapshot.writes_refusal.as_ref().is_some_and(|refusal| refusal.of_library().is_some()) {
             return Ok(None);
         }
         self.begin_grant_request(GrantRequest::Writes, snapshot, start).await.map(Some)
@@ -195,7 +196,9 @@ impl AccountService {
             return Ok(());
         }
         if let Some(uploads) = &uploads {
-            let pending = uploads.count_unsent_to_send().await;
+            // A library that takes no changes sends nothing the switch could wait for.
+            let sends_nothing = self.state.get().writes_refusal.is_some_and(|refusal| refusal.of_library().is_some());
+            let pending = if sends_nothing { 0 } else { uploads.count_unsent_to_send().await };
             // Asked while something is unsent and not forced, the switch is neither made nor refused: the wish is kept, and the switch is made when the folder says nothing is unsent.
             if let ReadOnlySwitch::KeepWish { unsent } = decide_read_only_switch(pending, force) {
                 return self.keep_read_only_wish(unsent).await;
@@ -331,8 +334,8 @@ impl AccountService {
 
 /// Why the account may not write to the cloud now, from `standing`, what `config.toml` says
 /// of its mode and drive (`ConfigStore::write_standing`; `None` when the file cannot be
-/// read), what its last token was granted, and the drive that token was last seen to reach
-/// (empty while none was). Pure: the one decision of it, which the account's mode,
+/// read), what its last token was granted, the drive that token was last seen to reach
+/// (empty while none was), and what is known of a library's rules. Pure: the one decision of it, which the account's mode,
 /// `LastError` and the folder's hold on sending all take. `None` when it may write, and for
 /// an account `config.toml` says is read-only: that is the user's choice, no refusal.
 /// Otherwise the first that holds:
@@ -343,13 +346,15 @@ impl AccountService {
 ///   write: signing in again cannot cure it;
 /// - the token was not granted `Files.ReadWrite`. Before a drive not seen yet: a sign-in
 ///   that grants writes also sees the drive, and no wait does;
-/// - which drive the token reaches has not been seen yet.
+/// - which drive the token reaches has not been seen yet;
+/// - the drive is a SharePoint library whose owner's rules keep what is sent to it from the
+///   others, or whose rules are not known (`library_rule`). Last: it needs no sign-in, and ends by itself.
 ///
 /// Which drive the token reaches says nothing of a SharePoint library, which every request names by
 /// its id: neither of the two about it is asked of one.
 ///
 /// The account runs read-write exactly when `config.toml` says so and this is `None`.
-pub(crate) fn decide_writes_refusal(standing: Option<&WriteStanding>, granted_scopes: &str, live_drive: &str) -> Option<WritesRefusal> {
+pub(crate) fn decide_writes_refusal(standing: Option<&WriteStanding>, granted_scopes: &str, live_drive: &str, library_rule: Option<LibraryReadOnly>) -> Option<WritesRefusal> {
     let Some(standing) = standing else { return Some(WritesRefusal::ConfigUnreadable) };
     if standing.mode == Mode::ReadOnly {
         return None;
@@ -364,7 +369,7 @@ pub(crate) fn decide_writes_refusal(standing: Option<&WriteStanding>, granted_sc
     if !standing.is_library && live_drive.is_empty() {
         return Some(WritesRefusal::DriveNotSeen);
     }
-    None
+    library_rule.filter(|_| standing.is_library).map(WritesRefusal::Library)
 }
 
 /// How long the account waits before it asks its folder again whether a request that

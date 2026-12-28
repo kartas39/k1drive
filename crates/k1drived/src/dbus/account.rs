@@ -5,7 +5,7 @@ use zbus::ObjectPath;
 use zbus::{interface, Connection};
 
 use crate::account::{AccountService, UserCode};
-use crate::account::state::AccountSnapshot;
+use crate::account::state::{AccountSnapshot, WritesRefusal};
 use crate::dbus::fault::Result;
 use crate::dbus::properties::{emit, find_changed};
 #[cfg(feature = "dev-tools")]
@@ -162,6 +162,12 @@ impl Account {
         STATE.read_from(&self.service.state().get())
     }
 
+    /// Why a SharePoint library that is to be read-write is read-only; empty when it is not.
+    #[zbus(property)]
+    async fn library_read_only(&self) -> String {
+        LIBRARY_READ_ONLY.read_from(&self.service.state().get())
+    }
+
     #[zbus(property)]
     async fn last_error(&self) -> String {
         LAST_ERROR.read_from(&self.service.state().get())
@@ -295,6 +301,10 @@ crate::dbus::properties::properties! {
     /// `read-only` or `read-write`, as the account runs now (`AccountService::recompute_mode`).
     MODE: String = ACCOUNT, "Mode", |s| s.mode.as_str().to_owned();
     STATE: String = ACCOUNT, "State", |s| s.state.as_str().to_owned();
+    /// `check-out`, `approval`, `drafts`, `not-checked` or `not-said` (`k1drive_cloud::LibraryReadOnly`).
+    LIBRARY_READ_ONLY: String = ACCOUNT, "LibraryReadOnly", |s| {
+        s.writes_refusal.as_ref().and_then(WritesRefusal::of_library).map_or("", k1drive_cloud::LibraryReadOnly::as_str).to_owned()
+    };
     LAST_ERROR: String = ACCOUNT, "LastError", |s| s.published_error();
     /// A wish for read-only waits for what is unsent (`SetMode`).
     READ_ONLY_WANTED: bool = ACCOUNT, "ReadOnlyWanted", |s| s.read_only_wish.is_some();

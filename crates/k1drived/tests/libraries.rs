@@ -15,10 +15,11 @@ use std::time::Duration;
 use common::*;
 use k1drive_dbus::accounts::{AccountProxy, AccountsProxy, FilesProxy, FolderProxy};
 use k1drive_dbus::rows::{SharePointLibrary, SharePointSite};
+use k1drive_cloud::LibraryReadOnly;
 use k1drive_dbus::testing::TestBus;
 use k1drive_dbus::account_path;
 use k1drived::account::secret::SecretId;
-use k1drived::account::state::SignInState;
+use k1drived::account::state::{SignInState, WritesRefusal};
 use k1drived::account::testing::SecretMemoryStore;
 use k1drived::account::AccountService;
 use k1drived::config::{AccountId, Mode, Paths};
@@ -456,8 +457,12 @@ async fn a_librarys_sign_in_is_known_by_its_person() {
     assert!(refused.published_error().contains("as a different Microsoft account"), "{}", refused.published_error());
     assert_eq!((library.mode(), s.key(MARKETING).as_deref()), (Mode::ReadOnly, Some("RT-1")));
     asked_to_write("write-code").await;
-    wait_for(library.state(), |s| s.mode == Mode::ReadWrite && s.published_error().is_empty()).await;
+    // Allowed; with no folder nobody has asked SharePoint for the library's rules yet.
+    wait_for(library.state(), |s| s.writes_refusal == Some(WritesRefusal::Library(LibraryReadOnly::NotChecked)) && s.published_error().is_empty()).await;
     assert_eq!(s.key(MARKETING).as_deref(), Some("RT-W"));
+    let account = s.account(MARKETING).await;
+    assert_eq!(account.library_read_only().await.unwrap(), "not-checked");
+    assert_eq!(account.set_mode("read-write", false).await.unwrap(), "", "no other sign-in");
 }
 
 /// An account that repeats another's library is held back, saying why. The others go on.

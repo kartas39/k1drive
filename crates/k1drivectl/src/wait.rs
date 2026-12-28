@@ -9,10 +9,17 @@ use k1drive_dbus::accounts::AccountProxy;
 /// `read-write`, `Err` with `LastError` when the switch did not go through. The account stays
 /// `signed-in` throughout, so `State` cannot tell; it is polled for the same reason
 /// [`wait_for_sign_in`] polls.
-pub(crate) async fn wait_for_read_write(proxy: &AccountProxy<'_>) -> anyhow::Result<()> {
+///
+/// `Ok` also for a SharePoint library that is allowed to be read-write now and takes no changes:
+/// with why, `LibraryReadOnly` as sent, which is empty for a switch that is done.
+pub(crate) async fn wait_for_read_write(proxy: &AccountProxy<'_>) -> anyhow::Result<String> {
     loop {
         if proxy.mode().await? == "read-write" {
-            return Ok(());
+            return Ok(String::new());
+        }
+        let library_read_only = crate::read::library_read_only(proxy).await?;
+        if !library_read_only.is_empty() {
+            return Ok(library_read_only);
         }
         // `SetMode` clears `LastError` before it answers, so anything in it now is why the
         // switch did not go through. Cancelled, it says nothing: the caller stops waiting.

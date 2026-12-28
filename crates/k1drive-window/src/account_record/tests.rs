@@ -227,6 +227,15 @@ fn two_way_sync_waits_in_the_browser_until_the_mode_turns() {
 }
 
 #[test]
+fn two_way_sync_ends_on_a_library_that_takes_no_changes() {
+    let mut record = available();
+    record.set_mode(READ_WRITE, false);
+    record.apply(AccountEvent::ModeSet { call: 1, mode: READ_WRITE.into(), answer: Ok("https://x".into()) });
+    record.apply(changed(k1drive_dbus::ACCOUNT_INTERFACE_NAME, [("LibraryReadOnly", Variant::from("not-checked"))]));
+    assert!(record.switching_to.is_empty() && record.sign_in_url.is_empty());
+}
+
+#[test]
 fn two_way_sync_ends_on_a_last_error() {
     let mut record = available();
     record.set_mode(READ_WRITE, false);

@@ -40,6 +40,7 @@ pub mod drive_kind;
 pub mod item_access;
 pub mod item_extras;
 pub mod item_write;
+mod library_rule;
 pub mod name_refusal;
 pub mod reachability;
 pub mod timestamps;
@@ -59,6 +60,7 @@ pub use drive_account::{AccountKind, CloudIdentity, Quota, QuotaState};
 pub use item_access::{ItemAccess, ItemShare};
 pub use item_extras::{FileRevision, PushChannel, PushHeard, RestoreGate, RevisionId, RevisionRestore, Thumbnail, ThumbnailSize, MAY_HAVE_BEEN_RESTORED, NOTHING_RESTORED};
 pub use item_write::{ItemMove, UploadPartAnswer, UploadProgress, UploadSession, UploadTarget, WriteGuard, WriteKind, WritePrecondition};
+pub use library_rule::{LibraryReadOnly, LibraryRuleUnread};
 pub use name_refusal::NameRefusal;
 pub use upload_part::{ContentNotRead, UploadContent, UploadPart};
 

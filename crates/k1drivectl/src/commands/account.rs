@@ -95,7 +95,7 @@ async fn account_mode(daemon: &Daemon, option: Option<&str>, mode: Option<&str>,
     let (label, tag, prefix, drive) = (chosen.account.label.clone(), chosen.tag(), chosen.prefix(), chosen.account.drive);
     let proxy = daemon.account(&chosen.account.path).await?;
     let Some(mode) = mode else {
-        print!("{}", mode_shown_text(&tag, &prefix, &proxy.mode().await?, crate::read::read_only_wish(&proxy).await?, &proxy.last_error().await?));
+        print!("{}", mode_shown_text(&tag, &prefix, &proxy.mode().await?, crate::read::read_only_wish(&proxy).await?, &crate::read::library_read_only(&proxy).await?, &proxy.last_error().await?));
         return Ok(());
     };
     // Read before the call: read-write asked of an account that waits to switch cancels the switch.
@@ -124,7 +124,12 @@ async fn account_mode(daemon: &Daemon, option: Option<&str>, mode: Option<&str>,
         return Ok(());
     }
     let Some((told, wait)) = sign_in else {
-        println!("{tag}{}", if was_switching { SWITCH_CANCELLED } else { "Already read-write." });
+        let library_read_only = crate::read::library_read_only(&proxy).await?;
+        println!("{tag}{}", match k1drive_text::library_rules::text(&library_read_only) {
+            _ if was_switching => SWITCH_CANCELLED,
+            Some(why) => why,
+            None => "Already read-write.",
+        });
         return Ok(());
     };
     print!("{told}");
@@ -134,16 +139,16 @@ async fn account_mode(daemon: &Daemon, option: Option<&str>, mode: Option<&str>,
         .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
         .await?;
-    tokio::select! {
+    let library_read_only = tokio::select! {
         result = tokio::time::timeout(wait, wait::wait_for_read_write(&wait_proxy)) => {
-            result.context("timed out")??;
+            result.context("timed out")??
         }
         _ = tokio::signal::ctrl_c() => {
             proxy.cancel_sign_in().await?;
             bail!("cancelled; {label} stays read-only");
         }
-    }
-    println!("{tag}Read-write: the folder's files can be changed.");
+    };
+    println!("{tag}{}", k1drive_text::library_rules::text(&library_read_only).unwrap_or("Read-write: the folder's files can be changed."));
     Ok(())
 }
 

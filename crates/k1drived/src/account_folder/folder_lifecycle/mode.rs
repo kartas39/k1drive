@@ -11,9 +11,12 @@
 
 use std::sync::{Arc, Weak};
 
+use k1drive_cloud::LibraryReadOnly;
+
 use super::folder::{Standing, Sync, Why};
 use super::FolderLifecycle;
 use crate::account::folder_drive::DriveAvailabilityWatch;
+use crate::account::state::WritesRefusal;
 use crate::account::{HeldUnsentChanges, AccountFolder};
 use crate::config::Mode;
 use crate::sync_parts::sending_holds::SendingHold;
@@ -136,7 +139,11 @@ impl FolderLifecycle {
                 }
                 let sending_holds = started.tasks.sending_holds();
                 let says_signed_out = sending_holds.find(now) == Some(SendingHold::SignedOut);
-                sending_holds.set_writes_refusal(availability.writes_refusal.clone());
+                let is_new = sending_holds.set_writes_refusal(availability.writes_refusal.clone());
+                // A library switched to read-write waits for its owner's rules: asked now, not at the next cycle's time.
+                if is_new && availability.writes_refusal == Some(WritesRefusal::Library(LibraryReadOnly::NotChecked)) {
+                    started.tasks.poll().refresh();
+                }
                 if availability.read_refusal.is_some() {
                     if !says_signed_out {
                         started.tasks.hold_for_sign_out();

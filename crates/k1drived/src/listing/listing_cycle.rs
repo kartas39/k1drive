@@ -17,7 +17,8 @@
 //! **One cycle:**
 //!
 //! 1. the account is checked against the folder's drive (`check_account`, which
-//!    [`decide_drive_check`] decides for);
+//!    [`decide_drive_check`] decides for), and a SharePoint library that is to be written to is asked
+//!    whether it takes changes (`read_library_rule`);
 //! 2. how to begin is decided ([`decide_listing_start`]) and said to the store
 //!    (`begin_full_listing`, `begin_delta_listing`, or the full listing found under way
 //!    with the next page's cursor it kept). One listing id names one enumeration of the
@@ -364,6 +365,7 @@ impl ListingCycle {
     async fn run_in_turn(&self, cancel: &CancellationToken) -> Result<ListingCycleReport, CycleError> {
         let _turn = cancellable(cancel, self.turn.lock()).await?;
         self.check_account(cancel).await?;
+        self.read_library_rule(cancel).await?;
         let source = ListingSource { file_system: CloudFileSystemId::OWN, drive: Arc::clone(self.drives.own()), folder: None };
         self.list(&source, cancel).await
     }
@@ -486,7 +488,7 @@ impl ListingCycle {
             DriveCheck::OtherAccount { listed_drive } => {
                 // The account learns which drive its token reaches now.
                 if let Some(neighbours) = &self.neighbours {
-                    (neighbours.drive_seen)(&id);
+                    neighbours.folder_drive.drive_seen(&id);
                 }
                 return Err(CycleError::OtherAccount(listed_drive));
             }
@@ -508,6 +510,16 @@ impl ListingCycle {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// What the owner of a SharePoint library makes of a change, asked before the listing and told to the account:
+    /// nothing is sent before the first listing of a run ends, so not before it was asked. One request a
+    /// cycle, of a library that is to be written to alone. An answer that does not come fails no cycle.
+    async fn read_library_rule(&self, cancel: &CancellationToken) -> Result<(), CycleError> {
+        let Some(neighbours) = self.neighbours.as_ref().filter(|neighbours| neighbours.folder_drive.wants_library_rule()) else { return Ok(()) };
+        let read = cancellable(cancel, self.drives.own().read_library_rule()).await?;
+        neighbours.folder_drive.library_rule_read(&read);
         Ok(())
     }
 
@@ -677,12 +689,9 @@ pub(crate) struct DriveRecord {
 /// What a cycle asks of, or tells, the rest of the daemon.
 #[derive(Clone)]
 pub(crate) struct Neighbours {
-    /// The drive the account's token reaches, when a cycle finds it is not
-    /// the folder's: the account records it and works its
-    /// mode out again, so that a read-write account turns read-only.
-    pub(crate) drive_seen: DriveSeen,
+    /// The folder's drive: told the drive the account's token reaches when a cycle finds it is not
+    /// the folder's, and a library's rule as each cycle read it. The account works its
+    /// mode out again by either, so that a read-write account turns read-only.
+    pub(crate) folder_drive: Arc<dyn crate::account::folder_drive::FolderDrive>,
 }
-
-/// Told the drive an account's token reaches.
-pub(crate) type DriveSeen = Arc<dyn Fn(&str) + Send + Sync>;
 

@@ -207,6 +207,14 @@
          SignOut, SetMode, SetAppRegistration, BeginAllFilesConsent and the
          token export are refused, saying why. -->
     <property name="State" type="s" access="read"/>
+    <!-- Why a SharePoint library that config.toml says is read-write is
+         read-only: "check-out", "approval" or "drafts" for a rule of its
+         owner that keeps what is sent to it from the others; "not-checked"
+         until SharePoint answered, and "not-said" when its answer did not
+         tell. Empty for any other account. A state, not an error: LastError
+         says nothing of it, and it ends by itself once the library takes
+         changes. -->
+    <property name="LibraryReadOnly" type="s" access="read"/>
     <property name="LastError" type="s" access="read"/>
     <!-- A switch to read-only that waits: the user asked for read-only
          while changes made here were unsent (SetMode). The account is

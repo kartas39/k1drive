@@ -142,6 +142,9 @@ pub fn data(input: &StatusInput<'_>) -> StatusData {
     data.headline = status.headline.as_str().into();
     data.detail = status.detail.as_str().into();
     data.trouble_line = status.trouble_line.as_str().into();
+    if available {
+        data.library_line = k1drive_text::library_rules::text(&record.account.library_read_only).unwrap_or_default().into();
+    }
     if working {
         data.scan_line = status.scan_line.as_str().into();
         data.issues_line = status.issues_line.as_str().into();

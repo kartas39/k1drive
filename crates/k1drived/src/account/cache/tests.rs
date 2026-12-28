@@ -9,6 +9,7 @@ fn info() -> AccountInfo {
         granted_scopes: "Files.Read User.Read".into(),
         drive_id: "D1".into(),
         account_kind: String::new(),
+        library_rule: String::new(),
     }
 }
 

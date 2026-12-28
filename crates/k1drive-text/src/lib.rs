@@ -13,10 +13,10 @@
 //! was not kept on this device, unpinned, freed up or opened online,
 //! [`menu`] for why an entry of Dolphin's menu is disabled, [`service`] for
 //! the service not running and a start of it, [`shared_folders`] for a folder shared with the
-//! account. `k1drivectl` and the window read them
+//! account, [`library_rules`] for a SharePoint library that takes no changes. `k1drivectl` and the window read them
 //! directly ([`reasons::text`], [`waits::text`], [`skipped::text`],
 //! [`files::text`], [`service`], [`download_failures::text`], [`removal_obstacle::text`],
-//! [`name_obstacle::text`], [`shared_folders`]). The Dolphin plugin gets C++ files generated from them ([`cpp`]), every
+//! [`name_obstacle::text`], [`shared_folders`], [`library_rules`]). The Dolphin plugin gets C++ files generated from them ([`cpp`]), every
 //! sentence inside `i18nc`, so its translation stays where KDE's tools expect it; it shows no
 //! event of the activity log, and gets none of those.
 //!
@@ -37,6 +37,7 @@ pub use k1drive_cloud::{CloudService, DriveKind};
 pub mod cpp;
 pub mod download_failures;
 pub mod files;
+pub mod library_rules;
 pub mod menu;
 pub mod name_obstacle;
 pub mod removal_obstacle;
