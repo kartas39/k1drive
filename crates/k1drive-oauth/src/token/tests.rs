@@ -760,6 +760,33 @@ async fn a_sign_in_for_another_drive_leaves_the_accounts_own_refresh_token() {
     assert!(!told.load(std::sync::atomic::Ordering::SeqCst));
 }
 
+/// A sign-in as allowed asks for its own scope whatever the account's refreshes ask, and leaves the
+/// account its refresh token and its token; not given, for whatever reason, it signs nobody out.
+#[tokio::test]
+async fn a_sign_in_as_allowed_asks_for_its_scope_and_changes_nothing_of_the_account() {
+    let gives = json!({"access_token": "AT-W", "expires_in": 3600, "refresh_token": "RT-W", "scope": "Files.ReadWrite"});
+    let cases = [
+        (200, gives, true),
+        (400, json!({"error": "invalid_grant", "suberror": "consent_required", "error_description": "AADSTS65001"}), false),
+        (400, json!({"error": "invalid_grant", "error_description": "AADSTS50173"}), false),
+        (503, json!({}), false),
+        (200, json!({"access_token": "AT-W", "expires_in": 3600}), false),
+    ];
+    for (status, answer, is_given) in cases {
+        let server = MockServer::start().await;
+        mock_refresh(&server, status, answer.clone(), 1).await;
+        let store = Arc::new(RefreshTokenMemoryStore::with_token("RT0"));
+        let (tokens, state) = manager(&server, Arc::clone(&store));
+        tokens.seed(&response("AT0", 3600)).await;
+        let given = tokens.sign_in_as_allowed("Files.ReadWrite offline_access").await;
+        assert_eq!(given.is_ok(), is_given, "{answer}: {:?}", given.err());
+        let asked = server.received_requests().await.unwrap();
+        assert!(String::from_utf8_lossy(&asked[0].body).contains("scope=Files.ReadWrite+offline_access"));
+        assert_eq!((state.get().state, state.get().last_error.as_str()), (SignInState::SignedIn, ""), "{answer}");
+        assert_eq!((store.current().as_deref(), tokens.access_token().await.unwrap().as_str()), (Some("RT0"), "AT0"), "{answer}");
+    }
+}
+
 /// A refresh that is refused, or gives no refresh token, gives no sign-in, and the account stays
 /// signed in with its own refresh token: its own next refresh says whether it still may.
 #[tokio::test]

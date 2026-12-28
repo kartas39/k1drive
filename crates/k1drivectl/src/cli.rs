@@ -209,9 +209,10 @@ pub(crate) enum AccountCmd {
     },
     /// Show the account's mode, or switch it to read-only or read-write
     ///
-    /// read-write signs in again, in the browser as `login` does or with --device-code on any
-    /// device, asking Microsoft or Google for permission to change the account's files, and waits;
-    /// nothing changes until that permission is granted. read-only needs no sign-in; while
+    /// read-write is switched to at once where Microsoft was given permission to change the
+    /// account's files before. Otherwise, and always for a Google Drive, it signs in again, in the
+    /// browser as `login` does or with --device-code on any device, asking for that permission, and
+    /// waits; nothing changes until it is granted. read-only needs no sign-in; while
     /// changes made here are not sent, the account sends them first and switches by itself,
     /// unless --force. read-write cancels a switch to read-only that waits.
     Mode {

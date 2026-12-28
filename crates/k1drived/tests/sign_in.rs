@@ -680,6 +680,13 @@ async fn a_google_drive_account_is_added_with_its_own_client_and_secret() {
     let refused = account.set_mode_with_device_code("read-write", false).await.unwrap_err();
     assert!(refused_as(&refused, "io.github.kartas39.K1Drive.Error.Failed", "no sign-in with a device code"), "{refused:?}");
 
+    // Two-way sync always goes to Google's page: Google is not asked whether it was allowed before.
+    let url = account.set_mode("read-write", false).await.unwrap();
+    assert_eq!(scope_of(&url), "https://www.googleapis.com/auth/drive");
+    let asked = s.server.received_requests().await.unwrap();
+    assert!(!asked.iter().any(|request| String::from_utf8_lossy(&request.body).contains("grant_type=refresh_token")));
+    account.cancel_sign_in().await.unwrap();
+
     // The same client with another secret signs in again, and the secret is the new one. The
     // change's caller sees it by AppRegistrationChanges alone: ClientId stays.
     let changes_before = account.app_registration_changes().await.unwrap();

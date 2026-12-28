@@ -37,7 +37,8 @@ pub fn oauth_client(http: HttpClient, service: CloudService, endpoints: &Service
 pub(crate) enum Attempt {
     Browser(BrowserAttempt),
     DeviceCode(DeviceCodeAttempt),
-    /// The tokens are here: another account of the same person gave them.
+    /// The tokens are here, with no page to open: the sign-in of the same person gave them, which
+    /// is another account's, or the account's own.
     Given { oauth: OAuthClient, tokens: TokenResponse },
 }
 
@@ -93,7 +94,10 @@ pub struct UserCode {
 /// waits for the method that asked ([`ANSWER_LIMIT`]), so that no code comes once nobody is
 /// told it any more, and no sign-in waits for it.
 const CODE_REQUEST_LIMIT: Duration = Duration::from_secs(10);
-const _: () = assert!(CODE_REQUEST_LIMIT.as_secs() + 10 <= ANSWER_LIMIT.as_secs());
+/// How long Microsoft is given to say whether a sign-in needs a page at all: a device code may
+/// still have to be asked for after it, within the same [`ANSWER_LIMIT`].
+pub(super) const ALLOWED_REQUEST_LIMIT: Duration = Duration::from_secs(10);
+const _: () = assert!(ALLOWED_REQUEST_LIMIT.as_secs() + CODE_REQUEST_LIMIT.as_secs() < ANSWER_LIMIT.as_secs());
 
 /// An attempt with a device code: Microsoft gave the code, and is polled until the person has
 /// signed in with it.

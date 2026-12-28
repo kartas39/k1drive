@@ -86,6 +86,18 @@ async fn every_sign_in_takes_a_device_code() {
     assert!(said.starts_with(&told("To allow K1Drive to change the files of ann@outlook.com in OneDrive")), "{said}");
     assert!(said.ends_with("Read-write: the folder's files can be changed.\n"), "{said}");
 
+    // Allowed before: read-write again with no code, and said as a switch; once more, there is nothing to switch.
+    common::mock_refresh(&server, "Files.ReadWrite User.Read offline_access").await;
+    assert!(run_blocking(&bus, &["account", "mode", "read-only"]).await.status.success());
+    for (args, told) in [
+        (&["account", "mode", "read-write", "--device-code"][..], "Read-write: the folder's files can be changed.\n"),
+        (&["account", "mode", "read-write"], "Already read-write.\n"),
+    ] {
+        let out = run_blocking(&bus, args).await;
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out_text(&out), told);
+    }
+
     let client_id = "0f8fad5b-d9cb-469f-a165-70867728950e";
     let out = run_blocking(&bus, &["account", "app-registration", "--client-id", client_id, "--device-code"]).await;
     assert!(out.status.success(), "{out:?}");

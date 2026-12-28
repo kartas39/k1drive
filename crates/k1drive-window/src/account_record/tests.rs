@@ -226,6 +226,23 @@ fn two_way_sync_waits_in_the_browser_until_the_mode_turns() {
     assert!(record.sign_in_url.is_empty());
 }
 
+/// Allowed before, two-way sync is on by the time `SetMode` answers: no browser is opened or waited for.
+#[test]
+fn two_way_sync_allowed_before_waits_for_no_browser() {
+    for (mode, library_read_only) in [(READ_WRITE, ""), (READ_ONLY, "not-checked")] {
+        let mut record = available();
+        record.set_mode(READ_WRITE, false);
+        let effects = record.apply(AccountEvent::ModeSet { call: 1, mode: READ_WRITE.into(), answer: Ok(String::new()) });
+        assert_eq!(effects.open, None);
+        assert_eq!(effects.calls, vec![AccountCall::FetchAccount { then_mode_call: Some(1) }]);
+        assert!(!record.mode_sign_in_pending());
+        let properties = of([("Mode", Variant::from(mode)), ("LibraryReadOnly", Variant::from(library_read_only))]);
+        record.apply(AccountEvent::AccountFetched { then_mode_call: Some(1), properties: Ok(properties) });
+        assert!(record.switching_to.is_empty() && record.sign_in_url.is_empty());
+        assert_eq!((record.account.mode.as_str(), record.account.library_read_only.as_str()), (mode, library_read_only));
+    }
+}
+
 #[test]
 fn two_way_sync_ends_on_a_library_that_takes_no_changes() {
     let mut record = available();

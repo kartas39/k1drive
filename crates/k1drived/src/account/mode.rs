@@ -8,8 +8,11 @@ impl AccountService {
     /// - **To read-write**: any account may be, whatever its drive: it is the user's choice.
     ///   Refused `NotSignedIn` unless the account is signed
     ///   in, and `Failed` when it has no drive recorded and the service does not say now which one
-    ///   it is. Nothing is written yet: a sign-in asking for `Files.ReadWrite` begins, and only
-    ///   when its token response grants that — for this account's own drive —
+    ///   it is. Microsoft is asked first whether the person allowed it before
+    ///   ([`sign_in_with_no_page`](Self::sign_in_with_no_page)): then there is no page, and the switch
+    ///   is made before the answer. Else nothing is written yet, and a sign-in asking for
+    ///   `Files.ReadWrite` begins. Either way only
+    ///   when the token response grants that — for this account's own drive —
     ///   are the refresh token stored and `mode = "read-write"` written; the
     ///   folder then follows `Mode`. A cancelled, refused or failed sign-in changes nothing
     ///   and says why in `LastError`; the account stays signed in, read-only. An account
@@ -69,8 +72,8 @@ impl AccountService {
         }
     }
 
-    /// [`set_mode`](Self::set_mode) to read-write: the sign-in it needs, which `start` starts
-    /// (`GrantRequest::Writes`).
+    /// [`set_mode`](Self::set_mode) to read-write: made at once where the person allowed it
+    /// before, else the sign-in it needs, which `start` starts (`GrantRequest::Writes`).
     async fn switch_to_read_write<A>(
         self: &Arc<Self>,
         start: impl AsyncFnOnce(OAuthClient) -> Result<(Attempt, A), SignInFailure>,
@@ -88,7 +91,32 @@ impl AccountService {
         if snapshot.mode == Mode::ReadWrite || snapshot.writes_refusal.as_ref().is_some_and(|refusal| refusal.of_library().is_some()) {
             return Ok(None);
         }
-        self.begin_grant_request(GrantRequest::Writes, snapshot, start).await.map(Some)
+        let start = async |oauth: OAuthClient| {
+            if let Some(tokens) = self.sign_in_with_no_page(oauth.scope()).await {
+                return Ok((Attempt::Given { oauth, tokens }, None));
+            }
+            let (attempt, told) = start(oauth).await?;
+            Ok((attempt, Some(told)))
+        };
+        self.begin_grant_request(GrantRequest::Writes, snapshot, start).await
+    }
+
+    /// The tokens of a sign-in for `scope`, which changes files, where Microsoft gives them
+    /// without asking the person: they allowed it before. `None` leads to the page: they did not,
+    /// or took it back, or Microsoft did not say. Google gives no refresh token but on its page.
+    async fn sign_in_with_no_page(&self, scope: &'static str) -> Option<TokenResponse> {
+        if self.service != CloudService::OneDrive {
+            return None;
+        }
+        let answer = tokio::time::timeout(attempt::ALLOWED_REQUEST_LIMIT, self.tokens.sign_in_as_allowed(scope)).await;
+        let why = match answer {
+            Ok(Ok(tokens)) if (self.scopes().grants_writes)(&tokens.granted(scope)) => return Some(tokens),
+            Ok(Ok(_)) => "it gave less than was asked for".to_owned(),
+            Ok(Err(why)) => why.to_string(),
+            Err(_) => format!("no answer within {} seconds", attempt::ALLOWED_REQUEST_LIMIT.as_secs()),
+        };
+        tracing::info!("the account {:?} needs a sign-in to be read-write: {why}", self.id);
+        None
     }
 
     /// Keeps the user's wish for read-only until nothing is unsent: written to

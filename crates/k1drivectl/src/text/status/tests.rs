@@ -1,6 +1,6 @@
 use k1drive_text::DriveKind;
 use k1drive_dbus::overall::{Overall, Reason};
-use super::{decide_read_only_asked, mode_shown_text, read_only_asked_text, read_write_done_text, status_text, AccountStatus, ReadOnlyAsked};
+use super::{decide_read_only_asked, mode_shown_text, read_only_asked_text, read_write_done_text, read_write_unchanged_text, status_text, AccountStatus, ReadOnlyAsked};
 
 /// `status` says a newer release with its page, and nothing when there is none.
 #[test]
@@ -347,6 +347,16 @@ fn a_switch_to_read_write_that_is_done_says_so() {
     assert_eq!(read_write_done_text(""), "Read-write: the folder's files can be changed.");
     assert_eq!(read_write_done_text("not-checked"), "Two-way sync is on. It starts once SharePoint says that this library takes changes.");
     assert!(read_write_done_text("check-out").starts_with("This library is read-only here"));
+}
+
+/// A switch to read-write that found nothing to switch says what the account was before it; one of
+/// an account that was read-only is no such switch.
+#[test]
+fn a_switch_to_read_write_that_changed_nothing_says_what_was() {
+    assert_eq!(read_write_unchanged_text(false, "read-only", ""), None);
+    assert_eq!(read_write_unchanged_text(false, "read-write", ""), Some("Already read-write."));
+    assert!(read_write_unchanged_text(true, "read-write", "").is_some_and(|said| said.contains("is cancelled")));
+    assert!(read_write_unchanged_text(false, "read-only", "check-out").is_some_and(|said| said.starts_with("This library is read-only here")));
 }
 
 /// `account mode read-only` says what came of it: switched, or waiting with the count and

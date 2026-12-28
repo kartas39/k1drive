@@ -51,7 +51,7 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
         if on {
             read_only
         } else {
-            format!("{read_only} Turning it on opens your browser once more to allow K1Drive to change your files.")
+            format!("{read_only} Turning it on may open your browser, to allow K1Drive to change your files.")
         }
     } else if let Some(why) = library_read_only {
         why.to_owned()

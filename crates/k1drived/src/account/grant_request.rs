@@ -99,7 +99,9 @@ impl AccountService {
     /// drive recorded first where none is (the grant is taken only for it), the sign-in pinned
     /// to the account and started by `start` under `session`, a sign-in still waiting given up,
     /// `LastError` cleared; its tokens are awaited in a task of their own. What `start` gave to
-    /// tell the user.
+    /// tell the user. Tokens that `start` has already ([`Attempt::Given`]) are nobody's to wait
+    /// for: the answer comes once they are taken, or `LastError` says why they are not; `Failed`
+    /// when another change of the account took this one's place.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(super) async fn begin_grant_request<A>(
         self: &Arc<Self>,
@@ -154,20 +156,29 @@ impl AccountService {
             });
             (attempt, told, session.generation)
         };
+        let is_given = matches!(attempt, Attempt::Given { .. });
         let attempt = SignInAttempt { attempt, cancel: cancel_rx, generation };
-        let this = Arc::clone(self);
-        crate::task_start::task(async move { this.finish_grant_request(request, attempt).await });
+        if is_given {
+            if !self.finish_grant_request(request, attempt).await {
+                return Err(ModeError::Failed(GIVEN_UP.into()));
+            }
+        } else {
+            let this = Arc::clone(self);
+            crate::task_start::task(async move { this.finish_grant_request(request, attempt).await });
+        }
         Ok(told)
     }
 
-    /// The tokens of `request`'s sign-in, and what they lead to.
-    async fn finish_grant_request(&self, request: GrantRequest, attempt: SignInAttempt) {
+    /// The tokens of `request`'s sign-in, and what they lead to: `false` when it was given up
+    /// for another change of the account, and nothing is said of it.
+    async fn finish_grant_request(&self, request: GrantRequest, attempt: SignInAttempt) -> bool {
         let (generation, asked) = (attempt.generation, attempt.attempt.scope());
-        match self.complete_sign_in(attempt).await {
+        let is_ended = match self.complete_sign_in(attempt).await {
             Ok((tokens, browser)) => self.commit_grant_request(request, generation, asked, tokens, browser).await,
             Err(failure) => self.abort_grant_request(request, generation, GrantFailure::Failed(failure), None).await,
-        }
+        };
         self.end_sign_in_wait(generation);
+        is_ended
     }
 
     /// `request`, once its token response is in: only a grant of what it asked
@@ -176,8 +187,9 @@ impl AccountService {
     /// recorded, and only then, for the switch to read-write, `mode = "read-write"` written; the
     /// mode and the consent are worked out again. The consent writes nothing to `config.toml`:
     /// the grant is its one record. Anything else changes nothing but `LastError`. `browser`, a
-    /// sign-in in the browser's, is told which it was; a request that is dropped says nothing.
-    async fn commit_grant_request(&self, request: GrantRequest, generation: u64, asked: &'static str, tokens: TokenResponse, browser: Option<Answer>) {
+    /// sign-in in the browser's, is told which it was; a request that is dropped says nothing, and
+    /// is answered with `false`.
+    async fn commit_grant_request(&self, request: GrantRequest, generation: u64, asked: &'static str, tokens: TokenResponse, browser: Option<Answer>) -> bool {
         let granted = tokens.granted(asked);
         if !request.is_granted(self.scopes(), asked, &granted) {
             return self.abort_grant_request(request, generation, GrantFailure::NotGranted { granted }, browser).await;
@@ -195,7 +207,7 @@ impl AccountService {
         };
         let session = self.session.lock().await;
         if session.generation != generation || self.is_retired() || self.state.get().state != SignInState::SignedIn {
-            return;
+            return false;
         }
         let who = self.who();
         let refusal = match &self.config.current() {
@@ -259,24 +271,30 @@ impl AccountService {
         }
         drop(session);
         self.share_sign_in();
+        true
     }
 
     /// `request`'s sign-in that did not go through: `LastError` says why, and nothing
     /// else changes — the account stays signed in, as it was. Only for the current attempt;
-    /// a cancel says nothing. `browser`, when it still waits for its answer, is told the
+    /// a cancel says nothing, and is answered with `false`. `browser`, when it still waits for its answer, is told the
     /// same.
-    async fn abort_grant_request(&self, request: GrantRequest, generation: u64, failure: GrantFailure, browser: Option<Answer>) {
+    async fn abort_grant_request(&self, request: GrantRequest, generation: u64, failure: GrantFailure, browser: Option<Answer>) -> bool {
         let session = self.session.lock().await;
         if session.generation != generation || failure == GrantFailure::Failed(SignInFailure::Cancelled) {
-            return;
+            return false;
         }
         let trouble = AccountTrouble::Grant { request, failure };
         if let Some(browser) = browser {
             browser.say(&trouble.said(self.drive_kind()).to_string());
         }
         self.state.update(|s| s.set_error(trouble));
+        true
     }
 }
+
+/// What a request with no page to open is refused with when another change of the account, a
+/// switch to read-only or a sign-out, came while it was made.
+const GIVEN_UP: &str = "another change of the account came meanwhile, and this one was given up";
 
 /// What the consent is refused with while the account's kind was not read: it is read with the
 /// account's info, at every start and sign-in.

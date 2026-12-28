@@ -228,7 +228,8 @@ pub trait Account {
     /// account's label, regardless of case; `InvalidArgs` otherwise.
     fn set_label(&self, label: &str) -> zbus::Result<()>;
     /// Switches the mode to `read-only` or `read-write`; the URL of the
-    /// sign-in the switch needs, empty when it needs none. Refused
+    /// sign-in the switch needs, empty when it needs none: a switch to read-write is made
+    /// by then, or `LastError` says why it is not. Refused
     /// `NotSignedIn`, or `Failed` for an account whose drive is not known and cannot be
     /// asked for now (`dbus/io.github.kartas39.K1Drive.Account.xml`).
     fn set_mode(&self, mode: &str, force: bool) -> zbus::Result<String>;

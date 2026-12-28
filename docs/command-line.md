@@ -164,7 +164,7 @@ last 200.
 
 ```
 k1drivectl account mode                       # read-only or read-write
-k1drivectl account mode read-write            # turn uploading on (signs in again)
+k1drivectl account mode read-write            # turn uploading on
 k1drivectl account mode read-only [--force]   # turn it off
 k1drivectl sync upload-queue [--all]          # what waits to be uploaded, and why
 k1drivectl sync not-uploaded [--all]          # what stays on this computer, and why
@@ -173,8 +173,9 @@ k1drivectl sync restore-removed <shared folder>   # bring it back here
 k1drivectl sync ignore [list | add <pattern> | remove <pattern>]
 ```
 
-- `account mode read-write` opens the browser for Microsoft's permission to change the files, and
-  waits. Nothing changes until you allow it. It also cancels a switch to read-only that waits.
+- `account mode read-write` turns uploading on at once if you allowed K1Drive to change the files
+  before. Otherwise it opens the browser for that permission, and waits: nothing changes until you
+  allow it. A Google Drive always opens the browser. It also cancels a switch to read-only that waits.
 - `account mode read-only` uploads the waiting changes first, then switches by itself. `--force`
   switches now. The waiting changes then stay here, and go up when the account is read-write
   again.

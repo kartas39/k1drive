@@ -60,7 +60,7 @@ impl Account {
     }
 
     /// Switches the account's mode; the URL of the sign-in the switch
-    /// needs, empty when it needs none.
+    /// needs, empty when it needs none: then the switch is made already.
     #[zbus(out_args("sign_in_url"))]
     async fn set_mode(&self, mode: &str, force: bool) -> Result<String> {
         Ok(self.service.set_mode(mode, force).await?)

@@ -265,6 +265,16 @@ pub fn mode_shown_text(tag: &str, prefix: &str, mode: &str, read_only_wish: Opti
 /// `account mode read-write` of an account that waited to switch to read-only, done.
 pub const SWITCH_CANCELLED: &str = "Read-write: the switch to read-only is cancelled, and changes go on being uploaded.";
 
+/// `account mode read-write` that found nothing to switch, from what the account said before it:
+/// whether a switch to read-only waited, `Account.Mode`, and `Account.LibraryReadOnly` as sent, of a
+/// library that is on two-way sync all the same. `None`: the account was read-only.
+pub fn read_write_unchanged_text(was_switching: bool, mode: &str, library_read_only: &str) -> Option<&'static str> {
+    if was_switching {
+        return Some(SWITCH_CANCELLED);
+    }
+    library_rules::text(library_read_only).or((mode == "read-write").then_some("Already read-write."))
+}
+
 /// `account mode read-write`, done: the permission is given. `library_read_only` is
 /// `Account.LibraryReadOnly` as sent: a library that was just switched has not been asked for its
 /// owner's rules yet, which is no failure of the switch.

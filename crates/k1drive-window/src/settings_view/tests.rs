@@ -78,7 +78,7 @@ fn a_switch_under_way_shows_the_mode_asked_for_and_what_it_waits_for() {
     record.account.mode = READ_ONLY.into();
     let data = account_settings(&list, list.record(PATH), "/home/u");
     assert!(!data.two_way);
-    assert!(data.two_way_description.ends_with("Turning it on opens your browser once more to allow K1Drive to change your files."));
+    assert!(data.two_way_description.ends_with("Turning it on may open your browser, to allow K1Drive to change your files."));
 
     let record = list.record_mut(PATH).unwrap();
     record.switching_to = READ_WRITE.into();

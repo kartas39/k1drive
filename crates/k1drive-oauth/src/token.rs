@@ -493,11 +493,19 @@ impl TokenManager {
             (Err(RefreshFailure::Refused(OAuthError::ConsentRequired(_))), Some(wider)) => (wider, self.send_refresh(&oauth, wider).await),
             (answer, _) => (oauth.scope(), answer),
         };
-        let (_, response) = answer.map_err(|failure| failure.not_given(&oauth, "sign-in for another drive"))?;
-        if response.refresh_token.is_none() {
-            return Err(AuthError::Transient(format!("{} gave no refresh token for another drive", oauth.endpoints().issuer)));
-        }
-        Ok(TokenResponse { scope: Some(response.granted(asked)), ..response })
+        given_sign_in(&oauth, asked, answer, "sign-in for another drive")
+    }
+
+    /// The account's own sign-in for `scope`, with no page to open: the tokens of a refresh that
+    /// asks for it. What the person allowed before is given, what they did not is refused, so the
+    /// answer needs no list of what they allowed. The refresh token that comes is the caller's to
+    /// store; the account keeps the one it has meanwhile, and Microsoft leaves both good. A
+    /// refusal signs nobody out, and is told to nobody.
+    pub async fn sign_in_as_allowed(&self, scope: &'static str) -> Result<TokenResponse, AuthError> {
+        let _refreshing = self.refreshing.lock().await;
+        let oauth = crate::lock(&self.oauth).clone().ok_or(AuthError::SignedOut)?;
+        let answer = self.send_refresh(&oauth, scope).await;
+        given_sign_in(&oauth, scope, answer, "sign-in with no page")
     }
 
     /// One refresh of a token of the account's own with `oauth`, under the refresh lock, which
@@ -571,6 +579,16 @@ impl TokenManager {
         let response = oauth.refresh_for(&refresh_token, scope).await.map_err(RefreshFailure::Refused)?;
         Ok((refresh_token, response))
     }
+}
+
+/// The tokens of a sign-in made of `answer`, a refresh's that asked for `asked`: with a refresh
+/// token of their own, and `scope` what they are valid for. `what` names it where it is not given.
+fn given_sign_in(oauth: &OAuthClient, asked: &str, answer: Result<(String, TokenResponse), RefreshFailure>, what: &str) -> Result<TokenResponse, AuthError> {
+    let (_, response) = answer.map_err(|failure| failure.not_given(oauth, what))?;
+    if response.refresh_token.is_none() {
+        return Err(AuthError::Transient(format!("{} gave no refresh token with the {what}", oauth.endpoints().issuer)));
+    }
+    Ok(TokenResponse { scope: Some(response.granted(asked)), ..response })
 }
 
 /// A secret store that did not read or keep a secret of a refresh.

@@ -463,6 +463,12 @@ async fn a_librarys_sign_in_is_known_by_its_person() {
     let account = s.account(MARKETING).await;
     assert_eq!(account.library_read_only().await.unwrap(), "not-checked");
     assert_eq!(account.set_mode("read-write", false).await.unwrap(), "", "no other sign-in");
+
+    // Read-only and back: allowed before, so with no page. The library's rules are asked for anew.
+    account.set_mode("read-only", false).await.unwrap();
+    assert_eq!((library.configured_mode(), account.library_read_only().await.unwrap().as_str()), (Mode::ReadOnly, ""));
+    assert_eq!(account.set_mode("read-write", false).await.unwrap(), "", "allowed before");
+    assert_eq!((library.configured_mode(), account.library_read_only().await.unwrap().as_str()), (Mode::ReadWrite, "not-checked"));
 }
 
 /// An account that repeats another's library is held back, saying why. The others go on.

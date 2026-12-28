@@ -1,14 +1,14 @@
 
 use anyhow::{anyhow, bail, Context as _};
 use k1drive_dbus::accounts::AccountProxy;
-use k1drive_dbus::Refusal;
+use k1drive_dbus::{Refusal, ANSWER_LIMIT};
 use k1drivectl::choice::{choose, Source};
 use k1drivectl::text::accounts::{account_list_text, device_code_text, removed_text};
 use k1drivectl::text::formats::warning_text;
 use k1drivectl::text::refusals::{explain_account_error, explain_sync_error, AccountAction, Context, SyncAction};
 use k1drivectl::text::status::{
-    consent_not_asked_text, decide_read_only_asked, mode_shown_text, read_only_asked_text, read_write_done_text, registration_shown_text,
-    ALREADY_ON_REGISTRATION, CONSENT_GIVEN, REGISTRATION_CHANGED, SWITCH_CANCELLED,
+    consent_not_asked_text, decide_read_only_asked, mode_shown_text, read_only_asked_text, read_write_done_text, read_write_unchanged_text,
+    registration_shown_text, ALREADY_ON_REGISTRATION, CONSENT_GIVEN, REGISTRATION_CHANGED,
 };
 
 use k1drive_text::{CloudService, DriveKind};
@@ -89,7 +89,8 @@ pub(crate) async fn account(daemon: &Daemon, option: Option<&str>, command: Acco
 
 /// `account mode`: the chosen account's mode, or a switch. A switch to read-write opens the sign-in
 /// the daemon answers with, as `login` does — with `device_code`, a sign-in on any device — and
-/// waits until the account is read-write or says why it is not.
+/// waits until the account is read-write or says why it is not. With no sign-in to wait for, the
+/// account says it at once.
 async fn account_mode(daemon: &Daemon, option: Option<&str>, mode: Option<&str>, force: bool, device_code: bool) -> anyhow::Result<()> {
     let chosen = daemon.chosen(option).await?;
     let (label, tag, prefix, drive) = (chosen.account.label.clone(), chosen.tag(), chosen.prefix(), chosen.account.drive);
@@ -100,6 +101,7 @@ async fn account_mode(daemon: &Daemon, option: Option<&str>, mode: Option<&str>,
     };
     // Read before the call: read-write asked of an account that waits to switch cancels the switch.
     let was_switching = proxy.read_only_wanted().await?;
+    let was = (proxy.mode().await?, crate::read::library_read_only(&proxy).await?);
     let explain = |e: zbus::Error| anyhow!(explain_account_error(AccountAction::SetMode(&label, mode, &prefix), &e));
     // The sign-in the switch needs, if it needs one: what the person is told to do, and how
     // long the command waits.
@@ -123,16 +125,17 @@ async fn account_mode(daemon: &Daemon, option: Option<&str>, mode: Option<&str>,
         print!("{}", read_only_asked_text(&tag, &prefix, asked));
         return Ok(());
     }
-    let Some((told, wait)) = sign_in else {
-        let library_read_only = crate::read::library_read_only(&proxy).await?;
-        println!("{tag}{}", match k1drive_text::library_rules::text(&library_read_only) {
-            _ if was_switching => SWITCH_CANCELLED,
-            Some(why) => why,
-            None => "Already read-write.",
-        });
+    if let Some(unchanged) = read_write_unchanged_text(was_switching, &was.0, &was.1).filter(|_| sign_in.is_none()) {
+        println!("{tag}{unchanged}");
         return Ok(());
+    }
+    let wait = match sign_in {
+        Some((told, wait)) => {
+            print!("{told}");
+            wait
+        }
+        None => ANSWER_LIMIT,
     };
-    print!("{told}");
     // Uncached, as `login`'s: the wait polls `Mode` directly.
     let wait_proxy = AccountProxy::builder(&daemon.connection)
         .path(chosen.account.path.clone())

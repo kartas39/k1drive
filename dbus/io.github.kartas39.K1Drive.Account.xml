@@ -40,7 +40,9 @@
          To read-write: any account may be, it is the user's choice; refused
          NotSignedIn unless it is signed in, and Failed, before any URL,
          when no drive is recorded for it and it cannot be asked for now.
-         The sign-in asks for
+         Microsoft is asked first whether the person allowed it before: then
+         there is no URL, and the switch is made before the answer. Else the
+         sign-in asks for
          Files.ReadWrite; only once its token response grants that, for this
          account's own drive, does Mode become "read-write". A refused or
          failed sign-in changes nothing but LastError, a cancelled one

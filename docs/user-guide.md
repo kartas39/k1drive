@@ -438,8 +438,9 @@ in the folder: **View → Show Previews**.
 
 ## Uploading and deleting
 
-A read-only account refuses changes. To upload them, turn on **Two-way sync** on Account
-Settings, and allow it in your browser. If your organization does not allow it, the account stays
+A read-only account refuses changes. To upload them, turn on **Two-way sync** on Drive
+Settings. If you have not allowed K1Drive to change your files before, your browser asks you to.
+A Google Drive always asks. If your organization does not allow it, the account stays
 read-only, and Status says why. With two-way sync, what you add, change, rename, move or delete in
 the folder happens in OneDrive too.
 
