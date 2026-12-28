@@ -27,6 +27,8 @@ export struct AccountSummary {
     state: string,
     icon: string,
     headline: string,
+    // A folder shared with it waits for the person's permission, and the card on Status is not closed.
+    needs-permission: bool,
     // What Issues lists that needs the user.
     issues: int,
     // The space: how full, the part used, and the sizes used and left; the sizes are empty while
@@ -160,6 +162,13 @@ export struct StatusData {
     sync-error: string,
     account-error: string,
 
+    // The folders shared with the account that wait for the person's permission: the card's title,
+    // empty for no card, and what it says; and whether Allow Access… can be pressed, here and
+    // beside a folder.
+    permission-title: string,
+    permission-text: string,
+    allow-access-enabled: bool,
+
     // The head.
     icon: string,
     headline: string,
@@ -211,6 +220,8 @@ export struct SharedFolderRow {
     name: string,
     description: string,
     line: string,
+    // Allow Access… stands beside it, with the card closed too.
+    waits-for-permission: bool,
 }
 
 // What was removed here in a folder shared with the account and waits for the person's answer, on
@@ -289,11 +300,6 @@ export struct AccountSettingsData {
     // The app registration it signs in with, in words; and its change.
     registration: string,
     change-registration-enabled: bool,
-    // The consent to reach all files: shown for an organization's account alone.
-    all-files-shown: bool,
-    all-files-given: bool,
-    all-files-description: string,
-    allow-all-files-enabled: bool,
 
     // What the switch shows: the mode asked for while a switch is under way.
     two-way: bool,
@@ -593,6 +599,7 @@ export global Store {
     callback search(string);
     callback show-in-folder(string);
     callback close-free-up-result();
+    callback close-permission-card();
 
     // Issues.
     callback toggle-reason(string);

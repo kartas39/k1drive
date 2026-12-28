@@ -7,6 +7,7 @@
 //! `sign_in` for Microsoft's).
 // test: a_refresh_asks_a_wider_scope_only_where_the_grant_has_it
 // test: a_read_only_account_granted_only_to_change_files_asks_for_that
+// test: a_read_only_account_granted_only_to_change_all_files_asks_for_that
 // test: a_scope_no_longer_allowed_gives_way_to_the_next_narrower_one
 
 /// A service's scopes and its reading of a granted scope. A read-only account asks for
@@ -53,6 +54,11 @@ impl ConsentScopes {
             self.read_only
         }
     }
+
+    /// Whether a token valid for `granted` has the consent to change all files and not the one to read them.
+    fn is_only_to_change(&self, granted: &str) -> bool {
+        (self.is_granted)(granted, true) && !(self.is_granted)(granted, false)
+    }
 }
 
 impl AccessScopes {
@@ -68,13 +74,13 @@ impl AccessScopes {
     /// The scope an account refreshes with, whose grant is `granted`: its mode's, with the consent
     /// to reach all files where `is_all_files_granted` says the grant has it: a refresh that asks
     /// what was never consented is refused. So a read-only account that was granted only to change files asks for
-    /// that, and its mode keeps it from it.
+    /// that, and its mode keeps it from it; and so one granted the consent only to change all files.
     pub fn for_grant(&self, read_write: bool, is_all_files_granted: bool, granted: &str) -> &'static str {
         if !read_write && !(self.grants_reads)(granted) && (self.grants_writes)(granted) {
             return self.read_write;
         }
         match &self.all_files {
-            Some(all_files) if is_all_files_granted => all_files.for_mode(read_write),
+            Some(all_files) if is_all_files_granted => all_files.for_mode(read_write || all_files.is_only_to_change(granted)),
             _ => self.for_mode(read_write),
         }
     }

@@ -379,8 +379,7 @@ async fn a_consent_held_beside_writes_is_given_to_a_read_only_account() {
 }
 
 /// At a start each grant kept is asked for as it is, in either mode, and no permission it has not:
-/// one with all files of the other mode alone, as after a switch, has not the consent. The account
-/// stays signed in.
+/// one to change all files reads them too. The account stays signed in.
 #[tokio::test]
 async fn a_refresh_asks_for_what_the_grant_kept_has_and_no_more() {
     const READ_WRITE: &str = "Files.ReadWrite User.Read offline_access";
@@ -389,6 +388,7 @@ async fn a_refresh_asks_for_what_the_grant_kept_has_and_no_more() {
     for (mode, kept, asked, standing) in [
         (Mode::ReadOnly, READ_ONLY, READ_ONLY, none),
         (Mode::ReadOnly, ALL_FILES, ALL_FILES, all),
+        (Mode::ReadOnly, ALL_FILES_READ_WRITE, ALL_FILES_READ_WRITE, all),
         (Mode::ReadWrite, READ_WRITE, READ_WRITE, none),
         (Mode::ReadWrite, ALL_FILES_READ_WRITE, ALL_FILES_READ_WRITE, all),
         (Mode::ReadWrite, "Files.ReadWrite Files.Read.All User.Read", READ_WRITE, none),
@@ -431,6 +431,7 @@ async fn a_refresh_asks_for_what_the_grant_kept_has_and_no_more() {
         svc.tokens().access_token().await.unwrap();
         let state = svc.state().get();
         assert_eq!((state.mode, state.state.as_str(), state.all_files_consent), (mode, "signed-in", standing), "{kept}");
+        assert!(state.mode_note.is_none(), "{kept}: a token that can write is what was asked for");
         if standing == none {
             let url = svc.begin_all_files_consent().await.unwrap();
             let wanted = if mode == Mode::ReadWrite { ALL_FILES_READ_WRITE } else { ALL_FILES };
@@ -438,5 +439,38 @@ async fn a_refresh_asks_for_what_the_grant_kept_has_and_no_more() {
         }
         let refreshes = refreshes(&server).await;
         assert!(refreshes.len() > 1 && refreshes.iter().all(|scope| scope == asked), "{kept}: {refreshes:?}");
+    }
+}
+
+/// A read-only account that reaches all files is switched to two-way. Where changing them all was
+/// allowed before, as in a library's own drive, it is given with no page. Where it was not, its own
+/// files are two-way all the same, and those shared with it wait for the consent; the page, where one is
+/// needed, asks for its own files alone, which no administrator has to approve.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_switch_to_two_way_takes_the_consent_that_was_given_and_opens_no_page_for_it() {
+    const READ_WRITE: &str = "Files.ReadWrite User.Read offline_access";
+    const ALL_FILES_READ_WRITE: &str = "Files.ReadWrite.All User.Read offline_access";
+    let refused = || ResponseTemplate::new(400).set_body_json(json!({"error": "invalid_grant", "suberror": "consent_required", "error_codes": [65001], "error_description": "AADSTS65001"}));
+    let given = || ResponseTemplate::new(200).set_body_json(json!({"access_token": "AT-ALL", "expires_in": 3600, "refresh_token": "RT7", "scope": ALL_FILES_READ_WRITE}));
+    // Microsoft answers with all it holds: reading all files stays beside changing its own.
+    let own = || ResponseTemplate::new(200).set_body_json(json!({"access_token": "AT-RO", "expires_in": 3600, "refresh_token": "RT8", "scope": "Files.ReadWrite Files.Read.All Sites.Read.All User.Read"}));
+    for (to_change_all, to_change_own, consent) in [(given(), refused(), Some("given")), (refused(), own(), Some("given-to-read")), (refused(), refused(), None)] {
+        let s = signed_in("business").await;
+        s.wait_for_consent("not-given").await;
+        let url = s.account.begin_all_files_consent().await.unwrap();
+        simulate_browser(&url, "code=all-code").await;
+        s.wait_for_consent("given").await;
+        for (scope, answer) in [(ALL_FILES_READ_WRITE, to_change_all), (READ_WRITE, to_change_own)] {
+            let asked = body_string_contains(format!("scope={}", scope.replace(' ', "+")));
+            Mock::given(method("POST")).and(path(TOKEN_PATH)).and(body_string_contains("grant_type=refresh_token")).and(asked).respond_with(answer).with_priority(1).mount(&s.server).await;
+        }
+        let url = s.account.set_mode("read-write", false).await.unwrap();
+        assert_eq!(url.is_empty(), consent.is_some(), "{url}");
+        if let Some(consent) = consent {
+            assert_eq!((s.account.mode().await.unwrap().as_str(), s.account.all_files_consent().await.unwrap().as_str()), ("read-write", consent));
+        } else {
+            assert!(url.contains(&format!("scope={}&", READ_WRITE.replace(' ', "+"))), "{url}");
+            assert_eq!(s.account.mode().await.unwrap(), "read-only");
+        }
     }
 }

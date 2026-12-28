@@ -192,8 +192,8 @@ impl Account {
         UNSENT_BEFORE_READ_ONLY.read_from(&self.service.state().get())
     }
 
-    /// Where the consent to reach all files stands: `not-needed`, `not-given`, `given`, empty
-    /// while not known.
+    /// Where the consent to reach all files stands: `not-needed`, `not-given`, `given-to-read`,
+    /// `given`, empty while not known.
     #[zbus(property)]
     async fn all_files_consent(&self) -> String {
         ALL_FILES_CONSENT.read_from(&self.service.state().get())

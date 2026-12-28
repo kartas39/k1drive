@@ -25,6 +25,7 @@ mod library_finder;
 mod window_settings;
 mod notifier;
 mod opener;
+mod permission_card;
 mod places_entries;
 mod plasma_job_view;
 mod program;

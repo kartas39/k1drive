@@ -4,14 +4,14 @@
 use k1drive_text::CloudService;
 
 use crate::account_list::AccountList;
-use crate::account_record::{AccountRecord, ALL_FILES_GIVEN, ALL_FILES_NOT_GIVEN, SIGNED_IN};
+use crate::account_record::{AccountRecord, ALL_FILES_GIVEN, ALL_FILES_GIVEN_TO_READ, ALL_FILES_NOT_GIVEN, SIGNED_IN};
 use crate::PersonRow;
 
 /// Whether the person of the account `record` may add a library with its sign-in: signed in to
 /// Microsoft, with an account of an organization.
 fn finds_libraries(record: &AccountRecord) -> bool {
     let account = &record.account;
-    let organization = record.is_library() || [ALL_FILES_GIVEN, ALL_FILES_NOT_GIVEN].contains(&account.all_files_consent.as_str());
+    let organization = record.is_library() || [ALL_FILES_GIVEN, ALL_FILES_GIVEN_TO_READ, ALL_FILES_NOT_GIVEN].contains(&account.all_files_consent.as_str());
     account.service == CloudService::OneDrive && account.state == SIGNED_IN && organization
 }
 

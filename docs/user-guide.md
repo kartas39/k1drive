@@ -326,16 +326,24 @@ the web, open **Shared**, then the folder's **Add shortcut to My files** (**Add 
 personal account). It appears where you put its shortcut, and syncs as your own files do: what you
 open downloads, and what you change goes to the owner's OneDrive, for everyone it is shared with. A
 SharePoint library, or a folder in one, comes the same way: open it on the site and choose **Add
-shortcut to OneDrive**. What you change then goes to the site. A work or school account needs
-**Allow Access…** first (see [Uploading and deleting](#uploading-and-deleting)).
+shortcut to OneDrive**. What you change then goes to the site.
+
+With a work or school account Microsoft asks you to allow K1Drive first. Status then says at its top
+which folder waits: choose **Allow Access…** and agree in your browser. Once is enough for every shared
+folder, in all your drives of that sign-in. Your own files sync meanwhile. Many organizations let only
+their administrator allow it: Microsoft then says "Need admin approval", and the folder waits until the
+administrator approves K1Drive. **Close** puts the message away; the button stays beside the folder under
+**Shared With You**. From a terminal: `k1drivectl account consent`. A personal account and a Google Drive
+need none of it.
 
 - **Status** lists them under **Shared With You**: whose each is, and whether you can edit or only
   view it. Dolphin shows them with the shared emblem, and the read-only one beside it when you can
   only view.
 - **A folder you can only view** takes no change: the files say "Read-only file system". Ask the
-  owner for Edit; what you could not save comes as it is once they give it.
-- **A library K1Drive may not change yet** is read-only here too: Status asks for **Allow Access…**
-  on Drive Settings, and two-way sync goes on by itself after it.
+  owner for edit access: two-way sync then goes on by itself within a few minutes, or at once with
+  **Sync Now**.
+- **A folder K1Drive may not change yet** is read-only here too: Status asks for **Allow Access…**,
+  and two-way sync goes on by itself after it.
 - **A library whose owner requires check-out or approval**, or hides drafts from readers, is
   read-only here, that folder alone, and Status says why. Two-way sync goes on by itself once that
   ends.
@@ -474,16 +482,10 @@ asks first ([Folders shared with you](#folders-shared-with-you)).
 waiting go up first, then the account switches by itself. **Switch Now** there switches at once.
 The waiting changes then stay here, and go up when you turn two-way sync on again.
 
-**Files shared with you.** A work or school account reaches only its own OneDrive until Microsoft
-allows K1Drive more. **Files shared with you** on Drive Settings says which it is, and **Allow
-Access…** asks, in your browser, for every file you can open, such as folders shared with you. Many
-organizations let only their administrator allow it: Microsoft then says "Need admin approval", and nothing changes until the administrator approves K1Drive. Your
-account syncs as before meanwhile. Turning two-way sync on or off may ask you to allow it again.
-A personal account and a Google Drive need none of it. From a
-terminal: `k1drivectl account consent`. Once it is allowed, the folders shared with you that you
-added to your files sync ([Folders shared with you](#folders-shared-with-you)). Adding a SharePoint
-library asks for a permission of its own, to find your organization's sites, and only then
-([How do I…](#how-do-i), **Open a SharePoint library?**).
+**Files shared with you.** Turning two-way sync on may need your permission once more for the folders
+shared with a work or school account: Status asks for it ([Folders shared with
+you](#folders-shared-with-you)). Adding a SharePoint library asks for a permission of its own, to find your
+organization's sites, and only then ([How do I…](#how-do-i), **Open a SharePoint library?**).
 
 ## How do I…
 

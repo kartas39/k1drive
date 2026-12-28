@@ -89,6 +89,7 @@ pub fn connect(window: &MainWindow, handler: Rc<dyn Handler>) {
     store.on_toggle_history({ let h = handler.clone(); move || h.act(Action::ToggleHistory) });
     store.on_search({ let h = handler.clone(); move |text| h.act(Action::Search(text.into())) });
     store.on_show_in_folder({ let h = handler.clone(); move |path| h.act(Action::ShowInFolder(path.into())) });
+    store.on_close_permission_card({ let h = handler.clone(); move || h.act(Action::ClosePermissionCard) });
     store.on_close_free_up_result({ let h = handler.clone(); move || h.act(Action::CloseFreeUpResult) });
 
     store.on_toggle_reason({ let h = handler.clone(); move |reason| h.act(Action::ToggleReason(reason.into())) });

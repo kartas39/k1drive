@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use slint::winit_030::winit::event_loop::AsyncRequestSerial;
 use slint::{ComponentHandle, Timer, TimerMode};
 
+use crate::permission_card::PermissionCardMemory;
 use crate::account_connection::RemovalsAnswer;
 use crate::account_list::AccountList;
 use crate::app::{Action, App, Command, Message};
@@ -511,9 +512,16 @@ impl Program {
                 }
             }
         }
-        if self.config.get(window_settings::NOTIFIED_RELEASE).unwrap_or_default() != desktop.notified_release {
-            if let Err(error) = self.config.set(window_settings::NOTIFIED_RELEASE, &desktop.notified_release) {
-                tracing::warn!("could not keep the release notified: {error}");
+        let told = [
+            (window_settings::NOTIFIED_RELEASE, desktop.notified_release.clone()),
+            (window_settings::PERMISSION_NOTIFIED, desktop.permission_cards.notified.join("\n")),
+            (window_settings::PERMISSION_CARD_CLOSED, desktop.permission_cards.closed.join("\n")),
+        ];
+        for (key, value) in told {
+            if self.config.get(key).unwrap_or_default() != value {
+                if let Err(error) = self.config.set(key, &value) {
+                    tracing::warn!("could not keep {key}: {error}");
+                }
             }
         }
     }
@@ -521,6 +529,7 @@ impl Program {
 
 /// The window's settings as k1driverc and the autostart entry keep them.
 fn desktop_settings(config: &WindowSettings, autostart: &Autostart) -> DesktopSettings {
+    let lines = |key: &str| config.get(key).unwrap_or_default().lines().map(str::to_owned).collect();
     DesktopSettings {
         start_at_login: autostart.enabled(),
         autostart_error: String::new(),
@@ -528,6 +537,10 @@ fn desktop_settings(config: &WindowSettings, autostart: &Autostart) -> DesktopSe
         show_in_places: config.bool(window_settings::SHOW_IN_PLACES, true),
         tray_per_account: config.bool(window_settings::TRAY_ICON_PER_ACCOUNT, true),
         notified_release: config.get(window_settings::NOTIFIED_RELEASE).unwrap_or_default(),
+        permission_cards: PermissionCardMemory {
+            notified: lines(window_settings::PERMISSION_NOTIFIED),
+            closed: lines(window_settings::PERMISSION_CARD_CLOSED),
+        },
     }
 }
 

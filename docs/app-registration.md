@@ -46,8 +46,8 @@ Choose **Save**.
 `Files.Read`, `Files.ReadWrite`, `User.Read` and `offline_access`, and choose **Add permissions**.
 
 For folders shared with a work or school account, add `Files.Read.All` and `Files.ReadWrite.All`
-too. K1Drive asks for them only when you allow it to reach every file, with **Allow Access…** or
-`k1drivectl account consent`. For SharePoint document libraries, add `Sites.Read.All` as well:
+too. K1Drive asks for them only when you allow it to reach every file, with **Allow Access…** on
+Status or `k1drivectl account consent`. For SharePoint document libraries, add `Sites.Read.All` as well:
 K1Drive asks for it, with one of the others, only when you add a library. In most organizations an administrator has to approve them.
 
 If people in the organization may not consent to apps themselves, the administrator chooses

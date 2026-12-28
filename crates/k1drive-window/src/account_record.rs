@@ -38,6 +38,7 @@ pub const WAITING_FOR_SECRET_SERVICE: &str = "waiting-for-secret-service";
 /// `AllFilesConsent` of an account that has it, and of one that has not.
 pub const ALL_FILES_GIVEN: &str = "given";
 pub const ALL_FILES_NOT_GIVEN: &str = "not-given";
+pub const ALL_FILES_GIVEN_TO_READ: &str = "given-to-read";
 
 /// The calls an action or an event asks for, and a page to open in the browser.
 #[derive(Debug, Default, PartialEq)]
@@ -78,7 +79,7 @@ pub struct AccountProperties {
     /// `TwoWaySyncRuledOutBy`: why two-way sync cannot be turned on, whichever mode was chosen; empty when it can.
     pub two_way_sync_ruled_out_by: String,
     pub unsent_before_read_only: u64,
-    /// `AllFilesConsent`: `not-needed`, `not-given`, `given`, or empty while not known.
+    /// `AllFilesConsent`: `not-needed`, `not-given`, `given-to-read`, `given`, or empty while not known.
     pub all_files_consent: String,
     /// `Library`: the name, the site and the address of the SharePoint library that is the account's
     /// drive; all empty for a drive of the person's own.
@@ -974,6 +975,10 @@ impl AccountRecord {
         if self.all_files_sign_in_pending() {
             let refused = has(properties, "LastError") && !self.account.last_error.is_empty();
             if self.account.all_files_consent == ALL_FILES_GIVEN || refused || self.account.state != SIGNED_IN {
+                // Status has the button, and LastError also says what is no answer to it.
+                if refused && self.account.all_files_consent != ALL_FILES_GIVEN {
+                    self.account_error.clone_from(&self.account.last_error);
+                }
                 self.consent_call += 1;
                 self.end_all_files_consent();
             }

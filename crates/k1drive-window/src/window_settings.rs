@@ -8,6 +8,10 @@ pub const TRAY_ICON_PER_ACCOUNT: &str = "TrayIconPerAccount";
 pub const SHOW_DOWNLOAD_PROGRESS: &str = "ShowDownloadProgress";
 pub const SHOW_IN_PLACES: &str = "ShowInPlaces";
 pub const NOTIFIED_RELEASE: &str = "NotifiedRelease";
+/// The shared folders whose card on Status was told in a notification, and those whose card was
+/// closed (`PermissionCardMemory`), a line each.
+pub const PERMISSION_NOTIFIED: &str = "PermissionNotified";
+pub const PERMISSION_CARD_CLOSED: &str = "PermissionCardClosed";
 /// Where the window kept the check for a new version turned off, before the check became the
 /// service's and could no longer be turned off: taken out as the window starts.
 pub const CHECK_FOR_NEW_VERSIONS: &str = "CheckForNewVersions";

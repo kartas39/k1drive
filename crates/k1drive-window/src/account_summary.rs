@@ -7,6 +7,7 @@ use k1drive_text::DriveKind;
 use crate::account_list::AccountList;
 use crate::account_record::AccountRecord;
 use crate::account_status::{icon, AccountStatus};
+use crate::permission_card::PermissionCardMemory;
 use crate::{data_size, issues_view, AccountSummary, QuotaLevel};
 
 /// The share of the space used from which a OneDrive is nearly full.
@@ -41,8 +42,8 @@ fn service_icon(drive: DriveKind) -> &'static str {
     }
 }
 
-/// `record` at `now` (unix seconds).
-pub fn summary(record: &AccountRecord, now: i64) -> AccountSummary {
+/// `record` at `now` (unix seconds), its card on Status as `cards` has it.
+pub fn summary(record: &AccountRecord, now: i64, cards: &PermissionCardMemory) -> AccountSummary {
     let status = AccountStatus::of(record, now);
     let used = record.account.quota_used;
     let total = record.account.quota_total;
@@ -61,6 +62,7 @@ pub fn summary(record: &AccountRecord, now: i64) -> AccountSummary {
         state: status.state.as_str().into(),
         icon: icon(status.state).into(),
         headline: status.headline.into(),
+        needs_permission: cards.card(record).is_some(),
         issues: issues_view::badge(Some(record)),
         quota_level: quota_level(used, total, unlimited, record.queue.quota_full),
         quota_part,
@@ -70,8 +72,8 @@ pub fn summary(record: &AccountRecord, now: i64) -> AccountSummary {
 }
 
 /// Every account of `list`, in its order.
-pub fn summaries(list: &AccountList, now: i64) -> Vec<AccountSummary> {
-    list.records().iter().map(|record| summary(record, now)).collect()
+pub fn summaries(list: &AccountList, now: i64, cards: &PermissionCardMemory) -> Vec<AccountSummary> {
+    list.records().iter().map(|record| summary(record, now, cards)).collect()
 }
 
 #[cfg(test)]

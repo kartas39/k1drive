@@ -124,12 +124,13 @@ impl View {
             home: &app.home,
             history_shown: app.history_shown,
             search: &app.search,
+            permission_cards: &app.desktop.permission_cards,
         };
         let working = status_view::working(list, record);
         let has_folder = status_view::has_folder(list, record);
         Self {
             window,
-            accounts: account_summary::summaries(list, now),
+            accounts: account_summary::summaries(list, now, &app.desktop.permission_cards),
             service: ServiceData {
                 failed: !app.service.error.is_empty(),
                 error: app.service.error.as_str().into(),

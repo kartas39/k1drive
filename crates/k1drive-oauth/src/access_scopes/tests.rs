@@ -54,3 +54,10 @@ fn a_read_only_account_granted_only_to_change_files_asks_for_that() {
         assert_eq!(apart.for_grant(true, false, granted), "rw");
     }
 }
+
+/// The same of the consent to reach all files: the one to read them would be refused.
+#[test]
+fn a_read_only_account_granted_only_to_change_all_files_asks_for_that() {
+    assert_eq!((WITH.for_grant(false, true, "all-rw"), WITH.for_grant(false, true, "all-ro")), ("all-rw", "all-ro"));
+    assert_eq!(WITH.for_grant(true, true, "all-rw"), "all-rw");
+}

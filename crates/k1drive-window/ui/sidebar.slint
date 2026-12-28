@@ -80,7 +80,7 @@ component AccountRow inherits Rectangle {
     background: root.selected ? K.selected : area.has-hover ? K.hover : transparent;
     accessible-role: tab;
     accessible-label: root.account.service + " — " + root.account.label;
-    accessible-description: root.account.headline;
+    accessible-description: root.account.headline + (root.account.needs-permission ? ", needs your permission" : "");
     accessible-item-selectable: true;
     accessible-item-selected: root.selected;
     accessible-action-default => {
@@ -116,6 +116,13 @@ component AccountRow inherits Rectangle {
                     font-weight: 600;
                     overflow: elide;
                     vertical-alignment: center;
+                }
+                if root.account.needs-permission: VerticalLayout {
+                    alignment: center;
+                    KIcon {
+                        name: "warning";
+                        size: 16px;
+                    }
                 }
                 if root.account.issues > 0: VerticalLayout {
                     alignment: center;

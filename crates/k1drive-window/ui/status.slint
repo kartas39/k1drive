@@ -469,6 +469,70 @@ component StorageCard inherits FormCard {
     }
 }
 
+// Allow Access…: the sign-in it opens waits under the card over the window. Not while another
+// sign-in of the account is asked for or waits.
+component AllowAccessButton inherits Button {
+    text: "Allow Access…";
+    icon: Icons.get("checkmark", 16, K.dark);
+    colorize-icon: true;
+    enabled: Store.status.allow-access-enabled;
+    clicked => {
+        Store.allow-all-files();
+    }
+}
+
+// Folders shared with the account that wait for the person's permission. The rest syncs meanwhile,
+// so it can be closed.
+component PermissionCard inherits FormCard {
+    top-margin: K.large * 2;
+    HorizontalLayout {
+        padding-left: K.grid;
+        padding-right: K.grid;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: K.large;
+        VerticalLayout {
+            alignment: start;
+            KIcon {
+                name: "warning";
+                size: K.icon-medium;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: K.small;
+            Text {
+                text: Store.status.permission-title;
+                color: K.text;
+                font-size: 15.3px;
+                wrap: word-wrap;
+            }
+            Label {
+                text: Store.status.permission-text;
+                wrap: word-wrap;
+            }
+            DimLabel {
+                text: "If Microsoft says \"Need admin approval\", ask your organization's administrator to approve K1Drive. Until then the rest of your files sync as usual.";
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                padding-top: K.small;
+                spacing: K.small;
+                alignment: start;
+                AllowAccessButton { }
+                Button {
+                    text: "Close";
+                    icon: Icons.get("dismiss", 16, K.dark);
+                    colorize-icon: true;
+                    clicked => {
+                        Store.close-permission-card();
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component StatusPage inherits Rectangle {
     callback show-page(string);
     // History brought into sight when a notice about a file leads there: on the page shown,
@@ -496,6 +560,7 @@ export component StatusPage inherits Rectangle {
         VerticalLayout {
             alignment: start;
             padding-bottom: K.large * 2;
+            if Store.status.permission-title != "": PermissionCard { }
             // Trouble that belongs to no account: config.toml unreadable, a failed migration.
             if Store.status.daemon-error != "": InlineMessage {
                 text: Store.status.daemon-error;
@@ -566,6 +631,10 @@ export component StatusPage inherits Rectangle {
                     text: folder.name;
                     description: folder.line == "" ? folder.description : folder.description + "\n" + folder.line;
                     icon: "folder";
+                    if folder.waits-for-permission: VerticalLayout {
+                        alignment: center;
+                        AllowAccessButton { }
+                    }
                 }
             }
             history-anchor := Rectangle {

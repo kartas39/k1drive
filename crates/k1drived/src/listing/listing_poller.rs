@@ -372,8 +372,9 @@ pub(crate) struct Schedule {
     pub(crate) live: Option<super::live::Timing>,
     /// How often each shared folder's listing runs: it has no push channel, as Graph documents
     /// one for a drive's root alone. Every 5 minutes it is a request for each shortcut while
-    /// nothing changes, 12 an hour, and its rights are read once an hour: 100 shortcuts cost 1,300
-    /// requests an hour, and Microsoft allows 1,000 shortcuts.
+    /// nothing changes, 12 an hour, and its rights are read once an hour, at each listing where a
+    /// read-write account may only view it: 100 shortcuts cost 1,300 requests an hour, 2,400 if all are
+    /// to view only, and Microsoft allows 1,000 shortcuts.
     pub(crate) shared_folder_interval: Duration,
 }
 

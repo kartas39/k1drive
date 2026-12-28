@@ -4,7 +4,8 @@
 //! Each drive has an entry, a refresh token and a mode of its own. Those that sign in as the same
 //! person with the same app registration are one sign-in, *neighbours*
 //! (`Config::find_neighbours`): after a sign-in of one, each that is signed out gets a sign-in of
-//! its own from it, with no browser ([`AccountService::share_sign_in`]); a sign-out signs them all
+//! its own from it, with no browser, and each that is signed in asks for a fresh token
+//! ([`AccountService::share_sign_in`]); a sign-out signs them all
 //! out ([`AccountService::sign_out_everywhere`]); and they share one transfer pool and one
 //! reachability ([`Siblings::find_connection_beside`]).
 //!
@@ -63,8 +64,9 @@ impl Siblings {
 }
 
 impl AccountService {
-    /// After a sign-in of this account, whichever way: its neighbours signed in with it
-    /// ([`sign_neighbours_in`](Self::sign_neighbours_in)), in a task of their own.
+    /// After a sign-in of this account, whichever way: its neighbours signed in with it, and what
+    /// it allowed taken by those that are ([`sign_neighbours_in`](Self::sign_neighbours_in)), in a
+    /// task of their own.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) fn share_sign_in(&self) {
         let Some(this) = self.me.upgrade() else { return };
@@ -73,7 +75,8 @@ impl AccountService {
 
     /// Each neighbour that is signed out is signed in as well,
     /// with a refresh token of its own that Microsoft gives for this account's. One that cannot
-    /// be stays signed out, and the log says why; the person can sign in to it as to any.
+    /// be stays signed out, and the log says why; the person can sign in to it as to any. One that
+    /// is signed in asks for a fresh token ([`renew_token`](Self::renew_token)).
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     async fn sign_neighbours_in(&self) {
         let Some(siblings) = self.siblings() else { return };
@@ -81,8 +84,13 @@ impl AccountService {
         {
             let _sharing = siblings.sharing.lock().await;
             for neighbour in siblings.neighbours(&self.config.snapshot(), &self.id) {
-                if neighbour.state.get().state != SignInState::SignedOut {
-                    continue;
+                match neighbour.state.get().state {
+                    SignInState::SignedOut => {}
+                    SignInState::SignedIn => {
+                        neighbour.renew_token().await;
+                        continue;
+                    }
+                    SignInState::SigningIn | SignInState::WaitingForSecretService => continue,
                 }
                 match self.give_sign_in(&neighbour).await {
                     Ok(true) => signed_in.push(neighbour),
@@ -93,6 +101,19 @@ impl AccountService {
         }
         for neighbour in signed_in {
             neighbour.refresh_account_info().await;
+        }
+    }
+
+    /// A fresh token in place of the one kept: Microsoft answers with all the person ever allowed,
+    /// so what they just allowed in a neighbour counts here now, not once the token kept runs out.
+    /// What it was granted is taken as after any refresh (`note_granted`), which shares nothing
+    /// further. With no answer the next request that needs a token asks again.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    async fn renew_token(&self) {
+        // A refresh under way may have been asked before: it is waited for, and its token dropped.
+        drop(self.tokens.forget_cached().await);
+        if let Err(e) = self.tokens.access_token().await {
+            tracing::warn!("the account {:?} got no fresh token after a sign-in of its neighbour: {e}", self.id);
         }
     }
 

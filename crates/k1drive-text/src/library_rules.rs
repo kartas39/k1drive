@@ -3,14 +3,24 @@
 
 use k1drive_cloud::LibraryReadOnly;
 
-/// The sentence of `word` as sent: why the library is read-only, what works all the same, and what ends it.
+use crate::Client;
+
+/// The sentence `client` shows of `word` as sent: why the library is read-only, what works all the same, and what ends it.
 /// `None` for the empty word of any other account, and for one this build does not know.
-pub fn text(word: &str) -> Option<&'static str> {
+pub fn text(word: &str, client: Client) -> Option<&'static str> {
     Some(match LibraryReadOnly::from_word(word)? {
-        LibraryReadOnly::ViewOnly => {
-            "You can only view this library, so it is read-only here. Files open and download as usual, and nothing is uploaded. \
-             If you are allowed to edit it, two-way sync goes on by itself."
-        }
+        LibraryReadOnly::ViewOnly => match client {
+            Client::Desktop => {
+                "You can only view this library, so it is read-only here. Files open and download as usual, and nothing is uploaded. \
+                 Ask the owner of its site for edit access: two-way sync then goes on by itself within a few minutes, or at once with \
+                 Sync Now."
+            }
+            Client::CommandLine => {
+                "You can only view this library, so it is read-only here. Files open and download as usual, and nothing is uploaded. \
+                 Ask the owner of its site for edit access: two-way sync then goes on by itself within a few minutes, or at once with \
+                 `sync refresh`."
+            }
+        },
         LibraryReadOnly::CheckOut => {
             "This library is read-only here: its owner requires files to be checked out before they are changed. Files open and \
              download as usual, and nothing is uploaded. If the owner turns this off, two-way sync goes on by itself."
@@ -37,13 +47,13 @@ pub fn text(word: &str) -> Option<&'static str> {
 pub fn switch_text(word: &str) -> Option<String> {
     let reason = LibraryReadOnly::from_word(word).filter(|reason| reason.rules_out_two_way_sync())?;
     let (why, end) = match reason {
-        LibraryReadOnly::ViewOnly => ("you can only view this library", "Once you are allowed to edit it"),
-        LibraryReadOnly::CheckOut => ("the library's owner requires files to be checked out before they are changed", "Once the owner turns this off"),
-        LibraryReadOnly::Approval => ("the library's owner has every change approved before others see it", "Once the owner turns this off"),
-        LibraryReadOnly::Drafts => ("the library's owner hides drafts from readers, so others would not see your changes", "Once the owner turns this off"),
+        LibraryReadOnly::ViewOnly => ("you can only view this library", "Ask the owner of its site for edit access: two-way sync then comes back within a few minutes"),
+        LibraryReadOnly::CheckOut => ("the library's owner requires files to be checked out before they are changed", "Once the owner turns this off, two-way sync comes back"),
+        LibraryReadOnly::Approval => ("the library's owner has every change approved before others see it", "Once the owner turns this off, two-way sync comes back"),
+        LibraryReadOnly::Drafts => ("the library's owner hides drafts from readers, so others would not see your changes", "Once the owner turns this off, two-way sync comes back"),
         LibraryReadOnly::WritesNotGranted | LibraryReadOnly::NotChecked | LibraryReadOnly::NotSaid => return None,
     };
-    Some(format!("Not available: {why}. Files open and download as usual, and nothing is uploaded. {end}, two-way sync comes back if you had it on, or can be turned on here."))
+    Some(format!("Not available: {why}. Files open and download as usual, and nothing is uploaded. {end} if you had it on, or can be turned on here."))
 }
 
 /// The same in a few words, behind the account's mode.

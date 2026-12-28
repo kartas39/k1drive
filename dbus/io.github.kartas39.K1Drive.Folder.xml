@@ -254,9 +254,12 @@
          name (empty until read), the account's access ("write", "read", or
          "unknown" for a share by a link anyone may open, and until read), and
          its state: "syncing", "unreachable" (the owner stopped sharing it or
-         deleted it), "not-granted" (a work or school account must allow
-         access to all files: Account.BeginAllFilesConsent) or
-         "changes-not-listed" (the owner's drive does not list its changes).
+         deleted it; "library-unreachable" for a SharePoint library),
+         "not-granted" (a work or school account must allow access to all
+         files: Account.BeginAllFilesConsent), "changes-not-listed" (the
+         owner's drive does not list its changes); or why it is read-only in
+         a read-write account: "view-only", "writes-not-granted" (the same
+         consent, to change files) or a word of Account.LibraryReadOnly.
          Coalesced, as SkippedCount. -->
     <property name="SharedFolders" type="a(ssss)" access="read"/>
     <!-- See SetThumbnails; true until it is called. -->

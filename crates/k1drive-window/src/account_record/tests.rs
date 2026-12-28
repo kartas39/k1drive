@@ -682,6 +682,7 @@ fn the_consent_to_reach_all_files_waits_for_its_sign_in() {
     assert!(record.all_files_sign_in_pending(), "LastError cleared: it goes on");
     record.apply(changed(k1drive_dbus::ACCOUNT_INTERFACE_NAME, [("LastError", Variant::from("Need admin approval"))]));
     assert!(!record.asking_all_files() && record.sign_in_url.is_empty());
+    assert_eq!(record.account_error, "Need admin approval", "Status says it, where the button is");
 
     // Given up here: the daemon's sign-in is cancelled.
     ask_all_files(&mut record, Ok("https://x"));

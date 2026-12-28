@@ -445,6 +445,7 @@ fn the_window_waits_for_the_open_folder_dialog() {
         Action::Search(text()),
         Action::ShowInFolder(text()),
         Action::CloseFreeUpResult,
+        Action::ClosePermissionCard,
         Action::ToggleReason(text()),
         Action::OpenOnWeb,
         Action::ShowBoth(text(), text()),
@@ -871,6 +872,31 @@ fn a_newer_release_is_told_once() {
     assert_eq!((told[0].title.as_str(), told[0].link.as_str()), ("K1Drive 0.4.0 is out", page));
     assert!(commands.contains(&Command::Save(DesktopSettings { notified_release: "0.4.0".into(), ..DesktopSettings::default() })));
     assert!(app.message(release_said("0.4.0", page), Instant::now()).is_empty(), "told once");
+}
+
+/// A folder that waits for the person's permission is told once, whichever account is shown, and
+/// again only for another folder once the card is closed.
+#[test]
+fn a_folder_that_needs_permission_is_told_once() {
+    let mut app = app(&[FIRST, SECOND]);
+    let record = app.list.record_mut(SECOND).unwrap();
+    (record.account.state, record.account.all_files_consent) = ("signed-in".into(), "not-given".into());
+    let shared = |name: &str| k1drive_dbus::rows::SharedFolder { path: format!("/home/u/{name}"), owner: String::new(), access: "unknown".into(), state: "not-granted".into() };
+    record.folder.shared_folders = vec![shared("Docs")];
+    let step = |app: &mut App, action: Action| {
+        let commands = app.action(action, Instant::now());
+        let saved = commands.iter().any(|command| matches!(command, Command::Save(_)));
+        let told: Vec<Notice> = commands.into_iter().filter_map(|command| if let Command::Notify(notice) = command { Some(notice) } else { None }).collect();
+        (told, saved)
+    };
+    let (told, saved) = step(&mut app, Action::Search(String::new()));
+    assert_eq!((told.len(), told[0].section, told[0].account.clone(), saved), (1, "status", Some(path(SECOND)), true));
+    assert_eq!(told[0].title, "“Docs” needs your permission — bbbbbbbbbbbb");
+    assert_eq!(step(&mut app, Action::Search(String::new())), (vec![], false), "told once");
+    app.action(Action::SelectAccount(1), Instant::now());
+    assert_eq!(step(&mut app, Action::ClosePermissionCard), (vec![], true));
+    app.list.record_mut(SECOND).unwrap().folder.shared_folders.push(shared("Plans"));
+    assert_eq!(step(&mut app, Action::Search(String::new())).0.len(), 1);
 }
 
 fn jobs(commands: &[Command]) -> Vec<JobCommand> {

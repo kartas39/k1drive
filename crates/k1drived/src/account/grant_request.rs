@@ -90,7 +90,7 @@ impl AccountService {
         match snapshot.all_files_consent {
             all_files_consent::AllFilesConsent::NotNeeded | all_files_consent::AllFilesConsent::Given => return Ok(None),
             all_files_consent::AllFilesConsent::NotKnown => return Err(ModeError::Failed(KIND_NOT_KNOWN.into())),
-            all_files_consent::AllFilesConsent::NotGiven => {}
+            all_files_consent::AllFilesConsent::NotGiven | all_files_consent::AllFilesConsent::GivenToRead => {}
         }
         self.begin_grant_request(GrantRequest::AllFiles, snapshot, start).await.map(Some)
     }

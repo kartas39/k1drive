@@ -39,8 +39,8 @@ k1drivectl account consent                    # a work or school account: reach 
   and says how many items are waiting to be sent to the cloud, if any. `--yes` skips the question.
 - `account consent` opens the browser for Microsoft's permission to reach every file a work or
   school account can open. Once it is allowed, the folders shared with the account and added to its
-  files sync. It waits, and
-  nothing changes until you allow it. If Microsoft says "Need admin approval", your organization's
+  files sync, in every drive of the same sign-in. `sync status` names the folders that wait for it. It
+  waits, and nothing changes until you allow it. If Microsoft says "Need admin approval", your organization's
   administrator must approve K1Drive first; the account then syncs as before. A personal account
   and a Google Drive need none of it, and the command says so.
 - Over SSH or without a browser here, add `--device-code` to `account add`, `login`,

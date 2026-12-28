@@ -59,7 +59,7 @@ fn every_account_says_its_state_what_needs_the_user_and_its_space() {
     first.conflict_count = 2;
     first.queue.blocked_count = 1;
 
-    let summaries = summaries(&list, 0);
+    let summaries = summaries(&list, 0, &PermissionCardMemory::default());
     assert_eq!(summaries.len(), 2, "every account, in the list's order");
     let first = &summaries[0];
     assert_eq!((first.id.as_str(), first.label.as_str(), first.email.as_str()), ("aaaaaaaaaaaa", "Family Photos", "ann@outlook.com"));
@@ -84,7 +84,7 @@ fn a_drive_with_no_limit_says_the_space_it_uses_alone() {
     let record = list.record_mut(FIRST).unwrap();
     record.account.quota_used = 5 * GIB;
     record.account.quota_state = UNLIMITED.into();
-    let summary = summary(list.record(FIRST).unwrap(), 0);
+    let summary = summary(list.record(FIRST).unwrap(), 0, &PermissionCardMemory::default());
     assert_eq!(summary.quota_level, QuotaLevel::Unlimited);
     assert_eq!((summary.quota_part, summary.quota_used.as_str(), summary.quota_left.as_str()), (0.0, "5.00 GiB", ""));
 }
@@ -98,8 +98,24 @@ fn a_onedrive_the_daemon_finds_full_is_full_at_the_part_it_uses() {
     record.account.quota_used = 99 * GIB;
     record.account.quota_total = 100 * GIB;
     record.queue.quota_full = true;
-    let summary = summary(list.record(FIRST).unwrap(), 0);
+    let summary = summary(list.record(FIRST).unwrap(), 0, &PermissionCardMemory::default());
     assert_eq!(summary.quota_level, QuotaLevel::Full);
     assert_eq!(summary.quota_part, 0.99);
     assert_eq!(summary.quota_left, "1.00 GiB");
+}
+
+/// The mark is the card's on Status: closed there, it goes here, though the folder waits still.
+#[test]
+fn a_drive_is_marked_while_its_card_asks_for_permission() {
+    let mut list = list(&[FIRST]);
+    let record = list.record_mut(FIRST).unwrap();
+    (record.account_available, record.sync_available) = (true, true);
+    (record.account.state, record.account.all_files_consent) = ("signed-in".into(), "not-given".into());
+    let mut cards = PermissionCardMemory::default();
+    assert!(!summary(list.record(FIRST).unwrap(), 0, &cards).needs_permission);
+    let docs = k1drive_dbus::rows::SharedFolder { path: "/home/u/OneDrive/Docs".into(), owner: String::new(), access: "unknown".into(), state: "not-granted".into() };
+    list.record_mut(FIRST).unwrap().folder.shared_folders = vec![docs];
+    assert!(summary(list.record(FIRST).unwrap(), 0, &cards).needs_permission);
+    cards.close(list.record(FIRST).unwrap());
+    assert!(!summary(list.record(FIRST).unwrap(), 0, &cards).needs_permission);
 }

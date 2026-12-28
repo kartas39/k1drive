@@ -76,6 +76,7 @@ fn sync_status_prints_every_line_of_a_folder_that_shows_onedrive() {
         local_bytes: Some(5 << 20),
         pinned: Some((7, 12 << 20)),
         conflicts: 1,
+        needs_permission: vec!["/home/u/OneDrive/Finance - Documents".into()],
     };
     let p = "k1drivectl --account Work";
     let expected = format!(
@@ -92,6 +93,7 @@ fn sync_status_prints_every_line_of_a_folder_that_shows_onedrive() {
          Waiting to download:    3 files (3.0 MiB)\n\
          Local scan:             last finished 5 min ago (took 40 s)\n\
          Waiting to upload:      {waiting}\n\
+         Needs permission:       /home/u/OneDrive/Finance - Documents (allow it with `{p} account consent`)\n\
          Blocked:                1 (see `{p} sync not-uploaded`)\n\
          Removed here:           12 items of /home/u/OneDrive/Trips are still in the cloud (`{p} sync delete-removed <path>` deletes for everyone, `{p} sync restore-removed <path>` brings back)\n\
          Removed here:           1 item of /home/u/OneDrive/Team is still in the cloud (`{p} sync delete-removed <path>` deletes for everyone, `{p} sync restore-removed <path>` brings back)\n\

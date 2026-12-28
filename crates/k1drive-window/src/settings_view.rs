@@ -6,11 +6,12 @@ use k1drive_text::DriveKind;
 
 use crate::account_list::AccountList;
 use crate::account_record::{
-    AccountRecord, ALL_FILES_GIVEN, ALL_FILES_NOT_GIVEN, FREE_SPACE_RESERVE_LIMIT, READ_ONLY, READ_WRITE, SIGNED_IN, SIGNING_IN,
+    AccountRecord, FREE_SPACE_RESERVE_LIMIT, READ_ONLY, READ_WRITE, SIGNED_IN, SIGNING_IN,
     WAITING_FOR_SECRET_SERVICE,
 };
 use crate::account_status::plural;
 use crate::app_registration;
+use crate::permission_card::PermissionCardMemory;
 use crate::{folder_text, AccountSettingsData, AppSettingsData, SignInData};
 
 /// The whole app's own settings, kept by the window.
@@ -24,6 +25,7 @@ pub struct DesktopSettings {
     pub tray_per_account: bool,
     /// The newer release last told in a notification: told once.
     pub notified_release: String,
+    pub permission_cards: PermissionCardMemory,
 }
 
 /// The choices of On battery, in the order the box lists them.
@@ -43,7 +45,7 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
     // Why SharePoint keeps a library read-only: the switch is off then, and cannot be used.
     let obstacle = k1drive_text::library_rules::switch_text(&account.two_way_sync_ruled_out_by);
     // A library whose rules are not known is on two-way sync all the same: chosen, and allowed.
-    let library_read_only = k1drive_text::library_rules::text(&account.library_read_only);
+    let library_read_only = k1drive_text::library_rules::text(&account.library_read_only, k1drive_text::Client::Desktop);
     let on = account.mode == READ_WRITE || library_read_only.is_some();
     let toward_two_way = record.switching_to == READ_WRITE;
     let toward_read_only = record.switching_to == READ_ONLY || account.read_only_wanted;
@@ -88,10 +90,6 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
     // One sign-in of the account at a time: no other while a change of app registration or the
     // consent to reach all files is asked for or waits.
     let changing_registration = record.changing_registration() || record.asking_all_files();
-    // The consent to reach all files, of an organization's account alone: a personal account and
-    // a Google Drive account reach the files shared with them already.
-    let all_files_given = account.all_files_consent == ALL_FILES_GIVEN;
-    let all_files_shown = signed_in && (all_files_given || account.all_files_consent == ALL_FILES_NOT_GIVEN);
     let others: Vec<String> = list.neighbours(record).map(AccountRecord::title).collect();
     let (library_name, site, address) = &account.library;
     // While the account waits for the Secret Service, the service refuses what needs its
@@ -119,15 +117,6 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
         library_address: address.as_str().into(),
         registration: app_registration::line(&account.registration, account.service).into(),
         change_registration_enabled: !changing_registration && !toward_two_way && account.state != SIGNING_IN && !waiting,
-        all_files_shown,
-        all_files_given,
-        all_files_description: if all_files_given {
-            "K1Drive can reach files shared with you and your organization's libraries."
-        } else {
-            "Only this account's own files. Your organization's administrator may have to approve more."
-        }
-        .into(),
-        allow_all_files_enabled: !changing_registration && !toward_two_way && !toward_read_only,
         two_way: shown,
         two_way_description: two_way_description.into(),
         two_way_enabled: signed_in && !is_ruled_out && !toward_two_way && !toward_read_only && !changing_registration,

@@ -27,6 +27,10 @@ fn library(library_rule: Option<LibraryReadOnly>) -> KnownSharedFolder {
     KnownSharedFolder { is_library: true, library_rule, ..KnownSharedFolder::default() }
 }
 
+fn is_writable(state: &KnownSharedFolder) -> bool {
+    is_shared_folder_writable(state, AllFilesConsent::Given)
+}
+
 fn troubled(trouble: SharedFolderTrouble) -> KnownSharedFolder {
     KnownSharedFolder { trouble: Some(trouble), ..read(ItemAccess::Read) }
 }
@@ -74,20 +78,51 @@ fn a_refused_folder_is_not_granted_while_the_account_has_not_given_its_consent()
 
 #[test]
 fn a_folder_to_view_only_and_one_whose_changes_are_not_listed_take_no_change() {
-    assert!(is_shared_folder_writable(&read(ItemAccess::Write)));
-    assert!(is_shared_folder_writable(&read(ItemAccess::Unknown)));
-    assert!(is_shared_folder_writable(&KnownSharedFolder::default()));
-    assert!(is_shared_folder_writable(&KnownSharedFolder { trouble: Some(SharedFolderTrouble::FolderRefused), ..read(ItemAccess::Write) }));
-    assert!(!is_shared_folder_writable(&read(ItemAccess::Read)));
-    assert!(!is_shared_folder_writable(&KnownSharedFolder { trouble: Some(SharedFolderTrouble::ChangesNotListed), ..read(ItemAccess::Write) }));
+    assert!(is_writable(&read(ItemAccess::Write)));
+    assert!(is_writable(&read(ItemAccess::Unknown)));
+    assert!(is_writable(&KnownSharedFolder::default()));
+    assert!(is_writable(&KnownSharedFolder { trouble: Some(SharedFolderTrouble::FolderRefused), ..read(ItemAccess::Write) }));
+    assert!(!is_writable(&read(ItemAccess::Read)));
+    assert!(!is_writable(&KnownSharedFolder { trouble: Some(SharedFolderTrouble::ChangesNotListed), ..read(ItemAccess::Write) }));
 }
 
 #[test]
 fn the_access_is_read_at_the_first_listing_when_asked_again_and_hourly() {
-    assert!(is_access_due(&KnownSharedFolder::default(), NOW));
-    assert!(!is_access_due(&read(ItemAccess::Write), NOW + 60));
-    assert!(is_access_due(&KnownSharedFolder { is_access_asked: true, ..read(ItemAccess::Write) }, NOW + 60));
-    assert!(is_access_due(&read(ItemAccess::Write), NOW + ACCESS_READ_EVERY_SECONDS));
+    assert!(is_access_due(&KnownSharedFolder::default(), true, NOW));
+    assert!(!is_access_due(&read(ItemAccess::Write), true, NOW + 60));
+    assert!(is_access_due(&KnownSharedFolder { is_access_asked: true, ..read(ItemAccess::Write) }, true, NOW + 60));
+    assert!(is_access_due(&read(ItemAccess::Write), true, NOW + ACCESS_READ_EVERY_SECONDS));
+}
+
+/// The person was told to ask its owner for more: the answer comes with the folder's next listing.
+#[test]
+fn a_folder_to_view_only_is_asked_at_every_listing_of_a_read_write_account() {
+    assert!(is_access_due(&read(ItemAccess::Read), true, NOW + 60));
+    assert!(!is_access_due(&read(ItemAccess::Read), false, NOW + 60));
+    assert!(!is_access_due(&read(ItemAccess::Unknown), true, NOW + 60));
+}
+
+/// Reading all files is not changing them: the folder is read-only and says which consent it waits
+/// for, though its owner lets the person edit it. The consent ends it, and its mark is announced
+/// both ways; a folder to view only needs its owner, not the consent.
+#[test]
+fn a_persons_folder_that_may_only_be_read_takes_no_change_until_the_consent_is_given() {
+    let (edited, to_read) = (read(ItemAccess::Write), AllFilesConsent::GivenToRead);
+    assert_eq!(decide_shared_folder_hold(&edited, to_read), Some(SharedFolderHold::NotGranted));
+    assert!(!is_shared_folder_writable(&edited, to_read));
+    assert_eq!(decide_shared_folder_state(&edited, to_read, true), SharedFolderState::ReadOnly(LibraryReadOnly::WritesNotGranted));
+    assert_eq!(decide_shared_folder_hold(&read(ItemAccess::Read), to_read), Some(SharedFolderHold::ReadOnly));
+    assert_eq!(decide_shared_folder_state(&troubled(SharedFolderTrouble::FolderRefused), to_read, true), SharedFolderState::Unreachable, "it may read every file");
+
+    let (edited, viewed) = (CloudFileSystemId::new(2), CloudFileSystemId::new(3));
+    let states = SharedFolderStates::new(Arc::new(|| NOW));
+    states.set_access(edited, ItemShare { access: ItemAccess::Write, owner: None });
+    states.set_access(viewed, ItemShare { access: ItemAccess::Read, owner: None });
+    states.take_access_changes();
+    for (consent, unwritable) in [(to_read, vec![edited, viewed]), (AllFilesConsent::Given, vec![viewed])] {
+        assert!(states.set_account(consent, true), "the folders are listed again");
+        assert_eq!((states.list_unwritable().into_iter().collect::<Vec<_>>(), states.take_access_changes()), (unwritable, vec![edited]), "{consent:?}");
+    }
 }
 
 #[test]
@@ -124,7 +159,9 @@ fn the_states_hold_each_shared_folder_and_forget_one_the_rows_do_not_have() {
 fn a_shared_folder_is_said_by_its_trouble_the_consent_and_its_access() {
     use SharedFolderState::*;
     let cases = [
-        (read(ItemAccess::Read), AllFilesConsent::NotGiven, Syncing),
+        (read(ItemAccess::Read), AllFilesConsent::NotGiven, ReadOnly(LibraryReadOnly::ViewOnly)),
+        (read(ItemAccess::Write), AllFilesConsent::Given, Syncing),
+        (read(ItemAccess::Unknown), AllFilesConsent::GivenToRead, Syncing),
         (KnownSharedFolder::default(), AllFilesConsent::Given, Syncing),
         (troubled(SharedFolderTrouble::FolderRefused), AllFilesConsent::NotGiven, NotGranted),
         (troubled(SharedFolderTrouble::FolderRefused), AllFilesConsent::Given, Unreachable),
@@ -136,7 +173,7 @@ fn a_shared_folder_is_said_by_its_trouble_the_consent_and_its_access() {
     }
     let states = SharedFolderStates::new(Arc::new(|| NOW));
     states.set_access(CloudFileSystemId::new(4), ItemShare { access: ItemAccess::Read, owner: Some("Owner".into()) });
-    assert_eq!(states.describe(CloudFileSystemId::new(4)), (Some("Owner".into()), Some(ItemAccess::Read), Syncing));
+    assert_eq!(states.describe(CloudFileSystemId::new(4)), (Some("Owner".into()), Some(ItemAccess::Read), Syncing), "a read-only account misses nothing");
     assert_eq!(states.describe(CloudFileSystemId::new(5)), (None, None, Syncing), "not read yet");
 }
 
@@ -150,14 +187,14 @@ fn a_library_takes_changes_only_while_its_rule_says_so() {
         let is_not_granted = rule == LibraryReadOnly::WritesNotGranted;
         let hold = if is_not_granted { SharedFolderHold::NotGranted } else { SharedFolderHold::ReadOnly };
         assert_eq!(decide_shared_folder_hold(&state, given), Some(hold), "{rule:?}");
-        assert!(!is_shared_folder_writable(&state), "{rule:?}");
-        assert_eq!(decide_shared_folder_state(&state, given, true), SharedFolderState::Library(rule));
+        assert!(!is_writable(&state), "{rule:?}");
+        assert_eq!(decide_shared_folder_state(&state, given, true), SharedFolderState::ReadOnly(rule));
         assert_eq!(decide_shared_folder_state(&state, given, false), SharedFolderState::Syncing);
         assert_eq!(decide_shown_access(&state), (rule != LibraryReadOnly::NotChecked && !is_not_granted).then_some(ItemAccess::Read));
         assert_eq!(decide_shared_folder_hold(&KnownSharedFolder { trouble: Some(SharedFolderTrouble::FolderRefused), ..state }, given), Some(SharedFolderHold::Unreachable));
     }
     let open = library(None);
-    assert_eq!((decide_shared_folder_hold(&open, given), is_shared_folder_writable(&open), decide_shown_access(&open)), (None, true, Some(ItemAccess::Write)));
+    assert_eq!((decide_shared_folder_hold(&open, given), is_writable(&open), decide_shown_access(&open)), (None, true, Some(ItemAccess::Write)));
     let refused = KnownSharedFolder { trouble: Some(SharedFolderTrouble::FolderRefused), ..open };
     assert_eq!(decide_shared_folder_state(&refused, given, true), SharedFolderState::LibraryUnreachable);
     assert_eq!(decide_shared_folder_state(&refused, AllFilesConsent::NotGiven, true), SharedFolderState::NotGranted);
@@ -184,11 +221,11 @@ fn a_library_is_followed_with_the_rule_the_rows_keep_and_then_by_its_own_reading
     // The rows of before the readings change nothing of them.
     states.follow(&kept);
     assert_eq!(states.list_holds(), BTreeMap::from([(known, SharedFolderHold::ReadOnly)]));
-    assert_eq!(states.describe(known), (None, Some(ItemAccess::Read), SharedFolderState::Library(LibraryReadOnly::CheckOut)));
+    assert_eq!(states.describe(known), (None, Some(ItemAccess::Read), SharedFolderState::ReadOnly(LibraryReadOnly::CheckOut)));
 
     states.take_library_rule(known, &Ok(Some(LibraryReadOnly::ViewOnly)));
     states.take_library_rule(known, &Ok(Some(LibraryReadOnly::WritesNotGranted)));
-    assert_eq!(states.describe(known), (None, None, SharedFolderState::Library(LibraryReadOnly::WritesNotGranted)), "it is another answer");
+    assert_eq!(states.describe(known), (None, None, SharedFolderState::ReadOnly(LibraryReadOnly::WritesNotGranted)), "it is another answer");
     assert_eq!(states.list_holds(), BTreeMap::from([(known, SharedFolderHold::NotGranted)]), "the consent ends it");
 
     assert!(states.set_account(AllFilesConsent::Given, false), "the reason is said no more");

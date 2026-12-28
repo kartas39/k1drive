@@ -1,6 +1,7 @@
 //! The states of the folders shared with the account that it has shortcuts to:
-//! per cloud file system, the person's access as last read, of a SharePoint library or a folder in
-//! one why it takes no changes, and the trouble its last listing met;
+//! per cloud file system, the person's access as last read (hourly; at each listing of a folder that a
+//! read-write account may only view, as its person was told to ask the owner for more), of a SharePoint
+//! library or a folder in one why it takes no changes, and the trouble its last listing met;
 //! the account's consent to reach all files, and whether it is read-write; and the folders whose
 //! access changed since the plan's task last announced them.
 //!
@@ -29,6 +30,8 @@
 // test: a_refused_folder_is_not_granted_while_the_account_has_not_given_its_consent
 // test: a_folder_to_view_only_and_one_whose_changes_are_not_listed_take_no_change
 // test: the_access_is_read_at_the_first_listing_when_asked_again_and_hourly
+// test: a_folder_to_view_only_is_asked_at_every_listing_of_a_read_write_account
+// test: a_persons_folder_that_may_only_be_read_takes_no_change_until_the_consent_is_given
 // test: the_states_hold_each_shared_folder_and_forget_one_the_rows_do_not_have
 // test: a_shared_folder_is_said_by_its_trouble_the_consent_and_its_access
 // test: a_library_takes_changes_only_while_its_rule_says_so
@@ -106,8 +109,9 @@ pub(crate) enum SharedFolderState {
     LibraryUnreachable,
     /// The owner's drive does not list its changes.
     ChangesNotListed,
-    /// The library takes no changes, though the account is read-write.
-    Library(LibraryReadOnly),
+    /// It takes no changes, though the account is read-write: a library by its rule, a person's
+    /// folder as one to view only or one K1Drive was not allowed to change.
+    ReadOnly(LibraryReadOnly),
 }
 
 impl SharedFolderState {
@@ -119,13 +123,13 @@ impl SharedFolderState {
             SharedFolderState::NotGranted => "not-granted",
             SharedFolderState::LibraryUnreachable => "library-unreachable",
             SharedFolderState::ChangesNotListed => "changes-not-listed",
-            SharedFolderState::Library(rule) => rule.as_str(),
+            SharedFolderState::ReadOnly(rule) => rule.as_str(),
         }
     }
 }
 
 /// What the bus says of a shared folder in `state`, the account's consent being `consent`: its
-/// trouble, as [`decide_shared_folder_hold`] reads it, else why a library takes no changes, which
+/// trouble, as [`decide_shared_folder_hold`] reads it, else why it takes no changes, which
 /// nobody misses in an account that is read-only itself, else that it syncs. Pure.
 pub(crate) fn decide_shared_folder_state(state: &KnownSharedFolder, consent: AllFilesConsent, is_read_write: bool) -> SharedFolderState {
     match state.trouble {
@@ -133,7 +137,23 @@ pub(crate) fn decide_shared_folder_state(state: &KnownSharedFolder, consent: All
         Some(SharedFolderTrouble::FolderRefused) if state.is_library => SharedFolderState::LibraryUnreachable,
         Some(SharedFolderTrouble::FolderRefused) => SharedFolderState::Unreachable,
         Some(SharedFolderTrouble::ChangesNotListed) => SharedFolderState::ChangesNotListed,
-        None => state.library_rule.filter(|_| is_read_write).map_or(SharedFolderState::Syncing, SharedFolderState::Library),
+        None => find_what_keeps_changes_out(state, consent).filter(|_| is_read_write).map_or(SharedFolderState::Syncing, SharedFolderState::ReadOnly),
+    }
+}
+
+/// Why a shared folder in `state` that is read takes no changes, the account's consent being
+/// `consent`: a library's own rule; of a person's folder, that it is to view only, or that the
+/// account may read all files and change its own alone, which Microsoft's description of
+/// `Files.ReadWrite` says of every folder in another person's drive (measured on a library that is
+/// not the person's own, 2026-12-28, not on another person's folder). Pure.
+fn find_what_keeps_changes_out(state: &KnownSharedFolder, consent: AllFilesConsent) -> Option<LibraryReadOnly> {
+    if state.is_library {
+        return state.library_rule;
+    }
+    match state.access.as_ref()?.access {
+        ItemAccess::Read => Some(LibraryReadOnly::ViewOnly),
+        ItemAccess::Write => (consent == AllFilesConsent::GivenToRead).then_some(LibraryReadOnly::WritesNotGranted),
+        ItemAccess::Unknown => None,
     }
 }
 
@@ -151,7 +171,7 @@ pub(crate) fn decide_shown_access(state: &KnownSharedFolder) -> Option<ItemAcces
 
 /// What holds what is sent into a shared folder in `state`, the account's consent being `consent`;
 /// `None` when nothing does. A trouble first: a refused folder is `NotGranted` while the account
-/// has not given its consent to reach all files, and `Unreachable` otherwise; then a library
+/// has not given its consent to reach all files, and `Unreachable` otherwise; then one
 /// K1Drive was not allowed to change, which the same consent ends; then a folder to
 /// view only, and a library that takes no changes. Pure.
 pub(crate) fn decide_shared_folder_hold(state: &KnownSharedFolder, consent: AllFilesConsent) -> Option<SharedFolderHold> {
@@ -159,26 +179,31 @@ pub(crate) fn decide_shared_folder_hold(state: &KnownSharedFolder, consent: AllF
         Some(SharedFolderTrouble::FolderRefused) if consent == AllFilesConsent::NotGiven => Some(SharedFolderHold::NotGranted),
         Some(SharedFolderTrouble::FolderRefused) => Some(SharedFolderHold::Unreachable),
         Some(SharedFolderTrouble::ChangesNotListed) => Some(SharedFolderHold::ChangesNotListed),
-        None if state.library_rule == Some(LibraryReadOnly::WritesNotGranted) => Some(SharedFolderHold::NotGranted),
-        None if state.library_rule.is_some() || decide_shown_access(state) == Some(ItemAccess::Read) => Some(SharedFolderHold::ReadOnly),
-        None => None,
+        None => find_what_keeps_changes_out(state, consent).map(|reason| match reason {
+            LibraryReadOnly::WritesNotGranted => SharedFolderHold::NotGranted,
+            _ => SharedFolderHold::ReadOnly,
+        }),
     }
 }
 
-/// Whether the items in a shared folder in `state` take changes: not in a folder shared to view
-/// only, nor in one whose changes are not listed, where a file written would meet names it
+/// Whether the items in a shared folder in `state` take changes, the account's consent being
+/// `consent`: not in a folder shared to view only, nor in one K1Drive was not allowed to change, nor
+/// in one whose changes are not listed, where a file written would meet names it
 /// cannot see, nor in a library that takes none or was not asked yet. An access not known is taken as `Write`: the cloud's `403` then answers, and a
 /// change is kept and waits, rather than refused by what was true before the start. Pure.
-pub(crate) fn is_shared_folder_writable(state: &KnownSharedFolder) -> bool {
-    state.trouble != Some(SharedFolderTrouble::ChangesNotListed) && state.library_rule.is_none() && decide_shown_access(state) != Some(ItemAccess::Read)
+pub(crate) fn is_shared_folder_writable(state: &KnownSharedFolder, consent: AllFilesConsent) -> bool {
+    state.trouble != Some(SharedFolderTrouble::ChangesNotListed) && find_what_keeps_changes_out(state, consent).is_none()
 }
 
 /// Whether the access to a shared folder in `state` is read before its listing at `now`: never read
-/// in this run, asked for again, or read [`ACCESS_READ_EVERY_SECONDS`] ago. Pure.
-pub(crate) fn is_access_due(state: &KnownSharedFolder, now: i64) -> bool {
+/// in this run, asked for again, or read [`ACCESS_READ_EVERY_SECONDS`] ago. In an account that
+/// `is_read_write` a folder to view only is asked at every listing, as a library is: the person was
+/// told to ask its owner for more, and waits for it. Pure.
+pub(crate) fn is_access_due(state: &KnownSharedFolder, is_read_write: bool, now: i64) -> bool {
     match &state.access {
         None => true,
         Some(_) if state.is_access_asked => true,
+        Some(reading) if is_read_write && reading.access == ItemAccess::Read => true,
         Some(reading) => now - reading.read_at >= ACCESS_READ_EVERY_SECONDS,
     }
 }
@@ -200,6 +225,13 @@ struct Inner {
     access_changed: BTreeSet<CloudFileSystemId>,
 }
 
+impl Inner {
+    /// The shared folders whose items take no change ([`is_shared_folder_writable`]).
+    fn list_unwritable(&self) -> BTreeSet<CloudFileSystemId> {
+        self.shared_folders.iter().filter(|(_, state)| !is_shared_folder_writable(state, self.consent)).map(|(&shared, _)| shared).collect()
+    }
+}
+
 impl SharedFolderStates {
     /// Made by the folder's first start, before the mount: kept with the mount.
     pub(crate) fn new(clock: Arc<dyn Fn() -> i64 + Send + Sync>) -> Self {
@@ -213,7 +245,8 @@ impl SharedFolderStates {
 
     /// Whether the access to `shared` is read before its listing now ([`is_access_due`]).
     pub(crate) fn is_access_due(&self, shared: CloudFileSystemId) -> bool {
-        is_access_due(&self.find(shared), (self.clock)())
+        let is_read_write = crate::panic::lock(&self.inner).is_read_write;
+        is_access_due(&self.find(shared), is_read_write, (self.clock)())
     }
 
     /// The access to `shared` was read now, as `share`: it is not asked for again until it is
@@ -294,10 +327,14 @@ impl SharedFolderStates {
 
     /// The account's consent to reach all files is `consent`, and its folder takes changes where it
     /// `is_read_write`; answers whether that asks for the shared folders to be listed now: the
-    /// consent changed, or whether the rule of a library matters.
+    /// consent changed, or whether the rule of a library matters. A folder that takes changes by the
+    /// new consent, or takes none, is announced as one whose access changed.
     pub(crate) fn set_account(&self, consent: AllFilesConsent, is_read_write: bool) -> bool {
         let mut inner = crate::panic::lock(&self.inner);
+        let unwritable = inner.list_unwritable();
         let is_consent_changed = std::mem::replace(&mut inner.consent, consent) != consent;
+        let turned: Vec<_> = inner.list_unwritable().symmetric_difference(&unwritable).copied().collect();
+        inner.access_changed.extend(turned);
         let is_mode_changed = std::mem::replace(&mut inner.is_read_write, is_read_write) != is_read_write;
         is_consent_changed || (is_mode_changed && inner.shared_folders.values().any(|state| state.is_library))
     }
@@ -325,7 +362,7 @@ impl SharedFolderStates {
 
     /// The shared folders whose items take no change ([`is_shared_folder_writable`]): the mount's.
     pub(crate) fn list_unwritable(&self) -> BTreeSet<CloudFileSystemId> {
-        crate::panic::lock(&self.inner).shared_folders.iter().filter(|(_, state)| !is_shared_folder_writable(state)).map(|(&shared, _)| shared).collect()
+        crate::panic::lock(&self.inner).list_unwritable()
     }
 }
 

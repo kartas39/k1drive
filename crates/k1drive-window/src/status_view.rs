@@ -11,6 +11,7 @@ use crate::account_connection::UnsentPurpose;
 use crate::account_list::AccountList;
 use crate::account_record::AccountRecord;
 use crate::account_status::{icon, plural, AccountStatus, Action};
+use crate::permission_card::{is_allow_access_enabled, list_waiting, PermissionCardMemory};
 use crate::speed_history::{Series, SpeedHistory};
 use crate::{data_size, folder_text, time_text, CardData, HistoryRow, SharedFolderRow, StatusData};
 
@@ -23,6 +24,7 @@ pub struct StatusInput<'a> {
     pub home: &'a str,
     pub history_shown: bool,
     pub search: &'a str,
+    pub permission_cards: &'a PermissionCardMemory,
 }
 
 /// The account shown answers, and so does its service.
@@ -136,6 +138,11 @@ pub fn data(input: &StatusInput<'_>) -> StatusData {
     if available {
         data.sync_error = record.sync_error.as_str().into();
         data.account_error = record.account_error.as_str().into();
+        if let Some(card) = input.permission_cards.card(record) {
+            data.permission_title = card.title().into();
+            data.permission_text = card.text().into();
+        }
+        data.allow_access_enabled = is_allow_access_enabled(record);
     }
 
     data.icon = icon(status.state).into();
@@ -143,7 +150,7 @@ pub fn data(input: &StatusInput<'_>) -> StatusData {
     data.detail = status.detail.as_str().into();
     data.trouble_line = status.trouble_line.as_str().into();
     if available {
-        data.library_line = k1drive_text::library_rules::text(&record.account.library_read_only).unwrap_or_default().into();
+        data.library_line = k1drive_text::library_rules::text(&record.account.library_read_only, Client::Desktop).unwrap_or_default().into();
     }
     if working {
         data.scan_line = status.scan_line.as_str().into();
@@ -269,6 +276,7 @@ pub fn data(input: &StatusInput<'_>) -> StatusData {
 pub fn list_shared_folder_rows(record: Option<&AccountRecord>) -> Vec<SharedFolderRow> {
     let Some(record) = record else { return Vec::new() };
     let drive = record.drive_kind();
+    let waiting = list_waiting(record);
     record
         .folder
         .shared_folders
@@ -284,7 +292,8 @@ pub fn list_shared_folder_rows(record: Option<&AccountRecord>) -> Vec<SharedFold
                 None => whose,
             };
             let line = shared_folders::state_text(&folder.state, Client::Desktop, drive).unwrap_or_default();
-            SharedFolderRow { name: name.into(), description: description.into(), line: line.into() }
+            let waits = waiting.iter().any(|(path, _)| *path == folder.path);
+            SharedFolderRow { name: name.into(), description: description.into(), line: line.into(), waits_for_permission: waits }
         })
         .collect()
 }

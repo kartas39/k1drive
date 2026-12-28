@@ -316,7 +316,8 @@ pub trait Account {
     #[zbus(property)]
     fn unsent_before_read_only(&self) -> zbus::Result<u64>;
     /// Where the consent to reach all files stands: `not-needed` (a Google Drive account, a
-    /// personal Microsoft account), `not-given`, `given`, or empty while not known.
+    /// personal Microsoft account), `not-given`, `given-to-read` (a read-write one that may only
+    /// read them), `given`, or empty while not known.
     #[zbus(property)]
     fn all_files_consent(&self) -> zbus::Result<String>;
     #[zbus(property)]

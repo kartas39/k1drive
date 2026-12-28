@@ -2,6 +2,7 @@
 //! Can't Upload, by what can be done about each reason; Kept Both Versions; Can't Be Shown in the
 //! Folder.
 
+use k1drive_text::shared_folders::decide_permission_need;
 use k1drive_dbus::rows::KeptBackReason;
 use k1drive_reason::{Group, Reason};
 use k1drive_text::DriveKind;
@@ -67,6 +68,8 @@ pub fn list_unreadable_shared_folders(record: Option<&AccountRecord>) -> Vec<Fil
         .filter(|folder| k1drive_text::shared_folders::is_unreadable(&folder.state))
         .filter_map(|folder| {
             let why = k1drive_text::shared_folders::state_text(&folder.state, k1drive_text::Client::Desktop, drive)?;
+            // Status has the button.
+            let why = if decide_permission_need(&folder.state, &record.account.all_files_consent).is_some() { format!("{why} Choose Allow Access… on Status.") } else { why };
             Some(FileRow { path: folder.path.as_str().into(), why: why.into() })
         })
         .collect()

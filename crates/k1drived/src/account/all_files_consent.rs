@@ -24,8 +24,11 @@ pub enum AllFilesConsent {
     /// The account reaches every file it can open with the scopes it has: a Google Drive
     /// account, a personal Microsoft account.
     NotNeeded,
-    /// An organization's account whose grant does not have it for the mode it runs in.
+    /// An organization's account whose grant reaches nothing but its own files.
     NotGiven,
+    /// An organization's read-write account whose grant reads every file and changes its own
+    /// alone: the consent is asked for as where it is not given.
+    GivenToRead,
     /// An organization's account whose grant has it for the mode it runs in: every refresh asks
     /// for it.
     Given,
@@ -36,11 +39,12 @@ pub enum AllFilesConsent {
 }
 
 impl AllFilesConsent {
-    /// The word the bus says: `not-needed`, `not-given`, `given`, empty while not known.
+    /// The word the bus says: `not-needed`, `not-given`, `given-to-read`, `given`, empty while not known.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::NotNeeded => "not-needed",
             Self::NotGiven => "not-given",
+            Self::GivenToRead => "given-to-read",
             Self::Given => "given",
             Self::NotKnown => "",
         }
@@ -49,16 +53,19 @@ impl AllFilesConsent {
 
 /// Where the consent of an account of the service of `scopes` stands, by the account's `kind`
 /// (`None` while not read), the `mode` it runs in and what its last token was `granted`. Pure:
-/// the one rule of it. Given is the mode's own permission, which every refresh then asks: a
-/// read-write account granted `Files.Read.All` alone has not given it, nor a read-only one
-/// granted `Files.ReadWrite.All` alone.
+/// the one rule of it. Every refresh asks for what is given. A read-only account granted
+/// `Files.ReadWrite.All` alone has given it: it reads every file with that, and its mode keeps it
+/// from writing.
 pub(crate) fn decide_all_files_consent(scopes: &AccessScopes, kind: Option<AccountKind>, mode: Mode, granted: &str) -> AllFilesConsent {
     let Some(all_files) = &scopes.all_files else { return AllFilesConsent::NotNeeded };
-    match kind {
-        None => AllFilesConsent::NotKnown,
-        Some(AccountKind::Personal) => AllFilesConsent::NotNeeded,
-        Some(AccountKind::Organization) if (all_files.is_granted)(granted, mode == Mode::ReadWrite) => AllFilesConsent::Given,
-        Some(AccountKind::Organization) => AllFilesConsent::NotGiven,
+    let [reads, changes] = [false, true].map(|read_write| (all_files.is_granted)(granted, read_write));
+    match (kind, mode) {
+        (None, _) => AllFilesConsent::NotKnown,
+        (Some(AccountKind::Personal), _) => AllFilesConsent::NotNeeded,
+        (Some(AccountKind::Organization), _) if changes => AllFilesConsent::Given,
+        (Some(AccountKind::Organization), _) if !reads => AllFilesConsent::NotGiven,
+        (Some(AccountKind::Organization), Mode::ReadOnly) => AllFilesConsent::Given,
+        (Some(AccountKind::Organization), Mode::ReadWrite) => AllFilesConsent::GivenToRead,
     }
 }
 

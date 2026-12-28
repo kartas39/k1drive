@@ -1,6 +1,6 @@
 use k1drive_cloud::{DriveKind, LibraryReadOnly};
 
-use super::{access_text, is_unreadable, item_text, state_text};
+use super::{access_text, decide_permission_need, is_unreadable, item_text, state_text, PermissionNeed};
 use crate::Client;
 
 /// Every state that keeps a folder from syncing has a whole sentence for each client and
@@ -18,9 +18,28 @@ fn every_state_but_syncing_has_a_sentence_for_each_client() {
     }
     for state in ["not-granted", LibraryReadOnly::WritesNotGranted.as_str()] {
         assert!(state_text(state, Client::CommandLine, DriveKind::OneDrive).unwrap().contains("`account consent`"), "{state}");
-        assert!(state_text(state, Client::Desktop, DriveKind::OneDrive).unwrap().contains("Allow Access…"), "{state}");
+        assert!(state_text(state, Client::Desktop, DriveKind::OneDrive).unwrap().contains("needs your permission"), "{state}");
     }
     assert!(state_text("changes-not-listed", Client::Desktop, DriveKind::OneDrive).unwrap().starts_with("The owner's OneDrive"));
+}
+
+/// Only the person's permission is asked for, and only while it is not given: a folder to view only
+/// waits for its owner.
+#[test]
+fn a_folder_waits_for_the_permission_it_is_kept_back_by() {
+    for (state, consent, need) in [
+        ("not-granted", "not-given", Some(PermissionNeed::Sync)),
+        ("writes-not-granted", "not-given", Some(PermissionNeed::Change)),
+        ("writes-not-granted", "given-to-read", Some(PermissionNeed::Change)),
+        ("writes-not-granted", "given", None),
+        ("not-granted", "", None),
+        ("not-granted", "not-needed", None),
+        ("view-only", "not-given", None),
+        ("unreachable", "not-given", None),
+        ("syncing", "not-given", None),
+    ] {
+        assert_eq!(decide_permission_need(state, consent), need, "{state} {consent}");
+    }
 }
 
 /// A library that is only read here is no fault to mend; one that cannot be read is.

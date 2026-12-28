@@ -100,10 +100,9 @@ const LIBRARY_SEARCH_READ_WRITE: &str = "Files.ReadWrite.All Sites.Read.All User
 
 /// Whether a token valid for `scope` has the consent to reach all files for the mode
 /// `read_write` says: it names the mode's own `Files` permission with `.All`, in any case, with or
-/// without the resource. That one, not a wider one: every refresh asks for it once given, and a
+/// without the resource. That one, not a wider one: a refresh that asks a
 /// permission never consented, `Files.Read.All` where only `Files.ReadWrite.All` was, is
-/// refused. So a read-only account granted `Files.ReadWrite.All`
-/// alone has not given it, nor a read-write one granted `Files.Read.All` alone.
+/// refused (`AccessScopes::for_grant` asks the one that was).
 pub fn is_all_files_granted(scope: &str, read_write: bool) -> bool {
     has_permission(scope, if read_write { "Files.ReadWrite.All" } else { "Files.Read.All" })
 }

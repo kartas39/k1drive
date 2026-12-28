@@ -30,7 +30,7 @@ pub struct SharedFolder {
     /// `write`, `read` or `unknown`.
     pub access: String,
     /// `syncing`, `unreachable`, `library-unreachable`, `not-granted` or `changes-not-listed`; or why
-    /// the library it is in takes no changes (`k1drive_cloud::LibraryReadOnly`).
+    /// it takes no changes (`k1drive_cloud::LibraryReadOnly`).
     pub state: String,
 }
 

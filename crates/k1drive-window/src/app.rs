@@ -28,6 +28,7 @@ use crate::window_view::{
     REFUSED_FOLDER, SIGN_IN, SPACE, STATUS, TYPED_ANOTHER_FOLDER, TYPED_FOLDER,
 };
 use crate::item_menu::ItemMenuEntry;
+use crate::permission_card::PermissionCardMemory;
 use crate::space_page::{SpaceAction, AT_NOTHING};
 use crate::{folder_choice, issues_view, settings_view, status_view};
 
@@ -113,6 +114,7 @@ pub enum Action {
     Search(String),
     ShowInFolder(String),
     CloseFreeUpResult,
+    ClosePermissionCard,
 
     ToggleReason(String),
     OpenOnWeb,
@@ -978,6 +980,14 @@ impl App {
                 }
             }
 
+            Action::ClosePermissionCard => {
+                let mut cards = self.desktop.permission_cards.clone();
+                if let Some(record) = self.current() {
+                    cards.close(record);
+                }
+                self.save_permission_cards(&mut commands, cards);
+            }
+
             Action::ToggleReason(reason) => {
                 let open = self.current().is_some_and(|record| record.not_uploaded.shown.contains(&reason));
                 self.on_current(&mut commands, |record| record.set_files_shown(&reason, !open));
@@ -1187,6 +1197,33 @@ impl App {
         commands.push(Command::Notify(notice));
     }
 
+    /// The card of folders shared with an account that wait for the person's permission is told once
+    /// in a notification, whose click shows it on Status.
+    fn tell_permission_cards(&mut self, commands: &mut Vec<Command>) {
+        let mut cards = self.desktop.permission_cards.clone();
+        cards.forget_settled(&self.list);
+        for record in self.list.records() {
+            let Some(card) = cards.take_untold(record) else { continue };
+            let title = if self.list.records().len() > 1 { format!("{} — {}", card.title(), record.label()) } else { card.title() };
+            commands.push(Command::Notify(Notice {
+                event: "needsPermission",
+                section: "status",
+                title,
+                text: "Choose Allow Access… on Status in K1Drive. Your other files sync as usual.".to_owned(),
+                count: 1,
+                account: Some(record.path.clone()),
+                ..Notice::default()
+            }));
+        }
+        self.save_permission_cards(commands, cards);
+    }
+
+    fn save_permission_cards(&mut self, commands: &mut Vec<Command>, cards: PermissionCardMemory) {
+        if cards != self.desktop.permission_cards {
+            self.save(commands, |desktop| desktop.permission_cards = cards);
+        }
+    }
+
     fn save(&mut self, commands: &mut Vec<Command>, change: impl FnOnce(&mut DesktopSettings)) {
         change(&mut self.desktop);
         commands.push(Command::Save(self.desktop.clone()));
@@ -1308,6 +1345,7 @@ impl App {
             self.show_page(self.page);
         }
         self.follow_add_library(commands);
+        self.tell_permission_cards(commands);
         let current = self.current_path();
         // An account gone: its folder awaits no answer.
         if self.folder_wait.as_ref().is_some_and(|wait| self.list.record(wait.account.as_str()).is_none()) {

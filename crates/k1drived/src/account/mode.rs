@@ -95,9 +95,15 @@ impl AccountService {
         if snapshot.mode == Mode::ReadWrite || snapshot.writes_refusal.as_ref().is_some_and(|refusal| refusal.of_library().is_some()) {
             return Ok(None);
         }
+        // An account that reaches the files shared with it may have been allowed to change them too: asked first,
+        // so that they stay two-way with the rest. It is no reason for a page: where an administrator allowed only
+        // reading them, that page would keep the person from two-way sync of their own files.
+        let all_files = self.scopes().all_files.as_ref().filter(|_| snapshot.all_files_consent == all_files_consent::AllFilesConsent::Given);
         let start = async |oauth: OAuthClient| {
-            if let Some(tokens) = self.sign_in_with_no_page(oauth.scope()).await {
-                return Ok((Attempt::Given { oauth, tokens }, None));
+            for scope in all_files.map(|all_files| all_files.read_write).into_iter().chain([oauth.scope()]) {
+                if let Some(tokens) = self.sign_in_with_no_page(scope).await {
+                    return Ok((Attempt::Given { oauth: oauth.with_scope(scope), tokens }, None));
+                }
             }
             let (attempt, told) = start(oauth).await?;
             Ok((attempt, Some(told)))
@@ -119,7 +125,7 @@ impl AccountService {
             Ok(Err(why)) => why.to_string(),
             Err(_) => format!("no answer within {} seconds", attempt::ALLOWED_REQUEST_LIMIT.as_secs()),
         };
-        tracing::info!("the account {:?} needs a sign-in to be read-write: {why}", self.id);
+        tracing::info!("the account {:?} is given no token for {scope:?} without a sign-in: {why}", self.id);
         None
     }
 

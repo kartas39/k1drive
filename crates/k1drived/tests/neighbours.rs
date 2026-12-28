@@ -16,6 +16,7 @@ use k1drive_dbus::accounts::{AccountProxy, AccountsProxy};
 use k1drive_dbus::testing::TestBus;
 use k1drive_oauth::secret::{RefreshTokenMemoryStore, RefreshTokenStore};
 use k1drive_proxy::http_client::HttpClient;
+use k1drived::account::all_files_consent::AllFilesConsent;
 use k1drived::account::secret::SecretId;
 use k1drived::account::state::SignInState;
 use k1drived::account::testing::SecretMemoryStore;
@@ -241,4 +242,46 @@ async fn an_account_added_signs_its_neighbour_in_and_a_sign_out_signs_both_out()
     account.sign_out().await.unwrap();
     assert!(services().iter().all(|s| s.state().get().state == SignInState::SignedOut));
     assert_eq!((key(&new), key(&b)), (None, None));
+}
+
+/// How many refreshes were sent with `refresh_token`.
+async fn refreshes_with(server: &MockServer, refresh_token: &str) -> usize {
+    let requests = server.received_requests().await.unwrap();
+    requests.iter().filter(|request| String::from_utf8_lossy(&request.body).contains(&format!("refresh_token={refresh_token}"))).count()
+}
+
+/// What the person allows in one drive counts in the others at once, not with their next token: a
+/// neighbour that is signed in asks for a fresh one, once, and asks nobody in its turn. One that
+/// gets no answer goes on as it was.
+#[tokio::test]
+async fn what_one_drive_is_allowed_its_neighbour_has_at_once() {
+    const MORE: &str = "Files.Read Files.Read.All Files.ReadWrite Files.ReadWrite.All User.Read";
+    for (answer, consent) in [
+        (ResponseTemplate::new(200).set_body_json(json!({"access_token": "AT-b", "expires_in": 3600, "scope": MORE})), AllFilesConsent::Given),
+        (ResponseTemplate::new(503), AllFilesConsent::NotGiven),
+    ] {
+        let drives = Drives::new(a_sign_in_for_b()).await;
+        let own = own_registration();
+        let (a, _) = drives.account("P1", "DA", &own, Mode::ReadOnly);
+        let (b, b_secrets) = drives.account("P1", "DB", &own, Mode::ReadWrite);
+        sign_in(&a).await;
+        let b_now = wait_for(b.state(), |s| s.state == SignInState::SignedIn && s.quota.total != 0 && s.account_kind.is_some()).await;
+        assert_eq!(b_now.all_files_consent, AllFilesConsent::NotGiven);
+        let before = (refreshes_with(&drives.server, "RT-a").await, refreshes_with(&drives.server, "RT-b").await);
+
+        Mock::given(method("POST")).and(path(TOKEN_PATH)).and(body_string_contains("refresh_token=RT-b")).respond_with(answer).with_priority(1).mount(&drives.server).await;
+        let allowed = json!({"access_token": "AT-a", "expires_in": 3600, "refresh_token": "RT-a", "scope": MORE});
+        Mock::given(method("POST")).and(path(TOKEN_PATH)).and(body_string_contains("code=code-more")).respond_with(ResponseTemplate::new(200).set_body_json(allowed)).mount(&drives.server).await;
+        let url = a.begin_all_files_consent().await.unwrap();
+        simulate_browser(&url, "code=code-more").await;
+        let server = &drives.server;
+        eventually("the neighbour asks", || async move { refreshes_with(server, "RT-b").await > before.1 }).await;
+        wait_for(b.state(), |s| s.all_files_consent == consent).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        assert_eq!((refreshes_with(server, "RT-a").await, refreshes_with(server, "RT-b").await), (before.0, before.1 + 1), "nothing goes round");
+        assert_eq!((state(&b), b.mode(), b_secrets.current().as_deref()), (SignInState::SignedIn, Mode::ReadWrite, Some("RT-b")));
+        a.sign_out_everywhere().await.unwrap();
+        assert_eq!((state(&a), state(&b), b_secrets.current()), (SignInState::SignedOut, SignInState::SignedOut, None));
+    }
 }

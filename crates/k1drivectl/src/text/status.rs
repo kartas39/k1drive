@@ -3,7 +3,7 @@
 
 use k1drive_dbus::overall::{Overall, Reason};
 use k1drive_dbus::rows::RemovalsToConfirm;
-use k1drive_text::{library_rules, CloudService, DriveKind, LibraryReadOnly};
+use k1drive_text::{library_rules, Client, CloudService, DriveKind, LibraryReadOnly};
 
 use super::formats::{checked_text, human_bytes, local_time, seconds_text};
 use super::transfers::waiting_download_text;
@@ -197,7 +197,7 @@ pub fn status_text(status: &AccountStatus, alone: bool) -> String {
             Some(unsent) => line("Mode:", &format!("{mode}, {}", switching_text(unsent))),
             None => line("Mode:", &mode_with_rule_text(mode, &status.library_read_only)),
         }
-        if let Some(why) = library_rules::text(&status.library_read_only) {
+        if let Some(why) = library_rules::text(&status.library_read_only, Client::CommandLine) {
             line("", why);
         }
     }
@@ -248,7 +248,7 @@ fn switching_ways_out_text(prefix: &str) -> String {
 /// starts with, `prefix` the command with the account chosen.
 pub fn mode_shown_text(tag: &str, prefix: &str, mode: &str, read_only_wish: Option<u64>, library_read_only: &str, last_error: &str) -> String {
     let mut out = format!("{tag}{}\n", mode_with_rule_text(mode, library_read_only));
-    if let Some(why) = library_rules::text(library_read_only) {
+    if let Some(why) = library_rules::text(library_read_only, Client::CommandLine) {
         out.push_str(&format!("{why}\n"));
     }
     if let Some(unsent) = read_only_wish {
@@ -272,7 +272,7 @@ pub fn read_write_unchanged_text(was_switching: bool, mode: &str, library_read_o
     if was_switching {
         return Some(SWITCH_CANCELLED);
     }
-    library_rules::text(library_read_only).or((mode == "read-write").then_some("Already read-write."))
+    library_rules::text(library_read_only, Client::CommandLine).or((mode == "read-write").then_some("Already read-write."))
 }
 
 /// `account mode read-write`, done: the permission is given. `library_read_only` is
@@ -282,7 +282,7 @@ pub fn read_write_done_text(library_read_only: &str) -> &'static str {
     if matches!(LibraryReadOnly::from_word(library_read_only), Some(LibraryReadOnly::NotChecked | LibraryReadOnly::WritesNotGranted)) {
         return "Two-way sync is on. It starts once SharePoint says that this library takes changes.";
     }
-    library_rules::text(library_read_only).unwrap_or("Read-write: the folder's files can be changed.")
+    library_rules::text(library_read_only, Client::CommandLine).unwrap_or("Read-write: the folder's files can be changed.")
 }
 
 /// What came of `account mode read-only`, as the account says it afterwards.
@@ -385,6 +385,8 @@ pub struct FolderStatus {
     /// Files and folders with a pin of their own, and the sizes of the files they hold.
     pub pinned: Option<(u32, u64)>,
     pub conflicts: u32,
+    /// The paths of the folders shared with the account that wait for the person's permission.
+    pub needs_permission: Vec<String>,
 }
 
 /// `sync status` for one account's folder, as it was read at `now` (unix seconds).
@@ -450,6 +452,9 @@ pub fn sync_status_text(status: &FolderStatus, prefix: &str, now: i64) -> String
             if status.mode.as_deref() == Some("read-write") || pending > 0 || status.blocked > 0 {
                 line("Waiting to upload:", &waiting_text(pending, bytes));
             }
+        }
+        for path in &status.needs_permission {
+            line("Needs permission:", &format!("{path} (allow it with `{prefix} account consent`)"));
         }
         // The removals that wait for an answer have lines of their own.
         let removals = status.removals_to_confirm.iter().fold(0u32, |sum, waiting| sum.saturating_add(waiting.count));

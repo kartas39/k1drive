@@ -4,10 +4,12 @@ use zbus::{OwnedObjectPath, Variant};
 
 use super::*;
 use crate::account_list::AccountList;
+use crate::account_record::{ALL_FILES_NOT_GIVEN, SIGNED_IN};
 use crate::daemon_connection::DaemonEvent;
 use crate::properties::testing::of;
 
 const PATH: &str = "/io/github/kartas39/K1Drive/Accounts/0123456789ab";
+static NONE_CLOSED: PermissionCardMemory = PermissionCardMemory { notified: Vec::new(), closed: Vec::new() };
 const NOW: i64 = 1_765_000_000;
 
 /// A list with one account that answers, whose folder is in `reason`.
@@ -33,6 +35,7 @@ fn input<'a>(list: &'a AccountList) -> StatusInput<'a> {
         home: "/home/u",
         history_shown: false,
         search: "",
+        permission_cards: &NONE_CLOSED,
     }
 }
 
@@ -239,7 +242,7 @@ fn every_kind_of_event_the_daemon_sends_has_its_words() {
 }
 
 /// Each shared folder by its name, whose and with what access; one that cannot sync with its
-/// line, a work or school account's pointing at Allow Access….
+/// line, and Allow Access… beside one that waits for the permission of a work or school account.
 #[test]
 fn a_shared_folder_says_whose_it_is_the_access_and_what_keeps_it_from_syncing() {
     let mut list = list(Reason::UpToDate);
@@ -249,13 +252,36 @@ fn a_shared_folder_says_whose_it_is_the_access_and_what_keeps_it_from_syncing() 
         shared("/home/u/OneDrive/Plans", "", "unknown", "not-granted"),
         shared("/home/u/OneDrive/Team", "", "read", "check-out"),
     ];
+    let record = list.record_mut(PATH).unwrap();
+    (record.account.state, record.account.all_files_consent) = (SIGNED_IN.into(), ALL_FILES_NOT_GIVEN.into());
     let rows = list_shared_folder_rows(list.record(PATH));
     assert_eq!((rows[0].name.as_str(), rows[0].description.as_str(), rows[0].line.as_str()), ("Trips", "Shared by Ann · Can edit", ""));
     assert_eq!((rows[1].name.as_str(), rows[1].description.as_str()), ("Plans", "Shared with you"));
-    assert!(rows[1].line.contains("Allow Access…"), "{}", rows[1].line);
+    assert_eq!(rows[1].line, "K1Drive needs your permission to sync it.");
+    assert_eq!(rows.iter().map(|row| row.waits_for_permission).collect::<Vec<_>>(), [false, true, false]);
     assert_eq!(rows[2].description, "Shared with you · Can view");
     assert!(rows[2].line.contains("requires files to be checked out"), "{}", rows[2].line);
     assert!(list_shared_folder_rows(None).is_empty());
+}
+
+/// The card, and the button beside the folder with the card closed too. `LastError` is not said here:
+/// it also says what is no answer to the button.
+#[test]
+fn a_folder_that_waits_has_its_card_until_closed_and_its_button_after() {
+    let mut list = list(Reason::UpToDate);
+    let record = list.record_mut(PATH).unwrap();
+    record.account.last_error = "The permission is wider than asked for".into();
+    record.folder.shared_folders = vec![k1drive_dbus::rows::SharedFolder { path: "/home/u/OneDrive/Docs".into(), owner: String::new(), access: "unknown".into(), state: "not-granted".into() }];
+    (record.account.state, record.account.all_files_consent) = (SIGNED_IN.into(), ALL_FILES_NOT_GIVEN.into());
+    let shown = data(&input(&list));
+    assert_eq!((shown.permission_title.as_str(), shown.headline.as_str()), ("“Docs” needs your permission", "Up to date"));
+    assert!(shown.allow_access_enabled);
+    assert_eq!(shown.account_error, "");
+    let mut closed = PermissionCardMemory::default();
+    closed.close(list.record(PATH).unwrap());
+    let shown = data(&StatusInput { permission_cards: &closed, ..input(&list) });
+    assert_eq!((shown.permission_title.as_str(), shown.allow_access_enabled), ("", true));
+    assert!(list_shared_folder_rows(list.record(PATH))[0].waits_for_permission);
 }
 
 /// What Status says of a SharePoint library names SharePoint and the site, never a OneDrive.

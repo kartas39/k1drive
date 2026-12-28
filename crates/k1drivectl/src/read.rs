@@ -1,5 +1,6 @@
 //! What the commands read of the daemon into the types `text/` prints.
 
+use k1drive_text::shared_folders::decide_permission_need;
 use k1drive_dbus::accounts::{AccountProxy, FolderProxies};
 use k1drive_dbus::Refusal;
 use k1drive_text::{CloudService, DriveKind};
@@ -127,7 +128,11 @@ pub(crate) async fn folder_status(daemon: &Daemon, path: &OwnedObjectPath) -> zb
             took: said(scan.took()).await?,
         }),
     };
+    let consent = said(account.all_files_consent()).await?;
+    let shared_folders = said(folder.shared_folders()).await?.into_iter();
+    let needs_permission = shared_folders.filter(|shared| decide_permission_need(&shared.state, &consent).is_some()).map(|shared| shared.path).collect();
     Ok(FolderStatus {
+        needs_permission,
         drive: drive_of(&account).await?,
         path: said(folder.path()).await?,
         state: served(folder.state()).await?,

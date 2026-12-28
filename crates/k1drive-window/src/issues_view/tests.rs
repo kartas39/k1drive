@@ -113,6 +113,10 @@ fn a_shared_folder_that_cannot_sync_is_listed_with_what_to_do() {
     assert_eq!(listed[0].path, "/h/OneDrive/Old");
     assert!(listed[0].why.contains("Ask the owner"), "{}", listed[0].why);
     assert!(!data(Some(&record)).nothing);
+
+    record.account.all_files_consent = crate::account_record::ALL_FILES_NOT_GIVEN.into();
+    record.folder.shared_folders = vec![shared("/h/OneDrive/Docs", "not-granted")];
+    assert_eq!(list_unreadable_shared_folders(Some(&record))[0].why, "K1Drive needs your permission to sync it. Choose Allow Access… on Status.");
 }
 
 /// What was removed in shared folders has a list of its own: each folder with its count, whose
