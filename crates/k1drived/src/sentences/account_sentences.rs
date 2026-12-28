@@ -38,6 +38,7 @@ impl ForService for SignInFailure {
             SignInFailure::CodeNotExchanged { detail } => write!(f, "Sign-in failed: {detail}"),
             SignInFailure::NoRefreshToken => write!(f, "{company} did not return a refresh token."),
             SignInFailure::Unidentified { detail } => write!(f, "Could not check which account this is ({detail}); try again."),
+            SignInFailure::NoOwnDrive => write!(f, "This {company} account has no {} of its own.", service.name()),
             SignInFailure::DeviceCodeNotIssued { detail } => write!(f, "{company} gave no sign-in code: {detail}"),
             SignInFailure::DeviceCodeDeclined => write!(f, "The sign-in was declined."),
             SignInFailure::DeviceCodeExpired => write!(f, "The code expired before the sign-in was finished."),

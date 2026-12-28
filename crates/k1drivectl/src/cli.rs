@@ -42,7 +42,7 @@ pub(crate) enum Cmd {
         #[command(subcommand)]
         command: SettingsCmd,
     },
-    /// Find, add, list and remove the SharePoint document libraries of a OneDrive account
+    /// Find the SharePoint document libraries a OneDrive account reaches, and add one as an account
     Library {
         #[command(subcommand)]
         command: LibraryCmd,
@@ -77,9 +77,6 @@ pub(crate) enum Cmd {
 
 #[derive(Subcommand)]
 pub(crate) enum LibraryCmd {
-    /// List the account's libraries: id, site and name, folder with its state, and address;
-    /// every account's when there are several and none is chosen
-    List,
     /// List the SharePoint sites this account follows, or those a text finds, with the
     /// libraries of each and their addresses
     ///
@@ -89,10 +86,11 @@ pub(crate) enum LibraryCmd {
         /// What to search for, such as a part of the site's name; without it, the sites followed
         text: Option<String>,
     },
-    /// Add a library, with a folder of its own on this computer
+    /// Add a library as an account, with a folder of its own on this computer
     ///
-    /// It is read-only or read-write as its account is. The account needs permission
-    /// first, as for `library find`.
+    /// It signs in as this account does and starts in its mode; `account list` shows it,
+    /// and `account remove` removes it. The account needs permission first, as for
+    /// `library find`.
     Add {
         /// The library's address, or that of a folder or a file in it, as the browser shows it
         #[arg(value_name = "ADDRESS")]
@@ -100,18 +98,6 @@ pub(crate) enum LibraryCmd {
         /// An empty folder, which shows the library from then on
         #[arg(value_name = "FOLDER")]
         folder: String,
-    },
-    /// Remove a library: its folder is no longer synced, and the files downloaded are kept
-    ///
-    /// Asks first, saying what the folder is left as and how many changes were not sent to
-    /// SharePoint: they stay only on this computer (`--yes` skips the question).
-    Remove {
-        /// The library: its id, its name, its folder or its address, as `library list` shows them
-        #[arg(value_name = "LIBRARY")]
-        library: String,
-        /// Do not ask: go on also with changes that were not sent to SharePoint
-        #[arg(long)]
-        yes: bool,
     },
 }
 

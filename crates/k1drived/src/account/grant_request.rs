@@ -217,7 +217,7 @@ impl AccountService {
         if !request.is_granted(self.scopes(), asked, &granted) {
             return self.abort_grant_request(request, generation, GrantFailure::NotGranted { granted }, browser).await;
         }
-        let SignedIn { tokens, refresh_token, identity } = match attempt::confirm(tokens, self.service, &self.endpoints, &self.http).await {
+        let SignedIn { tokens, refresh_token, identity } = match attempt::confirm(tokens, self.service, self.library.is_some(), &self.endpoints, &self.http).await {
             Ok(signed_in) => signed_in,
             Err(failure) => {
                 let failure = match failure {
@@ -234,7 +234,7 @@ impl AccountService {
         }
         let who = self.who();
         let refusal = match &self.config.current() {
-            Some(config) => grant_refusal(config, &self.id, &identity.drive, &who),
+            Some(config) => grant_refusal(config, &self.id, &identity, &who),
             None => Some(GrantFailure::ConfigUnreadable),
         };
         if let Some(why) = refusal {
@@ -257,10 +257,10 @@ impl AccountService {
         let written = self
             .tokens
             .commit_as(&tokens, asked, || {
-                let facts = self.read_grant(asked, &granted).with_drive(identity.drive.as_str());
+                let facts = self.read_grant(asked, &granted).with_identity(&identity);
                 self.save_token_facts(&facts);
                 // The check again, and the write it allows, in one step.
-                let written = self.config.update(|config| match grant_refusal(config, &self.id, &identity.drive, &who) {
+                let written = self.config.update(|config| match grant_refusal(config, &self.id, &identity, &who) {
                     Some(why) => Err(why),
                     None if request == GrantRequest::Writes => {
                         let mine = config.account_mut(&self.id).expect("checked above");
@@ -360,19 +360,17 @@ fn granted_sentence(request: GrantRequest, who: &str, service: CloudService) -> 
     }
 }
 
-/// Why a request whose sign-in reached `drive` is refused, if it is: the drive must be the
-/// account's own: a sign-in as someone else changes nothing. Nothing else is asked of it. An
+/// Why a request whose sign-in is of `identity` is refused, if it is: it must be of the account
+/// ([`sign_in::decide_sign_in_of`]): a sign-in as someone else changes nothing. Nothing else is asked of it. An
 /// account with no drive recorded (a request records one before its sign-in begins, so only a
 /// `config.toml` that lost it since) has none to compare with, and is told that.
-pub(crate) fn grant_refusal(config: &Config, id: &AccountId, drive: &DriveId, who: &str) -> Option<GrantFailure> {
+pub(crate) fn grant_refusal(config: &Config, id: &AccountId, identity: &attempt::Identity, who: &str) -> Option<GrantFailure> {
     let Some(mine) = config.account(id) else { return Some(GrantFailure::Removed) };
-    let Some(recorded) = &mine.drive_id else {
-        return Some(GrantFailure::DriveNotKnown);
-    };
-    if recorded != drive {
-        return Some(GrantFailure::OtherAccount { who: who.to_owned() });
+    match sign_in::decide_sign_in_of(mine, identity) {
+        SignInOf::NotKnown => Some(GrantFailure::DriveNotKnown),
+        SignInOf::AnotherOne => Some(GrantFailure::OtherAccount { who: who.to_owned() }),
+        SignInOf::TheAccount => None,
     }
-    None
 }
 
 #[cfg(test)]

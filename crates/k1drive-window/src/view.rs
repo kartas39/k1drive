@@ -5,7 +5,6 @@ use std::rc::Rc;
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::account_record::AccountRecord;
 use crate::app::{App, Dialog};
 use crate::settings_view::{account_settings, app_settings, sign_in};
 use crate::space_page::SpaceLayout;
@@ -13,7 +12,7 @@ use crate::space_view;
 use crate::status_view::{self, StatusInput};
 use crate::window_view::{self, Presence};
 use crate::{
-    account_summary, app_registration, issues_view, library_view, AccountLibraryRow, AccountSettingsData, AddLibraryData, LibraryChoiceRow, AccountSummary, AppSettingsData, ConflictRow, FileRow,
+    account_summary, app_registration, issues_view, library_view, AccountSettingsData, AddLibraryData, LibraryChoiceRow, AccountSummary, AppSettingsData, ConflictRow, FileRow,
     HistoryRow, IssuesData, MainWindow, PerFileRow, ReasonRow, RemovedRow, ServiceData, SharedFolderRow, SignInData, SpaceCrumb, SpaceData,
     SpaceLabel, SpaceRow, SpaceSector, StatusData, Store, WindowData,
 };
@@ -43,7 +42,6 @@ pub struct View {
     /// its lists are made only then, and anew only for another layout.
     pub space_layout: Option<(Option<Rc<SpaceLayout>>, String)>,
     pub account_settings: AccountSettingsData,
-    pub account_libraries: Vec<AccountLibraryRow>,
     pub add_library: AddLibraryData,
     pub library_choices: Vec<LibraryChoiceRow>,
     pub patterns: Vec<SharedString>,
@@ -67,13 +65,11 @@ impl View {
             Some(Dialog { refusal: Some(refusal), .. }) => refusal.reason.clone(),
             Some(dialog) => {
                 let account = dialog.account.as_ref().and_then(|path| list.record(path.as_str()));
-                let libraries: Vec<_> = account.map(|account| list.libraries_of(account.path.as_str()).collect()).unwrap_or_default();
-                window_view::dialog_text(&dialog.kind, account, &libraries, &app.service.journal)
+                window_view::dialog_text(&dialog.kind, account, &app.service.journal)
             }
             None => String::new(),
         };
-        let rows = list.rows();
-        let index_of = |path: &zbus::OwnedObjectPath| rows.iter().position(|other| &other.path == path);
+        let index_of = |path: &zbus::OwnedObjectPath| list.records().iter().position(|other| &other.path == path);
         let current_index = record.and_then(|record| index_of(&record.path));
         let dialog_index = app.dialog.as_ref().and_then(|dialog| dialog.account.as_ref()).and_then(index_of);
         // The service of the account the dialog that asks how it syncs adds.
@@ -88,7 +84,6 @@ impl View {
             has_current: record.is_some(),
             current: current_index.map_or(-1, |index| index as i32),
             current_id: record.map(|record| record.id.as_str()).unwrap_or_default().into(),
-            current_library: record.is_some_and(AccountRecord::is_library),
             version_line: list.version_line().into(),
             newer_release: list.newer_release.0.as_str().into(),
             release_url: RELEASES_PAGE.into(),
@@ -150,7 +145,6 @@ impl View {
             space_layout: (app.page == window_view::SPACE)
                 .then(|| (record.and_then(|record| record.space.layout.clone()), record.map(space_view::folder_name).unwrap_or_default())),
             account_settings: account_settings(list, record, &app.home),
-            account_libraries: library_view::account_libraries(list, record, &app.home),
             add_library: library_view::add_library(record),
             library_choices: library_view::choices(record),
             patterns: record
@@ -193,7 +187,6 @@ pub struct Shown {
     skipped: Rc<VecModel<FileRow>>,
     unreadable_shared_folders: Rc<VecModel<FileRow>>,
     patterns: Rc<VecModel<SharedString>>,
-    account_libraries: Rc<VecModel<AccountLibraryRow>>,
     library_choices: Rc<VecModel<LibraryChoiceRow>>,
     /// The per-file reasons as last shown: their files' lists are compared by content.
     per_file_shown: Vec<(PerFileRow, Vec<FileRow>)>,
@@ -220,7 +213,6 @@ impl Shown {
             skipped: Rc::default(),
             unreadable_shared_folders: Rc::default(),
             patterns: Rc::default(),
-            account_libraries: Rc::default(),
             library_choices: Rc::default(),
             per_file_shown: Vec::new(),
             space_sectors: Rc::default(),
@@ -245,7 +237,6 @@ impl Shown {
         store.set_skipped(ModelRc::from(shown.skipped.clone()));
         store.set_unreadable_shared_folders(ModelRc::from(shown.unreadable_shared_folders.clone()));
         store.set_patterns(ModelRc::from(shown.patterns.clone()));
-        store.set_account_libraries(ModelRc::from(shown.account_libraries.clone()));
         store.set_library_choices(ModelRc::from(shown.library_choices.clone()));
         shown
     }
@@ -301,7 +292,6 @@ impl Shown {
         sync_rows(&self.skipped, view.skipped);
         sync_rows(&self.unreadable_shared_folders, view.unreadable_shared_folders);
         sync_rows(&self.patterns, view.patterns);
-        sync_rows(&self.account_libraries, view.account_libraries);
         sync_rows(&self.library_choices, view.library_choices);
         // A reason's files are a list of their own: compared by what they hold.
         let per_file: Vec<(PerFileRow, Vec<FileRow>)> =

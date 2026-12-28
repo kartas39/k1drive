@@ -39,14 +39,14 @@ async fn every_property_on_the_bus_is_a_row_of_the_table() {
     let listed: usize = [FOLDER, QUEUE, MOVING, SCAN, CONFLICTS_INTERFACE_NAME].iter().map(|interface| rows(interface).len()).sum();
     assert_eq!(listed, AT_ONCE.len() + COALESCED.len() + SPACE.len() + DECIDED.len(), "no row is under an interface the folder does not have, and no name is there twice");
 
-    // The account's: `Id` and `Service` never change.
+    // The account's: `Id`, `Service` and `Library` never change.
     let dir = tempfile::tempdir().unwrap();
     let secret_store = std::sync::Arc::new(k1drive_oauth::secret::RefreshTokenMemoryStore::default());
     let account = crate::account::testing::single_account(dir.path(), crate::cloud_service::ServiceEndpoints::real(), secret_store, std::time::Duration::from_secs(1)).await.unwrap();
     assert!(account::PROPERTIES.iter().all(|row| row.interface() == ACCOUNT_INTERFACE_NAME));
     let account_rows: BTreeSet<String> = account::PROPERTIES.iter().map(|row| row.name().to_owned()).collect();
     assert_eq!(account_rows.len(), account::PROPERTIES.len(), "no name is there twice");
-    assert_eq!(on_the_bus(&Account::new(account)), with(account_rows, &["Id", "Service"]));
+    assert_eq!(on_the_bus(&Account::new(account)), with(account_rows, &["Id", "Library", "Service"]));
 }
 
 /// A change of the account's state is found with every property it changed, each with its

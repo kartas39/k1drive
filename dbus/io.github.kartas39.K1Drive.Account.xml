@@ -155,7 +155,7 @@
          Refused as that one, and Failed where LibrariesConsent is
          "unavailable". It ends as that one does, both consents given; not
          granted, only LastError changes, and AllFilesConsent stands as it
-         did. A library already added needs AllFilesConsent alone. -->
+         did. -->
     <method name="BeginLibrariesConsent">
       <arg name="sign_in_url" type="s" direction="out"/>
     </method>
@@ -198,6 +198,10 @@
     <!-- The cloud drive service of the account: "onedrive" or
          "google-drive". It never changes. -->
     <property name="Service" type="s" access="read"/>
+    <!-- The SharePoint document library that is the account's drive, as (name,
+         name of its site, address of its page), as it was added; all empty
+         for a drive of the person's own. It never changes. -->
+    <property name="Library" type="(sss)" access="read"/>
     <!-- The account's app registration, which only SetAppRegistration and
          SetAppRegistrationWithSecret change: ClientId is its own client ID,
          empty for K1Drive's; Tenant is the tenant it signs in at, as
@@ -230,8 +234,7 @@
          is made, forced (SetMode("read-only", true)) or taken back
          (SetMode("read-write")); it survives a restart of the daemon.
          UnsentBeforeReadOnly is how many changes are still to send, as the
-         account's folders, its own and its SharePoint libraries', last
-         counted them: 0 until its first count after a
+         folder last counted them: 0 until its first count after a
          restart, and 0 while ReadOnlyWanted is false. A state, not an
          error: LastError says nothing of it. -->
     <property name="ReadOnlyWanted" type="b" access="read"/>
@@ -245,8 +248,8 @@
     <property name="AllFilesConsent" type="s" access="read"/>
     <!-- Where the consent to find the organization's SharePoint libraries
          stands (BeginLibrariesConsent): "unavailable" for an account that has
-         none (a Google Drive account, a personal Microsoft account),
-         "not-given" or "given" for an organization's account, "given" only
+         none (a Google Drive account, a personal Microsoft account) and for
+         one whose drive is a library, "not-given" or "given" for an organization's account, "given" only
          with the consent to reach all files for the mode it runs in; empty
          while the kind of a Microsoft account was not read yet. -->
     <property name="LibrariesConsent" type="s" access="read"/>

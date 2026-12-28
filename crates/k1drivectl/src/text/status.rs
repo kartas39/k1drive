@@ -137,7 +137,6 @@ pub fn overall_text(overall: &Overall, trouble: &str, retry_after: u32, service:
         Some(Reason::WaitingForSecretService) => {
             "waiting for the wallet: open it, or keep the secrets in files (k1drivectl settings secret-store files) and sign in again".to_owned()
         }
-        Some(Reason::ConsentMissing) => "waiting for access to this library: `k1drivectl account consent` allows it".to_owned(),
         Some(Reason::NoFolder) => format!("no {name} folder yet"),
         Some(Reason::Unreachable) => said(&format!("{name} cannot be reached")),
         Some(Reason::Starting) => "starting".to_owned(),

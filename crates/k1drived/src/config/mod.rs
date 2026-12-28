@@ -8,7 +8,6 @@
 //! - `paths` — where the daemon's files are, and each account's;
 //! - `ids` — [`AccountId`] and [`DriveId`];
 //! - `model` — what the file holds, and the rules of what it may hold;
-//! - `library` — an account's document libraries, and what the file keeps of any folder;
 //! - `store` — [`ConfigStore`];
 //! - `app_registration` — the app registration an account signs in with, and its tenant;
 //! - `atomic` — one file replaced in one step;
@@ -20,7 +19,6 @@ mod atomic;
 mod config_trouble;
 pub(crate) mod folder_record;
 mod ids;
-mod library;
 mod model;
 mod old_config;
 mod paths;
@@ -32,13 +30,12 @@ pub use app_registration::{
 pub(crate) use atomic::write_atomic;
 pub use config_trouble::{AccountHold, ConfigTrouble};
 pub use ids::{AccountId, DriveId};
-pub use library::{FolderEntry, LibraryConfig};
 pub use model::{DOWNLOAD_AFTER, 
-    check_label, signed_in_label, AccountConfig, Config, HoldSettings, Mode, OnBattery, RootConfig, SecretStoreKind,
+    check_label, library_label, signed_in_label, LibraryConfig, AccountConfig, Config, HoldSettings, Mode, OnBattery, RootConfig, SecretStoreKind,
     SecretStoreSetting,
     TransfersConfig, DEFAULT_FREE_SPACE_RESERVE_GB, FALLBACK_LABEL,
 };
-pub use paths::{AccountPaths, LibraryPaths, Paths};
+pub use paths::{AccountPaths, Paths};
 pub use store::{ConfigError, ConfigStore, WriteStanding};
 
 #[cfg(test)]

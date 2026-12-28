@@ -51,7 +51,6 @@ fn dev_text(refusal: Option<&Refusal>, detail: &str, prefix: &str) -> String {
         | Refusal::ModifiedLocally
         | Refusal::OutsideRoot
         | Refusal::AlreadyRegistered
-        | Refusal::ConsentMissing
         | Refusal::NoSource
         | Refusal::NoConflict
         | Refusal::NotAllowed
@@ -167,7 +166,6 @@ fn mode_text(label: &str, mode: &str, prefix: &str, refusal: Option<&Refusal>, d
         | Refusal::ModifiedLocally
         | Refusal::OutsideRoot
         | Refusal::AlreadyRegistered
-        | Refusal::ConsentMissing
         | Refusal::NoSource
         | Refusal::NoConflict
         | Refusal::NotAllowed

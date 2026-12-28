@@ -1,30 +1,25 @@
-//! `library`: the SharePoint document libraries of one account (#70), through
+//! `library`: finding the SharePoint document libraries one account reaches, and adding one (#70), through
 //! `io.github.kartas39.K1Drive.Libraries`.
 
-use anyhow::{anyhow, bail, Context as _};
+use anyhow::{anyhow, bail};
 use k1drive_dbus::accounts::{AccountProxy, LibrariesProxy};
 use k1drive_dbus::rows::SharePointSite;
 use k1drive_dbus::Refusal;
-use k1drivectl::text::library::{choose_library, consent_first_text, remove_library_question_text, library_added_text, library_find_text, library_list_text, library_removed_text, SiteRow};
+use k1drivectl::choice::command_prefix;
+use k1drivectl::text::library::{consent_first_text, library_added_text, library_find_text, SiteRow};
 use k1drivectl::text::refusals::{explain_library_error, explain_sync_error, Context, SyncAction};
-use k1drivectl::text::status::account_block;
 
 use super::sync::explain::absolute_str;
 use crate::cli::LibraryCmd;
-use crate::daemon::{Chosen, Daemon};
-use crate::read;
+use crate::daemon::{variable_set, Chosen, Daemon};
 
 /// How many sites `library find` lists the libraries of, each of which is asked of SharePoint.
 const SITES_SHOWN: usize = 20;
 
 pub(crate) async fn library(daemon: &Daemon, option: Option<&str>, command: LibraryCmd) -> anyhow::Result<()> {
-    if matches!(command, LibraryCmd::List) {
-        return list(daemon, option).await;
-    }
     let chosen = daemon.chosen(option).await?;
     let libraries = daemon.libraries(&chosen.account.path).await?;
     match command {
-        LibraryCmd::List => Ok(()),
         LibraryCmd::Find { text } => find(daemon, &chosen, &libraries, text.as_deref()).await,
         LibraryCmd::Add { address, folder } => {
             let folder = absolute_str(&folder)?;
@@ -39,51 +34,13 @@ pub(crate) async fn library(daemon: &Daemon, option: Option<&str>, command: Libr
                 }
                 _ => anyhow!(explain_library_error("the library was not added", &error)),
             })?;
-            let is_read_write = daemon.account(&chosen.account.path).await?.mode().await? == "read-write";
-            print!("{}{}", chosen.tag(), library_added_text(&read::library_row(daemon, &path).await?, is_read_write, &chosen.prefix()));
-            Ok(())
-        }
-        LibraryCmd::Remove { library, yes } => {
-            let mut rows = Vec::new();
-            for path in libraries.list().await? {
-                rows.push((read::library_row(daemon, &path).await?, path));
-            }
-            let shown: Vec<_> = rows.iter().map(|(row, _)| row.clone()).collect();
-            let row = choose_library(&shown, &library, &chosen.prefix()).map_err(|why| anyhow!(why))?;
-            let (_, path) = rows.iter().find(|(other, _)| other.id == row.id).context("a library that was listed")?;
-            super::sync::folder::ask_to_go_on(&[daemon.sync(path).await?], yes, "SharePoint", &remove_library_question_text(row)).await?;
-            // Without the answer limit: answered once the folder is forgotten.
-            let removed = daemon.unlimited_libraries(&chosen.account.path).await?.remove(&path.as_ref()).await;
-            removed.map_err(|error| anyhow!(explain_library_error("the library was not removed", &error)))?;
-            print!("{}{}", chosen.tag(), library_removed_text(row));
+            let account = daemon.account(&path).await?;
+            let (label, is_read_write) = (account.label().await?, account.mode().await? == "read-write");
+            // There are several accounts now: the library's and the one it was added with.
+            print!("{}", library_added_text(&label, &folder, is_read_write, &command_prefix(Some(&label), true, variable_set())));
             Ok(())
         }
     }
-}
-
-/// `library list`: the chosen account's libraries; every account's when there are several and
-/// none is chosen.
-async fn list(daemon: &Daemon, option: Option<&str>) -> anyhow::Result<()> {
-    let shown = daemon.shown(option).await?;
-    daemon.check_loaded(&shown.accounts).await?;
-    for account in &shown.accounts {
-        let libraries = daemon.libraries(&account.path).await?;
-        let mut rows = Vec::new();
-        for path in libraries.list().await? {
-            match read::library_row(daemon, &path).await {
-                Ok(row) => rows.push(row),
-                // Removed while this ran.
-                Err(e) if Refusal::says_gone(&e) => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
-        let text = library_list_text(&rows, &shown.prefix(account));
-        match shown.alone {
-            true => print!("{text}"),
-            false => print!("{}", account_block(&account.label, &text)),
-        }
-    }
-    Ok(())
 }
 
 /// `library find`: the sites `text` finds, or without it those the person follows, each with its

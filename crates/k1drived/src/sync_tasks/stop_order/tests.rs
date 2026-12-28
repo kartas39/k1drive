@@ -63,10 +63,10 @@ fn a_sign_out_holds_all_sending_and_stops_no_task() {
         let graph = fixture.start_fake_onedrive().await;
         let started = start_over_kept_parts(&fixture, make_start_input(&fixture, graph.client())).await;
 
-        started.tasks.hold_for_read_refusal(ReadRefusal::SignedOut);
+        started.tasks.hold_for_sign_out();
 
         let now = (fixture.clock())();
-        assert_eq!(started.tasks.sending_holds().find(now), Some(SendingHold::NotReadable { refusal: ReadRefusal::SignedOut }));
+        assert_eq!(started.tasks.sending_holds().find(now), Some(SendingHold::SignedOut));
         assert!(started.tasks.sending_holds().is_held(StepClass::Download, now), "a download waits for the sign-in too");
         assert!(!started.tasks.plan_loop.is_finished() && !started.tasks.stop_handle().is_cancelled());
         stop(started).await;
@@ -75,15 +75,6 @@ fn a_sign_out_holds_all_sending_and_stops_no_task() {
 
 #[test]
 fn a_sign_in_makes_every_next_try_due_ends_the_hold_wakes_the_plan_and_asks_for_a_cycle() {
-    release_from(ReadRefusal::SignedOut);
-}
-
-#[test]
-fn a_librarys_consent_given_again_does_all_that_a_sign_in_does() {
-    release_from(ReadRefusal::ConsentMissing);
-}
-
-fn release_from(refusal: ReadRefusal) {
     let fixture = ItemFixture::new();
     let file = fixture.make_own_file("own.txt", b"own");
     let far = (fixture.clock())() + 3600;
@@ -91,14 +82,14 @@ fn release_from(refusal: ReadRefusal) {
     assert_eq!(fixture.write_rows(|store| store.step_memory().list_timed_waits(10)).len(), 1);
     let sync_plan_wake = Arc::new(SyncPlanWake::new());
     let sending_holds = SendingHolds::new(Arc::clone(&sync_plan_wake));
-    sending_holds.set_read_refusal(Some(refusal));
+    sending_holds.set_signed_out(true);
     let (poll, asked_cycle_count) = ListingPollHandle::for_tests();
     fixture.runtime().block_on(async {
         sync_plan_wake.wait().await;
 
         release_after_sign_in(&fixture.store, &sending_holds, &poll).await;
 
-        assert!(!sending_holds.has_read_refusal());
+        assert_ne!(sending_holds.find((fixture.clock())()), Some(SendingHold::SignedOut));
         assert_eq!(sync_plan_wake.wait().await, BTreeSet::from([WakeCause::SendingHoldChanged]), "the end of the hold wakes the plan");
         assert_eq!(asked_cycle_count.load(std::sync::atomic::Ordering::SeqCst), 1);
     });

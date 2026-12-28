@@ -7,7 +7,7 @@ use zbus::object_server::SignalEmitter;
 use zbus::ObjectPath;
 use zbus::Connection;
 
-use crate::daemon::manager::{Account, AccountManager, Bus, Library};
+use crate::daemon::manager::{Account, AccountManager, Bus};
 use crate::dbus::accounts::{Accounts, AccountsSnapshot, PROPERTIES};
 use crate::dbus::properties::PropertiesChangedSender;
 use crate::dbus::files::Files;
@@ -15,7 +15,7 @@ use crate::account_folder::SyncService;
 use crate::dbus::{libraries, ActivityLog, Conflicts, Folder, LocalScan, Transfers, UploadQueue};
 use crate::dbus::signals::FolderSignals;
 
-/// Serves one folder, an account's own or a library's — `Folder`, `Transfers`, `UploadQueue`, `Conflicts`,
+/// Serves one account's folder — `Folder`, `Transfers`, `UploadQueue`, `Conflicts`,
 /// `LocalScan` and `ActivityLog` — at `path` and starts their signals; the tasks
 /// that send them, to stop when the account goes.
 ///
@@ -112,7 +112,7 @@ impl Bus for OnBus {
         let path = account.path.as_ref();
         let mut tasks = vec![crate::dbus::account::export(connection, &path, Arc::clone(&account.account)).await?];
         let rest = async {
-            tasks.push(libraries::export(connection, manager, account).await?);
+            libraries::export(connection, manager, account).await?;
             tasks.extend(export(connection, &path, Arc::clone(&account.sync)).await?);
             Ok(())
         };
@@ -130,18 +130,6 @@ impl Bus for OnBus {
             unexport(connection, path, partly).await,
             take_off::<libraries::Libraries>(connection, path, partly).await,
             crate::dbus::account::unexport(connection, path, partly).await,
-        ])
-    }
-
-    async fn export_library(&self, connection: &Connection, library: &Arc<Library>) -> zbus::Result<Vec<JoinHandle<()>>> {
-        connection.object_server().at(&library.path, crate::dbus::library::Library { library: Arc::clone(library) }).await?;
-        export(connection, &library.path.as_ref(), Arc::clone(&library.sync)).await
-    }
-
-    async fn unexport_library(&self, connection: &Connection, path: &ObjectPath<'_>, partly: bool) -> zbus::Result<()> {
-        all_taken_off([
-            unexport(connection, path, partly).await,
-            take_off::<crate::dbus::library::Library>(connection, path, partly).await,
         ])
     }
 

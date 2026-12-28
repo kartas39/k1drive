@@ -3,6 +3,7 @@
 //! one change that works that out again ([`AccountService::update_with_mode`]), and in no other:
 //! nobody reads a new drive or grant with the refusal from before it.
 
+use super::attempt::Identity;
 use super::state::AccountSnapshot;
 use super::AccountService;
 
@@ -25,6 +26,14 @@ impl TokenFacts {
     /// The token was seen to reach `drive`.
     pub(super) fn with_drive(self, drive: &str) -> Self {
         Self { drive: Some(drive.to_owned()), ..self }
+    }
+
+    /// The token was seen to be of `identity`: of its drive, where the sign-in asked for one.
+    pub(super) fn with_identity(self, identity: &Identity) -> Self {
+        match &identity.drive {
+            Some(drive) => self.with_drive(drive.as_str()),
+            None => self,
+        }
     }
 
     /// Put into the account's state: within [`AccountService::update_with_mode`] alone.

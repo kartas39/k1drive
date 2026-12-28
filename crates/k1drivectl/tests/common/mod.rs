@@ -124,6 +124,33 @@ pub async fn mock_identity(server: &wiremock::MockServer, code: &str, token: &st
         .await;
 }
 
+/// The holder of `token` is the person `id`, whom a library's account is known by. Before
+/// [`mock_identity`], which names nobody.
+pub async fn mock_person(server: &wiremock::MockServer, token: &str, id: &str) {
+    use serde_json::json;
+    use wiremock::matchers::{header, method, path};
+    wiremock::Mock::given(method("GET"))
+        .and(path("/me"))
+        .and(header("authorization", format!("Bearer {token}")))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(json!({"id": id, "displayName": "Ann", "mail": "ann@contoso.com"})))
+        .mount(server)
+        .await;
+}
+
+/// Every refresh answers the token AT1, which grants `scope`, and a refresh token of its own.
+pub async fn mock_refresh(server: &wiremock::MockServer, scope: &str) {
+    use serde_json::json;
+    use wiremock::matchers::{body_string_contains, method, path_regex};
+    wiremock::Mock::given(method("POST"))
+        .and(path_regex(r"^/[^/]+/oauth2/v2\.0/token$"))
+        .and(body_string_contains("grant_type=refresh_token"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "AT1", "expires_in": 3600, "refresh_token": "R-NEXT", "scope": scope
+        })))
+        .mount(server)
+        .await;
+}
+
 /// A command this test started: stopped however the test ends.
 pub struct Stopped(pub Option<std::process::Child>);
 

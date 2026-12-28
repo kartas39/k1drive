@@ -9,8 +9,9 @@ fn config_with(drive: Option<&str>) -> (Config, AccountId) {
     (Config { accounts: vec![account], ..Config::default() }, id)
 }
 
-fn drive(text: &str) -> DriveId {
-    DriveId::new(text).unwrap()
+/// The sign-in of the person P1 that reaches `drive`.
+fn of_drive(drive: &str) -> attempt::Identity {
+    attempt::Identity { drive: DriveId::new(drive), person: Some("P1".into()), email: None }
 }
 
 /// The account's own recorded drive is taken; another drive is another account, no drive
@@ -18,9 +19,9 @@ fn drive(text: &str) -> DriveId {
 #[test]
 fn a_grant_is_taken_only_for_the_accounts_own_recorded_drive() {
     let (config, id) = config_with(Some("D1"));
-    assert_eq!(grant_refusal(&config, &id, &drive("D1"), "ann@contoso.com"), None);
-    assert_eq!(grant_refusal(&config, &id, &drive("D2"), "ann@contoso.com"), Some(GrantFailure::OtherAccount { who: "ann@contoso.com".into() }));
+    assert_eq!(grant_refusal(&config, &id, &of_drive("D1"), "ann@contoso.com"), None);
+    assert_eq!(grant_refusal(&config, &id, &of_drive("D2"), "ann@contoso.com"), Some(GrantFailure::OtherAccount { who: "ann@contoso.com".into() }));
     let (unrecorded, id) = config_with(None);
-    assert_eq!(grant_refusal(&unrecorded, &id, &drive("D1"), "ann@contoso.com"), Some(GrantFailure::DriveNotKnown));
-    assert_eq!(grant_refusal(&config, &AccountId::new("000000000000"), &drive("D1"), "ann@contoso.com"), Some(GrantFailure::Removed));
+    assert_eq!(grant_refusal(&unrecorded, &id, &of_drive("D1"), "ann@contoso.com"), Some(GrantFailure::DriveNotKnown));
+    assert_eq!(grant_refusal(&config, &AccountId::new("000000000000"), &of_drive("D1"), "ann@contoso.com"), Some(GrantFailure::Removed));
 }

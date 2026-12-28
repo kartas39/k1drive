@@ -116,3 +116,17 @@ async fn token_requests_go_to_the_tenants_endpoint() {
     client.exchange_code("the-code", "the-verifier", "http://localhost:1").await.unwrap();
     client.refresh("RT").await.unwrap();
 }
+
+/// `Files.Read` and `Files.ReadWrite` reach a person's own files, and no library: a library's
+/// account that is refused `Files.Read.All` has nothing left to ask.
+#[test]
+fn a_library_asks_for_all_files_and_nothing_narrower() {
+    let scopes = &LIBRARY_ACCESS_SCOPES;
+    assert_eq!((scopes.for_mode(false), scopes.for_mode(true)), (ALL_FILES_SCOPES, ALL_FILES_READ_WRITE_SCOPES));
+    assert_eq!(scopes.narrower(ALL_FILES_READ_WRITE_SCOPES), Some(ALL_FILES_SCOPES));
+    assert_eq!(scopes.narrower(ALL_FILES_SCOPES), None);
+    let grants = |scope| ((scopes.grants_reads)(scope), (scopes.grants_writes)(scope));
+    assert_eq!(grants("Files.Read Files.ReadWrite User.Read"), (false, false));
+    assert_eq!(grants("https://graph.microsoft.com/files.read.all User.Read"), (true, false));
+    assert_eq!(grants("Files.ReadWrite.All"), (false, true));
+}

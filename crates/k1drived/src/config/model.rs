@@ -7,7 +7,8 @@ use k1drive_proxy::proxy_setting::{ProxyAddress, ProxyLogin, ProxyServer, ProxyS
 use serde::{Deserialize, Serialize};
 
 use crate::config::ids::{drive, drives};
-use crate::config::{AccountHold, AccountId, AppRegistration, DriveId, LibraryConfig};
+use crate::config::{AccountHold, AccountId, AppRegistration, DriveId};
+use k1drive_oauth::access_scopes::AccessScopes;
 
 /// The label of an account added by a sign-in that found no email, or one that cannot be a
 /// label ([`signed_in_label`]).
@@ -226,10 +227,33 @@ pub struct AccountConfig {
     /// `keep_read_only_wish`). Absent while no such wish stands.
     #[serde(default, skip_serializing_if = "is_false")]
     pub read_only_wanted: bool,
-    /// The document libraries synced beside the account's own drive, in the order they were
-    /// added (`config::library`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub drives: Vec<LibraryConfig>,
+    /// The account's drive is this SharePoint document library, and `drive_id` the library's
+    /// (#70); absent for a drive of the person's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library: Option<LibraryConfig>,
+}
+
+/// What an account whose drive is a SharePoint document library keeps of it, as it was added.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryConfig {
+    /// What SharePoint calls the library.
+    pub name: String,
+    /// What SharePoint calls the site it is in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub site: String,
+    /// The library's page.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub web_url: String,
+}
+
+impl LibraryConfig {
+    /// What people call it: its site and its name, for many libraries are called "Documents".
+    pub fn full_name(&self) -> String {
+        match self.site.is_empty() {
+            true => self.name.clone(),
+            false => format!("{} - {}", self.site, self.name),
+        }
+    }
 }
 
 impl AccountConfig {
@@ -253,7 +277,7 @@ impl AccountConfig {
             paused_until: None,
             free_space_reserve_gb: None,
             read_only_wanted: false,
-            drives: Vec::new(),
+            library: None,
         }
     }
 
@@ -283,6 +307,22 @@ impl AccountConfig {
             AppRegistration::BuiltIn => String::new(),
             AppRegistration::Own { tenant, .. } => tenant.as_stored().to_owned(),
         };
+    }
+
+    /// What the account asks for in each mode, and how a granted scope reads: by its service, and
+    /// by whether its drive is a library.
+    pub fn access_scopes(&self) -> &'static AccessScopes {
+        crate::cloud_service::access_scopes(self.service, self.library.is_some())
+    }
+
+    /// `thumbnails`, absent meaning on.
+    pub(crate) fn thumbnails_on(&self) -> bool {
+        self.thumbnails.unwrap_or(true)
+    }
+
+    /// `free_space_reserve_gb`, absent meaning [`DEFAULT_FREE_SPACE_RESERVE_GB`].
+    pub(crate) fn free_space_reserve_gb(&self) -> u64 {
+        self.free_space_reserve_gb.unwrap_or(DEFAULT_FREE_SPACE_RESERVE_GB)
     }
 }
 
@@ -532,6 +572,21 @@ pub fn signed_in_label(config: &Config, id: &AccountId, email: Option<&str>) -> 
         .unwrap_or_else(|| FALLBACK_LABEL.to_owned())
 }
 
+/// The label of the account `id` for the library `library` ([`LibraryConfig::full_name`]), or the
+/// first free one of `<name> 2`, `<name> 3`, … when another account has it, whatever the case: cut
+/// so that it is a label with its number, and with a space for each character no label may have.
+pub fn library_label(config: &Config, id: &AccountId, library: &LibraryConfig) -> String {
+    let name: String = library.full_name().chars().map(|c| if c == '/' || c.is_control() { ' ' } else { c }).collect();
+    let name = Some(name.trim()).filter(|name| !name.is_empty()).unwrap_or("SharePoint");
+    let labels = (1u32..).map(|n| {
+        let number = if n == 1 { String::new() } else { format!(" {n}") };
+        let kept: String = name.chars().take(LABEL_MAX_CHARACTERS - number.len()).collect();
+        format!("{}{number}", kept.trim_end())
+    });
+    // One is found: only a label that is taken, or that looks like an id, is refused, and no two are alike.
+    labels.into_iter().find_map(|label| check_label(&label, config, Some(id)).ok()).unwrap_or_default()
+}
+
 impl Config {
     /// The app registration account `id` signs in with: its own, else k1drive's.
     pub fn app_registration(&self, id: &AccountId) -> AppRegistration {
@@ -573,7 +628,7 @@ impl Config {
     /// when the account is *held*. An account is held when its id is not an account id (it
     /// would not fit an object path or a file path), when its app registration is not one of
     /// its service's (a Google Drive account's needs a client ID of Google's, and takes no
-    /// tenant), or when it repeats an earlier account's id, label (whatever the case) or
+    /// tenant), when it is a library's and names no drive, or when it repeats an earlier account's id, label (whatever the case) or
     /// drive, or its folder has an earlier folder's root id, or is, is inside or contains an
     /// earlier folder. One held for its id is not loaded at all; any other is loaded, but its
     /// folder is not brought up (`AccountManager::load`). Nothing is rewritten.
@@ -587,6 +642,9 @@ impl Config {
                 }
                 if !account.registration_fits_service() {
                     return Some(AccountHold::NotGoogleRegistration);
+                }
+                if account.library.is_some() && account.drive_id.is_none() {
+                    return Some(AccountHold::NoDrive);
                 }
                 self.accounts[..i].iter().find_map(|earlier| conflict(earlier, account))
             })
@@ -604,15 +662,14 @@ fn conflict(earlier: &AccountConfig, later: &AccountConfig) -> Option<AccountHol
         return Some(AccountHold::SameLabel { other });
     }
     if later.drive_id.is_some() && earlier.service == later.service && earlier.drive_id == later.drive_id {
-        return Some(AccountHold::SameDrive { other, service: later.service });
+        return Some(match later.library {
+            Some(_) => AccountHold::SameLibrary { other },
+            None => AccountHold::SameDrive { other, service: later.service },
+        });
     }
-    find_root_conflict(other, earlier.root.as_ref(), later.root.as_ref())
-}
-
-/// Why the folder `later` cannot be brought up beside `earlier`, the folder of the one labelled
-/// `other`, if it cannot.
-pub(super) fn find_root_conflict(other: String, earlier: Option<&RootConfig>, later: Option<&RootConfig>) -> Option<AccountHold> {
-    let (a, b) = earlier.zip(later)?;
+    let (Some(a), Some(b)) = (&earlier.root, &later.root) else {
+        return None;
+    };
     if !b.id.is_empty() && a.id == b.id {
         return Some(AccountHold::SameRoot { other });
     }

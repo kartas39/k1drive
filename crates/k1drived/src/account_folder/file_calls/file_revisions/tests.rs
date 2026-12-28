@@ -34,9 +34,7 @@ fn nothing_holds_a_restore_of_a_file_the_two_sides_agree_on_or_that_is_not_downl
 fn what_holds_all_sending_holds_a_restore_too() {
     let held = |hold| decide_restore(&RestoreCase { sending_hold: Some(hold), ..agreed() });
     assert_eq!(held(SendingHold::Stopping), Err(RestoreRefusal::Stopping));
-    assert_eq!(held(SendingHold::NotReadable { refusal: ReadRefusal::SignedOut }), Err(RestoreRefusal::SignedOut));
-    assert_eq!(held(SendingHold::NotReadable { refusal: ReadRefusal::ConsentMissing }), Err(RestoreRefusal::ConsentMissing), "nobody is told to sign in");
-    assert_eq!(held(SendingHold::NotReadable { refusal: ReadRefusal::ConsentNotKnown }), Err(RestoreRefusal::ConsentNotKnown));
+    assert_eq!(held(SendingHold::SignedOut), Err(RestoreRefusal::SignedOut));
     assert_eq!(held(SendingHold::WritesNotAllowed { reason: WritesRefusal::ConfigUnreadable }), Err(RestoreRefusal::ReadOnly));
     assert_eq!(held(SendingHold::FolderReadOnly), Err(RestoreRefusal::ReadOnly));
     assert_eq!(held(SendingHold::Paused { until: None }), Err(RestoreRefusal::Paused));

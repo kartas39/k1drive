@@ -36,6 +36,7 @@
 // test: an_items_page_and_the_roots_are_each_one_request
 // test: a_notebook_is_read_as_the_file_that_opens_it_and_moved_and_removed_as_any_item
 // test: the_kind_of_account_is_its_own_drives_type
+// test: a_librarys_person_is_read_without_a_drive_of_their_own
 // test: a_drive_by_its_id_is_asked_under_its_own_address
 // test: a_folders_feed_is_its_delta_with_the_shortcuts_header
 // test: an_items_access_is_what_the_permissions_naming_the_person_allow
@@ -283,13 +284,16 @@ impl CloudDrive for OneDrive {
         precondition.is_met_by(found, kind)
     }
 
-    /// `GET /me`, then the `driveType` of the account's own drive, whatever drive this is: the
-    /// kind of account. A type that cannot be read, or one of no account, says no kind; who signed
+    /// `GET /me`, then the `driveType` of the person's own drive, the kind of account; a library
+    /// is an organization's, and asks nothing of a drive its person may not have. A type that cannot be read, or one of no account, says no kind; who signed
     /// in is read all the same. After `/me`, not beside it: a `/me` that fails sends no other
     /// request, so none goes on to renew a rejected token once the account was signed out.
     async fn read_identity(&self) -> Result<CloudIdentity, CloudError> {
         let me = self.client.me().await.map_err(read_error)?;
-        let kind = self.client.own_drive_type().await.ok().and_then(|drive_type| account_kind_of(&drive_type));
+        let kind = match self.kind {
+            DriveKind::Library => Some(AccountKind::Organization),
+            DriveKind::OneDrive => self.client.own_drive_type().await.ok().and_then(|drive_type| account_kind_of(&drive_type)),
+        };
         Ok(CloudIdentity { person: me.id, display_name: me.display_name, address: me.email, kind })
     }
 

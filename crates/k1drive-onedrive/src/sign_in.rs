@@ -8,6 +8,7 @@
 // test: each_mode_asks_for_its_own_scope
 // test: granted_scopes_are_read_by_permission
 // test: each_consent_is_read_from_the_wider_permissions_of_the_mode
+// test: a_library_asks_for_all_files_and_nothing_narrower
 // test: token_requests_go_to_the_tenants_endpoint
 
 use k1drive_oauth::access_scopes::{AccessScopes, ConsentScopes};
@@ -31,9 +32,24 @@ pub static ACCESS_SCOPES: AccessScopes = AccessScopes {
     read_only: SCOPES,
     read_write: READ_WRITE_SCOPES,
     grants_writes,
+    grants_reads: |_| true,
     is_read_only,
     all_files: Some(ConsentScopes { read_only: ALL_FILES_SCOPES, read_write: ALL_FILES_READ_WRITE_SCOPES, is_granted: is_all_files_granted }),
     libraries: Some(ConsentScopes { read_only: LIBRARIES_SCOPES, read_write: LIBRARIES_READ_WRITE_SCOPES, is_granted: is_libraries_granted }),
+};
+
+/// The scopes of an account whose drive is a SharePoint library (#70): its files are reached with
+/// `.All` alone ([`ALL_FILES_SCOPES`]), so each mode asks for that from the start and there is no
+/// consent beyond it. Where `Files.Read.All` is not allowed any more nothing narrower is of use:
+/// the account is signed out, rather than left with a token the library refuses.
+pub static LIBRARY_ACCESS_SCOPES: AccessScopes = AccessScopes {
+    read_only: ALL_FILES_SCOPES,
+    read_write: ALL_FILES_READ_WRITE_SCOPES,
+    grants_writes: |scope| has_permission(scope, "Files.ReadWrite.All"),
+    grants_reads: |scope| has_permission(scope, "Files.Read.All"),
+    is_read_only,
+    all_files: None,
+    libraries: None,
 };
 
 /// Microsoft's own parameters of its authorization address: the code comes back in the query

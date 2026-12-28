@@ -169,7 +169,7 @@ impl AccountManager {
         crate::task_start::task(async move {
             // The browser's request stays unanswered until the account is made or refused.
             let (signed_in, browser) = match attempt.tokens(timeout, cancelled).await {
-                Ok((tokens, browser)) => (attempt::confirm(tokens, new.service, &endpoints, &http).await, browser),
+                Ok((tokens, browser)) => (attempt::confirm(tokens, new.service, false, &endpoints, &http).await, browser),
                 Err(why) => (Err(why), None),
             };
             let Some(manager) = manager.upgrade() else { return };
@@ -284,7 +284,7 @@ impl AccountManager {
     /// before the token is stored, so that a daemon that stops in between leaves a
     /// signed-out account anybody can see, sign in again or remove — never a token in the
     /// secret store that no account owns.
-    async fn make_signed_in(
+    pub(super) async fn make_signed_in(
         &self,
         connection: &Connection,
         signed_in: &SignedIn,

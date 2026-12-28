@@ -3,8 +3,7 @@
 //! account: it is given the drive, and whoever is the drive answers from the account that reaches it.
 //!
 //! An account's own drive is the account itself, [`AccountService`], which answers from its state
-//! ([`decide_own_drive_availability`]). An account has exactly one. Each of its SharePoint libraries
-//! is another drive ([`LibraryDrive`](super::library_drive::LibraryDrive)).
+//! ([`decide_own_drive_availability`]). An account has exactly one.
 
 use tokio::sync::watch;
 
@@ -15,8 +14,7 @@ use super::AccountService;
 use crate::config::{DriveId, Mode};
 
 /// What a folder asks of the drive it shows (`crate::account_folder`): the one thing the folder is
-/// made with for all of it. The daemon's are the [`AccountService`] and its
-/// [`LibraryDrive`](super::library_drive::LibraryDrive)s.
+/// made with for all of it. The daemon's is the [`AccountService`].
 pub trait FolderDrive: Send + Sync {
     /// Whether the drive may be read and changed, as it is now. Asked again each time it matters:
     /// a folder that holds its lock asks under it, as an answer from before may be old by then.
@@ -68,12 +66,6 @@ pub enum ReadRefusal {
     SigningIn,
     /// The account's token is in a Secret Service that does not answer yet.
     WaitingForSecretService,
-    /// The drive is a SharePoint library, and the account's grant does not reach it: the person
-    /// has to allow access to all files (`AllFilesConsent::NotGiven`).
-    ConsentMissing,
-    /// The drive is a SharePoint library, and the kind of its account was not read yet, which says
-    /// whether the grant reaches it (`AllFilesConsent::NotKnown`). Nothing for the person to do.
-    ConsentNotKnown,
 }
 
 /// Says that a drive's availability may have changed, and nothing of what it is:
@@ -135,7 +127,24 @@ impl FolderDrive for AccountService {
     }
 
     fn tell_unsent_count(&self, unsent: u64) {
-        self.tell_unsent_count_of(&self.id, unsent);
+        let shown = self.state.get().read_only_wish;
+        if shown.is_none() && !self.config.account(&self.id).is_some_and(|account| account.read_only_wanted) {
+            return;
+        }
+        // Written when it changed: every plan says the count, and most say the one before.
+        if shown.is_some_and(|wish| wish.unsent != unsent) {
+            self.state.update(|s| {
+                if let Some(wish) = &mut s.read_only_wish {
+                    wish.unsent = unsent;
+                }
+            });
+        }
+        if unsent == 0 {
+            // In a task of its own: the plan's task, which calls this, never waits for the switch, which waits for it.
+            if let (Some(service), Ok(runtime)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) {
+                crate::task_start::task_on(&runtime, async move { service.switch_to_read_only_when_sent().await });
+            }
+        }
     }
 }
 

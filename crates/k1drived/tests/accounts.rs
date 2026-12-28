@@ -456,14 +456,6 @@ impl k1drived::daemon::manager::Bus for FailingExports {
         k1drived::dbus::export::OnBus.unexport(connection, path, partly).await
     }
 
-    async fn export_library(&self, connection: &zbus::Connection, library: &Arc<k1drived::daemon::manager::Library>) -> zbus::Result<Vec<tokio::task::JoinHandle<()>>> {
-        k1drived::dbus::export::OnBus.export_library(connection, library).await
-    }
-
-    async fn unexport_library(&self, connection: &zbus::Connection, path: &zbus::ObjectPath<'_>, partly: bool) -> zbus::Result<()> {
-        k1drived::dbus::export::OnBus.unexport_library(connection, path, partly).await
-    }
-
     async fn sign_in_finished(&self, connection: &zbus::Connection, sign_in: u32, outcome: &str, message: &str, account: &zbus::ObjectPath<'_>, listed: bool) -> zbus::Result<()> {
         k1drived::dbus::export::OnBus.sign_in_finished(connection, sign_in, outcome, message, account, listed).await
     }
@@ -538,14 +530,6 @@ impl k1drived::daemon::manager::Bus for HeldServe {
 
     async fn unexport(&self, connection: &zbus::Connection, path: &zbus::ObjectPath<'_>, partly: bool) -> zbus::Result<()> {
         k1drived::dbus::export::OnBus.unexport(connection, path, partly).await
-    }
-
-    async fn export_library(&self, connection: &zbus::Connection, library: &Arc<k1drived::daemon::manager::Library>) -> zbus::Result<Vec<tokio::task::JoinHandle<()>>> {
-        k1drived::dbus::export::OnBus.export_library(connection, library).await
-    }
-
-    async fn unexport_library(&self, connection: &zbus::Connection, path: &zbus::ObjectPath<'_>, partly: bool) -> zbus::Result<()> {
-        k1drived::dbus::export::OnBus.unexport_library(connection, path, partly).await
     }
 
     async fn sign_in_finished(&self, connection: &zbus::Connection, sign_in: u32, outcome: &str, message: &str, account: &zbus::ObjectPath<'_>, listed: bool) -> zbus::Result<()> {

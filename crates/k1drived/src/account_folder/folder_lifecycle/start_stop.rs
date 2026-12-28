@@ -46,7 +46,7 @@ impl FolderLifecycle {
         let section = &self.wiring.account_section;
         let standing_holds = StandingSendingHolds {
             paused_until: decide_paused_until(self.sync_settings.running().stop()),
-            read_refusal: availability.read_refusal,
+            is_signed_out: availability.read_refusal.is_some(),
             writes_refusal: availability.writes_refusal,
         };
         let recorded_drive = section.read_drive();

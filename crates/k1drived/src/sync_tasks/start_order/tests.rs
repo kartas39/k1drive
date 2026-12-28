@@ -113,7 +113,7 @@ fn a_quota_read_at_the_start_says_whether_cloud_is_full_before_the_first_plan() 
     let fixture = ItemFixture::new();
     fixture.runtime().block_on(async {
         let graph = fixture.start_fake_onedrive().await;
-        let space = CloudSpace::new(Quota::of_its_own());
+        let space = CloudSpace::new(Quota::detached());
 
         graph.with(|cloud| cloud.free = Some(64 << 20));
         read_quota_before_first_plan(graph.drive().as_ref(), &space, &fixture.store, 100).await;
@@ -132,15 +132,15 @@ fn the_holds_that_stand_at_the_start_are_set_before_the_first_plan() {
     fixture.runtime().block_on(async {
         let graph = fixture.start_fake_onedrive().await;
         let mut input = make_start_input(&fixture, graph.client());
-        input.standing_holds = StandingSendingHolds { paused_until: Some(None), read_refusal: Some(ReadRefusal::SignedOut), writes_refusal: Some(crate::account::state::WritesRefusal::SignInToWrite) };
+        input.standing_holds = StandingSendingHolds { paused_until: Some(None), is_signed_out: true, writes_refusal: Some(crate::account::state::WritesRefusal::SignInToWrite) };
 
         let started = start_sync_over_parts(&input, make_kept_parts(&fixture)).await.ok().expect("the start goes through");
 
         let (holds, now) = (started.tasks.sending_holds(), (fixture.clock())());
-        assert_eq!(holds.find(now), Some(SendingHold::NotReadable { refusal: ReadRefusal::SignedOut }), "the first that holds is shown");
+        assert_eq!(holds.find(now), Some(SendingHold::SignedOut), "the first that holds is shown");
         assert!(holds.is_held(StepClass::Download, now) && holds.is_held(StepClass::Content, now));
         // Each stands by itself: with the sign-out ended, the refusal is the one shown; then the pause.
-        holds.set_read_refusal(None);
+        holds.set_signed_out(false);
         assert_eq!(holds.find(now), Some(SendingHold::WritesNotAllowed { reason: crate::account::state::WritesRefusal::SignInToWrite }));
         holds.set_writes_refusal(None);
         assert_eq!(holds.find(now), Some(SendingHold::Paused { until: None }));

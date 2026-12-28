@@ -106,7 +106,6 @@ use crate::sync_plan_task::step_runners::{RunningFuture, StepRunners};
 use crate::sync_plan_task::{SyncPlanTask, SyncPlanTaskParts};
 use crate::account::quota::Quota;
 use crate::account::all_files_consent::AllFilesConsent;
-use crate::account::folder_drive::ReadRefusal;
 use crate::account::state::WritesRefusal;
 use crate::conditions::running::Running;
 use crate::config::Mode;
@@ -168,7 +167,7 @@ pub(crate) struct StandingSendingHolds {
     /// given with its end, a hold as `Some(None)` — it ends when the owner says so
     /// (`show_pause`), by no time. Both read `SendingHold::Paused`.
     pub(crate) paused_until: Option<Option<i64>>,
-    pub(crate) read_refusal: Option<ReadRefusal>,
+    pub(crate) is_signed_out: bool,
     /// Why the account may not write to the cloud now, as the account says it; `None` when
     /// it may. As `SendingHolds::set_writes_refusal` takes it. What the folder's drive
     /// says when the start begins (`DriveAvailability::writes_refusal`), as the owner's watcher of the
@@ -497,7 +496,7 @@ async fn start_sync_over_parts(input: &FolderStartInput, parts: KeptFolderParts)
     let sending_holds = Arc::new(SendingHolds::new(Arc::clone(&parts.sync_plan_wake)));
     let standing_holds = &input.standing_holds;
     sending_holds.set_paused(standing_holds.paused_until);
-    sending_holds.set_read_refusal(standing_holds.read_refusal);
+    sending_holds.set_signed_out(standing_holds.is_signed_out);
     sending_holds.set_writes_refusal(standing_holds.writes_refusal.clone());
     if let Err(error) = apply_wanted_access_mode(&parts.mount, &sending_holds, input.wanted).await {
         return Err((StartRefusal::Mount(error), parts));
@@ -596,7 +595,7 @@ async fn read_quota_before_first_plan(drive: &dyn CloudDrive, space: &CloudSpace
 ///
 /// The stop's token is made first: every task and the step runners get a clone, and
 /// `SyncTasks::stop_handle` hands it out. `sending_holds` is given: stage 5 made it and
-/// set on it what stands (`input.standing_holds`: `set_paused`, `set_read_refusal`,
+/// set on it what stands (`input.standing_holds`: `set_paused`, `set_signed_out`,
 /// `set_writes_refusal`; a read-only folder's hold) — BEFORE the plan's loop is spawned;
 /// `CloudSpace` (given, read before); `CloudAccess`;
 /// `LostAnswers::new` (with the tree lock), `SessionCancellations::new` (with it and the

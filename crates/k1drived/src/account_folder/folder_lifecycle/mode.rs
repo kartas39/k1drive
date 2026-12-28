@@ -11,11 +11,12 @@
 
 use std::sync::{Arc, Weak};
 
-use super::folder::{Down, Is, Standing, Sync, Why};
+use super::folder::{Standing, Sync, Why};
 use super::FolderLifecycle;
 use crate::account::folder_drive::DriveAvailabilityWatch;
 use crate::account::{HeldUnsentChanges, AccountFolder};
 use crate::config::Mode;
+use crate::sync_parts::sending_holds::SendingHold;
 use crate::sync_parts::sync_plan_wake::WakeCause;
 use crate::sync_parts::running_steps::StepClass;
 use crate::sync_tasks::access_mode_change::{self, StepsTowardsCloud};
@@ -106,9 +107,9 @@ impl FolderLifecycle {
     ///    the account says when the folder's lock is held — never an older one, from before a
     ///    switch the account made since;
     /// 2. what holds the sending of a running sync set to what the drive says of
-    ///    itself (`FolderDrive::availability`), each when it is not what the holds say: not to be read —
-    ///    `SyncTasks::hold_for_read_refusal`, whatever the reason; to be read while the holds say
-    ///    that it is not — `stop_order::release_after_sign_in`; the refusal —
+    ///    itself (`FolderDrive::availability`), each when it is not what the holds say: signed out —
+    ///    `SyncTasks::hold_for_sign_out`; signed in while the holds say signed out —
+    ///    `stop_order::release_after_sign_in`; the refusal —
     ///    `SendingHolds::set_writes_refusal`. This is the ONE place that sets and ends
     ///    them from outside the sync. The drive is asked once the folder's lock is held, which
     ///    a start keeps for long: no hold is set from an answer older than the start's. The consent to reach all
@@ -124,26 +125,30 @@ impl FolderLifecycle {
         // 1: the mode.
         self.follow_mode(self.wiring.folder_drive.availability().mode).await;
         // 2: what the drive says of itself that holds the sending of a running sync.
+        let now = self.wiring.clock.now();
         // The handles of the running sync, taken under the folder's lock and used without it.
-        let (readable_again, waits_for_drive, live_drive) = {
+        let (signed_in_again, waits_for_drive, live_drive) = {
             let folder = self.folder.read().await;
             let availability = self.wiring.folder_drive.availability();
-            let readable_again = folder.running().and_then(|started| {
+            let signed_in_again = folder.running().and_then(|started| {
                 if started.shared_folder_states.set_consent(availability.all_files_consent) {
                     started.tasks.poll().refresh();
                 }
                 let sending_holds = started.tasks.sending_holds();
+                let says_signed_out = sending_holds.find(now) == Some(SendingHold::SignedOut);
                 sending_holds.set_writes_refusal(availability.writes_refusal.clone());
-                if let Some(refusal) = availability.read_refusal {
-                    started.tasks.hold_for_read_refusal(refusal);
+                if availability.read_refusal.is_some() {
+                    if !says_signed_out {
+                        started.tasks.hold_for_sign_out();
+                    }
                     return None;
                 }
-                sending_holds.has_read_refusal().then(|| (started.store.clone(), Arc::clone(sending_holds), started.tasks.poll()))
+                says_signed_out.then(|| (started.store.clone(), Arc::clone(sending_holds), started.tasks.poll()))
             });
             let waits_for_drive = matches!(folder.up().map(|up| &up.sync), Some(Sync::Stopped(Why::DriveNotKnown(_))));
-            (readable_again, waits_for_drive, availability.live_drive)
+            (signed_in_again, waits_for_drive, availability.live_drive)
         };
-        if let Some((store, sending_holds, poll)) = readable_again {
+        if let Some((store, sending_holds, poll)) = signed_in_again {
             crate::sync_tasks::stop_order::release_after_sign_in(&store, &sending_holds, &poll).await;
         }
         // 3: a folder that waited for the account's drive, when one is named now.
@@ -161,18 +166,6 @@ impl FolderLifecycle {
 
 #[async_trait::async_trait]
 impl AccountFolder for FolderLifecycle {
-    /// Whether the folder is recorded, and its first sync of this run has not opened its store
-    /// yet. Not one that could not be brought up, nor one held back: its next try may never come.
-    async fn is_coming_up(&self) -> bool {
-        let folder = self.folder.read().await;
-        let is_on_its_way = match &folder.is {
-            Is::Down(_, Down::NotYetUp) => true,
-            Is::Up(up) => matches!(up.sync, Sync::Stopped(Why::NotStarted | Why::Interrupted)),
-            _ => false,
-        };
-        is_on_its_way && folder.acted_on().is_some() && folder.store().is_none()
-    }
-
     /// `RefreshInfo` read the quota: applied to the running sync's `CloudSpace`
     /// (`apply_quota(quota, now)`: who reads the quota applies it), and then the plan's
     /// task woken (`WakeCause::QuotaRead`), which takes what is free from `CloudSpace`

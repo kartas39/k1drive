@@ -12,7 +12,7 @@ use serde_json::json;
 use wiremock::matchers::{body_string_contains, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
-use super::common::{mock_identity, run_signing_in, start_daemon_syncing};
+use super::common::{mock_identity, mock_person, mock_refresh, run_signing_in, start_daemon_syncing};
 use super::*;
 
 const ADDRESS: &str = "https://h.example/sites/Marketing/Shared%20Documents";
@@ -40,6 +40,8 @@ async fn a_library_is_added_read_and_removed() {
         })))
         .mount(&server)
         .await;
+    mock_person(&server, "AT1", "P1").await;
+    mock_refresh(&server, "Files.Read.All Sites.Read.All User.Read offline_access").await;
     mock_identity(&server, "good-code", "AT1", "ann@outlook.com", "D1").await;
     let file = json!({"id": "LF", "name": "plan.txt", "size": 4, "cTag": "c1", "eTag": "e1", "file": {}, "parentReference": {"id": "LR", "driveId": "b!L1"}});
     let later = json!({"id": "LG", "name": "later.txt", "size": 4, "cTag": "c2", "eTag": "e2", "file": {}, "parentReference": {"id": "LR", "driveId": "b!L1"}});
@@ -79,8 +81,8 @@ async fn a_library_is_added_read_and_removed() {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        let listed = out_text(&run(&address, &["library", "list"]));
-        assert!(listed.contains(&format!("Folder:  {} (ready)", folder.display())), "{listed}");
+        let listed = out_text(&run(&address, &["account", "list"]));
+        assert!(listed.contains("Marketing - Documents") && listed.contains(&folder.display().to_string()), "{listed}");
         assert_eq!(std::fs::read_to_string(&plan).unwrap(), "plan");
         assert!(std::fs::write(folder.join("mine.txt"), "mine").is_err(), "a library is read-only");
         let states = || ["plan.txt", "later.txt"].map(|name| out_text(&run(&address, &["sync", "state", folder.join(name).to_str().unwrap()])).trim().to_owned());
@@ -93,14 +95,14 @@ async fn a_library_is_added_read_and_removed() {
         }
         assert_eq!(states(), ["hydrated", "online-only"], "the calls by path find the library's folder");
 
-        let removed = run(&address, &["library", "remove", "Documents", "--yes"]);
+        let removed = run(&address, &["account", "remove", "Marketing - Documents", "--yes"]);
         assert!(removed.status.success(), "{removed:?}");
         assert_eq!(std::fs::read_to_string(&plan).unwrap(), "plan", "what was downloaded stays");
         assert!(!folder.join("later.txt").exists(), "what was not is not there");
         assert_ne!(std::fs::metadata(&folder).unwrap().permissions().mode() & 0o200, 0, "the folder is the user's own again");
     });
     done.await.unwrap();
-    assert_eq!(daemon.manager.registry().accounts().len(), 1, "the account goes on alone");
+    assert_eq!(daemon.manager.registry().accounts().len(), 1, "the own OneDrive goes on alone");
 }
 
 /// The library b!L1 as SharePoint keeps it (measured 2026-12-18): a `.docx` it is sent becomes
@@ -230,6 +232,8 @@ async fn a_library_of_a_read_write_account_is_synced_both_ways() {
         })))
         .mount(&server)
         .await;
+    mock_person(&server, "AT1", "P1").await;
+    mock_refresh(&server, "Files.Read.All Files.ReadWrite.All Sites.Read.All User.Read offline_access").await;
     mock_identity(&server, "good-code", "AT1", "ann@outlook.com", "D1").await;
     for (route, answer) in [
         ("/sites/h.example:/sites/Marketing", json!({"id": "S1", "displayName": "Marketing"})),
@@ -258,7 +262,7 @@ async fn a_library_of_a_read_write_account_is_synced_both_ways() {
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
-            let status = out_text(&run(&address, &["library", "list"]));
+            let status = out_text(&run(&address, &["status"]));
             panic!("{what}: SharePoint has {:?}; {status}", sharepoint.kept());
         };
         let (report, notes) = (folder.join("report.docx"), folder.join("notes.txt"));
@@ -296,7 +300,7 @@ async fn a_library_of_a_read_write_account_is_synced_both_ways() {
         let mut names: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|entry| entry.unwrap().file_name()).collect();
         names.sort();
         assert_eq!(names, ["notes.txt"], "and no conflict copy");
-        let removed = run(&address, &["library", "remove", "Documents", "--yes"]);
+        let removed = run(&address, &["account", "remove", "Marketing - Documents", "--yes"]);
         assert!(removed.status.success(), "{removed:?}");
         assert!(has(&notes, "as sent"));
     });

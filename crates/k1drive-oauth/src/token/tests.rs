@@ -18,6 +18,7 @@ static SCOPES: AccessScopes = AccessScopes {
     read_only: "Files.Read User.Read offline_access",
     read_write: "Files.ReadWrite User.Read offline_access",
     grants_writes: |scope| scope.split_whitespace().any(|p| p.eq_ignore_ascii_case("Files.ReadWrite")),
+    grants_reads: |scope| scope.split_whitespace().any(|p| p.eq_ignore_ascii_case("Files.Read") || p.eq_ignore_ascii_case("Files.ReadWrite")),
     is_read_only: |scope| !scope.to_ascii_lowercase().contains("write"),
     all_files: None,
     libraries: None,
@@ -237,7 +238,8 @@ fn scoped(access: &str, scope: &str) -> TokenResponse {
 fn read_write_manager(server: &MockServer, store: Arc<RefreshTokenMemoryStore>) -> (TokenManager, StateHandle) {
     let (tokens, state) = manager(server, store);
     let oauth = tokens.oauth.lock().unwrap().clone().unwrap();
-    tokens.set_oauth(Some(oauth.with_scope(SCOPES.read_write)));
+    tokens.set_oauth(Some(oauth));
+    tokens.set_scope(SCOPES.read_write, true);
     (tokens, state)
 }
 
@@ -346,7 +348,7 @@ async fn a_scope_no_longer_allowed_is_given_up_and_the_narrower_one_asked() {
     tokens.set_on_granted(Arc::new(move |asked, granted: &str| {
         heard.lock().unwrap().push((asked, granted.to_owned()));
         if !(SCOPES.grants_writes)(granted) {
-            me.upgrade().unwrap().set_scope(SCOPES.read_only);
+            me.upgrade().unwrap().set_scope(SCOPES.read_only, false);
         }
     }));
     assert_eq!(tokens.access_token().await.unwrap(), "AT-RO");
@@ -622,7 +624,7 @@ async fn set_scope_keeps_the_client() {
     let server = MockServer::start().await;
     let (tokens, _) = manager(&server, Arc::new(RefreshTokenMemoryStore::with_token("RT0")));
     tokens.set_oauth(Some(client(&server, "consumers", "cid")));
-    tokens.set_scope(SCOPES.read_write);
+    tokens.set_scope(SCOPES.read_write, true);
     let oauth = tokens.oauth.lock().unwrap().clone().unwrap();
     assert_eq!(oauth.scope(), SCOPES.read_write);
     let pkce = crate::pkce::Pkce::from_verifier("v".into());
@@ -688,8 +690,11 @@ async fn a_read_only_account_gets_a_sites_token_to_read_with_alone() {
     let (tokens, _) = read_write_manager(&server, Arc::new(RefreshTokenMemoryStore::with_token("RT0")));
     assert_eq!(tokens.site_token("a.sharepoint.com", SiteAccess::Write).await.unwrap(), "SITE");
 
-    tokens.set_scope(SCOPES.read_only);
+    // The mode says it, not the scope: a read-only account may have been granted no other.
+    tokens.set_scope(SCOPES.read_write, false);
     assert!(tokens.site_token("a.sharepoint.com", SiteAccess::Write).await.is_err(), "the token kept from before does not write");
+    tokens.set_scope(SCOPES.read_only, false);
+    assert!(tokens.site_token("a.sharepoint.com", SiteAccess::Write).await.is_err());
     assert_eq!(tokens.site_token("a.sharepoint.com", SiteAccess::Read).await.unwrap(), "SITE", "asked for again in the new mode");
 }
 

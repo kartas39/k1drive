@@ -49,17 +49,19 @@ k1drivectl account consent --libraries        # and find its organization's Shar
   waits until you have. `K1DRIVE_NO_BROWSER=1` keeps the sign-in page from opening in the browser
   here: the address is printed only.
 
-**SharePoint libraries** of a OneDrive work or school account, each in a folder of its own:
+**SharePoint libraries** a OneDrive work or school account reaches, each added as an account of its own:
 
 ```
 k1drivectl library find [<text>]              # the sites you follow, or a search, with their libraries
 k1drivectl library add '<address>' ~/Marketing   # show a library in an empty folder
-k1drivectl library list                       # the libraries added, their folders and any trouble
-k1drivectl library remove <library>           # stop syncing one; the files downloaded stay
 ```
 
-- A library is read-only or read-write as its account is: `account mode` switches them all. A
-  switch to read-only waits until the changes in every folder of the account are uploaded.
+- A library that was added is an account like any other: `account list` shows it, named by its site
+  and its name, and every command takes it with `--account`. `account remove` stops syncing it and
+  keeps the files downloaded; the account it was added with stays signed in.
+- It starts in the mode of the account it was added with; `account mode` then changes it alone.
+- The drives of one person sign in and out together: `login` of one signs the others in, and
+  `logout` of one signs them all out.
 - SharePoint changes Word and Excel files as they are uploaded, and the folder takes SharePoint's
   version: it is downloaded at once, unless the disk is short of space. It is then online-only until
   it is opened.
@@ -67,12 +69,6 @@ k1drivectl library remove <library>           # stop syncing one; the files down
   account goes on as before.
 - The address is the one the browser shows for the library, or for a folder or a file in it. Put it
   in quotes.
-- `library remove` takes the id, the name, the folder or the address that `library list` shows. It
-  asks first, and says how many changes were not uploaded; `--yes` skips the question.
-- After `logout`, or a switch of mode that needs the permission again, the libraries wait until
-  `account consent` has allowed it. `--libraries` is needed only to find or add one.
-- The commands of [Files](#files) work in a library's folder. Those of `sync` without a path act on
-  the account's own folder.
 
 **Your own app registration** ([app-registration.md](app-registration.md)):
 

@@ -98,9 +98,11 @@ pub fn connect(service: CloudService, endpoints: &ServiceEndpoints, tokens: Arc<
     }
 }
 
-/// What an account of `service` asks for in each mode, and how a granted scope reads.
-pub fn access_scopes(service: CloudService) -> &'static AccessScopes {
+/// What an account of `service` asks for in each mode, and how a granted scope reads; of an
+/// account whose drive is a SharePoint library, where `is_library` says so.
+pub fn access_scopes(service: CloudService, is_library: bool) -> &'static AccessScopes {
     match service {
+        CloudService::OneDrive if is_library => &k1drive_onedrive::sign_in::LIBRARY_ACCESS_SCOPES,
         CloudService::OneDrive => &k1drive_onedrive::sign_in::ACCESS_SCOPES,
         CloudService::GoogleDrive => &k1drive_google_drive::sign_in::ACCESS_SCOPES,
     }
@@ -151,8 +153,8 @@ pub struct DriveConnection {
     client: ServiceClient,
     pool: Arc<TransferPool>,
     reachability: Arc<Reachability>,
-    /// The SharePoint library the folder opened from it shows, by its drive's id
-    /// ([`for_library`](Self::for_library)); `None`: the account's own drive.
+    /// The SharePoint library that is the account's drive, by the id of its drive
+    /// ([`for_library`](Self::for_library)); `None`: the person's own drive.
     library: Option<DriveId>,
 }
 
@@ -183,15 +185,11 @@ impl DriveConnection {
         &self.reachability
     }
 
-    /// The same account's connection, for the folder of its SharePoint library whose drive is
-    /// `drive` (#70): [`open`](Self::open) opens the library, on the account's tokens, pool and
-    /// reachability, for Microsoft throttles a person across every drive. `None` for a service
-    /// that has no libraries (Google Drive).
-    pub(crate) fn for_library(&self, drive: DriveId) -> Option<Self> {
-        match &self.client {
-            ServiceClient::OneDrive(_) => Some(Self { library: Some(drive), ..self.clone() }),
-            ServiceClient::GoogleDrive(_) => None,
-        }
+    /// This connection for the SharePoint library whose drive is `drive` (#70), which
+    /// [`open`](Self::open) and [`open_alone`](Self::open_alone) open then. A service that has no
+    /// libraries (Google Drive) opens its own drive all the same.
+    pub fn for_library(self, drive: DriveId) -> Self {
+        Self { library: Some(drive), ..self }
     }
 
     /// What finds the SharePoint sites the account reaches and the document libraries in them,
@@ -207,11 +205,8 @@ impl DriveConnection {
     /// The folder's own drive, reporting into the account's pool and reachability: the
     /// account's, or the library the connection is for.
     pub fn open(&self) -> Arc<dyn CloudDrive> {
-        if let (Some(drive), ServiceClient::OneDrive(client)) = (&self.library, &self.client) {
-            return Arc::new(OneDrive::library(self.reporting(client.clone().with_drive(drive.clone()))));
-        }
         match &self.client {
-            ServiceClient::OneDrive(client) => Arc::new(OneDrive::new(self.reporting(client.clone()))),
+            ServiceClient::OneDrive(client) => Arc::new(self.onedrive(self.reporting(client.clone()))),
             ServiceClient::GoogleDrive(client) => Arc::new(GoogleDrive::new(client.clone().with_pool(Arc::clone(&self.pool)).with_reachability(Arc::clone(&self.reachability)))),
         }
     }
@@ -226,6 +221,14 @@ impl DriveConnection {
         }
     }
 
+    /// The account's drive over `client`: the library it is for, else the person's own.
+    fn onedrive(&self, client: DriveClient) -> OneDrive {
+        match &self.library {
+            Some(drive) => OneDrive::library(client.with_drive(drive.clone())),
+            None => OneDrive::new(client),
+        }
+    }
+
     /// `client`, reporting into the account's pool and reachability.
     fn reporting(&self, client: DriveClient) -> DriveClient {
         client.with_pool(Arc::clone(&self.pool)).with_reachability(Arc::clone(&self.reachability))
@@ -237,7 +240,7 @@ impl DriveConnection {
     /// account page and a sign-in show what came back.
     pub fn open_alone(&self) -> Arc<dyn CloudDrive> {
         match &self.client {
-            ServiceClient::OneDrive(client) => Arc::new(OneDrive::new(client.clone().with_retry(RetryPolicy { attempts: 1, ..RetryPolicy::default() }))),
+            ServiceClient::OneDrive(client) => Arc::new(self.onedrive(client.clone().with_retry(RetryPolicy { attempts: 1, ..RetryPolicy::default() }))),
             ServiceClient::GoogleDrive(client) => Arc::new(GoogleDrive::new(client.clone().with_retry(DriveApiRetryPolicy { attempts: 1, ..DriveApiRetryPolicy::default() }))),
         }
     }

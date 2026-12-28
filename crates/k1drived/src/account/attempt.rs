@@ -199,9 +199,10 @@ impl BrowserAttempt {
     }
 }
 
-/// Who a sign-in turned out to be: the drive, and the person's id and email when `/me` answered.
+/// Who a sign-in turned out to be: the person's own drive, and the person's id and email when
+/// `/me` answered. A library's sign-in has no drive, which it does not ask for, and always a person.
 pub(crate) struct Identity {
-    pub(crate) drive: DriveId,
+    pub(crate) drive: Option<DriveId>,
     pub(crate) person: Option<String>,
     pub(crate) email: Option<String>,
 }
@@ -214,16 +215,28 @@ pub(crate) struct SignedIn {
 }
 
 /// A token response as a sign-in: its refresh token, and whose it is, asked of `service`
-/// at `endpoints` through `http`, on a drive made with the new access token. Only the drive
-/// is needed: it is the identity guard's check. The email names the account and its secret.
-pub(crate) async fn confirm(tokens: TokenResponse, service: CloudService, endpoints: &ServiceEndpoints, http: &HttpClient) -> Result<SignedIn, SignInFailure> {
+/// at `endpoints` through `http`, on a drive made with the new access token. Only the identity
+/// guard's check is needed: the drive, or, for an account whose drive is a SharePoint library
+/// (`is_library`), the person, who may have no drive of their own. The email names the account and
+/// its secret.
+pub(crate) async fn confirm(tokens: TokenResponse, service: CloudService, is_library: bool, endpoints: &ServiceEndpoints, http: &HttpClient) -> Result<SignedIn, SignInFailure> {
     let Some(refresh_token) = tokens.refresh_token.clone() else { return Err(SignInFailure::NoRefreshToken) };
     let drive = connect(service, endpoints, Arc::new(StaticToken::new(tokens.access_token.clone())), http).open_alone();
-    let (drive_id, identity) = tokio::join!(drive.read_drive_id(), drive.read_identity());
-    let drive = drive_id.map_err(|e| SignInFailure::Unidentified { detail: e.to_string() })?;
-    let (person, email) = identity.map(|identity| (identity.person, identity.address)).unwrap_or_default();
+    let unidentified = |detail: String| SignInFailure::Unidentified { detail };
     let said = |text: String| Some(text).filter(|text| !text.is_empty());
-    let identity = Identity { drive, person: said(person), email: said(email) };
+    let identity = if is_library {
+        let identity = drive.read_identity().await.map_err(|e| unidentified(e.to_string()))?;
+        let person = said(identity.person).ok_or_else(|| unidentified(format!("{} did not say who signed in", service.company())))?;
+        Identity { drive: None, person: Some(person), email: said(identity.address) }
+    } else {
+        let (drive_id, identity) = tokio::join!(drive.read_drive_id(), drive.read_identity());
+        let drive = drive_id.map_err(|e| match e {
+            k1drive_cloud::CloudError::NotFound => SignInFailure::NoOwnDrive,
+            other => unidentified(other.to_string()),
+        })?;
+        let (person, email) = identity.map(|identity| (identity.person, identity.address)).unwrap_or_default();
+        Identity { drive: Some(drive), person: said(person), email: said(email) }
+    };
     Ok(SignedIn { tokens, refresh_token, identity })
 }
 

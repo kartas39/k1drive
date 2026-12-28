@@ -75,7 +75,7 @@ pub fn summary(record: &AccountRecord, now: i64) -> AccountSummary {
     AccountSummary {
         id: record.id.as_str().into(),
         label: record.label().into(),
-        service: if record.is_library() { "SharePoint" } else { record.account.service.name() }.into(),
+        service: record.drive_name().into(),
         email: record.account.email.as_str().into(),
         initial: initial.into(),
         color,
@@ -87,13 +87,12 @@ pub fn summary(record: &AccountRecord, now: i64) -> AccountSummary {
         quota_part,
         quota_used: used_text.into(),
         quota_left: size(total.saturating_sub(used)).into(),
-        library: record.is_library(),
     }
 }
 
-/// Every account of `list`, in its order, each followed by its libraries.
+/// Every account of `list`, in its order.
 pub fn summaries(list: &AccountList, now: i64) -> Vec<AccountSummary> {
-    list.rows().into_iter().map(|record| summary(record, now)).collect()
+    list.records().iter().map(|record| summary(record, now)).collect()
 }
 
 #[cfg(test)]

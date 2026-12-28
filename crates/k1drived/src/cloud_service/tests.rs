@@ -87,8 +87,8 @@ fn each_service_signs_in_at_its_own_addresses_with_its_own_scopes() {
     assert_eq!((google.authorization.as_str(), google.token.as_str()), ("http://127.0.0.1:9/authorize", "http://127.0.0.1:9/token"));
     assert!(google.device_authorization.is_none());
 
-    assert_eq!(access_scopes(CloudService::OneDrive).read_write, k1drive_onedrive::sign_in::READ_WRITE_SCOPES);
-    assert_eq!(access_scopes(CloudService::GoogleDrive).read_only, k1drive_google_drive::sign_in::READ_ONLY_SCOPE);
-    assert_eq!(access_scopes(CloudService::GoogleDrive).read_write, k1drive_google_drive::sign_in::READ_WRITE_SCOPE);
+    assert_eq!(access_scopes(CloudService::OneDrive, false).read_write, k1drive_onedrive::sign_in::READ_WRITE_SCOPES);
+    assert_eq!(access_scopes(CloudService::GoogleDrive, false).read_only, k1drive_google_drive::sign_in::READ_ONLY_SCOPE);
+    assert_eq!(access_scopes(CloudService::GoogleDrive, false).read_write, k1drive_google_drive::sign_in::READ_WRITE_SCOPE);
     assert_eq!((redirect_host(CloudService::OneDrive), redirect_host(CloudService::GoogleDrive)), ("http://localhost", "http://127.0.0.1"));
 }

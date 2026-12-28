@@ -118,11 +118,6 @@ impl FolderLifecycle {
             }
         }
         self.forgotten(&stopped).await;
-        // Nothing of it is unsent any more, to an account that counts the unsent of all its folders. A folder that
-        // retires goes with its library, which tells it, or with its account.
-        if !retire {
-            self.wiring.folder_drive.tell_unsent_count(0);
-        }
         // What the folder shows, for whoever lists it now: read while the store that names it is there.
         let shown = match (&self.wiring.desktop_bus, &kept.parts) {
             (Some(desktop_bus), Some(parts)) => Some((desktop_bus.clone(), crate::desktop::dirnotify::list_shown_directories(&parts.store, &record.root.path).await)),

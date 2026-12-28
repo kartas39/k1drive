@@ -45,15 +45,6 @@ fn each_trouble_of_the_file_says_what_happened_and_to_which_account() {
         (ConfigTrouble::AccountNotLoaded { label: label(), hold: None }, "the account \"Work\" is not loaded: its id repeats an earlier account's"),
         (ConfigTrouble::AccountNotBuilt { label: label(), detail: "no secret store".into() }, "the account \"Work\" cannot be loaded: no secret store"),
         (
-            ConfigTrouble::LibraryNotLoaded { label: label(), hold: Some(AccountHold::SameLibrary { other: "Home".into() }) },
-            &format!("the SharePoint library \"Work\" is not loaded: {}", AccountHold::SameLibrary { other: "Home".into() }),
-        ),
-        (
-            ConfigTrouble::LibraryNotLoaded { label: label(), hold: None },
-            "the SharePoint library \"Work\" is not loaded: its id repeats another account's or library's",
-        ),
-        (ConfigTrouble::LibraryNotBuilt { label: label(), detail: "no disk".into() }, "the SharePoint library \"Work\" cannot be loaded: no disk"),
-        (
             ConfigTrouble::UnknownSecretStore { value: "file".into() },
             "secret_store = \"file\" in config.toml is not known: choose the store your sign-ins are in: k1drivectl settings \
              secret-store files on a machine without a desktop, or secret-service on a desktop",

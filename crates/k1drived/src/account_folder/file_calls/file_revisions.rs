@@ -54,7 +54,6 @@ use async_trait::async_trait;
 use k1drive_cloud::{CloudError, CloudItemState, FileRevision, ItemTag, RestoreGate, RevisionId, RevisionRestore, WritePrecondition};
 use k1drive_tree::{CloudItemReference, FileSyncState};
 
-use crate::account::folder_drive::ReadRefusal;
 use crate::mount::{AccessMode, FilesRefusal, ItemPathStatus};
 use crate::folder::root::SyncRoot;
 use crate::sync_parts::sending_holds::SendingHold;
@@ -87,10 +86,6 @@ pub enum RestoreRefusal {
     Stopping,
     #[error("the account is signed out")]
     SignedOut,
-    #[error("K1Drive may not reach this account's SharePoint libraries yet: allow access to all files first")]
-    ConsentMissing,
-    #[error("{}", crate::account_folder::CONSENT_NOT_KNOWN)]
-    ConsentNotKnown,
     /// The folder takes no changes, or the account's sign-in grants no writes.
     #[error("the account is read-only")]
     ReadOnly,
@@ -120,13 +115,7 @@ pub enum RestoreRefusal {
 pub(crate) fn decide_restore(case: &RestoreCase) -> Result<(), RestoreRefusal> {
     match case.sending_hold {
         Some(SendingHold::Stopping) => return Err(RestoreRefusal::Stopping),
-        Some(SendingHold::NotReadable { refusal }) => {
-            return Err(match refusal {
-                ReadRefusal::SignedOut | ReadRefusal::SigningIn | ReadRefusal::WaitingForSecretService => RestoreRefusal::SignedOut,
-                ReadRefusal::ConsentMissing => RestoreRefusal::ConsentMissing,
-                ReadRefusal::ConsentNotKnown => RestoreRefusal::ConsentNotKnown,
-            })
-        }
+        Some(SendingHold::SignedOut) => return Err(RestoreRefusal::SignedOut),
         Some(SendingHold::WritesNotAllowed { .. } | SendingHold::FolderReadOnly) => return Err(RestoreRefusal::ReadOnly),
         Some(SendingHold::Paused { .. }) => return Err(RestoreRefusal::Paused),
         Some(SendingHold::Throttled { until }) => {

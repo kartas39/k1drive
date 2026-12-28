@@ -157,6 +157,13 @@ impl Account {
         APP_REGISTRATION_CHANGES.read_from(&self.service.state().get())
     }
 
+    /// The SharePoint library that is the account's drive, as (name, site, address of its page);
+    /// all empty for a drive of the person's own.
+    #[zbus(property)]
+    async fn library(&self) -> (String, String, String) {
+        self.service.library().map(|library| (library.name.clone(), library.site.clone(), library.web_url.clone())).unwrap_or_default()
+    }
+
     /// The mode the account runs in, not only the one `config.toml` asks
     /// for: `LastError` says why the two differ.
     #[zbus(property)]

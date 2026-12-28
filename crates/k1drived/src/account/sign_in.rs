@@ -1,6 +1,30 @@
 use super::attempt::Identity;
 use super::*;
 
+/// Whether a sign-in is of the account it was made for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SignInOf {
+    TheAccount,
+    AnotherOne,
+    /// `config.toml` does not say yet who the account is.
+    NotKnown,
+}
+
+/// Whether the sign-in as `identity` is of the account `mine`: of its drive, and for an account
+/// whose drive is a SharePoint library, which many people reach, of its person.
+pub(super) fn decide_sign_in_of(mine: &AccountConfig, identity: &Identity) -> SignInOf {
+    let is_same = match mine.library {
+        Some(_) if mine.person.is_empty() => None,
+        Some(_) => Some(identity.person.as_ref() == Some(&mine.person)),
+        None => mine.drive_id.as_ref().map(|recorded| identity.drive.as_ref() == Some(recorded)),
+    };
+    match is_same {
+        Some(true) => SignInOf::TheAccount,
+        Some(false) => SignInOf::AnotherOne,
+        None => SignInOf::NotKnown,
+    }
+}
+
 /// What the identity guard refuses whichever account signs in: a drive that an
 /// account other than `me` has, and a drive that one of `unsettled` — the others that may
 /// be this drive without saying so ([`settle`]) — cannot be told apart from.
@@ -36,7 +60,7 @@ pub(crate) struct NewAccountAccess {
 
 /// The [`NewAccountAccess`] of the mode `chosen`, for an account of `service`.
 pub(crate) fn new_account_access(service: CloudService, chosen: Mode) -> NewAccountAccess {
-    NewAccountAccess { scope: access_scopes(service).for_mode(chosen == Mode::ReadWrite), mode: chosen }
+    NewAccountAccess { scope: access_scopes(service, false).for_mode(chosen == Mode::ReadWrite), mode: chosen }
 }
 
 /// What a new account signs in with: its service and its app registration, with the
@@ -47,12 +71,22 @@ pub(crate) struct NewAccountRegistration {
     pub(crate) service: CloudService,
     pub(crate) registration: AppRegistration,
     pub(crate) client_secret: Option<String>,
+    /// The SharePoint library that is the account's drive; `None`: the drive is the one the
+    /// sign-in reaches.
+    pub(crate) library: Option<NewLibrary>,
+}
+
+/// The SharePoint library a new account is for.
+#[derive(Debug, Clone)]
+pub(crate) struct NewLibrary {
+    pub(crate) drive: DriveId,
+    pub(crate) config: LibraryConfig,
 }
 
 impl NewAccountRegistration {
     /// A OneDrive account's: `Accounts.SignIn`'s.
     pub(crate) fn onedrive(registration: AppRegistration) -> Self {
-        Self { service: CloudService::OneDrive, registration, client_secret: None }
+        Self { service: CloudService::OneDrive, registration, client_secret: None, library: None }
     }
 }
 
@@ -81,7 +115,7 @@ pub(crate) fn own_registration(service: &str, client_id: &str, client_secret: &s
                 .to_owned()
             })?;
             let registration = AppRegistration::Own { client_id: client_id.to_owned(), tenant: crate::config::Tenant::Common };
-            Ok(NewAccountRegistration { service, registration, client_secret: Some(client_secret.to_owned()) })
+            Ok(NewAccountRegistration { service, registration, client_secret: Some(client_secret.to_owned()), library: None })
         }
     }
 }
@@ -91,7 +125,8 @@ pub(crate) fn own_registration(service: &str, client_id: &str, client_secret: &s
 /// [`AccountService::claim`] is: when no other account has its drive, a new account after
 /// every other, under a fresh id, with the drive, the person, the email as its `login_hint`, the service
 /// and the app registration it signed in with (`new`), the `mode` chosen for it, and its label
-/// ([`crate::config::signed_in_label`]). `Err` says why the sign-in is refused, and nothing was added.
+/// ([`crate::config::signed_in_label`]). A SharePoint library's (`NewAccountRegistration::library`)
+/// has that drive and its label ([`crate::config::library_label`]). `Err` says why the sign-in is refused, and nothing was added.
 pub(crate) fn claim_new(
     config: &mut Config,
     identity: &Identity,
@@ -100,11 +135,16 @@ pub(crate) fn claim_new(
     unsettled: &[AccountId],
 ) -> Result<AccountConfig, Refused> {
     let Identity { drive, person, email } = identity;
+    let drive = new.library.as_ref().map(|library| &library.drive).or(drive.as_ref()).ok_or(Refused::NotToldApart)?;
     drive_is_free(config, None, drive, unsettled)?;
     let id = AccountId::fresh(config.accounts.iter().map(|a| &a.id));
-    let label = crate::config::signed_in_label(config, &id, email.as_deref());
+    let label = match &new.library {
+        Some(library) => crate::config::library_label(config, &id, &library.config),
+        None => crate::config::signed_in_label(config, &id, email.as_deref()),
+    };
     let mut account = AccountConfig::new(id, label);
     account.drive_id = Some(drive.clone());
+    account.library = new.library.as_ref().map(|library| library.config.clone());
     account.person = person.clone().unwrap_or_default();
     account.mode = mode;
     account.service = new.service;
@@ -118,11 +158,11 @@ pub(crate) fn claim_new(
 /// no drive recorded that may be signed in to one — signed in, or holding a refresh token
 /// they have not used yet (a secret store that did not answer at startup leaves an account signed
 /// out with its token still stored). Each is asked for its drive first, and is left out
-/// once it has one.
+/// once it has one. A SharePoint library is no drive a sign-in reaches.
 pub(super) async fn settle(accounts: Vec<Arc<AccountService>>) -> Vec<AccountId> {
     let mut unsettled = Vec::new();
     for other in accounts {
-        if other.recorded_drive().is_some() {
+        if other.recorded_drive().is_some() || other.library.is_some() {
             continue;
         }
         let signed_in = other.state.get().state == SignInState::SignedIn;
@@ -402,7 +442,16 @@ impl AccountService {
                 }
             }
         };
-        let (identity, drive, quota) = match tokio::try_join!(drive.read_identity(), drive.read_drive_id(), quota) {
+        // A library is asked by its id, which `config.toml` has: only a person's own drive is to be
+        // learnt from the token.
+        let library = self.library.as_ref().and_then(|_| self.recorded_drive());
+        let drive_id = async {
+            match library {
+                Some(library) => Ok(library),
+                None => drive.read_drive_id().await,
+            }
+        };
+        let (identity, drive, quota) = match tokio::try_join!(drive.read_identity(), drive_id, quota) {
             Ok(read) => read,
             // The token was rejected and could not be renewed. A renewal that signed the account
             // out said why itself (`SESSION_EXPIRED`), and that stays; while it is still signed
@@ -427,9 +476,11 @@ impl AccountService {
             return;
         }
         // The drive comes with the quota: an account that has none recorded yet records it now.
-        // So does the person, who is this account's only where the drive is.
+        // So does the person, who is this account's only where the drive is; a library's, which
+        // many people reach, is the one recorded.
+        let is_person_known = self.library.is_some() && self.config.account(&self.id).is_some_and(|mine| !mine.person.is_empty());
         let recorded = self.record_drive(&drive).and_then(|recorded| {
-            if recorded == drive {
+            if recorded == drive && !is_person_known {
                 self.config.record_person(&self.id, &person)?;
             }
             Ok(())
@@ -557,13 +608,18 @@ impl AccountService {
         attempt.attempt.tokens(self.sign_in_timeout, attempt.cancel).await
     }
 
-    /// The other accounts the guard cannot tell apart from this drive ([`settle`]).
+    /// The other accounts the guard cannot tell apart from this drive ([`settle`]); none for a
+    /// SharePoint library, whose drive was told when it was added.
     async fn settle_siblings(&self) -> Vec<AccountId> {
+        if self.library.is_some() {
+            return Vec::new();
+        }
         settle(self.siblings().map(|s| s.others(&self.id)).unwrap_or_default()).await
     }
 
     /// The identity guard's check and record, in one `ConfigStore` update so that two
-    /// sign-ins cannot pass it together: this slot is one drive, and a drive is one slot.
+    /// sign-ins cannot pass it together: this slot is one drive, and a drive is one slot; a
+    /// SharePoint library's slot is one person ([`decide_sign_in_of`]).
     /// `unsettled` are the other accounts that may be this drive without saying so
     /// ([`settle_siblings`](Self::settle_siblings)). `Err` says why the sign-in is refused;
     /// `Ok(true)` when the drive was recorded now, which [`unclaim`](Self::unclaim) undoes
@@ -575,13 +631,17 @@ impl AccountService {
         let who = self.who();
         self.config.update(|config| -> Result<bool, Refused> {
             let mine = config.account(&self.id).ok_or(Refused::Removed)?;
-            if mine.drive_id.as_ref().is_some_and(|recorded| recorded != drive) {
+            if decide_sign_in_of(mine, identity) == SignInOf::AnotherOne {
                 return Err(Refused::OtherAccount { who: who.clone() });
             }
-            drive_is_free(config, Some(&self.id), drive, unsettled)?;
+            if let Some(drive) = drive {
+                drive_is_free(config, Some(&self.id), drive, unsettled)?;
+            }
             let mine = config.account_mut(&self.id).expect("found above");
-            let recorded = mine.drive_id.is_none();
-            mine.drive_id = Some(drive.clone());
+            let recorded = mine.drive_id.is_none() && drive.is_some();
+            if let Some(drive) = drive {
+                mine.drive_id = Some(drive.clone());
+            }
             if let Some(person) = person {
                 mine.person = person.clone();
             }
@@ -620,7 +680,7 @@ impl AccountService {
     /// sentence `LastError` gets. A sign-in that is dropped says nothing, and the browser reads
     /// to look at K1Drive.
     async fn commit_sign_in(&self, generation: u64, asked: &'static str, tokens: TokenResponse, browser: Option<Answer>) {
-        let signed_in = match attempt::confirm(tokens, self.service, &self.endpoints, &self.http).await {
+        let signed_in = match attempt::confirm(tokens, self.service, self.library.is_some(), &self.endpoints, &self.http).await {
             Ok(signed_in) => signed_in,
             Err(failure) => {
                 self.abort_sign_in(generation, Refused::Failed(failure), browser).await;
@@ -655,8 +715,8 @@ impl AccountService {
             }
         };
         if let Err(e) = self.keep_sign_in(&signed_in, asked).await {
-            if recorded {
-                self.unclaim(&identity.drive);
+            if let Some(drive) = identity.drive.as_ref().filter(|_| recorded) {
+                self.unclaim(drive);
             }
             drop(session);
             self.abort_sign_in(generation, e, browser).await;
@@ -685,7 +745,7 @@ impl AccountService {
         // What the sign-in granted, and the drive it reached, decide the mode: a
         // read-write account that signed in again with Files.ReadWrite, to its own drive, is
         // read-write again, said with `signed-in`. Neither is on the bus by itself.
-        let facts = self.read_grant(asked, &tokens.granted(asked)).with_drive(identity.drive.as_str());
+        let facts = self.read_grant(asked, &tokens.granted(asked)).with_identity(identity);
         self.save_token_facts(&facts);
         self.update_with_mode(|s| {
             facts.apply(s);

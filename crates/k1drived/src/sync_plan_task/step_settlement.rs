@@ -88,7 +88,6 @@ use std::path::Path;
 use k1drive_dbus::TransferOutcome;
 use k1drive_tree::{ActivityKind, ActivityRow, FactStanding, FailedTryStanding, FolderStep, ItemVersions, LocalItemId, CloudStep, Reason, Refusal, RefusedVersion, RowRefusal, RowRefusalReason, SpaceRefusal, SyncStep, TakenName, TreeError, TreeStore};
 
-use crate::account::folder_drive::ReadRefusal;
 use super::local_step_tries::{LocalStep, LocalStepTries};
 use crate::sync_parts::step_outcome::{RowsChangedFollowUp, StepEvent, StepFailure, StepObstacle, StepOutcome, StepRefusal};
 use crate::sync_parts::sending_holds::SendingHold;
@@ -309,7 +308,7 @@ pub(crate) fn decide_step_settlement(step: &SyncStep, outcome: &StepOutcome, tri
                 let wait = retry_after.map_or(0, |wait| i64::try_from(wait.as_secs()).unwrap_or(i64::MAX));
                 settlement.hold = Some(SendingHold::Throttled { until: now.saturating_add(wait) });
             }
-            StepRefusal::SignedOut => settlement.hold = Some(SendingHold::NotReadable { refusal: ReadRefusal::SignedOut }),
+            StepRefusal::SignedOut => settlement.hold = Some(SendingHold::SignedOut),
             StepRefusal::Forbidden if is_try_kept_by_task => count_failed_try(&mut settlement, Reason::Forbidden),
             StepRefusal::RefusedForGood { message } if is_try_kept_by_task => count_failed_try(&mut settlement, Reason::Refused(Some(message.clone()))),
             StepRefusal::TooLarge if is_try_kept_by_task => count_failed_try(&mut settlement, Reason::TooLarge),

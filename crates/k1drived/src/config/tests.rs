@@ -367,11 +367,11 @@ async fn the_list_refuses_the_read_write_token_export_and_nothing_else() {
     }
     // The mode is the user's choice, whatever the list says: an unlisted drive may be written to.
     let standing = |id: &AccountId| store.write_standing(id);
-    assert_eq!(standing(&real), Some(WriteStanding { mode: Mode::ReadWrite, recorded_drive: Some(drive("A1B2C3")), service: CloudService::OneDrive }));
+    assert_eq!(standing(&real), Some(WriteStanding { mode: Mode::ReadWrite, recorded_drive: Some(drive("A1B2C3")), service: CloudService::OneDrive, is_library: false }));
     assert!(standing(&real).unwrap().allows_writes());
-    assert_eq!(standing(&test), Some(WriteStanding { mode: Mode::ReadOnly, recorded_drive: Some(drive("7E57AB")), service: CloudService::OneDrive }));
+    assert_eq!(standing(&test), Some(WriteStanding { mode: Mode::ReadOnly, recorded_drive: Some(drive("7E57AB")), service: CloudService::OneDrive, is_library: false }));
     assert!(!standing(&test).unwrap().allows_writes(), "read-only is read-only");
-    assert_eq!(standing(&fresh), Some(WriteStanding { mode: Mode::ReadWrite, recorded_drive: None, service: CloudService::OneDrive }));
+    assert_eq!(standing(&fresh), Some(WriteStanding { mode: Mode::ReadWrite, recorded_drive: None, service: CloudService::OneDrive, is_library: false }));
     assert!(!standing(&fresh).unwrap().allows_writes(), "an account with no recorded drive is read-only");
     assert_eq!(standing(&id("000000000000")), None, "no such account");
 
@@ -664,4 +664,47 @@ fn the_person_is_recorded_and_not_forgotten() {
         store.record_person(&id, said).unwrap();
         assert_eq!(open(&paths).account(&id).unwrap().person, kept, "{said:?}");
     }
+}
+
+fn library(id: &str, label: &str, drive_id: Option<&str>) -> AccountConfig {
+    let library = LibraryConfig { name: "Documents".into(), site: "Marketing".into(), web_url: "https://h.example/sites/Marketing/Shared%20Documents".into() };
+    AccountConfig { library: Some(library), drive_id: drive_id.map(drive), ..account(id, label) }
+}
+
+/// A library is an account whose entry says which library its drive is; an own drive's entry has
+/// no word of one.
+#[test]
+fn a_library_is_an_account_that_keeps_which_library_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(&Paths::in_dir(dir.path()));
+    let accounts = vec![account("111111111111", "Ann"), library("222222222222", "Marketing", Some("b!L1"))];
+    store.update(|config| Ok::<_, ConfigError>(config.accounts = accounts.clone())).unwrap();
+    let written = std::fs::read_to_string(store.file()).unwrap();
+    assert_eq!(written.matches("library").count(), 1, "{written}");
+    assert_eq!(open(&Paths::in_dir(dir.path())).snapshot().accounts, accounts);
+    assert!(store.write_standing(&id("222222222222")).unwrap().is_library);
+}
+
+/// One library is one account, and a library with no drive recorded is none: a sign-in would not say
+/// which it is.
+#[test]
+fn a_library_that_repeats_another_or_names_no_drive_is_held() {
+    let accounts = vec![library("111111111111", "One", Some("b!L1")), library("222222222222", "Two", Some("b!L1")), library("333333333333", "Three", None)];
+    let config = Config { accounts, ..Config::default() };
+    assert_eq!(config.holds(), [None, Some(AccountHold::SameLibrary { other: "One".into() }), Some(AccountHold::NoDrive)]);
+}
+
+/// A library is called by its site and its name, cut to a label with its number.
+#[test]
+fn a_library_is_labelled_by_its_site_and_its_name() {
+    let mut config = Config { accounts: vec![account("111111111111", "marketing - documents")], ..Config::default() };
+    let named = |site: &str, name: &str| LibraryConfig { name: name.into(), site: site.into(), web_url: String::new() };
+    let new = id("222222222222");
+    assert_eq!(library_label(&config, &new, &named("Sales", "Documents")), "Sales - Documents");
+    assert_eq!(library_label(&config, &new, &named("", "A/B")), "A B");
+    assert_eq!(library_label(&config, &new, &named("Marketing", "Documents")), "Marketing - Documents 2");
+    let long = "x".repeat(60);
+    config.accounts[0].label = "x".repeat(40);
+    assert_eq!(library_label(&config, &new, &named("", &long)), format!("{} 2", "x".repeat(38)));
+    assert_eq!(library_label(&config, &new, &named("", "/")), "SharePoint");
 }

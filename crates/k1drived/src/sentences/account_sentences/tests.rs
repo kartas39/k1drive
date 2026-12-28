@@ -28,6 +28,7 @@ fn each_failure_of_a_sign_in_says_what_happened() {
         (SignInFailure::CodeNotExchanged { detail: detail() }, "Sign-in failed: connection reset"),
         (SignInFailure::NoRefreshToken, "Microsoft did not return a refresh token."),
         (SignInFailure::Unidentified { detail: detail() }, "Could not check which account this is (connection reset); try again."),
+        (SignInFailure::NoOwnDrive, "This Microsoft account has no OneDrive of its own."),
         (
             SignInFailure::DeviceCodeNotIssued { detail: "invalid_client: AADSTS70002".into() },
             "Microsoft gave no sign-in code: invalid_client: AADSTS70002",

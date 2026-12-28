@@ -23,8 +23,26 @@ fn a_new_account_chosen_read_write_asks_to_write_and_is_recorded_read_write() {
 #[test]
 fn a_new_account_is_written_with_the_mode_chosen() {
     let mut config = Config::default();
-    let identity = Identity { drive: DriveId::new("D2").unwrap(), person: Some("P1".into()), email: None };
+    let identity = Identity { drive: DriveId::new("D2"), person: Some("P1".into()), email: None };
     let new = claim_new(&mut config, &identity, &NewAccountRegistration::onedrive(AppRegistration::BuiltIn), Mode::ReadWrite, &[]).unwrap();
     assert_eq!((new.mode, new.person.as_str()), (Mode::ReadWrite, "P1"));
     assert_eq!(config.account(&new.id).map(|account| account.mode), Some(Mode::ReadWrite));
+}
+
+/// An own drive's sign-in is known by the drive; a library's by the person, whatever drive they
+/// have, or none.
+#[test]
+fn a_sign_in_is_of_a_library_by_its_person_and_of_an_own_drive_by_the_drive() {
+    let sign_in = |drive: Option<&str>, person: &str| Identity { drive: drive.and_then(DriveId::new), person: Some(person.into()), email: None };
+    let mut mine = AccountConfig::new(AccountId::new("3f9a1c0e5b7d"), "Ann");
+    assert_eq!(decide_sign_in_of(&mine, &sign_in(Some("D1"), "P1")), SignInOf::NotKnown);
+    (mine.drive_id, mine.person) = (DriveId::new("D1"), "P1".into());
+    assert_eq!(decide_sign_in_of(&mine, &sign_in(Some("D1"), "P1")), SignInOf::TheAccount);
+    assert_eq!(decide_sign_in_of(&mine, &sign_in(Some("D2"), "P1")), SignInOf::AnotherOne);
+
+    mine.library = Some(LibraryConfig { name: "Documents".into(), ..LibraryConfig::default() });
+    assert_eq!(decide_sign_in_of(&mine, &sign_in(None, "P1")), SignInOf::TheAccount);
+    assert_eq!(decide_sign_in_of(&mine, &sign_in(None, "P2")), SignInOf::AnotherOne);
+    mine.person.clear();
+    assert_eq!(decide_sign_in_of(&mine, &sign_in(None, "P1")), SignInOf::NotKnown);
 }

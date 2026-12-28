@@ -125,7 +125,6 @@
          Refused before anything is sent, and for Google Drive before any
          part of it too, with the file in the cloud as it was: NotUp while
          the folder's sync is stopping or not running, NotSignedIn,
-         ConsentMissing in a SharePoint library the account may not reach now,
          ModeNotGranted for a read-only account or folder, Paused while the
          sync is paused, Throttled while the cloud asks the account to wait
          (and when it answers the restore so: then the whole folder's sending

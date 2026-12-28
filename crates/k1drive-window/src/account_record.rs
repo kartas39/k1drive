@@ -87,6 +87,9 @@ pub struct AccountProperties {
     pub all_files_consent: String,
     /// `LibrariesConsent`: `unavailable`, `not-given`, `given`, or empty while not known.
     pub libraries_consent: String,
+    /// `Library`: the name, the site and the address of the SharePoint library that is the account's
+    /// drive; all empty for a drive of the person's own.
+    pub library: (String, String, String),
     pub display_name: String,
     pub email: String,
     pub quota_used: u64,
@@ -120,6 +123,7 @@ impl Default for AccountProperties {
             unsent_before_read_only: 0,
             all_files_consent: String::new(),
             libraries_consent: String::new(),
+            library: Default::default(),
             display_name: String::new(),
             email: String::new(),
             quota_used: 0,
@@ -291,27 +295,7 @@ pub struct NotUploaded {
     soon: bool,
 }
 
-/// `io.github.kartas39.K1Drive.Library`'s properties: which SharePoint library a library's
-/// record is of.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct LibraryProperties {
-    /// The object of the account it belongs to.
-    pub account: String,
-    pub name: String,
-    pub site: String,
-    pub web_url: String,
-}
-
-/// What the last call to `Libraries` could not do, and the library it was about.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LibraryError {
-    pub library: OwnedObjectPath,
-    pub text: String,
-}
-
-/// What the daemon last said of one account, or of one SharePoint library of an account, and
-/// the calls to it under way. A library's record has no `Account` of its own: its account's
-/// properties are copied into it ([`AccountRecord::share_account`]).
+/// What the daemon last said of one account, and the calls to it under way.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AccountRecord {
     pub path: OwnedObjectPath,
@@ -386,25 +370,14 @@ pub struct AccountRecord {
     /// The Space page: the directory shown and what was read of it.
     pub space: SpacePage,
 
-    /// `Library`'s properties, for a library's record; `None` for an account's.
-    pub library: Option<LibraryProperties>,
-    /// The library's `GetAll` of `Library` answered.
-    library_available: bool,
-    /// `Libraries.List`: the objects of an account's libraries, in the order they were added.
-    pub library_paths: Vec<OwnedObjectPath>,
-    /// Add Library's finding, for an account.
+    /// Add Library's finding.
     pub finder: LibraryFinder,
-    /// A library's removal was asked for and has not answered.
-    pub removing_library: Option<OwnedObjectPath>,
-    /// What the last call to `Libraries` could not do.
-    pub library_error: Option<LibraryError>,
 }
 
 impl AccountRecord {
     /// The record of the account at `path`, with nothing read yet.
     pub fn new(path: OwnedObjectPath) -> Self {
         let id = path.as_str().rsplit('/').next().unwrap_or_default().to_owned();
-        let is_library = path_is_library(path.as_str());
         Self {
             path,
             id,
@@ -444,56 +417,33 @@ impl AccountRecord {
             unsent_reads: HashMap::new(),
             history: SpeedHistory::default(),
             space: SpacePage::default(),
-            library: is_library.then(LibraryProperties::default),
-            library_available: false,
-            library_paths: Vec::new(),
             finder: LibraryFinder::default(),
-            removing_library: None,
-            library_error: None,
         }
     }
 
-    /// Whether this is a SharePoint library's record.
-    pub fn is_library(&self) -> bool {
-        self.library.is_some()
-    }
-
-    /// A library's record takes what its `account` says: the service, the state, the mode and
-    /// the errors are the account's. The quota is the account's OneDrive's, not the library's:
-    /// it is left out. Whether it is available is both the account's and the library's.
-    pub fn share_account(&mut self, account: &AccountRecord) {
-        if !self.is_library() {
-            return;
-        }
-        self.account = AccountProperties {
-            quota_used: 0,
-            quota_total: 0,
-            quota_state: String::new(),
-            quota_in_recycle_bin: 0,
-            quota_in_other_services: 0,
-            ..account.account.clone()
-        };
-        self.account_available = account.account_available && self.library_available;
-    }
-
-    /// The account's name: its label, or its id until it has one. A library's is its name.
+    /// The account's name: its label, or its id until it has one.
     pub fn label(&self) -> &str {
-        if let Some(library) = self.library.as_ref().filter(|library| !library.name.is_empty()) {
-            &library.name
-        } else if self.is_library() || self.account.label.is_empty() {
+        if self.account.label.is_empty() {
             &self.id
         } else {
             &self.account.label
         }
     }
 
+    /// Whether the account's drive is a SharePoint library.
+    pub fn is_library(&self) -> bool {
+        !self.account.library.0.is_empty()
+    }
+
+    /// What the account's drive is of, as the person knows it: its service, or SharePoint.
+    pub fn drive_name(&self) -> &'static str {
+        if self.is_library() { "SharePoint" } else { self.account.service.name() }
+    }
+
     /// The account's name with its service's: "Google Drive — label", as the sidebar, the
     /// pages, the tray and the places name it.
     pub fn title(&self) -> String {
-        if self.is_library() {
-            return format!("SharePoint — {}", self.label());
-        }
-        format!("{} — {}", self.account.service.name(), self.label())
+        format!("{} — {}", self.drive_name(), self.label())
     }
 
     /// The drive a shared folder's items are in, at its `path` here: "Ann's OneDrive", or "the
@@ -572,12 +522,10 @@ impl AccountRecord {
     /// Reads everything again: at the start, when the service came, and for Try Again.
     pub fn fetch(&mut self) -> Effects {
         self.round += 1;
-        let calls = if self.is_library() {
-            vec![AccountCall::FetchLibrary, AccountCall::FetchSync { round: self.round }]
-        } else {
-            vec![AccountCall::FetchAccount { then_mode_call: None }, AccountCall::FetchSync { round: self.round }, AccountCall::FetchLibraries]
-        };
-        Effects { calls, open: None }
+        Effects {
+            calls: vec![AccountCall::FetchAccount { then_mode_call: None }, AccountCall::FetchSync { round: self.round }],
+            open: None,
+        }
     }
 
     /// The daemon left the bus: nothing it said moves any more, and a sign-in, a mode switch, a
@@ -617,8 +565,6 @@ impl AccountRecord {
         let large_stream_limit = self.transfers.large_stream_limit;
         self.transfers = TransfersProperties { pool_size, pool_ceiling, large_stream_limit, ..TransfersProperties::default() };
         self.not_uploaded.known = false;
-        self.library_available = false;
-        self.removing_library = None;
         self.finder.close();
     }
 
@@ -712,12 +658,6 @@ impl AccountRecord {
                     self.apply_account(&properties);
                     if invalidated {
                         return Effects::call(AccountCall::FetchAccount { then_mode_call: None });
-                    }
-                    Effects::none()
-                } else if interface == k1drive_dbus::LIBRARIES_INTERFACE_NAME {
-                    take(&properties, "List", &mut self.library_paths);
-                    if invalidated {
-                        return Effects::call(AccountCall::FetchLibraries);
                     }
                     Effects::none()
                 } else if SYNC_INTERFACES.contains(&interface.as_str()) {
@@ -963,28 +903,6 @@ impl AccountRecord {
             AccountEvent::ItemFreedUp { path, answer } => {
                 self.space.freed_up(&path, answer, &self.folder.path).map_or_else(Effects::none, Effects::call)
             }
-            // A daemon without libraries leaves none listed.
-            AccountEvent::LibrariesFetched(answer) => {
-                if let Ok(properties) = answer {
-                    take(&properties, "List", &mut self.library_paths);
-                }
-                Effects::none()
-            }
-            AccountEvent::LibraryFetched(answer) => {
-                match (answer, self.library.as_mut()) {
-                    (Ok(properties), Some(library)) => {
-                        if let Some(account) = get::<OwnedObjectPath>(&properties, "Account") {
-                            library.account = account.to_string();
-                        }
-                        take(&properties, "Name", &mut library.name);
-                        take(&properties, "Site", &mut library.site);
-                        take(&properties, "WebUrl", &mut library.web_url);
-                        self.library_available = true;
-                    }
-                    _ => self.library_available = false,
-                }
-                Effects::none()
-            }
             AccountEvent::SitesFound { number, answer } => {
                 self.finder.sites_found(number, answer);
                 Effects::none()
@@ -995,13 +913,6 @@ impl AccountRecord {
             }
             AccountEvent::LibraryAdded(answer) => {
                 self.finder.added(answer);
-                Effects::none()
-            }
-            AccountEvent::LibraryRemoved(answer) => {
-                let library = self.removing_library.take();
-                if let (Err(error), Some(library)) = (answer, library) {
-                    self.library_error = Some(LibraryError { library, text: format!("The library was not removed: {error}") });
-                }
                 Effects::none()
             }
             AccountEvent::WebUrl(answer) => match answer {
@@ -1038,6 +949,7 @@ impl AccountRecord {
         take(properties, "UnsentBeforeReadOnly", &mut account.unsent_before_read_only);
         take(properties, "AllFilesConsent", &mut account.all_files_consent);
         take(properties, "LibrariesConsent", &mut account.libraries_consent);
+        take(properties, "Library", &mut account.library);
         if previous_state == SIGNING_IN && self.account.state != SIGNING_IN && !self.sign_in_url.is_empty() {
             self.sign_in_url.clear();
         }
@@ -1429,17 +1341,6 @@ impl AccountRecord {
         self.space.act(action, &self.folder.path).map_or_else(Effects::none, Effects::call)
     }
 
-    /// Removes the library at `library`, one of this account's: its folder is forgotten, its
-    /// files kept. One removal at a time.
-    pub fn remove_library(&mut self, library: &OwnedObjectPath) -> Effects {
-        if self.removing_library.is_some() {
-            return Effects::none();
-        }
-        self.removing_library = Some(library.clone());
-        self.library_error = None;
-        Effects::call(AccountCall::RemoveLibrary(library.clone()))
-    }
-
     pub fn open_on_web(&mut self) -> Effects {
         if self.folder.path.is_empty() {
             return Effects::none();
@@ -1573,11 +1474,6 @@ impl AccountRecord {
         self.not_uploaded.soon = false;
         self.load_not_uploaded(now)
     }
-}
-
-/// Whether `path` is a SharePoint library's object: `…/Accounts/<id>/Libraries/<library>`.
-pub fn path_is_library(path: &str) -> bool {
-    path.rsplit('/').nth(1) == Some("Libraries")
 }
 
 /// The files moving one way, as `rows` lists them now, in the order they were first seen: those

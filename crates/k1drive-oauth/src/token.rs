@@ -131,6 +131,9 @@ pub struct TokenManager {
     /// The client every refresh uses, of the account's app registration; `None` until one is
     /// set. Its scope is what every refresh asks for: the account's mode's (`set_scope`).
     oauth: std::sync::Mutex<Option<OAuthClient>>,
+    /// Whether the account's mode lets it change files, told with the scope (`set_scope`): a
+    /// scope that writes does not say so, for a read-only account may have been granted no other.
+    is_read_write: std::sync::atomic::AtomicBool,
     /// Held across a refresh, so concurrent callers wait for it instead of refreshing again,
     /// and across everything that changes the stored refresh token. A fresh cached token is
     /// handed out without it.
@@ -148,6 +151,7 @@ impl TokenManager {
             scopes,
             state: Box::new(state),
             oauth: std::sync::Mutex::new(None),
+            is_read_write: std::sync::atomic::AtomicBool::new(false),
             refreshing: tokio::sync::Mutex::new(()),
             cached: std::sync::Mutex::new(Slots::default()),
             on_granted: std::sync::Mutex::new(None),
@@ -158,9 +162,11 @@ impl TokenManager {
         *crate::lock(&self.oauth) = oauth;
     }
 
-    /// The installed client asks for `scope` from now on: what the account's mode needs. Its
-    /// app registration stays; only [`replace_client`](Self::replace_client) changes that.
-    pub fn set_scope(&self, scope: &'static str) {
+    /// The installed client asks for `scope` from now on: what the account's mode needs, which
+    /// is read-write where `is_read_write` says so. Its app registration stays; only
+    /// [`replace_client`](Self::replace_client) changes that.
+    pub fn set_scope(&self, scope: &'static str, is_read_write: bool) {
+        self.is_read_write.store(is_read_write, std::sync::atomic::Ordering::SeqCst);
         let mut oauth = crate::lock(&self.oauth);
         *oauth = oauth.take().map(|client| client.with_scope(scope));
     }
@@ -437,17 +443,19 @@ impl TokenManager {
             let slots = crate::lock(&self.cached);
             slots.sites.get(host).filter(|c| c.fresh() && c.asked == asked).map(|c| c.token.clone())
         };
-        let check = |asked: &'static str| match access {
-            SiteAccess::Write if !(self.scopes.grants_writes)(asked) => Err(AuthError::Transient(format!("the account is read-only: nothing is sent to {host}"))),
-            _ => Ok(asked),
+        let check = || match access {
+            SiteAccess::Write if !self.is_read_write.load(std::sync::atomic::Ordering::SeqCst) => Err(AuthError::Transient(format!("the account is read-only: nothing is sent to {host}"))),
+            _ => Ok(()),
         };
-        if let Some(token) = fresh(check(self.asked())?) {
+        check()?;
+        if let Some(token) = fresh(self.asked()) {
             return Ok(token);
         }
         let _refreshing = self.refreshing.lock().await;
         // As for the account's own: the token may be there by now, or the mode another.
         let oauth = crate::lock(&self.oauth).clone().ok_or(AuthError::SignedOut)?;
-        let asked = check(oauth.scope())?;
+        check()?;
+        let asked = oauth.scope();
         if let Some(token) = fresh(asked) {
             return Ok(token);
         }

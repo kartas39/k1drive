@@ -4,7 +4,7 @@
 //! refused upload, the check every 30 minutes, `sync_parts::cloud_space`). Between two reads the
 //! bytes uploaded come off `QuotaRemaining` and are added to `QuotaUsed`. Its figures
 //! ([`QuotaFigures`]) are kept in the account's state ([`AccountSnapshot`]), and cached in
-//! `account.json` at every read. A library's are kept by its [`Quota`] alone, and are not on the bus.
+//! `account.json` at every read.
 
 use std::sync::Arc;
 
@@ -93,46 +93,28 @@ impl QuotaFigures {
 /// restarts. `None` keeps it nowhere (a test, a tool).
 pub(crate) type Keep = Arc<dyn Fn(&AccountSnapshot) + Send + Sync>;
 
-/// One drive's quota. Cheap to clone: every clone is the same quota.
+/// The account's one quota. Cheap to clone: every clone is the same quota.
 #[derive(Clone)]
 pub struct Quota {
-    figures: FiguresPlace,
-}
-
-/// Where a quota's figures are.
-#[derive(Clone)]
-enum FiguresPlace {
-    /// In the state of the account whose own drive it is of, which the bus says, and cached by
-    /// `keep` at every read.
-    InAccount { state: StateHandle, keep: Option<Keep> },
-    /// Here alone: of a library, whose folder's uploads are the one reader.
-    Here(Arc<std::sync::Mutex<QuotaFigures>>),
+    state: StateHandle,
+    keep: Option<Keep>,
 }
 
 impl Quota {
     /// The quota in `state`, the account's, cached by `keep` at every read.
     pub fn new(state: StateHandle, keep: Option<Keep>) -> Self {
-        Self { figures: FiguresPlace::InAccount { state, keep } }
+        Self { state, keep }
     }
 
-    /// A quota that keeps its figures itself, and in no file: of a library.
-    pub(crate) fn of_its_own() -> Self {
-        Self { figures: FiguresPlace::Here(Arc::default()) }
+    /// A quota of its own, kept nowhere: for a folder with no account (tests).
+    #[cfg(test)]
+    pub(crate) fn detached() -> Self {
+        Self::new(StateHandle::new(AccountSnapshot::default()), None)
     }
 
-    /// The figures now.
-    pub(crate) fn figures(&self) -> QuotaFigures {
-        match &self.figures {
-            FiguresPlace::InAccount { state, .. } => state.get().quota,
-            FiguresPlace::Here(figures) => crate::panic::lock(figures).clone(),
-        }
-    }
-
-    fn change(&self, change: impl FnOnce(&mut QuotaFigures)) {
-        match &self.figures {
-            FiguresPlace::InAccount { state, .. } => state.update(|s| change(&mut s.quota)),
-            FiguresPlace::Here(figures) => change(&mut crate::panic::lock(figures)),
-        }
+    /// The account state the quota is kept in.
+    pub(crate) fn state(&self) -> &StateHandle {
+        &self.state
     }
 
     /// A read of the quota, now: every figure it gave replaces the last one, and what it did
@@ -143,16 +125,16 @@ impl Quota {
 
     /// As [`read`](Self::read), made at `at` (unix seconds).
     pub(crate) fn read_at(&self, quota: &CloudQuota, at: i64) {
-        self.change(|figures| figures.read(quota, at));
-        if let FiguresPlace::InAccount { state, keep: Some(keep) } = &self.figures {
-            keep(&state.get());
+        self.state.update(|s| s.quota.read(quota, at));
+        if let Some(keep) = &self.keep {
+            keep(&self.state.get());
         }
     }
 
     /// The last read, if it was made within `seconds` of now: what a refusal of another
     /// upload may use instead of asking again. Its figures are the quota's now.
     pub(crate) fn read_within(&self, seconds: i64) -> Option<CloudQuota> {
-        let quota = self.figures();
+        let quota = self.state.get().quota;
         (quota.read_at > 0 && unix_now() - quota.read_at < seconds).then(|| quota.as_cloud_quota())
     }
 
@@ -162,7 +144,7 @@ impl Quota {
         if bytes == 0 {
             return;
         }
-        self.change(|figures| figures.uploaded(bytes));
+        self.state.update(|s| s.quota.uploaded(bytes));
     }
 }
 

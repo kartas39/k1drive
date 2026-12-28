@@ -108,10 +108,6 @@ pub enum AccountCall {
     ItemMenu { number: u64, path: String },
     /// `Files.Pin` of one item, or `Files.Unpin`.
     SetAlwaysKeep { path: String, keep: bool },
-    /// `GetAll` of `Libraries`, on an account's object: the SharePoint libraries it has.
-    FetchLibraries,
-    /// `GetAll` of `Library`, on a library's object: which library it is.
-    FetchLibrary,
     /// `Libraries.FollowedSites`, or `Libraries.SearchSites` of `text`, as the finding numbered
     /// `number`.
     FindSites { number: u64, text: Option<String> },
@@ -119,8 +115,6 @@ pub enum AccountCall {
     SiteLibraries(String),
     /// `Libraries.Add` of the library at `address`, with `folder` as its folder.
     AddLibrary { address: String, folder: String },
-    /// `Libraries.Remove` of the library at this path.
-    RemoveLibrary(OwnedObjectPath),
 }
 
 /// A refused call: the D-Bus error's name, its message, and the values a client words its
@@ -188,18 +182,12 @@ pub enum AccountEvent {
     ItemMenuRead { number: u64, answer: Result<MenuOffers, String> },
     /// `Files.Pin` (`keep`) or `Files.Unpin` answered for the item at `path`.
     AlwaysKeepSet { path: String, keep: bool, answer: Result<(), String> },
-    /// `GetAll` of `Libraries` answered.
-    LibrariesFetched(Result<Properties, String>),
-    /// `GetAll` of `Library` answered.
-    LibraryFetched(Result<Properties, String>),
     /// The finding numbered `number` answered: the sites, and whether there are more.
     SitesFound { number: u64, answer: Result<(Vec<SharePointSite>, bool), String> },
     /// `Libraries.SiteLibraries` answered for the site with this id.
     SiteLibrariesFound { site: String, answer: Result<Vec<SharePointLibrary>, String> },
-    /// `Libraries.Add` answered: the library's object, or why not.
+    /// `Libraries.Add` answered: the object of the account the library is, or why not.
     LibraryAdded(Result<OwnedObjectPath, CallError>),
-    /// `Libraries.Remove` answered.
-    LibraryRemoved(Result<(), String>),
 }
 
 fn text<T>(answer: zbus::Result<T>) -> Result<T, String> {
@@ -368,8 +356,6 @@ impl AccountCall {
                 };
                 AccountEvent::AlwaysKeepSet { keep, answer: text(answer.await).map(|_| ()), path }
             }
-            Self::FetchLibraries => AccountEvent::LibrariesFetched(text(get_all(limited, path, k1drive_dbus::LIBRARIES_INTERFACE_NAME).await)),
-            Self::FetchLibrary => AccountEvent::LibraryFetched(text(get_all(limited, path, k1drive_dbus::LIBRARY_INTERFACE_NAME).await)),
             Self::FindSites { number, text: searched } => {
                 let answer = async {
                     let libraries = libraries(limited, path).await?;
@@ -388,10 +374,6 @@ impl AccountCall {
             Self::AddLibrary { address, folder } => {
                 let answer = async { libraries(unlimited, path).await?.add(&address, &folder).await }.await;
                 AccountEvent::LibraryAdded(answer.map_err(|error| CallError::of(&error)))
-            }
-            // Answered once the folder is forgotten.
-            Self::RemoveLibrary(library) => {
-                AccountEvent::LibraryRemoved(text(async { libraries(unlimited, path).await?.remove(&library.as_ref()).await }.await))
             }
         }
     }

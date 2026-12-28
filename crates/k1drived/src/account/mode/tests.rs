@@ -22,7 +22,7 @@ const READ_WRITE: &str = "Files.ReadWrite User.Read offline_access";
 const READ: &str = "Files.Read User.Read offline_access";
 
 fn standing(mode: Mode, recorded_drive: Option<&str>) -> Option<WriteStanding> {
-    Some(WriteStanding { mode, recorded_drive: recorded_drive.and_then(DriveId::new), service: CloudService::OneDrive })
+    Some(WriteStanding { mode, recorded_drive: recorded_drive.and_then(DriveId::new), service: CloudService::OneDrive, is_library: false })
 }
 
 /// The drive recorded is said as a drive id is kept: one spelling whatever the case of its
@@ -41,7 +41,7 @@ fn a_read_write_account_with_its_grant_for_its_own_drive_may_write() {
 /// and never Microsoft's words.
 #[test]
 fn a_grant_writes_by_the_scopes_of_the_accounts_service() {
-    let google = Some(WriteStanding { mode: Mode::ReadWrite, recorded_drive: DriveId::new("R"), service: CloudService::GoogleDrive });
+    let google = Some(WriteStanding { mode: Mode::ReadWrite, recorded_drive: DriveId::new("R"), service: CloudService::GoogleDrive, is_library: false });
     assert_eq!(decide_writes_refusal(google.as_ref(), "https://www.googleapis.com/auth/drive", "R"), None);
     assert_eq!(decide_writes_refusal(google.as_ref(), "https://www.googleapis.com/auth/drive.readonly", "R"), Some(WritesRefusal::SignInToWrite));
     assert_eq!(decide_writes_refusal(google.as_ref(), READ_WRITE, "R"), Some(WritesRefusal::SignInToWrite));
@@ -87,4 +87,17 @@ fn a_grant_that_cannot_write_is_refused_before_a_drive_not_seen() {
 #[test]
 fn a_drive_not_seen_yet_is_refused_last() {
     assert_eq!(decide_writes_refusal(standing(Mode::ReadWrite, Some("D1")).as_ref(), READ_WRITE, ""), Some(WritesRefusal::DriveNotSeen));
+}
+
+/// A library is asked by its id whatever drive the token reaches, and is written to only with the
+/// permission for all files.
+#[test]
+fn a_library_writes_with_the_permission_for_all_files_whatever_drive_the_token_reaches() {
+    let library = |mode| Some(WriteStanding { is_library: true, ..standing(mode, Some("b!L1")).unwrap() });
+    const ALL: &str = "Files.ReadWrite.All User.Read offline_access";
+    for live in ["", "d1"] {
+        assert_eq!(decide_writes_refusal(library(Mode::ReadWrite).as_ref(), ALL, live), None);
+        assert_eq!(decide_writes_refusal(library(Mode::ReadWrite).as_ref(), READ_WRITE, live), Some(WritesRefusal::SignInToWrite));
+    }
+    assert_eq!(decide_writes_refusal(library(Mode::ReadOnly).as_ref(), "", ""), None);
 }

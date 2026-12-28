@@ -30,6 +30,8 @@ pub enum SignInFailure {
     NoRefreshToken,
     /// The service did not say which drive the token is for: why.
     Unidentified { detail: String },
+    /// The person has no drive of their own at the service (no licence for OneDrive, say).
+    NoOwnDrive,
     /// Microsoft gave no device code: why.
     DeviceCodeNotIssued { detail: String },
     /// The person declined the sign-in with the device code.

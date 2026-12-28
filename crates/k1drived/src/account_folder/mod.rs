@@ -41,9 +41,6 @@ pub use sync_settings::SyncSettings;
 pub use unsynced_items::UnsyncedItems;
 pub use wiring::{Cloud, SyncPaths, Transfers, Wiring};
 
-/// What a library's folder answers while the account's kind, and with it the consent, is not known.
-const CONSENT_NOT_KNOWN: &str = "Microsoft has not said yet what kind of account this is, so whether K1Drive may reach its SharePoint libraries is not known";
-
 /// Everything the folder can refuse.
 #[derive(Debug, thiserror::Error)]
 pub enum SyncError {
@@ -76,10 +73,6 @@ pub enum SyncError {
     AlreadyRegistered,
     #[error("nobody is signed in")]
     NotSignedIn,
-    /// The folder's drive is a SharePoint library, which the account may not reach before the
-    /// person allows access to all files.
-    #[error("K1Drive may not reach this account's SharePoint libraries yet: allow access to all files first")]
-    ConsentMissing,
     #[error("no conflict is recorded for {0}")]
     NoConflict(String),
     /// A free-up of a file a pin keeps on this device: its path.

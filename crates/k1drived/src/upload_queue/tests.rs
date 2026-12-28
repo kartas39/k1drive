@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use k1drive_tree::{ContentPresence, ContentVersion, ExclusionReason, FactStanding, FailedTries, FailedTryStanding, ItemPlace, ItemVersion, LocalVersionChange, Placement, PlanFault, Refusal, RefusedVersion, SkipReason, SpaceRefusal};
 
 use super::*;
-use crate::account::folder_drive::ReadRefusal;
 use crate::mount::item_fixture::{ItemFixture, START_TIME};
 use crate::status::snapshot::{UploadQueueNote, SyncSnapshot};
 
@@ -269,7 +268,7 @@ fn every_entry_that_is_not_blocked_is_paused_while_the_account_is() {
     // An item the check at start left, and a faulty one, keep their word too.
     assert_eq!(decide_queue_state(&entry(changed_file(), waiting(WaitReason::StartUpCheck)), &paused), Some(QueueState::Waiting));
     // No other hold changes a word.
-    for hold in [SendingHold::Stopping, SendingHold::NotReadable { refusal: ReadRefusal::SignedOut }, SendingHold::WritesNotAllowed { reason: crate::account::state::WritesRefusal::SignInToWrite }, SendingHold::Throttled { until: 900 }, SendingHold::FirstListingNotEnded] {
+    for hold in [SendingHold::Stopping, SendingHold::SignedOut, SendingHold::WritesNotAllowed { reason: crate::account::state::WritesRefusal::SignInToWrite }, SendingHold::Throttled { until: 900 }, SendingHold::FirstListingNotEnded] {
         assert_eq!(decide_queue_state(&entry(changed_file(), None), &running(Some(hold))), Some(QueueState::Ready));
     }
 }
@@ -986,7 +985,7 @@ fn the_note_is_that_of_a_throttle_or_of_an_account_that_may_not_write() {
         (Some(SendingHold::Throttled { until: 900 }), Some(UploadQueueNote::Throttled(900))),
         (Some(SendingHold::WritesNotAllowed { reason: refusal.clone() }), Some(UploadQueueNote::WritesNotAllowed(refusal))),
         (Some(SendingHold::Stopping), None),
-        (Some(SendingHold::NotReadable { refusal: ReadRefusal::SignedOut }), None),
+        (Some(SendingHold::SignedOut), None),
         (Some(SendingHold::FolderReadOnly), None),
         (Some(SendingHold::Paused { until: Some(900) }), None),
         (Some(SendingHold::Paused { until: None }), None),

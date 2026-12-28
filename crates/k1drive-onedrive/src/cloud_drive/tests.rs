@@ -594,3 +594,14 @@ async fn an_items_access_is_what_the_permissions_naming_the_person_allow() {
     drive.read_access(&id("R")).await.unwrap();
     assert_eq!(count(&server, "GET", "/me").await, 4, "once per drive: three drives, then one asked twice");
 }
+
+/// A person who reaches a library may have no OneDrive: it is not asked for.
+#[tokio::test]
+async fn a_librarys_person_is_read_without_a_drive_of_their_own() {
+    let server = MockServer::start().await;
+    let me = json!({"id": "P1", "displayName": "Ann", "mail": "ann@contoso.com"});
+    Mock::given(method("GET")).and(path("/me")).respond_with(ResponseTemplate::new(200).set_body_json(me)).mount(&server).await;
+    let identity = OneDrive::library(client(&server).with_drive(DriveId::new("L1").unwrap())).read_identity().await.unwrap();
+    assert_eq!((identity.person.as_str(), identity.kind), ("P1", Some(AccountKind::Organization)));
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}

@@ -628,7 +628,7 @@ export component AddLibraryDialog inherits PromptDialog {
         folder-field.text = root.folder;
     }
     title: "Add a SharePoint Library";
-    text: "Choose a document library of a site, or paste its address. It syncs to an empty folder of its own, as the account does.";
+    text: "Choose a document library of a site, or paste its address. It is an account of its own then, with an empty folder for it, signed in as this one.";
     accept-text: Store.add-library.adding ? "Adding…" : "Add";
     accept-enabled: Store.add-library.can-add;
     reject-enabled: !Store.add-library.adding;

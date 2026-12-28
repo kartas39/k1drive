@@ -81,7 +81,7 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
     // sign-in, a change of app registration and a removal among them.
     let waiting = account.state == WAITING_FOR_SECRET_SERVICE;
     let error = if record.account_error.is_empty() { &account.last_error } else { &record.account_error };
-    let data = AccountSettingsData {
+    AccountSettingsData {
         available,
         signed_in,
         has_folder: available && !folder.path.is_empty(),
@@ -118,39 +118,7 @@ pub fn account_settings(list: &AccountList, record: Option<&AccountRecord>, home
         free_space_reserve: folder.free_space_reserve as i32,
         remove_enabled: list.removing.is_none() && !waiting,
         removing: list.removing.as_ref() == Some(&record.path),
-        libraries_shown: !record.is_library() && signed_in && [LIBRARIES_GIVEN, LIBRARIES_NOT_GIVEN].contains(&account.libraries_consent.as_str()),
-        add_library_enabled: signed_in && record.removing_library.is_none(),
-        library_error: record.library_error.as_ref().map(|error| error.text.as_str()).unwrap_or_default().into(),
-        ..AccountSettingsData::default()
-    };
-    library_settings(list, record, on, data)
-}
-
-/// `data` as Library Settings shows the library `record`, whose account syncs both ways when
-/// `two_way`: the library, and its account's mode, which is the library's. An account's
-/// `data` stays as it is.
-fn library_settings(list: &AccountList, record: &AccountRecord, two_way: bool, data: AccountSettingsData) -> AccountSettingsData {
-    let Some(library) = &record.library else { return data };
-    let parent = list.parent_of(record.path.as_str());
-    let account = parent.map(AccountRecord::label).unwrap_or_default();
-    // Of this library alone: its account keeps the last of any.
-    let error = parent.and_then(|parent| parent.library_error.as_ref()).filter(|error| error.library == record.path);
-    let two_way_description = if two_way {
-        format!("Two-way, as the account {account}: what you change in the folder is uploaded to SharePoint.")
-    } else {
-        format!("Read-only, as the account {account}: files from SharePoint arrive and open as usual, but can't be changed here.")
-    };
-    AccountSettingsData {
-        library: true,
-        library_name: library.name.as_str().into(),
-        library_site: library.site.as_str().into(),
-        library_address: library.web_url.as_str().into(),
-        library_account: account.into(),
-        two_way_description: two_way_description.into(),
-        remove_enabled: parent.is_some_and(|parent| parent.removing_library.is_none()),
-        removing: parent.is_some_and(|parent| parent.removing_library.as_ref() == Some(&record.path)),
-        library_error: error.map(|error| error.text.as_str()).unwrap_or_default().into(),
-        ..data
+        libraries_shown: signed_in && [LIBRARIES_GIVEN, LIBRARIES_NOT_GIVEN].contains(&account.libraries_consent.as_str()),
     }
 }
 

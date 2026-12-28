@@ -494,11 +494,12 @@ downloaded past the free space to keep, set on Account Settings: 10 GiB at first
 
 **Open a SharePoint library?** With a OneDrive work or school account, open **Account Settings**
 and press **Add Library…** under **SharePoint Libraries**. The first time it asks, in your
-browser, for permission to see your organization's sites and the files shared with you; then it lists the sites you follow; search for another site, or paste the library's
-address from your browser, and choose an empty folder. The library shows in the sidebar under its
-account, with its own Status, Issues and **Library Settings**, where **Remove This Library…**
-forgets it and leaves its files as local files. It is read-only, or synced both ways, as the account
-is. From a terminal: `k1drivectl library find` and `k1drivectl library add '<address>' <empty
+browser, for permission to see your organization's sites and the files shared with you; then it lists
+the sites you follow; search for another site, or paste the library's address from your browser, and
+choose an empty folder. The library shows in the sidebar as an account of its own, with its own
+Status, Issues and **Account Settings**. It starts read-only, or synced both ways, as the account you
+added it with, and you can change that for it alone. Your OneDrive and your libraries sign in and out
+together; removing a library leaves the others signed in, and its files as local files. From a terminal: `k1drivectl library find` and `k1drivectl library add '<address>' <empty
 folder>`; more in [command-line.md](command-line.md#accounts).
 
 **See why something is downloading?** Run `k1drivectl sync transfers` to see the files; with

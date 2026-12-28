@@ -23,7 +23,7 @@ use crate::transfer_jobs::{Direction, JobCommand, JobIds, TransferEnd, TransferJ
 use crate::tray_icons::TrayDeed;
 use crate::window_view::{
     self, Presence, ADD_LIBRARY, APP_REGISTRATION, GOOGLE_DRIVE, GOOGLE_REGISTRATION, ISSUES, MODE_CHOICE, OWN_APPLICATION, REFUSED_ANOTHER_FOLDER,
-    REFUSED_FOLDER, REMOVE_LIBRARY, SIGN_IN, SPACE, STATUS, TYPED_ANOTHER_FOLDER, TYPED_FOLDER,
+    REFUSED_FOLDER, SIGN_IN, SPACE, STATUS, TYPED_ANOTHER_FOLDER, TYPED_FOLDER,
 };
 use crate::item_menu::ItemMenuEntry;
 use crate::space_page::{SpaceAction, AT_NOTHING};
@@ -396,11 +396,10 @@ impl App {
     /// The tray's menu acts on the folder of `account`, or on every account's: each that can.
     pub fn folders(&mut self, account: Option<&OwnedObjectPath>, deed: &TrayDeed, now: Instant) -> Vec<Command> {
         let mut commands = Vec::new();
-        // Every account's, and every library's.
         let paths: Vec<OwnedObjectPath> = self
             .list
-            .rows()
-            .into_iter()
+            .records()
+            .iter()
             .filter(|record| account.is_none_or(|path| record.path == *path))
             .map(|record| record.path.clone())
             .collect();
@@ -798,10 +797,7 @@ impl App {
     /// was until the answer, rather than 0.
     fn read_unsent_again(&mut self, account: &OwnedObjectPath, commands: &mut Vec<Command>) {
         let asks = self.dialog.as_ref().is_some_and(|dialog| {
-            let of_dialog = dialog.account.as_ref() == Some(account) && matches!(dialog.kind.as_str(), "anotherFolder" | "disconnect" | REMOVE_LIBRARY);
-            // A library of the account Disconnect is asked of.
-            let of_library = dialog.kind == "disconnect" && dialog.account.as_ref().is_some_and(|parent| self.list.parent_of(account.as_str()).is_some_and(|record| record.path == *parent));
-            of_dialog || of_library
+            dialog.account.as_ref() == Some(account) && matches!(dialog.kind.as_str(), "anotherFolder" | "disconnect")
         });
         if asks {
             self.on_account(account, commands, |record| record.read_unsent_again(UnsentPurpose::Prompt));
@@ -830,7 +826,7 @@ impl App {
         match action {
             Action::ShowPage(name) => self.show_page(&name),
             Action::SelectAccount(index) => {
-                if let Some(path) = self.list.rows().get(index).map(|record| record.path.clone()) {
+                if let Some(path) = self.list.records().get(index).map(|record| record.path.clone()) {
                     let effects = self.list.select(path.as_str());
                     self.list_effects(effects, &mut commands);
                 }
@@ -1111,15 +1107,9 @@ impl App {
         if kind == APP_REGISTRATION && self.current().is_some_and(|record| app_registration::has_secret(record.account.service)) {
             kind = GOOGLE_REGISTRATION.to_owned();
         }
-        // A question about what leaves the folder behind first reads what is not uploaded: the
-        // libraries' too, for an account that goes with them.
-        if kind == "anotherFolder" || kind == "disconnect" || kind == REMOVE_LIBRARY {
+        // A question about what leaves the folder behind first reads what is not uploaded.
+        if kind == "anotherFolder" || kind == "disconnect" {
             self.on_current(commands, |record| record.read_unsent(UnsentPurpose::Prompt));
-        }
-        if kind == "disconnect" {
-            for library in self.libraries_of_current() {
-                self.on_account(&library, commands, |record| record.read_unsent(UnsentPurpose::Prompt));
-            }
         }
         // Add Library opens anew; its finding starts once the consent is given (`settle`).
         if kind == ADD_LIBRARY {
@@ -1148,19 +1138,8 @@ impl App {
                 let effects = self.list.remove(&path);
                 self.list_effects(effects, commands);
             }
-            REMOVE_LIBRARY => {
-                if let Some(account) = self.list.parent_of(path.as_str()).map(|record| record.path.clone()) {
-                    self.on_account(&account, commands, |record| record.remove_library(&path));
-                }
-            }
             _ => {}
         }
-    }
-
-    /// The objects of the libraries of the account shown.
-    fn libraries_of_current(&self) -> Vec<OwnedObjectPath> {
-        let Some(current) = self.current() else { return Vec::new() };
-        self.list.libraries_of(current.path.as_str()).map(|record| record.path.clone()).collect()
     }
 
     /// Whether Add Library is open and waits for the answer to its Add.

@@ -18,7 +18,6 @@ fn every_refusal_goes_out_under_its_name_and_is_read_back_from_it() {
         Refusal::OutsideRoot => "io.github.kartas39.K1Drive.Error.OutsideRoot",
         Refusal::AlreadyRegistered => "io.github.kartas39.K1Drive.Error.AlreadyRegistered",
         Refusal::NotSignedIn => "io.github.kartas39.K1Drive.Error.NotSignedIn",
-        Refusal::ConsentMissing => "io.github.kartas39.K1Drive.Error.ConsentMissing",
         Refusal::NoSource => "io.github.kartas39.K1Drive.Error.NoSource",
         Refusal::NoConflict => "io.github.kartas39.K1Drive.Error.NoConflict",
         Refusal::NotAllowed => "io.github.kartas39.K1Drive.Error.NotAllowed",
@@ -41,7 +40,7 @@ fn every_refusal_goes_out_under_its_name_and_is_read_back_from_it() {
         Refusal::Internal => "org.freedesktop.zbus.Error",
         Refusal::Other(name) => panic!("{name} is in the list of the known"),
     };
-    assert_eq!(Refusal::ALL.len(), 32);
+    assert_eq!(Refusal::ALL.len(), 31);
     for (at, refusal) in Refusal::ALL.iter().enumerate() {
         let name = spelled(refusal);
         assert_eq!(refusal.name(), name);
@@ -51,10 +50,10 @@ fn every_refusal_goes_out_under_its_name_and_is_read_back_from_it() {
         assert!(zbus::names::ErrorName::try_from(name).is_ok(), "{name} is a D-Bus error name");
         assert_eq!(Refusal::ALL.iter().position(|other| other == refusal), Some(at), "{name} is listed once");
     }
-    // The daemon's own names are the first twenty-six, and only they are under its prefix.
+    // The daemon's own names are the first twenty-five, and only they are under its prefix.
     for (at, refusal) in Refusal::ALL.iter().enumerate() {
         let ours = refusal.name().strip_prefix(ERROR_PREFIX).is_some_and(|rest| rest.starts_with('.'));
-        assert_eq!(ours, at < 26, "{refusal}");
+        assert_eq!(ours, at < 25, "{refusal}");
     }
 }
 

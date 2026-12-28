@@ -19,12 +19,12 @@ fn quota(remaining: Option<u64>, state: &str) -> CloudQuota {
 }
 
 fn space() -> CloudSpace {
-    CloudSpace::new(Quota::of_its_own())
+    CloudSpace::new(Quota::detached())
 }
 
 /// What the account's quota says is left, and when it was read.
 fn read_account_quota(space: &CloudSpace) -> (u64, i64) {
-    let figures = space.quota.figures();
+    let figures = space.quota.state().get().quota;
     (figures.remaining, figures.read_at)
 }
 

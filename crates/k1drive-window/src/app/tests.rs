@@ -1128,14 +1128,8 @@ fn account_said(account: &str, pairs: impl IntoIterator<Item = (&'static str, Va
     Message::Bus(Event::Account(path(account), AccountEvent::AccountFetched { then_mode_call: None, properties: Ok(of(pairs)) }))
 }
 
-fn libraries_said(account: &str, libraries: &[&str]) -> Message {
-    let list: Vec<OwnedObjectPath> = libraries.iter().map(|text| path(text)).collect();
-    Message::Bus(Event::Account(path(account), AccountEvent::LibrariesFetched(Ok(of([("List", Variant::from(list))])))))
-}
-
 #[test]
 fn add_library_finds_the_sites_once_the_consent_is_given_and_shows_the_library_it_added() {
-    let library = format!("{FIRST}/Libraries/cccccccccccc");
     let now = Instant::now();
     let mut app = app(&[FIRST]);
     app.message(account_said(FIRST, [("State", Variant::from("signed-in")), ("AllFilesConsent", Variant::from("given")), ("LibrariesConsent", Variant::from("not-given"))]), now);
@@ -1157,11 +1151,11 @@ fn add_library_finds_the_sites_once_the_consent_is_given_and_shows_the_library_i
     );
     app.action(Action::CloseDialog, now);
     assert_eq!(dialog(&app).map(|(kind, _)| kind), Some(ADD_LIBRARY), "Escape does not lose the answer to the Add");
-    app.message(Message::Bus(Event::Account(path(FIRST), AccountEvent::LibraryAdded(Ok(path(&library))))), now);
+    app.message(Message::Bus(Event::Account(path(FIRST), AccountEvent::LibraryAdded(Ok(path(SECOND))))), now);
     assert_eq!(dialog(&app).map(|(kind, _)| kind), Some(ADD_LIBRARY), "open until the library is listed");
-    app.message(libraries_said(FIRST, &[&library]), now);
+    app.message(listed(&[FIRST, SECOND]), now);
     assert_eq!(app.dialog, None);
-    assert_eq!(app.current().unwrap().path.as_str(), library);
+    assert_eq!(app.current().unwrap().path.as_str(), SECOND);
     assert_eq!(app.page, STATUS);
 }
 
@@ -1176,34 +1170,4 @@ fn a_folder_picked_for_add_library_goes_in_its_field() {
     app.message(Message::FolderPicked(Some("/home/u/Team".to_owned())), now);
     assert_eq!(app.current().unwrap().finder.folder, "~/Team");
     assert_eq!(dialog(&app).map(|(kind, _)| kind), Some(ADD_LIBRARY));
-}
-
-#[test]
-fn remove_library_asks_its_account_to_remove_it() {
-    let library = format!("{FIRST}/Libraries/cccccccccccc");
-    let now = Instant::now();
-    let mut app = app(&[FIRST]);
-    app.message(libraries_said(FIRST, &[&library]), now);
-    app.action(Action::SelectAccount(1), now);
-    assert_eq!(app.current().unwrap().path.as_str(), library);
-    let commands = app.action(Action::OpenDialog(REMOVE_LIBRARY.to_owned()), now);
-    assert_eq!(calls(&commands), vec![AccountCall::UnsentCount(UnsentPurpose::Prompt)]);
-    let commands = app.action(Action::AcceptDialog, now);
-    assert!(commands.contains(&Command::Call(Call::Account(path(FIRST), AccountCall::RemoveLibrary(path(&library))))));
-}
-
-/// A removal under way, and one that was refused, are said in the settings of their own library alone.
-#[test]
-fn another_librarys_removal_is_not_said_of_this_one() {
-    let (removed, other) = (format!("{FIRST}/Libraries/cccccccccccc"), format!("{FIRST}/Libraries/dddddddddddd"));
-    let now = Instant::now();
-    let mut app = app(&[FIRST]);
-    app.message(libraries_said(FIRST, &[&removed, &other]), now);
-    let settings = |app: &App, library: &str| crate::settings_view::account_settings(&app.list, app.list.record(library), "/home/u");
-    app.list.record_mut(FIRST).unwrap().remove_library(&path(&removed));
-    assert!(settings(&app, &removed).removing && !settings(&app, &other).removing);
-    assert!(!settings(&app, &other).remove_enabled, "one removal at a time");
-    app.message(Message::Bus(Event::Account(path(FIRST), AccountEvent::LibraryRemoved(Err("busy".to_owned())))), now);
-    assert!(settings(&app, &removed).library_error.contains("busy") && settings(&app, &other).library_error.is_empty());
-    assert!(settings(&app, FIRST).library_error.contains("busy"));
 }

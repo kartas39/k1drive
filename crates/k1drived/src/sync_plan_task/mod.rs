@@ -1106,7 +1106,7 @@ impl SyncPlanTask {
         for ((_, outcome), (_, settlement)) in ended.iter().zip(&settled) {
             match (&settlement.hold, outcome) {
                 (Some(SendingHold::Throttled { .. }), StepOutcome::Refused(StepRefusal::Throttled { retry_after })) => parts.sending_holds.throttle(*retry_after, now),
-                (Some(SendingHold::NotReadable { refusal }), _) => parts.sending_holds.set_read_refusal(Some(*refusal)),
+                (Some(SendingHold::SignedOut), _) => parts.sending_holds.set_signed_out(true),
                 _ => {}
             }
             if settlement.went_through {

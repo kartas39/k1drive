@@ -42,7 +42,6 @@
 
 pub mod account_trouble;
 pub mod all_files_consent;
-pub(crate) mod library_drive;
 mod sharepoint_sites;
 mod app_registration_change;
 pub(crate) mod attempt;
@@ -59,7 +58,8 @@ pub mod secret;
 mod sign_in;
 pub(crate) use account_trouble::Refused;
 pub use attempt::UserCode;
-pub(crate) use sign_in::{claim_new, new_account_access, own_registration, signed_in_sentence, NewAccountAccess, NewAccountRegistration};
+pub(crate) use sign_in::{claim_new, new_account_access, own_registration, signed_in_sentence, NewAccountAccess, NewAccountRegistration, NewLibrary};
+use sign_in::SignInOf;
 pub mod state;
 mod token_facts;
 #[cfg(any(test, feature = "testing"))]
@@ -80,7 +80,7 @@ use crate::account::account_trouble::{AccountTrouble, AppRegistrationFailure, Gr
 use crate::account::grant_request::GrantRequest;
 use crate::account::attempt::{Attempt, BrowserAttempt, DeviceCodeAttempt, SignedIn};
 use crate::config::{
-    AccountConfig, AccountId, AccountPaths, AppRegistration, Config, ConfigError, ConfigStore, DriveId, Mode, WriteStanding,
+    AccountConfig, AccountId, AccountPaths, AppRegistration, Config, ConfigError, ConfigStore, DriveId, LibraryConfig, Mode, WriteStanding,
 };
 use k1drive_oauth::access_scopes::GivenConsent;
 use k1drive_oauth::loopback::Answer;
@@ -180,9 +180,7 @@ pub struct HeldUnsentChanges {
 /// What the account asks of its folder: at a switch between the modes, how many changes
 /// are left to send, and holding what is unsent here when the switch is made; and that a
 /// quota it read is applied. Nothing is ever
-/// dropped. A folder's `FolderLifecycle` answers (`crate::account_folder::folder_lifecycle::mode`),
-/// and for an account, which may have libraries too, all its folders as one
-/// (`crate::daemon::manager::account_folders`).
+/// dropped. The account's `FolderLifecycle` answers (`crate::account_folder::folder_lifecycle::mode`).
 /// No method has a default: an implementor that forgot one would have the account give its token
 /// up during an upload, say, and nothing would tell.
 #[async_trait::async_trait]
@@ -193,9 +191,6 @@ pub trait AccountFolder: Send + Sync {
     /// refuses for good and those the check at start left. What a switch to read-only
     /// waits for. 0 for an account with no folder.
     async fn count_unsent_to_send(&self) -> u64;
-    /// Whether the folder is still being brought up, so that what is unsent in it cannot be
-    /// counted yet: a kept wish for read-only waits for it.
-    async fn is_coming_up(&self) -> bool;
     /// The account switches to read-only now: from this call on the folder sends nothing
     /// (`SendingHolds::set_folder_read_only(true)`, the hold `SendingHold::FolderReadOnly`)
     /// and takes no change (the mount's switch). Returns when both hold, and says whether
@@ -219,39 +214,6 @@ pub trait AccountFolder: Send + Sync {
     /// The account's quota was just read (`RefreshInfo`): a full cloud, or a file
     /// too big for what was left, is decided again by it.
     fn quota_read(&self, quota: &k1drive_cloud::Quota);
-}
-
-impl AccountService {
-    /// [`FolderDrive::tell_unsent_count`](folder_drive::FolderDrive::tell_unsent_count) of
-    /// `folder`, the account's own or a library's: the
-    /// count shown is of them all. A library that is removed tells 0.
-    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
-    pub(crate) fn tell_unsent_count_of(&self, folder: &AccountId, unsent: u64) {
-        let all_unsent: u64 = {
-            let mut counts = crate::panic::lock(&self.unsent_counts);
-            counts.insert(folder.clone(), unsent);
-            counts.values().sum()
-        };
-        let shown = self.state.get().read_only_wish;
-        if shown.is_none() && !self.config.account(&self.id).is_some_and(|account| account.read_only_wanted) {
-            return;
-        }
-        // Written when it changed: every plan says the count, and most say the one before.
-        if shown.is_some_and(|wish| wish.unsent != all_unsent) {
-            self.state.update(|s| {
-                if let Some(wish) = &mut s.read_only_wish {
-                    wish.unsent = all_unsent;
-                }
-            });
-        }
-        // Of this folder alone: what the others told last may be old by now, and is asked again.
-        if unsent == 0 {
-            // In a task of its own: the plan's task, which calls this, never waits for the switch, which waits for it.
-            if let (Some(service), Ok(runtime)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) {
-                crate::task_start::task_on(&runtime, async move { service.switch_to_read_only_when_sent().await });
-            }
-        }
-    }
 }
 
 /// Serializes sign-in commits, cancellation and sign-out against each other. `generation`
@@ -296,11 +258,11 @@ pub struct AccountService {
     /// The account's folder, as the mode switch asks it about waiting uploads. Empty until
     /// the accounts manager wires the folder up, and in tests without one.
     uploads: std::sync::Mutex<Option<Weak<dyn AccountFolder>>>,
-    /// How many changes each of the account's folders last told unsent
-    /// ([`tell_unsent_count_of`](Self::tell_unsent_count_of)).
-    unsent_counts: std::sync::Mutex<std::collections::BTreeMap<AccountId, u64>>,
     /// The cloud service the account is of (`config.toml`'s `service`), at its addresses.
     service: CloudService,
+    /// The SharePoint document library that is the account's drive; `None` for a drive of the
+    /// person's own. It never changes.
+    library: Option<LibraryConfig>,
     endpoints: ServiceEndpoints,
     http: HttpClient,
     /// What the account's folder opens its drive with, on the account's tokens.
@@ -350,7 +312,9 @@ impl AccountService {
         // From its entry in `config.toml`, and given to its folder (`FolderDrive::span`).
         let span = k1drive_logging::account_span(&label);
         let registration = config.app_registration(id);
-        let service = config.account(id).map(|a| a.service).unwrap_or_default();
+        let entry = config.account(id);
+        let service = entry.as_ref().map(|a| a.service).unwrap_or_default();
+        let (library, library_drive) = entry.and_then(|a| Some((a.library?, a.drive_id))).unzip();
         // Read-only until startup has read what the last token was valid for.
         let state = StateHandle::new(AccountSnapshot {
             registration: registration.clone(),
@@ -358,8 +322,12 @@ impl AccountService {
             service,
             ..AccountSnapshot::default()
         });
-        let tokens = Arc::new(TokenManager::new(secrets.clone(), state.clone(), access_scopes(service)));
+        let tokens = Arc::new(TokenManager::new(secrets.clone(), state.clone(), access_scopes(service, library.is_some())));
         let connection = connect(service, &endpoints, Arc::clone(&tokens) as Arc<dyn k1drive_oauth::token::TokenSource>, http);
+        let connection = match library_drive.flatten() {
+            Some(drive) => connection.for_library(drive),
+            None => connection,
+        };
         let connection = match neighbour {
             Some(neighbour) => connection.sharing(neighbour),
             None => connection,
@@ -377,8 +345,8 @@ impl AccountService {
             cache_lock,
             quota,
             uploads: std::sync::Mutex::new(None),
-            unsent_counts: std::sync::Mutex::default(),
             service,
+            library,
             endpoints,
             http: http.clone(),
             connection,
@@ -456,6 +424,12 @@ impl AccountService {
         self.service
     }
 
+    /// The SharePoint document library that is the account's drive, if one is.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub fn library(&self) -> Option<&LibraryConfig> {
+        self.library.as_ref()
+    }
+
     /// Access tokens for the cloud's callers.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub fn tokens(&self) -> &Arc<TokenManager> {
@@ -472,7 +446,11 @@ impl AccountService {
     /// A drive on `token` alone, which the token manager does not renew: for the questions of
     /// which drive a token the account holds reaches.
     fn drive_of_token(&self, token: &str) -> Arc<dyn CloudDrive> {
-        connect(self.service, &self.endpoints, Arc::new(k1drive_oauth::token::StaticToken::new(token.to_owned())), &self.http).open_alone()
+        let connection = connect(self.service, &self.endpoints, Arc::new(k1drive_oauth::token::StaticToken::new(token.to_owned())), &self.http);
+        match self.library.as_ref().and_then(|_| self.config.account(&self.id)?.drive_id) {
+            Some(library) => connection.for_library(library).open_alone(),
+            None => connection.open_alone(),
+        }
     }
 
     /// A client of `registration` asking for `scope`, with the registration's
@@ -509,9 +487,10 @@ impl AccountService {
         }
     }
 
-    /// What the account asks for in each mode, and how a granted scope reads: its service's.
+    /// What the account asks for in each mode, and how a granted scope reads: its service's, or a
+    /// library's.
     fn scopes(&self) -> &'static k1drive_oauth::access_scopes::AccessScopes {
-        access_scopes(self.service)
+        access_scopes(self.service, self.library.is_some())
     }
 
     /// Works out the mode the account runs in and the consent to reach all files for that mode
@@ -526,7 +505,8 @@ impl AccountService {
     /// - `config.toml` saying read-write;
     /// - a drive recorded for the account, as the file says now;
     /// - the drive the account's token was last seen to reach being that very drive (a
-    ///   recorded drive is never trusted on its own);
+    ///   recorded drive is never trusted on its own), but for a SharePoint library, which every
+    ///   request names by its id;
     /// - its last token carrying `Files.ReadWrite`.
     ///
     /// Which of them fails is [`decide_writes_refusal`](mode::decide_writes_refusal)'s to say, the one rule of it: said in
@@ -595,7 +575,9 @@ impl AccountService {
         } else {
             GivenConsent::None
         };
-        self.tokens.set_scope(scopes.for_grant(now.mode == Mode::ReadWrite, given));
+        let held = if now.wider_grant.is_empty() { &now.granted_scopes } else { &now.wider_grant };
+        let is_read_write = now.mode == Mode::ReadWrite;
+        self.tokens.set_scope(scopes.for_grant(is_read_write, given, held), is_read_write);
     }
 
     /// The sign-in `generation` (`AccountSnapshot::waiting_sign_in`) has ended, whichever way: the mode's

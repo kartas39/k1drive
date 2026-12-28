@@ -105,7 +105,6 @@ impl From<SyncError> for Fault {
             SyncError::OutsideRoot(_) => Refusal::OutsideRoot,
             SyncError::AlreadyRegistered => Refusal::AlreadyRegistered,
             SyncError::NotSignedIn => Refusal::NotSignedIn,
-            SyncError::ConsentMissing => Refusal::ConsentMissing,
             SyncError::NoConflict(_) => Refusal::NoConflict,
             SyncError::NotAllowed(_) => Refusal::NotAllowed,
             SyncError::NotUploaded(_) | SyncError::NotInCloud(_) => Refusal::NotUploaded,
@@ -118,8 +117,6 @@ impl From<SyncError> for Fault {
             SyncError::RestoreRefused(refused) => match refused {
                 RestoreRefusal::Stopping => Refusal::NotUp,
                 RestoreRefusal::SignedOut => Refusal::NotSignedIn,
-                RestoreRefusal::ConsentMissing => Refusal::ConsentMissing,
-                RestoreRefusal::ConsentNotKnown => Refusal::Unreachable,
                 RestoreRefusal::ReadOnly => Refusal::ModeNotGranted,
                 RestoreRefusal::Paused => Refusal::Paused,
                 RestoreRefusal::Throttled { .. } => Refusal::Throttled,
@@ -157,7 +154,6 @@ fn values_of(error: &SyncError) -> RefusalValues {
         | SyncError::Overlaps(_)
         | SyncError::AlreadyRegistered
         | SyncError::NotSignedIn
-        | SyncError::ConsentMissing
         | SyncError::NoConflict(_)
         | SyncError::ItemChanged(_)
         | SyncError::RestoreRefused(_)

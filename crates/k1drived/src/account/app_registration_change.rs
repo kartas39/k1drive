@@ -170,7 +170,7 @@ impl AccountService {
         browser: Option<Answer>,
     ) {
         let asked = oauth.scope();
-        let SignedIn { tokens, refresh_token, identity } = match attempt::confirm(tokens, self.service, &self.endpoints, &self.http).await {
+        let SignedIn { tokens, refresh_token, identity } = match attempt::confirm(tokens, self.service, self.library.is_some(), &self.endpoints, &self.http).await {
             Ok(signed_in) => signed_in,
             Err(failure) => {
                 return self.abort_app_registration_change(generation, AppRegistrationFailure::Failed(failure), browser).await
@@ -182,7 +182,7 @@ impl AccountService {
         }
         let who = self.who();
         let refusal = match self.config.current() {
-            Some(config) => registration_change_refusal(&config, &self.id, &identity.drive, &who),
+            Some(config) => registration_change_refusal(&config, &self.id, &identity, &who),
             None => Some(AppRegistrationFailure::ConfigUnreadable),
         };
         if let Some(why) = refusal {
@@ -196,7 +196,7 @@ impl AccountService {
         let write = || {
             // The check again, and the write it allows, in one step.
             self.config.update(|config| {
-                if let Some(why) = registration_change_refusal(config, &self.id, &identity.drive, &who) {
+                if let Some(why) = registration_change_refusal(config, &self.id, &identity, &who) {
                     return Err(why);
                 }
                 let mine = config.account_mut(&self.id).expect("checked above");
@@ -227,7 +227,7 @@ impl AccountService {
         }
         // What the sign-in granted, and the drive it reached, decide the mode, said with
         // `signed-in`. Neither is on the bus by itself.
-        let facts = self.read_grant(asked, &tokens.granted(asked)).with_drive(identity.drive.as_str());
+        let facts = self.read_grant(asked, &tokens.granted(asked)).with_identity(&identity);
         self.save_token_facts(&facts);
         self.update_with_mode(|s| {
             facts.apply(s);
@@ -264,15 +264,15 @@ impl AccountService {
     }
 }
 
-/// Why a change of registration whose sign-in reached `drive` is refused, if it is: the
-/// drive must be the one recorded for the account. Another organization or another Microsoft
+/// Why a change of registration whose sign-in is of `identity` is refused, if it is: it must be of
+/// the account ([`sign_in::decide_sign_in_of`]). Another organization or another Microsoft
 /// account is another cloud, which a change never makes of an account.
-fn registration_change_refusal(config: &Config, id: &AccountId, drive: &DriveId, who: &str) -> Option<AppRegistrationFailure> {
+fn registration_change_refusal(config: &Config, id: &AccountId, identity: &attempt::Identity, who: &str) -> Option<AppRegistrationFailure> {
     let Some(mine) = config.account(id) else { return Some(AppRegistrationFailure::Removed) };
-    match &mine.drive_id {
-        None => Some(AppRegistrationFailure::DriveNotKnown),
-        Some(recorded) if recorded != drive => Some(AppRegistrationFailure::OtherCloud { who: who.to_owned() }),
-        Some(_) => None,
+    match sign_in::decide_sign_in_of(mine, identity) {
+        SignInOf::NotKnown => Some(AppRegistrationFailure::DriveNotKnown),
+        SignInOf::AnotherOne => Some(AppRegistrationFailure::OtherCloud { who: who.to_owned() }),
+        SignInOf::TheAccount => None,
     }
 }
 

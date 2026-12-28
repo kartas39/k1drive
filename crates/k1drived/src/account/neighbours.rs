@@ -98,11 +98,16 @@ impl AccountService {
 
     /// Signs `neighbour` in with a sign-in this account's refresh token gives; `false` when either
     /// is no longer what it was by then: this one signed in, that one signed out and its neighbour.
-    /// The sign-in is taken as one of its own is: only for the drive it is of.
+    /// The sign-in is taken as one of its own is: only for the drive it is of, or a library's person.
     async fn give_sign_in(&self, neighbour: &AccountService) -> Result<bool, String> {
         let said = |refused: Refused| refused.said(self.service).to_string();
         let tokens = self.tokens.sign_in_for_another().await.map_err(|e| e.to_string())?;
-        let signed_in = attempt::confirm(tokens, self.service, &self.endpoints, &self.http).await.map_err(|failure| said(Refused::Failed(failure)))?;
+        // What the person allowed may be of no use to that drive: a library needs more than their own does.
+        let read_write = neighbour.configured_mode() == Mode::ReadWrite;
+        let Some(asked) = neighbour.scopes().for_sign_in(read_write, tokens.scope.as_deref().unwrap_or_default()) else {
+            return Err("access to it was not allowed".into());
+        };
+        let signed_in = attempt::confirm(tokens, self.service, neighbour.library.is_some(), &self.endpoints, &self.http).await.map_err(|failure| said(Refused::Failed(failure)))?;
         let _session = neighbour.session.lock().await;
         let is_still = self.state.get().state == SignInState::SignedIn
             && neighbour.state.get().state == SignInState::SignedOut
@@ -112,7 +117,7 @@ impl AccountService {
             return Ok(false);
         }
         neighbour.claim(&signed_in.identity, &[]).map_err(said)?;
-        neighbour.keep_sign_in(&signed_in, neighbour.sign_in_scope()).await.map_err(said)?;
+        neighbour.keep_sign_in(&signed_in, asked).await.map_err(said)?;
         tracing::info!("the account {:?} is signed in again, with the sign-in of {:?}", neighbour.id, self.id);
         Ok(true)
     }

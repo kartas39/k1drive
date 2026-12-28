@@ -220,18 +220,6 @@ impl AccountStatus {
             status.text = status.headline.clone();
             status.detail = "Until it runs, the folder shows only the files already downloaded, and nothing syncs.".to_owned();
             status.action = Action::StartService;
-        } else if record.is_library() && matches!(reason, Some(Reason::SignedOut | Reason::SigningIn)) {
-            // A library signs in with its account: what is pressed is the account's.
-            status.headline = format!("Signed out of {cloud}");
-            status.text = status.headline.clone();
-            status.detail = "Sign the account in again to go on syncing this library. The files already on this device stay.".to_owned();
-        } else if reason == Some(Reason::ConsentMissing) {
-            // Allowed in the account's settings, for all its libraries at once.
-            status.headline = "Waiting for access to this library".to_owned();
-            status.text = status.headline.clone();
-            status.detail = "K1Drive may not reach SharePoint libraries yet: allow access to files shared with you in the account's \
-                             settings. The files already on this device stay."
-                .to_owned();
         } else if reason == Some(Reason::SigningIn) {
             status.headline = "Signing in…".to_owned();
             status.text = status.headline.clone();

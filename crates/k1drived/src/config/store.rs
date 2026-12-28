@@ -7,7 +7,7 @@ use k1drive_proxy::proxy_setting::ProxySetting;
 
 use crate::config::atomic::write_atomic;
 use crate::config::{
-    check_label, AccountConfig, AccountId, AppRegistration, Config, ConfigTrouble, DriveId, FolderEntry, LibraryConfig, Mode, OnBattery, Paths, RootConfig,
+    check_label, AccountConfig, AccountId, AppRegistration, Config, ConfigTrouble, DriveId, Mode, OnBattery, Paths, RootConfig,
     SecretStoreKind, SecretStoreSetting,
 };
 
@@ -30,9 +30,6 @@ pub enum ConfigError {
     /// [`ConfigStore::record_drive`] of a drive another account of the service has; its label.
     #[error("this {} account is already connected as '{label}'", service.company())]
     DriveTaken { label: String, service: crate::cloud_service::CloudService },
-    /// [`ConfigStore::add_library`] of a library whose drive has a folder already; the label it has.
-    #[error("this library is already added as '{label}'")]
-    LibraryTaken { label: String },
 }
 
 /// What `config.toml` says about one account's writes, from one reading of the file: the
@@ -46,6 +43,9 @@ pub struct WriteStanding {
     pub(crate) recorded_drive: Option<DriveId>,
     /// The account's service, whose scopes say whether a grant writes.
     pub(crate) service: crate::cloud_service::CloudService,
+    /// Whether the account's drive is a SharePoint library, which has scopes of its own and is
+    /// always asked by its id.
+    pub(crate) is_library: bool,
 }
 
 impl WriteStanding {
@@ -274,7 +274,7 @@ impl ConfigStore {
     pub fn add_account(&self, label: &str) -> Result<AccountConfig, ConfigError> {
         self.update(|config| {
             let label = check_label(label, config, None).map_err(ConfigError::InvalidLabel)?;
-            let id = AccountId::fresh(config.folder_ids());
+            let id = AccountId::fresh(config.accounts.iter().map(|a| &a.id));
             let account = AccountConfig::new(id, label);
             config.accounts.push(account.clone());
             Ok(account)
@@ -300,44 +300,11 @@ impl ConfigStore {
         })
     }
 
-    /// The folder `id`, an account's own or a library's, as the file last said.
-    pub fn folder(&self, id: &AccountId) -> Option<FolderEntry> {
-        self.lock().config.folder(id)
-    }
-
-    /// `change` made to the folder `id`, an account's own or a library's, and written.
-    pub fn update_folder(&self, id: &AccountId, change: impl FnOnce(&mut FolderEntry)) -> Result<(), ConfigError> {
-        self.update(|config| config.update_folder(id, change).ok_or_else(|| ConfigError::NoAccount(id.clone())))
-    }
-
-    /// The registration's record of the folder `id` (`None`: forgotten). The drive
-    /// stays: it is the account's or the library's, not the folder's.
+    /// The registration's record of the account's folder (`None`: forgotten). The drive
+    /// stays: it is the account's, not the folder's.
     pub fn set_root(&self, id: &AccountId, root: Option<RootConfig>) -> Result<(), ConfigError> {
-        self.update_folder(id, |folder| folder.root = root)
-    }
-
-    /// A library of the account `account`, after its others, with a fresh id and no folder.
-    /// Refused `LibraryTaken` when an account or a library has the drive: a drive is one folder.
-    pub(crate) fn add_library(&self, account: &AccountId, library: impl FnOnce(AccountId) -> LibraryConfig) -> Result<LibraryConfig, ConfigError> {
-        self.update(|config| {
-            let library = library(AccountId::fresh(config.folder_ids()));
-            if config.account(account).is_none() {
-                return Err(ConfigError::NoAccount(account.clone()));
-            }
-            if let Some(label) = library.drive_id.as_ref().and_then(|drive| config.find_label_with_drive(drive)) {
-                return Err(ConfigError::LibraryTaken { label });
-            }
-            config.account_mut(account).expect("found above").drives.push(library.clone());
-            Ok(library)
-        })
-    }
-
-    /// Takes the library `id` out of the file; none is no failure.
-    pub(crate) fn remove_library(&self, id: &AccountId) -> Result<(), ConfigError> {
-        self.update(|config| {
-            for account in &mut config.accounts {
-                account.drives.retain(|library| library.id != *id);
-            }
+        self.update_account(id, |account| {
+            account.root = root;
             Ok(())
         })
     }
@@ -363,7 +330,7 @@ impl ConfigStore {
     pub fn write_standing(&self, id: &AccountId) -> Option<WriteStanding> {
         let config = self.current()?;
         let account = config.account(id)?;
-        Some(WriteStanding { mode: account.mode, recorded_drive: account.drive_id.clone(), service: account.service })
+        Some(WriteStanding { mode: account.mode, recorded_drive: account.drive_id.clone(), service: account.service, is_library: account.library.is_some() })
     }
 
     /// Records `drive` as the account's drive when it has none yet, and returns the

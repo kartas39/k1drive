@@ -100,11 +100,6 @@ fn an_account_waiting_for_the_secret_service_is_offline() {
     assert_eq!(overall(Some(ReadRefusal::WaitingForSecretService), &s, 0), plain(Reason::WaitingForSecretService));
     assert_eq!(sync_reason(Some(ReadRefusal::WaitingForSecretService), &s, 0), None);
     assert_eq!(Reason::WaitingForSecretService.state(), State::Offline);
-    // A library whose account may not reach it says so, and is not called signed out; while that is not known, nothing is asked of the person.
-    assert_eq!(overall(Some(ReadRefusal::ConsentMissing), &s, 0), plain(Reason::ConsentMissing));
-    assert_eq!(sync_reason(Some(ReadRefusal::ConsentMissing), &s, 0), None);
-    assert_eq!(Reason::ConsentMissing.state(), State::Offline);
-    assert_eq!(overall(Some(ReadRefusal::ConsentNotKnown), &s, 0), plain(Reason::Starting));
 }
 
 #[test]

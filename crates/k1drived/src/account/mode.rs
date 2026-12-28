@@ -144,19 +144,11 @@ impl AccountService {
     /// account that keeps a wish for read-only switches now, as a forced switch does and
     /// in its order ([`set_mode`](Self::set_mode)): `config.toml`, the mode worked out
     /// again, the folder told and awaited (`AccountFolder::hold_unsent_changes`, which
-    /// answers how many are unsent at that moment), then the token. Nothing for an account with no wish, and
-    /// nothing yet while any of its folders, asked again here, has changes to send or is being
-    /// brought up: that one's next plan asks again. A change made here between this count and the
-    /// hold stays here unsent, under the hold, as after a forced switch: the switch is not put off
-    /// again for it.
+    /// answers how many are unsent at that moment), then the token. A change made here between the plan's
+    /// reading and the hold stays here unsent, under the hold, as after a forced switch:
+    /// the switch is not put off again for it. Nothing for an account with no wish.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     pub(crate) async fn switch_to_read_only_when_sent(&self) {
-        let uploads = crate::panic::lock(&self.uploads).as_ref().and_then(Weak::upgrade);
-        if let Some(folders) = &uploads {
-            if folders.is_coming_up().await || folders.count_unsent_to_send().await > 0 {
-                return;
-            }
-        }
         // The mode is written only while the wish still stands, in the one update of `config.toml` that forgets it:
         // a wish the user took back a moment ago switches nothing.
         let written = self.config.update_account(&self.id, |account| {
@@ -175,6 +167,7 @@ impl AccountService {
                 return;
             }
         }
+        let uploads = crate::panic::lock(&self.uploads).as_ref().and_then(Weak::upgrade);
         self.end_switch_to_read_only(uploads).await;
     }
 
@@ -352,6 +345,9 @@ impl AccountService {
 ///   that grants writes also sees the drive, and no wait does;
 /// - which drive the token reaches has not been seen yet.
 ///
+/// Which drive the token reaches says nothing of a SharePoint library, which every request names by
+/// its id: neither of the two about it is asked of one.
+///
 /// The account runs read-write exactly when `config.toml` says so and this is `None`.
 pub(crate) fn decide_writes_refusal(standing: Option<&WriteStanding>, granted_scopes: &str, live_drive: &str) -> Option<WritesRefusal> {
     let Some(standing) = standing else { return Some(WritesRefusal::ConfigUnreadable) };
@@ -359,13 +355,13 @@ pub(crate) fn decide_writes_refusal(standing: Option<&WriteStanding>, granted_sc
         return None;
     }
     let Some(recorded) = &standing.recorded_drive else { return Some(WritesRefusal::NoDriveRecorded) };
-    if !live_drive.is_empty() && *recorded != live_drive {
+    if !standing.is_library && !live_drive.is_empty() && *recorded != live_drive {
         return Some(WritesRefusal::DriveMismatch { live: live_drive.to_owned(), recorded: recorded.as_str().to_owned() });
     }
-    if !(crate::cloud_service::access_scopes(standing.service).grants_writes)(granted_scopes) {
+    if !(crate::cloud_service::access_scopes(standing.service, standing.is_library).grants_writes)(granted_scopes) {
         return Some(WritesRefusal::SignInToWrite);
     }
-    if live_drive.is_empty() {
+    if !standing.is_library && live_drive.is_empty() {
         return Some(WritesRefusal::DriveNotSeen);
     }
     None

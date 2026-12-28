@@ -7,7 +7,7 @@
 //! [`ConflictsProxy`], [`LocalScanProxy`], [`ActivityLogProxy`] and
 //! [`TokenExportProxy`] — have none: each is built with one account's path, an
 //! entry of [`AccountsProxy::list`] or [`account_path`](crate::account_path). An account's
-//! [`LibrariesProxy`] lists its libraries, whose objects have [`LibraryProxy`] and the folder's.
+//! [`LibrariesProxy`] finds SharePoint libraries and adds one, as an account.
 //! [`FolderProxies`] builds the six of an account's folder at once:
 //!
 //! ```no_run
@@ -251,6 +251,10 @@ pub trait Account {
     /// The account's cloud drive service, `onedrive` or `google-drive`; it never changes.
     #[zbus(property)]
     fn service(&self) -> zbus::Result<String>;
+    /// The SharePoint library that is the account's drive, as (name, site, address of its page);
+    /// all empty for a drive of the person's own. It never changes.
+    #[zbus(property)]
+    fn library(&self) -> zbus::Result<(String, String, String)>;
     /// The client ID of the account's own app registration; empty for K1Drive's.
     #[zbus(property)]
     fn client_id(&self) -> zbus::Result<String>;
@@ -418,38 +422,10 @@ pub trait Libraries {
     fn search_sites(&self, text: &str) -> zbus::Result<(Vec<SharePointSite>, bool)>;
     /// The document libraries of the site with the id `site`, and whether there are more.
     fn site_libraries(&self, site: &str) -> zbus::Result<(Vec<SharePointLibrary>, bool)>;
-    /// Adds the library `address`, one as the browser shows it, is in, with the directory
-    /// `folder` as its folder: its object. Refused as [`FolderProxy::register`] refuses the
+    /// Adds the library `address`, one as the browser shows it, is in, as an account with the
+    /// directory `folder` as its folder: the account's object. Refused as [`FolderProxy::register`] refuses the
     /// folder, and `org.freedesktop.DBus.Error.InvalidArgs` for an address in no library.
     fn add(&self, address: &str, folder: &str) -> zbus::Result<OwnedObjectPath>;
-    /// Forgets the library's folder, its files kept, and removes the library.
-    fn remove(&self, library: &ObjectPath<'_>) -> zbus::Result<()>;
-
-    /// The objects of the account's libraries, in the order they were added.
-    #[zbus(property)]
-    fn list(&self) -> zbus::Result<Vec<OwnedObjectPath>>;
-}
-
-/// `/io/github/kartas39/K1Drive/Accounts/<id>/Libraries/<library>`: one SharePoint document
-/// library of an account. Nothing of it changes while it is there.
-#[zbus::proxy(
-    interface = "io.github.kartas39.K1Drive.Library",
-    default_service = "io.github.kartas39.K1Drive.Daemon"
-)]
-pub trait Library {
-    #[zbus(property(emits_changed_signal = "const"))]
-    fn id(&self) -> zbus::Result<String>;
-    /// The object of its account.
-    #[zbus(property(emits_changed_signal = "const"))]
-    fn account(&self) -> zbus::Result<OwnedObjectPath>;
-    #[zbus(property(emits_changed_signal = "const"))]
-    fn name(&self) -> zbus::Result<String>;
-    /// The name of the site it is in; empty when it has none.
-    #[zbus(property(emits_changed_signal = "const"))]
-    fn site(&self) -> zbus::Result<String>;
-    /// The address of the library's page.
-    #[zbus(property(emits_changed_signal = "const"))]
-    fn web_url(&self) -> zbus::Result<String>;
 }
 
 /// `/io/github/kartas39/K1Drive/Accounts/<id>`: what that account's folder moves now.

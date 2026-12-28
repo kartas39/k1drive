@@ -93,18 +93,16 @@ impl Clock for ManualClock {
 }
 
 /// An account's own drive as its folder sees it: a state the test changes ([`state`](Self::state)),
-/// and a quota kept in that state. What the folder tells it is kept to be read.
+/// and a quota kept in that state. What the folder tells it goes nowhere.
 pub(crate) struct Account {
     state: StateHandle,
     span: tracing::Span,
-    /// What the folder last told it is unsent.
-    unsent_told: std::sync::Mutex<Option<u64>>,
 }
 
 impl Account {
     /// An account whose state is `state`, labelled `label` in `config.toml`.
     pub(crate) fn over(state: StateHandle, label: &str) -> Arc<Self> {
-        Arc::new(Self { state, span: k1drive_logging::account_span(label), unsent_told: Default::default() })
+        Arc::new(Self { state, span: k1drive_logging::account_span(label) })
     }
 
     /// A signed-in, read-only account labelled `label`.
@@ -117,12 +115,6 @@ impl Account {
     pub(crate) fn state(&self) -> &StateHandle {
         &self.state
     }
-
-    /// What the folder last told it is unsent; `None` before it told.
-    #[cfg(test)]
-    pub(crate) fn unsent_told(&self) -> Option<u64> {
-        *crate::panic::lock(&self.unsent_told)
-    }
 }
 
 impl FolderDrive for Account {
@@ -130,9 +122,7 @@ impl FolderDrive for Account {
         decide_own_drive_availability(&self.state.get())
     }
 
-    fn tell_unsent_count(&self, unsent: u64) {
-        *crate::panic::lock(&self.unsent_told) = Some(unsent);
-    }
+    fn tell_unsent_count(&self, _unsent: u64) {}
 
     fn changes(&self) -> DriveAvailabilityWatch {
         DriveAvailabilityWatch::new(self.state.subscribe())
