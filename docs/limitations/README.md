@@ -42,6 +42,7 @@ its text. An id is never given twice: a new entry takes the next number its lett
 - [F300](F300.md) — No links, special files or extended attributes of the user's own in the folder
 - [F312](F312.md) — A move between the account's files and a folder shared with it is a copy and a removal
 - [F314](F314.md) — A folder shared from a drive that does not list a folder's changes stays empty
+- [F318](F318.md) — What is sent to a SharePoint library just after its owner turned check-out or approval on is not seen by the others
 
 ## What Google decides
 
