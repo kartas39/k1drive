@@ -477,6 +477,19 @@ async fn forget_cached_keeps_the_secret_and_drops_the_cache() {
     assert_eq!(tokens.access_token().await.unwrap(), "AT1", "the cached one is gone: a refresh is asked");
 }
 
+/// A good token gives way to a fresh one, and stays where none comes.
+#[tokio::test]
+async fn a_renewal_replaces_a_good_token_only_with_another() {
+    for (status, body, kept) in [(200, rotated(), "AT1"), (503, serde_json::json!({}), "AT0")] {
+        let server = MockServer::start().await;
+        mock_refresh(&server, status, body, 1).await;
+        let (tokens, _) = manager(&server, Arc::new(RefreshTokenMemoryStore::with_token("RT0")));
+        tokens.seed(&response("AT0", 3600)).await;
+        assert_eq!(tokens.renew().await.is_ok(), status == 200);
+        assert_eq!(tokens.access_token().await.unwrap(), kept);
+    }
+}
+
 #[tokio::test]
 async fn forget_waits_for_an_in_flight_refresh_to_commit_first() {
     let server = MockServer::start().await;

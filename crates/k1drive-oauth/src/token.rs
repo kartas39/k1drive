@@ -356,6 +356,22 @@ impl TokenManager {
         if let Some(own) = self.fresh_own(self.asked()) {
             return Ok(own);
         }
+        self.refresh_own().await
+    }
+
+    /// A fresh access token in place of a good one, for what the person allowed since that one came:
+    /// the other tokens kept, a SharePoint host's among them, are from before it too and go. With no
+    /// answer the ones kept stay, as good as they were.
+    pub async fn renew(&self) -> Result<(), AuthError> {
+        let _refreshing = self.refreshing.lock().await;
+        self.refresh_own().await?;
+        let mut slots = crate::lock(&self.cached);
+        *slots = Slots { own: slots.own.take(), ..Slots::default() };
+        Ok(())
+    }
+
+    /// The account's own token refreshed and kept, under the refresh lock, which the caller holds.
+    async fn refresh_own(&self) -> Result<(String, String), AuthError> {
         loop {
             let oauth = crate::lock(&self.oauth).clone().ok_or(AuthError::SignedOut)?;
             let installed = oauth.scope();

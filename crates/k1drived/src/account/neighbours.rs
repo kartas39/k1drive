@@ -107,12 +107,10 @@ impl AccountService {
     /// A fresh token in place of the one kept: Microsoft answers with all the person ever allowed,
     /// so what they just allowed in a neighbour counts here now, not once the token kept runs out.
     /// What it was granted is taken as after any refresh (`note_granted`), which shares nothing
-    /// further. With no answer the next request that needs a token asks again.
+    /// further. With no answer the token kept serves on.
     #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
     async fn renew_token(&self) {
-        // A refresh under way may have been asked before: it is waited for, and its token dropped.
-        drop(self.tokens.forget_cached().await);
-        if let Err(e) = self.tokens.access_token().await {
+        if let Err(e) = self.tokens.renew().await {
             tracing::warn!("the account {:?} got no fresh token after a sign-in of its neighbour: {e}", self.id);
         }
     }

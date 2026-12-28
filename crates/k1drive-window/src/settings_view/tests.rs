@@ -236,10 +236,13 @@ fn the_app_registration_and_its_change() {
     record.ask_all_files_consent();
     let data = account_settings(&list, list.record(PATH), "/home/u");
     assert!(!data.change_registration_enabled && !data.two_way_enabled);
+    let record = list.record_mut(PATH).unwrap();
+    record.sign_in_url = "https://login".into();
+    record.cancel_sign_in();
+    assert!(!record.asking_all_files(), "or it would keep the next ones off by itself");
 
     // Not while a switch to two-way waits, nor while the account signs in.
     let record = list.record_mut(PATH).unwrap();
-    record.cancel_sign_in();
     record.switching_to = READ_WRITE.into();
     assert!(!account_settings(&list, list.record(PATH), "/home/u").change_registration_enabled);
     let record = list.record_mut(PATH).unwrap();

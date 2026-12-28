@@ -280,6 +280,7 @@ async fn what_one_drive_is_allowed_its_neighbour_has_at_once() {
         tokio::time::sleep(Duration::from_millis(200)).await;
 
         assert_eq!((refreshes_with(server, "RT-a").await, refreshes_with(server, "RT-b").await), (before.0, before.1 + 1), "nothing goes round");
+        assert!(b.tokens().access_token().await.is_ok(), "the token it had serves on where no other came");
         assert_eq!((state(&b), b.mode(), b_secrets.current().as_deref()), (SignInState::SignedIn, Mode::ReadWrite, Some("RT-b")));
         a.sign_out_everywhere().await.unwrap();
         assert_eq!((state(&a), state(&b), b_secrets.current()), (SignInState::SignedOut, SignInState::SignedOut, None));

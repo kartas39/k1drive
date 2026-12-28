@@ -31,6 +31,7 @@
 // test: a_folder_to_view_only_and_one_whose_changes_are_not_listed_take_no_change
 // test: the_access_is_read_at_the_first_listing_when_asked_again_and_hourly
 // test: a_folder_to_view_only_is_asked_at_every_listing_of_a_read_write_account
+// test: a_switch_of_the_mode_lists_a_folder_to_view_only_again
 // test: a_persons_folder_that_may_only_be_read_takes_no_change_until_the_consent_is_given
 // test: the_states_hold_each_shared_folder_and_forget_one_the_rows_do_not_have
 // test: a_shared_folder_is_said_by_its_trouble_the_consent_and_its_access
@@ -327,7 +328,8 @@ impl SharedFolderStates {
 
     /// The account's consent to reach all files is `consent`, and its folder takes changes where it
     /// `is_read_write`; answers whether that asks for the shared folders to be listed now: the
-    /// consent changed, or whether the rule of a library matters. A folder that takes changes by the
+    /// consent changed, or the mode, which says whether the rule of a library matters and whether a folder
+    /// to view only is said to be one. A folder that takes changes by the
     /// new consent, or takes none, is announced as one whose access changed.
     pub(crate) fn set_account(&self, consent: AllFilesConsent, is_read_write: bool) -> bool {
         let mut inner = crate::panic::lock(&self.inner);
@@ -336,7 +338,8 @@ impl SharedFolderStates {
         let turned: Vec<_> = inner.list_unwritable().symmetric_difference(&unwritable).copied().collect();
         inner.access_changed.extend(turned);
         let is_mode_changed = std::mem::replace(&mut inner.is_read_write, is_read_write) != is_read_write;
-        is_consent_changed || (is_mode_changed && inner.shared_folders.values().any(|state| state.is_library))
+        let is_said_by_mode = |state: &KnownSharedFolder| state.is_library || decide_shown_access(state) == Some(ItemAccess::Read);
+        is_consent_changed || (is_mode_changed && inner.shared_folders.values().any(is_said_by_mode))
     }
 
     /// What holds each shared folder a listing told of ([`decide_shared_folder_hold`]): the plan's

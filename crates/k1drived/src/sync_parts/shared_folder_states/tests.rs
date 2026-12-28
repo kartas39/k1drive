@@ -102,6 +102,17 @@ fn a_folder_to_view_only_is_asked_at_every_listing_of_a_read_write_account() {
     assert!(!is_access_due(&read(ItemAccess::Unknown), true, NOW + 60));
 }
 
+/// Only a read-write account says that a folder is to view only: a switch says it again at once.
+#[test]
+fn a_switch_of_the_mode_lists_a_folder_to_view_only_again() {
+    let states = SharedFolderStates::new(Arc::new(|| NOW));
+    states.set_account(AllFilesConsent::NotNeeded, false);
+    states.set_access(CloudFileSystemId::new(2), ItemShare { access: ItemAccess::Write, owner: None });
+    assert!(!states.set_account(AllFilesConsent::NotNeeded, true), "one that can be edited says nothing of the mode");
+    states.set_access(CloudFileSystemId::new(3), ItemShare { access: ItemAccess::Read, owner: None });
+    assert!(states.set_account(AllFilesConsent::NotNeeded, false) && states.set_account(AllFilesConsent::NotNeeded, true));
+}
+
 /// Reading all files is not changing them: the folder is read-only and says which consent it waits
 /// for, though its owner lets the person edit it. The consent ends it, and its mark is announced
 /// both ways; a folder to view only needs its owner, not the consent.
