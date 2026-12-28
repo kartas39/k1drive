@@ -45,7 +45,7 @@ pub(crate) async fn library(daemon: &Daemon, option: Option<&str>, command: Libr
             let folder = absolute_str(&folder)?;
             let person = choose_person(daemon, option, &sign_in).await?;
             let number = begin(daemon, &person, &sign_in, &mode).await?;
-            let done = add(daemon, number, &person, &address, &folder).await;
+            let done = add(daemon, number, &person, &address, &folder, &mode).await;
             if done.is_err() {
                 let _ = daemon.manager.cancel_sign_in(number).await;
             }
@@ -105,8 +105,8 @@ async fn begin(daemon: &Daemon, person: &Person, asked: &LibrarySignIn, mode: &s
 }
 
 /// `library add`: the library `address` is in, with the folder `folder`, signed in with the sign-in
-/// `number`.
-async fn add(daemon: &Daemon, number: u32, person: &Person, address: &str, folder: &str) -> anyhow::Result<()> {
+/// `number`, which was for `mode`.
+async fn add(daemon: &Daemon, number: u32, person: &Person, address: &str, folder: &str, mode: &str) -> anyhow::Result<()> {
     // Without the answer limit: answered once the folder is registered.
     let added = daemon.unlimited_manager().await?.add_library(number, address, folder).await;
     let path = added.map_err(|error| match Refusal::from_error(&error) {
@@ -118,10 +118,12 @@ async fn add(daemon: &Daemon, number: u32, person: &Person, address: &str, folde
         _ => anyhow!(explain_library_error("the library was not added", &error)),
     })?;
     let account = daemon.account(&path).await?;
-    let (label, is_read_write) = (account.label().await?, account.mode().await? == "read-write");
+    let label = account.label().await?;
+    // Not `Mode` beside it: SharePoint's answer may come between the two reads, and the library would
+    // be read-only for no reason.
     let library_read_only = crate::read::library_read_only(&account).await?;
     let several = daemon.accounts().await?.len() > 1;
-    print!("{}", library_added_text(&label, folder, is_read_write, &library_read_only, &command_prefix(Some(&label), several, variable_set())));
+    print!("{}", library_added_text(&label, folder, mode == "read-write", &library_read_only, &command_prefix(Some(&label), several, variable_set())));
     Ok(())
 }
 

@@ -49,11 +49,11 @@ pub fn library_find_text(sites: &[SiteRow], is_cut: bool, searched: Option<&str>
 }
 
 /// `library add` went through: the account `label` is the library, and `folder` shows it from now
-/// on, as the account's mode has it. `library_read_only` is `Account.LibraryReadOnly` as sent: two-way
-/// sync was chosen, and why the library is read-only yet. `prefix` starts a command about that account.
+/// on, in the mode that was chosen: `is_read_write`. `library_read_only` is `Account.LibraryReadOnly`
+/// as sent: why a library chosen to be read-write takes no changes yet. `prefix` starts a command about that account.
 pub fn library_added_text(label: &str, folder: &str, is_read_write: bool, library_read_only: &str, prefix: &str) -> String {
     let use_of_it = match is_read_write {
-        _ if !library_read_only.is_empty() => read_write_done_text(library_read_only).to_owned(),
+        true if !library_read_only.is_empty() => read_write_done_text(library_read_only).to_owned(),
         true => "What you change there is uploaded to SharePoint.".to_owned(),
         false => format!("It is read-only: its files can be read there but not changed. `{prefix} account mode read-write` changes that."),
     };

@@ -23,9 +23,9 @@ fn adding_says_that_the_library_is_an_account_and_whether_it_can_be_changed() {
     assert!(read_only.contains("`k1drivectl --account 'Marketing - Documents' account mode read-write`"), "{read_only}");
     assert!(added(true).contains("What you change there is uploaded") && !added(true).contains("read-only"));
     // Two-way sync was chosen: never told to choose it.
-    let not_checked = added_with(false, "not-checked");
+    let not_checked = added_with(true, "not-checked");
     assert!(not_checked.contains("Two-way sync is on.") && !not_checked.contains("account mode"), "{not_checked}");
-    let checked_out = added_with(false, "check-out");
+    let checked_out = added_with(true, "check-out");
     assert!(checked_out.contains("This library is read-only here") && !checked_out.contains("account mode"), "{checked_out}");
 }
 
