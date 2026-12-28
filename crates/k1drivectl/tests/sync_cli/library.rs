@@ -221,7 +221,10 @@ async fn a_library_of_a_read_write_account_is_synced_both_ways() {
     ] {
         Mock::given(method("GET")).and(path(route)).respond_with(ResponseTemplate::new(200).set_body_json(answer)).mount(&server).await;
     }
-    let settings = json!({"ForceCheckout": false, "EnableModeration": false, "EnableMinorVersions": false, "DraftVersionVisibility": 0});
+    let settings = json!({
+        "ForceCheckout": false, "EnableModeration": false, "EnableMinorVersions": false, "DraftVersionVisibility": 0,
+        "EffectiveBasePermissions": {"High": "66224", "Low": "1010539519"},
+    });
     Mock::given(method("GET")).and(path("/sites/Marketing/_api/web/lists(guid'4F')")).respond_with(ResponseTemplate::new(200).set_body_json(settings)).mount(&server).await;
     let sharepoint = SharePoint { base: server.uri(), files: Arc::default() };
     Mock::given(path_regex(r"^/(drives/b(!|%21)L1|upload|dl)(/|$)")).respond_with(sharepoint.clone()).mount(&server).await;
