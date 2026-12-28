@@ -13,7 +13,8 @@
 // test: an_item_whose_answer_names_no_parent_is_never_the_root
 // test: a_shortcut_to_a_folder_of_another_drive_is_a_directory_with_its_target
 // test: a_shared_folders_drive_named_without_its_leading_zero_is_the_drive_its_items_name
-// test: a_shortcut_to_a_file_a_library_or_the_own_drive_is_skipped
+// test: a_shortcut_to_a_file_or_into_the_own_drive_is_skipped
+// test: a_shortcut_to_a_library_or_to_a_folder_in_one_says_which_it_is
 // test: a_notebook_is_one_change_a_file_that_opens_it
 // test: a_size_below_0_or_left_out_is_no_size_of_a_file_and_nothing_to_a_directory_or_a_notebook
 
@@ -100,32 +101,28 @@ pub(crate) fn to_item_state(item: &DriveItem, own: Option<&DriveId>) -> Result<C
 enum Shortcut {
     /// A folder of another drive, listed from there.
     Folder(ShortcutTarget),
-    /// Not shown, and why: a file or a notebook, a SharePoint library, or no folder of another
-    /// drive.
+    /// Not shown, and why: a file or a notebook, or no folder of another drive.
     Skipped(SkipReason),
 }
 
 /// Whether `item`, of the drive `drive_id`, is a shortcut (`remoteItem`), and what the folder
-/// makes of it: a folder of another drive is shown with its target; a shortcut into a
-/// SharePoint library, a shortcut to a file or to a OneNote notebook, a folder with a `package`
+/// makes of it: a folder of another drive is shown with its target, and so is a SharePoint library
+/// or a folder in one; a shortcut to a file or to a OneNote notebook, a folder with a `package`
 /// facet, one whose target is not named, and one into the drive's own items are not shown. `None`
 /// for an item that is no shortcut.
 ///
-/// A shortcut's target is sent to as an ordinary OneDrive, and a library needs uploads of its own
-/// (`OneDrive::library`; measured on a test tenant, 2026-12-18, #70).
-/// SharePoint rewrites a `.docx` and an `.xlsx` on every upload, and an `.html` sent with
-/// `fileSystemInfo`, so the check of the sent content against the answer would send it again
-/// without end. A replace by an upload session with `fileSystemInfo` has its last fragment answered
-/// `404 itemNotFound` while the old file's tags change anyway, and its retry's `412` is a conflict
-/// that is none. The shortcut's `driveType` says it is one, so no request is needed.
+/// A library is sent to in ways of its own (`OneDrive::library`), so the target says it is in one:
+/// the shortcut's `driveType` does, and no request is needed. A `root` facet says that the whole
+/// library is meant (both measured on a test tenant, 2026-12-28, #70).
 fn decide_shortcut(item: &DriveItem, drive_id: &DriveId) -> Option<Shortcut> {
     let remote = item.remote_item.as_ref()?;
     let target_drive = remote.parent_reference.as_ref();
-    if target_drive.and_then(|parent| parent.drive_type.as_deref()) == Some("documentLibrary") {
-        return Some(Shortcut::Skipped(SkipReason::Library));
-    }
+    let drive_kind = match target_drive.and_then(|parent| parent.drive_type.as_deref()) {
+        Some("documentLibrary") => DriveKind::SharePoint,
+        _ => DriveKind::OneDrive,
+    };
     let target = match (remote.id.as_deref(), target_drive.and_then(|parent| parent.drive_id.clone()).and_then(DriveId::new)) {
-        (Some(id), Some(target_drive)) if !id.is_empty() && target_drive != *drive_id => ShortcutTarget { folder: CloudItemReference { drive_id: target_drive, item_id: CloudItemId::new(id) }, drive_kind: DriveKind::OneDrive, is_drive_root: remote.root.is_some() },
+        (Some(id), Some(target_drive)) if !id.is_empty() && target_drive != *drive_id => ShortcutTarget { folder: CloudItemReference { drive_id: target_drive, item_id: CloudItemId::new(id) }, drive_kind, is_drive_root: remote.root.is_some() },
         _ => return Some(Shortcut::Skipped(SkipReason::Shared)),
     };
     Some(match remote.folder.is_some() && remote.package.is_none() {

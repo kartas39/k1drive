@@ -127,16 +127,31 @@ fn a_shared_folders_drive_named_without_its_leading_zero_is_the_drive_its_items_
     assert_eq!(target.folder.drive_id.as_str(), "024470056f5c3e43");
 }
 
+/// A shortcut to a whole library and one to a folder in it, as Graph lists them (measured,
+/// 2026-12-28): both are shown, and the target says it is in a library and whether it is all of it.
+#[test]
+fn a_shortcut_to_a_library_or_to_a_folder_in_one_says_which_it_is() {
+    let target = |remote: serde_json::Value| {
+        let state = present(json!({"id": "S", "name": "Team", "parentReference": {"id": "R", "driveId": "d0"}, "remoteItem": remote}));
+        assert_eq!((state.kind, state.placement), (CloudItemKind::Directory, Placement::Placed));
+        state.shortcut_target.map(|target| (target.folder.item_id.as_str().to_owned(), target.drive_kind, target.is_drive_root))
+    };
+    let library = json!({"driveId": "b!lib", "driveType": "documentLibrary"});
+    let ids = json!({"listId": "4f", "siteUrl": "https://contoso.sharepoint.com/sites/Team"});
+    assert_eq!(target(json!({"id": "01A", "folder": {"childCount": 2}, "root": {}, "sharepointIds": ids, "parentReference": library})), Some(("01A".into(), DriveKind::SharePoint, true)));
+    assert_eq!(target(json!({"id": "01B", "folder": {"childCount": 2}, "sharepointIds": ids, "parentReference": library})), Some(("01B".into(), DriveKind::SharePoint, false)));
+}
+
 /// What a shortcut points to decides whether the folder shows it: a file or a OneNote notebook,
-/// which is a file to the folder, is `shared`, a SharePoint library `library` whatever it is, and
+/// which is a file to the folder, is `shared`, in a SharePoint library too, and
 /// a target in the drive's own items, or one whose id or drive the answer leaves out, `shared`.
 /// None of them has a target.
 #[test]
-fn a_shortcut_to_a_file_a_library_or_the_own_drive_is_skipped() {
+fn a_shortcut_to_a_file_or_into_the_own_drive_is_skipped() {
     let shortcut = |remote: serde_json::Value| present(json!({"id": "S", "name": "s", "parentReference": {"id": "R", "driveId": "d0"}, "remoteItem": remote}));
     let cases = [
         (json!({"id": "x", "file": {}, "parentReference": {"driveId": "d9", "driveType": "personal"}}), SkipReason::Shared),
-        (json!({"id": "x", "folder": {}, "parentReference": {"driveId": "b!lib", "driveType": "documentLibrary"}}), SkipReason::Library),
+        (json!({"id": "x", "file": {}, "parentReference": {"driveId": "b!lib", "driveType": "documentLibrary"}}), SkipReason::Shared),
         (json!({"id": "x", "folder": {}, "parentReference": {"driveId": "D0", "driveType": "personal"}}), SkipReason::Shared),
         (json!({"folder": {}, "parentReference": {"driveId": "d9"}}), SkipReason::Shared),
         (json!({"id": "x", "folder": {}}), SkipReason::Shared),

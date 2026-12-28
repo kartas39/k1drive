@@ -64,6 +64,8 @@ k1drivectl library add '<address>' ~/Marketing --mode read-only   # show a libra
 - A library you can only view, or whose owner requires check-out or approval or hides drafts from
   readers, is read-only whatever its mode: `status` and `account mode` say why. What was changed
   before waits, and is uploaded once that ends.
+- A library that you added to your OneDrive with **Add shortcut to OneDrive** needs none of this: it
+  is a folder of your OneDrive's folder, as one shared with you.
 - The drives of one person sign in and out together: `login` of one signs the others in, and
   `logout` of one signs them all out, and says which. `account remove` ends one alone.
 - SharePoint changes Word and Excel files as they are uploaded, and the folder takes SharePoint's
@@ -140,7 +142,7 @@ k1drivectl sync restore-version <path> <version> [--yes]   # make one its conten
 ```
 
 `sync state` of a file in a folder shared with you says whose folder it is, whether you can edit
-it or only view it, and what keeps it from syncing.
+it or only view it, and what keeps it from syncing or, in a SharePoint library, from taking changes.
 
 `sync restore-version` asks first; `--yes` skips the question. The content it replaces stays
 among the file's versions, and the file here follows at the next sync. It needs two-way sync, and
@@ -183,12 +185,12 @@ k1drivectl sync ignore [list | add <pattern> | remove <pattern>]
   each reason. `--all` shows every one.
 - `sync ignore` patterns are shell globs matched against a name, such as `*.bak`.
 
-- What you remove in a folder shared with you stays in the owner's OneDrive until you answer.
+- What you remove in a folder shared with you stays in the cloud until you answer.
   `sync status` names each such folder and how many items wait, and `sync upload-queue --all` lists
   them. `sync delete-removed` and `sync restore-removed` answer for all that waits in one folder.
 
 No other command confirms or takes back a delete. What was deleted is in OneDrive's recycle bin,
-the owner's for a folder shared with you.
+the owner's for a folder shared with you, and the site's for a SharePoint library.
 
 ## Pausing
 

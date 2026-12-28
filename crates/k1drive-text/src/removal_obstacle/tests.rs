@@ -13,7 +13,7 @@ fn a_directory_of_the_accounts_own_files_is_to_be_removed_in_the_cloud() {
 #[test]
 fn a_directory_of_a_shared_folder_that_holds_the_owners_items_says_what_deleting_it_would_do() {
     let code = RemovalObstacle::OwnersItemsNotShown.to_string();
-    assert_eq!(text(&code, DriveKind::OneDrive), "It holds the owner's items that can't be shown in the folder. Deleting it in OneDrive deletes them for everyone.");
+    assert_eq!(text(&code, DriveKind::OneDrive), "It holds items of a folder shared with you that can't be shown here. Deleting it in the cloud deletes them for everyone.");
 }
 
 #[test]

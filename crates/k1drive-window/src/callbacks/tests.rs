@@ -1237,7 +1237,7 @@ fn the_buttons_of_a_shared_folders_removals_answer_for_it() {
     app.list.record_mut(PATH).unwrap().queue.removals_to_confirm = vec![k1drive_dbus::rows::RemovalsToConfirm { path: "/home/u/OneDrive/Trips".into(), count: 2 }];
     let (window, recorder) = show(&app);
     window.window().set_size(slint::LogicalSize::new(900.0, 3000.0));
-    assert!(!labelled(&window, "2 items removed here are still in the owner's OneDrive").is_empty());
+    assert!(!labelled(&window, "2 items removed here are still in the cloud").is_empty());
     click(&window, "Delete for Everyone");
     click(&window, "Restore");
     let answered = |answer| Action::AnswerRemovals("/home/u/OneDrive/Trips".into(), answer);

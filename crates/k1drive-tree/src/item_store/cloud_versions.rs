@@ -332,6 +332,8 @@ pub(crate) fn write_listed_changes(tx: &Transaction<'_>, listing: ListingId, cha
         let CloudChange::Root(listed_root) = change else { continue };
         let root_id = listed_root.item.item_id.as_str();
         outcomes[at] = match &shared_folder {
+            // A whole library behind a shortcut: the folder itself, whose place is the account's to say.
+            Some(_) if is_shared_folder(root_id) => continue,
             Some(_) => ListedChangeOutcome::Refused(ListedChangeRefusal::RootOutsideFolder),
             None => decide_listed_root(root_id, find_row(root_id)?.as_ref()),
         };

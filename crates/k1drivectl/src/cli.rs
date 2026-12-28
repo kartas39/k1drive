@@ -425,11 +425,10 @@ pub(crate) enum FolderCmd {
         #[arg(long)]
         all: bool,
     },
-    /// Delete in the owner's cloud too what you removed here in a folder shared with you
+    /// Delete for everyone what you removed here in a folder shared with you
     ///
-    /// What you remove in such a folder stays in the owner's cloud until you say so; `sync
-    /// status` names the folders where something waits for your answer. It is deleted for
-    /// everyone the folder is shared with.
+    /// What you remove in such a folder stays in the cloud until you say so; `sync status` names
+    /// the folders where something waits for your answer.
     DeleteRemoved {
         /// The shared folder's path on this computer
         path: String,

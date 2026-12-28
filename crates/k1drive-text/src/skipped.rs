@@ -12,8 +12,8 @@ use crate::{fill, DriveKind};
 pub fn text(reason: &str, drive: DriveKind) -> String {
     let sentence = match reason {
         "personal-vault" => "The Personal Vault is locked separately and is not synced.",
-        "shared" => "A shortcut to a shared file or notebook, to a folder of your own OneDrive, or inside a folder shared with you: only shortcuts in your own files to folders shared with you are synced.",
-        "library" => "A shortcut to a SharePoint library: K1Drive does not sync libraries through a shortcut.",
+        "shared" => "A shortcut to a shared file or notebook, to a folder of your own OneDrive, or inside a folder shared with you: only shortcuts in your own files to folders shared with you or SharePoint libraries are synced.",
+        "library" => "A shortcut to a SharePoint library, which an earlier K1Drive did not show: it comes with the listing under way.",
         "onenote" => "A OneNote notebook, shown here as a file: its name and .onenote.html.",
         "shown-at-shortcut" => "A folder inside a shared folder that has a shortcut of its own in your files: it is shown there.",
         "no-valid-size" => "{service} gives no valid size for this file, so it can't be opened safely here. Use {service} on the web.",

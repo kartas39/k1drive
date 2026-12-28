@@ -21,7 +21,8 @@ this computer or frees its space.
 - **Two-way sync or read-only**, chosen for each account.
 - **Several accounts**, OneDrive personal or work and school, and Google Drive, each with its own
   folder.
-- **Folders shared with you**, once added to your OneDrive files, sync as your own.
+- **Folders shared with you** and SharePoint libraries, once added to your OneDrive files, sync as
+  your own.
 - **No lost changes.** A file changed in two places is kept twice.
 - **A window and a tray icon**: what is moving, what needs your attention, and why.
 - **Dolphin emblems and menu**:

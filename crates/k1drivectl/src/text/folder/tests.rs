@@ -128,7 +128,7 @@ fn the_activity_says_why_a_directory_was_not_removed_or_a_name_cannot_be_used_he
     let shared = activity_text(&[event("not-removed-here", "/r/Trips/plans", "shared"), event("not-removed-here", "/r/Trips/old", "shown-at-shortcut: /r/Inner")], DriveKind::OneDrive);
     let shared: Vec<&str> = shared.lines().collect();
     assert!(
-        shared[0].ends_with("/r/Trips/plans  (cannot be removed here. It holds the owner's items that can't be shown in the folder. Deleting it in OneDrive deletes them for everyone.)"),
+        shared[0].ends_with("/r/Trips/plans  (cannot be removed here. It holds items of a folder shared with you that can't be shown here. Deleting it in the cloud deletes them for everyone.)"),
         "{shared:?}"
     );
     assert!(
@@ -148,7 +148,7 @@ fn the_activity_says_why_a_directory_was_not_removed_or_a_name_cannot_be_used_he
     let taken = activity_text(&[event("name-taken-in-onedrive", "/r/Trips/IT", "in-shared-folder: unsupported")], DriveKind::OneDrive);
     assert!(
         taken.trim_end().ends_with(
-            "/r/Trips/IT  (cannot be used here. The owner has an item of this name, not shown under it in the folder. It is neither a file nor a folder K1Drive can show. Renaming it in OneDrive renames it for everyone.)"
+            "/r/Trips/IT  (cannot be used here. The folder shared with you has an item of this name, not shown under it here. It is neither a file nor a folder K1Drive can show. Renaming it in the cloud renames it for everyone.)"
         ),
         "{taken}"
     );

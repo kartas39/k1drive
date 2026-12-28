@@ -132,7 +132,7 @@ fn removals_that_wait_are_listed_by_shared_folder_and_not_under_cant_upload() {
     let rows = list_removals_to_confirm(Some(&record));
     assert_eq!((rows[0].name.as_str(), rows[0].items.as_str()), ("Trips", ""), "the files are not read yet");
     assert_eq!(rows[0].text, "3 items removed here are still in Ann's OneDrive");
-    assert_eq!(rows[1].text, "1 item removed here is still in the owner's OneDrive");
+    assert_eq!(rows[1].text, "1 item removed here is still in the cloud");
 
     record.not_uploaded.files.insert(
         "removal-not-confirmed".into(),

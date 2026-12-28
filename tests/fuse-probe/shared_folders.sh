@@ -8,8 +8,8 @@
 # a folder that holds one, moved within the account's files alone; a shortcut that comes to a
 # folder inside another's, a folder the owner moves from one shared folder into another, and a
 # shortcut that comes to the name of a directory made here; and a shortcut removed here or on the
-# web, which removes the shortcut and nothing that is shared, and one into a SharePoint library,
-# which is not synced.
+# web, which removes the shortcut and nothing that is shared, and one to a SharePoint library, whose
+# owner's rules stop it alone.
 # Sourced by guest.sh; each scenario has a folder of its own (scenario_folder.sh).
 #
 # No id a scenario gives what it seeds is `N<n>`: the fake gives those to what is made in it.
@@ -662,20 +662,50 @@ directory_made_here_at_the_name_of_a_shortcut_that_comes_stays_the_accounts() {
     check_holds "the two are listed as both kept" "$(daemon conflicts)" "$copy"
 }
 
-# A shortcut into a SharePoint library: the folder shows nothing of it, and nothing is asked of
-# the library's drive.
-shortcut_into_a_library_is_not_synced() {
+# A shortcut to a whole SharePoint library: its folder syncs both ways, a document the library
+# changes as it is sent goes up once, and its owner's rule stops that folder alone, which says why;
+# what waits goes once the rule ends. The folder removed here takes the shortcut and nothing of the
+# library.
+library_behind_a_shortcut_syncs_and_its_owners_rule_stops_it_alone() {
     begin_folder
     seed_file A R a.txt 'mine'
-    onedrive drive d3 folder Q R Documents > /dev/null
-    onedrive shortcut L R Library d3 Q library > /dev/null
+    printf '%s' 'in the library' > "$SRC/seed-Q"
+    onedrive library d3 check-out off > /dev/null
+    onedrive drive d3 file Q R q.txt "$SRC/seed-Q" > /dev/null
+    onedrive shortcut L R Team d3 R > /dev/null
     register_folder
-    wait_for 20 folder_has a.txt
+    wait_for 20 folder_has Team/q.txt
+    check_folder_holds Team/q.txt 'in the library'
+    check "it takes changes" "$(shared_of Team)" write
+    library_has() { [ "$(onedrive drive d3 id "$1")" != absent ]; }
+    user "printf 'a document' > Team/plan.docx"
+    check_within 30 "a document made in it goes to the library" library_has plan.docx
+    check_sent 30
     daemon refresh > /dev/null
-    check "the library is not in the folder" "$(listing)" a.txt
-    check "nothing was asked of its drive" "$(onedrive count GET drives/d3) $(onedrive count POST drives/d3)" "0 0"
-    check "it is no folder shared with the account" "$(daemon shared-folders)" ""
-    check_sent
+    sleep 5
+    check "it is sent once" "$(onedrive count PUT drives/d3)" 1
+
+    onedrive outage on > /dev/null
+    user "printf ' and changed' >> Team/q.txt"
+    wait_for 10 upload_queue_has_rows
+    onedrive library d3 check-out on > /dev/null
+    onedrive outage off > /dev/null
+    check_after_refresh 60 "once its owner requires check-out it says so" shared_folders_say check-out
+    check "a file made in it is refused" "$(errno_of "open('Team/new.txt', 'w')")" EROFS
+    check "the library keeps its version" "$(onedrive drive d3 compare q.txt "$SRC/seed-Q")" equal
+    user "printf 'still mine' > own.txt"
+    check_onedrive_holds own.txt 'still mine'
+    stop_service > /dev/null
+    restart_service
+    check_within 20 "after a restart it is said still" shared_folders_say check-out
+    onedrive library d3 check-out off > /dev/null
+    library_holds() { [ "$(onedrive drive d3 compare "$1" "$2")" = equal ]; }
+    check_after_refresh 60 "the change goes once the rule ends" library_holds q.txt "$(expected 'in the library and changed')"
+    check_sent 30
+
+    user "rm -r Team"
+    check_within 30 "the folder removed takes the shortcut" onedrive_lacks Team
+    check "and nothing of the library" "$(onedrive drive d3 paths) $(onedrive count DELETE drives/d3)" "plan.docx q.txt 0"
 }
 
 shared_folders() {
@@ -699,7 +729,7 @@ shared_folders() {
         shortcut_removed_in_the_folder_goes_and_what_is_shared_stays \
         shortcut_removed_on_the_web_takes_the_folder_and_keeps_an_unsent_change \
         upload_into_a_shared_folder_cut_by_a_kill_goes_on_where_it_stood \
-        shortcut_into_a_library_is_not_synced; do
+        library_behind_a_shortcut_syncs_and_its_owners_rule_stops_it_alone; do
         folder_scenario $name
     done
 }

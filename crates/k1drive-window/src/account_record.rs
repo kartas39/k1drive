@@ -448,10 +448,13 @@ impl AccountRecord {
     }
 
     /// The drive a shared folder's items are in, at its `path` here: "Ann's OneDrive", or "the
-    /// owner's OneDrive" until the owner's name is read.
+    /// cloud" until the owner's name is read, and for a SharePoint library, which has none.
     pub fn owners_drive(&self, path: &str) -> String {
         let owner = self.folder.shared_folders.iter().find(|shared| shared.path == path).map_or("", |shared| shared.owner.as_str());
-        format!("{}'s {}", if owner.is_empty() { "the owner" } else { owner }, self.drive_kind().name())
+        match owner {
+            "" => "the cloud".to_owned(),
+            owner => format!("{owner}'s {}", self.drive_kind().name()),
+        }
     }
 
     /// Both the account and its folder answered.

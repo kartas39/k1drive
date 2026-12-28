@@ -19,7 +19,8 @@
 //! refusal is tested in `file_revisions`).
 //!
 //! As a SharePoint library ([`Cloud::is_library`]) it changes every `.docx` it is sent, and loses
-//! the last part of a new content of an existing item whose session was told the file's time.
+//! the last part of a new content of an existing item whose session was told the file's time. As
+//! another drive it is the target of a shortcut, and its site says whether it takes changes.
 
 mod sockets;
 
@@ -210,16 +211,17 @@ pub struct Cloud {
     /// The role the account has in each folder of this drive shared with it, by the folder's
     /// id: `read`, `write`, or `none` once the owner stopped sharing it ([`share`](Self::share)).
     roles: HashMap<String, String>,
-    /// The shortcuts ([`add_shortcut`](Self::add_shortcut)) into a SharePoint library: listed
-    /// with the `driveType` `documentLibrary`.
-    library_shortcuts: BTreeSet<String>,
     /// Every file is answered with a size below 0, as a work account's now and then, its content
     /// and its tags as they are.
     pub(crate) gives_sizes_below_0: bool,
     /// The drive is a SharePoint library, as one was measured (2026-12-18): what
     /// [`as_library_keeps`] says of a `.docx`, and no last part into a session of an existing
-    /// item opened with the file's time.
+    /// item opened with the file's time. A shortcut into it says it is one, and SharePoint answers
+    /// for it (`sites/{drive}/_api`): the rights by [`share`](Self::share), and
+    /// [`requires_check_out`](Self::requires_check_out).
     pub is_library: bool,
+    /// The library's owner requires files to be checked out.
+    pub requires_check_out: bool,
 }
 
 /// What a library keeps of a `.docx` it is sent: another content each time, also of its own.
@@ -304,9 +306,24 @@ impl Cloud {
         self.roles.insert(id.to_owned(), role.to_owned());
     }
 
-    /// The shortcut `id` points into a SharePoint library ([`add_shortcut`](Self::add_shortcut)).
-    pub fn point_into_library(&mut self, id: &str) {
-        self.library_shortcuts.insert(id.to_owned());
+    /// What SharePoint answers of this library, the `list` of its site, or of the folder that is
+    /// the row `item` of it, as measured (2026-12-28): the rights in it, those of who may edit
+    /// unless it is shared to view only, and the library's settings. The row of an item is its id
+    /// here, and a number there.
+    fn answer_rule(&self, item: Option<&str>) -> ResponseTemplate {
+        let role = self.roles.get(item.unwrap_or(ROOT)).map(String::as_str);
+        if role == Some("none") {
+            return ResponseTemplate::new(403);
+        }
+        let rights = json!({ "High": "66224", "Low": if role == Some("read") { "1" } else { "1010539519" } });
+        let mut settings = json!({ "ForceCheckout": self.requires_check_out, "EnableModeration": false, "EnableMinorVersions": false, "DraftVersionVisibility": 0 });
+        ResponseTemplate::new(200).set_body_json(match item {
+            Some(_) => json!({ "EffectiveBasePermissions": rights, "ParentList": settings }),
+            None => {
+                settings["EffectiveBasePermissions"] = rights;
+                settings
+            }
+        })
     }
 
     /// The role the account has where the request `method` of the drive path `route` (as
@@ -666,13 +683,23 @@ impl Cloud {
             Some(parent) => value["parentReference"] = json!({ "id": parent, "driveId": self.drive_id.as_deref().unwrap_or("D") }),
             None => value["root"] = json!({}),
         }
+        if let Some(drive) = self.address.as_ref().filter(|_| self.is_library) {
+            value["sharepointIds"] = json!({ "listId": drive, "siteUrl": format!("{}/sites/{drive}", self.base) });
+            if item.parent.is_some() {
+                value["sharepointIds"]["listItemId"] = json!(item.id);
+            }
+        }
         if self.notebooks.contains(&item.id) {
             value["package"] = json!({ "type": "oneNote" });
             value["webUrl"] = json!(self.notebook_page(&item.id));
         }
         if let Some((drive, target)) = self.shortcuts.get(&item.id) {
-            let drive_type = if self.library_shortcuts.contains(&item.id) { "documentLibrary" } else { "personal" };
+            let is_library = self.other_drives.get(drive).is_some_and(|drive| drive.is_library);
+            let drive_type = if is_library { "documentLibrary" } else { "personal" };
             value["remoteItem"] = json!({ "id": target, "folder": { "childCount": 0 }, "parentReference": { "driveId": drive, "driveType": drive_type } });
+            if target == ROOT {
+                value["remoteItem"]["root"] = json!({});
+            }
             return value;
         }
         if item.folder {
@@ -751,6 +778,10 @@ impl Cloud {
                     Some(refused) => refused,
                     None => drive.route(&method, &route, if_match.as_deref(), &body, request),
                 }
+            }
+            ["sites", library, "_api", "web", _, row @ ..] if self.other_drives.contains_key(*library) => {
+                let row = row.first().and_then(|row| row.strip_prefix("items(")?.strip_suffix(')'));
+                self.other_drives[*library].answer_rule(row)
             }
             _ => self.route(&method, &s, if_match.as_deref(), &body, request),
         };

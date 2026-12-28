@@ -458,7 +458,7 @@ pub fn sync_status_text(status: &FolderStatus, prefix: &str, now: i64) -> String
             line("Blocked:", &format!("{blocked} (see `{prefix} sync not-uploaded`)"));
         }
         for waiting in &status.removals_to_confirm {
-            line("Removed here:", &removals_to_confirm_text(waiting, prefix, status.drive));
+            line("Removed here:", &removals_to_confirm_text(waiting, prefix));
         }
         if status.quota_full {
             line("Waiting for space:", &space_waiting_text(status.quota_waiting, status.quota_waiting_bytes, status.drive));

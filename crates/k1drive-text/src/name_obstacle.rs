@@ -17,7 +17,7 @@ use crate::{fill, skipped};
 pub fn text(code: &str, drive: DriveKind) -> String {
     let (sentences, reason) = match NameObstacle::parse(code) {
         NameObstacle::OwnItem { reason } => ("{service} has an item of this name, not shown under it in the folder. {reason} Rename it in {service} to use the name.", reason),
-        NameObstacle::OwnersItem { reason } => ("The owner has an item of this name, not shown under it in the folder. {reason} Renaming it in {service} renames it for everyone.", reason),
+        NameObstacle::OwnersItem { reason } => ("The folder shared with you has an item of this name, not shown under it here. {reason} Renaming it in the cloud renames it for everyone.", reason),
     };
     fill(sentences, &[("reason", &skipped::text(&reason, drive)), ("service", drive.name())])
 }

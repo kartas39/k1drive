@@ -68,7 +68,7 @@ fn one_notice_follows_a_folder_until_nothing_waits_in_it() {
     let shown = notices.follow(&list, at(2));
     let [NoticeChange::Show(notice)] = shown.as_slice() else { panic!("{shown:?}") };
     assert_eq!((notice.title.as_str(), notice.account.as_ref()), ("Trips: 1 item removed here", Some(&path(FIRST))));
-    assert_eq!(notice.text, "It is still in the owner's OneDrive. Delete for everyone the folder is shared with, or restore here?");
+    assert_eq!(notice.text, "It is still in the cloud. Delete for everyone the folder is shared with, or restore here?");
     assert_eq!((notice.shared_folder.as_str(), notice.section), (TRIPS, "removedFromShared"));
     assert!(notices.follow(&list, at(3)).is_empty());
 

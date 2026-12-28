@@ -19,7 +19,7 @@ pub enum SkipReason {
     PersonalVault,
     /// A shortcut to a file, or one whose target is no folder of another drive.
     Shared,
-    /// A shortcut into a SharePoint library: libraries are synced on their own.
+    /// A shortcut into a SharePoint library, in rows an earlier version wrote: it is shown now.
     Library,
     ReservedName,
     /// A folder inside a shared folder that has a shortcut of its own in the account's files: the

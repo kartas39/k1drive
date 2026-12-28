@@ -30,26 +30,26 @@ fn items_text(count: u32) -> String {
 
 /// `sync status`'s `Removed here:` line of one shared folder: how many of its items wait for
 /// the person's answer, and the two commands that give it. `prefix` is how a command starts.
-pub fn removals_to_confirm_text(waiting: &RemovalsToConfirm, prefix: &str, drive: DriveKind) -> String {
-    let (RemovalsToConfirm { path, count }, name) = (waiting, drive.name());
+pub fn removals_to_confirm_text(waiting: &RemovalsToConfirm, prefix: &str) -> String {
+    let RemovalsToConfirm { path, count } = waiting;
     let are = if *count == 1 { "is" } else { "are" };
-    format!("{} of {path} {are} still in the owner's {name} (`{prefix} sync delete-removed <path>` deletes there too, `{prefix} sync restore-removed <path>` brings back)", items_text(*count))
+    format!("{} of {path} {are} still in the cloud (`{prefix} sync delete-removed <path>` deletes for everyone, `{prefix} sync restore-removed <path>` brings back)", items_text(*count))
 }
 
 /// `sync delete-removed`, answered: `count` items of the shared folder at `path`, which the
 /// sync deletes now.
-pub fn removals_deleted_text(count: u32, path: &str, drive: DriveKind) -> String {
+pub fn removals_deleted_text(count: u32, path: &str) -> String {
     match count {
         0 => nothing_waits_text(path),
-        count => format!("{} of {path} removed here will be deleted in the owner's {} too.", items_text(count), drive.name()),
+        count => format!("{} of {path} removed here will be deleted for everyone.", items_text(count)),
     }
 }
 
 /// `sync restore-removed`, done: `count` items of the shared folder at `path`.
-pub fn removals_restored_text(count: u32, path: &str, drive: DriveKind) -> String {
+pub fn removals_restored_text(count: u32, path: &str) -> String {
     match count {
         0 => nothing_waits_text(path),
-        count => format!("{} of {path} will be shown here again, files as online-only: their content is in {} alone.", items_text(count), drive.name()),
+        count => format!("{} of {path} will be shown here again, files as online-only: their content is in the cloud alone.", items_text(count)),
     }
 }
 

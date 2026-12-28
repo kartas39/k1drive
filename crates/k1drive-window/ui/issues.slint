@@ -59,7 +59,7 @@ export component IssuesPage inherits Rectangle {
                 title: "Removed From Shared Folders";
             }
             if Store.removals-to-confirm.length > 0: FormSectionText {
-                text: "These belong to the folder's owner, and stay in the owner's " + Store.window.drive + " until you answer. Removing the shared folder itself here leaves them there too.";
+                text: "These belong to everyone the folder is shared with, and stay in the cloud until you answer. Removing the shared folder itself here leaves them there too.";
             }
             if Store.removals-to-confirm.length > 0: FormCard {
                 for removed[index] in Store.removals-to-confirm: VerticalLayout {

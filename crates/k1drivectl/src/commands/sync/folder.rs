@@ -149,12 +149,12 @@ pub(super) async fn folder_command(
         FolderCmd::DeleteRemoved { path } => {
             let path = absolute_str(&path)?;
             let count = explained(chosen, proxy, SyncAction::AnswerRemovals(&path), proxy.queue.delete_removed(&path).await).await?;
-            println!("{tag}{}", removals_deleted_text(count, &path, drive));
+            println!("{tag}{}", removals_deleted_text(count, &path));
         }
         FolderCmd::RestoreRemoved { path } => {
             let path = absolute_str(&path)?;
             let count = explained(chosen, proxy, SyncAction::AnswerRemovals(&path), proxy.queue.restore_removed(&path).await).await?;
-            println!("{tag}{}", removals_restored_text(count, &path, drive));
+            println!("{tag}{}", removals_restored_text(count, &path));
         }
         FolderCmd::Conflicts => {
             let conflicts = explained(chosen, proxy, SyncAction::Conflicts, proxy.conflicts.list().await).await?;

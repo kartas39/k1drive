@@ -223,7 +223,7 @@ fn each_failure_says_what_and_where() {
     assert_eq!(notice.show_path, "");
     // In a folder shared with the account, the notice sends nobody to delete the owner's items.
     let notice = of_event(&event("not-removed-here", "Trips/plans", "shared"), DriveKind::OneDrive).unwrap();
-    assert_eq!(notice.text, "plans cannot be removed here. It holds the owner's items that can't be shown in the folder. Deleting it in OneDrive deletes them for everyone.");
+    assert_eq!(notice.text, "plans cannot be removed here. It holds items of a folder shared with you that can't be shown here. Deleting it in the cloud deletes them for everyone.");
     let notice = of_event(&event("not-removed-here", "Trips/plans", "shown-at-shortcut: /home/u/OneDrive/Inner"), DriveKind::OneDrive).unwrap();
     assert_eq!(
         notice.text,
@@ -242,8 +242,8 @@ fn each_failure_says_what_and_where() {
     let notice = of_event(&event("name-taken-in-onedrive", "Trips/IT", "in-shared-folder: unsupported"), DriveKind::OneDrive).unwrap();
     assert_eq!(
         notice.text,
-        "IT can't be used here. The owner has an item of this name, not shown under it in the folder. It is neither a file nor a folder K1Drive can show. \
-         Renaming it in OneDrive renames it for everyone."
+        "IT can't be used here. The folder shared with you has an item of this name, not shown under it here. It is neither a file nor a folder K1Drive can show. \
+         Renaming it in the cloud renames it for everyone."
     );
 }
 

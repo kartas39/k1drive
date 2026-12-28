@@ -9,8 +9,9 @@
 //!
 //! Folders shared with the account: `drive <drive> <command>` gives any command above to the
 //! drive `<drive>`, another the account's token reaches, made with its root `R` at its first
-//! command; `shortcut <id> <parent> <name> <drive> <target> [library]`, the account's shortcut to
-//! the folder `<target>` of `<drive>`, which may be a SharePoint library's; `access <drive> <id>
+//! command; `shortcut <id> <parent> <name> <drive> <target>`, the account's shortcut to
+//! the folder `<target>` of `<drive>`; `library <drive> check-out on|off` makes that drive a SharePoint
+//! library, whose owner requires check-out or not; `access <drive> <id>
 //! read|write|none`, what the permissions of that folder give the account, beside its owner
 //! Ann's: a change in it is refused `403` while it is `read`, and every request about it while
 //! it is `none`, the owner having stopped sharing it.
@@ -65,10 +66,11 @@ impl FakeOneDriveCommands {
                 graph.with(|cloud| cloud.add_shortcut(id, parent, name, drive, target));
                 String::new()
             }
-            ["shortcut", id, parent, name, drive, target, "library"] => {
+            // The drive `drive` is a SharePoint library; whether its owner requires check-out.
+            ["library", drive, "check-out", required @ ("on" | "off")] => {
                 graph.with(|cloud| {
-                    cloud.add_shortcut(id, parent, name, drive, target);
-                    cloud.point_into_library(id);
+                    let library = cloud.other_drive(drive);
+                    (library.is_library, library.requires_check_out) = (true, *required == "on");
                 });
                 String::new()
             }

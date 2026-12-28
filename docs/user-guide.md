@@ -322,32 +322,38 @@ mode. **Sync Anyway** syncs until the connection or the power changes.
 ### Folders shared with you
 
 A folder someone shared with you shows in the folder once you add it to your files: on OneDrive on
-the web, open **Shared**, then the folder's **Add shortcut to My files** (**Add to My files** with
-a personal account). It appears where you put its shortcut, and syncs as your own files do: what
-you open downloads, and what you change goes to the owner's OneDrive, for everyone it is shared
-with. A work or school account needs **Allow Access…** first (see
-[Uploading and deleting](#uploading-and-deleting)).
+the web, open **Shared**, then the folder's **Add shortcut to My files** (**Add to My files** with a
+personal account). It appears where you put its shortcut, and syncs as your own files do: what you
+open downloads, and what you change goes to the owner's OneDrive, for everyone it is shared with. A
+SharePoint library, or a folder in one, comes the same way: open it on the site and choose **Add
+shortcut to OneDrive**. What you change then goes to the site. A work or school account needs
+**Allow Access…** first (see [Uploading and deleting](#uploading-and-deleting)).
 
 - **Status** lists them under **Shared With You**: whose each is, and whether you can edit or only
   view it. Dolphin shows them with the shared emblem, and the read-only one beside it when you can
   only view.
 - **A folder you can only view** takes no change: the files say "Read-only file system". Ask the
   owner for Edit; what you could not save comes as it is once they give it.
+- **A library whose owner requires check-out or approval**, or hides drafts from readers, is
+  read-only here, that folder alone, and Status says why. Two-way sync goes on by itself once that
+  ends.
+- **A library can be here twice**: as a shortcut in your files, and as a drive of its own (**Open a
+  SharePoint library?** in [How do I…](#how-do-i)). Each has its own downloads.
 - **Rename it, or move it** within your files: only your shortcut changes. **Delete it** to take it
-  out of your files: only the shortcut goes, and the owner and the others keep everything. A
-  folder you can only view is taken out on the web, with **Remove shortcut**, since its files
-  cannot be deleted. Moving it out of the K1Drive folder copies it, and does the same.
+  out of your files: only the shortcut goes, and everybody else keeps everything. A folder you can
+  only view is taken out on the web, with **Remove shortcut**, since its files cannot be deleted.
+  Moving it out of the K1Drive folder copies it, and does the same.
 - **A folder of yours with the same name**, made here and not uploaded yet when the shared one
   comes, stays yours: it is renamed, with this computer's name added, and uploads to your OneDrive.
-- **What you delete inside it** is the owner's, so K1Drive asks first. A notification and Issues,
-  under **Removed From Shared Folders**, say what is gone here and still in the owner's OneDrive.
-  **Delete for Everyone** deletes it there too, into the owner's recycle bin. **Restore** brings it
-  back here. It waits for as long as you like. [F315](limitations/F315.md)
+- **What you delete inside it** is not yours alone, so K1Drive asks first. A notification and
+  Issues, under **Removed From Shared Folders**, say what is gone here and still in the cloud.
+  **Delete for Everyone** deletes it there too, into the recycle bin of the owner or of the site.
+  **Restore** brings it back here. It waits for as long as you like. [F315](limitations/F315.md)
 - **Changes made by others** come within five minutes. **Sync Now** on Status brings them at once.
   [F313](limitations/F313.md)
 - **Moving a file into or out of a shared folder** copies it to the other OneDrive and deletes the
-  original, as between two accounts. A file moved out stays with the owner until you answer, as one
-  you delete. [F312](limitations/F312.md)
+  original, as between two accounts. A file moved out stays there until you answer, as one you
+  delete. [F312](limitations/F312.md)
 - **A folder that cannot sync** is listed on Issues under **Shared Folders That Can't Sync**, with
   what to do: the owner stopped sharing it or deleted it, or your organization has not allowed
   K1Drive to reach it. `k1drivectl sync state <path>` says it of any file in it.
@@ -537,9 +543,8 @@ open for writing goes up once the program closes it.
   folder. Run backups as yourself. [F301](limitations/F301.md)
 - **Moving a file to another account's folder is slow.** It downloads, goes to the first
   account's recycle bin, and uploads to the other as a new file. [F124](limitations/F124.md)
-- **Something in OneDrive is not in the folder**: the Personal Vault, shortcuts to a shared file or
-  to a SharePoint library, a file OneDrive gives no valid size for. Issues lists them. Use OneDrive
-  on the web.
+- **Something in OneDrive is not in the folder**: the Personal Vault, shortcuts to a shared file, a
+  file OneDrive gives no valid size for. Issues lists them. Use OneDrive on the web.
   [P7](limitations/P7.md)
 - **A file with a very long name shows as `Its beginning…its end.pdf`.** Linux takes names of up to
   255 bytes; OneDrive and Google Drive keep the whole name, also when you move the file. A copy
@@ -554,8 +559,8 @@ open for writing goes up once the program closes it.
   on Status brings it at once. [F313](limitations/F313.md)
 - **Moving a file into or out of a folder shared with you is slow.** It is copied to the other
   OneDrive and deleted from the first. [F312](limitations/F312.md)
-- **A file you deleted in a folder shared with you is still in the owner's OneDrive.** It waits for
-  your answer on Issues: **Delete for Everyone** or **Restore**. [F315](limitations/F315.md)
+- **A file you deleted in a folder shared with you is still in the cloud.** It waits for your answer
+  on Issues: **Delete for Everyone** or **Restore**. [F315](limitations/F315.md)
 - **`rm -r` of a folder shared with you to view only fails with "Read-only file system".** Take it
   out of your files on the web, with **Remove shortcut**. [F315](limitations/F315.md)
 - **A folder shared with you stays empty, and Issues says its changes are not listed.** Its

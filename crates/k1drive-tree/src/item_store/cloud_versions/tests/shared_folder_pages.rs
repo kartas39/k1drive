@@ -3,10 +3,12 @@
 //! that file system alone; and the account's listing, which leaves what is in a shared folder to
 //! the folder's.
 
-use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_gone, listed_root, listed_shortcut, other_reference, reference, store_with_listed_root, write_listing_of_changes};
+use k1drive_cloud::DriveKind;
+
+use crate::item_store::tests::listed_drive::{in_other_drive, listed_directory, listed_file, listed_gone, listed_root, listed_shortcut, listed_shortcut_to, other_reference, reference, store_with_listed_root, write_listing_of_changes};
 use crate::item_store::tests::shared_folder::{find_shared_folder, shared_folder_id, write_delta_listing, write_full_listing};
 use crate::item_store::tests::shown_items::{assert_rules_hold, bound, row, show};
-use crate::model::{ChangePageEnd, CloudChange, CloudItemReference, CloudItemState, Item, ItemPlace, LocalItemId, Placement, SkipReason};
+use crate::model::{ChangePageEnd, CloudChange, CloudItemReference, CloudItemState, Item, ItemPlace, LocalItemId, Placement, ShortcutTarget, SkipReason};
 use crate::{CloudFileSystemId, ItemVersions, ListedChangeOutcome, ListedChangeRefusal, StepCommitOutcome, TreeStore};
 
 const ROOT: LocalItemId = LocalItemId::ROOT;
@@ -103,6 +105,23 @@ fn a_shared_folders_page_refuses_a_root_and_an_item_of_another_drive() {
     assert_eq!(outcomes, [ListedChangeOutcome::Refused(ListedChangeRefusal::RootOutsideFolder), ListedChangeOutcome::Refused(ListedChangeRefusal::OtherDrive), ListedChangeOutcome::Written]);
     assert_eq!(store.item_store().find_bound_item(&reference("G")).unwrap(), None);
     assert_eq!(cloud_place(&mut store, "D"), at(directory, "d"));
+}
+
+/// A whole library shared with the account: a page names its root, which is the shortcut's
+/// directory, and what is in it is below that.
+#[test]
+fn a_page_of_a_whole_drive_shared_with_the_account_names_its_root_as_the_folder_itself() {
+    let mut store = store_with_listed_root();
+    let target = ShortcutTarget { folder: other_reference("Q"), drive_kind: DriveKind::SharePoint, is_drive_root: true };
+    write_listing_of_changes(&mut store, &[listed_shortcut_to("S", "R", "Team", target)]);
+    let shared = find_shared_folder(&mut store, "Q").unwrap();
+    let CloudChange::Root(root) = listed_root() else { unreachable!() };
+    let page = [CloudChange::Root(CloudItemState { item: other_reference("Q"), ..root }), in_other_drive(listed_file("A", "Q", "a", (3, "h-a"), "e-A"))];
+    assert_eq!(write_full_listing(&mut store, shared.id, &page, "library-link"), [ListedChangeOutcome::Written, ListedChangeOutcome::Written]);
+    assert_eq!(cloud_place(&mut store, "A"), at(shared.shown_at, "a"));
+    assert_eq!(cloud_place(&mut store, "Q"), None, "the root has no row of its own");
+    assert_eq!(bound_place(&mut store, "S"), at(LocalItemId::ROOT, "Team"));
+    assert_rules_hold(&mut store);
 }
 
 #[test]

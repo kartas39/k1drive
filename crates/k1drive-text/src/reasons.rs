@@ -104,8 +104,8 @@ pub const REASONS: &[ReasonText] = &[
     ReasonText {
         key: "removal-not-confirmed",
         bare: Some(Each {
-            desktop: "Removed here, in a folder shared with you: it is still in the owner's {service} and waits for your answer.",
-            command_line: "The owner's, waiting for your answer: `sync delete-removed` deletes it in the owner's {service} too, `sync restore-removed` brings it back here.",
+            desktop: "Removed here, in a folder shared with you: it is still in the cloud and waits for your answer.",
+            command_line: "Still in the cloud, waiting for your answer: `sync delete-removed` deletes it for everyone, `sync restore-removed` brings it back here.",
         }),
         detailed: None,
     },

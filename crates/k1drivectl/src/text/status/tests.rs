@@ -93,8 +93,8 @@ fn sync_status_prints_every_line_of_a_folder_that_shows_onedrive() {
          Local scan:             last finished 5 min ago (took 40 s)\n\
          Waiting to upload:      {waiting}\n\
          Blocked:                1 (see `{p} sync not-uploaded`)\n\
-         Removed here:           12 items of /home/u/OneDrive/Trips are still in the owner's OneDrive (`{p} sync delete-removed <path>` deletes there too, `{p} sync restore-removed <path>` brings back)\n\
-         Removed here:           1 item of /home/u/OneDrive/Team is still in the owner's OneDrive (`{p} sync delete-removed <path>` deletes there too, `{p} sync restore-removed <path>` brings back)\n\
+         Removed here:           12 items of /home/u/OneDrive/Trips are still in the cloud (`{p} sync delete-removed <path>` deletes for everyone, `{p} sync restore-removed <path>` brings back)\n\
+         Removed here:           1 item of /home/u/OneDrive/Team is still in the cloud (`{p} sync delete-removed <path>` deletes for everyone, `{p} sync restore-removed <path>` brings back)\n\
          Waiting for space:      {space}\n\
          Too big for the space:  1 (see `{p} sync upload-queue`)\n\
          Paused until:           resumed (`{p} sync resume`)\n\

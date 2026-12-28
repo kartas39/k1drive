@@ -18,7 +18,7 @@ use crate::fill;
 pub fn text(code: &str, drive: DriveKind) -> String {
     let (sentence, shortcut) = match RemovalObstacle::parse(code) {
         RemovalObstacle::ItemsNotShown => ("It holds items that can't be shown in the folder. Remove it in {service}.", String::new()),
-        RemovalObstacle::OwnersItemsNotShown => ("It holds the owner's items that can't be shown in the folder. Deleting it in {service} deletes them for everyone.", String::new()),
+        RemovalObstacle::OwnersItemsNotShown => ("It holds items of a folder shared with you that can't be shown here. Deleting it in the cloud deletes them for everyone.", String::new()),
         RemovalObstacle::ShownAtShortcut { shortcut } => ("It holds a folder that is shown at its own shortcut, {shortcut}. Deleting it in {service} deletes that folder for everyone.", shortcut),
     };
     fill(sentence, &[("shortcut", &shortcut), ("service", drive.name())])

@@ -952,39 +952,42 @@ async fn a_shared_folders_cycle_lists_it_at_its_shortcut_and_reads_its_access() 
     assert_eq!(folder.graph.with(|cloud| cloud.count("GET", "permissions")), 1, "the access is not due again");
 }
 
-/// The folder `T` as one in a SharePoint library: whether it takes changes is asked at each cycle of
-/// a read-write account, in place of the access; the answer holds that folder, and the last one
-/// stands while the next does not come.
+/// A whole library behind the shortcut: listed below the shortcut's directory, its root being that
+/// directory. Whether it takes changes is asked at each cycle of a read-write account, in place of
+/// the access; the answer holds that folder and is kept in the rows, and the last one stands while
+/// the next does not come.
 #[tokio::test]
 async fn a_library_behind_a_shortcut_is_asked_whether_it_takes_changes_at_each_cycle() {
-    use k1drive_cloud::LibraryReadOnly;
+    use k1drive_cloud::LibraryReadOnly::{CheckOut, NotChecked, ViewOnly};
     let folder = ListedFolder::start_with_shared_folder().await;
+    let change_library = |change: &dyn Fn(&mut crate::fake_onedrive::Cloud)| folder.graph.with(|cloud| change(cloud.other_drive(SHARED_DRIVE)));
+    change_library(&|library| (library.is_library, library.requires_check_out) = (true, true));
+    folder.graph.with(|cloud| cloud.add_shortcut("L", "R", "Team", SHARED_DRIVE, "R"));
     folder.run().await.expect("the account's cycle");
-    let listed = folder.shared_folder("T");
-    let library = CloudFileSystem { drive_kind: Some(DriveKind::SharePoint), library_rule: Some(LibraryReadOnly::NotChecked), ..listed };
+    let library = || folder.shared_folder("R");
+    assert_eq!((library().drive_kind, library().is_drive_root, library().library_rule), (Some(DriveKind::SharePoint), true, Some(NotChecked)));
     let states = &folder.fixture.shared_folder_states;
-    states.follow(&k1drive_tree::CloudFileSystems::new(vec![library.clone()]));
-    let server = &folder.graph.server;
-    let ids = serde_json::json!({ "sharepointIds": { "listId": "L", "siteUrl": format!("{}/sites/Team", server.uri()), "listItemId": "7" } });
-    wiremock::Mock::given(wiremock::matchers::path(format!("/drives/{SHARED_DRIVE}/items/T"))).and(wiremock::matchers::query_param("$select", "sharepointIds"))
-        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(ids)).with_priority(1).mount(server).await;
-    let settings = |requires_check_out: bool| wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
-        "EffectiveBasePermissions": { "High": "66224", "Low": "1010539519" },
-        "ParentList": { "ForceCheckout": requires_check_out, "EnableModeration": false, "EnableMinorVersions": false, "DraftVersionVisibility": 0 }
-    }));
-    for answer in [settings(true), wiremock::ResponseTemplate::new(503), settings(false)] {
-        wiremock::Mock::given(wiremock::matchers::path_regex("/_api/web/lists")).respond_with(answer).up_to_n_times(1).with_priority(1).mount(server).await;
-    }
+    let run = async || {
+        states.follow(&folder.fixture.read_rows(|reader| reader.read_cloud_file_systems()));
+        folder.run_shared_folder(&library()).await.expect("the library's cycle");
+        assert_eq!(states.find(library().id).library_rule, library().library_rule, "the rows keep it");
+        assert_eq!(states.list_unwritable().contains(&library().id), library().library_rule.is_some());
+        library().library_rule
+    };
 
-    folder.run_shared_folder(&library).await.expect("the cycle of a read-only account");
-    assert_eq!(states.find(library.id).library_rule, Some(LibraryReadOnly::NotChecked), "nothing is asked");
+    assert_eq!(run().await, Some(NotChecked), "a read-only account asks nothing");
+    let file = folder.item("T").and_then(|row| row.cloud).and_then(|cloud| cloud.place).map(|place| place.parent_local_item_id);
+    assert_eq!(file, Some(library().shown_at), "what is in the library's root is in the shortcut's directory");
+
     states.set_account(crate::account::all_files_consent::AllFilesConsent::Given, true);
-    for rule in [Some(LibraryReadOnly::CheckOut), Some(LibraryReadOnly::CheckOut), None] {
-        folder.run_shared_folder(&library).await.expect("the cycle");
-        assert_eq!(states.find(library.id).library_rule, rule);
-        assert_eq!(states.list_unwritable().contains(&library.id), rule.is_some());
-    }
-    assert_eq!(folder.graph.with(|cloud| cloud.count("GET", "permissions")), 0, "its rights came with the rule");
+    assert_eq!(run().await, Some(CheckOut));
+    folder.graph.with(|cloud| cloud.script("GET", "_api/web", wiremock::ResponseTemplate::new(500), 1));
+    assert_eq!(run().await, Some(CheckOut), "no answer");
+    change_library(&|library| library.requires_check_out = false);
+    assert_eq!(run().await, None);
+    change_library(&|library| library.share("R", "read"));
+    assert_eq!(run().await, Some(ViewOnly));
+    assert_eq!(folder.graph.with(|cloud| cloud.count("GET", "permissions")), 0, "the rights came with the rule");
 }
 
 /// A shared folder that refuses its listing, the first page or a later one, is its own trouble, and

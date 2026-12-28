@@ -213,7 +213,7 @@ fn a_failed_download_says_why_in_words() {
 fn a_directory_that_was_not_removed_says_what_keeps_it() {
     let said = |detail: &str| detail_text(&Event { at: NOW, kind: "not-removed-here".into(), path: "/home/u/OneDrive/Trips/plans".into(), detail: detail.into() }, DriveKind::OneDrive);
     assert_eq!(said(""), "It holds items that can't be shown in the folder. Remove it in OneDrive.");
-    assert_eq!(said("shared"), "It holds the owner's items that can't be shown in the folder. Deleting it in OneDrive deletes them for everyone.");
+    assert_eq!(said("shared"), "It holds items of a folder shared with you that can't be shown here. Deleting it in the cloud deletes them for everyone.");
     assert_eq!(
         said("shown-at-shortcut: /home/u/OneDrive/Inner"),
         "It holds a folder that is shown at its own shortcut, /home/u/OneDrive/Inner. Deleting it in OneDrive deletes that folder for everyone."
@@ -224,9 +224,9 @@ fn a_directory_that_was_not_removed_says_what_keeps_it() {
 #[test]
 fn a_name_that_is_taken_says_what_holds_it() {
     let said = |detail: &str| detail_text(&Event { at: NOW, kind: "name-taken-in-onedrive".into(), path: "/home/u/OneDrive/Trips/IT".into(), detail: detail.into() }, DriveKind::OneDrive);
-    let cannot_be_shown = "not shown under it in the folder. It is neither a file nor a folder K1Drive can show.";
-    assert_eq!(said("unsupported"), format!("OneDrive has an item of this name, {cannot_be_shown} Rename it in OneDrive to use the name."));
-    assert_eq!(said("in-shared-folder: unsupported"), format!("The owner has an item of this name, {cannot_be_shown} Renaming it in OneDrive renames it for everyone."));
+    let cannot_be_shown = "It is neither a file nor a folder K1Drive can show.";
+    assert_eq!(said("unsupported"), format!("OneDrive has an item of this name, not shown under it in the folder. {cannot_be_shown} Rename it in OneDrive to use the name."));
+    assert_eq!(said("in-shared-folder: unsupported"), format!("The folder shared with you has an item of this name, not shown under it here. {cannot_be_shown} Renaming it in the cloud renames it for everyone."));
 }
 
 /// Every kind of event the daemon sends (`ActivityKind`) has its words in History: a kind
