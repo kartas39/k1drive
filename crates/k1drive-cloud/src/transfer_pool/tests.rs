@@ -390,3 +390,62 @@ async fn the_average_covers_the_run_and_ends_after_ten_still_seconds() {
     let shown = pool.throughput();
     assert_eq!((shown.up_average, shown.up_moved), (0, 4_000_000));
 }
+
+/// Two folders of one sign-in: the pause of one holds back its own work alone, and what it holds
+/// back counts as nothing that waits; resumed, it goes on while the other is paused.
+#[test]
+fn a_pause_holds_back_its_own_folder_alone() {
+    let own = TransferPool::starting_at(1, 64);
+    let library = own.for_another_folder();
+    assert!(!library.set_paused(true));
+    let mut held_back = queue(&library, Class::Upload);
+    assert!(!own.waiting(), "nothing waits that could have a slot");
+    let mut slot = own.try_acquire(Class::Download).expect("the other folder's work goes on");
+    slot.succeeded();
+    drop(slot);
+    assert_eq!(own.size(), 1, "the pool does not grow for what a pause holds back");
+    assert!(library.try_acquire(Class::Open).is_some(), "a file of the paused folder opens");
+
+    assert!(!own.set_paused(true));
+    assert!(library.set_paused(false), "it was paused itself");
+    assert!(ready(&mut held_back).is_some());
+    assert!(own.try_acquire(Class::Metadata).is_none());
+}
+
+/// The slots, the limits and a throttle are one for the folders of a sign-in.
+#[test]
+fn the_folders_of_a_sign_in_share_the_slots_the_limits_and_the_throttle() {
+    let own = TransferPool::starting_at(4, 64);
+    let library = own.for_another_folder();
+    let held = take(&own, Class::Download, 4);
+    let mut upload = queue(&library, Class::Upload);
+    drop(held);
+    assert!(ready(&mut upload).is_some());
+    library.set_limits(3, 1);
+    assert_eq!((own.size(), own.throughput().large_limit), (3, 1));
+    library.throttled(Some(Duration::from_secs(30)));
+    assert_eq!(own.throughput().retry_after, 30);
+    assert!(own.try_acquire(Class::Download).is_none());
+}
+
+/// Each folder is told its own speed and slots, and a throttle of either at once.
+#[tokio::test(start_paused = true)]
+async fn each_folder_is_shown_its_own_transfers_and_every_throttle() {
+    let own = TransferPool::starting_at(4, 64);
+    let library = own.for_another_folder();
+    let watch = |pool: &TransferPool| {
+        let (told, seen) = tokio::sync::watch::channel(Throughput::default());
+        pool.set_observer(Arc::new(move |throughput| { told.send_replace(throughput); }));
+        seen
+    };
+    let (own_shown, library_shown) = (watch(&own), watch(&library));
+    let _slot = library.try_acquire(Class::Upload).unwrap();
+    library.moved(Direction::Up, 3000);
+    tokio::time::sleep(PUBLISH_EVERY + Duration::from_millis(1)).await;
+    assert_eq!((library_shown.borrow().up_speed, library_shown.borrow().in_use), (1000, 1));
+    assert_eq!((own_shown.borrow().up_speed, own_shown.borrow().in_use, own.throughput().up_moved), (0, 0, 0));
+    library.throttled(Some(Duration::from_secs(30)));
+    assert_eq!((own_shown.borrow().retry_after, library_shown.borrow().retry_after), (30, 30));
+    tokio::time::sleep(Duration::from_secs(31)).await;
+    assert_eq!((own_shown.borrow().retry_after, library_shown.borrow().retry_after), (0, 0));
+}

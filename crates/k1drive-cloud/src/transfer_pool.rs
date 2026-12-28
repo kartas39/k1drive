@@ -1,5 +1,10 @@
-//! The transfer pool: how many requests one account has in flight at once, downloads and
+//! The transfer pool: how many requests one sign-in has in flight at once, downloads and
 //! uploads together.
+//!
+//! **The sign-in's and the folder's.** The slots, their limits and the throttle are the sign-in's:
+//! the service throttles a person, whichever of their drives is asked. The pause, the speed and
+//! the slots shown are a folder's own. A [`TransferPool`] is one folder's hold on the slots;
+//! [`TransferPool::for_another_folder`] gives another folder of the same sign-in its own.
 //!
 //! OneDrive publishes no limit on concurrency; it throttles an account as a whole with `429`
 //! or `503` and a `Retry-After`. So the pool finds its own level, per account:
@@ -29,11 +34,11 @@
 //! Who gets a free slot: a file being opened first — it may also take [`RESERVE`] slots above
 //! the pool, and while any open waits or runs no background work takes a new slot; then
 //! metadata operations; then background downloads and uploads, one to each in turn while both
-//! have work. A pause holds back everything but opens.
+//! have work. A pause holds back everything of its folder but opens.
 //!
 //! Every number here is a guess.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -100,6 +105,8 @@ impl Class {
     }
 }
 
+const CLASSES: [Class; 4] = [Class::Open, Class::Metadata, Class::Download, Class::Upload];
+
 /// Whether a transfer is large ([`LARGE_FROM`] bytes or more): at most `[transfers] large` of
 /// those run at once, openings aside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,25 +133,25 @@ pub enum Direction {
     Up,
 }
 
-/// What the pool publishes, once a second while anything moves.
+/// What the pool publishes to a folder, once a second while anything of it moves.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Throughput {
     /// Bytes a second, the average of the last [`SPEED_SPAN`].
     pub down_speed: u64,
     pub up_speed: u64,
-    /// Every slot held now, of all four classes, the opens' reserve included: may be above
-    /// `size`.
+    /// Every slot the folder holds now, of all four classes, the opens' reserve included: may be
+    /// above `size`.
     pub in_use: u32,
     pub size: u32,
     pub ceiling: u32,
-    /// The streams of large sync transfers under way (each stream of a download in parts; never
+    /// The folder's streams of large sync transfers under way (each stream of a download in parts; never
     /// a file being opened), and how many may run at once.
     pub large: u32,
     pub large_limit: u32,
     /// Seconds left of the service's `Retry-After`, during which no slot is handed out; 0 when
     /// there is none.
     pub retry_after: u32,
-    /// Bytes moved each way since the pool started (what a run has done).
+    /// Bytes of the folder moved each way since the pool started (what a run has done).
     pub down_moved: u64,
     pub up_moved: u64,
     /// Bytes a second each way, the average of the last [`AVERAGE_SPAN`] (or of the run so
@@ -157,41 +164,54 @@ pub struct Throughput {
 type Observer = Arc<dyn Fn(Throughput) + Send + Sync>;
 
 struct Waiter {
+    folder: u64,
     class: Class,
     large: bool,
     granted: bool,
     waker: Option<Waker>,
 }
 
-/// Who waits for a slot: every waiter by its id, and those not
-/// granted yet in line by class and size, in the order they came (ids
-/// only grow). A grant, a release and a waiter that gives up find their
-/// waiter without a search.
-#[derive(Default)]
-struct Waiters {
-    by_id: HashMap<u64, Waiter>,
-    /// `[class][large]`.
+/// What is one folder's own, in the pool of its sign-in.
+struct Folder {
+    /// Those of the folder that wait and are not granted yet, by `[class][large]`, in the order
+    /// they came (ids only grow, over all folders).
     line: [[BTreeSet<u64>; 2]; 4],
+    held: [usize; 4],
+    /// Of those, the streams of large sync transfers.
+    large_held: usize,
+    paused: bool,
+    /// Bytes moved per [`BUCKET`], by the bucket's number since `epoch`, for the last
+    /// [`AVERAGE_SPAN`].
+    moved: VecDeque<(u64, [u64; 2])>,
+    /// Bytes moved each way since the pool started.
+    moved_total: [u64; 2],
+    observer: Option<Observer>,
+    publishing: bool,
+    pool: Weak<TransferPool>,
 }
 
-impl Waiters {
-    fn add(&mut self, id: u64, class: Class, large: bool) {
-        self.by_id.insert(id, Waiter { class, large, granted: false, waker: None });
-        self.line[class.index()][usize::from(large)].insert(id);
-    }
-
-    /// Takes waiter `id` out, whether granted or not.
-    fn remove(&mut self, id: u64) -> Option<Waiter> {
-        let waiter = self.by_id.remove(&id)?;
-        if !waiter.granted {
-            self.line[waiter.class.index()][usize::from(waiter.large)].remove(&id);
+impl Folder {
+    fn new(pool: Weak<TransferPool>) -> Self {
+        Self {
+            line: Default::default(),
+            held: [0; 4],
+            large_held: 0,
+            paused: false,
+            moved: VecDeque::new(),
+            moved_total: [0; 2],
+            observer: None,
+            publishing: false,
+            pool,
         }
-        Some(waiter)
     }
 
-    /// Whether any waiter has not been granted a slot yet.
-    fn queued(&self) -> bool {
-        self.line.iter().flatten().any(|line| !line.is_empty())
+    /// Whether its waiters of `class` may be granted a slot: its pause holds back all but opens.
+    fn may_take(&self, class: Class) -> bool {
+        class == Class::Open || !self.paused
+    }
+
+    fn held_slots(&self) -> usize {
+        self.held.iter().sum()
     }
 }
 
@@ -202,14 +222,14 @@ struct Inner {
     large_limit: usize,
     /// Successes counted towards the next slot while a throttle is remembered.
     credit: usize,
-    held: [usize; 4],
-    /// Of those, the streams of large sync transfers.
-    large_held: usize,
-    waiters: Waiters,
+    /// Every waiter by its id, granted or not. A grant, a release and a waiter that gives up
+    /// find it without a search.
+    waiters: HashMap<u64, Waiter>,
     next_id: u64,
+    folders: BTreeMap<u64, Folder>,
+    next_folder: u64,
     /// Whose turn it is when downloads and uploads both wait.
     turn: Direction,
-    paused: bool,
     /// No slot is handed out before this (a throttle's `Retry-After`).
     blocked_until: Option<Instant>,
     /// A task waits for `blocked_until` to hand slots out again.
@@ -217,25 +237,84 @@ struct Inner {
     /// Until when the last throttle is remembered: [`THROTTLE_MEMORY`] after the end of its
     /// wait. `None` when none is.
     throttle_remembered_until: Option<Instant>,
-    /// Bytes moved per [`BUCKET`], by the bucket's number since `epoch`, for the last
-    /// [`AVERAGE_SPAN`].
-    moved: VecDeque<(u64, [u64; 2])>,
-    /// Bytes moved each way since the pool started.
-    moved_total: [u64; 2],
     epoch: Instant,
-    observer: Option<Observer>,
-    publishing: bool,
 }
 
 impl Inner {
     fn blocked(&self, now: Instant) -> bool {
         self.blocked_until.is_some_and(|until| now < until)
     }
+
+    fn folder(&mut self, folder: u64) -> &mut Folder {
+        self.folders.get_mut(&folder).expect("a folder stays in the pool as long as its hold on it")
+    }
+
+    fn add_folder(&mut self, pool: Weak<TransferPool>) -> u64 {
+        let folder = self.next_folder;
+        self.next_folder += 1;
+        self.folders.insert(folder, Folder::new(pool));
+        folder
+    }
+
+    fn add_waiter(&mut self, folder: u64, class: Class, large: bool) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.waiters.insert(id, Waiter { folder, class, large, granted: false, waker: None });
+        self.folder(folder).line[class.index()][usize::from(large)].insert(id);
+        id
+    }
+
+    /// Takes waiter `id` out, whether granted or not.
+    fn remove_waiter(&mut self, id: u64) -> Option<Waiter> {
+        let waiter = self.waiters.remove(&id)?;
+        if !waiter.granted {
+            self.folder(waiter.folder).line[waiter.class.index()][usize::from(waiter.large)].remove(&id);
+        }
+        Some(waiter)
+    }
+
+    /// A slot of `folder` given back.
+    fn give_back(&mut self, folder: u64, class: Class, large: bool) {
+        let folder = self.folder(folder);
+        folder.held[class.index()] -= 1;
+        folder.large_held -= usize::from(large);
+    }
+
+    /// Slots held now, by every folder.
+    fn held_slots(&self) -> usize {
+        self.folders.values().map(Folder::held_slots).sum()
+    }
+
+    fn held_of(&self, class: Class) -> usize {
+        self.folders.values().map(|folder| folder.held[class.index()]).sum()
+    }
+
+    fn large_held(&self) -> usize {
+        self.folders.values().map(|folder| folder.large_held).sum()
+    }
+
+    /// Whether any waiter that no pause holds back has not been granted a slot yet.
+    fn queued(&self) -> bool {
+        self.folders.values().any(|folder| CLASSES.into_iter().any(|class| folder.may_take(class) && folder.line[class.index()].iter().any(|line| !line.is_empty())))
+    }
 }
 
-/// One account's transfer pool. See the module's documentation.
-pub struct TransferPool {
+/// The slots of one sign-in, which the [`TransferPool`]s of its folders take from.
+struct Slots {
     inner: Mutex<Inner>,
+}
+
+impl Slots {
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        crate::lock(&self.inner)
+    }
+}
+
+/// One folder's hold on the transfer pool of its sign-in. See the module's documentation.
+pub struct TransferPool {
+    slots: Arc<Slots>,
+    /// The folder's number in `slots`.
+    folder: u64,
     me: Weak<TransferPool>,
 }
 
@@ -254,48 +333,55 @@ impl TransferPool {
 
     fn build(start: usize, ceiling: usize) -> Arc<Self> {
         let ceiling = ceiling.clamp(CEILING_MIN, CEILING_MAX);
-        Arc::new_cyclic(|me| Self {
-            me: me.clone(),
+        Self::hold(Arc::new(Slots {
             inner: Mutex::new(Inner {
                 size: start.clamp(1, ceiling),
                 ceiling,
                 large_limit: DEFAULT_LARGE.clamp(1, ceiling),
                 credit: 0,
-                held: [0; 4],
-                large_held: 0,
-                waiters: Waiters::default(),
+                waiters: HashMap::new(),
                 next_id: 0,
+                folders: BTreeMap::new(),
+                next_folder: 0,
                 turn: Direction::Down,
-                paused: false,
                 blocked_until: None,
                 unblock_armed: false,
                 throttle_remembered_until: None,
-                moved: VecDeque::new(),
-                moved_total: [0; 2],
                 epoch: Instant::now(),
-                observer: None,
-                publishing: false,
             }),
+        }))
+    }
+
+    fn hold(slots: Arc<Slots>) -> Arc<Self> {
+        Arc::new_cyclic(|me| {
+            let folder = slots.lock().add_folder(me.clone());
+            Self { slots, folder, me: me.clone() }
         })
     }
 
+    /// The hold of another folder of the same sign-in: the same slots, limits and throttle, with a
+    /// pause, a speed and an observer of its own.
+    pub fn for_another_folder(&self) -> Arc<Self> {
+        Self::hold(Arc::clone(&self.slots))
+    }
+
     fn lock(&self) -> MutexGuard<'_, Inner> {
-        crate::lock(&self.inner)
+        self.slots.lock()
     }
 
     /// The limits from now on (`config.toml`'s `[transfers] max` and `large`, already
     /// clamped): the pool shrinks to the ceiling if it is larger, and the large-file limit
-    /// is kept within 1 and the ceiling.
+    /// is kept within 1 and the ceiling. The sign-in's: every folder of it has them.
     pub fn set_limits(&self, ceiling: usize, large: usize) {
         let wake = {
             let mut inner = self.lock();
             inner.ceiling = ceiling.clamp(CEILING_MIN, CEILING_MAX);
             inner.size = inner.size.min(inner.ceiling);
             inner.large_limit = large.clamp(1, inner.ceiling);
-            self.dispatch(&mut inner)
+            dispatch(&self.slots, &mut inner)
         };
         wake_all(wake);
-        self.publish_now();
+        publish_now(&self.slots);
     }
 
     /// The pool's size now.
@@ -307,43 +393,51 @@ impl TransferPool {
         self.lock().ceiling
     }
 
-    /// Slots held now, by class.
+    /// Slots held now, by class, by every folder of the sign-in.
     pub fn held(&self, class: Class) -> usize {
-        self.lock().held[class.index()]
+        self.lock().held_of(class)
     }
 
     /// Streams of large sync transfers under way now; a file being opened is never one
     /// (tests).
     #[cfg(any(test, feature = "testing"))]
     pub fn large_held(&self) -> usize {
-        self.lock().large_held
+        self.lock().large_held()
     }
 
-    /// Whether anything waits for a slot now: a transfer in line that has not been handed
-    /// one. An extra stream of a download in parts takes only a slot nothing waits for, and
+    /// Whether anything waits for a slot now, of any folder of the sign-in: a transfer in line
+    /// that has not been handed one, and that no pause holds back. An extra stream of a download in parts takes only a slot nothing waits for, and
     /// gives its slot back when something does.
     pub fn waiting(&self) -> bool {
-        self.lock().waiters.queued()
+        self.lock().queued()
     }
 
-    /// "Pause syncing": no new slot for anything but opens. Whether it was paused before.
+    /// Whether anything of this folder stands in line, held back by its pause or not (tests).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn is_any_in_line(&self) -> bool {
+        self.lock().folders[&self.folder].line.iter().flatten().any(|line| !line.is_empty())
+    }
+
+    /// "Pause syncing" of this folder: no new slot for anything of it but opens. Whether it was
+    /// paused before.
     pub fn set_paused(&self, paused: bool) -> bool {
         let wake = {
             let mut inner = self.lock();
-            if inner.paused == paused {
+            let folder = inner.folder(self.folder);
+            if folder.paused == paused {
                 return paused;
             }
-            inner.paused = paused;
-            self.dispatch(&mut inner)
+            folder.paused = paused;
+            dispatch(&self.slots, &mut inner)
         };
         wake_all(wake);
         !paused
     }
 
-    /// Where the throughput goes: called at once with what it is now, then once a second
+    /// Where the folder's throughput goes: called at once with what it is now, then once a second
     /// while anything moves (or a `Retry-After` runs), and once more when it stops.
     pub fn set_observer(&self, observer: Observer) {
-        self.lock().observer = Some(Arc::clone(&observer));
+        self.lock().folder(self.folder).observer = Some(Arc::clone(&observer));
         observer(self.throughput());
     }
 
@@ -370,11 +464,9 @@ impl TransferPool {
     pub fn try_acquire_sized(&self, class: Class, size: Size) -> Option<Slot> {
         let large = is_large(class, size);
         let mut inner = self.lock();
-        let id = inner.next_id;
-        inner.next_id += 1;
-        inner.waiters.add(id, class, large);
-        let wake = self.dispatch(&mut inner);
-        let granted = inner.waiters.remove(id).is_some_and(|w| w.granted);
+        let id = inner.add_waiter(self.folder, class, large);
+        let wake = dispatch(&self.slots, &mut inner);
+        let granted = inner.remove_waiter(id).is_some_and(|w| w.granted);
         drop(inner);
         wake_all(wake);
         granted.then(|| self.slot(class, large))
@@ -385,11 +477,11 @@ impl TransferPool {
     }
 
     fn slot(&self, class: Class, large: bool) -> Slot {
-        self.start_publishing();
+        self.lock().folder(self.folder).start_publishing();
         Slot { pool: self.arc(), class, large, succeeded: false }
     }
 
-    /// A request of the account was answered `429` or `503`: the pool halves (once per
+    /// A request of the sign-in was answered `429` or `503`: the pool halves (once per
     /// burst), and hands out nothing for `wait` (`Retry-After`; [`DEFAULT_THROTTLE_WAIT`]
     /// when there was none).
     pub fn throttled(&self, wait: Option<Duration>) {
@@ -408,42 +500,43 @@ impl TransferPool {
                 inner.credit = 0;
                 tracing::warn!("transfer pool throttled: {old} -> {}", inner.size);
             }
-            self.arm_unblock(&mut inner);
+            arm_unblock(&self.slots, &mut inner);
         }
-        // The wait counts down on the bus, whether or not anything moves.
-        self.publish_now();
-        self.start_publishing();
+        // The wait counts down on the bus of every folder, whether or not anything moves.
+        publish_now(&self.slots);
+        self.lock().folders.values_mut().for_each(Folder::start_publishing);
     }
 
-    /// `bytes` went `direction` just now.
+    /// `bytes` of the folder went `direction` just now.
     pub fn moved(&self, direction: Direction, bytes: u64) {
         if bytes == 0 {
             return;
         }
         {
             let mut inner = self.lock();
-            inner.moved_total[direction as usize] += bytes;
             let bucket = bucket_of(&inner, Instant::now());
-            match inner.moved.back_mut() {
+            let folder = inner.folder(self.folder);
+            folder.moved_total[direction as usize] += bytes;
+            match folder.moved.back_mut() {
                 Some((at, counts)) if *at == bucket => counts[direction as usize] += bytes,
                 _ => {
                     let mut counts = [0; 2];
                     counts[direction as usize] = bytes;
-                    inner.moved.push_back((bucket, counts));
+                    folder.moved.push_back((bucket, counts));
                 }
             }
             let keep = (AVERAGE_SPAN.as_millis() / BUCKET.as_millis()) as u64;
-            while inner.moved.front().is_some_and(|(at, _)| at + keep <= bucket) {
-                inner.moved.pop_front();
+            while folder.moved.front().is_some_and(|(at, _)| at + keep <= bucket) {
+                folder.moved.pop_front();
             }
+            folder.start_publishing();
         }
-        self.start_publishing();
     }
 
-    /// What the pool shows now.
+    /// What the pool shows the folder now.
     pub fn throughput(&self) -> Throughput {
         let inner = self.lock();
-        throughput_of(&inner, Instant::now())
+        throughput_of(&inner, &inner.folders[&self.folder], Instant::now())
     }
 
     fn release(&self, class: Class, large: bool, succeeded: bool) {
@@ -452,118 +545,125 @@ impl TransferPool {
             if succeeded {
                 grow(&mut inner);
             }
-            inner.held[class.index()] -= 1;
-            if large {
-                inner.large_held -= 1;
-            }
-            self.dispatch(&mut inner)
+            inner.give_back(self.folder, class, large);
+            dispatch(&self.slots, &mut inner)
         };
         wake_all(wake);
     }
+}
 
-    /// Hands free slots to whoever is next, and says whom to wake.
-    fn dispatch(&self, inner: &mut Inner) -> Vec<Waker> {
-        let mut wake = Vec::new();
-        if inner.blocked(Instant::now()) {
-            self.arm_unblock(inner);
-            return wake;
-        }
-        loop {
-            let total: usize = inner.held.iter().sum();
-            if total < inner.size + RESERVE {
-                if let Some(at) = first(inner, Class::Open) {
-                    grant(inner, at, &mut wake);
-                    continue;
-                }
-            }
-            let opening = inner.held[Class::Open.index()] > 0 || first(inner, Class::Open).is_some();
-            if opening || inner.paused || total >= inner.size {
-                break;
-            }
-            if let Some(at) = first(inner, Class::Metadata) {
+impl Drop for TransferPool {
+    fn drop(&mut self) {
+        // The guard goes at the statement's end: the observer is dropped with no lock held.
+        let _folder = self.lock().folders.remove(&self.folder);
+    }
+}
+
+/// Hands free slots to whoever is next, and says whom to wake.
+fn dispatch(slots: &Arc<Slots>, inner: &mut Inner) -> Vec<Waker> {
+    let mut wake = Vec::new();
+    if inner.blocked(Instant::now()) {
+        arm_unblock(slots, inner);
+        return wake;
+    }
+    loop {
+        let total = inner.held_slots();
+        if total < inner.size + RESERVE {
+            if let Some(at) = first(inner, Class::Open) {
                 grant(inner, at, &mut wake);
                 continue;
             }
-            let (down, up) = (first(inner, Class::Download), first(inner, Class::Upload));
-            let (at, next) = match (down, up) {
-                (Some(d), Some(u)) => match inner.turn {
-                    Direction::Down => (d, Direction::Up),
-                    Direction::Up => (u, Direction::Down),
-                },
-                (Some(d), None) => (d, Direction::Up),
-                (None, Some(u)) => (u, Direction::Down),
-                (None, None) => break,
-            };
-            inner.turn = next;
+        }
+        let opening = inner.held_of(Class::Open) > 0 || first(inner, Class::Open).is_some();
+        if opening || total >= inner.size {
+            break;
+        }
+        if let Some(at) = first(inner, Class::Metadata) {
             grant(inner, at, &mut wake);
+            continue;
         }
-        wake
+        let (down, up) = (first(inner, Class::Download), first(inner, Class::Upload));
+        let (at, next) = match (down, up) {
+            (Some(d), Some(u)) => match inner.turn {
+                Direction::Down => (d, Direction::Up),
+                Direction::Up => (u, Direction::Down),
+            },
+            (Some(d), None) => (d, Direction::Up),
+            (None, Some(u)) => (u, Direction::Down),
+            (None, None) => break,
+        };
+        inner.turn = next;
+        grant(inner, at, &mut wake);
     }
+    wake
+}
 
-    /// A task that hands slots out again when a throttle's wait is over.
-    fn arm_unblock(&self, inner: &mut Inner) {
-        if inner.unblock_armed {
-            return;
-        }
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
-        inner.unblock_armed = true;
-        let me = self.me.clone();
-        // In the span of the request that was throttled, as its lines are.
-        runtime.spawn(async move {
-            loop {
-                let until = {
-                    let Some(pool) = me.upgrade() else { return };
-                    let until = pool.lock().blocked_until;
-                    until
-                };
-                if let Some(until) = until.filter(|&u| Instant::now() < u) {
-                    tokio::time::sleep_until(until).await;
-                    continue;
-                }
-                let Some(pool) = me.upgrade() else { return };
-                let wake = {
-                    let mut inner = pool.lock();
-                    inner.unblock_armed = false;
-                    inner.blocked_until = None;
-                    pool.dispatch(&mut inner)
-                };
-                wake_all(wake);
-                pool.publish_now();
-                return;
+/// A task that hands slots out again when a throttle's wait is over.
+fn arm_unblock(slots: &Arc<Slots>, inner: &mut Inner) {
+    if inner.unblock_armed {
+        return;
+    }
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    inner.unblock_armed = true;
+    let slots = Arc::downgrade(slots);
+    // In the span of the request that was throttled, as its lines are.
+    runtime.spawn(async move {
+        loop {
+            let until = {
+                let Some(slots) = slots.upgrade() else { return };
+                let until = slots.lock().blocked_until;
+                until
+            };
+            if let Some(until) = until.filter(|&u| Instant::now() < u) {
+                tokio::time::sleep_until(until).await;
+                continue;
             }
-        }.in_current_span());
-    }
+            let Some(slots) = slots.upgrade() else { return };
+            let wake = {
+                let mut inner = slots.lock();
+                inner.unblock_armed = false;
+                inner.blocked_until = None;
+                dispatch(&slots, &mut inner)
+            };
+            wake_all(wake);
+            publish_now(&slots);
+            return;
+        }
+    }.in_current_span());
+}
 
-    /// Starts the task that publishes the throughput once a second, if it is not running.
-    fn start_publishing(&self) {
-        let mut inner = self.lock();
-        if inner.publishing || inner.observer.is_none() {
+impl Folder {
+    /// Starts the task that publishes the folder's throughput once a second, if it is not running.
+    fn start_publishing(&mut self) {
+        if self.publishing || self.observer.is_none() {
             return;
         }
         let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
-        inner.publishing = true;
-        let me = self.me.clone();
+        self.publishing = true;
+        let pool = self.pool.clone();
         // In the span of the transfer that started it, as its lines are.
         runtime.spawn(async move {
             loop {
                 tokio::time::sleep(PUBLISH_EVERY).await;
-                let Some(pool) = me.upgrade() else { return };
+                let Some(pool) = pool.upgrade() else { return };
                 let (shown, observer, idle) = {
                     let mut inner = pool.lock();
                     let now = Instant::now();
-                    let shown = throughput_of(&inner, now);
+                    let is_blocked = inner.blocked(now);
+                    let shown = throughput_of(&inner, &inner.folders[&pool.folder], now);
                     // Until nothing has moved for `STILL_AFTER`: the average, and with it
                     // the time left, goes to 0 on the bus too.
-                    let idle = inner.held.iter().sum::<usize>() == 0
+                    let idle = shown.in_use == 0
                         && shown.down_speed == 0
                         && shown.up_speed == 0
                         && shown.down_average == 0
                         && shown.up_average == 0
-                        && !inner.blocked(now);
+                        && !is_blocked;
+                    let folder = inner.folder(pool.folder);
                     if idle {
-                        inner.publishing = false;
+                        folder.publishing = false;
                     }
-                    (shown, inner.observer.clone(), idle)
+                    (shown, folder.observer.clone(), idle)
                 };
                 if let Some(observer) = observer {
                     observer(shown);
@@ -574,12 +674,17 @@ impl TransferPool {
             }
         }.in_current_span());
     }
+}
 
-    fn publish_now(&self) {
-        let observer = self.lock().observer.clone();
-        if let Some(observer) = observer {
-            observer(self.throughput());
-        }
+/// Tells every folder what the pool shows it now.
+fn publish_now(slots: &Slots) {
+    let told: Vec<(Observer, Throughput)> = {
+        let inner = slots.lock();
+        let now = Instant::now();
+        inner.folders.values().filter_map(|folder| Some((folder.observer.clone()?, throughput_of(&inner, folder, now)))).collect()
+    };
+    for (observer, throughput) in told {
+        observer(throughput);
     }
 }
 
@@ -595,31 +700,25 @@ fn wake_all(wake: Vec<Waker>) {
     }
 }
 
-/// The first waiter of `class` that may have a slot: a large one only while the large-stream
-/// limit leaves room (an open is never large).
+/// The first waiter of `class`, of any folder whose pause does not hold it back, that may have a
+/// slot: a large one only while the large-stream limit leaves room (an open is never large).
 fn first(inner: &Inner, class: Class) -> Option<u64> {
-    let large_free = inner.large_held < inner.large_limit;
-    let [small, large] = &inner.waiters.line[class.index()];
-    let small = small.first().copied();
-    let large = large.first().copied().filter(|_| large_free);
-    match (small, large) {
-        (Some(s), Some(l)) => Some(s.min(l)),
-        (s, l) => s.or(l),
-    }
+    let is_large_free = inner.large_held() < inner.large_limit;
+    let lines = inner.folders.values().filter(|folder| folder.may_take(class)).map(|folder| &folder.line[class.index()]);
+    lines.flat_map(|[small, large]| [small.first(), large.first().filter(|_| is_large_free)]).flatten().min().copied()
 }
 
 fn grant(inner: &mut Inner, id: u64, wake: &mut Vec<Waker>) {
-    let waiter = inner.waiters.by_id.get_mut(&id).expect("a waiter in line is known by its id");
+    let waiter = inner.waiters.get_mut(&id).expect("a waiter in line is known by its id");
     waiter.granted = true;
-    let (class, large) = (waiter.class, waiter.large);
+    let (folder, class, large) = (waiter.folder, waiter.class, waiter.large);
     if let Some(waker) = waiter.waker.take() {
         wake.push(waker);
     }
-    inner.waiters.line[class.index()][usize::from(large)].remove(&id);
-    inner.held[class.index()] += 1;
-    if large {
-        inner.large_held += 1;
-    }
+    let folder = inner.folder(folder);
+    folder.line[class.index()][usize::from(large)].remove(&id);
+    folder.held[class.index()] += 1;
+    folder.large_held += usize::from(large);
 }
 
 /// One more slot after a success, when work waits and every slot is busy (the slot that
@@ -631,8 +730,8 @@ fn grow(inner: &mut Inner) {
         inner.throttle_remembered_until = None;
         inner.credit = 0;
     }
-    let busy = inner.held.iter().sum::<usize>() >= inner.size;
-    let queued = inner.waiters.queued();
+    let busy = inner.held_slots() >= inner.size;
+    let queued = inner.queued();
     if !busy || !queued || inner.size >= inner.ceiling {
         return;
     }
@@ -651,18 +750,18 @@ fn bucket_of(inner: &Inner, now: Instant) -> u64 {
     (now.duration_since(inner.epoch).as_millis() / BUCKET.as_millis()) as u64
 }
 
-fn throughput_of(inner: &Inner, now: Instant) -> Throughput {
+fn throughput_of(inner: &Inner, folder: &Folder, now: Instant) -> Throughput {
     let bucket = bucket_of(inner, now);
     let keep = (SPEED_SPAN.as_millis() / BUCKET.as_millis()) as u64;
     let mut sums = [0u64; 2];
-    for (at, counts) in &inner.moved {
+    for (at, counts) in &folder.moved {
         if at + keep > bucket {
             sums[0] += counts[0];
             sums[1] += counts[1];
         }
     }
     let per_second = |bytes: u64| (bytes as f64 / SPEED_SPAN.as_secs_f64()) as u64;
-    let average = |direction: usize| average_of(inner, now, direction);
+    let average = |direction: usize| average_of(inner, folder, now, direction);
     // Whole seconds left, rounded up: "wait 30 s" until the very end.
     let retry_after = inner.blocked_until.map_or(0, |until| {
         let left = until.saturating_duration_since(now);
@@ -671,14 +770,14 @@ fn throughput_of(inner: &Inner, now: Instant) -> Throughput {
     Throughput {
         down_speed: per_second(sums[0]),
         up_speed: per_second(sums[1]),
-        in_use: inner.held.iter().sum::<usize>() as u32,
+        in_use: folder.held_slots() as u32,
         size: inner.size as u32,
         ceiling: inner.ceiling as u32,
-        large: inner.large_held as u32,
+        large: folder.large_held as u32,
         large_limit: inner.large_limit as u32,
         retry_after: u32::try_from(retry_after).unwrap_or(u32::MAX),
-        down_moved: inner.moved_total[0],
-        up_moved: inner.moved_total[1],
+        down_moved: folder.moved_total[0],
+        up_moved: folder.moved_total[1],
         down_average: average(0),
         up_average: average(1),
     }
@@ -688,12 +787,12 @@ fn throughput_of(inner: &Inner, now: Instant) -> Throughput {
 /// [`AVERAGE_SPAN`] — or since the first bucket within it that moved any, when that is
 /// later, but never less than [`AVERAGE_FLOOR`]; 0 when nothing has moved that way for
 /// [`STILL_AFTER`].
-fn average_of(inner: &Inner, now: Instant, direction: usize) -> u64 {
+fn average_of(inner: &Inner, folder: &Folder, now: Instant, direction: usize) -> u64 {
     let bucket = bucket_of(inner, now);
     let keep = (AVERAGE_SPAN.as_millis() / BUCKET.as_millis()) as u64;
     let still = (STILL_AFTER.as_millis() / BUCKET.as_millis()) as u64;
     let (mut first, mut last, mut sum) = (None, 0, 0u64);
-    for (at, counts) in &inner.moved {
+    for (at, counts) in &folder.moved {
         if at + keep > bucket && counts[direction] > 0 {
             first.get_or_insert(*at);
             last = *at;
@@ -770,17 +869,15 @@ impl Future for Acquire {
             let id = match this.id {
                 Some(id) => id,
                 None => {
-                    let id = inner.next_id;
-                    inner.next_id += 1;
-                    inner.waiters.add(id, this.class, this.large);
+                    let id = inner.add_waiter(this.pool.folder, this.class, this.large);
                     this.id = Some(id);
-                    wake = this.pool.dispatch(&mut inner);
+                    wake = dispatch(&this.pool.slots, &mut inner);
                     id
                 }
             };
-            let waiter = inner.waiters.by_id.get_mut(&id).expect("a waiter stays until it is done");
+            let waiter = inner.waiters.get_mut(&id).expect("a waiter stays until it is done");
             if waiter.granted {
-                inner.waiters.remove(id);
+                inner.remove_waiter(id);
                 (true, wake)
             } else {
                 waiter.waker = Some(cx.waker().clone());
@@ -802,15 +899,12 @@ impl Drop for Acquire {
         let Some(id) = self.id.filter(|_| !self.done) else { return };
         let wake = {
             let mut inner = self.pool.lock();
-            let Some(waiter) = inner.waiters.remove(id) else { return };
+            let Some(waiter) = inner.remove_waiter(id) else { return };
             if waiter.granted {
-                inner.held[waiter.class.index()] -= 1;
-                if waiter.large {
-                    inner.large_held -= 1;
-                }
+                inner.give_back(waiter.folder, waiter.class, waiter.large);
             }
             // A slot back, or a waiter gone that may have let another class go first.
-            self.pool.dispatch(&mut inner)
+            dispatch(&self.pool.slots, &mut inner)
         };
         wake_all(wake);
     }

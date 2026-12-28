@@ -151,9 +151,9 @@ impl From<DriveApiClient> for ServiceClient {
 }
 
 /// What an account's drives are opened with: the service's client, on the account's tokens, and the
-/// account's one transfer pool and one reachability, which every drive opened from it reports into,
-/// in every folder of the account: Graph throttles an app per user, so a throttle of one holds them
-/// all. Cheap to clone; a clone shares the pool and the reachability.
+/// account's hold on the transfer pool and the reachability of its sign-in, which every drive opened
+/// from it reports into: Graph throttles an app per user, so a throttle of one holds them all. Cheap
+/// to clone; a clone is the same account's, with the same holds.
 #[derive(Clone)]
 pub struct DriveConnection {
     client: ServiceClient,
@@ -170,10 +170,12 @@ impl DriveConnection {
         Self { client: client.into(), pool: TransferPool::new(k1drive_cloud::transfer_pool::DEFAULT_CEILING), reachability: Reachability::new(), library: None }
     }
 
-    /// This connection on the transfer pool and the reachability of `neighbour`, another account's
-    /// of the same sign-in: the service throttles a person, whichever of their drives is asked.
+    /// This connection on the slots, the throttle and the reachability of `neighbour`, another
+    /// account's of the same sign-in: the service throttles a person, whichever of their drives is
+    /// asked. The pause, the speed shown and who is told that the service is out of reach stay each
+    /// account's own.
     pub fn sharing(self, neighbour: &DriveConnection) -> Self {
-        Self { pool: Arc::clone(&neighbour.pool), reachability: Arc::clone(&neighbour.reachability), ..self }
+        Self { pool: neighbour.pool.for_another_folder(), reachability: neighbour.reachability.for_another_folder(), ..self }
     }
 
     /// The service's client.

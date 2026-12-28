@@ -47,3 +47,27 @@ fn the_observer_is_told_at_once_and_at_every_change_alone() {
     assert!(!reachability.is_unreachable());
     assert_eq!(*told.lock().unwrap(), [false, true, false], "what holds at once, then each change once");
 }
+
+/// Two folders of one sign-in: what either asks is said to both, one that comes while the service
+/// is out of reach is told at once, and one that is gone is told nothing.
+#[test]
+fn every_folder_of_a_sign_in_is_told_until_its_hold_is_dropped() {
+    let own = Reachability::new();
+    let library = own.for_another_folder();
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let record = |name: &'static str| -> ReachObserver {
+        let told = Arc::clone(&told);
+        Arc::new(move |is_unreachable| told.lock().unwrap().push((name, is_unreachable)))
+    };
+    let take = || std::mem::take(&mut *told.lock().unwrap());
+    let start = Instant::now();
+    own.set_observer(record("own"));
+    own.note_at(RequestEnd::Unanswered { began: start }, at(start, 1));
+    library.set_observer(record("library"));
+    assert_eq!(take(), [("own", false), ("own", true), ("library", true)]);
+    library.note_at(RequestEnd::Answered, at(start, 2));
+    assert_eq!(take(), [("own", false), ("library", false)]);
+    drop(library);
+    own.note_at(RequestEnd::Unanswered { began: at(start, 3) }, at(start, 4));
+    assert_eq!(take(), [("own", true)]);
+}

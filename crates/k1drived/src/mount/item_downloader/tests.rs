@@ -1382,7 +1382,7 @@ fn a_download_that_waits_for_its_slot_is_not_shown() {
     begin_download_step(&fixture, &shown);
 
     let heard = ask(&downloader, &shown, plan_pin(&shown));
-    wait_until("the download waits for its slot", || fixture.pool.waiting());
+    wait_until("the download waits for its slot", || fixture.pool.is_any_in_line());
     assert!(!transfers.has_changed().unwrap(), "held back: no slot, no entry, not even for a moment");
 
     // Given its slot: a pinned file's download, shown and landed.

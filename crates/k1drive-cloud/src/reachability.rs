@@ -1,7 +1,7 @@
-//! Whether the service answers the account's requests ([`Reachability`]), for whoever holds
+//! Whether the service answers a sign-in's requests ([`Reachability`]), for whoever holds
 //! back what can wait while nothing answers.
 //!
-//! **State owned:** whether the account's requests go unanswered now, and when the last
+//! **State owned:** whether the sign-in's requests go unanswered now, and when the last
 //! answer came. Changed by the implementation's one way out (OneDrive's `DriveClient`,
 //! `drive::send`) alone, at the end of each try of a request: an answer of any status —
 //! a `500` is an answer — or none, the request could not be sent or nothing came back (no
@@ -13,17 +13,20 @@
 //! unanswered**: it was sent into a network that may be back since, and only an answer
 //! is a proof. An answer always counts, whenever its request began.
 //!
-//! **The observer** (one, set by whoever holds work back: the daemon's sync of the
-//! folder) is called at once with what holds, and then at every change, under this
-//! part's lock, so that it is told the changes in the order they were made: it may ask
-//! nothing of this `Reachability`.
+//! **The observers** (one a folder of the sign-in, set by whoever holds work back: the daemon's
+//! sync of the folder) are each called at once with what holds, and then at every change, under
+//! this part's lock, so that they are told the changes in the order they were made: they may ask
+//! nothing of this `Reachability`. A [`Reachability`] is one folder's hold on what the sign-in's
+//! requests said; [`Reachability::for_another_folder`] gives another folder its own.
 //!
 //! **Tested without the rest:**
 // test: an_answer_of_any_status_makes_microsoft_reachable
 // test: a_request_with_no_answer_makes_microsoft_unreachable
 // test: a_request_that_began_before_the_last_answer_says_nothing
 // test: the_observer_is_told_at_once_and_at_every_change_alone
+// test: every_folder_of_a_sign_in_is_told_until_its_hold_is_dropped
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -39,7 +42,7 @@ pub enum RequestEnd {
     Unanswered { began: Instant },
 }
 
-/// What the account's requests said last.
+/// What the sign-in's requests said last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct Reach {
     is_unreachable: bool,
@@ -58,21 +61,45 @@ fn decide_reach(reach: Reach, end: RequestEnd, now: Instant) -> Reach {
     }
 }
 
-/// Whether the service answers one account's requests.
+/// What the sign-in's requests said, and whom to tell, by the folder's number.
 #[derive(Default)]
+struct Shared {
+    reach: Reach,
+    observers: BTreeMap<u64, ReachObserver>,
+    next_folder: u64,
+}
+
+/// One folder's hold on whether the service answers its sign-in's requests.
 pub struct Reachability {
-    inner: Mutex<(Reach, Option<ReachObserver>)>,
+    shared: Arc<Mutex<Shared>>,
+    folder: u64,
 }
 
 impl Reachability {
     /// Reachable until a request says otherwise.
     pub fn new() -> Arc<Self> {
-        Arc::new(Self::default())
+        Self::hold(Arc::default())
     }
 
-    /// Whether the account's requests go unanswered now.
+    fn hold(shared: Arc<Mutex<Shared>>) -> Arc<Self> {
+        let folder = {
+            let mut inner = crate::lock(&shared);
+            let folder = inner.next_folder;
+            inner.next_folder += 1;
+            folder
+        };
+        Arc::new(Self { shared, folder })
+    }
+
+    /// The hold of another folder of the same sign-in: what its requests say is one, and each
+    /// folder has an observer of its own.
+    pub fn for_another_folder(&self) -> Arc<Self> {
+        Self::hold(Arc::clone(&self.shared))
+    }
+
+    /// Whether the sign-in's requests go unanswered now.
     pub fn is_unreachable(&self) -> bool {
-        crate::lock(&self.inner).0.is_unreachable
+        crate::lock(&self.shared).reach.is_unreachable
     }
 
     /// A try of a request ended as `end`. Called by `drive::send`, and by a test that
@@ -82,23 +109,30 @@ impl Reachability {
     }
 
     fn note_at(&self, end: RequestEnd, now: Instant) {
-        let mut inner = crate::lock(&self.inner);
-        let (reach, observer) = &mut *inner;
-        let was_unreachable = reach.is_unreachable;
-        *reach = decide_reach(*reach, end, now);
-        if reach.is_unreachable != was_unreachable {
-            if let Some(observer) = observer {
-                observer(reach.is_unreachable);
-            }
+        let mut shared = crate::lock(&self.shared);
+        let was_unreachable = shared.reach.is_unreachable;
+        shared.reach = decide_reach(shared.reach, end, now);
+        let is_unreachable = shared.reach.is_unreachable;
+        if is_unreachable != was_unreachable {
+            shared.observers.values().for_each(|observer| observer(is_unreachable));
         }
     }
 
-    /// Where the changes go from now on, in place of any observer before: `observer` is
-    /// called at once with what holds.
+    /// Where the changes go for this folder from now on, in place of any observer it had before:
+    /// `observer` is called at once with what holds.
     pub fn set_observer(&self, observer: ReachObserver) {
-        let mut inner = crate::lock(&self.inner);
-        observer(inner.0.is_unreachable);
-        inner.1 = Some(observer);
+        let mut shared = crate::lock(&self.shared);
+        observer(shared.reach.is_unreachable);
+        let before = shared.observers.insert(self.folder, observer);
+        drop(shared);
+        drop(before);
+    }
+}
+
+impl Drop for Reachability {
+    fn drop(&mut self) {
+        // The guard goes at the statement's end: the observer is dropped with no lock held.
+        let _observer = crate::lock(&self.shared).observers.remove(&self.folder);
     }
 }
 
