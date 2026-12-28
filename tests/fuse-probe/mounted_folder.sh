@@ -25,6 +25,22 @@ start_from_nothing_shows_onedrives_files_and_reads_them() {
     check "nothing was changed in OneDrive" "$(onedrive changes)" 0
 }
 
+# Every directory lists itself and the one above it, an empty one too, which a file manager has
+# nothing else to know by (Dolphin pasted nothing into it). A listing too long for one answer of
+# the mount has each name once.
+every_directory_lists_itself_and_the_one_above_it() {
+    begin_folder
+    seed_folder D R docs
+    seed_folder E D empty
+    register_folder
+    check "the folder itself" "$(user "ls -aU | sort | tr '\n' ' '")" ". .. docs "
+    check "an empty directory in it" "$(user "ls -aU docs/empty | tr '\n' ' '")" ". .. "
+    check "the one above is the directory it is in" "$(user "stat -c %i docs/empty/.. docs | uniq | wc -l")" 1
+    user "mkdir many && cd many && for n in \$(seq 1000 1599); do mkdir \$(printf '%0150d' \$n); done"
+    check "600 long names, each once" "$(user "ls -aU many | sort | uniq -c | awk '{ n[\$1]++ } END { for (c in n) print c, n[c] }'")" "1 602"
+    check "and again with their attributes" "$(user "ls -laU many | tail -n +2 | awk '{ print \$NF }' | sort -u | wc -l")" 602
+}
+
 # Parts of a file that is not on disk are read from OneDrive as they are asked for; read from
 # its start to its end, the file is downloaded, and its copy stays in the folder itself.
 file_that_is_not_on_disk_is_read_in_ranges_and_then_downloaded_whole() {
@@ -294,6 +310,7 @@ mounted_folder() {
     ip link set lo up
     for name in \
         start_from_nothing_shows_onedrives_files_and_reads_them \
+        every_directory_lists_itself_and_the_one_above_it \
         file_that_is_not_on_disk_is_read_in_ranges_and_then_downloaded_whole \
         empty_file_that_is_not_on_disk_is_downloaded_by_its_open \
         changes_made_in_onedrive_arrive_in_the_folder \

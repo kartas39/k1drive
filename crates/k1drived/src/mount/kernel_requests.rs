@@ -99,6 +99,18 @@ fn find_listed_name(item: &Item) -> Option<&OsStr> {
     item.local.as_ref()?.place.as_ref().map(|place| place.name.as_os_str())
 }
 
+/// The names every directory lists before its items: itself, and the one above it. A program may
+/// know a directory by them: KIO has nothing else to know an empty one by, and Dolphin pastes
+/// nothing into a directory it does not know. The kernel counts no lookup of them.
+const DOT_NAMES: [&str; 2] = [".", ".."];
+
+/// What a part of a listing that begins at `offset` answers of `entries`, the first of which has
+/// the place `first_place` in the whole listing: each with the offset the next part begins at after
+/// it. Pure.
+fn entries_from<T>(entries: &[T], first_place: usize, offset: u64) -> impl Iterator<Item = (u64, &T)> {
+    entries.iter().enumerate().skip((offset as usize).saturating_sub(first_place)).map(move |(place, entry)| ((first_place + place) as u64 + 1, entry))
+}
+
 fn to_file_handle(fh: Fh) -> FileHandle {
     FileHandle(fh.0)
 }
@@ -440,18 +452,29 @@ impl Filesystem for KernelRequests {
 
     fn readdir(&self, _req: &Request, ino: INodeNo, fh: FileHandle, offset: u64, mut reply: ReplyDirectory) {
         let _span = self.span.enter();
-        let listed = match self.requests.answer_readdir(to_local_item_id(ino), to_fh(fh), offset as usize) {
+        let listed = match self.requests.answer_readdir(to_local_item_id(ino), to_fh(fh), offset == 0) {
             Ok(listed) => listed,
             Err(errno) => return reply.error(errno),
         };
+        if offset < DOT_NAMES.len() as u64 {
+            let described = match self.requests.describe_directory_and_parent(to_local_item_id(ino)) {
+                Ok(described) => described,
+                Err(errno) => return reply.error(errno),
+            };
+            for ((next, name), attributes) in entries_from(&DOT_NAMES, 0, offset).zip(&described[offset as usize..]) {
+                if reply.add(attributes.ino, next, attributes.kind, name) {
+                    return reply.ok();
+                }
+            }
+        }
         // An offset is a place in the listing, also for an item that is left out.
-        for (place, item) in listed.iter().enumerate().skip(offset as usize) {
+        for (next, item) in entries_from(&listed, DOT_NAMES.len(), offset) {
             let Some(name) = find_listed_name(item) else { continue };
             let kind = match item.kind {
                 ItemKind::Directory => FileType::Directory,
                 ItemKind::File => FileType::RegularFile,
             };
-            if reply.add(to_node_id(item.local_item_id), place as u64 + 1, kind, name) {
+            if reply.add(to_node_id(item.local_item_id), next, kind, name) {
                 break;
             }
         }
@@ -460,14 +483,25 @@ impl Filesystem for KernelRequests {
 
     fn readdirplus(&self, _req: &Request, ino: INodeNo, fh: FileHandle, offset: u64, mut reply: ReplyDirectoryPlus) {
         let _span = self.span.enter();
-        let listed = match self.requests.answer_readdir(to_local_item_id(ino), to_fh(fh), offset as usize) {
+        let listed = match self.requests.answer_readdir(to_local_item_id(ino), to_fh(fh), offset == 0) {
             Ok(listed) => listed,
             Err(errno) => return reply.error(errno),
         };
-        for (place, item) in listed.iter().enumerate().skip(offset as usize) {
+        if offset < DOT_NAMES.len() as u64 {
+            let described = match self.requests.describe_directory_and_parent(to_local_item_id(ino)) {
+                Ok(described) => described,
+                Err(errno) => return reply.error(errno),
+            };
+            for ((next, name), attributes) in entries_from(&DOT_NAMES, 0, offset).zip(&described[offset as usize..]) {
+                if reply.add(next, name, &ATTRIBUTE_LIFETIME, attributes, Generation(0)) {
+                    return reply.ok();
+                }
+            }
+        }
+        for (next, item) in entries_from(&listed, DOT_NAMES.len(), offset) {
             let Some(name) = find_listed_name(item) else { continue };
             let Some(entry) = self.requests.describe_listed_item(item.clone()) else { continue };
-            if reply.add(place as u64 + 1, name, &ATTRIBUTE_LIFETIME, &entry.attributes, Generation(0)) {
+            if reply.add(next, name, &ATTRIBUTE_LIFETIME, &entry.attributes, Generation(0)) {
                 break;
             }
         }

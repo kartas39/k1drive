@@ -12,7 +12,7 @@ use k1drive_tree::{ContentPresence, ContentVersion, ItemPlace, ItemVersions, Ste
 
 use super::*;
 use crate::folder::disk::NEW_PREFIX;
-use crate::mount::item_attributes::to_node_id;
+use crate::mount::item_attributes::{to_local_item_id, to_node_id};
 use crate::mount::item_download_landing::ItemDownloadLanding;
 use crate::mount::item_fixture::{cloud_id_of, ContentRefusal, ItemFixture, DOWNLOAD_AFTER, START_TIME};
 use crate::mount::mount_take_down::TakeDownCause;
@@ -236,11 +236,10 @@ impl Requests {
         self.wait_for_queued_jobs();
     }
 
-    /// A part of a directory reading as `kernel_requests` makes it: the items of the listing
-    /// from `offset` on.
-    fn readdir(&self, node: LocalItemId, fh: Fh, offset: usize) -> Result<Vec<Item>, Errno> {
-        let listed = self.ask(move |requests| requests.answer_readdir(node, fh, offset))?;
-        Ok(listed.iter().skip(offset).cloned().collect())
+    /// A part of a directory reading: the items of the listing from the `skipped`th on, 0 a reading from its start.
+    fn readdir(&self, node: LocalItemId, fh: Fh, skipped: usize) -> Result<Vec<Item>, Errno> {
+        let listed = self.ask(move |requests| requests.answer_readdir(node, fh, skipped == 0))?;
+        Ok(listed.iter().skip(skipped).cloned().collect())
     }
 
     /// Waits until no download of `item` runs, for no longer than twenty seconds.
@@ -830,6 +829,23 @@ fn a_file_renamed_while_it_is_open_is_closed_into_the_row_at_its_new_place() {
     assert_eq!(mount.fixture.read_disk_file("b.txt").as_deref(), Some(&b"onet"[..]));
     assert!(mount.fixture.read_disk_file("a.txt").is_none());
     mount.fixture.assert_rows_and_disk_agree();
+}
+
+/// `.` and `..` of a listing: an empty directory has them too. The root's `..` is the root: what is
+/// above it is not the mount's.
+#[test]
+fn a_directory_and_the_one_above_it_are_described_and_the_root_stands_above_itself() {
+    let mount = Requests::new();
+    let docs = to_local_item_id(mount.make("docs", MadeKind::Directory).unwrap().entry.attributes.ino);
+    let empty = to_local_item_id(mount.make("docs/empty", MadeKind::Directory).unwrap().entry.attributes.ino);
+    let file = to_local_item_id(mount.make("docs/a.txt", MadeKind::File).unwrap().entry.attributes.ino);
+    let described = |node| mount.ask(move |requests| requests.describe_directory_and_parent(node)).map(|dots| dots.map(|one| (one.ino, one.kind)));
+    let directory = |node| (to_node_id(node), FileType::Directory);
+    assert_eq!(described(empty), Ok([directory(empty), directory(docs)]));
+    assert_eq!(described(docs), Ok([directory(docs), directory(ROOT)]));
+    assert_eq!(described(ROOT), Ok([directory(ROOT), directory(ROOT)]));
+    assert_eq!(described(LocalItemId::new(NO_ITEM_ID)), Err(Errno::ESTALE));
+    assert_eq!(described(file).unwrap()[1], directory(docs));
 }
 
 #[test]

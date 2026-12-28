@@ -26,6 +26,25 @@ fn an_extended_attribute_is_answered_by_the_size_of_the_callers_buffer() {
     }
 }
 
+/// A listing cut after any of its entries goes on with the next: none is left out, none comes twice.
+#[test]
+fn a_listing_read_in_parts_has_each_entry_once() {
+    for items in [&[][..], &["a"], &["a", "b", "c"]] {
+        let whole: Vec<&str> = DOT_NAMES.iter().chain(items).copied().collect();
+        for part in 1..=whole.len() + 1 {
+            let (mut read, mut offset) = (Vec::new(), 0);
+            loop {
+                let entries = entries_from(&DOT_NAMES, 0, offset).chain(entries_from(items, DOT_NAMES.len(), offset));
+                let answered: Vec<(u64, &str)> = entries.take(part).map(|(next, name)| (next, *name)).collect();
+                let Some((next, _)) = answered.last() else { break };
+                offset = *next;
+                read.extend(answered.iter().map(|(_, name)| *name));
+            }
+            assert_eq!(read, whole, "in parts of {part}");
+        }
+    }
+}
+
 #[test]
 fn the_kernels_flags_of_a_rename_say_what_becomes_of_the_new_name() {
     let cases = [

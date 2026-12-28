@@ -133,6 +133,7 @@
 // test: what_a_read_does_once_its_whole_download_ended_per_case
 // test: reads_of_a_remembered_content_join_its_download_until_cloud_has_answered
 // test: while_cloud_asks_to_wait_what_needs_its_content_fails_at_once_and_the_rest_is_answered
+// test: a_directory_and_the_one_above_it_are_described_and_the_root_stands_above_itself
 // test: a_directory_is_synced_and_one_the_folder_does_not_show_has_nothing_to_sync
 
 use std::ffi::OsStr;
@@ -476,20 +477,33 @@ impl ItemKernelRequests {
     }
 
     /// readdir and readdirplus: the listing the items of a part are taken from — the
-    /// whole of it, kept and handed out, never copied: the caller skips to `offset` and
-    /// clones the items it puts into its reply, so that a part costs what it answers. A
-    /// reading from the start (`offset` 0) calls `ItemLookup::list_entries` and keeps it
+    /// whole of it, kept and handed out, never copied: the caller skips to where its part
+    /// begins and clones the items it puts into its reply, so that a part costs what it answers. A
+    /// reading from the start calls `ItemLookup::list_entries` and keeps it
     /// (`ItemHandles::keep_listed_items`); a later part reads what was kept:
-    /// offsets are places in that one listing. readdirplus then calls
+    /// its places are of that one listing. readdirplus then calls
     /// [`describe_listed_item`](Self::describe_listed_item) for each item it puts into
     /// its reply.
-    pub(super) fn answer_readdir(&self, node: LocalItemId, fh: Fh, offset: usize) -> Result<Arc<Vec<Item>>, Errno> {
-        if let Some(kept) = self.item_handles.find_listed_items(fh).filter(|_| offset > 0) {
+    pub(super) fn answer_readdir(&self, node: LocalItemId, fh: Fh, is_from_start: bool) -> Result<Arc<Vec<Item>>, Errno> {
+        if let Some(kept) = self.item_handles.find_listed_items(fh).filter(|_| !is_from_start) {
             return Ok(kept);
         }
         let listed = Arc::new(self.lookup.list_entries(node)?);
         self.item_handles.keep_listed_items(fh, Arc::clone(&listed));
         Ok(listed)
+    }
+
+    /// readdir and readdirplus, for `.` and `..`: the attributes of the directory, and of the one
+    /// above it by its own row. The one above the folder's root is outside the mount: the root
+    /// stands for it, as a filesystem's root does.
+    pub(super) fn describe_directory_and_parent(&self, node: LocalItemId) -> Result<[FileAttr; 2], Errno> {
+        let place = self.lookup.find_shown_item(node)?.local.and_then(|local| local.place);
+        let own = self.lookup.find_attributes(node, None)?;
+        let parent = match place {
+            Some(place) if node != LocalItemId::ROOT => self.lookup.find_attributes(place.parent_local_item_id, None)?,
+            Some(_) | None => own,
+        };
+        Ok([own, parent])
     }
 
     /// readdirplus, for one item of the listing: `ItemLookup::describe`. The attributes
