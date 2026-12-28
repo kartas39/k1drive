@@ -20,7 +20,10 @@ use crate::daemon::Daemon;
 const LAST_WORD: Duration = Duration::from_secs(5);
 
 /// How a sign-in ended: the outcome and the message of its `SignInFinished`.
-type End = (String, String);
+pub(super) type End = (String, String);
+
+/// What the sign-in of `account add` is for, as its page's text says it.
+const TO_ADD: &str = "to add the account";
 
 /// `account add`: a new account of `service` in `mode`, added by signing in. For OneDrive,
 /// `Accounts.SignIn`, or `Accounts.SignInWithDeviceCode` with `device_code`, with the app
@@ -44,18 +47,14 @@ pub(crate) async fn add(
     // An unreadable configuration first: a sign-in would be refused for it too.
     let accounts = daemon.accounts().await?;
     daemon.check_loaded(&accounts).await?;
-    // Both before the call: the daemon may say how the sign-in ended before its answer is
-    // read, and may leave the bus at any time.
-    let mut finished = daemon.manager.receive_sign_in_finished().await?;
-    let bus = zbus::fdo::DBusProxy::new(&daemon.connection).await?;
-    let mut owners = bus.receive_name_owner_changed_with_args(&[(0, SERVICE_NAME)]).await?;
+    let watch = SignInWatch::start(daemon).await?;
     let (client_id, tenant) = (client_id.unwrap_or_default(), tenant.unwrap_or_default());
     let explain = |e: zbus::Error| anyhow!(explain_account_error(AccountAction::Add, &e));
     let company = service.company();
     let (sign_in, wait) = if service == CloudService::GoogleDrive {
         let secret = read_hidden_line("The client secret of the app registration: ", "the client secret")?;
         let (sign_in, url) = daemon.manager.sign_in_to_service(service.as_str(), client_id, &secret, mode).await.map_err(explain)?;
-        print!("{}", sign_in_page_text(&url, company));
+        print!("{}", sign_in_page_text(&url, company, TO_ADD));
         (sign_in, SIGN_IN_WAIT)
     } else if device_code {
         let (sign_in, code, address, expires_in) =
@@ -64,46 +63,63 @@ pub(crate) async fn add(
         (sign_in, device_code_wait(expires_in))
     } else {
         let (sign_in, url) = daemon.manager.sign_in(client_id, tenant, mode).await.map_err(explain)?;
-        print!("{}", sign_in_page_text(&url, company));
+        print!("{}", sign_in_page_text(&url, company, TO_ADD));
         (sign_in, SIGN_IN_WAIT)
     };
-
-    // `Err`: the command gives the sign-in up, and what it then ends with.
-    let ended = tokio::select! {
-        result = tokio::time::timeout(wait, wait_for_end(&mut finished, &mut owners, sign_in)) => match result {
-            Ok(end) => Ok(end?),
-            Err(_) => Err("timed out"),
-        },
-        _ = tokio::signal::ctrl_c() => Err("cancelled"),
-    };
-    let (outcome, message) = match ended {
-        Ok(end) => end,
-        Err(why) => {
-            let end = match daemon.manager.cancel_sign_in(sign_in).await {
-                // This call ended it: nothing was added, and nothing will be.
-                Ok(true) => bail!("{why}"),
-                // Not cancelled: the sign-in ended by itself, or its account is being made
-                // now. How it ended is what is said, however long the daemon takes to say
-                // it; a daemon that leaves the bus ends the wait.
-                Ok(false) => wait_for_end(&mut finished, &mut owners, sign_in).await?,
-                // No answer: a few seconds for an outcome that was on its way.
-                Err(_) => match tokio::time::timeout(LAST_WORD, wait_for_end(&mut finished, &mut owners, sign_in)).await {
-                    Ok(end) => end?,
-                    Err(_) => bail!("{why}"),
-                },
-            };
-            // Cancelled all the same, by something else: what the command meant to do.
-            if end.0 == CANCELLED {
-                bail!("{why}");
-            }
-            end
-        }
-    };
+    let (outcome, message) = watch.wait(daemon, sign_in, wait).await?;
     match added_text(&outcome, &message, service) {
         Ok(said) => print!("{said}"),
         Err(why) => bail!("{why}"),
     }
     Ok(())
+}
+
+/// What says how a sign-in of `Accounts` ended.
+pub(super) struct SignInWatch {
+    finished: SignInFinishedStream,
+    owners: NameOwnerChangedStream,
+}
+
+impl SignInWatch {
+    /// Watches from now on. Called before the sign-in begins: the daemon may say how it ended
+    /// before its answer is read, and may leave the bus at any time.
+    pub(super) async fn start(daemon: &Daemon) -> anyhow::Result<Self> {
+        let finished = daemon.manager.receive_sign_in_finished().await?;
+        let bus = zbus::fdo::DBusProxy::new(&daemon.connection).await?;
+        let owners = bus.receive_name_owner_changed_with_args(&[(0, SERVICE_NAME)]).await?;
+        Ok(Self { finished, owners })
+    }
+
+    /// How the sign-in `sign_in` ended, waited for at most `wait`. Given up then, and at a Ctrl-C:
+    /// the sign-in is cancelled, and `Err` says so.
+    pub(super) async fn wait(mut self, daemon: &Daemon, sign_in: u32, wait: Duration) -> anyhow::Result<End> {
+        let (finished, owners) = (&mut self.finished, &mut self.owners);
+        let why = tokio::select! {
+            result = tokio::time::timeout(wait, wait_for_end(finished, owners, sign_in)) => match result {
+                Ok(end) => return end,
+                Err(_) => "timed out",
+            },
+            _ = tokio::signal::ctrl_c() => "cancelled",
+        };
+        let end = match daemon.manager.cancel_sign_in(sign_in).await {
+            // This call ended it: nothing was added, and nothing will be.
+            Ok(true) => bail!("{why}"),
+            // Not cancelled: the sign-in ended by itself, or its account is being made
+            // now. How it ended is what is said, however long the daemon takes to say
+            // it; a daemon that leaves the bus ends the wait.
+            Ok(false) => wait_for_end(finished, owners, sign_in).await?,
+            // No answer: a few seconds for an outcome that was on its way.
+            Err(_) => match tokio::time::timeout(LAST_WORD, wait_for_end(finished, owners, sign_in)).await {
+                Ok(end) => end?,
+                Err(_) => bail!("{why}"),
+            },
+        };
+        // Cancelled all the same, by something else: what the command meant to do.
+        if end.0 == CANCELLED {
+            bail!("{why}");
+        }
+        Ok(end)
+    }
 }
 
 /// The next `SignInFinished` of the sign-in `sign_in`; `None` when the signals have ended.
@@ -148,13 +164,13 @@ pub(super) fn check_google_asked(client_id: &str, tenant: &str, device_code: boo
     Ok(())
 }
 
-/// What `account add` prints for its sign-in in the browser at `url`, on the sign-in page of
-/// `company`; the page is opened in the browser here too when one is ([`open_browser`]).
-fn sign_in_page_text(url: &str, company: &str) -> String {
+/// What a command prints for its sign-in in the browser at `url`, on the sign-in page of
+/// `company`, which is for `purpose`; the page is opened in the browser here too when one is ([`open_browser`]).
+pub(super) fn sign_in_page_text(url: &str, company: &str, purpose: &str) -> String {
     if open_browser() {
         spawn_browser(url);
         format!("Opening the {company} sign-in page in your browser. If it does not open, visit:\n\n  {url}\n\n")
     } else {
-        format!("Sign in on the {company} sign-in page to add the account. Open this address in a browser:\n\n  {url}\n\n")
+        format!("Sign in on the {company} sign-in page {purpose}. Open this address in a browser:\n\n  {url}\n\n")
     }
 }

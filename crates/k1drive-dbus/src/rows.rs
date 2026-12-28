@@ -43,20 +43,20 @@ pub struct RemovalsToConfirm {
     pub count: u32,
 }
 
-/// A SharePoint site (`Libraries.FollowedSites`, `Libraries.SearchSites`).
+/// A SharePoint site (`Accounts.FollowedSites`, `Accounts.SearchSites`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SharePointSite {
-    /// What `Libraries.SiteLibraries` takes.
+    /// What `Accounts.SiteLibraries` takes.
     pub id: String,
     pub name: String,
     pub web_url: String,
 }
 
-/// A document library of a site (`Libraries.SiteLibraries`).
+/// A document library of a site (`Accounts.SiteLibraries`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SharePointLibrary {
     pub name: String,
-    /// An address `Libraries.Add` takes.
+    /// An address `Accounts.AddLibrary` takes.
     pub web_url: String,
 }
 

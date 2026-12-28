@@ -34,7 +34,11 @@ pub const TYPED_ANOTHER_FOLDER: &str = "typedAnotherFolder";
 /// to choose instead, and what is wrong with this one; for Use Another Folder, the second.
 pub const REFUSED_FOLDER: &str = "refusedFolder";
 pub const REFUSED_ANOTHER_FOLDER: &str = "refusedAnotherFolder";
-/// Add Library: the SharePoint library an account adds, and its folder.
+/// The dialog that asks who a SharePoint library is added with, and how it syncs.
+pub const LIBRARY_ACCOUNT: &str = "libraryAccount";
+/// The dialog that asks for the app registration of the user's own a library is added with.
+pub const LIBRARY_APPLICATION: &str = "libraryApplication";
+/// Add Library: the SharePoint library to add, and its folder.
 pub const ADD_LIBRARY: &str = "addLibrary";
 
 /// What there is to show: the service, an account chosen, a folder of it.
@@ -126,6 +130,13 @@ pub fn browser_wait_text(wait: &BrowserWait) -> (String, String) {
         BrowserSignIn::Adding => {
             ("Sign In in Your Browser", format!("K1Drive waits until you sign in to {company} in your browser. Cancel adds no account."))
         }
+        BrowserSignIn::Library => (
+            "Sign In in Your Browser",
+            format!(
+                "K1Drive waits until you sign in to {company} in your browser and allow it to open your organization's SharePoint \
+                 libraries. Cancel adds no library."
+            ),
+        ),
         BrowserSignIn::Again => (
             "Sign In in Your Browser",
             format!("K1Drive waits until you sign in to {company} again in your browser. Cancel leaves the account signed out."),
@@ -145,11 +156,6 @@ pub fn browser_wait_text(wait: &BrowserWait) -> (String, String) {
             "Allow Access in Your Browser",
             "K1Drive waits until you allow it, in your browser, to reach the files shared with you and your organization's \
              libraries. Cancel keeps this account to its own files."
-                .to_owned(),
-        ),
-        BrowserSignIn::Libraries => (
-            "Allow Access in Your Browser",
-            "K1Drive waits until you allow it, in your browser, to find your organization's SharePoint libraries. Cancel changes nothing."
                 .to_owned(),
         ),
     };

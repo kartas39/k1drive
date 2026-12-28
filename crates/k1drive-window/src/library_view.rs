@@ -1,15 +1,48 @@
-//! What Add Library shows: [`add_library`], and the rows of its list ([`choices`]).
+//! What adding a SharePoint library shows: the people it can be added with ([`accounts`]), then
+//! Add Library ([`add_library`]) and the rows of its list ([`choices`]).
 
-use crate::account_record::{AccountRecord, LIBRARIES_GIVEN, SIGNED_IN};
-use crate::{AddLibraryData, LibraryChoiceRow};
+use k1drive_text::CloudService;
 
-/// What Add Library shows for the account `record`.
-pub fn add_library(record: Option<&AccountRecord>) -> AddLibraryData {
-    let Some(record) = record else { return AddLibraryData::default() };
-    let finder = &record.finder;
+use crate::account_list::AccountList;
+use crate::account_record::{AccountRecord, ALL_FILES_GIVEN, ALL_FILES_NOT_GIVEN, SIGNED_IN};
+use crate::library_finder::LibraryFinder;
+use crate::{AddLibraryData, LibraryAccountRow, LibraryChoiceRow};
+
+/// Whether the person of the account `record` may add a library with its sign-in: signed in to
+/// Microsoft, with an account of an organization.
+fn finds_libraries(record: &AccountRecord) -> bool {
+    let account = &record.account;
+    let organization = record.is_library() || [ALL_FILES_GIVEN, ALL_FILES_NOT_GIVEN].contains(&account.all_files_consent.as_str());
+    account.service == CloudService::OneDrive && account.state == SIGNED_IN && organization
+}
+
+/// The people a library can be added with who are signed in already, one row each: the drives of
+/// one person with one app registration share their sign-in.
+pub fn accounts(list: &AccountList) -> Vec<LibraryAccountRow> {
+    let mut people = Vec::new();
+    let mut rows = Vec::new();
+    for record in list.records().iter().filter(|record| finds_libraries(record)) {
+        let account = &record.account;
+        let name = if account.email.is_empty() { record.label() } else { account.email.as_str() };
+        let person = (name.to_lowercase(), account.registration.client_id.to_lowercase());
+        if people.contains(&person) {
+            continue;
+        }
+        let own = !account.registration.client_id.is_empty();
+        people.push(person);
+        rows.push(LibraryAccountRow {
+            path: record.path.as_str().into(),
+            name: name.into(),
+            description: if own { "Signed in with your own app registration." } else { "" }.into(),
+        });
+    }
+    rows
+}
+
+/// What Add Library shows of `finder`.
+pub fn add_library(finder: Option<&LibraryFinder>) -> AddLibraryData {
+    let Some(finder) = finder else { return AddLibraryData::default() };
     AddLibraryData {
-        consent_needed: record.account.libraries_consent != LIBRARIES_GIVEN,
-        allow_enabled: record.account.state == SIGNED_IN && !record.asking_consent() && !record.changing_registration(),
         finding: finder.finding,
         searched: finder.searched.as_str().into(),
         find_error: finder.find_error.as_str().into(),
@@ -24,9 +57,8 @@ pub fn add_library(record: Option<&AccountRecord>) -> AddLibraryData {
 
 /// The rows of Add Library's list: each site found, and under each site opened its libraries,
 /// or a row that says they are read, or could not be.
-pub fn choices(record: Option<&AccountRecord>) -> Vec<LibraryChoiceRow> {
-    let Some(record) = record else { return Vec::new() };
-    let finder = &record.finder;
+pub fn choices(finder: Option<&LibraryFinder>) -> Vec<LibraryChoiceRow> {
+    let Some(finder) = finder else { return Vec::new() };
     let mut rows = Vec::new();
     for entry in &finder.sites {
         let site = &entry.site;

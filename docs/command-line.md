@@ -28,7 +28,6 @@ k1drivectl logout                             # sign out and delete the stored t
 k1drivectl login                              # sign in again
 k1drivectl login --device-code                # sign in with a code, on any device
 k1drivectl account consent                    # a work or school account: reach files shared with it
-k1drivectl account consent --libraries        # and find its organization's SharePoint libraries
 ```
 
 - `account add` needs `--mode`: `read-only`, or `read-write` for two-way sync. The sign-in asks
@@ -38,8 +37,7 @@ k1drivectl account consent --libraries        # and find its organization's Shar
   and says how many items are waiting to be sent to the cloud, if any. `--yes` skips the question.
 - `account consent` opens the browser for Microsoft's permission to reach every file a work or
   school account can open. Once it is allowed, the folders shared with the account and added to its
-  files sync. With `--libraries` it asks, on the same page, for the SharePoint sites the account can
-  read too, which adding a library needs. It waits, and
+  files sync. It waits, and
   nothing changes until you allow it. If Microsoft says "Need admin approval", your organization's
   administrator must approve K1Drive first; the account then syncs as before. A personal account
   and a Google Drive need none of it, and the command says so.
@@ -49,24 +47,28 @@ k1drivectl account consent --libraries        # and find its organization's Shar
   waits until you have. `K1DRIVE_NO_BROWSER=1` keeps the sign-in page from opening in the browser
   here: the address is printed only.
 
-**SharePoint libraries** a OneDrive work or school account reaches, each added as an account of its own:
+**SharePoint libraries** a work or school account reaches, each added as an account of its own:
 
 ```
 k1drivectl library find [<text>]              # the sites you follow, or a search, with their libraries
-k1drivectl library add '<address>' ~/Marketing   # show a library in an empty folder
+k1drivectl library add '<address>' ~/Marketing --mode read-only   # show a library in an empty folder
 ```
 
 - A library that was added is an account like any other: `account list` shows it, named by its site
   and its name, and every command takes it with `--account`. `account remove` stops syncing it and
-  keeps the files downloaded; the account it was added with stays signed in.
-- It starts in the mode of the account it was added with; `account mode` then changes it alone.
+  keeps the files downloaded; the other accounts of the same person stay signed in.
+- `library add` needs `--mode`: `read-only`, or `read-write` for two-way sync. `account mode` changes
+  it later, for the library alone.
 - The drives of one person sign in and out together: `login` of one signs the others in, and
   `logout` of one signs them all out.
 - SharePoint changes Word and Excel files as they are uploaded, and the folder takes SharePoint's
   version: it is downloaded at once, unless the disk is short of space. It is then online-only until
   it is opened.
-- `find` and `add` need `account consent --libraries` first. Until it is given, they say so and the
-  account goes on as before.
+- `find` and `add` use the sign-in of the account chosen. The browser opens only when Microsoft has
+  not allowed K1Drive to find your organization's libraries yet, or with no account here: then you
+  sign in there. In many organizations an administrator must approve K1Drive first.
+- `--another-account` signs in someone who has no account here, and `--client-id` with `--tenant`
+  does with an app registration of your own. `--device-code` works as for `account add`.
 - The address is the one the browser shows for the library, or for a folder or a file in it. Put it
   in quotes.
 

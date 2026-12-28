@@ -91,9 +91,85 @@
       <arg name="verification_uri" type="s" direction="out"/>
       <arg name="expires_in" type="u" direction="out"/>
     </method>
+    <!-- A sign-in for a SharePoint document library that is to be added as an
+         account, to be synced in mode, "read-only" or "read-write". account is
+         the account of the person who reaches it, which signs in with its own
+         app registration, client_id and tenant empty; or "/" for whoever signs
+         in, with the app registration client_id at tenant, as SignIn takes
+         them. An account that was allowed to look for libraries needs no
+         browser: url is empty, the sign-in went through, and no SignInFinished
+         follows. Otherwise it is SignIn in everything else, one at a time with
+         it, and asks for Sites.Read.All with Files.Read.All or
+         Files.ReadWrite.All; SignInFinished says "ready" where it went
+         through. It makes no account: it is kept, in memory alone, for
+         FollowedSites, SearchSites, SiteLibraries and AddLibrary, until a
+         library is added, CancelSignIn, the next sign-in, or its access
+         token's end, about an hour. Refused as SignIn; InvalidArgs for an
+         account with a client_id or a tenant; NoAccount; Failed for an account
+         that is signed out, or of a personal Microsoft account or Google. -->
+    <method name="SignInForLibrary">
+      <arg name="account" type="o" direction="in"/>
+      <arg name="client_id" type="s" direction="in"/>
+      <arg name="tenant" type="s" direction="in"/>
+      <arg name="mode" type="s" direction="in"/>
+      <arg name="sign_in" type="u" direction="out"/>
+      <arg name="url" type="s" direction="out"/>
+    </method>
+    <!-- SignInForLibrary with a device code, as SignInWithDeviceCode is SignIn
+         with one; the code is empty where the sign-in went through at once. -->
+    <method name="SignInForLibraryWithDeviceCode">
+      <arg name="account" type="o" direction="in"/>
+      <arg name="client_id" type="s" direction="in"/>
+      <arg name="tenant" type="s" direction="in"/>
+      <arg name="mode" type="s" direction="in"/>
+      <arg name="sign_in" type="u" direction="out"/>
+      <arg name="user_code" type="s" direction="out"/>
+      <arg name="verification_uri" type="s" direction="out"/>
+      <arg name="expires_in" type="u" direction="out"/>
+    </method>
+    <!-- The sites the person of a sign-in for a library follows, as (id, name,
+         address), and whether there are more than these. Asks SharePoint;
+         refused Failed when it does not answer, and when the sign-in is over,
+         as are SearchSites, SiteLibraries and AddLibrary. -->
+    <method name="FollowedSites">
+      <arg name="sign_in" type="u" direction="in"/>
+      <arg name="sites" type="a(sss)" direction="out"/>
+      <arg name="is_cut" type="b" direction="out"/>
+    </method>
+    <!-- The sites the text finds, as FollowedSites answers. -->
+    <method name="SearchSites">
+      <arg name="sign_in" type="u" direction="in"/>
+      <arg name="text" type="s" direction="in"/>
+      <arg name="sites" type="a(sss)" direction="out"/>
+      <arg name="is_cut" type="b" direction="out"/>
+    </method>
+    <!-- The document libraries of the site with this id, as (name, address),
+         the address one AddLibrary takes, and whether there are more. -->
+    <method name="SiteLibraries">
+      <arg name="sign_in" type="u" direction="in"/>
+      <arg name="site" type="s" direction="in"/>
+      <arg name="libraries" type="a(ss)" direction="out"/>
+      <arg name="is_cut" type="b" direction="out"/>
+    </method>
+    <!-- Adds the library the address is in as an account signed in with the
+         sign-in, which is over then, with the directory at the path as its
+         folder, and returns the new account's object; Account.Library says
+         which library it is. The address is one as the browser shows it: the
+         library's, or that of a page, a folder or a file in it. The folder is
+         refused as Folder.Register refuses one, and then the library is not
+         added. Refused InvalidArgs for an address in no library the person
+         reaches, and Failed when the library is added already. After a refusal
+         the sign-in stays good for another choice. -->
+    <method name="AddLibrary">
+      <arg name="sign_in" type="u" direction="in"/>
+      <arg name="address" type="s" direction="in"/>
+      <arg name="folder" type="s" direction="in"/>
+      <arg name="account" type="o" direction="out"/>
+    </method>
     <!-- Cancels the sign-in with that number, and says whether it did. Never
          refused. cancelled is true when this call ended the sign-in:
-         SignInFinished "cancelled" follows. It is false, and nothing changes,
+         SignInFinished "cancelled" follows, except for one for a library that
+         went through, which is forgotten. It is false, and nothing changes,
          when the number is not under way, which includes a sign-in whose
          account is being made at that moment: its own SignInFinished says how
          it ended ("signed-in" when the account was made). -->
@@ -102,12 +178,14 @@
       <arg name="cancelled" type="b" direction="out"/>
     </method>
     <!-- Sent exactly once for every sign-in SignIn or SignInWithDeviceCode
-         answered, unless the daemon stopped first. outcome:
+         answered, and for each of a library that needed the person, unless the daemon stopped first. outcome:
          "signed-in": the account was made and is in List; message is its
            label: its email; "<email> 2", "<email> 3", ... when another
            account has that label; "Personal", "Personal 2", ... when there
            is no email or it cannot be a label; account is its path. List
            changes before this is sent;
+         "ready": a sign-in for a library went through, and no account was made;
+           message is the person's email, or empty, and account is "/";
          "cancelled": CancelSignIn or a newer SignIn or SignInWithDeviceCode;
            message is empty and account is "/";
          "already-added": the drive is another account's; message is that

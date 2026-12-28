@@ -7,12 +7,13 @@ use zbus::object_server::SignalEmitter;
 use zbus::ObjectPath;
 use zbus::Connection;
 
-use crate::daemon::manager::{Account, AccountManager, Bus};
+use crate::account::AccountService;
+use crate::daemon::manager::{AccountManager, Bus};
 use crate::dbus::accounts::{Accounts, AccountsSnapshot, PROPERTIES};
 use crate::dbus::properties::PropertiesChangedSender;
 use crate::dbus::files::Files;
 use crate::account_folder::SyncService;
-use crate::dbus::{libraries, ActivityLog, Conflicts, Folder, LocalScan, Transfers, UploadQueue};
+use crate::dbus::{ActivityLog, Conflicts, Folder, LocalScan, Transfers, UploadQueue};
 use crate::dbus::signals::FolderSignals;
 
 /// Serves one account's folder — `Folder`, `Transfers`, `UploadQueue`, `Conflicts`,
@@ -108,29 +109,22 @@ impl Bus for OnBus {
         Ok(())
     }
 
-    async fn export(&self, connection: &Connection, manager: &Arc<AccountManager>, account: &Arc<Account>) -> zbus::Result<Vec<JoinHandle<()>>> {
-        let path = account.path.as_ref();
-        let mut tasks = vec![crate::dbus::account::export(connection, &path, Arc::clone(&account.account)).await?];
-        let rest = async {
-            libraries::export(connection, manager, account).await?;
-            tasks.extend(export(connection, &path, Arc::clone(&account.sync)).await?);
-            Ok(())
-        };
-        match rest.await {
-            Ok(()) => Ok(tasks),
+    async fn export(&self, connection: &Connection, path: &ObjectPath<'_>, account: Arc<AccountService>, sync: Arc<SyncService>) -> zbus::Result<Vec<JoinHandle<()>>> {
+        let account = crate::dbus::account::export(connection, path, account).await?;
+        match export(connection, path, sync).await {
+            Ok(mut signals) => {
+                signals.push(account);
+                Ok(signals)
+            }
             Err(e) => {
-                tasks.iter().for_each(JoinHandle::abort);
+                account.abort();
                 Err(e)
             }
         }
     }
 
     async fn unexport(&self, connection: &Connection, path: &ObjectPath<'_>, partly: bool) -> zbus::Result<()> {
-        all_taken_off([
-            unexport(connection, path, partly).await,
-            take_off::<libraries::Libraries>(connection, path, partly).await,
-            crate::dbus::account::unexport(connection, path, partly).await,
-        ])
+        all_taken_off([unexport(connection, path, partly).await, crate::dbus::account::unexport(connection, path, partly).await])
     }
 
     async fn sign_in_finished(&self, connection: &Connection, sign_in: u32, outcome: &str, message: &str, account: &ObjectPath<'_>, listed: bool) -> zbus::Result<()> {

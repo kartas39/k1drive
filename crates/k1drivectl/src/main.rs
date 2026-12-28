@@ -11,7 +11,7 @@ use clap::Parser;
 use k1drivectl::choice::NoChoice;
 use k1drivectl::text::refusals::{explain_account_error, is_unanswered, unanswered_text, AccountAction};
 
-use cli::{AccountCmd, Cli, Cmd, FolderCmd, SyncCmd};
+use cli::{AccountCmd, Cli, Cmd, FolderCmd, LibraryCmd, SyncCmd};
 use commands::account::account;
 #[cfg(feature = "dev-tools")]
 use commands::dev::dev;
@@ -89,6 +89,9 @@ fn takes_no_account(command: &Cmd) -> Option<&'static str> {
         Cmd::Dev { command: cli::DevCmd::AddAccount { .. } } => Some("`dev add-account` adds a new account"),
         Cmd::Account { command: AccountCmd::Rename { .. } | AccountCmd::Remove { .. } } => {
             Some("`account rename` and `account remove` take the account as their first argument")
+        }
+        Cmd::Library { command: LibraryCmd::Find { sign_in, .. } | LibraryCmd::Add { sign_in, .. } } if sign_in.is_of_another() => {
+            Some("--another-account and --client-id sign in with an account that is not here")
         }
         Cmd::Sync { command: SyncCmd::Path(_) } => Some("the path decides the account"),
         Cmd::Sync { command: SyncCmd::Folder(FolderCmd::Anyway { all: true }) } => Some("`sync anyway --all` acts on every account"),

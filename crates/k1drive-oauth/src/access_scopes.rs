@@ -28,20 +28,6 @@ pub struct AccessScopes {
     /// What each mode asks for with the consent to reach all files the person can open;
     /// `None` for a service whose scopes reach them already.
     pub all_files: Option<ConsentScopes>,
-    /// What each mode asks for with the consent to find the organization's libraries, which has
-    /// the consent to reach all files in it; `None` for a service that has none.
-    pub libraries: Option<ConsentScopes>,
-}
-
-/// The consents beyond its mode's scope that an account's grant has.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GivenConsent {
-    /// None.
-    None,
-    /// To reach all files the person can open.
-    AllFiles,
-    /// To reach all files, and to find the organization's libraries.
-    Libraries,
 }
 
 /// The scopes of a consent beyond the mode's scope, by mode, and the reading of a granted scope
@@ -80,44 +66,36 @@ impl AccessScopes {
     }
 
     /// The scope an account refreshes with, whose grant is `granted`: its mode's, with the consent
-    /// the grant has, `given`, and never one it has not: a refresh that asks what was never
-    /// consented is refused. So a read-only account that was granted only to change files asks for
+    /// to reach all files where `is_all_files_granted` says the grant has it: a refresh that asks
+    /// what was never consented is refused. So a read-only account that was granted only to change files asks for
     /// that, and its mode keeps it from it.
-    pub fn for_grant(&self, read_write: bool, given: GivenConsent, granted: &str) -> &'static str {
+    pub fn for_grant(&self, read_write: bool, is_all_files_granted: bool, granted: &str) -> &'static str {
         if !read_write && !(self.grants_reads)(granted) && (self.grants_writes)(granted) {
             return self.read_write;
         }
-        let consent = match given {
-            GivenConsent::None => None,
-            GivenConsent::AllFiles => self.all_files.as_ref(),
-            GivenConsent::Libraries => self.libraries.as_ref(),
-        };
-        consent.map_or_else(|| self.for_mode(read_write), |consent| consent.for_mode(read_write))
+        match &self.all_files {
+            Some(all_files) if is_all_files_granted => all_files.for_mode(read_write),
+            _ => self.for_mode(read_write),
+        }
     }
 
     /// What an account signed in with a grant of `granted` asks for in its mode, read-write where
     /// `read_write` says so and the grant changes files; `None` where the grant is of no use to it.
     pub fn for_sign_in(&self, read_write: bool, granted: &str) -> Option<&'static str> {
         let grants_writes = (self.grants_writes)(granted);
-        ((self.grants_reads)(granted) || grants_writes).then(|| self.for_grant(read_write && grants_writes, GivenConsent::None, granted))
+        ((self.grants_reads)(granted) || grants_writes).then(|| self.for_grant(read_write && grants_writes, false, granted))
     }
 
     /// What to ask for where `asked`, one of these scopes, is no longer allowed: without the
-    /// consent to find libraries, then without the one to reach all files, then to read alone.
+    /// consent to reach all files, then to read alone.
     /// `None` for the scope that only reads, which nothing is narrower than.
     pub fn narrower(&self, asked: &str) -> Option<&'static str> {
-        let consent = |of: &Option<ConsentScopes>, read_write| of.as_ref().map(|consent| consent.for_mode(read_write));
-        [false, true].into_iter().find_map(|read_write| {
-            let mode = self.for_mode(read_write);
-            let all_files = consent(&self.all_files, read_write);
-            if consent(&self.libraries, read_write) == Some(asked) {
-                Some(all_files.unwrap_or(mode))
-            } else if all_files == Some(asked) {
-                Some(mode)
-            } else {
-                (read_write && asked == self.read_write).then_some(self.read_only)
-            }
-        })
+        let all_files = self.all_files.as_ref();
+        let without_consent = [false, true].into_iter().find(|&read_write| all_files.is_some_and(|consent| consent.for_mode(read_write) == asked));
+        match without_consent {
+            Some(read_write) => Some(self.for_mode(read_write)),
+            None => (asked == self.read_write).then_some(self.read_only),
+        }
     }
 }
 

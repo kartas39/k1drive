@@ -1,6 +1,6 @@
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -83,11 +83,10 @@ pub trait Bus: Send + Sync {
     /// over `manager`, beside the `ObjectManager` the connection was built with
     /// (`daemon::startup`), and starts announcing what `Accounts` announces by itself.
     async fn serve(&self, connection: &Connection, manager: &Arc<AccountManager>) -> zbus::Result<()>;
-    /// Puts an account's `Account`, its `Libraries`, which has `manager` add one, and the
-    /// interfaces of its folder at its path; the tasks
+    /// Puts an account's `Account` and the interfaces of its folder at `path`; the tasks
     /// that send their signals. One that fails part of the way leaves no task running; what
     /// it put on the bus is taken off by [`unexport`](Self::unexport), `partly`.
-    async fn export(&self, connection: &Connection, manager: &Arc<AccountManager>, account: &Arc<Account>) -> zbus::Result<Vec<JoinHandle<()>>>;
+    async fn export(&self, connection: &Connection, path: &ObjectPath<'_>, account: Arc<AccountService>, sync: Arc<SyncService>) -> zbus::Result<Vec<JoinHandle<()>>>;
     /// Takes an account's interfaces off the bus, every one whatever the one before
     /// answered. `partly`: some may not be there (an account whose adding failed while putting them),
     /// which is then not worth a warning.
@@ -205,8 +204,6 @@ pub struct AccountManager {
     /// What of the secret store `config.toml` names the start waits for, which was not there
     /// (`secret_service_wait`); `None`: nothing.
     secret_store_awaited: watch::Sender<Option<Missing>>,
-    /// For the objects that call the manager. Weak: it keeps nothing alive.
-    me: Weak<AccountManager>,
 }
 
 impl AccountManager {
@@ -223,7 +220,7 @@ impl AccountManager {
         let proxy = ProxyResolver::new(snapshot.proxy(), desktop_bus.clone(), options.proxy_environment.clone());
         let http = HttpClient::new(&proxy, USER_AGENT);
         let proxy_configuration = watch::Sender::new(ProxyConfiguration { setting: snapshot.proxy(), manual: snapshot.kept_manual_proxy() });
-        Arc::new_cyclic(|me| Self {
+        Arc::new(Self {
             config,
             paths,
             options,
@@ -239,7 +236,6 @@ impl AccountManager {
             newer_release: watch::Sender::new(None),
             release_check: CancellationToken::new(),
             secret_store_awaited: watch::Sender::new(None),
-            me: me.clone(),
         })
     }
 
@@ -384,9 +380,9 @@ impl AccountManager {
     }
 
     /// Puts `account`'s objects on the bus.
-    pub async fn export(&self, connection: &Connection, account: &Arc<Account>) -> zbus::Result<()> {
-        let me = self.me.upgrade().ok_or_else(|| zbus::Error::Failure("the daemon is stopping".into()))?;
-        let signals = self.options.bus.export(connection, &me, account).await?;
+    pub async fn export(&self, connection: &Connection, account: &Account) -> zbus::Result<()> {
+        let path = account.path.as_ref();
+        let signals = self.options.bus.export(connection, &path, Arc::clone(&account.account), Arc::clone(&account.sync)).await?;
         crate::panic::lock(&account.signals).extend(signals);
         Ok(())
     }
@@ -805,6 +801,7 @@ fn itself<'a>(folders: &'a [(Arc<Account>, PathBuf)], real: &[Option<PathBuf>], 
 }
 
 mod libraries;
+pub(crate) use libraries::LibraryPerson;
 mod manual_proxy;
 pub use manual_proxy::ProxyConfiguration;
 mod secret_service_wait;

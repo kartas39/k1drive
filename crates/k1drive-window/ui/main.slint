@@ -13,7 +13,7 @@ import { StatusPage } from "status.slint";
 import { IssuesPage } from "issues.slint";
 import { SpacePage } from "space.slint";
 import { AccountSettingsPage, SettingsPage, SignInPage } from "settings.slint";
-import { AddLibraryDialog, AppRegistrationDialog, FolderDialogSmoke, GoogleRegistrationDialog, ModeChoiceDialog, PromptDialog, RenameDialog, ServiceLogDialog, SignInWaitDialog, TypedFolderDialog } from "dialogs.slint";
+import { AddLibraryDialog, AppRegistrationDialog, FolderDialogSmoke, GoogleRegistrationDialog, LibraryAccountDialog, ModeChoiceDialog, PromptDialog, RenameDialog, ServiceLogDialog, SignInWaitDialog, TypedFolderDialog } from "dialogs.slint";
 
 export { K, Icons, Store, AccountSummary, QuotaLevel, WindowData, CardData, HistoryRow, ServiceData, StatusData, ReasonRow, FileRow, PerFileRow, ConflictRow, IssuesData, AccountSettingsData, AppSettingsData, SignInData, RegistrationCheck }
 
@@ -96,6 +96,9 @@ export component MainWindow inherits Window {
             add-own-application-requested => {
                 Store.add-own-application();
             }
+            add-sharepoint-library-requested => {
+                Store.add-sharepoint-library();
+            }
             add-google-drive-requested => {
                 Store.add-google-drive();
             }
@@ -169,6 +172,10 @@ export component MainWindow inherits Window {
                 root.drawer-open = false;
                 Store.add-own-application();
             }
+            add-sharepoint-library-requested => {
+                root.drawer-open = false;
+                Store.add-sharepoint-library();
+            }
             add-google-drive-requested => {
                 root.drawer-open = false;
                 Store.add-google-drive();
@@ -220,20 +227,20 @@ export component MainWindow inherits Window {
             Store.close-dialog();
         }
     }
-    // Add Library asks for the consent first: the libraries are found with it.
-    if Store.window.dialog == "addLibrary" && Store.add-library.consent-needed: PromptDialog {
-        title: "Allow Access to SharePoint";
-        text: "To find your organization's SharePoint libraries, K1Drive needs your permission to see its sites and to reach the files shared with you. Allow it in your browser first; your organization's administrator may have to approve it.";
-        accept-text: "Allow Access…";
-        accept-enabled: Store.add-library.allow-enabled;
-        accepted => {
-            Store.allow-libraries();
-        }
+    if Store.window.dialog == "libraryAccount": LibraryAccountDialog {
         rejected => {
             Store.close-dialog();
         }
     }
-    if Store.window.dialog == "addLibrary" && !Store.add-library.consent-needed: AddLibraryDialog {
+    if Store.window.dialog == "libraryApplication": AppRegistrationDialog {
+        library: true;
+        client-id <=> Store.own-client-id;
+        tenant <=> Store.own-tenant;
+        rejected => {
+            Store.close-dialog();
+        }
+    }
+    if Store.window.dialog == "addLibrary": AddLibraryDialog {
         rejected => {
             Store.close-dialog();
         }

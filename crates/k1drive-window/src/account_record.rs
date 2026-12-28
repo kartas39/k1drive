@@ -14,9 +14,8 @@ use zbus::OwnedObjectPath;
 use crate::account_connection::{AccountCall, AccountEvent, CallError, RemovalsAnswer, UnsentPurpose, ACTIVITY_ROWS, SYNC_INTERFACES};
 use crate::app_registration::{self, AppRegistration};
 use crate::data_size;
-use crate::library_finder::LibraryFinder;
 use crate::properties::{get, has, take, Properties};
-use crate::sign_in_wait::{BrowserSignIn, Consent};
+use crate::sign_in_wait::BrowserSignIn;
 use crate::skip_reason;
 use crate::quota_parts::QuotaReading;
 use crate::space_page::{SpaceAction, SpacePage};
@@ -40,10 +39,6 @@ pub const WAITING_FOR_SECRET_SERVICE: &str = "waiting-for-secret-service";
 pub const ALL_FILES_GIVEN: &str = "given";
 pub const ALL_FILES_NOT_GIVEN: &str = "not-given";
 
-/// `LibrariesConsent` of an account that has it, and of one that has not.
-pub const LIBRARIES_GIVEN: &str = "given";
-pub const LIBRARIES_NOT_GIVEN: &str = "not-given";
-
 /// The calls an action or an event asks for, and a page to open in the browser.
 #[derive(Debug, Default, PartialEq)]
 pub struct Effects {
@@ -52,13 +47,8 @@ pub struct Effects {
 }
 
 impl Effects {
-    pub fn call(call: AccountCall) -> Self {
+    fn call(call: AccountCall) -> Self {
         Self { calls: vec![call], open: None }
-    }
-
-    /// The call, when there is one.
-    pub fn maybe(call: Option<AccountCall>) -> Self {
-        Self { calls: call.into_iter().collect(), open: None }
     }
 
     fn none() -> Self {
@@ -85,8 +75,6 @@ pub struct AccountProperties {
     pub unsent_before_read_only: u64,
     /// `AllFilesConsent`: `not-needed`, `not-given`, `given`, or empty while not known.
     pub all_files_consent: String,
-    /// `LibrariesConsent`: `unavailable`, `not-given`, `given`, or empty while not known.
-    pub libraries_consent: String,
     /// `Library`: the name, the site and the address of the SharePoint library that is the account's
     /// drive; all empty for a drive of the person's own.
     pub library: (String, String, String),
@@ -122,7 +110,6 @@ impl Default for AccountProperties {
             read_only_wanted: false,
             unsent_before_read_only: 0,
             all_files_consent: String::new(),
-            libraries_consent: String::new(),
             library: Default::default(),
             display_name: String::new(),
             email: String::new(),
@@ -323,8 +310,8 @@ pub struct AccountRecord {
     tried_registration: Option<AppRegistration>,
     /// The number of the last change of app registration: an answer to an older one is dropped.
     registration_call: u64,
-    /// The consent under way: asked for, or waiting for its sign-in.
-    asking_consent: Option<Consent>,
+    /// The consent to reach all files is under way: asked for, or waiting for its sign-in.
+    asking_all_files: bool,
     /// The number of the last consent asked for: an answer to an older one is dropped.
     consent_call: u64,
     /// What the last call to `Account` could not do.
@@ -369,9 +356,6 @@ pub struct AccountRecord {
     pub history: SpeedHistory,
     /// The Space page: the directory shown and what was read of it.
     pub space: SpacePage,
-
-    /// Add Library's finding.
-    pub finder: LibraryFinder,
 }
 
 impl AccountRecord {
@@ -391,7 +375,7 @@ impl AccountRecord {
             registration_changes_before: 0,
             tried_registration: None,
             registration_call: 0,
-            asking_consent: None,
+            asking_all_files: false,
             consent_call: 0,
             account_error: String::new(),
             folder: FolderProperties::default(),
@@ -417,7 +401,6 @@ impl AccountRecord {
             unsent_reads: HashMap::new(),
             history: SpeedHistory::default(),
             space: SpacePage::default(),
-            finder: LibraryFinder::default(),
         }
     }
 
@@ -480,11 +463,8 @@ impl AccountRecord {
             Some(BrowserSignIn::TwoWay)
         } else if self.registration_sign_in_pending() {
             Some(BrowserSignIn::Registration)
-        } else if let Some(consent) = self.asking_consent.filter(|_| self.consent_sign_in_pending()) {
-            Some(match consent {
-                Consent::AllFiles => BrowserSignIn::AllFiles,
-                Consent::Libraries => BrowserSignIn::Libraries,
-            })
+        } else if self.all_files_sign_in_pending() {
+            Some(BrowserSignIn::AllFiles)
         } else {
             Some(BrowserSignIn::Again)
         }
@@ -501,16 +481,16 @@ impl AccountRecord {
         self.changing_registration && self.tried_registration.as_ref().is_some_and(|tried| !tried.client_id.is_empty())
     }
 
-    /// A consent waits for the user in the browser: until the account says it is given,
-    /// LastError says why not, the account is signed out, or it is given up.
-    pub fn consent_sign_in_pending(&self) -> bool {
-        self.asking_consent.is_some() && !self.sign_in_url.is_empty()
+    /// The consent to reach all files waits for the user in the browser: until `AllFilesConsent`
+    /// says it is given, LastError says why not, the account is signed out, or it is given up.
+    pub fn all_files_sign_in_pending(&self) -> bool {
+        self.asking_all_files && !self.sign_in_url.is_empty()
     }
 
-    /// A consent was asked for and has not ended: its answer is on its way,
+    /// The consent to reach all files was asked for and has not ended: its answer is on its way,
     /// or its sign-in waits. Account Settings starts no other sign-in of the account meanwhile.
-    pub fn asking_consent(&self) -> bool {
-        self.asking_consent.is_some()
+    pub fn asking_all_files(&self) -> bool {
+        self.asking_all_files
     }
 
     /// What the dialog that changes the app registration opens with: what the last change asked
@@ -539,7 +519,7 @@ impl AccountRecord {
             Some("The switch to two-way sync stopped: the K1Drive service stopped. Turn it on again.")
         } else if self.changing_registration {
             Some("The app registration was not changed: the K1Drive service stopped. Change it again.")
-        } else if self.asking_consent.is_some() {
+        } else if self.asking_all_files {
             Some("Access to files shared with you was not allowed: the K1Drive service stopped. Allow it again.")
         } else {
             None
@@ -554,7 +534,7 @@ impl AccountRecord {
         self.registration_call += 1;
         self.end_registration_change();
         self.consent_call += 1;
-        self.end_consent();
+        self.end_all_files_consent();
         self.sign_in_url.clear();
         self.sync_available = false;
         self.service_departures += 1;
@@ -565,7 +545,6 @@ impl AccountRecord {
         let large_stream_limit = self.transfers.large_stream_limit;
         self.transfers = TransfersProperties { pool_size, pool_ceiling, large_stream_limit, ..TransfersProperties::default() };
         self.not_uploaded.known = false;
-        self.finder.close();
     }
 
     fn end_mode_switch(&mut self) {
@@ -588,14 +567,14 @@ impl AccountRecord {
         self.changing_registration = false;
     }
 
-    fn end_consent(&mut self) {
-        if self.asking_consent.is_none() {
+    fn end_all_files_consent(&mut self) {
+        if !self.asking_all_files {
             return;
         }
-        if self.consent_sign_in_pending() {
+        if self.all_files_sign_in_pending() {
             self.sign_in_url.clear();
         }
-        self.asking_consent = None;
+        self.asking_all_files = false;
     }
 
     /// The daemon gave up a sign-in still waiting for its browser for another one of the account.
@@ -607,7 +586,7 @@ impl AccountRecord {
         self.registration_call += 1;
         self.end_registration_change();
         self.consent_call += 1;
-        self.end_consent();
+        self.end_all_files_consent();
     }
 
     /// Takes one event of the account.
@@ -755,27 +734,23 @@ impl AccountRecord {
                     }
                 }
             }
-            AccountEvent::ConsentBegun { call, answer } => {
+            AccountEvent::AllFilesConsentBegun { call, answer } => {
                 if call != self.consent_call {
                     // Given up, or another sign-in asked for since.
                     return Effects::none();
                 }
                 match answer {
                     Err(error) => {
-                        let what = match self.asking_consent {
-                            Some(Consent::Libraries) => "Access to the SharePoint libraries",
-                            Some(Consent::AllFiles) | None => "Access to all files",
-                        };
-                        self.end_consent();
-                        self.account_error = format!("{what} was not asked for: {error}");
+                        self.end_all_files_consent();
+                        self.account_error = format!("Access to all files was not asked for: {error}");
                         Effects::none()
                     }
                     // Given already, or not needed: read again, to show which.
                     Ok(url) if url.is_empty() => {
-                        self.end_consent();
+                        self.end_all_files_consent();
                         Effects::call(AccountCall::FetchAccount { then_mode_call: None })
                     }
-                    // LastError, which beginning it cleared, read again now.
+                    // LastError, which BeginAllFilesConsent cleared, read again now.
                     Ok(url) => {
                         self.sign_in_url = url.clone();
                         Effects { calls: vec![AccountCall::FetchAccount { then_mode_call: None }], open: Some(url) }
@@ -903,18 +878,6 @@ impl AccountRecord {
             AccountEvent::ItemFreedUp { path, answer } => {
                 self.space.freed_up(&path, answer, &self.folder.path).map_or_else(Effects::none, Effects::call)
             }
-            AccountEvent::SitesFound { number, answer } => {
-                self.finder.sites_found(number, answer);
-                Effects::none()
-            }
-            AccountEvent::SiteLibrariesFound { site, answer } => {
-                self.finder.site_libraries_found(&site, answer);
-                Effects::none()
-            }
-            AccountEvent::LibraryAdded(answer) => {
-                self.finder.added(answer);
-                Effects::none()
-            }
             AccountEvent::WebUrl(answer) => match answer {
                 Ok(url) => Effects { calls: Vec::new(), open: Some(url) },
                 Err(error) => {
@@ -948,7 +911,6 @@ impl AccountRecord {
         take(properties, "ReadOnlyWanted", &mut account.read_only_wanted);
         take(properties, "UnsentBeforeReadOnly", &mut account.unsent_before_read_only);
         take(properties, "AllFilesConsent", &mut account.all_files_consent);
-        take(properties, "LibrariesConsent", &mut account.libraries_consent);
         take(properties, "Library", &mut account.library);
         if previous_state == SIGNING_IN && self.account.state != SIGNING_IN && !self.sign_in_url.is_empty() {
             self.sign_in_url.clear();
@@ -978,18 +940,14 @@ impl AccountRecord {
                 self.end_registration_change();
             }
         }
-        // A consent ends as the command line's does: given, or LastError
-        // saying why not (beginning it cleared it before it answered), or no longer
+        // The consent to reach all files ends as the command line's does: given, or LastError
+        // saying why not (BeginAllFilesConsent cleared it before it answered), or no longer
         // signed in.
-        if self.consent_sign_in_pending() {
+        if self.all_files_sign_in_pending() {
             let refused = has(properties, "LastError") && !self.account.last_error.is_empty();
-            let given = match self.asking_consent {
-                Some(Consent::Libraries) => self.account.libraries_consent == LIBRARIES_GIVEN,
-                Some(Consent::AllFiles) | None => self.account.all_files_consent == ALL_FILES_GIVEN,
-            };
-            if given || refused || self.account.state != SIGNED_IN {
+            if self.account.all_files_consent == ALL_FILES_GIVEN || refused || self.account.state != SIGNED_IN {
                 self.consent_call += 1;
-                self.end_consent();
+                self.end_all_files_consent();
             }
         }
     }
@@ -1154,7 +1112,7 @@ impl AccountRecord {
         match self.browser_sign_in() {
             Some(BrowserSignIn::TwoWay) => self.cancel_mode_switch(),
             Some(BrowserSignIn::Registration) => self.cancel_registration_change(),
-            Some(BrowserSignIn::AllFiles | BrowserSignIn::Libraries) => self.cancel_consent(),
+            Some(BrowserSignIn::AllFiles) => self.cancel_all_files_consent(),
             // Sign In Again's.
             Some(_) => {
                 self.sign_in_url.clear();
@@ -1182,7 +1140,7 @@ impl AccountRecord {
         self.registration_call += 1;
         self.end_registration_change();
         self.consent_call += 1;
-        self.end_consent();
+        self.end_all_files_consent();
         self.switching_to = mode.to_owned();
         self.account_call(AccountCall::SetMode { mode: mode.to_owned(), force, call: self.mode_call })
     }
@@ -1211,7 +1169,7 @@ impl AccountRecord {
             self.end_mode_switch();
         }
         self.consent_call += 1;
-        self.end_consent();
+        self.end_all_files_consent();
         let to = to.trimmed();
         self.changing_registration = true;
         self.registration_changes_before = self.account.registration_changes;
@@ -1225,29 +1183,29 @@ impl AccountRecord {
         }
     }
 
-    /// Asks for `consent`: the page of the sign-in it answers is opened, and
+    /// Asks for the consent to reach all files: the page of the sign-in it answers is opened, and
     /// the consent waits for it. Its sign-in takes the place of any other of the account, as a
     /// change of app registration's does.
-    pub fn ask_consent(&mut self, consent: Consent) -> Effects {
+    pub fn ask_all_files_consent(&mut self) -> Effects {
         self.consent_call += 1;
-        self.end_consent();
+        self.end_all_files_consent();
         if self.switching_to == READ_WRITE {
             self.mode_call += 1;
             self.end_mode_switch();
         }
         self.registration_call += 1;
         self.end_registration_change();
-        self.asking_consent = Some(consent);
-        self.account_call(AccountCall::BeginConsent { consent, call: self.consent_call })
+        self.asking_all_files = true;
+        self.account_call(AccountCall::BeginAllFilesConsent { call: self.consent_call })
     }
 
-    /// Cancel of a consent that waits in the browser.
-    fn cancel_consent(&mut self) -> Effects {
-        if !self.consent_sign_in_pending() {
+    /// Cancel of the consent to reach all files that waits in the browser.
+    fn cancel_all_files_consent(&mut self) -> Effects {
+        if !self.all_files_sign_in_pending() {
             return Effects::none();
         }
         self.consent_call += 1;
-        self.end_consent();
+        self.end_all_files_consent();
         self.account_call(AccountCall::CancelSignIn)
     }
 

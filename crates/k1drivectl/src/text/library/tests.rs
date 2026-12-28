@@ -3,15 +3,15 @@ use super::*;
 #[test]
 fn what_is_found_is_shown_with_the_addresses_to_add() {
     let site = |libraries| SiteRow { name: "Marketing".into(), web_url: "https://c/sites/M".into(), libraries };
-    let found = library_find_text(&[site(Ok(vec![("Documents".into(), "https://c/sites/M/Docs".into())]))], false, None, "k1drivectl");
+    let found = library_find_text(&[site(Ok(vec![("Documents".into(), "https://c/sites/M/Docs".into())]))], false, None, "k1drivectl", " --another-account");
     assert_eq!(
         found,
-        "Marketing  https://c/sites/M\n  Documents\n    https://c/sites/M/Docs\n\nAdd a library with `k1drivectl library add '<ADDRESS>' <FOLDER>`.\n"
+        "Marketing  https://c/sites/M\n  Documents\n    https://c/sites/M/Docs\n\nAdd a library with `k1drivectl library add '<ADDRESS>' <FOLDER> --mode read-only --another-account`, or --mode read-write to change its files.\n"
     );
-    let failed = library_find_text(&[site(Err("no answer".into())), site(Ok(Vec::new()))], true, Some("m"), "k1drivectl");
+    let failed = library_find_text(&[site(Err("no answer".into())), site(Ok(Vec::new()))], true, Some("m"), "k1drivectl", "");
     assert!(failed.contains("cannot be listed: no answer") && failed.contains("(no document library)") && failed.contains("more sites"), "{failed}");
-    assert!(library_find_text(&[], false, Some("xyz"), "k1drivectl").contains("\"xyz\""));
-    assert!(library_find_text(&[], false, None, "k1drivectl").contains("follows no SharePoint site"));
+    assert!(library_find_text(&[], false, Some("xyz"), "k1drivectl", "").contains("\"xyz\""));
+    assert!(library_find_text(&[], false, None, "k1drivectl", "").contains("follows no SharePoint site"));
 }
 
 #[test]
@@ -24,9 +24,9 @@ fn adding_says_that_the_library_is_an_account_and_whether_it_can_be_changed() {
 }
 
 #[test]
-fn the_consent_is_asked_for_first_by_its_own_command() {
-    assert_eq!(
-        consent_first_text("Work", "k1drivectl --account Work"),
-        "K1Drive may not look for the SharePoint libraries of Work yet: allow it with `k1drivectl --account Work account consent --libraries` first"
-    );
+fn a_sign_in_for_a_library_that_did_not_go_through_says_why() {
+    use k1drive_dbus::sign_in::{CANCELLED, FAILED, READY};
+    assert_eq!(library_sign_in_ended(READY, "ann@contoso.com"), Ok(()));
+    assert_eq!(library_sign_in_ended(FAILED, "Need admin approval"), Err("Need admin approval".to_owned()));
+    assert!(library_sign_in_ended(CANCELLED, "").unwrap_err().contains("another sign-in replaced this one"));
 }

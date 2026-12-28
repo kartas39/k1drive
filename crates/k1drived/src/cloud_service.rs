@@ -31,7 +31,7 @@ use k1drive_cloud::transfer_pool::TransferPool;
 use k1drive_cloud::{CloudDrive, DriveId};
 use k1drive_google_drive::drive_api::{DriveApiClient, RetryPolicy as DriveApiRetryPolicy};
 use k1drive_google_drive::GoogleDrive;
-use k1drive_oauth::access_scopes::AccessScopes;
+use k1drive_oauth::access_scopes::{AccessScopes, ConsentScopes};
 use k1drive_oauth::oauth_client::OAuthEndpoints;
 use k1drive_oauth::token::TokenSource;
 use k1drive_onedrive::drive::{DriveClient, RetryPolicy};
@@ -96,6 +96,12 @@ pub fn connect(service: CloudService, endpoints: &ServiceEndpoints, tokens: Arc<
         CloudService::OneDrive => DriveConnection::new(DriveClient::new(endpoints.microsoft.graph.clone(), tokens, http)),
         CloudService::GoogleDrive => DriveConnection::new(DriveApiClient::new(endpoints.google.api.clone(), tokens, http)),
     }
+}
+
+/// What the sign-in of a SharePoint library to be added asks for in each mode, and whether a grant
+/// is enough to find one: OneDrive's, the service libraries are of.
+pub fn library_search_scopes() -> &'static ConsentScopes {
+    &k1drive_onedrive::sign_in::LIBRARY_SEARCH_SCOPES
 }
 
 /// What an account of `service` asks for in each mode, and how a granted scope reads; of an
@@ -192,8 +198,8 @@ impl DriveConnection {
         Self { library: Some(drive), ..self }
     }
 
-    /// What finds the SharePoint sites the account reaches and the document libraries in them,
-    /// on the account's tokens; `None` for a service that has none. A request the service
+    /// What finds the SharePoint sites the person reaches and the document libraries in them,
+    /// on the connection's tokens; `None` for a service that has none. A request the service
     /// throttles is answered at once, as [`open_alone`](Self::open_alone)'s.
     pub(crate) fn sharepoint(&self) -> Option<DriveClient> {
         match &self.client {

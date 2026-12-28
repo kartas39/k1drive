@@ -4,15 +4,15 @@
 
 use k1drive_dbus::account_label::{self, LabelProblem, LABEL_MAX_CHARACTERS};
 use k1drive_dbus::version::short;
-use k1drive_text::CloudService;
 use zbus::OwnedObjectPath;
 
 use crate::account_connection::AccountEvent;
 use crate::account_record::{AccountRecord, Effects};
 use crate::app_registration::AppRegistration;
 use crate::daemon_connection::{Call, DaemonCall, DaemonEvent, ManualProxy};
+use crate::library_finder::LibraryFinder;
 use crate::properties::{take, Properties};
-use crate::sign_in_wait::{FailedSignIn, ServiceBuild, SignInEnd, SignInRequest, SignInStep, SignInWait};
+use crate::sign_in_wait::{FailedSignIn, ServiceBuild, SignInEnd, SignInPurpose, SignInRequest, SignInStep, SignInWait};
 
 /// What a change of the list asks for.
 #[derive(Debug, Default, PartialEq)]
@@ -22,6 +22,8 @@ pub struct ListEffects {
     pub open: Option<String>,
     /// An account was added: it is shown, with the dialog that picks its folder.
     pub added: Option<OwnedObjectPath>,
+    /// A sign-in for a SharePoint library is ready: the dialog that finds it opens.
+    pub finds_library: bool,
     /// The id of the account chosen, to keep in k1driverc.
     pub remember: Option<String>,
 }
@@ -32,6 +34,7 @@ impl ListEffects {
             calls: effects.calls.into_iter().map(|call| Call::Account(path.clone(), call)).collect(),
             open: effects.open,
             added: None,
+            finds_library: false,
             remember: None,
         }
     }
@@ -44,6 +47,7 @@ impl ListEffects {
         self.calls.extend(other.calls);
         self.open = other.open.or(self.open);
         self.added = other.added.or(self.added);
+        self.finds_library |= other.finds_library;
         self.remember = other.remember.or(self.remember);
         self
     }
@@ -106,6 +110,10 @@ pub struct AccountList {
     /// The last adding, when it added nothing and not by the user's cancel.
     pub failed_sign_in: Option<FailedSignIn>,
 
+    /// The finding of a SharePoint library to add, with the sign-in the service keeps for it:
+    /// from that sign-in ready until the library is added or the finding is given up.
+    pub library_finder: Option<LibraryFinder>,
+
     /// The account being removed: one at a time.
     pub removing: Option<OwnedObjectPath>,
     /// The account whose removal was refused, and why.
@@ -140,6 +148,7 @@ impl AccountList {
             attempt: 0,
             adding: None,
             failed_sign_in: None,
+            library_finder: None,
             removing: None,
             remove_failed: None,
             remove_error: String::new(),
@@ -277,6 +286,24 @@ impl AccountList {
                     }
                 }
             }
+            DaemonEvent::SitesFound { sign_in, number, answer } => {
+                if let Some(finder) = self.finder_of(sign_in) {
+                    finder.sites_found(number, answer);
+                }
+                ListEffects::default()
+            }
+            DaemonEvent::SiteLibrariesFound { sign_in, site, answer } => {
+                if let Some(finder) = self.finder_of(sign_in) {
+                    finder.site_libraries_found(&site, answer);
+                }
+                ListEffects::default()
+            }
+            DaemonEvent::LibraryAdded { sign_in, answer } => {
+                if let Some(finder) = self.finder_of(sign_in) {
+                    finder.added(answer);
+                }
+                ListEffects::default()
+            }
             DaemonEvent::SettingSet(answer) => {
                 if let Err(error) = answer {
                     self.action_error = error;
@@ -316,6 +343,11 @@ impl AccountList {
         }
     }
 
+    /// The finding with the sign-in `sign_in`: an answer to one given up has none.
+    fn finder_of(&mut self, sign_in: u32) -> Option<&mut LibraryFinder> {
+        self.library_finder.as_mut().filter(|finder| finder.sign_in == sign_in)
+    }
+
     fn presence(&self) -> impl Fn(&str) -> bool {
         let paths: Vec<String> = self.records.iter().map(|record| record.path.to_string()).collect();
         move |path: &str| paths.iter().any(|known| known == path)
@@ -348,6 +380,8 @@ impl AccountList {
         if available {
             return ListEffects::default();
         }
+        // The sign-in it finds with went with the service.
+        self.library_finder = None;
         match &self.adding {
             Some(wait) => {
                 let step = wait.service_gone();
@@ -408,12 +442,22 @@ impl AccountList {
             SignInStep::Wait => ListEffects::default(),
             SignInStep::Open(url) => ListEffects { open: Some(url), ..ListEffects::default() },
             SignInStep::Cancel(number) => ListEffects::call(DaemonCall::CancelSignIn { number }),
+            SignInStep::GiveUp(number) => {
+                self.adding = None;
+                ListEffects::call(DaemonCall::CancelSignIn { number })
+            }
             SignInStep::End(end) => {
                 let wait = self.adding.take();
                 match end {
                     SignInEnd::NotAdded(why) => {
                         self.failed_sign_in = why.zip(wait).map(|(why, wait)| FailedSignIn { why, request: wait.request });
                         ListEffects::default()
+                    }
+                    SignInEnd::Ready(number) => {
+                        self.failed_sign_in = None;
+                        let (finder, call) = LibraryFinder::start(number);
+                        self.library_finder = Some(finder);
+                        ListEffects { finds_library: true, ..ListEffects::call(call) }
                     }
                     SignInEnd::Added(path) => {
                         self.failed_sign_in = None;
@@ -426,19 +470,29 @@ impl AccountList {
         }
     }
 
-    /// Adding an account of `service` with `registration`, K1Drive's own when its client ID
-    /// is empty, in `mode`, read-only or read-write: the service's sign-in in the browser, and a
-    /// wait for it.
-    pub fn add_account(&mut self, service: CloudService, registration: &AppRegistration, mode: &str) -> ListEffects {
+    /// The sign-in of an adding, as `request` asks, and a wait for it: one at a time.
+    pub fn sign_in(&mut self, mut request: SignInRequest) -> ListEffects {
         if self.adding.is_some() {
             return ListEffects::default();
         }
         self.attempt += 1;
-        let registration = registration.trimmed();
-        let request = SignInRequest { service, registration: registration.clone(), mode: mode.to_owned() };
-        self.adding = Some(SignInWait::new(self.attempt, request));
+        request.registration = request.registration.trimmed();
         self.failed_sign_in = None;
-        ListEffects::call(DaemonCall::SignIn { attempt: self.attempt, service, registration, mode: mode.to_owned() })
+        let attempt = self.attempt;
+        let SignInRequest { purpose, service, registration, mode } = request.clone();
+        self.adding = Some(SignInWait::new(attempt, request));
+        ListEffects::call(match purpose {
+            SignInPurpose::OwnDrive => DaemonCall::SignIn { attempt, service, registration, mode },
+            SignInPurpose::Library(account) => DaemonCall::SignInForLibrary { attempt, account, registration, mode },
+        })
+    }
+
+    /// The finding of a library is given up: the service forgets the sign-in it kept for it.
+    pub fn give_up_library(&mut self) -> ListEffects {
+        match self.library_finder.take() {
+            Some(finder) => ListEffects::call(DaemonCall::CancelSignIn { number: finder.sign_in }),
+            None => ListEffects::default(),
+        }
     }
 
     /// Cancel of the adding.

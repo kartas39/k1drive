@@ -16,36 +16,30 @@ fn refusal(name: &str) -> CallError {
 
 #[test]
 fn a_finding_lists_the_sites_followed_then_those_a_search_finds() {
-    let mut finder = LibraryFinder::default();
-    assert_eq!(finder.start(), AccountCall::FindSites { number: 1, text: None });
+    let (mut finder, call) = LibraryFinder::start(7);
+    assert_eq!(call, DaemonCall::FindSites { sign_in: 7, number: 1, text: None });
     assert!(finder.finding);
     finder.sites_found(1, Ok((vec![site("a")], true)));
     assert!(!finder.finding);
     assert_eq!(finder.sites.len(), 1);
     assert!(finder.more);
-    assert_eq!(finder.search("  team "), AccountCall::FindSites { number: 2, text: Some("team".to_owned()) });
+    assert_eq!(finder.search("  team "), DaemonCall::FindSites { sign_in: 7, number: 2, text: Some("team".to_owned()) });
     assert_eq!(finder.searched, "team");
-    assert_eq!(finder.search(" "), AccountCall::FindSites { number: 3, text: None });
+    assert_eq!(finder.search(" "), DaemonCall::FindSites { sign_in: 7, number: 3, text: None });
 }
 
 #[test]
-fn an_answer_to_an_older_finding_or_after_the_close_is_dropped() {
-    let mut finder = LibraryFinder::default();
-    finder.start();
+fn an_answer_to_an_older_finding_is_dropped() {
+    let (mut finder, _) = LibraryFinder::start(7);
     finder.search("b");
     finder.sites_found(1, Ok((vec![site("a")], false)));
     assert!(finder.sites.is_empty());
     assert!(finder.finding);
-    finder.close();
-    finder.sites_found(2, Ok((vec![site("b")], false)));
-    assert!(finder.sites.is_empty());
-    assert_eq!(finder.start(), AccountCall::FindSites { number: 4, text: None });
 }
 
 #[test]
 fn a_finding_that_fails_says_why_and_lists_nothing() {
-    let mut finder = LibraryFinder::default();
-    finder.start();
+    let (mut finder, _) = LibraryFinder::start(7);
     finder.sites_found(1, Ok((vec![site("a")], false)));
     finder.search("x");
     finder.sites_found(2, Err("no network".to_owned()));
@@ -55,13 +49,12 @@ fn a_finding_that_fails_says_why_and_lists_nothing() {
 
 #[test]
 fn a_site_opened_reads_its_libraries_once_and_again_after_they_failed() {
-    let mut finder = LibraryFinder::default();
-    finder.start();
+    let (mut finder, _) = LibraryFinder::start(7);
     finder.sites_found(1, Ok((vec![site("a")], false)));
-    assert_eq!(finder.toggle_site("a"), Some(AccountCall::SiteLibraries("a".to_owned())));
+    assert_eq!(finder.toggle_site("a"), Some(DaemonCall::SiteLibraries { sign_in: 7, site: "a".to_owned() }));
     finder.site_libraries_found("a", Err("no".to_owned()));
     assert_eq!(finder.toggle_site("a"), None);
-    assert_eq!(finder.toggle_site("a"), Some(AccountCall::SiteLibraries("a".to_owned())));
+    assert_eq!(finder.toggle_site("a"), Some(DaemonCall::SiteLibraries { sign_in: 7, site: "a".to_owned() }));
     finder.site_libraries_found("a", Ok(vec![library("Documents")]));
     assert_eq!(finder.toggle_site("a"), None);
     assert_eq!(finder.toggle_site("a"), None);
@@ -71,7 +64,7 @@ fn a_site_opened_reads_its_libraries_once_and_again_after_they_failed() {
 
 #[test]
 fn add_needs_a_library_and_a_full_folder_and_sends_it_with_the_home_written_out() {
-    let mut finder = LibraryFinder::default();
+    let mut finder = LibraryFinder { sign_in: 7, ..LibraryFinder::default() };
     assert_eq!(finder.add("~/Docs", "/home/u"), None);
     finder.choose(" https://contoso.sharepoint.com/sites/a/Documents ");
     assert!(!finder.can_add(" "));
@@ -80,7 +73,7 @@ fn add_needs_a_library_and_a_full_folder_and_sends_it_with_the_home_written_out(
     let call = finder.add("~/Docs", "/home/u");
     assert_eq!(
         call,
-        Some(AccountCall::AddLibrary { address: "https://contoso.sharepoint.com/sites/a/Documents".to_owned(), folder: "/home/u/Docs".to_owned() })
+        Some(DaemonCall::AddLibrary { sign_in: 7, address: "https://contoso.sharepoint.com/sites/a/Documents".to_owned(), folder: "/home/u/Docs".to_owned() })
     );
     assert!(finder.add_error.is_empty());
     assert!(finder.adding);
@@ -89,14 +82,14 @@ fn add_needs_a_library_and_a_full_folder_and_sends_it_with_the_home_written_out(
 
 #[test]
 fn the_adding_answered_gives_the_library_or_says_why_not() {
-    let mut finder = LibraryFinder::default();
+    let mut finder = LibraryFinder { sign_in: 7, ..LibraryFinder::default() };
     finder.choose("https://contoso.sharepoint.com/sites/a/Documents");
     finder.add("/home/u/Docs", "/home/u");
     finder.added(Err(refusal("NotEmpty")));
     assert!(!finder.adding);
     assert_eq!(finder.add_error, "/home/u/Docs is not empty. Hidden files count too.");
     finder.add("/home/u/Docs", "/home/u");
-    let path = OwnedObjectPath::try_from("/io/github/kartas39/K1Drive/Accounts/a/Libraries/b").unwrap();
+    let path = OwnedObjectPath::try_from("/io/github/kartas39/K1Drive/Accounts/bbbbbbbbbbbb").unwrap();
     finder.added(Ok(path.clone()));
     assert_eq!(finder.added, Some(path));
 }

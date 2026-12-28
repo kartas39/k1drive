@@ -846,7 +846,7 @@ fn a_taller_window_leaves_room_under_the_page() {
 
 /// The sidebar lists every account with the state of its sync and its space, the one shown
 /// chosen; a click shows another. Add Account's menu, as KDE's: a click or the arrows, which go round, and Return choose one
-/// of its three lines.
+/// of its four lines.
 #[test]
 fn the_sidebar_lists_the_accounts_and_adds_one_from_its_menu() {
     use slint::platform::Key;
@@ -876,10 +876,14 @@ fn the_sidebar_lists_the_accounts_and_adds_one_from_its_menu() {
     press(&window, Key::UpArrow);
     press(&window, Key::Return);
     open();
-    press(&window, Key::DownArrow);
-    press(&window, Key::DownArrow);
-    press(&window, Key::DownArrow);
-    press(&window, Key::DownArrow);
+    for _ in 0..5 {
+        press(&window, Key::DownArrow);
+    }
+    press(&window, Key::Return);
+    open();
+    for _ in 0..3 {
+        press(&window, Key::DownArrow);
+    }
     press(&window, Key::Return);
     open();
     click(&window, "Add OneDrive with Own Application…");
@@ -891,6 +895,7 @@ fn the_sidebar_lists_the_accounts_and_adds_one_from_its_menu() {
             Action::AddWithOwnApplication,
             Action::AddGoogleDrive,
             Action::AddAccount,
+            Action::AddSharePointLibrary,
             Action::AddWithOwnApplication
         ]
     );
@@ -1099,6 +1104,47 @@ fn type_the_path_instead_is_pressed_from_the_keyboard() {
     assert_eq!(*recorder.actions.borrow(), [Action::TypeFolderInstead]);
 }
 
+/// Add SharePoint Library asks who it is added with and how it syncs, from the keyboard too: those
+/// signed in come first, Tab and Shift+Tab go round, and Next waits for both answers.
+#[test]
+fn a_library_is_added_with_someone_signed_in_from_the_keyboard() {
+    use slint::platform::Key;
+    let mut app = two_accounts();
+    for (path, email) in [(PATH, "anna@contoso.com"), (SECOND, "bob@contoso.com")] {
+        let account = &mut app.list.record_mut(path).unwrap().account;
+        account.state = "signed-in".into();
+        account.email = email.into();
+        account.all_files_consent = "not-given".into();
+    }
+    // The page as it is first shown closes a dialog.
+    app.action(Action::Search(String::new()), std::time::Instant::now());
+    app.action(Action::AddSharePointLibrary, std::time::Instant::now());
+    let (window, recorder) = show(&app);
+    let chosen = |label: &str| radio(&window, label).accessible_checked() == Some(true);
+    press(&window, Key::Tab);
+    press(&window, Key::Tab);
+    press(&window, Key::Return);
+    assert!(chosen("bob@contoso.com"));
+    press(&window, Key::Backtab);
+    press(&window, Key::Return);
+    assert!(chosen("anna@contoso.com") && !chosen("bob@contoso.com"));
+    // Back from the first to Cancel, and on from it to the first again; then to Read-only.
+    press(&window, Key::Backtab);
+    press(&window, Key::Tab);
+    press(&window, Key::Tab);
+    press(&window, Key::Return);
+    assert!(chosen("bob@contoso.com"));
+    click(&window, "Next");
+    assert!(recorder.actions.borrow().is_empty(), "how it syncs is not chosen");
+    for _ in 0..3 {
+        press(&window, Key::Tab);
+    }
+    press(&window, Key::Return);
+    assert!(chosen("Read-only"));
+    click(&window, "Next");
+    assert_eq!(*recorder.actions.borrow(), [Action::LibraryAccountChosen { account: SECOND.into(), mode: READ_ONLY.into() }]);
+}
+
 /// At the window's least size, a dialog's buttons stay in the window, and what does not fit
 /// above them scrolls.
 #[test]
@@ -1116,7 +1162,7 @@ fn a_dialogs_buttons_stay_in_the_least_window() {
             assert!(top >= 0.0 && bottom <= 320.0 && left >= 0.0 && right <= 320.0, "{label} is at {left}..{right} × {top}..{bottom}");
         }
     };
-    for (opening, accept) in [(Action::AddWithOwnApplication, "Next"), (Action::AddGoogleDrive, "Next"), (Action::AddAccount, "Sign In…")] {
+    for (opening, accept) in [(Action::AddWithOwnApplication, "Next"), (Action::AddSharePointLibrary, "Next"), (Action::AddGoogleDrive, "Next"), (Action::AddAccount, "Sign In…")] {
         live.act(Action::CloseDialog);
         live.act(opening);
         live.show();

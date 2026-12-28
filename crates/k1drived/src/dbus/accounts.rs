@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use zbus::object_server::SignalEmitter;
@@ -6,11 +7,13 @@ use zbus::{interface, Connection};
 
 use crate::conditions::running::HoldSettings;
 use crate::config::{AppRegistration, Mode, SecretStoreSetting};
-use crate::daemon::manager::{AccountManager, ProxyConfiguration};
+use crate::daemon::manager::{AccountManager, LibraryPerson, ProxyConfiguration};
 use crate::daemon::release_check::NewerRelease;
 use crate::dbus::fault::Fault;
 use crate::dbus::properties::PropertiesChangedSender;
+use k1drive_dbus::rows::{SharePointLibrary, SharePointSite};
 use k1drive_dbus::Refusal;
+use k1drive_onedrive::drive::sharepoint::{Found, Site};
 
 /// `io.github.kartas39.K1Drive.Accounts` (`dbus/io.github.kartas39.K1Drive.Accounts.xml`).
 pub struct Accounts {
@@ -93,6 +96,25 @@ fn read_mode(mode: &str) -> Result<Mode, Fault> {
     Mode::parse(mode).ok_or_else(|| Fault::refused(Refusal::InvalidArgs, format!("{mode:?} is not a mode: read-only or read-write")))
 }
 
+/// Whose sign-in a library is found with: the account at `account`, which keeps its app
+/// registration, or for `/` anyone's, with the one of `client_id` and `tenant`.
+fn library_person(account: ObjectPath<'_>, client_id: &str, tenant: &str) -> Result<LibraryPerson, Fault> {
+    if account.as_str() == "/" {
+        let registration = AppRegistration::parse(client_id, tenant).map_err(|why| Fault::refused(Refusal::InvalidArgs, why))?;
+        return Ok(LibraryPerson::Anyone(registration));
+    }
+    if !client_id.is_empty() || !tenant.is_empty() {
+        return Err(Fault::refused(Refusal::InvalidArgs, "an account signs in with its own app registration"));
+    }
+    Ok(LibraryPerson::Account(account.into()))
+}
+
+/// The sites found, as the bus carries them.
+fn site_rows(found: Found<Site>) -> (Vec<SharePointSite>, bool) {
+    let rows = found.entries.into_iter().map(|site| SharePointSite { id: site.id, name: site.name, web_url: site.web_url });
+    (rows.collect(), found.is_cut)
+}
+
 #[interface(name = "io.github.kartas39.K1Drive.Accounts")]
 impl Accounts {
     /// A new account by signing in with the app registration `client_id` at `tenant`, two
@@ -140,6 +162,70 @@ impl Accounts {
         let (registration, mode) = new_account(client_id, tenant, mode)?;
         let (number, code) = self.manager.sign_in_with_device_code(connection, registration, mode).await?;
         Ok((number, code.code, code.verification_uri, code.expires_in))
+    }
+
+    /// A sign-in for a SharePoint library that is to be added, to be synced in `mode`: of the
+    /// person of `account`, or, for `/`, of whoever signs in, with the app registration
+    /// `client_id` at `tenant`. Its number, and the URL to open; empty where the account may
+    /// look for libraries already: then the sign-in went through, and no signal follows.
+    #[zbus(out_args("sign_in", "url"))]
+    async fn sign_in_for_library(
+        &self,
+        account: ObjectPath<'_>,
+        client_id: &str,
+        tenant: &str,
+        mode: &str,
+        #[zbus(connection)] connection: &Connection,
+    ) -> Result<(u32, String), Fault> {
+        let (person, mode) = (library_person(account, client_id, tenant)?, read_mode(mode)?);
+        let (number, url) = self.manager.sign_in_for_library(connection, person, mode).await?;
+        Ok((number, url.unwrap_or_default()))
+    }
+
+    /// [`sign_in_for_library`](Self::sign_in_for_library) with a device code, which is empty where
+    /// the sign-in went through at once.
+    #[zbus(out_args("sign_in", "user_code", "verification_uri", "expires_in"))]
+    async fn sign_in_for_library_with_device_code(
+        &self,
+        account: ObjectPath<'_>,
+        client_id: &str,
+        tenant: &str,
+        mode: &str,
+        #[zbus(connection)] connection: &Connection,
+    ) -> Result<(u32, String, String, u32), Fault> {
+        let (person, mode) = (library_person(account, client_id, tenant)?, read_mode(mode)?);
+        let (number, code) = self.manager.sign_in_for_library_with_device_code(connection, person, mode).await?;
+        let (code, uri, expires_in) = crate::dbus::account::told(code);
+        Ok((number, code, uri, expires_in))
+    }
+
+    /// The SharePoint sites the person of the sign-in `sign_in` follows, and whether there are more.
+    #[zbus(out_args("sites", "is_cut"))]
+    async fn followed_sites(&self, sign_in: u32) -> Result<(Vec<SharePointSite>, bool), Fault> {
+        Ok(site_rows(self.manager.followed_sites(sign_in).await?))
+    }
+
+    /// The SharePoint sites `text` finds, and whether there are more.
+    #[zbus(out_args("sites", "is_cut"))]
+    async fn search_sites(&self, sign_in: u32, text: &str) -> Result<(Vec<SharePointSite>, bool), Fault> {
+        Ok(site_rows(self.manager.search_sites(sign_in, text).await?))
+    }
+
+    /// The document libraries of the site with the id `site`, and whether there are more.
+    #[zbus(out_args("libraries", "is_cut"))]
+    async fn site_libraries(&self, sign_in: u32, site: &str) -> Result<(Vec<SharePointLibrary>, bool), Fault> {
+        let found = self.manager.site_libraries(sign_in, site).await?;
+        let rows = found.entries.into_iter().map(|library| SharePointLibrary { name: library.name, web_url: library.web_url });
+        Ok((rows.collect(), found.is_cut))
+    }
+
+    /// Adds the library `address` is in as an account signed in with the sign-in `sign_in`, with
+    /// the directory `folder` as its folder: the account's object.
+    #[zbus(out_args("account"))]
+    async fn add_library(&self, sign_in: u32, address: &str, folder: &str, #[zbus(connection)] connection: &Connection) -> Result<OwnedObjectPath, Fault> {
+        let account = self.manager.add_library(sign_in, address, Path::new(folder), connection).await?;
+        self.send_changed().await;
+        Ok(account)
     }
 
     /// Cancels the sign-in `sign_in`: whether this call ended it. `false` for a number

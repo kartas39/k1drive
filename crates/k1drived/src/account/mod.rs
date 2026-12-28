@@ -42,13 +42,11 @@
 
 pub mod account_trouble;
 pub mod all_files_consent;
-mod sharepoint_sites;
 mod app_registration_change;
 pub(crate) mod attempt;
 pub mod cache;
 pub mod folder_drive;
 pub mod grant_request;
-pub mod libraries_consent;
 pub mod secret_file_store;
 mod mode;
 mod neighbours;
@@ -82,7 +80,6 @@ use crate::account::attempt::{Attempt, BrowserAttempt, DeviceCodeAttempt, Signed
 use crate::config::{
     AccountConfig, AccountId, AccountPaths, AppRegistration, Config, ConfigError, ConfigStore, DriveId, LibraryConfig, Mode, WriteStanding,
 };
-use k1drive_oauth::access_scopes::GivenConsent;
 use k1drive_oauth::loopback::Answer;
 use k1drive_oauth::oauth_client::{OAuthClient, TokenResponse};
 use crate::account::secret::RefreshTokenStore;
@@ -564,17 +561,11 @@ impl AccountService {
             // read only.
             let held = if s.wider_grant.is_empty() { &s.granted_scopes } else { &s.wider_grant };
             s.all_files_consent = all_files_consent::decide_all_files_consent(scopes, s.account_kind, s.mode, held);
-            s.libraries_consent = libraries_consent::decide_libraries_consent(scopes, s.account_kind, s.mode, held);
         });
-        // Each consent is asked only where the grant has it: never more than was granted.
+        // The consent to reach all files is asked only where the grant has it: never more than
+        // was granted.
         let now = self.state.get();
-        let given = if now.libraries_consent == libraries_consent::LibrariesConsent::Given {
-            GivenConsent::Libraries
-        } else if now.all_files_consent == all_files_consent::AllFilesConsent::Given {
-            GivenConsent::AllFiles
-        } else {
-            GivenConsent::None
-        };
+        let given = now.all_files_consent == all_files_consent::AllFilesConsent::Given;
         let held = if now.wider_grant.is_empty() { &now.granted_scopes } else { &now.wider_grant };
         let is_read_write = now.mode == Mode::ReadWrite;
         self.tokens.set_scope(scopes.for_grant(is_read_write, given, held), is_read_write);

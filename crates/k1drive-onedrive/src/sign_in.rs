@@ -7,7 +7,7 @@
 // test: each_tenant_has_its_own_authority
 // test: each_mode_asks_for_its_own_scope
 // test: granted_scopes_are_read_by_permission
-// test: each_consent_is_read_from_the_wider_permissions_of_the_mode
+// test: what_a_grant_reaches_is_read_from_the_wider_permissions_of_the_mode
 // test: a_library_asks_for_all_files_and_nothing_narrower
 // test: token_requests_go_to_the_tenants_endpoint
 
@@ -36,7 +36,6 @@ pub static ACCESS_SCOPES: AccessScopes = AccessScopes {
     grants_reads: |_| true,
     is_read_only,
     all_files: Some(ConsentScopes { read_only: ALL_FILES_SCOPES, read_write: ALL_FILES_READ_WRITE_SCOPES, is_granted: is_all_files_granted }),
-    libraries: Some(ConsentScopes { read_only: LIBRARIES_SCOPES, read_write: LIBRARIES_READ_WRITE_SCOPES, is_granted: is_libraries_granted }),
 };
 
 /// The scopes of an account whose drive is a SharePoint library (#70): its files are reached with
@@ -50,8 +49,12 @@ pub static LIBRARY_ACCESS_SCOPES: AccessScopes = AccessScopes {
     grants_reads: |scope| has_permission(scope, "Files.Read.All"),
     is_read_only,
     all_files: None,
-    libraries: None,
 };
+
+/// What a sign-in that finds a SharePoint library to add asks for (#70), and whether a grant is
+/// enough to find one and sync it: `Sites.Read.All`, beside what an account of a library asks for.
+pub static LIBRARY_SEARCH_SCOPES: ConsentScopes =
+    ConsentScopes { read_only: LIBRARY_SEARCH, read_write: LIBRARY_SEARCH_READ_WRITE, is_granted: finds_libraries };
 
 /// Microsoft's own parameters of its authorization address: the code comes back in the query
 /// (`response_mode=query`); a sign-in that is not pinned offers the account picker
@@ -83,18 +86,17 @@ pub const ALL_FILES_SCOPES: &str = "Files.Read.All User.Read offline_access";
 /// What a read-write account with the consent to reach all files asks for.
 pub const ALL_FILES_READ_WRITE_SCOPES: &str = "Files.ReadWrite.All User.Read offline_access";
 
-/// What a read-only account with the consent to find its organization's libraries asks for:
+/// What the sign-in of a library that is to be read-only asks for:
 /// `Sites.Read.All`, beside what reaches every file. It finds the SharePoint sites the person
 /// follows or searches for, and the document libraries in them (#70): with `Files.Read.All` alone,
 /// a work account's `me/followedSites` and `sites?search=` answer `403 accessDenied`, and a site's
-/// `drives` an empty list, as if it had none (measured on a test tenant, 2026-12-18). A consent of
-/// its own, asked when a library is added: a library that was added is a drive, reached with
-/// [`ALL_FILES_SCOPES`] alone, as shared folders are, and an account that gave that one is not
-/// asked again.
-pub const LIBRARIES_SCOPES: &str = "Files.Read.All Sites.Read.All User.Read offline_access";
+/// `drives` an empty list, as if it had none (measured on a test tenant, 2026-12-18). Asked for only
+/// as a library is added: one that was added is a drive, reached with
+/// [`ALL_FILES_SCOPES`] alone, as shared folders are.
+const LIBRARY_SEARCH: &str = "Files.Read.All Sites.Read.All User.Read offline_access";
 
-/// What a read-write account with the consent to find its organization's libraries asks for.
-pub const LIBRARIES_READ_WRITE_SCOPES: &str = "Files.ReadWrite.All Sites.Read.All User.Read offline_access";
+/// What the sign-in of a library that is to be synced both ways asks for.
+const LIBRARY_SEARCH_READ_WRITE: &str = "Files.ReadWrite.All Sites.Read.All User.Read offline_access";
 
 /// Whether a token valid for `scope` has the consent to reach all files for the mode
 /// `read_write` says: it names the mode's own `Files` permission with `.All`, in any case, with or
@@ -106,11 +108,10 @@ pub fn is_all_files_granted(scope: &str, read_write: bool) -> bool {
     has_permission(scope, if read_write { "Files.ReadWrite.All" } else { "Files.Read.All" })
 }
 
-/// Whether a token valid for `scope` has the consent to find libraries for the mode `read_write`
-/// says: the consent to reach all files, and `Sites.Read.All`. Without the first the second is of
-/// no use: a library found could not be synced.
-pub fn is_libraries_granted(scope: &str, read_write: bool) -> bool {
-    is_all_files_granted(scope, read_write) && has_permission(scope, "Sites.Read.All")
+/// Whether a token valid for `scope` finds libraries, and can sync one read-write where `read_write`
+/// says so. One that may change every file reads them too, whatever a refresh has to ask for then.
+fn finds_libraries(scope: &str, read_write: bool) -> bool {
+    has_permission(scope, "Sites.Read.All") && (has_permission(scope, "Files.ReadWrite.All") || !read_write && has_permission(scope, "Files.Read.All"))
 }
 
 fn has_permission(scope: &str, wanted: &str) -> bool {

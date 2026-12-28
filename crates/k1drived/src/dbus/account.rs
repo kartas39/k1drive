@@ -108,20 +108,6 @@ impl Account {
         Ok(told(self.service.begin_all_files_consent_with_device_code().await?))
     }
 
-    /// Begins the consent to find the organization's libraries, and to reach all files with it:
-    /// the URL of its sign-in, empty where it is given already.
-    #[zbus(out_args("sign_in_url"))]
-    async fn begin_libraries_consent(&self) -> Result<String> {
-        Ok(self.service.begin_libraries_consent().await?)
-    }
-
-    /// `BeginLibrariesConsent`, whose sign-in is with a device code: as
-    /// `BeginSignInWithDeviceCode` answers, all empty and 0 where it is given already.
-    #[zbus(out_args("user_code", "verification_uri", "expires_in"))]
-    async fn begin_libraries_consent_with_device_code(&self) -> Result<(String, String, u32)> {
-        Ok(told(self.service.begin_libraries_consent_with_device_code().await?))
-    }
-
     #[zbus(property)]
     async fn id(&self) -> String {
         self.service.id().to_string()
@@ -136,6 +122,13 @@ impl Account {
     #[zbus(property)]
     async fn service(&self) -> String {
         self.service.service().as_str().to_owned()
+    }
+
+    /// The SharePoint library that is the account's drive, as (name, site, address of its page);
+    /// all empty for a drive of the person's own.
+    #[zbus(property)]
+    async fn library(&self) -> (String, String, String) {
+        self.service.library().map(|library| (library.name.clone(), library.site.clone(), library.web_url.clone())).unwrap_or_default()
     }
 
     /// The client ID of the account's own app registration; empty for k1drive's.
@@ -155,13 +148,6 @@ impl Account {
     #[zbus(property)]
     async fn app_registration_changes(&self) -> u64 {
         APP_REGISTRATION_CHANGES.read_from(&self.service.state().get())
-    }
-
-    /// The SharePoint library that is the account's drive, as (name, site, address of its page);
-    /// all empty for a drive of the person's own.
-    #[zbus(property)]
-    async fn library(&self) -> (String, String, String) {
-        self.service.library().map(|library| (library.name.clone(), library.site.clone(), library.web_url.clone())).unwrap_or_default()
     }
 
     /// The mode the account runs in, not only the one `config.toml` asks
@@ -199,13 +185,6 @@ impl Account {
     #[zbus(property)]
     async fn all_files_consent(&self) -> String {
         ALL_FILES_CONSENT.read_from(&self.service.state().get())
-    }
-
-    /// Where the consent to find the organization's libraries stands: `unavailable`, `not-given`,
-    /// `given`, empty while not known.
-    #[zbus(property)]
-    async fn libraries_consent(&self) -> String {
-        LIBRARIES_CONSENT.read_from(&self.service.state().get())
     }
 
     #[zbus(property)]
@@ -315,8 +294,6 @@ crate::dbus::properties::properties! {
     UNSENT_BEFORE_READ_ONLY: u64 = ACCOUNT, "UnsentBeforeReadOnly", |s| s.read_only_wish.map_or(0, |wish| wish.unsent);
     /// Where the consent to reach all files stands (`AccountService::update_with_mode`).
     ALL_FILES_CONSENT: String = ACCOUNT, "AllFilesConsent", |s| s.all_files_consent.as_str().to_owned();
-    /// Where the consent to find the organization's libraries stands, worked out with it.
-    LIBRARIES_CONSENT: String = ACCOUNT, "LibrariesConsent", |s| s.libraries_consent.as_str().to_owned();
     DISPLAY_NAME: String = ACCOUNT, "DisplayName", |s| s.display_name.clone();
     EMAIL: String = ACCOUNT, "Email", |s| s.email.clone();
     QUOTA_USED: u64 = ACCOUNT, "QuotaUsed", |s| s.quota.used;

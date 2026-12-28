@@ -6,9 +6,9 @@
 //! calls the daemon answers only once the work is done (`Register`, `Unregister`,
 //! `FreeUpSpace`, `FreeUp`, `Pin` and `Unpin` of an item, `SetIgnorePatterns`).
 
-use k1drive_dbus::accounts::{AccountProxy, ActivityLogProxy, ConflictsProxy, FilesProxy, FolderProxy, LibrariesProxy, UploadQueueProxy};
+use k1drive_dbus::accounts::{AccountProxy, ActivityLogProxy, ConflictsProxy, FilesProxy, FolderProxy, UploadQueueProxy};
 use k1drive_dbus::{error_text, RefusalValues};
-use k1drive_dbus::rows::{Conflict, Event, Freed, FreedSpace, KeptBackFiles, KeptBackReason, NotInFolder, SharePointLibrary, SharePointSite, SpaceBreakdown};
+use k1drive_dbus::rows::{Conflict, Event, Freed, FreedSpace, KeptBackFiles, KeptBackReason, NotInFolder, SpaceBreakdown};
 use zbus::proxy::CacheProperties;
 use zbus::OwnedObjectPath;
 
@@ -18,7 +18,6 @@ use crate::item_menu::MenuOffers;
 use crate::ring_chart::{smallest_share, RINGS};
 use crate::transfer_jobs::TransferEnd;
 use crate::properties::Properties;
-use crate::sign_in_wait::Consent;
 
 /// The interfaces of an account's folder whose properties the window reads, in the order
 /// `GetAll` asks them.
@@ -73,8 +72,8 @@ pub enum AccountCall {
     /// `SetAppRegistrationWithSecret` with the client ID and the secret of `registration`, as the
     /// change numbered `call`.
     SetAppRegistrationWithSecret { registration: AppRegistration, call: u64 },
-    /// `BeginAllFilesConsent` or `BeginLibrariesConsent`, as the consent numbered `call`.
-    BeginConsent { consent: Consent, call: u64 },
+    /// `BeginAllFilesConsent`, as the consent numbered `call`.
+    BeginAllFilesConsent { call: u64 },
     Register(String),
     /// `Unregister`; then `Register` of `register`, the folder in its place.
     Unregister { register: String },
@@ -108,13 +107,6 @@ pub enum AccountCall {
     ItemMenu { number: u64, path: String },
     /// `Files.Pin` of one item, or `Files.Unpin`.
     SetAlwaysKeep { path: String, keep: bool },
-    /// `Libraries.FollowedSites`, or `Libraries.SearchSites` of `text`, as the finding numbered
-    /// `number`.
-    FindSites { number: u64, text: Option<String> },
-    /// `Libraries.SiteLibraries` of the site with this id.
-    SiteLibraries(String),
-    /// `Libraries.Add` of the library at `address`, with `folder` as its folder.
-    AddLibrary { address: String, folder: String },
 }
 
 /// A refused call: the D-Bus error's name, its message, and the values a client words its
@@ -155,8 +147,8 @@ pub enum AccountEvent {
     /// `SetAppRegistration` answered: the page of its sign-in, empty for the registration the
     /// account has already.
     AppRegistrationSet { call: u64, answer: Result<String, String> },
-    /// `BeginConsent` answered: the page of its sign-in, empty where none is needed.
-    ConsentBegun { call: u64, answer: Result<String, String> },
+    /// `BeginAllFilesConsent` answered: the page of its sign-in, empty where none is needed.
+    AllFilesConsentBegun { call: u64, answer: Result<String, String> },
     /// A call of the folder answered whose answer only says whether it failed.
     SyncCallDone(Result<(), String>),
     /// `Unregister` answered; `register` is the folder to register next.
@@ -182,12 +174,6 @@ pub enum AccountEvent {
     ItemMenuRead { number: u64, answer: Result<MenuOffers, String> },
     /// `Files.Pin` (`keep`) or `Files.Unpin` answered for the item at `path`.
     AlwaysKeepSet { path: String, keep: bool, answer: Result<(), String> },
-    /// The finding numbered `number` answered: the sites, and whether there are more.
-    SitesFound { number: u64, answer: Result<(Vec<SharePointSite>, bool), String> },
-    /// `Libraries.SiteLibraries` answered for the site with this id.
-    SiteLibrariesFound { site: String, answer: Result<Vec<SharePointLibrary>, String> },
-    /// `Libraries.Add` answered: the object of the account the library is, or why not.
-    LibraryAdded(Result<OwnedObjectPath, CallError>),
 }
 
 fn text<T>(answer: zbus::Result<T>) -> Result<T, String> {
@@ -212,10 +198,6 @@ async fn conflicts(connection: &zbus::Connection, path: &OwnedObjectPath) -> zbu
 
 async fn activity(connection: &zbus::Connection, path: &OwnedObjectPath) -> zbus::Result<ActivityLogProxy<'static>> {
     ActivityLogProxy::builder(connection).path(path.clone()).cache_properties(CacheProperties::No).build().await
-}
-
-async fn libraries(connection: &zbus::Connection, path: &OwnedObjectPath) -> zbus::Result<LibrariesProxy<'static>> {
-    LibrariesProxy::builder(connection).path(path.clone()).cache_properties(CacheProperties::No).build().await
 }
 
 async fn files(connection: &zbus::Connection) -> zbus::Result<FilesProxy<'static>> {
@@ -272,18 +254,9 @@ impl AccountCall {
                     async { account(limited, path).await?.set_app_registration_with_secret(&registration.client_id, &registration.secret).await }.await,
                 ),
             },
-            Self::BeginConsent { consent, call } => AccountEvent::ConsentBegun {
+            Self::BeginAllFilesConsent { call } => AccountEvent::AllFilesConsentBegun {
                 call,
-                answer: text(
-                    async {
-                        let account = account(limited, path).await?;
-                        match consent {
-                            Consent::AllFiles => account.begin_all_files_consent().await,
-                            Consent::Libraries => account.begin_libraries_consent().await,
-                        }
-                    }
-                    .await,
-                ),
+                answer: text(async { account(limited, path).await?.begin_all_files_consent().await }.await),
             },
             Self::Register(folder_path) => {
                 let answer = async { folder(unlimited, path).await?.register(&folder_path).await }.await;
@@ -355,25 +328,6 @@ impl AccountCall {
                     if keep { files.pin(&[path.as_str()]).await } else { files.unpin(&[path.as_str()]).await }
                 };
                 AccountEvent::AlwaysKeepSet { keep, answer: text(answer.await).map(|_| ()), path }
-            }
-            Self::FindSites { number, text: searched } => {
-                let answer = async {
-                    let libraries = libraries(limited, path).await?;
-                    match &searched {
-                        Some(searched) => libraries.search_sites(searched).await,
-                        None => libraries.followed_sites().await,
-                    }
-                };
-                AccountEvent::SitesFound { number, answer: text(answer.await) }
-            }
-            Self::SiteLibraries(site) => {
-                let answer = text(async { libraries(limited, path).await?.site_libraries(&site).await }.await);
-                AccountEvent::SiteLibrariesFound { site, answer: answer.map(|(found, _)| found) }
-            }
-            // Answered once the folder is registered.
-            Self::AddLibrary { address, folder } => {
-                let answer = async { libraries(unlimited, path).await?.add(&address, &folder).await }.await;
-                AccountEvent::LibraryAdded(answer.map_err(|error| CallError::of(&error)))
             }
         }
     }

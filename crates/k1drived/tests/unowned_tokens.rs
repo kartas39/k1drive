@@ -175,8 +175,9 @@ impl k1drived::daemon::manager::Bus for LockingExports {
     async fn export(
         &self,
         _connection: &zbus::Connection,
-        _manager: &Arc<k1drived::daemon::manager::AccountManager>,
-        _account: &Arc<k1drived::daemon::manager::Account>,
+        _path: &zbus::ObjectPath<'_>,
+        _account: Arc<k1drived::account::AccountService>,
+        _sync: Arc<k1drived::account_folder::SyncService>,
     ) -> zbus::Result<Vec<tokio::task::JoinHandle<()>>> {
         self.secret_store.set_locked(true);
         Err(zbus::Error::Failure("no account on this bus".into()))

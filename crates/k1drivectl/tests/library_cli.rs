@@ -1,5 +1,5 @@
 //! `k1drivectl library` against the daemon over a private bus, Microsoft played by wiremock: the
-//! refusal before the account's consent to find libraries, what is found, and a refused folder.
+//! sign-in it begins with, in the browser or with none, what is found, and a refused folder.
 //! Adding one for real mounts its folder: `sync_cli/library.rs`, in the VM.
 
 mod common;
@@ -17,8 +17,8 @@ async fn blocking<T: Send + 'static>(command: impl FnOnce() -> T + Send + 'stati
     tokio::task::spawn_blocking(command).await.unwrap()
 }
 
-/// `ann@outlook.com` of an organization on drive D1: the code `good-code` signs in, `lib-code`
-/// gives the consent to find libraries, and the site Marketing has the library Documents.
+/// `ann@outlook.com` of an organization on drive D1: the code `good-code` signs in and
+/// `lib-code` finds libraries, as every refresh does, and the site Marketing has the library Documents.
 async fn mock_sharepoint(server: &MockServer) {
     Mock::given(method("GET"))
         .and(path("/me/drive"))
@@ -48,7 +48,7 @@ async fn mock_sharepoint(server: &MockServer) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn finding_a_library_needs_the_consent_and_shows_its_address() {
+async fn a_library_is_found_in_the_browser_and_by_an_account_that_may_with_none() {
     let bus = TestBus::start();
     let dir = tempfile::tempdir().unwrap();
     let server = MockServer::start().await;
@@ -56,29 +56,36 @@ async fn finding_a_library_needs_the_consent_and_shows_its_address() {
     let _daemon = common::start_daemon_syncing(&bus, dir.path(), &server).await;
     let address = bus.address().to_owned();
     blocking(move || {
+        let listed = |options: &str| {
+            format!(
+                "Marketing  https://h.example/sites/Marketing\n  Documents\n    {ADDRESS}\n\nAdd a library with `k1drivectl library add \
+                 '<ADDRESS>' <FOLDER> --mode read-only{options}`, or --mode read-write to change its files.\n"
+            )
+        };
+        // No account is here: the person signs in, and is none afterwards.
+        let found = run_signing_in(&address, &["library", "find"], "code=lib-code");
+        assert!(found.status.success() && out_text(&found).ends_with(&listed("")), "{found:?}");
+        let refused = run_signing_in(&address, &["library", "find"], "error=access_denied");
+        assert!(refused.status.code() == Some(1) && err_text(&refused).contains("Need admin approval"), "{refused:?}");
+        assert!(out_text(&run(&address, &["account", "list"])).starts_with("No accounts yet"));
+
         let added = run_signing_in(&address, &["account", "add", "--mode", "read-only"], "code=good-code");
         assert!(added.status.success(), "{added:?}");
-
-        for command in [&["library", "find"][..], &["library", "add", ADDRESS, "."]] {
-            let refused = run(&address, command);
-            assert_eq!(refused.status.code(), Some(1), "{refused:?}");
-            assert!(err_text(&refused).contains("allow it with `k1drivectl account consent --libraries` first"), "{refused:?}");
-        }
-
-        let allowed = run_signing_in(&address, &["account", "consent", "--libraries"], "code=lib-code");
-        assert!(allowed.status.success(), "{allowed:?}");
-        let listed = format!("Marketing  https://h.example/sites/Marketing\n  Documents\n    {ADDRESS}\n\nAdd a library with `k1drivectl library add '<ADDRESS>' <FOLDER>`.\n");
-        assert_eq!(out_text(&run(&address, &["library", "find"])), listed);
-        assert_eq!(out_text(&run(&address, &["library", "find", "mark"])), listed);
+        assert_eq!(out_text(&run(&address, &["library", "find"])), listed(""));
+        assert_eq!(out_text(&run(&address, &["library", "find", "mark"])), listed(""));
+        let another = run_signing_in(&address, &["library", "find", "--another-account"], "code=lib-code");
+        assert!(out_text(&another).contains("sign-in page to find your organization's SharePoint libraries") && out_text(&another).ends_with(&listed(" --another-account")), "{another:?}");
+        let both = run(&address, &["--account", "ann@outlook.com", "library", "find", "--another-account"]);
+        assert!(both.status.code() == Some(2) && err_text(&both).contains("leave out --account"), "{both:?}");
 
         let home = tempfile::tempdir().unwrap();
         std::fs::write(home.path().join("mine.txt"), "mine").unwrap();
         let folder = home.path().to_str().unwrap();
-        let refused = run(&address, &["library", "add", ADDRESS, folder]);
+        let refused = run(&address, &["library", "add", ADDRESS, folder, "--mode", "read-only"]);
         assert_eq!(refused.status.code(), Some(1), "{refused:?}");
         let told = err_text(&refused);
         assert!(told.contains("the library was not added") && told.contains("not empty") && !told.contains(k1drive_dbus::ERROR_PREFIX), "{told}");
-        let none = run(&address, &["library", "add", "https://h.example/sites/Marketing/Other", folder]);
+        let none = run(&address, &["library", "add", "https://h.example/sites/Marketing/Other", folder, "--mode", "read-only"]);
         assert!(err_text(&none).contains("in no SharePoint library"), "{none:?}");
         assert_eq!(out_text(&run(&address, &["account", "list"])).lines().count(), 2, "no account is left of it");
     })

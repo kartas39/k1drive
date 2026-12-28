@@ -4,8 +4,7 @@
 //! (`GET /sites/{host}:/{path}`). Each library is a drive, which a client
 //! for its id reaches ([`DriveAddress::ById`](super::DriveAddress::ById)).
 //!
-//! They need the consent to reach all files (`sign_in::ALL_FILES_SCOPES`, which asks for
-//! `Sites.Read.All` too), and a work or school account: Graph refuses them to a personal one.
+//! They need `Sites.Read.All` (`sign_in::LIBRARY_SEARCH_SCOPES`), and a work or school account: Graph refuses them to a personal one.
 //!
 //! **State owned:** none.
 //!

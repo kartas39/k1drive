@@ -246,8 +246,8 @@ space. Closing the window does not stop syncing: the service syncs without it.
 The sidebar lists your accounts, each named by its service and its name, such as "OneDrive —
 Personal". Each shows its state, the number of issues, and how full its drive is: the bar turns
 amber at 90% and red when it is full. Click an account to show it. **Add Account** under the list
-adds one more: **Add OneDrive…**, **Add OneDrive with Own Application…**, or **Add Google
-Drive…**.
+adds one more: **Add OneDrive…**, **Add OneDrive with Own Application…**, **Add SharePoint
+Library…**, or **Add Google Drive…**.
 Each account needs its own empty folder, and one folder cannot be inside another.
 
 Above the page are the account's **Sync Now**, **Pause** and **Open Folder**, and its tabs:
@@ -470,7 +470,7 @@ account syncs as before meanwhile. Turning two-way sync on or off may ask you to
 A personal account and a Google Drive need none of it. From a
 terminal: `k1drivectl account consent`. Once it is allowed, the folders shared with you that you
 added to your files sync ([Folders shared with you](#folders-shared-with-you)). Adding a SharePoint
-library asks for one permission more, to find your organization's sites, and only then
+library asks for a permission of its own, to find your organization's sites, and only then
 ([How do I…](#how-do-i), **Open a SharePoint library?**).
 
 ## How do I…
@@ -492,15 +492,16 @@ fails. Google keeps a version for 30 days, or fewer where a file has 100.
 `k1drivectl sync pin <folder>`. Status shows how much is left to download. Kept files are not
 downloaded past the free space to keep, set on Account Settings: 10 GiB at first.
 
-**Open a SharePoint library?** With a OneDrive work or school account, open **Account Settings**
-and press **Add Library…** under **SharePoint Libraries**. The first time it asks, in your
+**Open a SharePoint library?** Press **Add Account** in the sidebar and choose **Add SharePoint
+Library…**. Choose the work or school account to use, one that is signed in already or another, and
+whether the library is read-only or synced both ways. The first time K1Drive asks, in your
 browser, for permission to see your organization's sites and the files shared with you; then it lists
 the sites you follow; search for another site, or paste the library's address from your browser, and
 choose an empty folder. The library shows in the sidebar as an account of its own, with its own
-Status, Issues and **Account Settings**. It starts read-only, or synced both ways, as the account you
-added it with, and you can change that for it alone. Your OneDrive and your libraries sign in and out
-together; removing a library leaves the others signed in, and its files as local files. From a terminal: `k1drivectl library find` and `k1drivectl library add '<address>' <empty
-folder>`; more in [command-line.md](command-line.md#accounts).
+Status, Issues and **Account Settings**. You need no OneDrive in K1Drive for it. Your OneDrive
+and your libraries sign in and out together; removing a library leaves the others signed in, and its
+files as local files. From a terminal: `k1drivectl library find` and `k1drivectl library add
+'<address>' <empty folder> --mode read-only`; more in [command-line.md](command-line.md#accounts).
 
 **See why something is downloading?** Run `k1drivectl sync transfers` to see the files; with
 several accounts, `k1drivectl --account <email> sync transfers`. In Plasma, the long ones also

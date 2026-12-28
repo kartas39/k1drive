@@ -1,12 +1,10 @@
 use zbus::{OwnedObjectPath, Variant};
 
-use k1drive_text::CloudService;
 
 use super::*;
 use crate::app_registration::AppRegistration;
 use crate::daemon_connection::DaemonEvent;
 use crate::properties::testing::of;
-use crate::sign_in_wait::Consent;
 
 const PATH: &str = "/io/github/kartas39/K1Drive/Accounts/0123456789ab";
 
@@ -139,7 +137,7 @@ fn settings_show_the_daemons_choices() {
 fn adding_a_onedrive_shows_its_intro_only_with_none() {
     let mut list = AccountList::new(String::new(), "1", "c");
     assert!(sign_in(&list).intro);
-    list.add_account(CloudService::OneDrive, &AppRegistration::default(), READ_ONLY);
+    list.sign_in(crate::sign_in_wait::SignInRequest::default());
     let data = sign_in(&list);
     assert!(!data.intro && data.adding);
 }
@@ -183,13 +181,9 @@ fn the_files_shared_with_an_organizations_account() {
     list.record_mut(PATH).unwrap().account.all_files_consent = ALL_FILES_NOT_GIVEN.into();
     let data = account_settings(&list, list.record(PATH), "/home/u");
     assert!(data.all_files_shown && !data.all_files_given && data.allow_all_files_enabled);
-    for (consent, shown) in [("", false), ("unavailable", false), (LIBRARIES_NOT_GIVEN, true), (LIBRARIES_GIVEN, true)] {
-        list.record_mut(PATH).unwrap().account.libraries_consent = consent.into();
-        assert_eq!(account_settings(&list, list.record(PATH), "/home/u").libraries_shown, shown, "{consent:?}");
-    }
     assert_eq!(data.all_files_description, "Only this account's own files. Your organization's administrator may have to approve more.");
 
-    list.record_mut(PATH).unwrap().ask_consent(Consent::AllFiles);
+    list.record_mut(PATH).unwrap().ask_all_files_consent();
     let data = account_settings(&list, list.record(PATH), "/home/u");
     assert!(!data.allow_all_files_enabled && !data.change_registration_enabled && !data.two_way_enabled);
     list.record_mut(PATH).unwrap().sign_in_url = "https://login".into();

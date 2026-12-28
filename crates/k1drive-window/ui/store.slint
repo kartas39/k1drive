@@ -69,7 +69,9 @@ export struct WindowData {
     // The page that says how to make the app registration a Google Drive signs in with.
     google-app-page: string,
     // The dialog open: freeUp, unpinAll, rename, anotherFolder, disconnect, serviceLog,
-    // addLibrary (adding a SharePoint library the account reaches),
+    // libraryAccount (who a SharePoint library is added with, and how it syncs),
+    // libraryApplication (the user's own app registration it is added with), addLibrary (the
+    // library, and its folder),
     // modeChoice (how an account being added syncs), ownApplication (adding a OneDrive with the
     // user's own app registration), appRegistration (changing it), googleDrive (adding a Google
     // Drive, with the app registration it signs in with), googleRegistration (changing that
@@ -294,16 +296,18 @@ export struct AccountSettingsData {
 
     remove-enabled: bool,
     removing: bool,
-
-    // Add Library…: shown for an organization's own OneDrive alone.
-    libraries-shown: bool,
 }
 
-// Add Library, for the account shown.
+// Someone signed in already whom a SharePoint library can be added with: the object of an
+// account of theirs, their email, and a note.
+export struct LibraryAccountRow {
+    path: string,
+    name: string,
+    description: string,
+}
+
+// Add Library.
 export struct AddLibraryData {
-    // The consent to find the organization's libraries is not given yet: it is asked first.
-    consent-needed: bool,
-    allow-enabled: bool,
     // The sites are asked for; the text of the last search; why they could not be read; more
     // sites than listed.
     finding: bool,
@@ -506,6 +510,7 @@ export global Store {
     in property <AccountSettingsData> account-settings;
     in property <AddLibraryData> add-library;
     in property <[LibraryChoiceRow]> library-choices;
+    in property <[LibraryAccountRow]> library-accounts;
     in property <[string]> patterns;
     in property <AppSettingsData> app-settings;
     in property <SignInData> sign-in;
@@ -535,6 +540,10 @@ export global Store {
     // own: it stays for the next try while the window runs.
     in-out property <string> own-client-id;
     in-out property <string> own-tenant;
+    // Add SharePoint Library…: who it is added with, and how it syncs; then what was chosen, the
+    // object of an account, another or anotherWithOwnApplication, and read-only or read-write.
+    callback add-sharepoint-library();
+    callback library-account-chosen(string, string);
     // Add Google Drive…: the dialog of the app registration it signs in with.
     callback add-google-drive();
     // The dialog of a Google app registration accepted, with its client ID and its client
@@ -612,8 +621,6 @@ export global Store {
     callback refresh-account-info();
     callback set-two-way(bool);
     callback allow-all-files();
-    // The consent to find the organization's libraries, asked by Add Library.
-    callback allow-libraries();
     callback switch-to-read-only-now();
     callback keep-two-way();
     callback set-thumbnails(bool);

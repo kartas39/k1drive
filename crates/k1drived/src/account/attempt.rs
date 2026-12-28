@@ -166,6 +166,11 @@ impl BrowserAttempt {
         self.oauth.picker_authorize_url(&self.redirect_uri, &self.pkce, &self.csrf).to_string()
     }
 
+    /// The authorization URL for the person with this email, their name filled in.
+    pub(crate) fn pinned_url(&self, email: &str) -> String {
+        self.oauth.pinned_authorize_url(&self.redirect_uri, &self.pkce, &self.csrf, Some(email)).to_string()
+    }
+
     /// Waits for the browser, for at most `timeout`, and exchanges the code. The tokens
     /// come with the browser's request, still unanswered: whoever decides what the tokens
     /// lead to says it there. `Err` says why there are no tokens, and a browser that
@@ -201,6 +206,7 @@ impl BrowserAttempt {
 
 /// Who a sign-in turned out to be: the person's own drive, and the person's id and email when
 /// `/me` answered. A library's sign-in has no drive, which it does not ask for, and always a person.
+#[derive(Clone)]
 pub(crate) struct Identity {
     pub(crate) drive: Option<DriveId>,
     pub(crate) person: Option<String>,
@@ -208,6 +214,7 @@ pub(crate) struct Identity {
 }
 
 /// What an attempt that succeeded has: these tokens, this drive, this email.
+#[derive(Clone)]
 pub(crate) struct SignedIn {
     pub(crate) tokens: TokenResponse,
     pub(crate) refresh_token: String,
@@ -217,7 +224,7 @@ pub(crate) struct SignedIn {
 /// A token response as a sign-in: its refresh token, and whose it is, asked of `service`
 /// at `endpoints` through `http`, on a drive made with the new access token. Only the identity
 /// guard's check is needed: the drive, or, for an account whose drive is a SharePoint library
-/// (`is_library`), the person, who may have no drive of their own. The email names the account and
+/// (`is_library`), the person, who may have no drive of their own; a personal account is refused. The email names the account and
 /// its secret.
 pub(crate) async fn confirm(tokens: TokenResponse, service: CloudService, is_library: bool, endpoints: &ServiceEndpoints, http: &HttpClient) -> Result<SignedIn, SignInFailure> {
     let Some(refresh_token) = tokens.refresh_token.clone() else { return Err(SignInFailure::NoRefreshToken) };
@@ -226,6 +233,9 @@ pub(crate) async fn confirm(tokens: TokenResponse, service: CloudService, is_lib
     let said = |text: String| Some(text).filter(|text| !text.is_empty());
     let identity = if is_library {
         let identity = drive.read_identity().await.map_err(|e| unidentified(e.to_string()))?;
+        if identity.kind == Some(k1drive_cloud::AccountKind::Personal) {
+            return Err(SignInFailure::NoLibraries);
+        }
         let person = said(identity.person).ok_or_else(|| unidentified(format!("{} did not say who signed in", service.company())))?;
         Identity { drive: None, person: Some(person), email: said(identity.address) }
     } else {

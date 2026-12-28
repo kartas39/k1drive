@@ -1,6 +1,5 @@
 use zbus::{OwnedObjectPath, Variant};
 
-
 use k1drive_text::CloudService;
 
 use super::*;
@@ -29,6 +28,20 @@ fn running(paths: &[&str]) -> AccountList {
         ("Commit", Variant::from("abc1234def")),
     ]))));
     list
+}
+
+/// The adding of the OneDrive of whoever signs in with `registration`.
+fn own_drive(registration: AppRegistration, mode: &str) -> SignInRequest {
+    SignInRequest { purpose: SignInPurpose::OwnDrive, service: CloudService::OneDrive, registration, mode: mode.into() }
+}
+
+/// The sign-in of a library, of the person of [`FIRST`].
+fn library() -> SignInRequest {
+    SignInRequest { purpose: SignInPurpose::Library(Some(path(FIRST))), service: CloudService::OneDrive, registration: AppRegistration::default(), mode: READ_ONLY.into() }
+}
+
+fn find_sites(sign_in: u32) -> Vec<Call> {
+    vec![Call::Daemon(DaemonCall::FindSites { sign_in, number: 1, text: None })]
 }
 
 #[test]
@@ -81,10 +94,10 @@ fn the_account_shown_stays_else_the_first_is() {
 fn adding_signs_in_opens_the_page_and_shows_the_account_once_listed() {
     let mut list = running(&[FIRST]);
     assert_eq!(
-        list.add_account(CloudService::OneDrive, &AppRegistration::default(), READ_ONLY).calls,
+        list.sign_in(own_drive(AppRegistration::default(), READ_ONLY)).calls,
         vec![Call::Daemon(DaemonCall::SignIn { service: CloudService::OneDrive, attempt: 1, registration: AppRegistration::default(), mode: READ_ONLY.into() })]
     );
-    assert_eq!(list.add_account(CloudService::OneDrive, &AppRegistration::default(), READ_ONLY), ListEffects::default());
+    assert_eq!(list.sign_in(own_drive(AppRegistration::default(), READ_ONLY)), ListEffects::default());
     let effects = list.apply_daemon(DaemonEvent::SignInStarted { attempt: 1, answer: Ok((4, "https://login".into())) });
     assert_eq!(effects.open.as_deref(), Some("https://login"));
     list.apply_daemon(DaemonEvent::SignInFinished {
@@ -104,11 +117,11 @@ fn adding_signs_in_opens_the_page_and_shows_the_account_once_listed() {
 #[test]
 fn an_answer_for_an_adding_that_ended_is_dropped() {
     let mut list = running(&[]);
-    list.add_account(CloudService::OneDrive, &AppRegistration::default(), READ_ONLY);
+    list.sign_in(own_drive(AppRegistration::default(), READ_ONLY));
     list.apply_daemon(DaemonEvent::OwnerChanged(false));
     assert!(list.adding.is_none());
     assert!(list.failed_sign_in.as_ref().is_some_and(|failed| failed.why.starts_with("The K1Drive service stopped")));
-    list.add_account(CloudService::OneDrive, &AppRegistration::default(), READ_ONLY);
+    list.sign_in(own_drive(AppRegistration::default(), READ_ONLY));
     let effects = list.apply_daemon(DaemonEvent::SignInStarted { attempt: 1, answer: Ok((4, "https://old".into())) });
     assert_eq!(effects, ListEffects::default());
     assert!(list.adding.is_some());
@@ -117,7 +130,7 @@ fn an_answer_for_an_adding_that_ended_is_dropped() {
 #[test]
 fn cancel_asks_the_daemon_and_a_failed_cancel_ends_the_adding() {
     let mut list = running(&[]);
-    list.add_account(CloudService::OneDrive, &AppRegistration::default(), READ_ONLY);
+    list.sign_in(own_drive(AppRegistration::default(), READ_ONLY));
     list.apply_daemon(DaemonEvent::SignInStarted { attempt: 1, answer: Ok((4, "https://login".into())) });
     assert_eq!(list.cancel_add().calls, vec![Call::Daemon(DaemonCall::CancelSignIn { number: 4 })]);
     list.apply_daemon(DaemonEvent::SignInCancelled { number: 4, answer: Err("no answer".into()) });
@@ -130,11 +143,11 @@ fn cancel_asks_the_daemon_and_a_failed_cancel_ends_the_adding() {
 fn a_failed_sign_in_keeps_its_request_until_cleared() {
     let mut list = running(&[]);
     let registration = AppRegistration { client_id: "1234".into(), tenant: "organizations".into(), secret: String::new() };
-    list.add_account(CloudService::OneDrive, &registration, READ_ONLY);
+    list.sign_in(own_drive(registration.clone(), READ_ONLY));
     list.apply_daemon(DaemonEvent::SignInStarted { attempt: 1, answer: Err("no listener".into()) });
-    let request = SignInRequest { service: CloudService::OneDrive, registration, mode: READ_ONLY.into() };
+    let request = own_drive(registration, READ_ONLY);
     assert_eq!(list.failed_sign_in, Some(FailedSignIn { why: "no listener".into(), request }));
-    list.add_account(CloudService::OneDrive, &AppRegistration::default(), READ_ONLY);
+    list.sign_in(own_drive(AppRegistration::default(), READ_ONLY));
     assert!(list.failed_sign_in.is_none());
 }
 
@@ -147,7 +160,7 @@ fn a_sign_in_refused_by_a_service_of_another_build_says_to_restart_it() {
         ("Version", Variant::from("0.2.9")),
         ("Commit", Variant::from("abc")),
     ]))));
-    list.add_account(CloudService::OneDrive, &AppRegistration::default(), READ_WRITE);
+    list.sign_in(own_drive(AppRegistration::default(), READ_WRITE));
     list.apply_daemon(DaemonEvent::SignInStarted { attempt: 1, answer: Err("Signature mismatch: got `(sss)`, expected `(ss)`".into()) });
     let why = &list.failed_sign_in.as_ref().unwrap().why;
     assert!(why.starts_with("The K1Drive service is another build than this window."), "{why}");
@@ -295,4 +308,57 @@ fn a_refused_setting_is_the_action_error() {
     assert_eq!(list.action_error, "invalid");
     list.set_pause_on_metered(false);
     assert!(list.action_error.is_empty());
+}
+
+/// A sign-in for a library that needs no browser is ready at once; one that does is once its
+/// `SignInFinished` says so, before its number came too.
+#[test]
+fn a_sign_in_for_a_library_ends_with_its_finding() {
+    let mut list = running(&[FIRST]);
+    assert_eq!(
+        list.sign_in(library()).calls,
+        vec![Call::Daemon(DaemonCall::SignInForLibrary { attempt: 1, account: Some(path(FIRST)), registration: AppRegistration::default(), mode: READ_ONLY.into() })]
+    );
+    let effects = list.apply_daemon(DaemonEvent::SignInStarted { attempt: 1, answer: Ok((4, String::new())) });
+    assert_eq!((effects.calls, effects.open, effects.finds_library), (find_sites(4), None, true));
+    assert!(list.adding.is_none() && list.library_finder.is_some());
+    assert_eq!(list.give_up_library().calls, vec![Call::Daemon(DaemonCall::CancelSignIn { number: 4 })]);
+    assert_eq!(list.give_up_library(), ListEffects::default());
+
+    let ready = |number| DaemonEvent::SignInFinished { number, outcome: "ready".into(), message: "anna@contoso.com".into(), account: "/".into() };
+    list.sign_in(library());
+    let effects = list.apply_daemon(DaemonEvent::SignInStarted { attempt: 2, answer: Ok((5, "https://login".into())) });
+    assert_eq!((effects.open.as_deref(), effects.finds_library), (Some("https://login"), false));
+    assert_eq!(list.apply_daemon(ready(5)).calls, find_sites(5));
+
+    list.give_up_library();
+    list.sign_in(library());
+    list.apply_daemon(ready(6));
+    let effects = list.apply_daemon(DaemonEvent::SignInStarted { attempt: 3, answer: Ok((6, "https://login".into())) });
+    assert_eq!((effects.calls, effects.open), (find_sites(6), None));
+
+    // An answer to a finding given up is dropped, and the service gone ends the one open.
+    list.apply_daemon(DaemonEvent::SitesFound { sign_in: 5, number: 1, answer: Err("late".into()) });
+    assert!(list.library_finder.as_ref().unwrap().finding);
+    list.apply_daemon(DaemonEvent::OwnerChanged(false));
+    assert!(list.library_finder.is_none());
+}
+
+/// Cancel of a sign-in for a library that is ready all the same: the service is told to forget
+/// it, whether its answer or its `SignInFinished` said so.
+#[test]
+fn a_sign_in_for_a_library_ready_after_the_cancel_is_given_up() {
+    let mut list = running(&[FIRST]);
+    let cancelled = |number| vec![Call::Daemon(DaemonCall::CancelSignIn { number })];
+    list.sign_in(library());
+    list.cancel_add();
+    assert_eq!(list.apply_daemon(DaemonEvent::SignInStarted { attempt: 1, answer: Ok((4, String::new())) }).calls, cancelled(4));
+    assert!(list.adding.is_none() && list.library_finder.is_none() && list.failed_sign_in.is_none());
+
+    list.sign_in(library());
+    list.apply_daemon(DaemonEvent::SignInStarted { attempt: 2, answer: Ok((5, "https://login".into())) });
+    assert_eq!(list.cancel_add().calls, cancelled(5));
+    let ready = DaemonEvent::SignInFinished { number: 5, outcome: "ready".into(), message: String::new(), account: "/".into() };
+    assert_eq!(list.apply_daemon(ready).calls, cancelled(5));
+    assert!(list.adding.is_none() && list.library_finder.is_none());
 }

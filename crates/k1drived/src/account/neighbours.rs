@@ -122,6 +122,26 @@ impl AccountService {
         Ok(true)
     }
 
+    /// A sign-in for a SharePoint library of this account's person that is to be added, with no
+    /// browser: a refresh token of its own that Microsoft gives for this account's. Whether it was
+    /// allowed to find libraries its `scope` says. The person it is of is this account's, and is
+    /// recorded where they were not yet, so that the library is known to be of the same sign-in.
+    #[tracing::instrument(parent = &self.span, target = "k1drive_account", level = "error", skip_all)]
+    pub(crate) async fn sign_in_for_library(&self) -> Result<attempt::SignedIn, String> {
+        if self.service != CloudService::OneDrive {
+            return Err(SignInFailure::NoLibraries.said(CloudService::OneDrive).to_string());
+        }
+        if self.state.get().state != SignInState::SignedIn || self.is_retired() {
+            return Err("this account is signed out: sign in to it first".into());
+        }
+        let tokens = self.tokens.sign_in_for_another().await.map_err(|e| e.to_string())?;
+        let signed_in = attempt::confirm(tokens, self.service, true, &self.endpoints, &self.http).await.map_err(|failure| failure.said(self.service).to_string())?;
+        if let Some(person) = signed_in.identity.person.as_ref().filter(|_| self.config.account(&self.id).is_some_and(|mine| mine.person.is_empty())) {
+            self.config.record_person(&self.id, person).map_err(|e| e.to_string())?;
+        }
+        Ok(signed_in)
+    }
+
     /// `Account.SignOut`: this account and its neighbours signed out, each as
     /// [`sign_out`](Self::sign_out) signs one out. A neighbour whose refresh token the secret store
     /// does not delete stays signed in, and its `LastError` says so; for this account the refusal

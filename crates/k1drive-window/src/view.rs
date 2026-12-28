@@ -12,7 +12,7 @@ use crate::space_view;
 use crate::status_view::{self, StatusInput};
 use crate::window_view::{self, Presence};
 use crate::{
-    account_summary, app_registration, issues_view, library_view, AccountSettingsData, AddLibraryData, LibraryChoiceRow, AccountSummary, AppSettingsData, ConflictRow, FileRow,
+    account_summary, app_registration, issues_view, library_view, AccountSettingsData, AddLibraryData, LibraryAccountRow, LibraryChoiceRow, AccountSummary, AppSettingsData, ConflictRow, FileRow,
     HistoryRow, IssuesData, MainWindow, PerFileRow, ReasonRow, RemovedRow, ServiceData, SharedFolderRow, SignInData, SpaceCrumb, SpaceData,
     SpaceLabel, SpaceRow, SpaceSector, StatusData, Store, WindowData,
 };
@@ -44,6 +44,7 @@ pub struct View {
     pub account_settings: AccountSettingsData,
     pub add_library: AddLibraryData,
     pub library_choices: Vec<LibraryChoiceRow>,
+    pub library_accounts: Vec<LibraryAccountRow>,
     pub patterns: Vec<SharedString>,
     pub app_settings: AppSettingsData,
     pub sign_in: SignInData,
@@ -145,8 +146,9 @@ impl View {
             space_layout: (app.page == window_view::SPACE)
                 .then(|| (record.and_then(|record| record.space.layout.clone()), record.map(space_view::folder_name).unwrap_or_default())),
             account_settings: account_settings(list, record, &app.home),
-            add_library: library_view::add_library(record),
-            library_choices: library_view::choices(record),
+            add_library: library_view::add_library(list.library_finder.as_ref()),
+            library_choices: library_view::choices(list.library_finder.as_ref()),
+            library_accounts: library_view::accounts(list),
             patterns: record
                 .filter(|_| has_folder)
                 .map(|record| record.folder.ignore_patterns.iter().map(SharedString::from).collect())
@@ -188,6 +190,7 @@ pub struct Shown {
     unreadable_shared_folders: Rc<VecModel<FileRow>>,
     patterns: Rc<VecModel<SharedString>>,
     library_choices: Rc<VecModel<LibraryChoiceRow>>,
+    library_accounts: Rc<VecModel<LibraryAccountRow>>,
     /// The per-file reasons as last shown: their files' lists are compared by content.
     per_file_shown: Vec<(PerFileRow, Vec<FileRow>)>,
     space_sectors: Rc<VecModel<SpaceSector>>,
@@ -214,6 +217,7 @@ impl Shown {
             unreadable_shared_folders: Rc::default(),
             patterns: Rc::default(),
             library_choices: Rc::default(),
+            library_accounts: Rc::default(),
             per_file_shown: Vec::new(),
             space_sectors: Rc::default(),
             space_labels: Rc::default(),
@@ -238,6 +242,7 @@ impl Shown {
         store.set_unreadable_shared_folders(ModelRc::from(shown.unreadable_shared_folders.clone()));
         store.set_patterns(ModelRc::from(shown.patterns.clone()));
         store.set_library_choices(ModelRc::from(shown.library_choices.clone()));
+        store.set_library_accounts(ModelRc::from(shown.library_accounts.clone()));
         shown
     }
 
@@ -293,6 +298,7 @@ impl Shown {
         sync_rows(&self.unreadable_shared_folders, view.unreadable_shared_folders);
         sync_rows(&self.patterns, view.patterns);
         sync_rows(&self.library_choices, view.library_choices);
+        sync_rows(&self.library_accounts, view.library_accounts);
         // A reason's files are a list of their own: compared by what they hold.
         let per_file: Vec<(PerFileRow, Vec<FileRow>)> =
             view.per_file.into_iter().map(|row| { let files = row.files.iter().collect(); (row, files) }).collect();

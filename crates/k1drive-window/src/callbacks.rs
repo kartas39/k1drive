@@ -49,6 +49,11 @@ pub fn connect(window: &MainWindow, handler: Rc<dyn Handler>) {
     store.on_add_own_application({ let h = handler.clone(); move || h.act(Action::AddWithOwnApplication) });
     store.on_retry_sign_in({ let h = handler.clone(); move || h.act(Action::RetrySignIn) });
     store.on_add_google_drive({ let h = handler.clone(); move || h.act(Action::AddGoogleDrive) });
+    store.on_add_sharepoint_library({ let h = handler.clone(); move || h.act(Action::AddSharePointLibrary) });
+    store.on_library_account_chosen({
+        let h = handler.clone();
+        move |account, mode| h.act(Action::LibraryAccountChosen { account: account.into(), mode: mode.into() })
+    });
     store.on_registration_accepted({
         let h = handler.clone();
         move |client_id, tenant| h.act(Action::RegistrationAccepted(microsofts(&client_id, &tenant)))
@@ -119,7 +124,6 @@ pub fn connect(window: &MainWindow, handler: Rc<dyn Handler>) {
     store.on_refresh_account_info({ let h = handler.clone(); move || h.act(Action::RefreshAccountInfo) });
     store.on_set_two_way({ let h = handler.clone(); move |on| h.act(Action::SetTwoWay(on)) });
     store.on_allow_all_files({ let h = handler.clone(); move || h.act(Action::AllowAllFiles) });
-    store.on_allow_libraries({ let h = handler.clone(); move || h.act(Action::AllowLibraries) });
     store.on_switch_to_read_only_now({ let h = handler.clone(); move || h.act(Action::SwitchToReadOnlyNow) });
     store.on_keep_two_way({ let h = handler.clone(); move || h.act(Action::KeepTwoWay) });
     store.on_set_thumbnails({ let h = handler.clone(); move |on| h.act(Action::SetThumbnails(on)) });

@@ -227,11 +227,13 @@ component MenuRow inherits Rectangle {
 }
 
 // Add Account: a menu of the ways to add an account: a OneDrive with K1Drive's app
-// registration or with the user's own, and a Google Drive, always with the user's own.
+// registration or with the user's own, a SharePoint library, and a Google Drive, always with
+// the user's own.
 component AddAccountEntry inherits Rectangle {
     in property <bool> selected;
     callback add-requested();
     callback add-own-application-requested();
+    callback add-sharepoint-library-requested();
     callback add-google-drive-requested();
     // An account coming or going closes the menu.
     property <int> count: Store.accounts.length;
@@ -268,18 +270,18 @@ component AddAccountEntry inherits Rectangle {
             // The keys while the menu is open: the arrows go through its lines, round, Return and
             // Space choose, Escape closes; Tab stays in it.
             keys := FocusScope {
-                // The line reached: 0, 1 or 2; none at first.
+                // The line reached: 0 to 3; none at first.
                 property <int> highlighted: -1;
                 init => {
                     self.focus();
                 }
                 key-pressed(event) => {
                     if event.text == Key.DownArrow {
-                        self.highlighted = self.highlighted < 0 ? 0 : Math.mod(self.highlighted + 1, 3);
+                        self.highlighted = self.highlighted < 0 ? 0 : Math.mod(self.highlighted + 1, 4);
                         return accept;
                     }
                     if event.text == Key.UpArrow {
-                        self.highlighted = self.highlighted < 0 ? 2 : Math.mod(self.highlighted + 2, 3);
+                        self.highlighted = self.highlighted < 0 ? 3 : Math.mod(self.highlighted + 3, 4);
                         return accept;
                     }
                     if event.text == Key.Return || event.text == " " {
@@ -290,6 +292,9 @@ component AddAccountEntry inherits Rectangle {
                             menu.close();
                             root.add-own-application-requested();
                         } else if self.highlighted == 2 {
+                            menu.close();
+                            root.add-sharepoint-library-requested();
+                        } else if self.highlighted == 3 {
                             menu.close();
                             root.add-google-drive-requested();
                         }
@@ -332,10 +337,22 @@ component AddAccountEntry inherits Rectangle {
                     }
                     MenuRow {
                         icon: "person_add";
-                        label: "Add Google Drive…";
+                        label: "Add SharePoint Library…";
                         highlighted: keys.highlighted == 2;
                         hovered => {
                             keys.highlighted = 2;
+                        }
+                        activated => {
+                            menu.close();
+                            root.add-sharepoint-library-requested();
+                        }
+                    }
+                    MenuRow {
+                        icon: "person_add";
+                        label: "Add Google Drive…";
+                        highlighted: keys.highlighted == 3;
+                        hovered => {
+                            keys.highlighted = 3;
                         }
                         activated => {
                             menu.close();
@@ -362,6 +379,7 @@ export component Sidebar inherits Rectangle {
     callback select-account(int);
     callback add-requested();
     callback add-own-application-requested();
+    callback add-sharepoint-library-requested();
     callback add-google-drive-requested();
     property <bool> account-page: root.page == "status" || root.page == "issues" || root.page == "space" || root.page == "accountSettings";
     background: K.window;
@@ -397,6 +415,9 @@ export component Sidebar inherits Rectangle {
                     }
                     add-own-application-requested => {
                         root.add-own-application-requested();
+                    }
+                    add-sharepoint-library-requested => {
+                        root.add-sharepoint-library-requested();
                     }
                     add-google-drive-requested => {
                         root.add-google-drive-requested();

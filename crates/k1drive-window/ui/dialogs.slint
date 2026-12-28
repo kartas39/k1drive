@@ -259,6 +259,106 @@ export component ModeChoiceDialog inherits PromptDialog {
     }
 }
 
+// Who a SharePoint library is added with: someone signed in already, one row each, or whoever
+// signs in in the browser, with K1Drive's app registration or the user's own; and how the
+// library syncs, which decides what the sign-in asks for. Nothing is chosen until the user
+// chooses.
+export component LibraryAccountDialog inherits PromptDialog {
+    // The object of an account, another or anotherWithOwnApplication; empty until one is chosen.
+    property <string> account;
+    // read-only or read-write; empty until one is chosen.
+    property <string> mode;
+    // The row of someone signed in already that has the focus, or -1; and how many times the
+    // first of them was asked to take it.
+    property <int> focused-row: -1;
+    property <int> first-row-asked;
+    title: "Add a SharePoint Library";
+    text: "Which account?";
+    accept-text: "Next";
+    accept-enabled: root.account != "" && root.mode != "";
+    child-first: true;
+    child-takes-focus: false;
+    later-child-focused: root.focused-row > 0 || (another.has-focus && Store.library-accounts.length > 0) || own-application.has-focus
+        || read-only.has-focus || two-way.has-focus;
+    focus-child => {
+        if Store.library-accounts.length > 0 {
+            root.first-row-asked += 1;
+        } else {
+            another.focus();
+        }
+    }
+    accepted => {
+        Store.library-account-chosen(root.account, root.mode);
+    }
+    VerticalLayout {
+        spacing: 8px;
+        for row[index] in Store.library-accounts: RadioRow {
+            property <int> asked: root.first-row-asked;
+            changed asked => {
+                if index == 0 {
+                    self.focus();
+                }
+            }
+            changed has-focus => {
+                if self.has-focus {
+                    root.focused-row = index;
+                } else if root.focused-row == index {
+                    root.focused-row = -1;
+                }
+            }
+            text: row.name;
+            description: row.description;
+            checked: root.account == row.path;
+            clicked => {
+                root.account = row.path;
+            }
+        }
+        another := RadioRow {
+            text: "Another account…";
+            description: "Sign in with a work or school account in your browser.";
+            checked: root.account == "another";
+            clicked => {
+                root.account = "another";
+            }
+        }
+        own-application := RadioRow {
+            text: "Another account with Own Application…";
+            description: "With an app registration of your own in Microsoft Entra.";
+            checked: root.account == "anotherWithOwnApplication";
+            clicked => {
+                root.account = "anotherWithOwnApplication";
+            }
+        }
+    }
+    Label {
+        text: "How should the library sync?";
+        wrap: word-wrap;
+    }
+    VerticalLayout {
+        spacing: 8px;
+        read-only := RadioRow {
+            text: "Read-only";
+            description: "Files from the library arrive and open as usual, but can't be changed here, and nothing is uploaded.";
+            checked: root.mode == "read-only";
+            clicked => {
+                root.mode = "read-only";
+            }
+        }
+        two-way := RadioRow {
+            text: "Two-way sync";
+            description: "What you add, change, rename, move or delete in the folder is uploaded to the library, for everyone who uses it.";
+            checked: root.mode == "read-write";
+            clicked => {
+                root.mode = "read-write";
+            }
+        }
+    }
+    DimLabel {
+        text: "Your browser opens only if Microsoft has to ask you something.";
+        wrap: word-wrap;
+    }
+}
+
 // An app registration of the user's own in Microsoft Entra: its Application (client) ID and its
 // Directory (tenant) ID, checked by the daemon's rules as they are typed. For adding an account
 // with it, whose Next asks how the account syncs before its sign-in, or for changing the
@@ -267,14 +367,16 @@ export component ModeChoiceDialog inherits PromptDialog {
 // the browser.
 export component AppRegistrationDialog inherits PromptDialog {
     in property <bool> change;
+    // For a SharePoint library being added: Next signs in, how it syncs is chosen already.
+    in property <bool> library;
     in-out property <string> client-id;
     in-out property <string> tenant;
     property <RegistrationCheck> check: Store.registration-check(root.client-id, root.tenant);
-    title: root.change ? "Change App Registration" : "Add OneDrive with Own Application";
+    title: root.change ? "Change App Registration" : root.library ? "Add a SharePoint Library with Own Application" : "Add OneDrive with Own Application";
     text: root.change
         ? "Sign in again with another app registration, to this same OneDrive: its folder, its files and its changes not yet uploaded stay as they are. Leave the Application (client) ID empty to go back to K1Drive's own."
         : "Sign in with an app registration of your own in Microsoft Entra, for example one your organization made. This account keeps it until you change it in its Account Settings; your other accounts are not affected.";
-    accept-text: root.change ? "Sign In…" : "Next";
+    accept-text: root.change || root.library ? "Sign In…" : "Next";
     accept-enabled: root.check.ready;
     child-first: true;
     later-child-focused: tenant-field.has-focus;
@@ -614,7 +716,7 @@ component LibraryChoice inherits Rectangle {
     }
 }
 
-// Add Library, once the consent is given: the sites the person follows, or those a search
+// Add Library, once its sign-in is ready: the sites the person follows, or those a search
 // finds, each opening to its document libraries; or the library's address pasted from the
 // browser. Then an empty folder for it, typed or chosen, and Add. A library chosen fills the
 // address, and a folder chosen fills its field.
@@ -628,7 +730,7 @@ export component AddLibraryDialog inherits PromptDialog {
         folder-field.text = root.folder;
     }
     title: "Add a SharePoint Library";
-    text: "Choose a document library of a site, or paste its address. It is an account of its own then, with an empty folder for it, signed in as this one.";
+    text: "Choose a document library of a site, or paste its address. It gets an empty folder of its own.";
     accept-text: Store.add-library.adding ? "Adding…" : "Add";
     accept-enabled: Store.add-library.can-add;
     reject-enabled: !Store.add-library.adding;

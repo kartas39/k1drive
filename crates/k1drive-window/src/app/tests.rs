@@ -326,8 +326,8 @@ fn the_window_waits_for_a_sign_in_in_the_browser() {
 
     // The consent to reach all files.
     let commands = app.action(Action::AllowAllFiles, now);
-    let [AccountCall::BeginConsent { consent: Consent::AllFiles, call }] = &calls(&commands)[..] else { panic!("{commands:?}") };
-    told(&mut app, AccountEvent::ConsentBegun { call: *call, answer: Ok(url.into()) });
+    let [AccountCall::BeginAllFilesConsent { call }] = &calls(&commands)[..] else { panic!("{commands:?}") };
+    told(&mut app, AccountEvent::AllFilesConsentBegun { call: *call, answer: Ok(url.into()) });
     assert_eq!(kind(&app), Some(BrowserSignIn::AllFiles));
     blocked(&mut app);
     assert_eq!(calls(&app.action(Action::CancelSignIn, now)), vec![AccountCall::CancelSignIn]);
@@ -452,7 +452,7 @@ fn the_window_waits_for_the_open_folder_dialog() {
         Action::RefreshAccountInfo,
         Action::SetTwoWay(false),
         Action::AllowAllFiles,
-        Action::AllowLibraries,
+        Action::AddSharePointLibrary,
         Action::SwitchToReadOnlyNow,
         Action::KeepTwoWay,
         Action::SetThumbnails(false),
@@ -1124,50 +1124,109 @@ fn the_menu_of_space_asks_before_it_frees_the_whole_folder_and_goes_with_the_pag
     assert_eq!(app.list.record(FIRST).unwrap().space.menu, None);
 }
 
-fn account_said(account: &str, pairs: impl IntoIterator<Item = (&'static str, Variant<'static>)>) -> Message {
-    Message::Bus(Event::Account(path(account), AccountEvent::AccountFetched { then_mode_call: None, properties: Ok(of(pairs)) }))
+fn daemon(event: DaemonEvent) -> Message {
+    Message::Bus(Event::Daemon(event))
+}
+
+fn daemon_calls(commands: &[Command]) -> Vec<DaemonCall> {
+    commands.iter().filter_map(|command| if let Command::Call(Call::Daemon(call)) = command { Some(call.clone()) } else { None }).collect()
+}
+
+fn chosen(account: &str, mode: &str) -> Action {
+    Action::LibraryAccountChosen { account: account.into(), mode: mode.into() }
+}
+
+fn library_sign_in(attempt: u64, account: Option<&str>, registration: AppRegistration, mode: &str) -> Vec<DaemonCall> {
+    vec![DaemonCall::SignInForLibrary { attempt, account: account.map(path), registration, mode: mode.into() }]
+}
+
+/// Add SharePoint Library asks who it is added with and how it syncs: someone signed in, whoever
+/// signs in in the browser, or whoever does with an app registration typed next.
+#[test]
+fn a_library_is_added_with_the_account_and_mode_chosen() {
+    let now = Instant::now();
+    let mut app = app(&[FIRST]);
+    // Of no open question: nothing.
+    assert!(app.action(chosen(FIRST, READ_ONLY), now).is_empty());
+    app.action(Action::AddSharePointLibrary, now);
+    assert_eq!(app.dialog, Some(Dialog { kind: LIBRARY_ACCOUNT.into(), ..Dialog::default() }));
+    for (account, mode) in [(FIRST, ""), (SECOND, READ_ONLY), ("", READ_ONLY)] {
+        assert!(app.action(chosen(account, mode), now).is_empty());
+        assert_eq!(dialog(&app).map(|(kind, _)| kind), Some(LIBRARY_ACCOUNT), "{account:?} {mode:?}");
+    }
+    assert_eq!(daemon_calls(&app.action(chosen(FIRST, READ_ONLY), now)), library_sign_in(1, Some(FIRST), AppRegistration::default(), READ_ONLY));
+    assert_eq!((app.dialog.as_ref(), app.page), (None, SIGN_IN));
+    assert_eq!(app.browser_wait().map(|wait| wait.kind), Some(BrowserSignIn::Library));
+
+    // Failed: its page says why, and Try Again asks the same.
+    app.message(daemon(DaemonEvent::SignInStarted { attempt: 1, answer: Err("no listener".into()) }), now);
+    assert_eq!(app.page, SIGN_IN);
+    assert_eq!(daemon_calls(&app.action(Action::RetrySignIn, now)), library_sign_in(2, Some(FIRST), AppRegistration::default(), READ_ONLY));
+    app.message(daemon(DaemonEvent::SignInStarted { attempt: 2, answer: Err("no listener".into()) }), now);
+
+    app.action(Action::AddSharePointLibrary, now);
+    assert_eq!(daemon_calls(&app.action(chosen(ANOTHER_ACCOUNT, READ_WRITE), now)), library_sign_in(3, None, AppRegistration::default(), READ_WRITE));
+    app.message(daemon(DaemonEvent::SignInStarted { attempt: 3, answer: Err("no listener".into()) }), now);
+
+    app.action(Action::AddSharePointLibrary, now);
+    assert!(app.action(chosen(ANOTHER_WITH_OWN_APPLICATION, READ_WRITE), now).is_empty());
+    assert_eq!(dialog(&app).map(|(kind, _)| kind), Some(LIBRARY_APPLICATION));
+    assert!(app.action(Action::RegistrationAccepted(own("contoso/x")), now).is_empty());
+    assert_eq!(daemon_calls(&app.action(Action::RegistrationAccepted(own("organizations")), now)), library_sign_in(4, None, own("organizations"), READ_WRITE));
+}
+
+/// `app` with Add Library open, its sign-in numbered 4.
+fn finding(now: Instant) -> App {
+    let mut app = app(&[FIRST]);
+    app.action(Action::AddSharePointLibrary, now);
+    app.action(chosen(FIRST, READ_ONLY), now);
+    let commands = app.message(daemon(DaemonEvent::SignInStarted { attempt: 1, answer: Ok((4, String::new())) }), now);
+    assert_eq!(daemon_calls(&commands), [DaemonCall::FindSites { sign_in: 4, number: 1, text: None }]);
+    assert!(commands.contains(&Command::ShowWindow));
+    assert_eq!((dialog(&app).map(|(kind, _)| kind), app.page), (Some(ADD_LIBRARY), STATUS));
+    app
 }
 
 #[test]
-fn add_library_finds_the_sites_once_the_consent_is_given_and_shows_the_library_it_added() {
+fn add_library_shows_the_library_it_added_once_listed() {
     let now = Instant::now();
-    let mut app = app(&[FIRST]);
-    app.message(account_said(FIRST, [("State", Variant::from("signed-in")), ("AllFilesConsent", Variant::from("given")), ("LibrariesConsent", Variant::from("not-given"))]), now);
-    let commands = app.action(Action::OpenDialog(ADD_LIBRARY.to_owned()), now);
-    assert!(calls(&commands).is_empty(), "nothing is found before the consent, all files allowed or not");
-    let commands = app.action(Action::AllowLibraries, now);
-    assert!(matches!(calls(&commands).as_slice(), [AccountCall::BeginConsent { consent: Consent::Libraries, .. }]), "{commands:?}");
-    let commands = app.message(account_said(FIRST, [("LibrariesConsent", Variant::from("given"))]), now);
-    assert!(matches!(calls(&commands).as_slice(), [AccountCall::FindSites { text: None, .. }]), "{commands:?}");
+    let mut app = finding(now);
     app.action(Action::LibraryChoose("https://contoso.sharepoint.com/sites/a/Documents".to_owned()), now);
     app.action(Action::LibraryFolderTyped("~/Documents".to_owned()), now);
-    let commands = app.action(Action::AddLibrary, now);
     assert_eq!(
-        calls(&commands),
-        vec![AccountCall::AddLibrary {
-            address: "https://contoso.sharepoint.com/sites/a/Documents".to_owned(),
-            folder: "/home/u/Documents".to_owned()
-        }]
+        daemon_calls(&app.action(Action::AddLibrary, now)),
+        [DaemonCall::AddLibrary { sign_in: 4, address: "https://contoso.sharepoint.com/sites/a/Documents".to_owned(), folder: "/home/u/Documents".to_owned() }]
     );
-    app.action(Action::CloseDialog, now);
+    assert!(app.action(Action::CloseDialog, now).is_empty());
     assert_eq!(dialog(&app).map(|(kind, _)| kind), Some(ADD_LIBRARY), "Escape does not lose the answer to the Add");
-    app.message(Message::Bus(Event::Account(path(FIRST), AccountEvent::LibraryAdded(Ok(path(SECOND))))), now);
+    app.message(daemon(DaemonEvent::LibraryAdded { sign_in: 4, answer: Ok(path(SECOND)) }), now);
     assert_eq!(dialog(&app).map(|(kind, _)| kind), Some(ADD_LIBRARY), "open until the library is listed");
     app.message(listed(&[FIRST, SECOND]), now);
     assert_eq!(app.dialog, None);
+    assert!(app.list.library_finder.is_none());
     assert_eq!(app.current().unwrap().path.as_str(), SECOND);
     assert_eq!(app.page, STATUS);
+}
+
+/// Add Library closed gives its sign-in up; the service gone closes it.
+#[test]
+fn add_library_closes_with_its_sign_in() {
+    let now = Instant::now();
+    let mut app = finding(now);
+    assert_eq!(daemon_calls(&app.action(Action::CloseDialog, now)), [DaemonCall::CancelSignIn { number: 4 }]);
+    assert_eq!(app.dialog, None);
+    let mut app = finding(now);
+    app.message(daemon(DaemonEvent::OwnerChanged(false)), now);
+    assert_eq!(app.dialog, None);
 }
 
 #[test]
 fn a_folder_picked_for_add_library_goes_in_its_field() {
     let now = Instant::now();
-    let mut app = app(&[FIRST]);
-    app.message(account_said(FIRST, [("State", Variant::from("signed-in")), ("LibrariesConsent", Variant::from("given"))]), now);
-    app.action(Action::OpenDialog(ADD_LIBRARY.to_owned()), now);
+    let mut app = finding(now);
     let commands = app.action(Action::LibraryChooseFolder, now);
     assert!(commands.contains(&Command::ChooseFolder));
     app.message(Message::FolderPicked(Some("/home/u/Team".to_owned())), now);
-    assert_eq!(app.current().unwrap().finder.folder, "~/Team");
+    assert_eq!(app.list.library_finder.as_ref().unwrap().folder, "~/Team");
     assert_eq!(dialog(&app).map(|(kind, _)| kind), Some(ADD_LIBRARY));
 }

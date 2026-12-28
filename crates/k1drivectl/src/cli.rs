@@ -42,7 +42,7 @@ pub(crate) enum Cmd {
         #[command(subcommand)]
         command: SettingsCmd,
     },
-    /// Find the SharePoint document libraries a OneDrive account reaches, and add one as an account
+    /// Find the SharePoint document libraries of your organization, and add one as an account
     Library {
         #[command(subcommand)]
         command: LibraryCmd,
@@ -77,20 +77,23 @@ pub(crate) enum Cmd {
 
 #[derive(Subcommand)]
 pub(crate) enum LibraryCmd {
-    /// List the SharePoint sites this account follows, or those a text finds, with the
-    /// libraries of each and their addresses
+    /// List the SharePoint sites you follow, or those a text finds, with the libraries of each
+    /// and their addresses
     ///
-    /// The account needs permission to find its organization's libraries first, which
-    /// `account consent --libraries` asks for.
+    /// Finds them as the account chosen does. One that may not look for libraries yet signs in
+    /// first, in the browser as `account add` does or with --device-code on any device, asking
+    /// Microsoft for that permission; so does whoever has no account here. An organization may
+    /// let only its administrator grant it: Microsoft then says "Need admin approval".
     Find {
         /// What to search for, such as a part of the site's name; without it, the sites followed
         text: Option<String>,
+        #[command(flatten)]
+        sign_in: LibrarySignIn,
     },
     /// Add a library as an account, with a folder of its own on this computer
     ///
-    /// It signs in as this account does and starts in its mode; `account list` shows it,
-    /// and `account remove` removes it. The account needs permission first, as for
-    /// `library find`.
+    /// It signs in as the account chosen does, or first as `library find` does; `account list`
+    /// shows it, and `account remove` removes it. --mode says how it syncs, as for `account add`.
     Add {
         /// The library's address, or that of a folder or a file in it, as the browser shows it
         #[arg(value_name = "ADDRESS")]
@@ -98,7 +101,35 @@ pub(crate) enum LibraryCmd {
         /// An empty folder, which shows the library from then on
         #[arg(value_name = "FOLDER")]
         folder: String,
+        /// How the library syncs: read-only, or read-write
+        #[arg(long, value_parser = ["read-only", "read-write"])]
+        mode: String,
+        #[command(flatten)]
+        sign_in: LibrarySignIn,
     },
+}
+
+/// Who signs in for a library, when it is not an account here.
+#[derive(clap::Args)]
+pub(crate) struct LibrarySignIn {
+    /// Sign in with a Microsoft account that is not here, instead of as an account that is
+    #[arg(long)]
+    pub(crate) another_account: bool,
+    /// Sign in with a Microsoft account that is not here and your own app registration: its
+    /// Application (client) ID in Microsoft Entra
+    #[arg(long, value_name = "ID")]
+    pub(crate) client_id: Option<String>,
+    #[arg(long, value_name = "TENANT", requires = "client_id", help = TENANT_HELP)]
+    pub(crate) tenant: Option<String>,
+    #[arg(long, help = DEVICE_CODE_HELP)]
+    pub(crate) device_code: bool,
+}
+
+impl LibrarySignIn {
+    /// Whether it is someone who has no account here who signs in, whatever accounts there are.
+    pub(crate) fn is_of_another(&self) -> bool {
+        self.another_account || self.client_id.is_some()
+    }
 }
 
 #[derive(Subcommand)]
@@ -197,10 +228,6 @@ pub(crate) enum AccountCmd {
     /// grant it: Microsoft then says "Need admin approval". Personal Microsoft accounts and Google
     /// Drive accounts need none of it.
     Consent {
-        /// Allow finding the organization's SharePoint libraries too, which `library find` and
-        /// `library add` need: both permissions are asked for on one page
-        #[arg(long)]
-        libraries: bool,
         #[arg(long, help = DEVICE_CODE_HELP)]
         device_code: bool,
     },

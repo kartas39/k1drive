@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use anyhow::{bail, Context};
-use k1drive_dbus::accounts::{AccountProxy, AccountsProxy, FilesProxy, FolderProxies, FolderProxy, LibrariesProxy};
+use k1drive_dbus::accounts::{AccountProxy, AccountsProxy, FilesProxy, FolderProxies, FolderProxy};
 use k1drive_dbus::Refusal;
 use k1drivectl::choice::{self, AccountInfo, Source};
 use k1drivectl::{ACCOUNT_VARIABLE, ANSWER_LIMIT};
@@ -61,16 +61,6 @@ impl Daemon {
 
     pub(crate) async fn account(&self, path: &OwnedObjectPath) -> zbus::Result<AccountProxy<'static>> {
         AccountProxy::builder(&self.connection).path(path.clone()).cache_properties(CacheProperties::No).build().await
-    }
-
-    /// What finds and adds SharePoint libraries for the account at `path`.
-    pub(crate) async fn libraries(&self, path: &OwnedObjectPath) -> zbus::Result<LibrariesProxy<'static>> {
-        LibrariesProxy::builder(&self.connection).path(path.clone()).cache_properties(CacheProperties::No).build().await
-    }
-
-    /// [`libraries`](Self::libraries) on the [unlimited connection](Self::unlimited_connection).
-    pub(crate) async fn unlimited_libraries(&self, path: &OwnedObjectPath) -> anyhow::Result<LibrariesProxy<'static>> {
-        Ok(LibrariesProxy::builder(self.unlimited_connection().await?).path(path.clone()).cache_properties(CacheProperties::No).build().await?)
     }
 
     pub(crate) async fn sync(&self, path: &OwnedObjectPath) -> zbus::Result<FolderProxies<'static>> {

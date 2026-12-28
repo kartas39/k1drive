@@ -277,21 +277,6 @@ export component AccountSettingsPage inherits Rectangle {
                     }
                 }
             }
-            // An organization's account reaches SharePoint document libraries, each added as an
-            // account of its own.
-            if Store.account-settings.libraries-shown: FormHeader {
-                title: "SharePoint Libraries";
-            }
-            if Store.account-settings.libraries-shown: FormCard {
-                FormButtonRow {
-                    text: "Add Library…";
-                    description: "A library is an account of its own, with a folder of its own, signed in as this one.";
-                    icon: "add";
-                    clicked => {
-                        Store.open-dialog("addLibrary");
-                    }
-                }
-            }
             // How the folder syncs: the account's mode. While a switch is under way the switch
             // shows the mode asked for, and what it waits for is below it with its ways out; a
             // switch to two-way that waits in the browser, on the card over the window.
@@ -624,7 +609,8 @@ export component SettingsPage inherits Rectangle {
 
 // Adding an account. With no account yet, what adding one means, and Add OneDrive…, which asks how
 // the account syncs and then opens Microsoft's sign-in in the browser, Add OneDrive with Own
-// Application…, which asks for the user's own app registration first, or Add Google Drive…,
+// Application…, which asks for the user's own app registration first, Add SharePoint Library…,
+// which asks who it is added with, or Add Google Drive…,
 // which asks for the user's own Google app registration first; one more is added from the
 // sidebar's Add Account, whose menu asks the same. While it waits, its link can be copied and the
 // sign-in given up; a sign-in that adds nothing says why, and Try Again asks it again as it was
@@ -667,6 +653,13 @@ export component SignInPage inherits Rectangle {
                     icon: "arrow_right";
                     clicked => {
                         Store.add-own-application();
+                    }
+                }
+                if Store.sign-in.add-error == "" && !Store.sign-in.adding: FormButtonRow {
+                    text: "Add SharePoint Library…";
+                    icon: "arrow_right";
+                    clicked => {
+                        Store.add-sharepoint-library();
                     }
                 }
                 if Store.sign-in.add-error == "" && !Store.sign-in.adding: FormButtonRow {

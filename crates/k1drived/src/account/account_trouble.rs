@@ -32,6 +32,12 @@ pub enum SignInFailure {
     Unidentified { detail: String },
     /// The person has no drive of their own at the service (no licence for OneDrive, say).
     NoOwnDrive,
+    /// It is a personal account, which reaches no SharePoint library, and one was to be added.
+    NoLibraries,
+    /// The person, or their organization, did not allow finding and reaching its libraries.
+    LibrariesNotAllowed,
+    /// The wait for the sign-in that asks for them ended first.
+    LibrariesTimedOut,
     /// Microsoft gave no device code: why.
     DeviceCodeNotIssued { detail: String },
     /// The person declined the sign-in with the device code.

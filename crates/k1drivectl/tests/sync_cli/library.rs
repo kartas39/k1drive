@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use serde_json::json;
-use wiremock::matchers::{body_string_contains, method, path, path_regex, query_param};
+use wiremock::matchers::{method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use super::common::{mock_identity, mock_person, mock_refresh, run_signing_in, start_daemon_syncing};
@@ -17,8 +17,8 @@ use super::*;
 
 const ADDRESS: &str = "https://h.example/sites/Marketing/Shared%20Documents";
 
-/// `account consent --libraries` lets the account find its libraries, and `library add` registers the folder. Then its files are read as
-/// they are downloaded, nothing can be made in it, the calls by path find it, and after the
+/// `library add` signs in as the account does, which may look for libraries, with no browser, and
+/// registers the folder. Then its files are read as they are downloaded, nothing can be made in it, the calls by path find it, and after the
 /// removal what was downloaded stays, the user's own again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "mounts a filesystem: run in the VM (tests/fuse-probe/run.sh cli)"]
@@ -29,15 +29,6 @@ async fn a_library_is_added_read_and_removed() {
         .and(query_param("$select", "driveType"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"driveType": "business"})))
         .with_priority(1)
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path_regex(r"^/[^/]+/oauth2/v2\.0/token$"))
-        .and(body_string_contains("code=lib-code"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "access_token": "AT1", "expires_in": 3600, "refresh_token": "R-LIB",
-            "scope": "Files.Read.All Sites.Read.All User.Read offline_access"
-        })))
         .mount(&server)
         .await;
     mock_person(&server, "AT1", "P1").await;
@@ -68,9 +59,7 @@ async fn a_library_is_added_read_and_removed() {
     let done = tokio::task::spawn_blocking(move || {
         let account = run_signing_in(&address, &["account", "add", "--mode", "read-only"], "code=good-code");
         assert!(account.status.success(), "{account:?}");
-        let allowed = run_signing_in(&address, &["account", "consent", "--libraries"], "code=lib-code");
-        assert!(allowed.status.success(), "{allowed:?}");
-        let added = run(&address, &["library", "add", ADDRESS, folder.to_str().unwrap()]);
+        let added = run(&address, &["library", "add", ADDRESS, folder.to_str().unwrap(), "--mode", "read-only"]);
         assert!(added.status.success(), "{added:?}");
         assert!(out_text(&added).contains("Added the library Marketing - Documents"), "{added:?}");
 
@@ -223,15 +212,6 @@ async fn a_library_of_a_read_write_account_is_synced_both_ways() {
         .with_priority(1)
         .mount(&server)
         .await;
-    Mock::given(method("POST"))
-        .and(path_regex(r"^/[^/]+/oauth2/v2\.0/token$"))
-        .and(body_string_contains("code=lib-code"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "access_token": "AT1", "expires_in": 3600, "refresh_token": "R-LIB",
-            "scope": "Files.Read.All Files.ReadWrite.All Sites.Read.All User.Read offline_access"
-        })))
-        .mount(&server)
-        .await;
     mock_person(&server, "AT1", "P1").await;
     mock_refresh(&server, "Files.Read.All Files.ReadWrite.All Sites.Read.All User.Read offline_access").await;
     mock_identity(&server, "good-code", "AT1", "ann@outlook.com", "D1").await;
@@ -251,9 +231,7 @@ async fn a_library_of_a_read_write_account_is_synced_both_ways() {
     let done = tokio::task::spawn_blocking(move || {
         let account = run_signing_in(&address, &["account", "add", "--mode", "read-write"], "code=good-code");
         assert!(account.status.success(), "{account:?}");
-        let allowed = run_signing_in(&address, &["account", "consent", "--libraries"], "code=lib-code");
-        assert!(allowed.status.success(), "{allowed:?}");
-        let added = run(&address, &["library", "add", ADDRESS, folder.to_str().unwrap()]);
+        let added = run(&address, &["library", "add", ADDRESS, folder.to_str().unwrap(), "--mode", "read-write"]);
         assert!(added.status.success() && out_text(&added).contains("What you change there is uploaded"), "{added:?}");
         let wait_for = |what: &str, is_so: &dyn Fn() -> bool| {
             for _ in 0..1500 {

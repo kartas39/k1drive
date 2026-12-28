@@ -1,8 +1,7 @@
 //! The SharePoint document libraries over a private bus, against a fake Microsoft (wiremock): found
-//! once an account has the consent to find them, added as an account, refused with nothing left
-//! behind; and an account whose drive is a library: signed in by its person, who may have no
+//! with a sign-in for them, which needs no browser where an account may look for them already, added
+//! as an account, refused with nothing left behind; and an account whose drive is a library: signed in by its person, who may have no
 //! OneDrive, with a key of its own, signed out with the person's other drives, and removed alone.
-//! And the checked-in XML of the interface `Libraries` against the live one.
 //!
 //! No library here has a folder that is mounted: that one is added, read and removed in
 //! `k1drivectl`'s `tests/sync_cli/library.rs`, in the VM.
@@ -14,10 +13,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::*;
-use k1drive_dbus::accounts::{AccountProxy, AccountsProxy, FilesProxy, FolderProxy, LibrariesProxy};
+use k1drive_dbus::accounts::{AccountProxy, AccountsProxy, FilesProxy, FolderProxy};
 use k1drive_dbus::rows::{SharePointLibrary, SharePointSite};
 use k1drive_dbus::testing::TestBus;
-use k1drive_dbus::{account_path, LIBRARIES_INTERFACE_NAME};
+use k1drive_dbus::account_path;
 use k1drived::account::secret::SecretId;
 use k1drived::account::state::SignInState;
 use k1drived::account::testing::SecretMemoryStore;
@@ -28,8 +27,6 @@ use serde_json::json;
 use wiremock::matchers::{body_string_contains, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 use zbus::OwnedObjectPath;
-
-const LIBRARIES_XML: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dbus/io.github.kartas39.K1Drive.Libraries.xml"));
 
 const WIDE: &str = "Files.Read.All Sites.Read.All User.Read offline_access";
 const WRITES: &str = "Files.ReadWrite.All Sites.Read.All User.Read offline_access";
@@ -63,14 +60,15 @@ async fn mock_tokens(server: &MockServer, asked: &str, who: &str, scope: &str) {
 }
 
 /// A fake Microsoft of an organization. The person P1 signs in with the code `lib-code` (AT-1, RT-1),
-/// which grants [`WIDE`], or `write-code` (AT-W, RT-W), which grants [`WRITES`]; a refresh with RT-1 gives
-/// AT-2 and RT-2, one with RT-2 the same again. `other-code` is the person P2. The site `Marketing` has the
+/// which grants [`WIDE`], `old-code`, the same with an access token whose time is over, or `write-code` (AT-W, RT-W), which grants [`WRITES`]; a refresh with RT-1 gives
+/// AT-2 and RT-2, one with RT-2 the same again. `other-code` is the person P2, `home-code` a personal account. The site `Marketing` has the
 /// library `Documents`, the drive b!L1; b!L2 is another site's.
 async fn mock_sharepoint(server: &MockServer, own_drive: OwnDrive) {
     for (asked, who, scope) in [
         ("code=lib-code", "1", WIDE),
         ("code=write-code", "W", WRITES),
         ("code=other-code", "OTHER", WRITES),
+        ("code=home-code", "HOME", WIDE),
         ("code=own-code", "OWN", "Files.Read User.Read offline_access"),
         ("refresh_token=RT-OWN", "OWN2", "Files.Read User.Read offline_access"),
         ("refresh_token=RT-1", "2", WIDE),
@@ -79,7 +77,7 @@ async fn mock_sharepoint(server: &MockServer, own_drive: OwnDrive) {
     ] {
         mock_tokens(server, asked, who, scope).await;
     }
-    for (token, person) in [("AT-1", "P1"), ("AT-2", "P1"), ("AT-W", "P1"), ("AT-OWN", "P1"), ("AT-OTHER", "P2")] {
+    for (token, person) in [("AT-1", "P1"), ("AT-2", "P1"), ("AT-W", "P1"), ("AT-OWN", "P1"), ("AT-OWN2", "P1"), ("AT-OLD", "P1"), ("AT-OTHER", "P2"), ("AT-HOME", "P3")] {
         let me = json!({"id": person, "displayName": "Ann", "mail": format!("{person}@contoso.com")});
         Mock::given(method("GET"))
             .and(path("/me"))
@@ -88,6 +86,10 @@ async fn mock_sharepoint(server: &MockServer, own_drive: OwnDrive) {
             .mount(server)
             .await;
     }
+    let old = json!({"access_token": "AT-OLD", "expires_in": 0, "refresh_token": "RT-OLD", "scope": WIDE});
+    Mock::given(method("POST")).and(body_string_contains("code=old-code")).respond_with(ResponseTemplate::new(200).set_body_json(old)).mount(server).await;
+    let of_home = ResponseTemplate::new(200).set_body_json(json!({"id": "D3", "driveType": "personal"}));
+    Mock::given(method("GET")).and(path("/me/drive")).and(header("authorization", "Bearer AT-HOME")).respond_with(of_home).with_priority(1).mount(server).await;
     let of_own_drive = match own_drive {
         OwnDrive::D1 => ResponseTemplate::new(200).set_body_json(json!({"id": "D1", "driveType": "business", "quota": {"used": 1, "total": 2}})),
         OwnDrive::None => ResponseTemplate::new(404).set_body_json(json!({"error": {"code": "itemNotFound", "message": "no OneDrive"}})),
@@ -160,8 +162,23 @@ impl Setup {
         AccountProxy::builder(&self.client).path(account_path(id).unwrap()).cache_properties(zbus::proxy::CacheProperties::No).build().await.unwrap()
     }
 
-    async fn libraries(&self) -> LibrariesProxy<'static> {
-        LibrariesProxy::builder(&self.client).path(account_path(OWN).unwrap()).build().await.unwrap()
+    /// A sign-in for a library of the person of the account `id`, which needs no browser: its number.
+    async fn library_sign_in(&self, id: &str) -> u32 {
+        let (number, url) = self.manager.sign_in_for_library(&account_path(id).unwrap(), "", "", "read-only").await.unwrap();
+        assert_eq!(url, "", "no browser is needed");
+        number
+    }
+
+    /// Whoever signs in for a library, with the browser answering `query`: the sign-in's number,
+    /// its outcome, and the message.
+    async fn library_sign_in_of_anyone(&self, mode: &str, query: &str) -> (u32, String, String) {
+        let mut ended = self.manager.receive_sign_in_finished().await.unwrap();
+        let (number, url) = self.manager.sign_in_for_library(&anyone(), "", "", mode).await.unwrap();
+        assert!(url.contains("prompt=select_account") && url.contains("Sites.Read.All"), "{url}");
+        simulate_browser(&url, query).await;
+        let (of, outcome, message) = next_end(&mut ended).await;
+        assert_eq!(of, number);
+        (number, outcome, message)
     }
 
     /// The daemon's side of the account `id`.
@@ -200,6 +217,18 @@ impl Setup {
     }
 }
 
+/// No account: whoever signs in.
+fn anyone() -> OwnedObjectPath {
+    OwnedObjectPath::try_from("/").unwrap()
+}
+
+/// The next `SignInFinished`: its number, its outcome and its message.
+async fn next_end(ended: &mut k1drive_dbus::accounts::SignInFinishedStream) -> (u32, String, String) {
+    let ended = tokio::time::timeout(Duration::from_secs(10), futures_util::StreamExt::next(ended)).await.unwrap().unwrap();
+    let ended = ended.args().unwrap();
+    (ended.sign_in, ended.outcome.to_owned(), ended.message.to_owned())
+}
+
 /// The name and the message of a refused call.
 fn refusal<T: std::fmt::Debug>(result: zbus::Result<T>) -> (String, String) {
     match result.expect_err("this call was supposed to be refused") {
@@ -212,24 +241,84 @@ fn refusal<T: std::fmt::Debug>(result: zbus::Result<T>) -> (String, String) {
     }
 }
 
-/// Found once the account has the consent to find them, and refused before.
+/// An account that may look for libraries gives a sign-in for one with no browser, and the person is
+/// recorded on an entry of before they were. The next sign-in ends it, and so does a cancel, with
+/// nothing said; a call with its number is refused then.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_account_finds_its_libraries_once_it_has_the_consent() {
+async fn an_account_that_may_look_for_libraries_needs_no_browser() {
     let s = Setup::with(&[own_entry()], OwnDrive::D1).await;
-    let libraries = s.libraries().await;
-    let (name, message) = refusal(libraries.followed_sites().await);
-    assert!(name == FAILED && message.contains("sign in"), "signed out: {name}: {message}");
-
+    let of_own = async || s.manager.sign_in_for_library(&account_path(OWN).unwrap(), "", "", "read-only").await;
+    let (name, message) = refusal(of_own().await);
+    assert!(name == FAILED && message.contains("signed out"), "{name}: {message}");
     s.sign_in(OWN, "lib-code").await;
     s.signed_in(OWN).await;
+    s.daemon.manager.config().record_person(&AccountId::new(OWN), "").unwrap();
 
+    let first = s.library_sign_in(OWN).await;
+    assert!(s.config().contains("person = \"P1\""), "{}", s.config());
     let marketing = SharePointSite { id: "S1".into(), name: "Marketing".into(), web_url: "https://h.example/sites/Marketing".into() };
-    assert_eq!(libraries.followed_sites().await.unwrap(), (vec![marketing], false));
+    assert_eq!(s.manager.followed_sites(first).await.unwrap(), (vec![marketing], false));
     let documents = SharePointLibrary { name: "Documents".into(), web_url: ADDRESS.into() };
-    assert_eq!(libraries.site_libraries("S1").await.unwrap(), (vec![documents], false));
+    assert_eq!(s.manager.site_libraries(first, "S1").await.unwrap(), (vec![documents], false));
+
+    let second = s.library_sign_in(OWN).await;
+    assert!(refusal(s.manager.followed_sites(first).await).1.contains("start adding the library again"));
+    s.manager.followed_sites(second).await.unwrap();
+    assert!(s.manager.cancel_sign_in(second).await.unwrap() && !s.manager.cancel_sign_in(second).await.unwrap());
+    assert_eq!(refusal(s.manager.add_library(second, ADDRESS, "/nowhere").await).0, FAILED);
+    assert_eq!((s.key(OWN).as_deref(), s.secrets.count()), (Some("RT-1"), 1), "nothing of it was stored");
+
+    let (name, _) = refusal(s.manager.sign_in_for_library(&account_path(OWN).unwrap(), "11111111-2222-3333-4444-555555555555", "", "read-only").await);
+    assert_eq!(name, INVALID_ARGS, "an account has its own app registration");
 }
 
-/// Each refusal of `Add` leaves no library: not in `config.toml`, on the bus or on disk, and no key
+/// An account that may not look for libraries yet, or not sync one both ways, asks its person in the
+/// browser, who may be another one there; the account itself stays as it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_that_may_not_look_for_libraries_asks_in_the_browser() {
+    let s = Setup::with(&[own_entry()], OwnDrive::D1).await;
+    let mut ended = s.manager.receive_sign_in_finished().await.unwrap();
+    for (own, mode, code, email) in [("own-code", "read-only", "lib-code", "P1@contoso.com"), ("lib-code", "read-write", "other-code", "P2@contoso.com")] {
+        s.sign_in(OWN, own).await;
+        s.signed_in(OWN).await;
+        let key = s.key(OWN);
+        let (number, url) = s.manager.sign_in_for_library(&account_path(OWN).unwrap(), "", "", mode).await.unwrap();
+        assert!(url.contains("login_hint=P1%40contoso.com") && url.contains("Sites.Read.All"), "{url}");
+        simulate_browser(&url, &format!("code={code}")).await;
+        assert_eq!(next_end(&mut ended).await, (number, "ready".to_owned(), email.to_owned()));
+        s.manager.followed_sites(number).await.unwrap();
+        assert_eq!((s.key(OWN), s.manager.list().await.unwrap().len()), (key, 1));
+        s.account(OWN).await.sign_out().await.unwrap();
+    }
+}
+
+/// With no account here, whoever signs in finds libraries; one who may not, a personal account, and
+/// one whose token's time is over are told so. No account is made, and nothing stored.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn whoever_signs_in_finds_the_libraries_they_were_allowed() {
+    let s = Setup::with(&[], OwnDrive::None).await;
+    let (number, outcome, email) = s.library_sign_in_of_anyone("read-only", "code=lib-code").await;
+    assert_eq!((outcome.as_str(), email.as_str()), ("ready", "P1@contoso.com"));
+    s.manager.search_sites(number, "x").await.expect_err("nothing answers the search here");
+    s.manager.followed_sites(number).await.unwrap();
+
+    for (mode, query, said) in [
+        ("read-only", "error=access_denied&error_description=AADSTS90094", "Need admin approval"),
+        ("read-only", "code=own-code", "did not give K1Drive access to your organization's SharePoint libraries"),
+        ("read-write", "code=lib-code", "did not give K1Drive access to your organization's SharePoint libraries"),
+        ("read-only", "code=home-code", "Only a work or school account has SharePoint libraries."),
+    ] {
+        let (number, outcome, message) = s.library_sign_in_of_anyone(mode, query).await;
+        assert!(outcome == "failed" && message.contains(said), "{query}: {outcome}: {message}");
+        assert_eq!(refusal(s.manager.followed_sites(number).await).0, FAILED);
+    }
+    let (number, outcome, _) = s.library_sign_in_of_anyone("read-only", "code=old-code").await;
+    assert_eq!(outcome, "ready");
+    assert!(refusal(s.manager.followed_sites(number).await).1.contains("start adding the library again"));
+    assert!(s.manager.list().await.unwrap().is_empty() && s.secrets.count() == 0 && !s.config().contains("accounts"));
+}
+
+/// Each refusal of `AddLibrary` leaves no library: not in `config.toml`, on the bus or on disk, and no key
 /// of one. The folder's refusals are the folder's own, and come once the library was made.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_library_that_is_refused_leaves_nothing_behind() {
@@ -241,12 +330,11 @@ async fn a_library_that_is_refused_leaves_nothing_behind() {
     // Recorded, and not the folder that is there, so nothing is mounted over it.
     let root = format!("[accounts.root]\npath = {:?}\nid = \"0b6a1c9e-3f2d-4a8b-9c7e-5d4f3a2b1c0e\"\nsource = \"onedrive\"\nbaloo_excluded = false\n", own.display().to_string());
     let s = Setup::with(&[entry(OWN, "Work", "D1", &root)], OwnDrive::D1).await;
-    let libraries = s.libraries().await;
-    let add = async |address: &str, folder: &Path| refusal(libraries.add(address, folder.to_str().unwrap()).await);
-
-    assert_eq!(add(ADDRESS, &full).await.0, FAILED, "signed out");
     s.sign_in(OWN, "lib-code").await;
     s.signed_in(OWN).await;
+    // One sign-in for every try: a refusal keeps it.
+    let number = s.library_sign_in(OWN).await;
+    let add = async |address: &str, folder: &Path| refusal(s.manager.add_library(number, address, folder.to_str().unwrap()).await);
     let before = s.config();
     let (name, message) = add("https://h.example/sites/Marketing/Other", &full).await;
     assert!(name == INVALID_ARGS && message.contains("in no SharePoint library"), "{name}: {message}");
@@ -271,13 +359,11 @@ async fn a_library_is_an_account_and_is_added_once() {
     let texts = |name: &str, site: &str, web_url: &str| (name.to_owned(), site.to_owned(), web_url.to_owned());
     assert_eq!(s.account(MARKETING).await.library().await.unwrap(), texts("Documents", "Marketing", ADDRESS));
     assert_eq!(s.account(OWN).await.library().await.unwrap(), texts("", "", ""));
-    let live = introspect(&s.client, paths[0].as_str()).await;
-    assert_eq!(signature_lines(&live, LIBRARIES_INTERFACE_NAME), signature_lines(LIBRARIES_XML, LIBRARIES_INTERFACE_NAME));
 
     s.sign_in(OWN, "lib-code").await;
     s.signed_in(MARKETING).await;
     let home = tempfile::tempdir().unwrap();
-    let (name, message) = refusal(s.libraries().await.add(ADDRESS, home.path().to_str().unwrap()).await);
+    let (name, message) = refusal(s.manager.add_library(s.library_sign_in(MARKETING).await, ADDRESS, home.path().to_str().unwrap()).await);
     assert!(name == FAILED && message == "this library is already added as 'Marketing - Documents'", "{name}: {message}");
 }
 
@@ -294,7 +380,7 @@ async fn a_library_is_signed_in_and_out_with_the_own_onedrive_and_removed_alone(
     let library = s.service(MARKETING).state().get();
     assert_eq!((library.quota.total, library.email.as_str(), library.published_error()), (70, "P1@contoso.com", String::new()));
     let shown = s.account(MARKETING).await;
-    assert_eq!((shown.all_files_consent().await.unwrap().as_str(), shown.libraries_consent().await.unwrap().as_str()), ("not-needed", "unavailable"));
+    assert_eq!(shown.all_files_consent().await.unwrap(), "not-needed");
 
     s.account(MARKETING).await.sign_out().await.unwrap();
     assert_eq!(s.states(&[OWN, MARKETING]), [SignInState::SignedOut; 2]);
@@ -343,8 +429,7 @@ async fn a_person_with_no_onedrive_has_libraries() {
     let mut ended = s.manager.receive_sign_in_finished().await.unwrap();
     let (_, url) = s.manager.sign_in("", "", "read-only").await.unwrap();
     simulate_browser(&url, "code=lib-code").await;
-    let ended = tokio::time::timeout(Duration::from_secs(10), futures_util::StreamExt::next(&mut ended)).await.unwrap().unwrap();
-    assert_eq!(ended.args().unwrap().message, "This Microsoft account has no OneDrive of its own.");
+    assert_eq!(next_end(&mut ended).await.2, "This Microsoft account has no OneDrive of its own.");
 }
 
 /// A library's sign-in is its person's: another person's is refused, whatever they reach, and so

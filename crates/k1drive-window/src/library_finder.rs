@@ -1,13 +1,15 @@
 //! The finding of a SharePoint library to add, as Add Library shows it: [`LibraryFinder`]. It
-//! lists the sites the person follows or a search finds, the libraries of a site opened, the
-//! library chosen (or an address pasted), and the adding once a folder is given. Each step
-//! gives the calls to make; answers to an older finding are dropped.
+//! finds with a sign-in the service keeps for it (`Accounts.SignInForLibrary`), and lists the
+//! sites the person follows or a search finds, the libraries of a site opened, the library
+//! chosen (or an address pasted), and the adding once a folder is given. Each step gives the
+//! calls to make; answers to an older finding are dropped.
 
 use k1drive_dbus::Refusal;
 use k1drive_dbus::rows::{SharePointLibrary, SharePointSite};
 use zbus::OwnedObjectPath;
 
-use crate::account_connection::{AccountCall, CallError};
+use crate::account_connection::CallError;
+use crate::daemon_connection::DaemonCall;
 use crate::folder_choice::{self, FolderAnswer};
 
 /// One site listed, and the libraries read of it once it was opened.
@@ -23,8 +25,8 @@ pub struct SiteEntry {
 /// What Add Library shows, and the calls it waits for.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LibraryFinder {
-    /// The sites were asked for since the dialog opened.
-    pub started: bool,
+    /// The number of the sign-in it finds and adds with.
+    pub sign_in: u32,
     /// The text of the last search; empty for the sites followed.
     pub searched: String,
     /// The number of the last finding: an answer to an older one is dropped.
@@ -49,37 +51,30 @@ pub struct LibraryFinder {
 }
 
 impl LibraryFinder {
-    /// Opens the finding anew: the sites the person follows are asked for.
-    pub fn start(&mut self) -> AccountCall {
-        let number = self.number;
-        *self = Self { number, ..Self::default() };
-        self.started = true;
-        self.find(None)
-    }
-
-    /// Closes it: what it showed goes, and answers still on their way are dropped.
-    pub fn close(&mut self) {
-        let number = self.number + 1;
-        *self = Self { number, ..Self::default() };
+    /// Finds with the sign-in `sign_in`: the sites the person follows are asked for.
+    pub fn start(sign_in: u32) -> (Self, DaemonCall) {
+        let mut finder = Self { sign_in, ..Self::default() };
+        let call = finder.find(None);
+        (finder, call)
     }
 
     /// The sites `text` finds, or those followed for an empty text.
-    pub fn search(&mut self, text: &str) -> AccountCall {
+    pub fn search(&mut self, text: &str) -> DaemonCall {
         let text = text.trim();
         self.searched = text.to_owned();
         self.find((!text.is_empty()).then(|| text.to_owned()))
     }
 
-    fn find(&mut self, text: Option<String>) -> AccountCall {
+    fn find(&mut self, text: Option<String>) -> DaemonCall {
         self.number += 1;
         self.finding = true;
         self.find_error.clear();
-        AccountCall::FindSites { number: self.number, text }
+        DaemonCall::FindSites { sign_in: self.sign_in, number: self.number, text }
     }
 
     /// The sites of the finding numbered `number` answered.
     pub fn sites_found(&mut self, number: u64, answer: Result<(Vec<SharePointSite>, bool), String>) {
-        if number != self.number || !self.started {
+        if number != self.number {
             return;
         }
         self.finding = false;
@@ -98,14 +93,14 @@ impl LibraryFinder {
 
     /// Opens or closes the site with the id `site`: its libraries are read the first time it
     /// opens, and again after they could not be.
-    pub fn toggle_site(&mut self, site: &str) -> Option<AccountCall> {
+    pub fn toggle_site(&mut self, site: &str) -> Option<DaemonCall> {
         let entry = self.sites.iter_mut().find(|entry| entry.site.id == site)?;
         entry.open = !entry.open;
         if !entry.open || matches!(entry.libraries, Some(Ok(_))) {
             return None;
         }
         entry.libraries = None;
-        Some(AccountCall::SiteLibraries(site.to_owned()))
+        Some(DaemonCall::SiteLibraries { sign_in: self.sign_in, site: site.to_owned() })
     }
 
     /// The libraries of the site with the id `site` answered.
@@ -128,7 +123,7 @@ impl LibraryFinder {
 
     /// Add: the library chosen, with `folder` as its folder, `~` standing for `home`. A folder
     /// that is not a full path is refused here.
-    pub fn add(&mut self, folder: &str, home: &str) -> Option<AccountCall> {
+    pub fn add(&mut self, folder: &str, home: &str) -> Option<DaemonCall> {
         if !self.can_add(folder) {
             return None;
         }
@@ -144,7 +139,7 @@ impl LibraryFinder {
         }
         self.adding = true;
         self.add_error.clear();
-        Some(AccountCall::AddLibrary { address: self.chosen.clone(), folder: full })
+        Some(DaemonCall::AddLibrary { sign_in: self.sign_in, address: self.chosen.clone(), folder: full })
     }
 
     /// The adding answered. A refusal names the folder as it was given.
@@ -160,7 +155,7 @@ impl LibraryFinder {
     }
 }
 
-/// Why `Libraries.Add` refused the library with `folder` as its folder, in the window's words.
+/// Why `Accounts.AddLibrary` refused the library with `folder` as its folder, in the window's words.
 pub fn add_refusal_text(error: &CallError, folder: &str, home: &str) -> String {
     if Refusal::parse(&error.name) == Refusal::InvalidArgs {
         return "That address is not in a library K1Drive can open. Copy it from the library's page in the browser.".to_owned();

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use futures_util::StreamExt;
 use k1drive_dbus::accounts::AccountsProxy;
-use k1drive_dbus::rows::Event as ActivityEvent;
+use k1drive_dbus::rows::{Event as ActivityEvent, SharePointLibrary, SharePointSite};
 use k1drive_dbus::{error_text, TransferOutcome, ACCOUNTS_INTERFACE_NAME, ACCOUNTS_PATH, ACTIVITY_LOG_INTERFACE_NAME, ANSWER_LIMIT, SERVICE_NAME, TRANSFERS_INTERFACE_NAME};
 use k1drive_text::CloudService;
 use zbus::message::Type as MessageType;
@@ -20,7 +20,7 @@ use zbus::proxy::CacheProperties;
 use zbus::OwnedObjectPath;
 use zbus::{MatchRule, MessageStream};
 
-use crate::account_connection::{get_all, AccountCall, AccountEvent};
+use crate::account_connection::{get_all, AccountCall, AccountEvent, CallError};
 use crate::app_registration::{self, AppRegistration};
 use crate::transfer_jobs::{Direction, TransferEnd};
 use crate::properties::Properties;
@@ -56,7 +56,17 @@ pub enum DaemonCall {
     /// `SignIn` with `registration` in `mode`, for the adding numbered `attempt`; for a
     /// `service` whose app registration has a secret, `SignInToService`.
     SignIn { attempt: u64, service: CloudService, registration: AppRegistration, mode: String },
+    /// `SignInForLibrary` with `registration` in `mode`, for the adding numbered `attempt`: of the
+    /// person of `account`, or of whoever signs in.
+    SignInForLibrary { attempt: u64, account: Option<OwnedObjectPath>, registration: AppRegistration, mode: String },
     CancelSignIn { number: u32 },
+    /// `FollowedSites`, or `SearchSites` of `text`, with the sign-in `sign_in`, as the finding
+    /// numbered `number`.
+    FindSites { sign_in: u32, number: u64, text: Option<String> },
+    /// `SiteLibraries` of the site with the id `site`.
+    SiteLibraries { sign_in: u32, site: String },
+    /// `AddLibrary` of the library at `address`, with `folder` as its folder.
+    AddLibrary { sign_in: u32, address: String, folder: String },
     SetPauseOnMetered(bool),
     SetOnBattery(String),
     SetProxy(String),
@@ -89,6 +99,12 @@ pub enum DaemonEvent {
     SignInFinished { number: u32, outcome: String, message: String, account: String },
     SignInStarted { attempt: u64, answer: Result<(u32, String), String> },
     SignInCancelled { number: u32, answer: Result<bool, String> },
+    /// The finding numbered `number` answered: the sites, and whether there are more.
+    SitesFound { sign_in: u32, number: u64, answer: Result<(Vec<SharePointSite>, bool), String> },
+    /// `SiteLibraries` answered for the site with the id `site`.
+    SiteLibrariesFound { sign_in: u32, site: String, answer: Result<Vec<SharePointLibrary>, String> },
+    /// `AddLibrary` answered: the object of the account the library is, or why not.
+    LibraryAdded { sign_in: u32, answer: Result<OwnedObjectPath, CallError> },
     /// `SetPauseOnMetered`, `SetOnBattery` or `SetProxy` answered.
     SettingSet(Result<(), String>),
     /// `SetManualProxy` answered.
@@ -144,6 +160,36 @@ impl DaemonCall {
                 number,
                 answer: text(async { manager(limited).await?.cancel_sign_in(number).await }.await),
             },
+            Self::SignInForLibrary { attempt, account, registration, mode } => DaemonEvent::SignInStarted {
+                attempt,
+                answer: text(
+                    async {
+                        let account = account.unwrap_or_default();
+                        let manager = manager(limited).await?;
+                        manager.sign_in_for_library(&account.as_ref(), &registration.client_id, &registration.tenant, &mode).await
+                    }
+                    .await,
+                ),
+            },
+            Self::FindSites { sign_in, number, text: searched } => {
+                let answer = async {
+                    let manager = manager(limited).await?;
+                    match &searched {
+                        Some(searched) => manager.search_sites(sign_in, searched).await,
+                        None => manager.followed_sites(sign_in).await,
+                    }
+                };
+                DaemonEvent::SitesFound { sign_in, number, answer: text(answer.await) }
+            }
+            Self::SiteLibraries { sign_in, site } => {
+                let answer = text(async { manager(limited).await?.site_libraries(sign_in, &site).await }.await);
+                DaemonEvent::SiteLibrariesFound { sign_in, site, answer: answer.map(|(found, _)| found) }
+            }
+            // Answered once the folder is registered.
+            Self::AddLibrary { sign_in, address, folder } => {
+                let answer = async { manager(&connections.unlimited).await?.add_library(sign_in, &address, &folder).await }.await;
+                DaemonEvent::LibraryAdded { sign_in, answer: answer.map_err(|error| CallError::of(&error)) }
+            }
             Self::SetPauseOnMetered(on) => {
                 DaemonEvent::SettingSet(text(async { manager(limited).await?.set_pause_on_metered(on).await }.await))
             }

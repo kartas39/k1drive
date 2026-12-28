@@ -134,7 +134,7 @@ fn read_error(error: &zbus::Error) -> (Option<Refusal>, String) {
     (Refusal::from_error(error), detail)
 }
 
-/// What to tell a person when a call on an account's libraries (`Libraries`) failed, which
+/// What to tell a person when a call that finds or adds a SharePoint library failed, which
 /// refuses under the bus's own names alone: `what` did not happen, and why.
 pub fn explain_library_error(what: &str, error: &zbus::Error) -> String {
     format!("{what}: {}", read_error(error).1)

@@ -9,9 +9,7 @@
 //!   sign-in and the quota), its folder's `io.github.kartas39.K1Drive.Folder`,
 //!   `io.github.kartas39.K1Drive.Transfers`, `io.github.kartas39.K1Drive.UploadQueue`,
 //!   `io.github.kartas39.K1Drive.Conflicts`, `io.github.kartas39.K1Drive.LocalScan` and
-//!   `io.github.kartas39.K1Drive.ActivityLog`, and `io.github.kartas39.K1Drive.TokenExport`;
-//!   and `io.github.kartas39.K1Drive.Libraries`, which finds the SharePoint document libraries its
-//!   person reaches and adds one as an account.
+//!   `io.github.kartas39.K1Drive.ActivityLog`, and `io.github.kartas39.K1Drive.TokenExport`.
 //!
 //! No name carries a version: the daemon and every client of it ship together.
 //!
@@ -66,7 +64,6 @@ pub const ACCOUNTS_PATH: &str = "/io/github/kartas39/K1Drive/Accounts";
 pub const ACCOUNTS_INTERFACE_NAME: &str = "io.github.kartas39.K1Drive.Accounts";
 pub const FILES_INTERFACE_NAME: &str = "io.github.kartas39.K1Drive.Files";
 pub const ACCOUNT_INTERFACE_NAME: &str = "io.github.kartas39.K1Drive.Account";
-pub const LIBRARIES_INTERFACE_NAME: &str = "io.github.kartas39.K1Drive.Libraries";
 pub const TOKEN_EXPORT_INTERFACE_NAME: &str = "io.github.kartas39.K1Drive.TokenExport";
 pub const DEV_TOOLS_INTERFACE_NAME: &str = "io.github.kartas39.K1Drive.DevTools";
 pub const FOLDER_INTERFACE_NAME: &str = "io.github.kartas39.K1Drive.Folder";
@@ -82,6 +79,9 @@ pub mod sign_in {
     /// The sign-in succeeded: the account was made and is in `List`; the message is its
     /// label, and the account its path.
     pub const SIGNED_IN: &str = "signed-in";
+    /// A sign-in for a SharePoint library succeeded: no account was made yet. The library is
+    /// found and added with its number; the message is the person's email, and may be empty.
+    pub const READY: &str = "ready";
     /// `Accounts.CancelSignIn`, or a newer `SignIn`.
     pub const CANCELLED: &str = "cancelled";
     /// The drive is another account's, whose label the message is, and whose path the

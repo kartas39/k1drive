@@ -6,8 +6,7 @@
 //! [`AccountProxy`], [`FolderProxy`], [`TransfersProxy`], [`UploadQueueProxy`],
 //! [`ConflictsProxy`], [`LocalScanProxy`], [`ActivityLogProxy`] and
 //! [`TokenExportProxy`] — have none: each is built with one account's path, an
-//! entry of [`AccountsProxy::list`] or [`account_path`](crate::account_path). An account's
-//! [`LibrariesProxy`] finds SharePoint libraries and adds one, as an account.
+//! entry of [`AccountsProxy::list`] or [`account_path`](crate::account_path).
 //! [`FolderProxies`] builds the six of an account's folder at once:
 //!
 //! ```no_run
@@ -58,8 +57,33 @@ pub trait Accounts {
     /// keeps: the secret in the secret store. Refused `InvalidArgs` for a service that is not
     /// one, `onedrive`, a client ID that is not Google's, an empty secret and any other mode.
     fn sign_in_to_service(&self, service: &str, client_id: &str, client_secret: &str, mode: &str) -> zbus::Result<(u32, String)>;
+    /// Starts a sign-in for a SharePoint library that is to be added, to be synced in `mode`: of
+    /// the person of `account`, with that account's app registration, or, for `/`, of whoever
+    /// signs in, with `client_id` at `tenant`. Its number and the URL to open; empty where the
+    /// account may look for libraries already: then the sign-in went through, and no
+    /// `SignInFinished` follows. Otherwise it ends as [`sign_in`](Self::sign_in)'s does, `ready`
+    /// where it went through. The sites and libraries are found and the library added with its
+    /// number, until one is added, another sign-in begins, it is cancelled, or its token's hour is
+    /// over. Refused as `sign_in` is, `InvalidArgs` for an account with a client ID or a tenant,
+    /// `NoAccount`, and `Failed` for an account that is signed out or has no libraries.
+    fn sign_in_for_library(&self, account: &ObjectPath<'_>, client_id: &str, tenant: &str, mode: &str) -> zbus::Result<(u32, String)>;
+    /// [`sign_in_for_library`](Self::sign_in_for_library) with a device code: its number, the
+    /// code, the address and how many seconds it works for; empty where none is needed.
+    fn sign_in_for_library_with_device_code(&self, account: &ObjectPath<'_>, client_id: &str, tenant: &str, mode: &str) -> zbus::Result<(u32, String, String, u32)>;
+    /// The sites the person of the sign-in `sign_in` follows, and whether there are more. Refused
+    /// `Failed` for a number that is no sign-in for a library, or one that is over.
+    fn followed_sites(&self, sign_in: u32) -> zbus::Result<(Vec<SharePointSite>, bool)>;
+    /// The sites `text` finds, and whether there are more.
+    fn search_sites(&self, sign_in: u32, text: &str) -> zbus::Result<(Vec<SharePointSite>, bool)>;
+    /// The document libraries of the site with the id `site`, and whether there are more.
+    fn site_libraries(&self, sign_in: u32, site: &str) -> zbus::Result<(Vec<SharePointLibrary>, bool)>;
+    /// Adds the library `address`, one as the browser shows it, is in, as an account with the
+    /// directory `folder` as its folder: the account's object. Refused as
+    /// [`FolderProxy::register`] refuses the folder, and `org.freedesktop.DBus.Error.InvalidArgs`
+    /// for an address in no library; the sign-in stays good for another choice then.
+    fn add_library(&self, sign_in: u32, address: &str, folder: &str) -> zbus::Result<OwnedObjectPath>;
     /// Cancels the sign-in `sign_in`: `true` when this call ended it, and `cancelled`
-    /// follows. `false` for a number that is not under way, which includes a sign-in whose
+    /// follows, except for one that was for a library and went through. `false` for a number that is not under way, which includes a sign-in whose
     /// account is being made at that moment: its own `SignInFinished` says how it ended.
     fn cancel_sign_in(&self, sign_in: u32) -> zbus::Result<bool>;
     /// Forgets the account's folder as `Folder.Unregister` does, deletes
@@ -232,17 +256,6 @@ pub trait Account {
     /// code: the code, the address and how many seconds it works for, all empty and 0 where none
     /// is needed.
     fn begin_all_files_consent_with_device_code(&self) -> zbus::Result<(String, String, u32)>;
-    /// Begins the sign-in that asks for the consent to find the organization's libraries, and to
-    /// reach all files with it: its URL, empty where it is given already. Refused as
-    /// [`begin_all_files_consent`](Self::begin_all_files_consent), and `Failed` for an account
-    /// that has no libraries. Ends as that one does, with
-    /// [`libraries_consent`](Self::libraries_consent); not granted, it takes nothing away.
-    fn begin_libraries_consent(&self) -> zbus::Result<String>;
-    /// [`begin_libraries_consent`](Self::begin_libraries_consent), whose sign-in is with a device
-    /// code: the code, the address and how many seconds it works for, all empty and 0 where it is
-    /// given already.
-    fn begin_libraries_consent_with_device_code(&self) -> zbus::Result<(String, String, u32)>;
-
     /// The last element of the object path.
     #[zbus(property)]
     fn id(&self) -> zbus::Result<String>;
@@ -287,11 +300,6 @@ pub trait Account {
     /// personal Microsoft account), `not-given`, `given`, or empty while not known.
     #[zbus(property)]
     fn all_files_consent(&self) -> zbus::Result<String>;
-    /// Where the consent to find the organization's libraries stands, which adding one needs:
-    /// `unavailable` (a Google Drive account, a personal Microsoft account), `not-given`, `given`,
-    /// or empty while not known.
-    #[zbus(property)]
-    fn libraries_consent(&self) -> zbus::Result<String>;
     #[zbus(property)]
     fn display_name(&self) -> zbus::Result<String>;
     #[zbus(property)]
@@ -407,25 +415,6 @@ pub trait Folder {
     /// How changes made in OneDrive arrive: `connected`, `connecting` or `off`.
     #[zbus(property)]
     fn live_changes(&self) -> zbus::Result<String>;
-}
-
-/// `/io/github/kartas39/K1Drive/Accounts/<id>`: the SharePoint document libraries of that account.
-#[zbus::proxy(
-    interface = "io.github.kartas39.K1Drive.Libraries",
-    default_service = "io.github.kartas39.K1Drive.Daemon"
-)]
-pub trait Libraries {
-    /// The sites the account's person follows, and whether there are more. Refused `Failed` until
-    /// [`AccountProxy::libraries_consent`] is given, and for a personal account.
-    fn followed_sites(&self) -> zbus::Result<(Vec<SharePointSite>, bool)>;
-    /// The sites `text` finds, and whether there are more.
-    fn search_sites(&self, text: &str) -> zbus::Result<(Vec<SharePointSite>, bool)>;
-    /// The document libraries of the site with the id `site`, and whether there are more.
-    fn site_libraries(&self, site: &str) -> zbus::Result<(Vec<SharePointLibrary>, bool)>;
-    /// Adds the library `address`, one as the browser shows it, is in, as an account with the
-    /// directory `folder` as its folder: the account's object. Refused as [`FolderProxy::register`] refuses the
-    /// folder, and `org.freedesktop.DBus.Error.InvalidArgs` for an address in no library.
-    fn add(&self, address: &str, folder: &str) -> zbus::Result<OwnedObjectPath>;
 }
 
 /// `/io/github/kartas39/K1Drive/Accounts/<id>`: what that account's folder moves now.

@@ -3,23 +3,25 @@
 //! has succeeded and its drive is known not to be another account's, nothing exists for it —
 //! no id, no entry in `config.toml`, no directory, no stored token, no object on the bus.
 //! Then the account is made, already signed in. One at a time, whichever way; each has a
-//! number, and ends once.
+//! number, and ends once. A sign-in for a SharePoint library makes no account by itself: it is
+//! kept for the library to be found and added with (`libraries`).
 
 use std::sync::Arc;
 
 use k1drive_dbus::account_path;
-use k1drive_dbus::sign_in::{ALREADY_ADDED, CANCELLED, FAILED, SIGNED_IN};
+use k1drive_dbus::sign_in::{ALREADY_ADDED, CANCELLED, FAILED, READY, SIGNED_IN};
 use k1drive_oauth::loopback::Answer;
 use k1drive_oauth::oauth_client::OAuthClient;
 use tokio::sync::oneshot;
 use zbus::{ObjectPath, OwnedObjectPath};
 use zbus::Connection;
 
+use super::libraries::LibrarySearch;
 use super::unowned_tokens::STORE_ANSWER;
 use super::{follow_mode, remove_account_dir, Account, AccountManager, ManagerError};
 use crate::account::account_trouble::SignInFailure;
 use crate::account::attempt::{self, Attempt, BrowserAttempt, DeviceCodeAttempt, SignedIn, UserCode};
-use crate::cloud_service::ForService;
+use crate::cloud_service::{library_search_scopes, ForService};
 use crate::account::{claim_new, new_account_access, own_registration, signed_in_sentence, NewAccountAccess, NewAccountRegistration, Refused};
 use crate::account::secret::{Missing, SecretId};
 use crate::config::{AccountId, AppRegistration, Mode};
@@ -30,6 +32,26 @@ use crate::config::{AccountId, AppRegistration, Mode};
 pub(super) struct SignIns {
     last: u32,
     under_way: Option<UnderWay>,
+    /// The last sign-in, where it was for a SharePoint library that is not added yet: kept until
+    /// it is, a cancel or the next sign-in. Never beside one under way.
+    pub(super) search: Option<Arc<LibrarySearch>>,
+}
+
+impl SignIns {
+    /// The number of the sign-in that begins.
+    pub(super) fn next_number(&mut self) -> u32 {
+        self.last = self.last.wrapping_add(1);
+        self.last
+    }
+}
+
+/// What a sign-in for a new account is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SignInPurpose {
+    /// The drive of the person who signs in.
+    OwnDrive,
+    /// A SharePoint library they choose once they have.
+    Library,
 }
 
 /// The sign-in that has not ended: whoever takes it out of [`SignIns`] ends it, and says
@@ -41,6 +63,9 @@ struct UnderWay {
     /// The connection its end is said on.
     connection: Connection,
 }
+
+/// What the browser reads once a sign-in for a SharePoint library went through.
+const LIBRARY_NEXT: &str = "You are signed in. Go back to K1Drive to choose the library.";
 
 /// How far [`AccountManager::make_signed_in`] got with an account before a step failed.
 #[derive(Clone, Copy)]
@@ -102,7 +127,7 @@ impl AccountManager {
             let url = browser.picker_url();
             Ok((Attempt::from(browser), url))
         };
-        self.start_sign_in(connection, new, mode, start).await
+        self.start_sign_in(connection, new, SignInPurpose::OwnDrive, mode, start).await
     }
 
     /// `Accounts.SignInWithDeviceCode`: [`sign_in`](Self::sign_in) with a device code. Its
@@ -118,10 +143,10 @@ impl AccountManager {
             let code = attempt.user_code();
             Ok((Attempt::from(attempt), code))
         };
-        self.start_sign_in(connection, NewAccountRegistration::onedrive(registration), mode, start).await
+        self.start_sign_in(connection, NewAccountRegistration::onedrive(registration), SignInPurpose::OwnDrive, mode, start).await
     }
 
-    /// A sign-in for a new account with `new`, asking for the scope of `mode`, which
+    /// A sign-in for a new account with `new`, asking for the scope of `mode` and `purpose`, which
     /// `start` starts: its number, and what `start` gave to tell the user. Refused, with
     /// nothing started, while the start waits for the Secret Service, when `config.toml`
     /// cannot be read or `start` cannot start it (the listener cannot be bound, Microsoft
@@ -132,22 +157,20 @@ impl AccountManager {
     ///
     /// The sign-in ends once: when its attempt ends ([`finish_sign_in`](Self::finish_sign_in)),
     /// at a [`cancel_sign_in`](Self::cancel_sign_in), or at the next sign-in.
-    async fn start_sign_in<A>(
+    pub(super) async fn start_sign_in<A>(
         self: &Arc<Self>,
         connection: &Connection,
         new: NewAccountRegistration,
+        purpose: SignInPurpose,
         mode: Mode,
         start: impl AsyncFnOnce(OAuthClient) -> Result<(Attempt, A), SignInFailure>,
     ) -> Result<(u32, A), ManagerError> {
-        // The account could not be written at the end: said before the sign-in is started.
-        self.config.check_writable().map_err(|e| ManagerError::Failed(e.to_string()))?;
-        // Nor could its token be stored, while the store is not there. One with no default
-        // collection makes it when the token is stored, with its own prompt.
-        if *self.secret_store_awaited.borrow() == Some(Missing::Store) {
-            return Err(ManagerError::Failed(crate::account::WAITING_FOR_SECRET_SERVICE.into()));
-        }
+        self.check_account_can_be_added()?;
         let (endpoints, http) = (self.options.endpoints.clone(), self.http.clone());
-        let access = new_account_access(new.service, mode);
+        let access = match purpose {
+            SignInPurpose::OwnDrive => new_account_access(new.service, mode),
+            SignInPurpose::Library => NewAccountAccess { scope: library_search_scopes().for_mode(mode == Mode::ReadWrite), mode },
+        };
         let mut oauth = attempt::oauth_client(self.http.clone(), new.service, &self.options.endpoints, &new.registration, access.scope);
         if let Some(secret) = &new.client_secret {
             oauth = oauth.with_client_secret(secret.clone());
@@ -159,9 +182,9 @@ impl AccountManager {
         let (cancel, cancelled) = oneshot::channel();
         let number = {
             let mut sign_ins = crate::panic::lock(&self.sign_ins);
-            sign_ins.last = sign_ins.last.wrapping_add(1);
-            sign_ins.under_way = Some(UnderWay { number: sign_ins.last, cancel, connection: connection.clone() });
-            sign_ins.last
+            let number = sign_ins.next_number();
+            sign_ins.under_way = Some(UnderWay { number, cancel, connection: connection.clone() });
+            number
         };
         // Weak: the task waits for the tokens, and holds nothing of the daemon meanwhile.
         let (manager, timeout) = (Arc::downgrade(self), self.options.sign_in_timeout);
@@ -169,18 +192,31 @@ impl AccountManager {
         crate::task_start::task(async move {
             // The browser's request stays unanswered until the account is made or refused.
             let (signed_in, browser) = match attempt.tokens(timeout, cancelled).await {
-                Ok((tokens, browser)) => (attempt::confirm(tokens, new.service, false, &endpoints, &http).await, browser),
+                Ok((tokens, browser)) => (attempt::confirm(tokens, new.service, purpose == SignInPurpose::Library, &endpoints, &http).await, browser),
                 Err(why) => (Err(why), None),
             };
             let Some(manager) = manager.upgrade() else { return };
-            manager.finish_sign_in(number, access, &new, signed_in, browser).await;
+            manager.finish_sign_in(number, purpose, access, &new, signed_in, browser).await;
         });
         tracing::info!("signing a new {} account in, {} (sign-in {number})", service.as_str(), mode.as_str());
         Ok((number, told))
     }
 
+    /// Refuses a sign-in for a new account that could not be added at its end.
+    pub(super) fn check_account_can_be_added(&self) -> Result<(), ManagerError> {
+        // The account could not be written: said before the sign-in is started.
+        self.config.check_writable().map_err(|e| ManagerError::Failed(e.to_string()))?;
+        // Nor could its token be stored, while the store is not there. One with no default
+        // collection makes it when the token is stored, with its own prompt.
+        if *self.secret_store_awaited.borrow() == Some(Missing::Store) {
+            return Err(ManagerError::Failed(crate::account::WAITING_FOR_SECRET_SERVICE.into()));
+        }
+        Ok(())
+    }
+
     /// `Accounts.CancelSignIn`: ends the sign-in `number` as `cancelled`, and says whether
-    /// it did. `false` for a number that is not under way — ended already, or being made
+    /// it did. One kept for a library to be added is forgotten: how it ended was said already.
+    /// `false` for a number that is not under way — ended already, or being made
     /// an account: then nothing changes, and for the second `signed-in` or `failed`
     /// follows. It waits for nothing: not for a change of the accounts, nor for the secret store.
     pub(crate) async fn cancel_sign_in(&self, number: u32) -> bool {
@@ -198,10 +234,14 @@ impl AccountManager {
     }
 
     /// Ends the sign-in under way, `only` the one with that number, as `cancelled`: its
-    /// wait for the tokens ends, and whatever the browser still answers is dropped.
-    /// Whether there was one to end.
+    /// wait for the tokens ends, and whatever the browser still answers is dropped. One kept for
+    /// a library is forgotten, with nothing said. Whether there was one to end.
     pub(super) async fn end_sign_in(&self, only: Option<u32>) -> bool {
-        let Some(UnderWay { number, cancel, connection }) = self.take_sign_in(only) else { return false };
+        let search = {
+            let mut sign_ins = crate::panic::lock(&self.sign_ins);
+            sign_ins.search.take_if(|search| only.is_none_or(|number| search.number == number))
+        };
+        let Some(UnderWay { number, cancel, connection }) = self.take_sign_in(only) else { return search.is_some() };
         let _ = cancel.send(());
         tracing::info!("the sign-in {number} of a new account is cancelled");
         self.say_finished(&connection, number, End { outcome: CANCELLED, message: String::new(), account: None }).await;
@@ -219,27 +259,41 @@ impl AccountManager {
     /// the cloud, and no other change of the accounts waits for it. What it finds may be old
     /// by the time the account is made; the guard is asked again in the write itself,
     /// which sees every drive recorded since.
+    ///
+    /// A sign-in for a library that was allowed to find one makes no account: it is kept
+    /// ([`LibrarySearch`]), and its outcome is `ready`.
     async fn finish_sign_in(
         &self,
         number: u32,
+        purpose: SignInPurpose,
         access: NewAccountAccess,
         new: &NewAccountRegistration,
         signed_in: Result<SignedIn, SignInFailure>,
         browser: Option<Answer>,
     ) {
-        let unsettled = match &signed_in {
-            Ok(_) => self.siblings.settle().await,
-            Err(_) => Vec::new(),
+        let unsettled = match (&signed_in, purpose) {
+            (Ok(_), SignInPurpose::OwnDrive) => self.siblings.settle().await,
+            _ => Vec::new(),
         };
         let _changing = self.changing.lock().await;
         let Some(UnderWay { connection, .. }) = self.take_sign_in(Some(number)) else { return };
         // With each end, the sentence the browser reads.
+        let signed_in = match purpose {
+            SignInPurpose::OwnDrive => signed_in,
+            SignInPurpose::Library => super::libraries::check_library_sign_in(signed_in, access.scope, access.mode),
+        };
         let (end, sentence) = match signed_in {
             // Not reached: a wait that was cancelled is under way no longer.
             Err(SignInFailure::Cancelled) => (End { outcome: CANCELLED, message: String::new(), account: None }, String::new()),
             Err(why) => {
                 let sentence = why.said(new.service).to_string();
                 (End::failed(sentence.clone()), sentence)
+            }
+            Ok(mut signed_in) if purpose == SignInPurpose::Library => {
+                signed_in.tokens.scope = Some(signed_in.tokens.granted(access.scope));
+                let email = signed_in.identity.email.clone().unwrap_or_default();
+                self.keep_for_library(number, signed_in, new.registration.clone(), access.mode);
+                (End { outcome: READY, message: email, account: None }, LIBRARY_NEXT.to_owned())
             }
             Ok(signed_in) => match self.make_signed_in(&connection, &signed_in, access, new, &unsettled).await {
                 Ok(account) => {
@@ -261,7 +315,7 @@ impl AccountManager {
         if let Some(browser) = browser.filter(|_| !sentence.is_empty()) {
             browser.say(&sentence);
         }
-        if end.outcome != SIGNED_IN {
+        if end.outcome != SIGNED_IN && end.outcome != READY {
             tracing::info!("the sign-in {number} of a new account ended: {} {}", end.outcome, end.message);
         }
         self.say_finished(&connection, number, end).await;

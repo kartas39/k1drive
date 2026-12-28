@@ -98,9 +98,8 @@ pub fn registration_shown_text(tag: &str, client_id: &str, tenant: &str, service
 
 /// `account consent` that asked for no sign-in, by `Account.AllFilesConsent` read after it:
 /// given already, or not needed at all. `tag` is what a success line starts with.
-pub fn consent_not_asked_text(tag: &str, is_for_libraries: bool, consent: &str) -> String {
+pub fn consent_not_asked_text(tag: &str, consent: &str) -> String {
     match consent {
-        "given" if is_for_libraries => format!("{tag}Already allowed: K1Drive can find the SharePoint libraries of this account's organization.\n"),
         "given" => format!("{tag}Already allowed: K1Drive reaches the files shared with this account and its organization's libraries.\n"),
         _ => format!("{tag}Nothing to allow: this account reaches the files shared with it with the access it has.\n"),
     }
@@ -108,9 +107,6 @@ pub fn consent_not_asked_text(tag: &str, is_for_libraries: bool, consent: &str) 
 
 /// `account consent`, done.
 pub const CONSENT_GIVEN: &str = "Allowed: K1Drive reaches the files shared with this account and its organization's libraries.";
-
-/// `account consent --libraries`, done.
-pub const LIBRARIES_CONSENT_GIVEN: &str = "Allowed: K1Drive can find the SharePoint libraries of this account's organization.";
 
 /// `account app-registration` asked for the registration the account has already.
 pub const ALREADY_ON_REGISTRATION: &str = "Already on this app registration.";
