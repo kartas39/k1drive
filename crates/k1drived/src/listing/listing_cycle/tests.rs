@@ -28,6 +28,7 @@ pub(in crate::listing) fn make_cycle(store: &Store, drive: Arc<dyn CloudDrive>, 
     ListingCycle::new(ListingCycleSetup {
         drives: CloudDrives::new(drive),
         shared_folder_states: Arc::new(SharedFolderStates::new(Arc::new(crate::clock::unix_now))),
+        sending_holds: Arc::new(SendingHolds::new(Arc::clone(sync_plan_wake))),
         store: store.clone(),
         sync_plan_wake: Arc::clone(sync_plan_wake),
         state: state.clone(),
@@ -517,7 +518,7 @@ async fn a_next_page_of_this_cycle_that_the_cloud_refuses_fails_the_cycle_and_is
 async fn the_plan_is_woken_after_every_page_and_when_the_listing_ends() {
     let folder = ListedFolder::start().await;
     let after_listing = Arc::new(tokio::sync::Notify::new());
-    let cycle = ListingCycle::new(ListingCycleSetup { drives: CloudDrives::new(folder.graph.drive()), shared_folder_states: Arc::clone(&folder.fixture.shared_folder_states), store: folder.fixture.store.clone(), sync_plan_wake: Arc::clone(&folder.fixture.sync_plan_wake), state: folder.state.clone(), drive_record: None, neighbours: None, report: Report::nowhere(), after_listing: Some(Arc::clone(&after_listing)) });
+    let cycle = ListingCycle::new(ListingCycleSetup { drives: CloudDrives::new(folder.graph.drive()), shared_folder_states: Arc::clone(&folder.fixture.shared_folder_states), sending_holds: Arc::clone(&folder.fixture.sending_holds), store: folder.fixture.store.clone(), sync_plan_wake: Arc::clone(&folder.fixture.sync_plan_wake), state: folder.state.clone(), drive_record: None, neighbours: None, report: Report::nowhere(), after_listing: Some(Arc::clone(&after_listing)) });
 
     cycle.run(&CancellationToken::new()).await.expect("the cycle");
 
@@ -822,7 +823,7 @@ fn drive_source(cycle: &ListingCycle) -> ListingSource {
 }
 
 fn make_cycle_of_account(folder: &ListedFolder, drive_record: DriveRecord) -> Arc<ListingCycle> {
-    ListingCycle::new(ListingCycleSetup { drives: CloudDrives::new(folder.graph.drive()), shared_folder_states: Arc::clone(&folder.fixture.shared_folder_states), store: folder.fixture.store.clone(), sync_plan_wake: Arc::clone(&folder.fixture.sync_plan_wake), state: folder.state.clone(), drive_record: Some(drive_record), neighbours: None, report: Report::nowhere(), after_listing: None })
+    ListingCycle::new(ListingCycleSetup { drives: CloudDrives::new(folder.graph.drive()), shared_folder_states: Arc::clone(&folder.fixture.shared_folder_states), sending_holds: Arc::clone(&folder.fixture.sending_holds), store: folder.fixture.store.clone(), sync_plan_wake: Arc::clone(&folder.fixture.sync_plan_wake), state: folder.state.clone(), drive_record: Some(drive_record), neighbours: None, report: Report::nowhere(), after_listing: None })
 }
 
 #[tokio::test]
@@ -877,6 +878,7 @@ impl ListedFolder {
         folder.cycle = ListingCycle::new(ListingCycleSetup {
             drives: CloudDrives::of_connection(&folder.graph.connection()),
             shared_folder_states: Arc::clone(&folder.fixture.shared_folder_states),
+            sending_holds: Arc::clone(&folder.fixture.sending_holds),
             store: folder.fixture.store.clone(),
             sync_plan_wake: Arc::clone(&folder.fixture.sync_plan_wake),
             state: folder.state.clone(),
@@ -1017,6 +1019,47 @@ async fn a_shared_folder_that_refuses_its_listing_is_its_own_trouble_and_its_lis
         assert_eq!(folder.fixture.shared_folder_states.find(shared.id).trouble, None);
         assert!(folder.item("T!x.txt").is_some_and(|file| file.cloud.is_some()));
     }
+}
+
+/// A refusal of the drive the account's folder is of, as the first request of a cycle and as a page:
+/// of a library its access is gone, or the library.
+#[tokio::test]
+async fn a_library_that_is_refused_says_so_and_holds_its_sending_until_it_gives_a_page() {
+    for (asked, status) in [("me/drive", 404), ("root/delta", 403)] {
+        let mut folder = ListedFolder::start_listed().await;
+        folder.state.update(|state| state.drive = DriveKind::SharePoint);
+        folder.cycle = ListingCycle::new(ListingCycleSetup {
+            drives: CloudDrives::new(folder.graph.library()),
+            shared_folder_states: Arc::clone(&folder.fixture.shared_folder_states),
+            sending_holds: Arc::clone(&folder.fixture.sending_holds),
+            store: folder.fixture.store.clone(),
+            sync_plan_wake: Arc::clone(&folder.fixture.sync_plan_wake),
+            state: folder.state.clone(),
+            drive_record: None,
+            neighbours: None,
+            report: Report::nowhere(),
+            after_listing: None,
+        });
+        folder.run().await.expect("the first cycle");
+        folder.fixture.sending_holds.set_listing_ended();
+        let holds = Arc::clone(&folder.fixture.sending_holds);
+        assert_eq!(holds.find(0), None);
+        folder.graph.with(|cloud| cloud.script("GET", asked, gone(status, "accessDenied"), 1));
+
+        assert_eq!(folder.run().await, Err(CycleError::LibraryRefused), "{asked}");
+        assert_eq!(folder.state.get().cycle.sync_trouble, Some(SyncTrouble::Cycle(CycleError::LibraryRefused)));
+        assert_eq!(holds.find(0), Some(crate::sync_parts::sending_holds::SendingHold::LibraryRefused));
+
+        folder.run().await.expect("its access is back");
+        assert_eq!((holds.find(0), folder.state.get().cycle.sync_trouble), (None, None));
+    }
+}
+
+#[tokio::test]
+async fn a_refused_drive_that_is_no_library_is_a_drive_that_is_not_reached() {
+    let folder = ListedFolder::start_listed().await;
+    folder.graph.with(|cloud| cloud.script("GET", "me/drive", gone(403, "accessDenied"), 1));
+    assert!(matches!(folder.run().await, Err(CycleError::Offline(_))));
 }
 
 /// The cloud refuses the cursor of a shared folder, as it does when a directory is moved out of it

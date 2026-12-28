@@ -12,15 +12,18 @@
 //!
 //! A read of a shared folder says two answers more ([`folder_read_error`]): a `403` is the person's
 //! right to it (`CloudError::Forbidden`), and Graph's `notSupported` or a `501` is a drive that
-//! lists no folder's changes (`CloudError::Unsupported`).
+//! lists no folder's changes (`CloudError::Unsupported`). A read of a library as a whole says the
+//! first of them too ([`drive_read_error`]).
 //!
 //! **Tested without the rest**, a table each:
 // test: a_failed_read_is_the_cloud_error_of_its_answer
 // test: a_failed_read_of_a_shared_folder_says_its_right_and_a_feed_the_drive_has_not
+// test: a_library_that_is_refused_as_a_whole_is_the_persons_right_to_it
 // test: a_failed_write_is_the_cloud_error_of_its_answer
 
 use k1drive_cloud::CloudError;
 
+use super::DriveKind;
 use crate::drive::{Detail, DriveError, WriteError};
 
 /// What a read that failed with `error` leaves.
@@ -53,6 +56,16 @@ pub(crate) fn folder_read_error(error: DriveError) -> CloudError {
     match (status, error.code()) {
         (Some(403), _) => CloudError::Forbidden,
         (Some(501), _) | (_, Some("notSupported")) => CloudError::Unsupported,
+        _ => read_error(error),
+    }
+}
+
+/// What a read of the drive as a whole, which drive it is or its changes, that failed with `error`
+/// leaves: as [`read_error`], but for a `403` of a SharePoint library, which is the person's right
+/// to it. Nobody is refused a OneDrive of their own.
+pub(crate) fn drive_read_error(error: DriveError, kind: DriveKind) -> CloudError {
+    match (error.status().map(|status| status.code()), kind) {
+        (Some(403), DriveKind::Library) => CloudError::Forbidden,
         _ => read_error(error),
     }
 }

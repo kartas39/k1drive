@@ -178,6 +178,7 @@ fn a_throttle_holds_no_download_and_a_pause_does() {
         (SendingHold::Paused { until: None }, true),
         (SendingHold::Paused { until: Some(NOW) }, true),
         (SendingHold::Throttled { until: NOW }, false),
+        (SendingHold::LibraryRefused, true),
         (SendingHold::Unreachable, true),
         (SendingHold::FirstListingNotEnded, false),
     ];
@@ -258,6 +259,19 @@ fn a_read_only_folder_holds_what_is_sent_and_no_download_and_is_shown_after_the_
     holds.set_writes_refusal(None);
     assert_eq!(holds.find(NOW), Some(SendingHold::Throttled { until: NOW + 30 }));
     assert_eq!(holds.find(NOW + 30), None);
+}
+
+#[test]
+fn a_library_that_is_refused_holds_what_is_sent_and_downloaded_until_it_gives_a_page() {
+    let wake = Arc::new(SyncPlanWake::new());
+    let holds = SendingHolds::new(Arc::clone(&wake));
+    holds.set_listing_ended();
+    is_plan_woken(&wake);
+    holds.set_library_refused(true);
+    assert_eq!((holds.find(NOW), holds.find_end(NOW), is_plan_woken(&wake)), (Some(SendingHold::LibraryRefused), None, true));
+    assert!(holds.is_held(StepClass::Download, NOW) && holds.is_held(StepClass::Content, NOW) && !holds.is_held(StepClass::Folder, NOW));
+    holds.set_library_refused(false);
+    assert_eq!((holds.find(NOW), is_plan_woken(&wake)), (None, true));
 }
 
 #[test]

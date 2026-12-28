@@ -106,8 +106,8 @@ pub enum RestoreRefusal {
 
 /// Whether a restore may be sent in `case`, or the next part of one go. Pure.
 ///
-/// Whatever holds all sending to the cloud holds a restore too, but for an unanswering
-/// cloud and a first listing that has not ended: the restore is guarded by the item tag read
+/// Whatever holds all sending to the cloud holds a restore too, but for a library that
+/// gives nothing, an unanswering cloud and a first listing that has not ended: the restore is guarded by the item tag read
 /// just before it, not by the rows, and the cloud answers it or not right then. Then the
 /// folder must take changes, and the file must be closed for writing and hold nothing of its
 /// own that is not uploaded, and must not be in a folder shared with the account that takes no
@@ -121,7 +121,7 @@ pub(crate) fn decide_restore(case: &RestoreCase) -> Result<(), RestoreRefusal> {
         Some(SendingHold::Throttled { until }) => {
             return Err(RestoreRefusal::Throttled { seconds_left: until.saturating_sub(case.now).max(1).unsigned_abs() })
         }
-        Some(SendingHold::Unreachable | SendingHold::FirstListingNotEnded) | None => {}
+        Some(SendingHold::LibraryRefused | SendingHold::Unreachable | SendingHold::FirstListingNotEnded) | None => {}
     }
     if case.access_mode == AccessMode::ReadOnly {
         return Err(RestoreRefusal::ReadOnly);

@@ -132,6 +132,63 @@ fn a_library_that_comes_to_require_check_out_keeps_what_is_unsent_until_it_does_
     });
 }
 
+/// A person's access to a library is taken away: a change is refused before the listing hears why. The
+/// library says that it cannot be read, and the change waits as unsent, refused for good by nothing. Once
+/// the access is back it goes by itself.
+#[test]
+fn what_a_library_refused_when_its_access_was_taken_away_goes_once_it_is_back() {
+    let fixture = ItemFixture::new();
+    fixture.runtime().block_on(async {
+        let graph = fixture.start_fake_onedrive().await;
+        let library = make_library(&graph, library_settings(false)).await;
+        let dir = tempfile::tempdir().unwrap();
+        let account = library_account(dir.path(), &graph).await;
+        let service = wiring().folder_drive(Arc::<AccountService>::clone(&account)).build();
+        let lifecycle = Arc::clone(service.folder_lifecycle());
+        let mut input = make_start_input(&fixture, graph.client());
+        input.drives = CloudDrives::new(library);
+        input.neighbours = Some(Neighbours { folder_drive: Arc::<AccountService>::clone(&account) });
+        let state = lifecycle.state.clone();
+        state.update(|state| state.drive = k1drive_cloud::DriveKind::SharePoint);
+        stage_running_sync_from(&lifecycle, &fixture, input).await;
+        let watcher = tokio::spawn(watch_account(account.changes(), Arc::downgrade(&lifecycle)));
+        wait_until("the library takes changes", || lifecycle.mode() == Mode::ReadWrite).await;
+        let published = lifecycle.published_folder();
+        let (poll, holds) = (published.poll.unwrap(), published.sending_holds.unwrap());
+        wait_until("nothing holds", || holds.find(fixture.clock()()).is_none()).await;
+
+        let is_access_gone = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let refuse = async |asked: &str, by: &str| {
+            let is_access_gone = Arc::clone(&is_access_gone);
+            let refused = Mock::given(method(asked)).and(path_regex(by)).and(move |_: &wiremock::Request| is_access_gone.load(std::sync::atomic::Ordering::SeqCst));
+            refused.respond_with(ResponseTemplate::new(403)).with_priority(1).mount(&graph.server).await;
+        };
+        refuse("POST", "^/me/drive/items/").await;
+        fixture.make_own_file("late.txt", b"mine");
+        fixture.now.fetch_add(60, std::sync::atomic::Ordering::SeqCst);
+        poll.refresh();
+        wait_until("the change is refused", || fixture.write_rows(|store| store.step_memory().count_refusal_reasons(None)) == 1).await;
+        refuse("GET", "^/me/drive(/root/delta)?$").await;
+        poll.refresh();
+        wait_until("the library is said to be refused", || holds.find(fixture.clock()()) == Some(SendingHold::LibraryRefused)).await;
+        wait_until("no refusal is kept of the file", || fixture.write_rows(|store| store.step_memory().count_refusal_reasons(None)) == 0).await;
+        assert_eq!(state.get().cycle.sync_trouble, Some(crate::status::sync_trouble::SyncTrouble::Cycle(crate::status::sync_trouble::CycleError::LibraryRefused)));
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while lifecycle.count_unsent_to_send().await != 1 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("it waits to be sent, and is not dropped");
+
+        is_access_gone.store(false, std::sync::atomic::Ordering::SeqCst);
+        poll.refresh();
+        wait_until("the change goes by itself", || graph.with(|cloud| cloud.at("late.txt").is_some())).await;
+        watcher.abort();
+        end_running_sync(&lifecycle).await;
+    });
+}
+
 /// A library switched to two-way sync is asked for its owner's rules at once, not with the next cycle, which is an hour away here.
 #[test]
 fn a_library_switched_to_read_write_is_asked_for_its_rules_at_once() {

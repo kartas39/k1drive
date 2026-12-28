@@ -52,6 +52,14 @@ fn a_failed_read_of_a_shared_folder_says_its_right_and_a_feed_the_drive_has_not(
 }
 
 #[test]
+fn a_library_that_is_refused_as_a_whole_is_the_persons_right_to_it() {
+    let refused = |kind| drive_read_error(DriveError::Failed(answered(403)), kind);
+    assert_eq!(refused(DriveKind::Library), CloudError::Forbidden);
+    assert_eq!(refused(DriveKind::OneDrive), CloudError::Failed("Graph returned 403".into()));
+    assert_eq!(drive_read_error(DriveError::NotFound, DriveKind::Library), CloudError::NotFound);
+}
+
+#[test]
 fn a_failed_write_is_the_cloud_error_of_its_answer() {
     let wait = Some(Duration::from_secs(7));
     let table = [

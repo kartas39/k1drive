@@ -92,6 +92,8 @@ fn each_failure_of_a_cycle_says_what_happened() {
         assert_eq!(error.said(DriveKind::OneDrive).to_string(), sentence);
         assert_eq!(SyncTrouble::Cycle(error).said(DriveKind::OneDrive).to_string(), sentence);
     }
+    let refused = CycleError::LibraryRefused.said(DriveKind::SharePoint).to_string();
+    assert!(refused.starts_with("this library cannot be read: your access may have been taken away") && refused.contains("its SharePoint site"), "{refused}");
     let not_started = FolderTrouble::DriveNotKnown { path: folder() };
     assert_eq!(SyncTrouble::NotStarted(not_started.clone()).said(DriveKind::OneDrive).to_string(), not_started.said(DriveKind::OneDrive).to_string());
 }

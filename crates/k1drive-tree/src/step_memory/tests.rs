@@ -536,7 +536,15 @@ fn the_items_cloud_refused_are_read_bounded_and_counted() {
     assert_eq!((memory.count_refusal_reasons(None).unwrap(), memory.count_refusal_reasons(Some(&Reason::Forbidden)).unwrap()), (3, 2));
     assert_eq!(memory.list_space_refusal_reasons(None, 10).unwrap(), [reason(files[0], Reason::TooBig(Some((0, 5))))], "the same file, for lack of space");
 
-    assert_eq!(store.step_memory().forget_refusals_for(&Reason::Forbidden).unwrap(), 3, "also the one its row does not say any more");
+    let own = crate::CloudFileSystemId::OWN;
+    let shared = crate::CloudFileSystemId::new(own.as_i64() + 1);
+    assert_eq!(store.step_memory().forget_refusals_in(shared, &Reason::Forbidden).unwrap(), 0, "none of them is of another file system");
+    assert_eq!(store.step_memory().forget_refusals_in(own, &Reason::Forbidden).unwrap(), 3, "also the one its row does not say any more");
+    for file in [files[0], files[4]] {
+        let refusal = refusal_of(&mut store, file, Reason::Forbidden);
+        assert_eq!(remember_refused(&mut store, file, &refusal), StillSaid);
+    }
+    assert_eq!(store.step_memory().forget_refusals_for(&Reason::Forbidden).unwrap(), 2);
     assert_eq!(store.step_memory().list_refusal_reasons(None, None, 10).unwrap(), all[1..2]);
 }
 

@@ -44,6 +44,7 @@ fn what_holds_all_sending_holds_a_restore_too() {
 #[test]
 fn a_restore_is_not_held_by_an_unanswering_microsoft_or_the_first_listing() {
     let held = |hold| decide_restore(&RestoreCase { sending_hold: Some(hold), ..agreed() });
+    assert_eq!(held(SendingHold::LibraryRefused), Ok(()));
     assert_eq!(held(SendingHold::Unreachable), Ok(()));
     assert_eq!(held(SendingHold::FirstListingNotEnded), Ok(()));
 }

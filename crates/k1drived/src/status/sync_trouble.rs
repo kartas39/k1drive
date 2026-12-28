@@ -19,6 +19,9 @@ pub(crate) enum CycleError {
     DriveTaken(String),
     /// The cloud cannot be reached: what the request ran into.
     Offline(String),
+    /// SharePoint gives nothing of the account's library: the person's access was taken away, or the
+    /// library deleted. It is asked again on the retry schedule.
+    LibraryRefused,
     /// A failure of the tree store, in its own words ("the tree store: …"), that ends
     /// the cycle and stops the folder.
     Store(String),

@@ -556,6 +556,9 @@ open for writing goes up once the program closes it.
   changes.** It is a link to the notebook in OneNote for the web: its sections stay in OneDrive.
   Edit it there; rename, move or delete it here as any file, and the notebook follows.
   [P7](limitations/P7.md)
+- **"This library cannot be read".** Your access to the SharePoint library may have been taken away,
+  or the library deleted: ask the owner of its site. What is not uploaded stays here, and goes by
+  itself once you have access again. Your downloaded files stay as they are.
 - **A change made in a folder shared with you takes up to five minutes to come here.** **Sync Now**
   on Status brings it at once. [F313](limitations/F313.md)
 - **Moving a file into or out of a folder shared with you is slow.** It is copied to the other

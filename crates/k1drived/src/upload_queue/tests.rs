@@ -991,6 +991,7 @@ fn the_note_is_that_of_a_throttle_or_of_an_account_that_may_not_write() {
         (Some(SendingHold::FolderReadOnly), None),
         (Some(SendingHold::Paused { until: Some(900) }), None),
         (Some(SendingHold::Paused { until: None }), None),
+        (Some(SendingHold::LibraryRefused), None),
         (Some(SendingHold::Unreachable), None),
         (Some(SendingHold::FirstListingNotEnded), None),
     ];

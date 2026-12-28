@@ -3,7 +3,7 @@
 //!
 //! **State owned:** the causes that hold now: the folder's sync stopping, the sign-out, the account
 //! not being allowed to write, the folder being read-only, the pause, the cloud's throttle with its
-//! end, Microsoft not answering the account's requests, the first listing of this run not having
+//! end, a library that gives nothing, Microsoft not answering the account's requests, the first listing of this run not having
 //! ended. Each is set and cleared by its own cause, through the functions here, and every change
 //! wakes the plan (`WakeCause::SendingHoldChanged`); none is stored. It is here, below the plan's
 //! task, because an upload reads it between two parts and must not know the task. Whether the
@@ -20,6 +20,7 @@
 // test: a_step_that_went_through_ends_the_chosen_wait
 // test: each_cause_is_set_and_cleared_by_itself_and_wakes_the_plan
 // test: the_first_cause_in_the_order_of_the_cases_is_the_one_shown
+// test: a_library_that_is_refused_holds_what_is_sent_and_downloaded_until_it_gives_a_page
 // test: a_throttle_holds_no_download_and_a_pause_does
 // test: a_read_only_folder_holds_what_is_sent_and_no_download_and_is_shown_after_the_accounts_refusal
 // test: a_download_is_held_by_a_pause_that_is_not_the_hold_shown
@@ -57,6 +58,9 @@ pub(crate) enum SendingHold {
     Paused { until: Option<i64> },
     /// The cloud asked to wait, until this time.
     Throttled { until: i64 },
+    /// SharePoint gives nothing of the account's library: its access was taken away, or the library
+    /// deleted. The listing goes on asking on its own schedule, and the first page it is given ends it.
+    LibraryRefused,
     /// Microsoft does not answer the account's requests
     /// (`k1drive_cloud::reachability`): nothing that can wait is tried until an answer
     /// comes. The listing, which this holds not, goes on asking on its own schedule, and
@@ -68,15 +72,15 @@ pub(crate) enum SendingHold {
 }
 
 /// Whether `hold` holds a step of `class`. Pure. Every hold holds what is sent
-/// (`Content`, `Metadata`); a download is held by the stop, the sign-out, the pause and
-/// an unreachable Microsoft alone; a step towards the folder or of the rows by none. Private: who asks whether a
+/// (`Content`, `Metadata`); a download is held by the stop, the sign-out, the pause,
+/// a library that is refused and an unreachable Microsoft alone; a step towards the folder or of the rows by none. Private: who asks whether a
 /// step is held asks `SendingHolds::is_held` or `list_held_classes`, which ask this of
 /// every hold.
 fn decide_is_held(hold: Option<&SendingHold>, class: StepClass) -> bool {
     let Some(hold) = hold else { return false };
     match class {
         StepClass::Content | StepClass::Metadata => true,
-        StepClass::Download => matches!(hold, SendingHold::Stopping | SendingHold::SignedOut | SendingHold::Paused { .. } | SendingHold::Unreachable),
+        StepClass::Download => matches!(hold, SendingHold::Stopping | SendingHold::SignedOut | SendingHold::Paused { .. } | SendingHold::LibraryRefused | SendingHold::Unreachable),
         StepClass::Folder | StepClass::Hash | StepClass::Row => false,
     }
 }
@@ -93,6 +97,7 @@ struct Holds {
     is_throttle_end_chosen: bool,
     /// The wait chosen last when the cloud named none, doubled each time.
     chosen_wait: Option<Duration>,
+    is_library_refused: bool,
     is_unreachable: bool,
     has_listing_ended: bool,
 }
@@ -108,6 +113,7 @@ impl Holds {
             self.is_folder_read_only.then_some(SendingHold::FolderReadOnly),
             paused.map(|until| SendingHold::Paused { until }),
             self.find_throttle_end(now).map(|until| SendingHold::Throttled { until }),
+            self.is_library_refused.then_some(SendingHold::LibraryRefused),
             self.is_unreachable.then_some(SendingHold::Unreachable),
             (!self.has_listing_ended).then_some(SendingHold::FirstListingNotEnded),
         ];
@@ -195,7 +201,7 @@ impl SendingHolds {
         let ends = crate::panic::lock(&self.holds).list(now).into_iter().filter_map(|hold| match hold {
             SendingHold::Paused { until } => until,
             SendingHold::Throttled { until } => Some(until),
-            SendingHold::Stopping | SendingHold::SignedOut | SendingHold::WritesNotAllowed { .. } | SendingHold::FolderReadOnly | SendingHold::Unreachable | SendingHold::FirstListingNotEnded => None,
+            SendingHold::Stopping | SendingHold::SignedOut | SendingHold::WritesNotAllowed { .. } | SendingHold::FolderReadOnly | SendingHold::LibraryRefused | SendingHold::Unreachable | SendingHold::FirstListingNotEnded => None,
         });
         ends.min()
     }
@@ -268,6 +274,12 @@ impl SendingHolds {
                 tracing::info!("Microsoft answers the account's requests again");
             }
         }));
+    }
+
+    /// SharePoint refused the listing of the account's library as a whole, or gave a page of it.
+    /// Called by the listing cycle.
+    pub(crate) fn set_library_refused(&self, is_refused: bool) {
+        self.change(|holds| holds.is_library_refused = is_refused);
     }
 
     /// A listing ended. Called by the plan's task on `WakeCause::ListingEnded`.

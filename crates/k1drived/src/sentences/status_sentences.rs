@@ -76,6 +76,11 @@ impl ForDrive for CycleError {
                 drive.told_apart_by()
             ),
             CycleError::Offline(detail) => write!(f, "cannot reach {name} ({detail}); trying again"),
+            CycleError::LibraryRefused => write!(
+                f,
+                "this library cannot be read: your access may have been taken away, or the library deleted. Ask the owner of its \
+                 {name} site. What is not uploaded stays here, and goes once the library can be read again"
+            ),
             CycleError::Store(detail) => write!(f, "{detail}"),
             CycleError::Apply(detail) => write!(f, "the folder could not be brought up to date: {detail}"),
             CycleError::Cancelled => write!(f, "cancelled"),

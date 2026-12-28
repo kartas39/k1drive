@@ -644,6 +644,7 @@ fn start_sync_tasks(input: &FolderStartInput, parts: &KeptFolderParts, sending_h
     let listing_cycle = ListingCycle::new(ListingCycleSetup {
         drives: input.drives.clone(),
         shared_folder_states: Arc::clone(shared_folder_states),
+        sending_holds: Arc::clone(sending_holds),
         store: store.clone(),
         sync_plan_wake: Arc::clone(sync_plan_wake),
         state: input.state.clone(),

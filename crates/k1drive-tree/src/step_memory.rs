@@ -84,7 +84,7 @@ use rusqlite::{Connection, Transaction};
 use crate::item_store::find_item;
 use crate::item_store::{refuse, refuse_for};
 use crate::model::{ContentVersion, Item, ItemPlace, LocalItemId, CloudItemReference};
-use crate::{RowRefusalReason, TreeError, TreeStore};
+use crate::{CloudFileSystemId, RowRefusalReason, TreeError, TreeStore};
 
 /// What the steps remember, read through the reader.
 mod memory_reader;
@@ -443,6 +443,13 @@ impl StepMemory<'_> {
     /// allowed may be now. How many.
     pub fn forget_refusals_for(&mut self, reason: &Reason) -> Result<usize, TreeError> {
         self.write(|tx| forget_refusals_for(tx, reason))
+    }
+
+    /// [`forget_refusals_for`](Self::forget_refusals_for) of the items of `file_system` alone: the
+    /// whole of it takes nothing now, which its own hold says, so the refusals of its items were
+    /// none of theirs. They go once that ends. How many.
+    pub fn forget_refusals_in(&mut self, file_system: CloudFileSystemId, reason: &Reason) -> Result<usize, TreeError> {
+        self.write(|tx| forget_refusals_where(tx, "refusal_reason IS NOT NULL AND local_item_id IN (SELECT local_item_id FROM items WHERE cloud_file_system_id = ?1)", &[file_system.as_i64().into()], reason))
     }
 
     /// The cloud answered that the name `item` was sent under, by a step planned from a row
@@ -818,8 +825,13 @@ pub(crate) fn confirm_removal(conn: &Connection, item: LocalItemId) -> Result<Fa
 
 /// [`StepMemory::forget_refusals_for`], inside the caller's transaction.
 pub(crate) fn forget_refusals_for(conn: &Connection, reason: &Reason) -> Result<usize, TreeError> {
+    forget_refusals_where(conn, "refusal_reason IS NOT NULL", &[], reason)
+}
+
+/// The refusals for `reason` of the memories `condition` with `values` chooses, forgotten: how many.
+fn forget_refusals_where(conn: &Connection, condition: &str, values: &[Value], reason: &Reason) -> Result<usize, TreeError> {
     let mut forgotten = 0;
-    for (item, kept) in list_memories(conn, "refusal_reason IS NOT NULL", &[])? {
+    for (item, kept) in list_memories(conn, condition, values)? {
         if kept.refusal.is_some_and(|refusal| refusal.reason.key() == reason.key()) {
             // By the stored reason, also where the row does not say the refusal any more.
             change_memory(conn, item, |_, memory| {

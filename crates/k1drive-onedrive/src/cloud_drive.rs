@@ -61,7 +61,7 @@ use url::Url;
 use crate::drive::item::valid_size;
 use crate::drive::{self, if_match, ContentTime, DeltaFrom, DeltaNext, DeltaPage, DriveAddress, DriveClient, DriveError, DriveItem, FragmentOutcome, ItemChange, Permission, SharePointIds, Status, FRAGMENT_SIZE};
 use crate::quickxor::QuickXor;
-use answer_error::{folder_read_error, read_error, write_error};
+use answer_error::{drive_read_error, folder_read_error, read_error, write_error};
 use item_state::{to_change, to_item_state};
 use notification_channel::NotificationChannel;
 
@@ -275,7 +275,7 @@ impl CloudDrive for OneDrive {
     }
 
     async fn read_drive_id(&self) -> Result<DriveId, CloudError> {
-        let id = self.client.drive_id().await.map_err(read_error)?;
+        let id = self.client.drive_id().await.map_err(|error| drive_read_error(error, self.kind))?;
         let id = DriveId::new(id).ok_or_else(|| CloudError::Failed("Microsoft Graph did not say which drive this is".into()))?;
         // The first one read is the drive's: a token that reaches another drive later is
         // another account's, which the listing finds by this very read.
@@ -324,7 +324,7 @@ impl CloudDrive for OneDrive {
     }
 
     async fn read_changes(&self, from: &ChangeFeedFrom) -> Result<ChangePage, CloudError> {
-        let page = self.client.delta(&delta_from(from)).await.map_err(read_error)?;
+        let page = self.client.delta(&delta_from(from)).await.map_err(|error| drive_read_error(error, self.kind))?;
         self.change_page_of(page).await
     }
 
