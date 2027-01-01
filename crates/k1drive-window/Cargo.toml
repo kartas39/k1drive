@@ -21,7 +21,7 @@ k1drive-logging = { path = "../k1drive-logging" }
 k1drive-reason = { path = "../k1drive-reason" }
 k1drive-text = { path = "../k1drive-text" }
 # The tray: StatusNotifierItem on zbus and tokio, one item per account.
-ksni = "0.3"
+ksni = "0.4"
 libc.workspace = true
 # KDE's places file, read with the place of each entry kept (PlacesEntries).
 roxmltree = "0.21"
